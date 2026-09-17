@@ -1,0 +1,45 @@
+{
+  "request_id": "vasp-input-preview.adsorption.fixture",
+  "research_decision_package_ref": "rdp.adsorption.fixture",
+  "campaign_spec_ref": "campaign-spec.adsorption.fixture",
+  "task_graph_ref": "task-graph.adsorption.fixture",
+  "task_node_ref": "task-node.vasp.adsorption.fixture",
+  "method_decision_ref": "method-decision.vasp.adsorption.fixture",
+  "modeling_decision_ref": "modeling-decision.slab-adsorbate.fixture",
+  "parameter_decision_set_refs": [
+    "parameter-decision-set.vasp.adsorption.fixture"
+  ],
+  "authorization_ticket_ref": "authorization-ticket.preview-p0.fixture",
+  "periodic_structure_ref": "structure.pt111-co.fixture",
+  "method_profile_ref": "vasp.method.adsorption.fixture",
+  "task_family_decision": {
+    "decision_id": "vasp-task-family.adsorption.fixture.decision",
+    "request_id": "vasp-task-family.adsorption.fixture",
+    "task_family": "adsorption",
+    "candidate_families": [
+      "adsorption"
+    ],
+    "required_inputs": [
+      "task_family",
+      "periodic_structure",
+      "method_profile",
+      "surface_or_adsorbate_spec"
+    ],
+    "unsupported_reasons": [],
+    "rejected_remote_execution": true,
+    "review_required": false,
+    "qualification_ceiling": "fixture_validated_only",
+    "side_effect_level": "P0",
+    "evidence_refs": [
+      "mission.adsorption.fixture",
+      "fixture:vasp.task_family.adsorption_minimal"
+    ],
+    "next_actions": [
+      "continue_to_vasp_input_preview_after_research_decision_gate"
+    ]
+  },
+  "source_refs": [
+    "fixture:vasp.input_preview.adsorption_minimal"
+  ],
+  "operator_ref": "operator.codex.fixture"
+}

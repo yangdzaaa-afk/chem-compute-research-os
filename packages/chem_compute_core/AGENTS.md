@@ -20,3 +20,10 @@ Run package-level tests plus root verification:
 uv run pytest packages/chem_compute_core
 uv run python tools/verify_repo_contracts.py
 ```
+
+For a dependency-adoption-only task that changes package metadata, the lockfile,
+dependency smoke tests, and ledgers without changing production source, a public
+contract, or scientific behavior, use the focused dependency test, `uv lock
+--check`, touched-file Ruff, and root contract verification. Do not run the full
+core package suite for that narrow case; the full suite remains required when an
+adapter or other production source changes.

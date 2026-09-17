@@ -1,0 +1,195 @@
+{
+  "schema_version": "chem_compute.fixture_payload.v1",
+  "payload_kind": "candidate_workflow_set",
+  "expected_behavior": "Emits multiple adsorption candidate routes without approving execution.",
+  "evidence_level": "engineering_validation_only",
+  "side_effect_level": "P0",
+  "qualification_ceiling": "engineering_validation_only",
+  "payload": {
+    "candidate_workflow_set_id": "candidate-workflows.rq.mission.adsorption.co2.ni111",
+    "research_question_ref": "rq.mission.adsorption.co2.ni111",
+    "research_context_ref": "context.rq.mission.adsorption.co2.ni111",
+    "candidates": [
+      {
+        "workflow_id": "candidate.rq.mission.adsorption.co2.ni111.01.structure_preview_only",
+        "workflow_type": "structure_preview_only",
+        "target_property": "adsorption_energy",
+        "modeling_assumptions": [
+          "surface slab and adsorbate geometry need inspection before DFT",
+          "preview cannot establish adsorption energy"
+        ],
+        "method_profile_candidates": [
+          "method.structure_preview.surface_adsorbate.v1"
+        ],
+        "parameter_decision_candidates": [
+          "parameter.preview.slab_size",
+          "parameter.preview.adsorption_site_grid"
+        ],
+        "required_capabilities": [
+          "capability.structure.preview",
+          "capability.research.modeling_decision"
+        ],
+        "required_tools": [
+          "tool-audit:ase",
+          "tool-audit:pymatgen"
+        ],
+        "required_authorizations": [],
+        "expected_artifacts": [
+          "structure_preview_report",
+          "candidate_site_table"
+        ],
+        "expected_evidence_level": "engineering_preview",
+        "score_breakdown": {
+          "scientific_fit": "pending_workflow_score_matrix",
+          "evidence_strength": "method_or_parameter_reference_only",
+          "source_support": {
+            "method_refs": 1,
+            "parameter_refs": 1
+          }
+        },
+        "rejection_or_selection_rationale": "pending TASK-C2-004 scoring and selection",
+        "no_claim_boundary": true,
+        "forbidden_outputs": [
+          "TaskGraphModel",
+          "final_domain_input",
+          "RunHandle",
+          "remote_submit_receipt",
+          "accepted_claim",
+          "scientific_conclusion",
+          "capability_promoted"
+        ]
+      },
+      {
+        "workflow_id": "candidate.rq.mission.adsorption.co2.ni111.02.vasp_surface_adsorption",
+        "workflow_type": "vasp_surface_adsorption",
+        "target_property": "adsorption_energy",
+        "modeling_assumptions": [
+          "periodic slab represents exposed surface",
+          "adsorbate binding site alternatives must remain explicit"
+        ],
+        "method_profile_candidates": [
+          "method.vasp.surface_adsorption.relax_static.v1"
+        ],
+        "parameter_decision_candidates": [
+          "parameter.vasp.exchange_correlation",
+          "parameter.vasp.kpoints",
+          "parameter.vasp.energy_cutoff",
+          "parameter.vasp.slab_vacuum"
+        ],
+        "required_capabilities": [
+          "capability.vasp.input_rendering",
+          "capability.vasp.output_parsing",
+          "capability.authorization.compute_gate"
+        ],
+        "required_tools": [
+          "tool-audit:vasp",
+          "tool-audit:pymatgen"
+        ],
+        "required_authorizations": [
+          "authorization.vasp_compute"
+        ],
+        "expected_artifacts": [
+          "vasp_input_set",
+          "relaxed_structure",
+          "adsorption_energy_table"
+        ],
+        "expected_evidence_level": "calculation_candidate",
+        "score_breakdown": {
+          "scientific_fit": "pending_workflow_score_matrix",
+          "evidence_strength": "method_or_parameter_reference_only",
+          "source_support": {
+            "method_refs": 1,
+            "parameter_refs": 1
+          }
+        },
+        "rejection_or_selection_rationale": "pending TASK-C2-004 scoring and selection",
+        "no_claim_boundary": true,
+        "forbidden_outputs": [
+          "TaskGraphModel",
+          "final_domain_input",
+          "RunHandle",
+          "remote_submit_receipt",
+          "accepted_claim",
+          "scientific_conclusion",
+          "capability_promoted"
+        ]
+      },
+      {
+        "workflow_id": "candidate.rq.mission.adsorption.co2.ni111.03.cross_domain_validation",
+        "workflow_type": "cross_domain_validation",
+        "target_property": "adsorption_energy",
+        "modeling_assumptions": [
+          "independent molecular or cluster calculation can challenge site ordering",
+          "cross-domain result is validation evidence, not a replacement for slab DFT"
+        ],
+        "method_profile_candidates": [
+          "method.gaussian.cluster_sp_opt_freq.v1"
+        ],
+        "parameter_decision_candidates": [
+          "parameter.gaussian.functional",
+          "parameter.gaussian.basis_set",
+          "parameter.cluster_model_boundary"
+        ],
+        "required_capabilities": [
+          "capability.gaussian.input_rendering",
+          "capability.gaussian.output_parsing",
+          "capability.research.evidence_binding"
+        ],
+        "required_tools": [
+          "tool-audit:gaussian",
+          "tool-audit:cclib"
+        ],
+        "required_authorizations": [
+          "authorization.gaussian_compute"
+        ],
+        "expected_artifacts": [
+          "gaussian_input_deck",
+          "cluster_energy_summary"
+        ],
+        "expected_evidence_level": "cross_check_candidate",
+        "score_breakdown": {
+          "scientific_fit": "pending_workflow_score_matrix",
+          "evidence_strength": "method_or_parameter_reference_only",
+          "source_support": {
+            "method_refs": 1,
+            "parameter_refs": 1
+          }
+        },
+        "rejection_or_selection_rationale": "pending TASK-C2-004 scoring and selection",
+        "no_claim_boundary": true,
+        "forbidden_outputs": [
+          "TaskGraphModel",
+          "final_domain_input",
+          "RunHandle",
+          "remote_submit_receipt",
+          "accepted_claim",
+          "scientific_conclusion",
+          "capability_promoted"
+        ]
+      }
+    ],
+    "manual_reproduction_mode": false,
+    "blocked": false,
+    "block_reasons": [],
+    "generation_notes": [
+      "candidate workflows are planning records only",
+      "score fields are placeholders for TASK-C2-004"
+    ],
+    "no_claim_boundary": true,
+    "forbidden_outputs": [
+      "TaskGraphModel",
+      "final_domain_input",
+      "RunHandle",
+      "remote_submit_receipt",
+      "accepted_claim",
+      "scientific_conclusion",
+      "capability_promoted"
+    ]
+  },
+  "boundaries": {
+    "no_real_compute": true,
+    "no_remote_mutation": true,
+    "no_claim_release": true,
+    "no_capability_promotion": true
+  }
+}

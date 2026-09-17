@@ -1,0 +1,729 @@
+{
+  "schema_version": "chem_compute.fixture_payload_library.v1",
+  "batch_id": "PLAN-B015",
+  "description": "Cross-package fixture payload library for local contract examples. Entries are parseable payloads only and do not prove execution, persistence, claim release, scientific success, or capability promotion.",
+  "source_document_tasks": [
+    "DESIGN-DOC-0161",
+    "DESIGN-DOC-0162",
+    "DESIGN-DOC-0163",
+    "DESIGN-DOC-0164",
+    "DESIGN-DOC-0166",
+    "DESIGN-DOC-0167",
+    "DESIGN-DOC-0170",
+    "DESIGN-DOC-0171",
+    "DESIGN-DOC-0172",
+    "DESIGN-DOC-0173",
+    "DESIGN-DOC-0175",
+    "DESIGN-DOC-0176",
+    "DESIGN-DOC-0182",
+    "DESIGN-DOC-0204"
+  ],
+  "global_boundaries": {
+    "side_effect_level": "P0",
+    "qualification_ceiling": "engineering_validation_only",
+    "forbidden_outputs": [
+      "accepted_claim",
+      "artifact_store_write",
+      "capability_promoted",
+      "claim_release",
+      "database_write",
+      "event_bus_publish",
+      "external_release",
+      "final_success",
+      "object_store_write",
+      "queue_publish",
+      "remote_submit_receipt",
+      "runner_dispatch",
+      "scheduler_submission",
+      "scientific_conclusion",
+      "vector_store_write"
+    ]
+  },
+  "acceptance_pack": {
+    "validation_commands": [
+      "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_core\\tests\\test_payload_library_index.py -q",
+      "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_core\\tests\\test_final_input_approval.py -q",
+      "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_core\\tests\\test_authoritative_state_models.py -q",
+      "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_core\\tests\\test_authorization_ticket.py -q",
+      "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_core\\tests\\test_artifact_provenance_receipt.py -q",
+      "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_core\\tests\\test_state_center.py -q",
+      "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_core\\tests\\test_structure_review.py packages\\chem_compute_core\\tests\\test_structure_review_evidence_resolution.py",
+      "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_campaign\\tests\\test_mission_service.py -q",
+      "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_lit\\tests\\test_source_route.py -q",
+      "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_lit\\tests\\test_crossref_dry_run_adapter.py -q",
+      "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_ops\\tests\\test_repair_admission.py -q",
+      "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_ops\\tests\\test_task_center_admission.py -q",
+      "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_knowledge\\tests\\test_evidence_and_claim_basics.py -q",
+      "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_ml\\tests\\test_dataset_freeze.py -q",
+      "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_vasp\\tests\\test_task_family_intake.py -q",
+      "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_gaussian\\tests\\test_route_preview.py -q",
+      "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_gaussian\\tests\\test_postprocess.py -q",
+      "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_md\\tests\\test_backend_preview.py -q",
+      "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_vasp\\tests\\test_input_preview_compile.py -q",
+      "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_campaign\\tests\\test_research_decision.py -q"
+    ]
+  },
+  "entries": [
+    {
+      "entry_id": "fixture.core.final_input_approval_complete_request",
+      "path": "fixtures/core/final_input_approval_complete_request.json",
+      "media_type": "application/json",
+      "owner_package": "chem_compute_core",
+      "payload_kind": "final_input_approval_request",
+      "contract_refs": [
+        "chem_compute_core.final_input_approval.v1",
+        "FinalInputApprovalRequest",
+        "FinalInputApprovalDecision",
+        "core.final_input_approval.consume.v1"
+      ],
+      "validation_command": "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_core\\tests\\test_final_input_approval.py -q",
+      "authoritative_refs": [
+        "final-input-approval-request.fixture"
+      ],
+      "side_effect_level": "P0",
+      "qualification_ceiling": "engineering_validation_only",
+      "expected_behavior": "Approves only an exact content-hashed, method-engine-matched, fully evidence-bound engine input candidate while keeping materialization, execution, scientific success, claim release, and promotion false."
+    },
+    {
+      "entry_id": "fixture.core.mission_campaign_taskgraph_minimal",
+      "path": "fixtures/core/mission_campaign_taskgraph_minimal.json",
+      "media_type": "application/json",
+      "owner_package": "chem_compute_core",
+      "payload_kind": "authoritative_state_seed",
+      "contract_refs": [
+        "MissionCreateRequest",
+        "CampaignSeedRequest",
+        "TaskGraphSeedRequest",
+        "TaskNodeCreateRequest"
+      ],
+      "validation_command": "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_core\\tests\\test_authoritative_state_models.py -q",
+      "authoritative_refs": [
+        "mission.adsorption.co2-cu-001",
+        "campaign.adsorption.co2-cu-001",
+        "task_graph.adsorption.co2-cu-001"
+      ],
+      "side_effect_level": "P0",
+      "qualification_ceiling": "engineering_validation_only",
+      "expected_behavior": "Parses minimal mission, campaign, and TaskGraph seed payloads without side effects."
+    },
+    {
+      "entry_id": "fixture.core.authorization_ticket_minimal",
+      "path": "fixtures/core/authorization_ticket_minimal.json",
+      "media_type": "application/json",
+      "owner_package": "chem_compute_core",
+      "payload_kind": "approval_authorization_ticket",
+      "contract_refs": [
+        "ApprovalRequestCreate",
+        "ApprovalDecisionCreate",
+        "AuthorizationTicketIssueRequest"
+      ],
+      "validation_command": "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_core\\tests\\test_authorization_ticket.py -q",
+      "authoritative_refs": [
+        "approval.request.vasp-preview.001",
+        "approval.decision.vasp-preview.001",
+        "authorization.ticket.vasp-preview.001"
+      ],
+      "side_effect_level": "P0",
+      "qualification_ceiling": "engineering_validation_only",
+      "expected_behavior": "Parses local authorization ticket example while preserving approval boundaries."
+    },
+    {
+      "entry_id": "fixture.core.artifact_provenance_minimal",
+      "path": "fixtures/core/artifact_provenance_minimal.json",
+      "media_type": "application/json",
+      "owner_package": "chem_compute_core",
+      "payload_kind": "artifact_provenance_seed",
+      "contract_refs": [
+        "ArtifactReceiptCreate",
+        "ProvenanceEventCreate"
+      ],
+      "validation_command": "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_core\\tests\\test_artifact_provenance_receipt.py -q",
+      "authoritative_refs": [
+        "artifact.receipt.input-preview.001",
+        "provenance.event.input-preview.001"
+      ],
+      "side_effect_level": "P0",
+      "qualification_ceiling": "dry_run",
+      "expected_behavior": "Parses artifact and provenance receipt example without writing stores."
+    },
+    {
+      "entry_id": "fixture.core.state_transition_minimal",
+      "path": "fixtures/core/state_transition_minimal.json",
+      "media_type": "application/json",
+      "owner_package": "chem_compute_core",
+      "payload_kind": "state_transition_seed",
+      "contract_refs": [
+        "StateTransitionRequest",
+        "StateExplanationModel"
+      ],
+      "validation_command": "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_core\\tests\\test_state_center.py -q",
+      "authoritative_refs": [
+        "state.transition.fixture"
+      ],
+      "side_effect_level": "P0",
+      "qualification_ceiling": "engineering_validation_only",
+      "expected_behavior": "Parses local state transition example without publishing events."
+    },
+    {
+      "entry_id": "fixture.core.structure_review.complete_pass",
+      "path": "fixtures/core/structure_review/complete_pass.json",
+      "media_type": "application/json",
+      "owner_package": "chem_compute_core",
+      "payload_kind": "structure_review_replay",
+      "contract_refs": [
+        "chem_compute_core.structure_review.v1",
+        "chem_compute_core.structure_review_replay.v1",
+        "StructureReviewReplayDocument"
+      ],
+      "validation_command": "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_core\\tests\\test_structure_review.py packages\\chem_compute_core\\tests\\test_structure_review_evidence_resolution.py",
+      "authoritative_refs": [
+        "authority-snapshot.structure-review.001",
+        "structure-review-request.fixture.001"
+      ],
+      "side_effect_level": "P0",
+      "qualification_ceiling": "engineering_validation_only",
+      "expected_behavior": "Replays a complete authority-backed dual-backend review as pass and accepts the unchanged current evidence without authorizing execution or scientific success."
+    },
+    {
+      "entry_id": "fixture.core.structure_review.high_finding_fail",
+      "path": "fixtures/core/structure_review/high_finding_fail.json",
+      "media_type": "application/json",
+      "owner_package": "chem_compute_core",
+      "payload_kind": "structure_review_replay",
+      "contract_refs": [
+        "chem_compute_core.structure_review.v1",
+        "chem_compute_core.structure_review_replay.v1",
+        "StructureReviewReplayDocument"
+      ],
+      "validation_command": "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_core\\tests\\test_structure_review.py packages\\chem_compute_core\\tests\\test_structure_review_evidence_resolution.py",
+      "authoritative_refs": [
+        "authority-snapshot.structure-review.001",
+        "structure-review-request.fixture.001"
+      ],
+      "side_effect_level": "P0",
+      "qualification_ceiling": "engineering_validation_only",
+      "expected_behavior": "Replays a High finding that forces fail and blocked consumption even when all required reviewers report pass."
+    },
+    {
+      "entry_id": "fixture.core.structure_review.missing_backend_blocked",
+      "path": "fixtures/core/structure_review/missing_backend_blocked.json",
+      "media_type": "application/json",
+      "owner_package": "chem_compute_core",
+      "payload_kind": "structure_review_replay",
+      "contract_refs": [
+        "chem_compute_core.structure_review.v1",
+        "chem_compute_core.structure_review_replay.v1",
+        "StructureReviewReplayDocument"
+      ],
+      "validation_command": "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_core\\tests\\test_structure_review.py packages\\chem_compute_core\\tests\\test_structure_review_evidence_resolution.py",
+      "authoritative_refs": [
+        "authority-snapshot.structure-review.001",
+        "structure-review-request.fixture.001"
+      ],
+      "side_effect_level": "P0",
+      "qualification_ceiling": "engineering_validation_only",
+      "expected_behavior": "Replays missing required backend evidence as handoff incomplete and blocked consumption."
+    },
+    {
+      "entry_id": "fixture.core.structure_review.stale_receipt",
+      "path": "fixtures/core/structure_review/stale_receipt.json",
+      "media_type": "application/json",
+      "owner_package": "chem_compute_core",
+      "payload_kind": "structure_review_replay",
+      "contract_refs": [
+        "chem_compute_core.structure_review.v1",
+        "chem_compute_core.structure_review_replay.v1",
+        "StructureReviewReplayDocument"
+      ],
+      "validation_command": "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_core\\tests\\test_structure_review.py packages\\chem_compute_core\\tests\\test_structure_review_evidence_resolution.py",
+      "authoritative_refs": [
+        "authority-snapshot.structure-review.001",
+        "structure-review-request.fixture.001"
+      ],
+      "side_effect_level": "P0",
+      "qualification_ceiling": "engineering_validation_only",
+      "expected_behavior": "Replays an immutable passing receipt whose current evidence drift derives stale consumption without rewriting history."
+    },
+    {
+      "entry_id": "fixture.campaign.minimal_mission_seed",
+      "path": "fixtures/campaign/minimal_mission_seed.json",
+      "media_type": "application/json",
+      "owner_package": "chem_compute_campaign",
+      "payload_kind": "mission_service_seed",
+      "contract_refs": [
+        "MissionSeedRequest"
+      ],
+      "validation_command": "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_campaign\\tests\\test_mission_service.py -q",
+      "authoritative_refs": [
+        "mission.adsorption.demo"
+      ],
+      "side_effect_level": "P0",
+      "qualification_ceiling": "engineering_validation_only",
+      "expected_behavior": "Parses a campaign mission seed example without creating authoritative state."
+    },
+    {
+      "entry_id": "fixture.lit.source_route_minimal",
+      "path": "fixtures/lit/source_route_minimal.json",
+      "media_type": "application/json",
+      "owner_package": "chem_compute_lit",
+      "payload_kind": "source_route_package",
+      "contract_refs": [
+        "SourceRouteRequest",
+        "SourceQualityGateRequest"
+      ],
+      "validation_command": "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_lit\\tests\\test_source_route.py -q",
+      "authoritative_refs": [
+        "source_route.adsorption.method.fixture"
+      ],
+      "side_effect_level": "P0",
+      "qualification_ceiling": "background_only",
+      "expected_behavior": "Parses source route evidence examples with background-only claim ceilings."
+    },
+    {
+      "entry_id": "fixture.lit.crossref_works_recorded",
+      "path": "fixtures/lit/crossref_works_recorded.json",
+      "media_type": "application/json",
+      "owner_package": "chem_compute_lit",
+      "payload_kind": "crossref_recorded_works_response",
+      "contract_refs": [
+        "CrossrefRecordedFixtureAdapter"
+      ],
+      "validation_command": "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_lit\\tests\\test_crossref_dry_run_adapter.py -q",
+      "authoritative_refs": [
+        "provider.crossref",
+        "crossref:10.1038/s41929-023-01008-0"
+      ],
+      "side_effect_level": "P0",
+      "qualification_ceiling": "background_only",
+      "expected_behavior": "Replays recorded Crossref metadata as fixture evidence without live provider calls."
+    },
+    {
+      "entry_id": "fixture.ops.repair_admission_minimal",
+      "path": "fixtures/ops/repair_admission_minimal.json",
+      "media_type": "application/json",
+      "owner_package": "chem_compute_ops",
+      "payload_kind": "repair_reentry_seed",
+      "contract_refs": [
+        "RepairAdmissionRequest",
+        "RepairAttemptRecordRequest",
+        "ReentryDecisionRequest"
+      ],
+      "validation_command": "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_ops\\tests\\test_repair_admission.py -q",
+      "authoritative_refs": [
+        "repair.admission.fixture"
+      ],
+      "side_effect_level": "P0",
+      "qualification_ceiling": "engineering_validation_only",
+      "expected_behavior": "Parses repair admission and reentry examples without executing repair actions."
+    },
+    {
+      "entry_id": "fixture.ops.task_center_admission_minimal",
+      "path": "fixtures/ops/task_center_admission_minimal.json",
+      "media_type": "application/json",
+      "owner_package": "chem_compute_ops",
+      "payload_kind": "task_center_admission_template",
+      "contract_refs": [
+        "TaskCenterAdmissionRequest",
+        "ResearchDecisionPackageModel",
+        "CampaignSpecModel",
+        "ResearchDecisionTaskGraphModel"
+      ],
+      "validation_command": "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_ops\\tests\\test_task_center_admission.py -q",
+      "authoritative_refs": [
+        "taskcenter.admission.adsorption.001"
+      ],
+      "side_effect_level": "P0",
+      "qualification_ceiling": "engineering_validation_only",
+      "expected_behavior": "Uses the JSON as scalar admission template only; runtime admission requires source-backed typed package, CampaignSpec, and TaskGraph objects and rejects the raw handwritten template without mutating shared queues."
+    },
+    {
+      "entry_id": "fixture.knowledge.evidence_claim_minimal",
+      "path": "fixtures/knowledge/evidence_claim_minimal.json",
+      "media_type": "application/json",
+      "owner_package": "chem_compute_knowledge",
+      "payload_kind": "evidence_claim_seed",
+      "contract_refs": [
+        "EvidenceRecordCreate",
+        "ClaimDraftRequest"
+      ],
+      "validation_command": "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_knowledge\\tests\\test_evidence_and_claim_basics.py -q",
+      "authoritative_refs": [
+        "evidence.fixture.adsorption",
+        "claim.fixture.adsorption"
+      ],
+      "side_effect_level": "P0",
+      "qualification_ceiling": "draft_only",
+      "expected_behavior": "Parses draft evidence and claim examples without releasing claims."
+    },
+    {
+      "entry_id": "fixture.ml.minimal_dataset_snapshot",
+      "path": "fixtures/ml/minimal_dataset_snapshot.csv",
+      "media_type": "text/csv",
+      "owner_package": "chem_compute_ml",
+      "payload_kind": "dataset_snapshot_rows",
+      "contract_refs": [
+        "DatasetFreezeRequest"
+      ],
+      "validation_command": "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_ml\\tests\\test_dataset_freeze.py -q",
+      "authoritative_refs": [
+        "dataset.snapshot.fixture"
+      ],
+      "side_effect_level": "P0",
+      "qualification_ceiling": "dry_run",
+      "expected_behavior": "Reads minimal ML dataset rows as dry-run fixture evidence."
+    },
+    {
+      "entry_id": "fixture.vasp.task_family_intake_minimal",
+      "path": "fixtures/vasp/task_family_intake_minimal.json",
+      "media_type": "application/json",
+      "owner_package": "chem_compute_vasp",
+      "payload_kind": "vasp_task_family_intake",
+      "contract_refs": [
+        "VaspTaskFamilyIntakeRequest"
+      ],
+      "validation_command": "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_vasp\\tests\\test_task_family_intake.py -q",
+      "authoritative_refs": [
+        "vasp-task-family.adsorption.fixture"
+      ],
+      "side_effect_level": "P0",
+      "qualification_ceiling": "dry_run",
+      "expected_behavior": "Parses VASP task-family intake example without rendering final inputs."
+    },
+    {
+      "entry_id": "fixture.vasp.adsorption_minimal_request",
+      "path": "fixtures/vasp/adsorption_minimal_request.json",
+      "media_type": "application/json",
+      "owner_package": "chem_compute_vasp",
+      "payload_kind": "vasp_input_preview_request",
+      "contract_refs": [
+        "VaspInputPreviewRequest"
+      ],
+      "validation_command": "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_vasp\\tests\\test_input_preview_compile.py -q",
+      "authoritative_refs": [
+        "vasp-input-preview.adsorption.fixture"
+      ],
+      "side_effect_level": "P0",
+      "qualification_ceiling": "dry_run",
+      "expected_behavior": "Parses VASP input preview request without materializing files."
+    },
+    {
+      "entry_id": "fixture.gaussian.opt_freq_minimal_request",
+      "path": "fixtures/gaussian/opt_freq_minimal_request.json",
+      "media_type": "application/json",
+      "owner_package": "chem_compute_gaussian",
+      "payload_kind": "gaussian_route_preview_request",
+      "contract_refs": [
+        "GaussianRoutePreviewRequest"
+      ],
+      "validation_command": "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_gaussian\\tests\\test_route_preview.py -q",
+      "authoritative_refs": [
+        "gaussian-route.opt-freq.fixture"
+      ],
+      "side_effect_level": "P0",
+      "qualification_ceiling": "dry_run",
+      "expected_behavior": "Parses Gaussian route preview request without submitting jobs."
+    },
+    {
+      "entry_id": "fixture.gaussian.authorized_four_node_postprocess_requests",
+      "path": "fixtures/gaussian/postprocess/authorized_four_node_requests.json",
+      "media_type": "application/json",
+      "owner_package": "chem_compute_gaussian",
+      "payload_kind": "gaussian_checkpoint_postprocess_fixture_set",
+      "contract_refs": [
+        "chem_compute_gaussian.checkpoint_postprocess.v1",
+        "GaussianPostprocessNodeRequest"
+      ],
+      "validation_command": "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_gaussian\\tests\\test_postprocess.py -q",
+      "authoritative_refs": [
+        "capability.gaussian.checkpoint_postprocess"
+      ],
+      "side_effect_level": "P0",
+      "qualification_ceiling": "engineering_validation_only",
+      "expected_behavior": "Builds four exact-bound Gaussian checkpoint postprocess node plans without executing Gaussian or a runner."
+    },
+    {
+      "entry_id": "fixture.md.diffusion_backend_preview_request",
+      "path": "fixtures/md/diffusion_backend_preview_request.json",
+      "media_type": "application/json",
+      "owner_package": "chem_compute_md",
+      "payload_kind": "md_backend_preview_request",
+      "contract_refs": [
+        "MdBackendSelectionRequest"
+      ],
+      "validation_command": "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_md\\tests\\test_backend_preview.py -q",
+      "authoritative_refs": [
+        "md-backend.diffusion.fixture"
+      ],
+      "side_effect_level": "P0",
+      "qualification_ceiling": "dry_run",
+      "expected_behavior": "Parses MD backend preview request without running simulations."
+    },
+    {
+      "entry_id": "fixture.campaign.research_question_adsorption",
+      "path": "fixtures/campaign/research_question_adsorption.json",
+      "media_type": "application/json",
+      "owner_package": "chem_compute_campaign",
+      "payload_kind": "research_question",
+      "expected_behavior": "Normalizes an adsorption mission into a research question with adsorption energy and site targets.",
+      "contract_refs": [
+        "ResearchQuestionModel",
+        "ResearchContextPackageModel",
+        "CandidateWorkflowSetModel",
+        "WorkflowScoreMatrixModel",
+        "MethodModelingParameterDecisionModel",
+        "ResearchDecisionPackageModel"
+      ],
+      "validation_command": "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_campaign\\tests\\test_research_decision.py -q",
+      "authoritative_refs": [
+        "rq.mission.adsorption.co2.ni111"
+      ],
+      "side_effect_level": "P0",
+      "qualification_ceiling": "engineering_validation_only"
+    },
+    {
+      "entry_id": "fixture.campaign.research_question_ambiguous",
+      "path": "fixtures/campaign/research_question_ambiguous.json",
+      "media_type": "application/json",
+      "owner_package": "chem_compute_campaign",
+      "payload_kind": "research_question",
+      "expected_behavior": "Blocks TaskGraph planning for an ambiguous goal that lacks target system and property details.",
+      "contract_refs": [
+        "ResearchQuestionModel",
+        "ResearchContextPackageModel",
+        "CandidateWorkflowSetModel",
+        "WorkflowScoreMatrixModel",
+        "MethodModelingParameterDecisionModel",
+        "ResearchDecisionPackageModel"
+      ],
+      "validation_command": "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_campaign\\tests\\test_research_decision.py -q",
+      "authoritative_refs": [
+        "rq.mission.ambiguous.route"
+      ],
+      "side_effect_level": "P0",
+      "qualification_ceiling": "engineering_validation_only"
+    },
+    {
+      "entry_id": "fixture.campaign.research_context_adsorption",
+      "path": "fixtures/campaign/research_context_adsorption.json",
+      "media_type": "application/json",
+      "owner_package": "chem_compute_campaign",
+      "payload_kind": "research_context_package",
+      "expected_behavior": "Carries accepted method and parameter source evidence for the adsorption research question.",
+      "contract_refs": [
+        "ResearchQuestionModel",
+        "ResearchContextPackageModel",
+        "CandidateWorkflowSetModel",
+        "WorkflowScoreMatrixModel",
+        "MethodModelingParameterDecisionModel",
+        "ResearchDecisionPackageModel"
+      ],
+      "validation_command": "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_campaign\\tests\\test_research_decision.py -q",
+      "authoritative_refs": [
+        "context.rq.mission.adsorption.co2.ni111"
+      ],
+      "side_effect_level": "P0",
+      "qualification_ceiling": "engineering_validation_only"
+    },
+    {
+      "entry_id": "fixture.campaign.research_context_insufficient_parameter_sources",
+      "path": "fixtures/campaign/research_context_insufficient_parameter_sources.json",
+      "media_type": "application/json",
+      "owner_package": "chem_compute_campaign",
+      "payload_kind": "research_context_package",
+      "expected_behavior": "Records method and parameter evidence gaps so candidate workflow generation remains blocked.",
+      "contract_refs": [
+        "ResearchQuestionModel",
+        "ResearchContextPackageModel",
+        "CandidateWorkflowSetModel",
+        "WorkflowScoreMatrixModel",
+        "MethodModelingParameterDecisionModel",
+        "ResearchDecisionPackageModel"
+      ],
+      "validation_command": "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_campaign\\tests\\test_research_decision.py -q",
+      "authoritative_refs": [
+        "context.rq.mission.adsorption.co2.ni111"
+      ],
+      "side_effect_level": "P0",
+      "qualification_ceiling": "engineering_validation_only"
+    },
+    {
+      "entry_id": "fixture.campaign.candidate_workflows_adsorption",
+      "path": "fixtures/campaign/candidate_workflows_adsorption.json",
+      "media_type": "application/json",
+      "owner_package": "chem_compute_campaign",
+      "payload_kind": "candidate_workflow_set",
+      "expected_behavior": "Emits multiple adsorption candidate routes without approving execution.",
+      "contract_refs": [
+        "ResearchQuestionModel",
+        "ResearchContextPackageModel",
+        "CandidateWorkflowSetModel",
+        "WorkflowScoreMatrixModel",
+        "MethodModelingParameterDecisionModel",
+        "ResearchDecisionPackageModel"
+      ],
+      "validation_command": "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_campaign\\tests\\test_research_decision.py -q",
+      "authoritative_refs": [
+        "candidate-workflows.rq.mission.adsorption.co2.ni111"
+      ],
+      "side_effect_level": "P0",
+      "qualification_ceiling": "engineering_validation_only"
+    },
+    {
+      "entry_id": "fixture.campaign.candidate_workflows_diffusion",
+      "path": "fixtures/campaign/candidate_workflows_diffusion.json",
+      "media_type": "application/json",
+      "owner_package": "chem_compute_campaign",
+      "payload_kind": "candidate_workflow_set",
+      "expected_behavior": "Emits diffusion candidate routes while preserving no-claim and no-execution boundaries.",
+      "contract_refs": [
+        "ResearchQuestionModel",
+        "ResearchContextPackageModel",
+        "CandidateWorkflowSetModel",
+        "WorkflowScoreMatrixModel",
+        "MethodModelingParameterDecisionModel",
+        "ResearchDecisionPackageModel"
+      ],
+      "validation_command": "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_campaign\\tests\\test_research_decision.py -q",
+      "authoritative_refs": [
+        "candidate-workflows.rq.mission.diffusion.li.oxide"
+      ],
+      "side_effect_level": "P0",
+      "qualification_ceiling": "engineering_validation_only"
+    },
+    {
+      "entry_id": "fixture.campaign.workflow_score_adsorption",
+      "path": "fixtures/campaign/workflow_score_adsorption.json",
+      "media_type": "application/json",
+      "owner_package": "chem_compute_campaign",
+      "payload_kind": "workflow_score_matrix",
+      "expected_behavior": "Scores adsorption workflows across all required dimensions without approving execution.",
+      "contract_refs": [
+        "ResearchQuestionModel",
+        "ResearchContextPackageModel",
+        "CandidateWorkflowSetModel",
+        "WorkflowScoreMatrixModel",
+        "MethodModelingParameterDecisionModel",
+        "ResearchDecisionPackageModel"
+      ],
+      "validation_command": "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_campaign\\tests\\test_research_decision.py -q",
+      "authoritative_refs": [
+        "workflow-scores.candidate-workflows.rq.mission.adsorption.co2.ni111"
+      ],
+      "side_effect_level": "P0",
+      "qualification_ceiling": "engineering_validation_only"
+    },
+    {
+      "entry_id": "fixture.campaign.workflow_score_conflict_requires_review",
+      "path": "fixtures/campaign/workflow_score_conflict_requires_review.json",
+      "media_type": "application/json",
+      "owner_package": "chem_compute_campaign",
+      "payload_kind": "workflow_score_matrix",
+      "expected_behavior": "Marks scope-conflicted workflow scoring records for human review instead of auto-execution.",
+      "contract_refs": [
+        "ResearchQuestionModel",
+        "ResearchContextPackageModel",
+        "CandidateWorkflowSetModel",
+        "WorkflowScoreMatrixModel",
+        "MethodModelingParameterDecisionModel",
+        "ResearchDecisionPackageModel"
+      ],
+      "validation_command": "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_campaign\\tests\\test_research_decision.py -q",
+      "authoritative_refs": [
+        "workflow-scores.candidate-workflows.rq.mission.thermochemistry.scope"
+      ],
+      "side_effect_level": "P0",
+      "qualification_ceiling": "engineering_validation_only"
+    },
+    {
+      "entry_id": "fixture.campaign.method_modeling_parameter_adsorption",
+      "path": "fixtures/campaign/method_modeling_parameter_adsorption.json",
+      "media_type": "application/json",
+      "owner_package": "chem_compute_campaign",
+      "payload_kind": "method_modeling_parameter_decision",
+      "expected_behavior": "Binds adsorption method, modeling, and parameter decisions to explicit source-backed refs.",
+      "contract_refs": [
+        "chem_compute_campaign.scientific_decision.v1",
+        "ResearchQuestionModel",
+        "ResearchContextPackageModel",
+        "CandidateWorkflowSetModel",
+        "WorkflowScoreMatrixModel",
+        "MethodModelingParameterDecisionModel",
+        "ResearchDecisionPackageModel"
+      ],
+      "validation_command": "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_campaign\\tests\\test_research_decision.py -q",
+      "authoritative_refs": [
+        "method-modeling-parameters.candidate.rq.mission.adsorption.co2.ni111.01.structure_preview_only"
+      ],
+      "side_effect_level": "P0",
+      "qualification_ceiling": "engineering_validation_only"
+    },
+    {
+      "entry_id": "fixture.campaign.parameter_missing_source_blocked",
+      "path": "fixtures/campaign/parameter_missing_source_blocked.json",
+      "media_type": "application/json",
+      "owner_package": "chem_compute_campaign",
+      "payload_kind": "method_modeling_parameter_decision",
+      "expected_behavior": "Blocks real execution and final input compilation when parameter source parameter-decisions.candidate.rq.mission.adsorption.co2.ni111.01.structure_preview_only is absent.",
+      "contract_refs": [
+        "chem_compute_campaign.scientific_decision.v1",
+        "ResearchQuestionModel",
+        "ResearchContextPackageModel",
+        "CandidateWorkflowSetModel",
+        "WorkflowScoreMatrixModel",
+        "MethodModelingParameterDecisionModel",
+        "ResearchDecisionPackageModel"
+      ],
+      "validation_command": "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_campaign\\tests\\test_research_decision.py -q",
+      "authoritative_refs": [
+        "method-modeling-parameters.candidate.rq.mission.adsorption.co2.ni111.01.structure_preview_only"
+      ],
+      "side_effect_level": "P0",
+      "qualification_ceiling": "engineering_validation_only"
+    },
+    {
+      "entry_id": "fixture.campaign.research_decision_package_adsorption",
+      "path": "fixtures/campaign/research_decision_package_adsorption.json",
+      "media_type": "application/json",
+      "owner_package": "chem_compute_campaign",
+      "payload_kind": "research_decision_package",
+      "expected_behavior": "Compiles an evidence-bound adsorption ResearchDecisionPackage into a versioned typed TaskGraph while keeping final-input and execution approval false.",
+      "contract_refs": [
+        "ResearchQuestionModel",
+        "ResearchContextPackageModel",
+        "CandidateWorkflowSetModel",
+        "WorkflowScoreMatrixModel",
+        "MethodModelingParameterDecisionModel",
+        "ResearchDecisionPackageModel",
+        "ResearchDecisionTaskGraphModel"
+      ],
+      "validation_command": "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_campaign\\tests\\test_research_decision.py -q",
+      "authoritative_refs": [
+        "research-decision.rq.mission.adsorption.co2.ni111"
+      ],
+      "side_effect_level": "P0",
+      "qualification_ceiling": "engineering_validation_only"
+    },
+    {
+      "entry_id": "fixture.campaign.taskgraph_without_research_decision_forbidden",
+      "path": "fixtures/campaign/taskgraph_without_research_decision_forbidden.json",
+      "media_type": "application/json",
+      "owner_package": "chem_compute_campaign",
+      "payload_kind": "taskgraph_compile_denial",
+      "expected_behavior": "Denies TaskGraph compilation when ResearchDecisionPackageModel is omitted.",
+      "contract_refs": [
+        "ResearchQuestionModel",
+        "ResearchContextPackageModel",
+        "CandidateWorkflowSetModel",
+        "WorkflowScoreMatrixModel",
+        "MethodModelingParameterDecisionModel",
+        "ResearchDecisionPackageModel"
+      ],
+      "validation_command": "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_campaign\\tests\\test_research_decision.py -q",
+      "authoritative_refs": [
+        "compile_task_graph_from_research_decision"
+      ],
+      "side_effect_level": "P0",
+      "qualification_ceiling": "engineering_validation_only"
+    }
+  ]
+}

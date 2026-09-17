@@ -1,0 +1,18 @@
+{
+  "trajectory_id": "trajectory.fixture.md.diffusion",
+  "analysis_target": "Li+",
+  "frame_count": 120,
+  "time_window_ps": [0.0, 50.0],
+  "sampling_interval_ps": 0.42,
+  "replicate_count": 1,
+  "msd_slope_nm2_per_ps": 0.00126,
+  "diffusion_coefficient_candidate_cm2_s": 0.0000021,
+  "energy_drift_kj_per_mol_per_ns": 1.8,
+  "pbc_unwrapped": false,
+  "unit_system": "md_fixture_units",
+  "limitations": [
+    "fixture metrics only",
+    "single short trajectory",
+    "pbc unwrapping was not proven"
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "benchmark_id": "benchmark.fixture.ml.screen",
+  "metrics": {
+    "mae_ev": 0.31,
+    "r2": 0.62
+  },
+  "candidate_scores": [
+    {
+      "candidate_ref": "candidate.cat-001",
+      "score": 0.91,
+      "uncertainty": 0.22
+    },
+    {
+      "candidate_ref": "candidate.cat-002",
+      "score": 0.85,
+      "uncertainty": 0.3
+    },
+    {
+      "candidate_ref": "candidate.cat-003",
+      "score": 0.73,
+      "uncertainty": 0.41
+    }
+  ],
+  "limitations": [
+    "fixture benchmark only",
+    "single split metrics",
+    "no external evaluation result"
+  ]
+}

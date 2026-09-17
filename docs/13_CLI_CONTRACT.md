@@ -18,11 +18,15 @@ chem-compute dev verify
 chem-compute config show
 chem-compute plugin list
 chem-compute plugin inspect
+chem-compute mission create
+chem-compute decision review
 chem-compute validate schema
 chem-compute auth create-compute
 chem-compute run submit
 chem-compute run observe
+chem-compute run logs
 chem-compute run collect
+chem-compute run cancel
 chem-compute campaign plan
 chem-compute campaign submit
 chem-compute campaign status
@@ -34,6 +38,10 @@ chem-compute knowledge search
 chem-compute hypothesis create
 chem-compute hypothesis status
 chem-compute claim review
+chem-compute ops projection
+chem-compute ops repair-admit
+chem-compute ops repair-verify
+chem-compute ops repair-reenter
 chem-compute ops health
 ```
 
@@ -42,6 +50,7 @@ chem-compute ops health
 - CLI functions must be thin.
 - CLI must call application services, not implement scientific logic.
 - CLI output must support machine-readable JSON for automation.
+- `chem-compute ops projection` must expose a read-only projection gap audit covering result level, evidence ceiling, release-decision gaps, overclaim risks, and negative-result structure gaps.
 - Commands that may trigger real compute must require an authorization ID or authorization file.
 - Commands must log provenance events when they mutate state.
 

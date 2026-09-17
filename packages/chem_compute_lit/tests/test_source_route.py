@@ -30,8 +30,14 @@ def test_build_source_route_package_records_candidates_and_no_claim_boundary() -
 
     assert isinstance(package, SourceRoutePackage)
     assert package.route_id == "source-route.co2.adsorption"
+    assert package.source_route_package_id == "source-route.co2.adsorption"
     assert package.research_question_ref == "rq.mission.adsorption.co2.ni111"
+    assert package.query_context_ref == "rq.mission.adsorption.co2.ni111"
     assert package.provider_candidates == ["provider.crossref", "provider.openalex"]
+    assert package.selected_provider_ref == "provider.crossref"
+    assert package.entitlement_required is False
+    assert package.quality_policy_ref == "source-quality.default"
+    assert package.output_kind == "source_route_package"
     assert [candidate["source_ref"] for candidate in package.source_candidates] == [
         "doi:10.1038/s41929-023-01008-0",
         "doi:10.1021/example-editorial",
@@ -49,6 +55,34 @@ def test_build_source_route_package_records_candidates_and_no_claim_boundary() -
         "capability_promoted",
         "final_success",
     ]
+
+
+def test_source_route_package_records_source_policy_fields_and_rejection_reason() -> None:
+    request = _source_route_request()
+    source_candidates = list(request["source_candidates"])
+    source_candidates[1] = {
+        **source_candidates[1],
+        "source_type": "news",
+        "evidence_role": "parameter",
+    }
+    request["source_candidates"] = source_candidates
+
+    package = build_source_route_package(request)
+
+    primary_source = package.source_candidates[0]
+    assert primary_source["source_class"] == "primary_research"
+    assert primary_source["access_limit"] == "metadata_only"
+    assert primary_source["evidence_level"] == "primary_candidate"
+    assert primary_source["rejection_reason"] == ""
+
+    rejected_source = package.source_candidates[1]
+    assert rejected_source["source_class"] == "background_only"
+    assert rejected_source["access_limit"] == "metadata_only"
+    assert rejected_source["evidence_level"] == "background_only"
+    assert (
+        rejected_source["rejection_reason"]
+        == "background_only_source_cannot_support_claim_evidence"
+    )
 
 
 def test_evaluate_source_quality_gate_rejects_background_only_parameter_sources() -> None:

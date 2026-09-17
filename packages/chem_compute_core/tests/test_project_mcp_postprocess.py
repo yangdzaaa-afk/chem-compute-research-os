@@ -1,0 +1,186 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from _mcp_test_helpers import (
+    call_mcp_tool,
+    initialize_mcp,
+    mcp_request,
+    start_mcp_server,
+    write_minimal_vasp_input_set,
+)
+
+
+def test_wsl_runtime_mcp_lists_audited_commands_without_running_them() -> None:
+    process = start_mcp_server("wsl-runtime")
+    try:
+        initialize_mcp(process)
+        response = mcp_request(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": "wsl_list_commands", "arguments": {"filter": "vaspkit"}},
+            },
+        )
+        payload = json.loads(response["result"]["content"][0]["text"])
+
+        assert payload["status"] == "ok"
+        assert any(command["tool_id"] == "vaspkit" for command in payload["commands"])
+        assert "not product capability promotion" in payload["boundary"]
+    finally:
+        process.kill()
+
+
+def test_electronic_post_mcp_imports_pyprocar_from_dedicated_env() -> None:
+    process = start_mcp_server("electronic-post")
+    try:
+        initialize_mcp(process)
+        response = mcp_request(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {
+                    "name": "electronic_post_python_probe",
+                    "arguments": {"timeout_seconds": 120},
+                },
+            },
+        )
+        payload = json.loads(response["result"]["content"][0]["text"])
+        assert payload["status"] == "completed"
+        assert payload["libraries"]["pyprocar"]["available"] is True
+        assert payload["libraries"]["pyvista"]["available"] is True
+        assert payload["libraries"]["vtk"]["available"] is True
+    finally:
+        process.kill()
+
+
+def test_electronic_post_required_tools_parse_fixture_outputs(tmp_path: Path) -> None:
+    (tmp_path / "ACF.dat").write_text(
+        "# Bader Analysis\n    1 H 0 0 0 0.55 0 0 0\n    2 O 0 0 0 7.45 0 0 0\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "critic2.out").write_text(
+        "Critical point found\nBCP 1 rho 0.123\n", encoding="utf-8"
+    )
+    (tmp_path / "lobsterout").write_text(
+        "finished successfully\nTotal spilling: 1.5 %\n", encoding="utf-8"
+    )
+    (tmp_path / "phonopy.yaml").write_text("frequency: -0.2\nfrequency: 1.3\n", encoding="utf-8")
+    (tmp_path / "band.dat").write_text("0 1\n1 2\n", encoding="utf-8")
+    (tmp_path / "dos.dat").write_text("-1 0.1\n0 0.2\n", encoding="utf-8")
+    (tmp_path / "PROCAR").write_text(
+        "# of k-points: 1 # of bands: 2 # of ions: 1\n", encoding="utf-8"
+    )
+    (tmp_path / "wannier90.win").write_text(
+        "num_wann = 4\nbegin projections\nH:s\nend projections\n", encoding="utf-8"
+    )
+    (tmp_path / "wannier90.wout").write_text("Total spread 10.5\n", encoding="utf-8")
+
+    process = start_mcp_server("electronic-post")
+    try:
+        initialize_mcp(process)
+        bader = call_mcp_tool(
+            process, "bader_run_and_parse", {"workdir": str(tmp_path), "parse_only": True}, 1
+        )
+        critic2 = call_mcp_tool(
+            process, "critic2_run_and_parse", {"workdir": str(tmp_path), "parse_only": True}, 2
+        )
+        lobster = call_mcp_tool(
+            process, "lobster_run_and_parse", {"workdir": str(tmp_path), "parse_only": True}, 3
+        )
+        phonopy = call_mcp_tool(
+            process, "phonopy_run_and_parse", {"workdir": str(tmp_path), "parse_only": True}, 4
+        )
+        sumo = call_mcp_tool(
+            process, "sumo_band_dos_render", {"workdir": str(tmp_path), "parse_only": True}, 5
+        )
+        pyprocar = call_mcp_tool(
+            process, "pyprocar_band_dos_render", {"workdir": str(tmp_path), "parse_only": True}, 6
+        )
+        wannier = call_mcp_tool(
+            process, "wannier90_postprocess_check", {"workdir": str(tmp_path)}, 7
+        )
+        assert bader["status"] == "ok"
+        assert bader["summary"]["atom_count"] == 2
+        assert critic2["summary"]["critical_point_count"] == 1
+        assert lobster["summary"]["finished"] is True
+        assert phonopy["summary"]["imaginary_mode_count"] == 1
+        assert sumo["status"] == "ok"
+        assert pyprocar["status"] == "ok"
+        assert wannier["status"] == "ok"
+        assert wannier["summary"]["num_wann"] == 4
+    finally:
+        process.kill()
+
+
+def test_vaspkit_vtst_mcp_returns_profile_without_running_tools() -> None:
+    process = start_mcp_server("vaspkit-vtst")
+    try:
+        initialize_mcp(process)
+        response = mcp_request(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": "vaspkit_vtst_profile", "arguments": {}},
+            },
+        )
+        payload = json.loads(response["result"]["content"][0]["text"])
+
+        assert payload["status"] == "ok"
+        assert payload["remote"]["vaspkit_seen"] is True
+        assert "vtstscripts/1029" in payload["remote"]["module_hints"]
+        assert "not VASP completion" in payload["boundary"]
+    finally:
+        process.kill()
+
+
+def test_vaspkit_vtst_required_postprocess_tools_parse_fixtures(tmp_path: Path) -> None:
+    write_minimal_vasp_input_set(tmp_path)
+    (tmp_path / "DOSCAR").write_text(
+        "\n".join(["h"] * 5 + ["10 -10 3 5.5 1", "-1 0.1", "0 0.2", "1 0.3"]), encoding="utf-8"
+    )
+    (tmp_path / "EIGENVAL").write_text(
+        "\n".join(["h"] * 5 + ["2 1 2", "0 0 0 1", "1 4.0 1.0", "2 6.0 0.0"]), encoding="utf-8"
+    )
+    for image, energy, force in [("00", 0.0, 0.01), ("01", 0.4, 0.03), ("02", 0.1, 0.02)]:
+        image_dir = tmp_path / image
+        image_dir.mkdir()
+        (image_dir / "POSCAR").write_text(
+            (tmp_path / "POSCAR").read_text(encoding="utf-8"), encoding="utf-8"
+        )
+        (image_dir / "OSZICAR").write_text(
+            f" 1 F= {energy:.6E} E0= {energy:.6E} d E =-.1E-04\n", encoding="utf-8"
+        )
+        (image_dir / "OUTCAR").write_text(f" 0 0 0 0 0 {force}\n", encoding="utf-8")
+    (tmp_path / "neb.dat").write_text("0 0.0\n1 0.4\n2 0.1\n", encoding="utf-8")
+    process = start_mcp_server("vaspkit-vtst")
+    try:
+        initialize_mcp(process)
+        kpoints = call_mcp_tool(
+            process,
+            "vaspkit_generate_kpoints",
+            {"workdir": str(tmp_path), "mode": "slab-2d", "mesh": [3, 3, 5], "write": True},
+            1,
+        )
+        assert kpoints["status"] == "ok"
+        assert "3 3 1" in (tmp_path / "KPOINTS").read_text(encoding="utf-8")
+
+        dos = call_mcp_tool(process, "vaspkit_dos_postprocess", {"workdir": str(tmp_path)}, 2)
+        band = call_mcp_tool(process, "vaspkit_band_postprocess", {"workdir": str(tmp_path)}, 3)
+        neb = call_mcp_tool(process, "vaspkit_neb_postprocess", {"workdir": str(tmp_path)}, 4)
+        neb_check = call_mcp_tool(process, "vtst_neb_check", {"workdir": str(tmp_path)}, 5)
+        neb_summary = call_mcp_tool(process, "vtst_neb_summarize", {"workdir": str(tmp_path)}, 6)
+        assert dos["status"] == "ok"
+        assert band["status"] == "ok"
+        assert neb["barrier"] == 0.4
+        assert neb_check["status"] == "ok"
+        assert neb_summary["barrier"] == 0.4
+    finally:
+        process.kill()

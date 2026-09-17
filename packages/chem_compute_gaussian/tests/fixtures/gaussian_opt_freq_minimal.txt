@@ -1,0 +1,10 @@
+ Entering Gaussian System
+ # B3LYP/6-31G(d) Opt Freq
+
+ Chem Compute Gaussian opt freq fixture
+
+ SCF Done:  E(RB3LYP) =  -76.4000000000     A.U. after   10 cycles
+ Optimization completed.
+ Stationary point found.
+ Frequencies --   1000.0000  1500.0000  3650.0000
+ Normal termination of Gaussian 16 at Thu Jul 09 12:00:00 2026.

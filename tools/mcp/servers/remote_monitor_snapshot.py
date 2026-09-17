@@ -1,0 +1,1337 @@
+from __future__ import annotations
+
+import json
+import posixpath
+import re
+from datetime import UTC, datetime
+from typing import Any
+
+from chem_compute_core.monitor_snapshot import (
+    MONITOR_PROGRESS_MAX_ITEM_BYTES,
+    MonitorClockDomain,
+    MonitorFatalMarker,
+    MonitorImageObservation,
+    MonitorJobObservations,
+    MonitorLogObservation,
+    MonitorNodeObservation,
+    MonitorSnapshotReceipt,
+    MonitorSnapshotStatus,
+    MonitorSourceKind,
+    MonitorSourceObservation,
+    MonitorSourceStatus,
+    MonitorWarningClass,
+)
+from chem_compute_core.transport_observation import (
+    TransportExecutionLocation,
+    TransportKind,
+    TransportMissingPolicy,
+    TransportObservationError,
+    TransportOperation,
+    TransportPathDomain,
+    TransportPathObservation,
+    TransportPathStatus,
+    TransportReceiptStatus,
+)
+from chem_mcp_shared import (
+    PROJECT_ROOT,
+    REMOTE_PROJECT_ROOT,
+    JsonDict,
+    normalize_remote_target,
+    optional_string,
+    project_transport_receipt,
+    quote_linux,
+    remote_read_path_blocker,
+)
+
+from servers.vasp_text import OUTCAR_ERROR_PATTERNS, STDERR_ERROR_PATTERNS
+
+MONITOR_FRAME_PREFIX = "__CHEM_MONITOR_FRAME__"
+MONITOR_FRAME_VERSION = "v1"
+MONITOR_FRAME_MAX_PAYLOAD_BYTES = 16 * 1024 * 1024
+MONITOR_MAX_JOB_IDS = 64
+MONITOR_MAX_WORKDIRS = 32
+MONITOR_MAX_PARSER_WORKDIRS = 1
+MONITOR_MAX_IMAGES_PER_WORKDIR = 32
+MONITOR_TAIL_MAX_BYTES = 64 * 1024
+MONITOR_PARSER_TEXT_MAX_BYTES = 256 * 1024
+MONITOR_FILE_SENTINEL = "__CHEM_MONITOR_FILE_END__"
+MONITOR_PARSER_SCOPE_FAILURE_CLASS = "monitor_parser_files_require_one_workdir"
+MONITOR_ROOT_PARSER_FILES = (
+    ("INCAR", 64 * 1024),
+    ("runbook.md", 64 * 1024),
+    ("neb.dat", 64 * 1024),
+)
+MONITOR_IMAGE_PARSER_FILES = (
+    ("POSCAR", 64 * 1024),
+    ("CONTCAR", 64 * 1024),
+    ("OSZICAR", 64 * 1024),
+    ("OUTCAR", MONITOR_PARSER_TEXT_MAX_BYTES),
+)
+MONITOR_PROGRESS_TAIL_FIELDS = ("outcar_tail", "oszicar_tail", "vasp_err_tail")
+MONITOR_WARNING_PATTERNS = (
+    (
+        "OMP_STACKSIZE_OVERRIDDEN",
+        re.compile(r"\bOMP\s*:\s*Warning\s+#181\b", re.IGNORECASE),
+    ),
+    (
+        "KMP_RUNTIME_WARNING",
+        re.compile(r"\bKMP(?:_[A-Z0-9_]+)?\s*:\s*Warning\b", re.IGNORECASE),
+    ),
+)
+_OUTCAR_FATAL_MARKERS = {marker for marker, _pattern in OUTCAR_ERROR_PATTERNS}
+MONITOR_FATAL_PATTERNS = (
+    *OUTCAR_ERROR_PATTERNS,
+    *(
+        (marker, pattern)
+        for marker, pattern in STDERR_ERROR_PATTERNS
+        if marker not in _OUTCAR_FATAL_MARKERS
+    ),
+)
+MONITOR_FRAME_SOURCES = {
+    "queue",
+    "nodes",
+    "partitions",
+    "scontrol",
+    "sacct",
+    "progress",
+    "log",
+    "images",
+    "parser_guard",
+    "parser_file",
+    "image_file",
+}
+MONITOR_FRAME_STATUSES = {"observed", "missing", "failed", "not_applicable"}
+SOURCE_KINDS = {
+    "queue": MonitorSourceKind.QUEUE,
+    "nodes": MonitorSourceKind.NODES,
+    "partitions": MonitorSourceKind.PARTITIONS,
+    "scontrol": MonitorSourceKind.JOB_DETAIL,
+    "sacct": MonitorSourceKind.ACCOUNTING,
+    "progress": MonitorSourceKind.VASP_PROGRESS,
+    "log": MonitorSourceKind.LOG,
+    "images": MonitorSourceKind.IMAGE_DISCOVERY,
+    "parser_guard": MonitorSourceKind.TRANSPORT_PROTOCOL,
+    "parser_file": MonitorSourceKind.LOG,
+    "image_file": MonitorSourceKind.LOG,
+    "protocol": MonitorSourceKind.TRANSPORT_PROTOCOL,
+}
+
+
+class MonitorFrameDecodeError(ValueError):
+    def __init__(self, message: str, frames: list[JsonDict]) -> None:
+        super().__init__(message)
+        self.frames = tuple(dict(frame) for frame in frames)
+
+
+def parse_remote_vasp_monitor_frames(stdout: str | bytes) -> list[JsonDict]:
+    raw = stdout if isinstance(stdout, bytes) else stdout.encode("utf-8")
+    offset = 0
+    frames: list[JsonDict] = []
+    while offset < len(raw):
+        header_end = raw.find(b"\n", offset)
+        if header_end < 0:
+            raise MonitorFrameDecodeError("monitor frame header is not newline terminated", frames)
+        try:
+            header = raw[offset:header_end].removesuffix(b"\r").decode("ascii")
+        except UnicodeDecodeError as exc:
+            raise MonitorFrameDecodeError("monitor frame header must be ASCII", frames) from exc
+        fields = header.split("|")
+        if len(fields) != 9:
+            raise MonitorFrameDecodeError("monitor frame header has an invalid field count", frames)
+        prefix, version, source, key_hex, status, started_hex, completed_hex, failure_hex, size = (
+            fields
+        )
+        if prefix != MONITOR_FRAME_PREFIX or version != MONITOR_FRAME_VERSION:
+            raise MonitorFrameDecodeError("monitor frame prefix or version is invalid", frames)
+        if source not in MONITOR_FRAME_SOURCES or status not in MONITOR_FRAME_STATUSES:
+            raise MonitorFrameDecodeError("monitor frame source or status is invalid", frames)
+        try:
+            payload_size = int(size)
+        except ValueError as exc:
+            raise MonitorFrameDecodeError("monitor frame payload size is invalid", frames) from exc
+        if payload_size < 0 or payload_size > MONITOR_FRAME_MAX_PAYLOAD_BYTES:
+            raise MonitorFrameDecodeError("monitor frame payload exceeds its byte limit", frames)
+        try:
+            key = _decode_hex(key_hex, "key")
+            started = _decode_hex(started_hex, "started_at")
+            completed = _decode_hex(completed_hex, "completed_at")
+            failure = _decode_hex(failure_hex, "failure_class")
+        except ValueError as exc:
+            raise MonitorFrameDecodeError(str(exc), frames) from exc
+        if (status == "failed") != bool(failure):
+            raise MonitorFrameDecodeError("monitor frame failure status and class disagree", frames)
+        payload_start = header_end + 1
+        payload_end = payload_start + payload_size
+        if payload_end > len(raw):
+            raise MonitorFrameDecodeError("monitor frame payload is truncated", frames)
+        payload = raw[payload_start:payload_end].decode("utf-8", errors="replace")
+        if raw[payload_end : payload_end + 2] == b"\r\n":
+            offset = payload_end + 2
+        elif raw[payload_end : payload_end + 1] == b"\n":
+            offset = payload_end + 1
+        else:
+            raise MonitorFrameDecodeError("monitor frame payload delimiter is missing", frames)
+        file_metadata: JsonDict = {}
+        if source in {"parser_file", "image_file"}:
+            try:
+                key, payload, file_metadata = _decode_parser_file_frame(
+                    key=key,
+                    payload=payload,
+                    status=status,
+                )
+            except ValueError as exc:
+                raise MonitorFrameDecodeError(str(exc), frames) from exc
+        frames.append(
+            {
+                "source": source,
+                "key": key,
+                "source_id": source if not key else f"{source}:{key}",
+                "status": status,
+                "raw_started_at": started or None,
+                "raw_completed_at": completed or None,
+                "failure_class": failure or None,
+                "payload": payload,
+                **file_metadata,
+            }
+        )
+    return frames
+
+
+def _decode_hex(value: str, field: str) -> str:
+    try:
+        return bytes.fromhex(value).decode("utf-8") if value else ""
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise ValueError(f"monitor frame {field} is not valid UTF-8 hex") from exc
+
+
+def _decode_parser_file_frame(
+    *,
+    key: str,
+    payload: str,
+    status: str,
+) -> tuple[str, str, JsonDict]:
+    fields = key.split("|")
+    if len(fields) != 5 or fields[0] != "v1":
+        raise ValueError("monitor parser-file key is invalid")
+    requested_path = _decode_hex(fields[1], "parser_file_requested_path")
+    resolved_path = _decode_hex(fields[2], "parser_file_resolved_path")
+    try:
+        full_size_bytes = int(fields[3])
+    except ValueError as exc:
+        raise ValueError("monitor parser-file size is invalid") from exc
+    if full_size_bytes < 0 or fields[4] not in {"0", "1"}:
+        raise ValueError("monitor parser-file size or truncation is invalid")
+    truncated = fields[4] == "1"
+    if not requested_path:
+        raise ValueError("monitor parser-file requested path is empty")
+    if status == "observed":
+        if not resolved_path:
+            raise ValueError("observed monitor parser files require a resolved path")
+        if not payload.endswith(MONITOR_FILE_SENTINEL):
+            raise ValueError("monitor parser-file payload sentinel is missing")
+        payload = payload[: -len(MONITOR_FILE_SENTINEL)]
+        observed_size = len(payload.encode("utf-8"))
+        if full_size_bytes < observed_size or truncated != (full_size_bytes > observed_size):
+            raise ValueError("monitor parser-file size and truncation disagree")
+    else:
+        payload = ""
+    return (
+        requested_path,
+        payload,
+        {
+            "resolved_path": resolved_path or None,
+            "full_size_bytes": full_size_bytes,
+            "truncated": truncated,
+        },
+    )
+
+
+def _validated_unique_strings(arguments: JsonDict, field: str) -> list[str]:
+    values = [str(value) for value in arguments.get(field) or []]
+    max_items = MONITOR_MAX_JOB_IDS if field == "job_ids" else MONITOR_MAX_WORKDIRS
+    if any(not value.strip() for value in values):
+        raise ValueError(f"{field} cannot contain empty values")
+    if len(values) != len(set(values)):
+        raise ValueError(f"{field} must contain unique values")
+    if len(values) > max_items:
+        raise ValueError(f"{field} can contain at most {max_items} values")
+    return values
+
+
+def remote_vasp_monitor_snapshot(arguments: JsonDict) -> JsonDict:
+    from servers import remote_cluster as cluster
+
+    target = normalize_remote_target(optional_string(arguments.get("target")))
+    job_ids = _validated_unique_strings(arguments, "job_ids")
+    workdirs = _validated_unique_strings(arguments, "workdirs")
+    include_parser_files = bool(arguments.get("include_parser_files", False))
+    parser_scope_failure: str | None = None
+    if include_parser_files and len(workdirs) != MONITOR_MAX_PARSER_WORKDIRS:
+        parser_scope_failure = MONITOR_PARSER_SCOPE_FAILURE_CLASS
+        include_parser_files = False
+    observed_at = datetime.now(UTC)
+    if arguments.get("fixture_stdout") is None:
+        blockers = {
+            workdir: blocker
+            for workdir in workdirs
+            if (blocker := remote_read_path_blocker(workdir)) is not None
+        }
+        if blockers:
+            return _blocked_snapshot(
+                target=target,
+                observed_at=observed_at,
+                blockers=blockers,
+            )
+        run_snapshot_process = getattr(  # noqa: B009 - preserve the monkeypatch seam
+            cluster, "run_remote_snapshot_process"
+        )
+        execution = run_snapshot_process(
+            target=target,
+            remote_command="bash -lc "
+            + quote_linux(
+                build_remote_vasp_monitor_snapshot_script(
+                    job_ids,
+                    workdirs,
+                    int(arguments.get("lines") or 80),
+                    include_parser_files=include_parser_files,
+                )
+            ),
+            timeout_seconds=int(arguments.get("timeout_seconds") or 60),
+            tool_id="remote-vasp-monitor-snapshot",
+            side_effect_level="P3_remote_read",
+            observed_at=observed_at,
+            preserve_stdout_bytes=True,
+        )
+        raw_stdout = execution.pop("_stdout_bytes", None)
+        stdout: str | bytes = (
+            raw_stdout if isinstance(raw_stdout, bytes) else str(execution.get("stdout") or "")
+        )
+    else:
+        stdout = str(arguments.get("fixture_stdout") or "")
+        execution = {
+            "status": "fixture",
+            "tool_id": "remote-vasp-monitor-snapshot",
+            "stdout_truncated": False,
+            "stderr_truncated": False,
+        }
+    try:
+        frames = parse_remote_vasp_monitor_frames(stdout)
+    except MonitorFrameDecodeError as exc:
+        frames = [*exc.frames]
+        frames.append(
+            {
+                "source": "protocol",
+                "key": "",
+                "source_id": "monitor_frame_decoder",
+                "status": "failed",
+                "raw_started_at": None,
+                "raw_completed_at": None,
+                "failure_class": "monitor_frame_protocol_error",
+                "payload": "",
+            }
+        )
+    if parser_scope_failure is not None:
+        frames.append(
+            {
+                "source": "parser_guard",
+                "key": "scope",
+                "source_id": "parser_guard:scope",
+                "status": "failed",
+                "raw_started_at": None,
+                "raw_completed_at": None,
+                "failure_class": parser_scope_failure,
+                "payload": "",
+            }
+        )
+    frames = _ensure_frame_coverage(frames, job_ids=job_ids, workdirs=workdirs)
+    is_fixture = execution.get("status") == "fixture"
+    receipt_status = _transport_status(execution.get("status"))
+    if receipt_status == TransportReceiptStatus.FAILED and any(
+        frame.get("status") == "observed" for frame in frames
+    ):
+        failure_class = str(execution.get("failure_class") or "").strip()
+        frames.append(
+            {
+                "source": "protocol",
+                "key": "transport",
+                "source_id": "monitor_transport",
+                "status": "failed",
+                "raw_started_at": None,
+                "raw_completed_at": None,
+                "failure_class": failure_class or "remote_monitor_transport_failed",
+                "payload": "",
+            }
+        )
+        receipt_status = TransportReceiptStatus.PARTIAL
+    topology: dict[str, list[str]] = {}
+    queue_jobs: list[JsonDict] = []
+    raw_nodes: list[JsonDict] = []
+    for frame in frames:
+        if frame["status"] != "observed":
+            continue
+        if frame["source"] == "queue":
+            queue_jobs.extend(cluster.parse_squeue_rows(frame["payload"]))
+        elif frame["source"] == "nodes":
+            raw_nodes.extend(cluster.parse_sinfo_rows(frame["payload"]))
+        elif frame["source"] == "partitions":
+            topology.update(cluster.parse_partition_topology(frame["payload"]))
+    try:
+        nodes = _node_observations(cluster, raw_nodes, topology)
+    except (TypeError, ValueError):
+        _mark_observed_frames_failed(
+            frames,
+            source="nodes",
+            failure_class="monitor_nodes_projection_failed",
+        )
+        nodes = ()
+    try:
+        jobs = _job_observations(cluster, frames, job_ids)
+    except (TypeError, ValueError):
+        _mark_observed_frames_failed(
+            frames,
+            source_ids={f"scontrol:{job_id}" for job_id in job_ids}
+            | {f"sacct:{job_id}" for job_id in job_ids},
+            failure_class="monitor_jobs_projection_failed",
+        )
+        jobs = MonitorJobObservations(
+            requested_job_ids=tuple(job_ids),
+            lookup_by_job={job_id: None for job_id in job_ids},
+            errors_by_job={
+                job_id: TransportObservationError(
+                    failure_class="monitor_jobs_projection_failed",
+                    message="job detail projection failed",
+                    retryable=False,
+                )
+                for job_id in job_ids
+            },
+            accounting_by_job={job_id: None for job_id in job_ids},
+        )
+    try:
+        progress = _progress_observations(cluster, frames, transport_capped=not is_fixture)
+    except (TypeError, ValueError):
+        _mark_observed_frames_failed(
+            frames,
+            source="progress",
+            failure_class="monitor_progress_projection_failed",
+        )
+        progress = ()
+    try:
+        logs = _log_observations(frames, transport_capped=not is_fixture)
+    except (TypeError, ValueError):
+        _mark_observed_frames_failed(
+            frames,
+            source_ids={
+                str(frame["source_id"])
+                for frame in frames
+                if frame.get("source") in {"log", "parser_file", "image_file"}
+            },
+            failure_class="monitor_logs_projection_failed",
+        )
+        logs = ()
+    try:
+        images = _image_observations(frames)
+    except (TypeError, ValueError):
+        _mark_observed_frames_failed(
+            frames,
+            source="images",
+            failure_class="monitor_images_projection_failed",
+        )
+        images = ()
+    sources = tuple(_source_observation(frame) for frame in frames)
+    all_logs = tuple([*logs, *(log for image in images for log in image.logs)])
+    warnings, fatals = _classify_markers(all_logs, progress)
+    parser_path_observations = tuple(
+        _parser_file_log_observation(frame).path_observation
+        for frame in frames
+        if frame["source"] in {"parser_file", "image_file"}
+    )
+    path_observations = tuple(
+        [
+            *_progress_paths(progress),
+            *(log.path_observation for log in logs if log.source_ref.startswith("log:")),
+        ]
+        + [image.workdir_observation for image in images]
+        + [*parser_path_observations]
+    )
+    transport = project_transport_receipt(
+        execution,
+        operation=TransportOperation.SNAPSHOT,
+        execution_location=TransportExecutionLocation.FIXTURE
+        if is_fixture
+        else TransportExecutionLocation.REMOTE_TARGET,
+        transport=TransportKind.FIXTURE if is_fixture else TransportKind.SSH_COMMAND,
+        target=target,
+        client_workdir=None if is_fixture else str(execution.get("client_workdir") or PROJECT_ROOT),
+        observations=path_observations,
+        observed_at=observed_at,
+        receipt_status=receipt_status,
+        limitations=("single_bounded_monitor_batch",),
+    )["transport_receipt"]
+    snapshot = MonitorSnapshotReceipt(
+        snapshot_id=f"monitor-snapshot:{observed_at.isoformat()}",
+        observed_at=observed_at,
+        target=target,
+        status=_snapshot_status(receipt_status, sources, path_observations),
+        transport_receipt=transport,
+        sources=sources,
+        queue={"jobs": queue_jobs},
+        partition_topology=topology,
+        nodes=nodes,
+        jobs=jobs,
+        progress=progress,
+        logs=logs,
+        images=images,
+        warning_classes=warnings,
+        fatal_markers=fatals,
+    )
+    return snapshot.model_dump(mode="json")
+
+
+def build_remote_vasp_monitor_snapshot_script(
+    job_ids: list[str],
+    workdirs: list[str],
+    lines: int,
+    *,
+    include_parser_files: bool = False,
+) -> str:
+    from servers import remote_cluster as cluster
+
+    lines = max(1, min(lines, 500))
+    commands = [
+        _emit_command(
+            "queue",
+            "",
+            "monitor_queue_command_failed",
+            "squeue -h -o '%i|%P|%j|%u|%T|%M|%D|%R|%Z'",
+        ),
+        _emit_command(
+            "nodes",
+            "",
+            "monitor_nodes_command_failed",
+            "sinfo -h -N -o '%N|%t|%c|%C|%E'",
+        ),
+        _emit_command(
+            "partitions",
+            "",
+            "monitor_partitions_command_failed",
+            "scontrol show partition -o",
+        ),
+    ]
+    for job_id in job_ids:
+        commands.extend(
+            [
+                _emit_command(
+                    "scontrol",
+                    job_id,
+                    "scheduler_job_lookup_failed",
+                    f"scontrol show job {quote_linux(job_id)} -o",
+                ),
+                _emit_command(
+                    "sacct",
+                    job_id,
+                    "scheduler_accounting_lookup_failed",
+                    "sacct -j "
+                    + quote_linux(job_id)
+                    + " --format=JobID,JobName,State,ExitCode,NodeList,WorkDir -P -n",
+                ),
+            ]
+        )
+    for workdir in workdirs:
+        commands.append(
+            _emit_command(
+                "progress",
+                workdir,
+                "remote_vasp_progress_failed",
+                cluster.build_remote_vasp_progress_script([workdir], lines),
+            )
+        )
+        commands.append(
+            _emit_command(
+                "images",
+                workdir,
+                "remote_neb_image_discovery_failed",
+                _guarded_image_script(workdir),
+            )
+        )
+        for name in ("OUTCAR", "OSZICAR", "vasp.err"):
+            commands.append(
+                _emit_command(
+                    "log",
+                    posixpath.join(workdir, name),
+                    "remote_log_tail_failed",
+                    _guarded_tail_script(workdir, name, lines),
+                )
+            )
+        if include_parser_files:
+            commands.append(_guarded_root_parser_file_frames_script(workdir))
+            commands.append(_guarded_image_parser_file_frames_script(workdir))
+    return "\n".join(
+        [
+            "set +e",
+            "export LC_ALL=C",
+            "hex_text() { printf '%s' \"$1\" | od -An -v -tx1 | tr -d ' \\n'; }",
+            "emit_monitor_frame() {",
+            "  source=$1; key=$2; failure_class=$3; shift 3",
+            "  started=$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+            '  payload=$("$@" 2>&1); rc=$?',
+            "  completed=$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+            '  if [ "$rc" -eq 0 ]; then status=observed; failure=; '
+            'elif [ "$rc" -eq 44 ]; then status=missing; failure=; '
+            "else status=failed; failure=$failure_class; fi",
+            "  size=$(printf '%s' \"$payload\" | wc -c | tr -d ' ')",
+            "  printf '__CHEM_MONITOR_FRAME__|v1|%s|%s|%s|%s|%s|%s|%s\\n' "
+            '"$source" "$(hex_text "$key")" "$status" '
+            '"$(hex_text "$started")" "$(hex_text "$completed")" '
+            '"$(hex_text "$failure")" "$size"',
+            "  printf '%s\\n' \"$payload\"",
+            "}",
+            *commands,
+        ]
+    )
+
+
+def _emit_command(source: str, key: str, failure_class: str, command: str) -> str:
+    return " ".join(
+        [
+            "emit_monitor_frame",
+            quote_linux(source),
+            quote_linux(key),
+            quote_linux(failure_class),
+            "bash",
+            "-lc",
+            quote_linux(command),
+        ]
+    )
+
+
+def _guarded_workdir_prefix(workdir: str) -> list[str]:
+    return [
+        f"requested_root={quote_linux(REMOTE_PROJECT_ROOT)}",
+        f"requested_workdir={quote_linux(workdir)}",
+        'resolved_root=$(readlink -f -- "$requested_root") || exit 45',
+        'resolved_workdir=$(readlink -f -- "$requested_workdir") || exit 44',
+        'case "$resolved_workdir" in "$resolved_root"|"$resolved_root"/*) ;; *) exit 45 ;; esac',
+        '[ -d "$resolved_workdir" ] || exit 44',
+    ]
+
+
+def _guarded_tail_script(workdir: str, name: str, lines: int) -> str:
+    return "\n".join(
+        [
+            *_guarded_workdir_prefix(workdir),
+            f'file="$resolved_workdir/{name}"',
+            '[ -f "$file" ] || exit 44',
+            f'tail -n {lines} -- "$file" | tail -c {MONITOR_TAIL_MAX_BYTES}',
+        ]
+    )
+
+
+def _guarded_image_script(workdir: str) -> str:
+    return "\n".join(
+        [
+            *_guarded_workdir_prefix(workdir),
+            "find \"$resolved_workdir\" -mindepth 1 -maxdepth 1 -type d -printf '%f\\n' "
+            "| awk '/^[0-9]+$/' | sort -V",
+        ]
+    )
+
+
+def _guarded_root_parser_file_frames_script(workdir: str) -> str:
+    return _guarded_parser_file_frames_script(
+        workdir,
+        source="parser_file",
+        file_specs=MONITOR_ROOT_PARSER_FILES,
+        image_loop=False,
+    )
+
+
+def _guarded_image_parser_file_frames_script(workdir: str) -> str:
+    return _guarded_parser_file_frames_script(
+        workdir,
+        source="image_file",
+        file_specs=MONITOR_IMAGE_PARSER_FILES,
+        image_loop=True,
+    )
+
+
+def _guarded_parser_file_frames_script(
+    workdir: str,
+    *,
+    source: str,
+    file_specs: tuple[tuple[str, int], ...],
+    image_loop: bool,
+) -> str:
+    spec_words = " ".join(quote_linux(f"{name}:{limit}") for name, limit in file_specs)
+    capture_command = quote_linux(
+        f'tail -c "$2" -- "$1" && printf {quote_linux(MONITOR_FILE_SENTINEL)}'
+    )
+    lines = [*_guarded_workdir_prefix(workdir)]
+    if image_loop:
+        lines.extend(
+            [
+                "image_count=0",
+                "while IFS= read -r image_id; do",
+                "  image_count=$((image_count + 1))",
+                f'  if [ "$image_count" -gt {MONITOR_MAX_IMAGES_PER_WORKDIR} ]; then',
+                '    emit_monitor_frame parser_guard "$requested_workdir" '
+                "remote_neb_image_limit_exceeded bash -c " + quote_linux("exit 45"),
+                "    break",
+                "  fi",
+                '  requested_parent="$requested_workdir/$image_id"',
+                '  resolved_parent="$resolved_workdir/$image_id"',
+            ]
+        )
+    else:
+        lines.extend(
+            [
+                'requested_parent="$requested_workdir"',
+                'resolved_parent="$resolved_workdir"',
+            ]
+        )
+    lines.extend(
+        [
+            f"  for file_spec in {spec_words}; do"
+            if image_loop
+            else f"for file_spec in {spec_words}; do",
+            "    name=${file_spec%%:*}" if image_loop else "  name=${file_spec%%:*}",
+            "    limit=${file_spec##*:}" if image_loop else "  limit=${file_spec##*:}",
+            '    requested_file="$requested_parent/$name"'
+            if image_loop
+            else '  requested_file="$requested_parent/$name"',
+            '    candidate_file="$resolved_parent/$name"'
+            if image_loop
+            else '  candidate_file="$resolved_parent/$name"',
+            '    if [ -L "$candidate_file" ]; then'
+            if image_loop
+            else '  if [ -L "$candidate_file" ]; then',
+            '      resolved_file=$(readlink -f -- "$candidate_file")'
+            if image_loop
+            else '    resolved_file=$(readlink -f -- "$candidate_file")',
+            '      [ -n "$resolved_file" ] || resolved_file="$candidate_file"'
+            if image_loop
+            else '    [ -n "$resolved_file" ] || resolved_file="$candidate_file"',
+            '      key="v1|$(hex_text "$requested_file")|$(hex_text "$resolved_file")|0|0"'
+            if image_loop
+            else '    key="v1|$(hex_text "$requested_file")|$(hex_text "$resolved_file")|0|0"',
+            f'      emit_monitor_frame {source} "$key" remote_vasp_parser_file_symlink_rejected bash -c {quote_linux("exit 45")}'
+            if image_loop
+            else f'    emit_monitor_frame {source} "$key" remote_vasp_parser_file_symlink_rejected bash -c {quote_linux("exit 45")}',
+            "      continue" if image_loop else "    continue",
+            "    fi" if image_loop else "  fi",
+            '    resolved_file=$(readlink -f -- "$candidate_file")'
+            if image_loop
+            else '  resolved_file=$(readlink -f -- "$candidate_file")',
+            '    if [ ! -e "$candidate_file" ]; then'
+            if image_loop
+            else '  if [ ! -e "$candidate_file" ]; then',
+            '      resolved_file="$candidate_file"'
+            if image_loop
+            else '    resolved_file="$candidate_file"',
+            '      key="v1|$(hex_text "$requested_file")|$(hex_text "$resolved_file")|0|0"'
+            if image_loop
+            else '    key="v1|$(hex_text "$requested_file")|$(hex_text "$resolved_file")|0|0"',
+            f'      emit_monitor_frame {source} "$key" remote_vasp_parser_file_read_failed bash -c {quote_linux("exit 44")}'
+            if image_loop
+            else f'    emit_monitor_frame {source} "$key" remote_vasp_parser_file_read_failed bash -c {quote_linux("exit 44")}',
+            "      continue" if image_loop else "    continue",
+            "    fi" if image_loop else "  fi",
+            '    case "$resolved_file" in "$resolved_root"|"$resolved_root"/*) ;; *)'
+            if image_loop
+            else '  case "$resolved_file" in "$resolved_root"|"$resolved_root"/*) ;; *)',
+            '      key="v1|$(hex_text "$requested_file")|$(hex_text "$resolved_file")|0|0"'
+            if image_loop
+            else '    key="v1|$(hex_text "$requested_file")|$(hex_text "$resolved_file")|0|0"',
+            f'      emit_monitor_frame {source} "$key" remote_path_root_escape bash -c {quote_linux("exit 45")}'
+            if image_loop
+            else f'    emit_monitor_frame {source} "$key" remote_path_root_escape bash -c {quote_linux("exit 45")}',
+            "      continue ;;" if image_loop else "    continue ;;",
+            "    esac" if image_loop else "  esac",
+            '    if [ ! -f "$resolved_file" ]; then'
+            if image_loop
+            else '  if [ ! -f "$resolved_file" ]; then',
+            '      key="v1|$(hex_text "$requested_file")|$(hex_text "$resolved_file")|0|0"'
+            if image_loop
+            else '    key="v1|$(hex_text "$requested_file")|$(hex_text "$resolved_file")|0|0"',
+            f'      emit_monitor_frame {source} "$key" remote_vasp_parser_file_read_failed bash -c {quote_linux("exit 44")}'
+            if image_loop
+            else f'    emit_monitor_frame {source} "$key" remote_vasp_parser_file_read_failed bash -c {quote_linux("exit 44")}',
+            "      continue" if image_loop else "    continue",
+            "    fi" if image_loop else "  fi",
+            '    size=$(wc -c < "$resolved_file" | tr -d " ")'
+            if image_loop
+            else '  size=$(wc -c < "$resolved_file" | tr -d " ")',
+            '    if [ "$size" -gt "$limit" ]; then truncated=1; else truncated=0; fi'
+            if image_loop
+            else '  if [ "$size" -gt "$limit" ]; then truncated=1; else truncated=0; fi',
+            '    key="v1|$(hex_text "$requested_file")|$(hex_text "$resolved_file")|$size|$truncated"'
+            if image_loop
+            else '  key="v1|$(hex_text "$requested_file")|$(hex_text "$resolved_file")|$size|$truncated"',
+            f'    emit_monitor_frame {source} "$key" remote_vasp_parser_file_read_failed bash -c {capture_command} _ "$resolved_file" "$limit"'
+            if image_loop
+            else f'  emit_monitor_frame {source} "$key" remote_vasp_parser_file_read_failed bash -c {capture_command} _ "$resolved_file" "$limit"',
+            "  done" if image_loop else "done",
+        ]
+    )
+    if image_loop:
+        lines.extend(
+            [
+                "done < <(",
+                "  find \"$resolved_workdir\" -mindepth 1 -maxdepth 1 -type d -printf '%f\\n' "
+                "| awk '/^[0-9]+$/' | sort -V",
+                ")",
+            ]
+        )
+    return "\n".join(lines)
+
+
+def _blocked_snapshot(*, target: str, observed_at: datetime, blockers: dict[str, str]) -> JsonDict:
+    observations = tuple(
+        TransportPathObservation(
+            logical_name="vasp_workdir",
+            path_domain=TransportPathDomain.REMOTE_POSIX,
+            requested_path=workdir,
+            resolved_path=None,
+            missing_policy=TransportMissingPolicy.REPORT,
+            status=TransportPathStatus.FAILED,
+            exists=None,
+            error=TransportObservationError(
+                failure_class=blocker,
+                message="remote monitor request was rejected before transport",
+                retryable=False,
+            ),
+        )
+        for workdir, blocker in blockers.items()
+    )
+    receipt = project_transport_receipt(
+        {"status": "BLOCK"},
+        operation=TransportOperation.SNAPSHOT,
+        execution_location=TransportExecutionLocation.REMOTE_TARGET,
+        transport=TransportKind.SSH_COMMAND,
+        target=target,
+        client_workdir=str(PROJECT_ROOT),
+        observations=observations,
+        observed_at=observed_at,
+        receipt_status=TransportReceiptStatus.BLOCKED,
+        limitations=("rejected_before_transport",),
+    )["transport_receipt"]
+    return MonitorSnapshotReceipt(
+        snapshot_id=f"monitor-snapshot:{observed_at.isoformat()}",
+        observed_at=observed_at,
+        target=target,
+        status=MonitorSnapshotStatus.BLOCKED,
+        transport_receipt=receipt,
+    ).model_dump(mode="json")
+
+
+def _ensure_frame_coverage(
+    frames: list[JsonDict], *, job_ids: list[str], workdirs: list[str]
+) -> list[JsonDict]:
+    expected = {"queue", "nodes", "partitions"}
+    expected.update(f"{source}:{job_id}" for job_id in job_ids for source in ("scontrol", "sacct"))
+    expected.update(
+        f"{source}:{workdir}" for workdir in workdirs for source in ("progress", "images")
+    )
+    present = {str(frame["source_id"]) for frame in frames}
+    for source_id in sorted(expected - present):
+        source, _, key = source_id.partition(":")
+        frames.append(
+            {
+                "source": source,
+                "key": key,
+                "source_id": source_id,
+                "status": "failed",
+                "raw_started_at": None,
+                "raw_completed_at": None,
+                "failure_class": "monitor_source_missing",
+                "payload": "",
+            }
+        )
+    return frames
+
+
+def _mark_observed_frames_failed(
+    frames: list[JsonDict],
+    *,
+    failure_class: str,
+    source: str | None = None,
+    source_ids: set[str] | None = None,
+) -> None:
+    """Turn projection errors into source-local failures without losing other frames."""
+
+    for frame in frames:
+        if frame.get("status") != "observed":
+            continue
+        if source is not None and frame.get("source") != source:
+            continue
+        if source_ids is not None and str(frame.get("source_id")) not in source_ids:
+            continue
+        frame["status"] = "failed"
+        frame["failure_class"] = failure_class
+        frame["payload"] = ""
+
+
+def _source_observation(frame: JsonDict) -> MonitorSourceObservation:
+    status = MonitorSourceStatus(str(frame["status"]))
+    error = (
+        TransportObservationError(
+            failure_class=str(frame["failure_class"]),
+            message=f"{frame['source']} monitor observation failed",
+            retryable=False,
+        )
+        if status == MonitorSourceStatus.FAILED
+        else None
+    )
+    return MonitorSourceObservation(
+        source_id=str(frame["source_id"]),
+        kind=SOURCE_KINDS[str(frame["source"])],
+        required=str(frame["source"]) not in {"log", "images", "parser_file", "image_file"},
+        status=status,
+        raw_started_at=frame.get("raw_started_at"),
+        raw_completed_at=frame.get("raw_completed_at"),
+        clock_domain=MonitorClockDomain.REMOTE_HOST,
+        comparable_to_observed_at=False,
+        error=error,
+    )
+
+
+def _node_observations(
+    cluster: Any, rows: list[JsonDict], topology: dict[str, list[str]]
+) -> tuple[MonitorNodeObservation, ...]:
+    nodes = cluster.dedupe_sinfo_nodes(rows)
+    cluster.apply_partition_topology(nodes, topology)
+    result = []
+    for node in nodes:
+        parts = [
+            cluster.positive_int(value, default=-1)
+            for value in str(node.get("cpu_state") or "").split("/")
+        ]
+        if len(parts) != 4 or any(value < 0 for value in parts):
+            raise ValueError("monitor node CPU state is malformed")
+        allocated, idle, other, total = parts
+        result.append(
+            MonitorNodeObservation(
+                physical_node_id=str(node.get("node") or ""),
+                state=str(node.get("state") or ""),
+                partitions=tuple(node.get("partitions") or []),
+                allocated_cpus=allocated,
+                idle_cpus=idle,
+                other_cpus=other,
+                total_cpus=total,
+                is_full_node_idle=cluster.node_is_full_node_eligible(node),
+                eligibility_reason=str(node.get("eligible_reason") or "cpu_state_not_fully_free"),
+                raw_cpu_state=str(node.get("cpu_state") or ""),
+            )
+        )
+    return tuple(result)
+
+
+def _job_observations(
+    cluster: Any, frames: list[JsonDict], job_ids: list[str]
+) -> MonitorJobObservations:
+    lookup: dict[str, JsonDict | None] = {}
+    accounting: dict[str, JsonDict | None] = {}
+    errors: dict[str, TransportObservationError] = {}
+    for job_id in job_ids:
+        scontrol = next(
+            (frame for frame in frames if frame["source_id"] == f"scontrol:{job_id}"), None
+        )
+        sacct = next((frame for frame in frames if frame["source_id"] == f"sacct:{job_id}"), None)
+        primary = (
+            cluster.enrich_job_detail_paths(cluster.parse_scontrol_jobs(scontrol["payload"]))
+            if scontrol and scontrol["status"] == "observed"
+            else []
+        )
+        account_rows = (
+            cluster.parse_sacct_jobs(sacct["payload"])
+            if sacct and sacct["status"] == "observed"
+            else []
+        )
+        account = next((row for row in account_rows if str(row.get("JobId")) == job_id), None)
+        found = next((row for row in primary if str(row.get("JobId")) == job_id), None) or account
+        lookup[job_id] = found
+        accounting[job_id] = account
+        if found is None:
+            failure = next(
+                (
+                    frame.get("failure_class")
+                    for frame in (scontrol, sacct)
+                    if frame and frame.get("failure_class")
+                ),
+                "scheduler_job_not_found",
+            )
+            errors[job_id] = TransportObservationError(
+                failure_class=str(failure),
+                message="scheduler did not return the requested job",
+                retryable=False,
+            )
+    return MonitorJobObservations(
+        requested_job_ids=tuple(job_ids),
+        lookup_by_job=lookup,
+        errors_by_job=errors,
+        accounting_by_job=accounting,
+    )
+
+
+def _truncate_utf8_tail(value: str, max_bytes: int) -> tuple[str, bool]:
+    encoded = value.encode("utf-8")
+    if len(encoded) <= max_bytes:
+        return value, False
+    if max_bytes <= 0:
+        return "", bool(encoded)
+    return encoded[-max_bytes:].decode("utf-8", errors="ignore"), True
+
+
+def _json_size_bytes(value: object) -> int:
+    return len(
+        json.dumps(
+            value,
+            ensure_ascii=False,
+            separators=(",", ":"),
+            sort_keys=True,
+        ).encode("utf-8")
+    )
+
+
+def _bounded_progress_task(task: JsonDict, *, transport_capped: bool) -> JsonDict:
+    bounded = dict(task)
+    tails: dict[str, str] = {}
+    for field in MONITOR_PROGRESS_TAIL_FIELDS:
+        raw_tail = str(task.get(field) or "")
+        tail, truncated = _truncate_utf8_tail(raw_tail, MONITOR_TAIL_MAX_BYTES)
+        bounded[field] = tail
+        bounded[f"{field}_truncated"] = truncated or (
+            transport_capped and len(raw_tail.encode("utf-8")) >= MONITOR_TAIL_MAX_BYTES
+        )
+        tails[field] = tail
+    if _json_size_bytes(bounded) <= MONITOR_PROGRESS_MAX_ITEM_BYTES:
+        return bounded
+
+    empty = dict(bounded)
+    for field in MONITOR_PROGRESS_TAIL_FIELDS:
+        empty[field] = ""
+        empty[f"{field}_truncated"] = bool(tails[field]) or bool(bounded[f"{field}_truncated"])
+    if _json_size_bytes(empty) > MONITOR_PROGRESS_MAX_ITEM_BYTES:
+        raise ValueError("monitor progress metadata exceeds its byte limit")
+
+    best = empty
+    low = 0
+    high = max((len(value.encode("utf-8")) for value in tails.values()), default=0)
+    while low <= high:
+        byte_limit = (low + high) // 2
+        candidate = dict(bounded)
+        for field, value in tails.items():
+            tail, truncated = _truncate_utf8_tail(value, byte_limit)
+            candidate[field] = tail
+            candidate[f"{field}_truncated"] = truncated or bool(bounded[f"{field}_truncated"])
+        if _json_size_bytes(candidate) <= MONITOR_PROGRESS_MAX_ITEM_BYTES:
+            best = candidate
+            low = byte_limit + 1
+        else:
+            high = byte_limit - 1
+    return best
+
+
+def _progress_observations(
+    cluster: Any,
+    frames: list[JsonDict],
+    *,
+    transport_capped: bool,
+) -> tuple[JsonDict, ...]:
+    tasks: list[JsonDict] = []
+    for frame in frames:
+        if frame["source"] == "progress" and frame["status"] == "observed":
+            tasks.extend(
+                cluster.ensure_vasp_progress_task_coverage(
+                    [frame["key"]], cluster.parse_remote_vasp_progress(frame["payload"])
+                )
+            )
+    return tuple(_bounded_progress_task(task, transport_capped=transport_capped) for task in tasks)
+
+
+def _path(
+    path: str,
+    logical_name: str,
+    *,
+    resolved_path: str | None = None,
+    size: int | None = None,
+    status: TransportPathStatus = TransportPathStatus.OBSERVED,
+    missing_policy: TransportMissingPolicy = TransportMissingPolicy.REPORT,
+    failure_class: str | None = None,
+) -> TransportPathObservation:
+    return TransportPathObservation(
+        logical_name=logical_name,
+        path_domain=TransportPathDomain.REMOTE_POSIX,
+        requested_path=path,
+        resolved_path=(
+            resolved_path or path
+            if status == TransportPathStatus.OBSERVED
+            else resolved_path
+            if status == TransportPathStatus.FAILED
+            else None
+        ),
+        missing_policy=missing_policy,
+        status=status,
+        exists=True
+        if status == TransportPathStatus.OBSERVED
+        else False
+        if status == TransportPathStatus.MISSING
+        else None,
+        byte_size=size if status == TransportPathStatus.OBSERVED else None,
+        error=TransportObservationError(
+            failure_class=failure_class or "monitor_path_probe_failed",
+            message="monitor path observation failed",
+            retryable=False,
+        )
+        if status == TransportPathStatus.FAILED
+        else None,
+    )
+
+
+def _progress_paths(tasks: tuple[JsonDict, ...]) -> list[TransportPathObservation]:
+    observations: list[TransportPathObservation] = []
+    for task in tasks:
+        workdir = str(task.get("workdir") or "")
+        path_status = TransportPathStatus(str(task.get("path_status") or "observed"))
+        raw_task_error = task.get("error")
+        task_error: JsonDict = raw_task_error if isinstance(raw_task_error, dict) else {}
+        observations.append(
+            _path(
+                workdir,
+                "vasp_workdir",
+                resolved_path=optional_string(task.get("resolved_workdir")),
+                status=path_status,
+                missing_policy=TransportMissingPolicy.REQUIRED,
+                failure_class=str(task_error.get("failure_class") or "progress_path_probe_failed"),
+            )
+        )
+        for name, file_data in (task.get("files") or {}).items():
+            file_status = TransportPathStatus(
+                str(
+                    file_data.get("path_status")
+                    or ("observed" if file_data.get("exists") else "missing")
+                )
+            )
+            file_error = file_data.get("error") if isinstance(file_data.get("error"), dict) else {}
+            observations.append(
+                _path(
+                    str(file_data.get("requested_path") or posixpath.join(workdir, name)),
+                    str(name),
+                    resolved_path=optional_string(file_data.get("resolved_path")),
+                    size=file_data.get("size"),
+                    status=file_status,
+                    failure_class=str(
+                        file_error.get("failure_class") or "progress_file_probe_failed"
+                    ),
+                )
+            )
+    return observations
+
+
+def _log_observations(
+    frames: list[JsonDict], *, transport_capped: bool
+) -> tuple[MonitorLogObservation, ...]:
+    logs = []
+    for frame in frames:
+        if frame["source"] == "parser_file":
+            logs.append(_parser_file_log_observation(frame))
+            continue
+        if frame["source"] != "log":
+            continue
+        status = TransportPathStatus(str(frame["status"]))
+        path = str(frame["key"])
+        raw_tail = str(frame["payload"]) if status == TransportPathStatus.OBSERVED else ""
+        tail, truncated = _truncate_utf8_tail(raw_tail, MONITOR_TAIL_MAX_BYTES)
+        logs.append(
+            MonitorLogObservation(
+                logical_name=posixpath.basename(path),
+                source_ref=f"log:{path}",
+                path_observation=_path(
+                    path,
+                    posixpath.basename(path),
+                    size=len(tail.encode("utf-8")),
+                    status=status,
+                    failure_class=optional_string(frame.get("failure_class")),
+                ),
+                tail=tail,
+                truncated=truncated
+                or (transport_capped and len(raw_tail.encode("utf-8")) >= MONITOR_TAIL_MAX_BYTES),
+            )
+        )
+    return tuple(logs)
+
+
+def _parser_file_log_observation(frame: JsonDict) -> MonitorLogObservation:
+    status = TransportPathStatus(str(frame["status"]))
+    path = str(frame["key"])
+    tail = str(frame["payload"]) if status == TransportPathStatus.OBSERVED else ""
+    return MonitorLogObservation(
+        logical_name=posixpath.basename(path),
+        source_ref=f"{frame['source']}:{path}",
+        path_observation=_path(
+            path,
+            posixpath.basename(path),
+            resolved_path=optional_string(frame.get("resolved_path")),
+            size=int(frame.get("full_size_bytes") or 0),
+            status=status,
+            failure_class=optional_string(frame.get("failure_class")),
+        ),
+        tail=tail,
+        truncated=bool(frame.get("truncated", False)),
+    )
+
+
+def _image_observations(frames: list[JsonDict]) -> tuple[MonitorImageObservation, ...]:
+    images: list[MonitorImageObservation] = []
+    image_logs: dict[str, list[MonitorLogObservation]] = {}
+    for frame in frames:
+        if frame["source"] != "image_file":
+            continue
+        image_path = posixpath.dirname(str(frame["key"]))
+        image_logs.setdefault(image_path, []).append(_parser_file_log_observation(frame))
+    for frame in frames:
+        if frame["source"] != "images" or frame["status"] != "observed":
+            continue
+        image_ids = [
+            line.strip()
+            for line in str(frame["payload"]).splitlines()
+            if re.fullmatch(r"\d+", line.strip())
+        ]
+        for index, image_id in enumerate(image_ids):
+            role = (
+                "initial" if index == 0 else "final" if index == len(image_ids) - 1 else "internal"
+            )
+            image_path = posixpath.join(str(frame["key"]), image_id)
+            images.append(
+                MonitorImageObservation(
+                    image_id=image_id,
+                    role=role,
+                    workdir_observation=_path(image_path, "image_workdir"),
+                    logs=tuple(
+                        sorted(
+                            image_logs.get(image_path, []),
+                            key=lambda item: item.logical_name,
+                        )
+                    ),
+                )
+            )
+    return tuple(images)
+
+
+def _classify_markers(
+    logs: tuple[MonitorLogObservation, ...], progress: tuple[JsonDict, ...]
+) -> tuple[tuple[MonitorWarningClass, ...], tuple[MonitorFatalMarker, ...]]:
+    texts: dict[str, tuple[str, str]] = {}
+    for log in logs:
+        path = log.path_observation.requested_path
+        if log.tail and path:
+            texts.setdefault(path, (log.source_ref, log.tail))
+    for task in progress:
+        workdir = str(task.get("workdir") or "")
+        for field, name in (
+            ("outcar_tail", "OUTCAR"),
+            ("oszicar_tail", "OSZICAR"),
+            ("vasp_err_tail", "vasp.err"),
+        ):
+            if task.get(field):
+                path = posixpath.join(workdir, name)
+                texts.setdefault(path, (f"progress:{workdir}:{field}", str(task[field])))
+
+    warning_hits: dict[str, list[tuple[str, str]]] = {
+        warning_class: [] for warning_class, _pattern in MONITOR_WARNING_PATTERNS
+    }
+    fatal_hits: dict[str, list[tuple[str, str]]] = {
+        marker: [] for marker, _pattern in MONITOR_FATAL_PATTERNS
+    }
+    for source_ref, text in texts.values():
+        for line in text.splitlines():
+            sample = line.strip()
+            for warning_class, pattern in MONITOR_WARNING_PATTERNS:
+                if pattern.search(line):
+                    warning_hits[warning_class].append((source_ref, sample))
+            matched_fatals: set[str] = set()
+            for marker, pattern in MONITOR_FATAL_PATTERNS:
+                if not pattern.search(line):
+                    continue
+                if marker == "vasp_error" and matched_fatals.intersection(
+                    {"edddav_error", "eddrmm_error"}
+                ):
+                    continue
+                fatal_hits[marker].append((source_ref, sample))
+                matched_fatals.add(marker)
+
+    warnings = tuple(
+        MonitorWarningClass(
+            warning_class=warning_class,
+            count=len(hits),
+            samples=tuple(dict.fromkeys(line for _ref, line in hits))[:3],
+            source_refs=tuple(dict.fromkeys(ref for ref, _line in hits)),
+        )
+        for warning_class, hits in warning_hits.items()
+        if hits
+    )
+    fatals = tuple(
+        MonitorFatalMarker(
+            marker=marker,
+            count=len(hits),
+            samples=tuple(dict.fromkeys(line for _ref, line in hits))[:3],
+            source_refs=tuple(dict.fromkeys(ref for ref, _line in hits)),
+        )
+        for marker, hits in fatal_hits.items()
+        if hits
+    )
+    return warnings, fatals
+
+
+def _transport_status(status: object) -> TransportReceiptStatus:
+    normalized = str(status or "").lower()
+    if normalized in {"fixture", "completed", "ok"}:
+        return TransportReceiptStatus.COMPLETED
+    if normalized in {"partial", "partial_ok"}:
+        return TransportReceiptStatus.PARTIAL
+    if normalized in {"block", "blocked"}:
+        return TransportReceiptStatus.BLOCKED
+    return TransportReceiptStatus.FAILED
+
+
+def _snapshot_status(
+    receipt: TransportReceiptStatus,
+    sources: tuple[MonitorSourceObservation, ...],
+    paths: tuple[TransportPathObservation, ...],
+) -> MonitorSnapshotStatus:
+    if receipt == TransportReceiptStatus.BLOCKED:
+        return MonitorSnapshotStatus.BLOCKED
+    if receipt == TransportReceiptStatus.FAILED:
+        return MonitorSnapshotStatus.FAILED
+    if receipt == TransportReceiptStatus.PARTIAL:
+        return MonitorSnapshotStatus.PARTIAL
+    if any(
+        source.error is not None
+        and source.error.failure_class == MONITOR_PARSER_SCOPE_FAILURE_CLASS
+        for source in sources
+    ):
+        return MonitorSnapshotStatus.PARTIAL
+    if sources and not any(source.status == MonitorSourceStatus.OBSERVED for source in sources):
+        if sources and all(
+            source.status == MonitorSourceStatus.FAILED
+            and source.error is not None
+            and source.error.failure_class == "monitor_source_missing"
+            for source in sources
+        ):
+            return MonitorSnapshotStatus.PARTIAL
+        return MonitorSnapshotStatus.FAILED
+    if any(
+        source.status == MonitorSourceStatus.FAILED
+        or (source.required and source.status != MonitorSourceStatus.OBSERVED)
+        for source in sources
+    ):
+        return MonitorSnapshotStatus.PARTIAL
+    if any(
+        path.status == TransportPathStatus.FAILED
+        or (
+            path.missing_policy == TransportMissingPolicy.REQUIRED
+            and path.status != TransportPathStatus.OBSERVED
+        )
+        for path in paths
+    ):
+        return MonitorSnapshotStatus.PARTIAL
+    return MonitorSnapshotStatus.COMPLETED

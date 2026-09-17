@@ -1,0 +1,27 @@
+{
+  "mcp": {
+    "servers": {
+      "serena": {
+        "type": "stdio",
+        "command": "B:\\Chem_Compute\\.tools\\bin\\serena.exe",
+        "args": [
+          "start-mcp-server",
+          "--context=codex",
+          "--project-from-cwd",
+          "--enable-web-dashboard=false",
+          "--open-web-dashboard=false",
+          "--log-level=WARNING"
+        ],
+        "timeoutMs": 60000
+      },
+      "code-review-graph": {
+        "type": "stdio",
+        "command": "B:\\Chem_Compute\\.tools\\bin\\code-review-graph.exe",
+        "args": [
+          "serve"
+        ],
+        "timeoutMs": 60000
+      }
+    }
+  }
+}

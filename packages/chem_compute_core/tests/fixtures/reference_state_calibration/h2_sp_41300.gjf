@@ -1,0 +1,11 @@
+%chk=h2_sp.chk
+%mem=120GB
+%nprocshared=52
+#p hf/sto-3g sp
+
+SYS-T0080 Chem Compute Gaussian H2 single-point smoke
+
+0 1
+H 0.000000 0.000000 0.000000
+H 0.000000 0.000000 0.740000
+

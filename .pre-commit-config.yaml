@@ -3,30 +3,36 @@ repos:
     hooks:
       - id: check-structured-files
         name: check JSON, TOML, and YAML files
-        entry: uv run python tools/check_structured_files.py
+        entry: powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/precommit_uv.ps1 python tools/check_structured_files.py
         language: system
         files: \.(json|toml|ya?ml)$
 
       - id: check-text-files
         name: check text file hygiene
-        entry: uv run python tools/check_text_files.py
+        entry: powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/precommit_uv.ps1 python tools/check_text_files.py
         language: system
         files: \.(cfg|conf|css|ini|json|md|py|sql|toml|txt|ya?ml)$|^(AGENTS|CODEOWNERS|Makefile|README|SECURITY|CONTRIBUTING|THIRD_PARTY_NOTICES|MANIFEST)(\.md)?$
 
+      - id: check-powershell-safety
+        name: check PowerShell collection safety
+        entry: powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/precommit_uv.ps1 python tools/check_powershell_safety.py
+        language: system
+        files: \.(ps1|psm1)$
+
       - id: ruff-check
         name: ruff check
-        entry: uv run ruff check --fix --unsafe-fixes
+        entry: powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/precommit_uv.ps1 ruff check --fix --unsafe-fixes
         language: system
         types_or: [python, pyi]
 
       - id: ruff-format
         name: ruff format
-        entry: uv run ruff format
+        entry: powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/precommit_uv.ps1 ruff format
         language: system
         types_or: [python, pyi]
 
       - id: verify-repo-contracts
         name: verify repository contracts
-        entry: uv run python tools/verify_repo_contracts.py
+        entry: powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/precommit_uv.ps1 python tools/verify_repo_contracts.py
         language: system
         pass_filenames: false

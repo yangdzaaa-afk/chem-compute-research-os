@@ -1,0 +1,599 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+from chem_compute_core.contracts import (
+    ArtifactReceipt,
+    ArtifactRole,
+    DomainRef,
+    FailureRecord,
+    GateStatus,
+    ScientificSystem,
+    SystemKind,
+    TopologyReviewPacket,
+)
+
+import chem_compute_core as core
+import chem_compute_md as md
+
+BACKEND_FIXTURE_PATH = (
+    Path(__file__).resolve().parents[3]
+    / "fixtures"
+    / "md"
+    / "diffusion_backend_preview_request.json"
+)
+METRICS_FIXTURE_PATH = Path(__file__).parent / "fixtures" / "md_diffusion_metrics.json"
+FINAL_INPUT_APPROVAL_FIXTURE_PATH = (
+    Path(__file__).resolve().parents[3]
+    / "fixtures"
+    / "core"
+    / "final_input_approval_complete_request.json"
+)
+
+
+def _backend_fixture_payload() -> dict[str, Any]:
+    return json.loads(BACKEND_FIXTURE_PATH.read_text(encoding="utf-8"))
+
+
+def _metrics_fixture_payload() -> dict[str, Any]:
+    return json.loads(METRICS_FIXTURE_PATH.read_text(encoding="utf-8"))
+
+
+def _backend_preview() -> md.MdBackendPreview:
+    return md.preview_md_backend(
+        md.MdBackendPreviewRequest.model_validate(_backend_fixture_payload())
+    )
+
+
+def _scientific_system() -> ScientificSystem:
+    return ScientificSystem(
+        system_id="system.md.li-electrolyte.fixture",
+        kind=SystemKind.OTHER,
+        composition="LiPF6 in EC/DMC",
+        structure_ref=DomainRef(
+            ref_id="canonical-structure.md.li-electrolyte.fixture",
+            ref_type="canonical_structure",
+        ),
+        metadata={
+            "components": ["Li+", "PF6-", "EC", "DMC"],
+            "box": "periodic_solution_fixture",
+        },
+    )
+
+
+def _topology_review() -> TopologyReviewPacket:
+    return TopologyReviewPacket(
+        topology_review_packet_id="topology-review.md.diffusion.fixture",
+        system_ref=_scientific_system().ref(),
+        charge_balance_status=GateStatus.PASS,
+        parameterization_status=GateStatus.PASS,
+        human_review_required=False,
+        metadata={
+            "force_field_ref": "forcefield.md.opls.fixture",
+            "compatible_force_field_refs": ["forcefield.md.opls.fixture"],
+            "water_model": "none",
+        },
+    )
+
+
+def _system_preparation_request(**overrides: Any) -> md.MdSystemPreparationRequest:
+    backend_preview = _backend_preview()
+    payload: dict[str, Any] = {
+        "request_id": "md-system.diffusion.fixture",
+        "research_decision_package_ref": backend_preview.research_decision_package_ref,
+        "task_graph_ref": backend_preview.task_graph_ref,
+        "task_node_ref": "node.md.system.fixture",
+        "task_family_decision": "diffusion",
+        "method_profile_ref": "method-profile.md.diffusion.fixture.v1",
+        "method_profile_sha256": "a" * 64,
+        "scientific_system": _scientific_system(),
+        "coordinate_set_ref": DomainRef(
+            ref_id="coordinates.md.li-electrolyte.fixture",
+            ref_type="coordinate_set",
+        ),
+        "topology_review_packet": _topology_review(),
+        "force_field_ref": "forcefield.md.opls.fixture",
+        "topology_asset_refs": ["artifact.fixture.md.system.top"],
+        "coordinate_asset_refs": ["artifact.fixture.md.system.pdb"],
+        "system_asset_refs": [
+            "artifact.fixture.md.system.pdb",
+            "artifact.fixture.md.system.top",
+        ],
+        "solvent_model_ref": "solvent-model.md.none.fixture",
+        "box_spec_ref": "box-spec.md.periodic-solution.fixture",
+        "constraint_profile_ref": "constraint-profile.md.h-bonds.fixture",
+        "validation_receipt_refs": ["receipt.fixture.md.topology-review.pass"],
+        "analysis_target": "Li+",
+        "source_refs": ["DESIGN-DOC-0065", "PLAN-B010"],
+    }
+    payload.update(overrides)
+    return md.MdSystemPreparationRequest(**payload)
+
+
+def _system_preview() -> md.MdSystemPreparationPreview:
+    return md.prepare_md_system_preview(
+        _system_preparation_request()
+    )
+
+
+def _protocol_preview() -> md.MdProtocolPreviewPackage:
+    return md.compile_md_protocol_preview(
+        md.MdProtocolPreviewRequest(
+            request_id="md-protocol.diffusion.fixture",
+            system_preparation_preview=_system_preview(),
+            backend_preview=_backend_preview(),
+            force_field_ref="forcefield.md.opls.fixture",
+            ensemble="NVT",
+            temperature_k=298.15,
+            timestep_fs=2.0,
+            duration_ps=50.0,
+            resource_envelope=md.MdResourceEnvelope(
+                runner_profile_ref="runner.md.openmm.local.v1",
+                node_count=1,
+                task_count=1,
+                cpu_cores=4,
+                gpu_count=0,
+                walltime_minutes=30,
+                stop_conditions=[
+                    "walltime_limit",
+                    "nan_energy",
+                    "trajectory_write_failure",
+                ],
+            ),
+            trajectory_expectations=[
+                md.MdTrajectoryExpectation(
+                    artifact_role="trajectory",
+                    format_ref="dcd",
+                    sampling_ref="sampling.md.diffusion.fixture",
+                ),
+                md.MdTrajectoryExpectation(
+                    artifact_role="energy_log",
+                    format_ref="state-data",
+                    sampling_ref="sampling.md.energy.fixture",
+                ),
+            ],
+            analysis_targets=["msd_li"],
+            source_refs=["DESIGN-DOC-0066", "PLAN-B010"],
+        )
+    )
+
+
+def _final_input_approval(
+    system_preview: md.MdSystemPreparationPreview,
+    protocol_preview: md.MdProtocolPreviewPackage,
+) -> core.FinalInputApprovalDecision:
+    payload = json.loads(FINAL_INPUT_APPROVAL_FIXTURE_PATH.read_text(encoding="utf-8"))
+    old_canonical_ref = payload["canonical_object_ref"]["ref_id"]
+    payload["engine_family"] = "md"
+    payload["input_candidate_ref"] = {
+        "ref_id": protocol_preview.protocol_preview_id,
+        "ref_type": "md_protocol_preview",
+    }
+    payload["input_candidate_sha256"] = core.final_input_candidate_sha256(
+        system_preview,
+        protocol_preview,
+    )
+    payload["canonical_object_ref"] = {
+        "ref_id": system_preview.canonical_object_ref,
+        "ref_type": "canonical_structure",
+    }
+    old_coordinate_ref = payload["coordinate_set_ref"]["ref_id"]
+    payload["coordinate_set_ref"] = {
+        "ref_id": system_preview.coordinate_set_ref,
+        "ref_type": "coordinate_set",
+    }
+    payload["research_decision_package_ref"]["ref_id"] = (
+        protocol_preview.research_decision_package_ref
+    )
+    payload["method_profile_ref"]["ref_id"] = system_preview.method_profile_ref
+    payload["method_profile_engine_family"] = system_preview.method_profile_engine_family.value
+    payload["method_profile_sha256"] = system_preview.method_profile_sha256
+    for gate in payload["structure_gates"]:
+        gate["evidence_refs"] = [
+            system_preview.canonical_object_ref
+            if ref == old_canonical_ref
+            else system_preview.coordinate_set_ref
+            if ref == old_coordinate_ref
+            else ref
+            for ref in gate["evidence_refs"]
+        ]
+    payload["structure_gates"][-1]["evidence_refs"] = [
+        f"method_profile:{system_preview.method_profile_ref}",
+        f"method_profile_engine_family:{system_preview.method_profile_engine_family.value}",
+        f"method_profile_sha256:{system_preview.method_profile_sha256}",
+    ]
+    request = core.FinalInputApprovalRequest.model_validate(payload)
+    return core.evaluate_final_input_approval(request)
+
+
+def test_md_system_preparation_preview_keeps_system_local_and_not_simulation_ready() -> None:
+    preview = _system_preview()
+    dumped = preview.model_dump(mode="json")
+
+    assert isinstance(preview, md.MdSystemPreparationPreview)
+    assert preview.preview_id == "md-system.diffusion.fixture.preview"
+    assert preview.system_ref == "system.md.li-electrolyte.fixture"
+    assert preview.task_family == "diffusion"
+    assert preview.method_profile_ref == "method-profile.md.diffusion.fixture.v1"
+    assert preview.topology_asset_refs == ["artifact.fixture.md.system.top"]
+    assert preview.coordinate_asset_refs == ["artifact.fixture.md.system.pdb"]
+    assert preview.solvent_model_ref == "solvent-model.md.none.fixture"
+    assert preview.box_spec_ref == "box-spec.md.periodic-solution.fixture"
+    assert preview.constraint_profile_ref == "constraint-profile.md.h-bonds.fixture"
+    assert preview.validation_receipt_refs == ["receipt.fixture.md.topology-review.pass"]
+    assert preview.planned_system_roles == [
+        "solution_system",
+        "force_field_bound",
+        "diffusion_analysis_target",
+    ]
+    assert preview.topology_complete is True
+    assert preview.system_asset_ready is True
+    assert preview.simulation_ready is False
+    assert preview.writes_files is False
+    assert preview.creates_run_directory is False
+    assert preview.final_system_approved is False
+    assert preview.rejected_remote_execution is True
+    assert preview.evidence_level == "dry_run"
+    assert preview.qualification_ceiling == "fixture_validated_only"
+    assert "run_handle" not in dumped
+    assert "scientific_conclusion" not in dumped
+    assert "accepted_claim" not in dumped
+
+
+def test_md_system_preparation_blocks_missing_topology_evidence() -> None:
+    topology = TopologyReviewPacket(
+        topology_review_packet_id="topology-review.md.missing-atoms.fixture",
+        system_ref=_scientific_system().ref(),
+        missing_atoms=["Li+"],
+        charge_balance_status=GateStatus.PASS,
+        parameterization_status=GateStatus.PASS,
+        human_review_required=True,
+        metadata={
+            "force_field_ref": "forcefield.md.opls.fixture",
+            "compatible_force_field_refs": ["forcefield.md.opls.fixture"],
+        },
+    )
+
+    preview = md.prepare_md_system_preview(
+        _system_preparation_request(topology_review_packet=topology)
+    )
+
+    assert preview.topology_complete is False
+    assert preview.system_asset_ready is False
+    assert "topology_missing_atoms" in preview.blockers
+    assert "return_to_md_system_or_topology_review" in preview.next_actions
+
+
+def test_md_system_preparation_rejects_force_field_mismatch() -> None:
+    with pytest.raises(ValueError, match="force field"):
+        _system_preparation_request(force_field_ref="forcefield.md.amber.fixture")
+
+
+def test_md_system_preparation_rejects_unsafe_scientific_defaults() -> None:
+    with pytest.raises(ValueError, match="solvent_model_ref"):
+        _system_preparation_request(solvent_model_ref="auto")
+
+
+def test_md_protocol_preflight_and_execution_preview_block_materialization_and_submit() -> None:
+    protocol = _protocol_preview()
+    preflight = md.evaluate_md_local_preflight(protocol)
+    execution_preview = md.build_md_execution_preview(preflight)
+    dumped = execution_preview.model_dump(mode="json")
+
+    assert isinstance(protocol, md.MdProtocolPreviewPackage)
+    assert protocol.protocol_preview_id == "md-protocol.diffusion.fixture.preview"
+    assert protocol.selected_backend == "openmm"
+    assert protocol.materialization_preview_ready is True
+    assert protocol.authorized_materialization_ready is False
+    assert protocol.execution_blocked is True
+    assert protocol.writes_files is False
+    assert protocol.creates_run_directory is False
+    assert protocol.final_protocol_approved is False
+    assert protocol.command_manifest == [
+        "blocked: MD protocol preview for md-protocol.diffusion.fixture",
+        "blocked: no materialization without final protocol approval",
+        "blocked: no runner dispatch without real compute authorization",
+    ]
+    assert protocol.runner_package is not None
+    assert protocol.runner_package.package_id == (
+        "md-runner-package.md-protocol.diffusion.fixture"
+    )
+    assert protocol.runner_package.selected_backend == "openmm"
+    assert protocol.runner_package.resource_envelope.runner_profile_ref == (
+        "runner.md.openmm.local.v1"
+    )
+    assert protocol.runner_package.resource_envelope.stop_conditions == [
+        "walltime_limit",
+        "nan_energy",
+        "trajectory_write_failure",
+    ]
+    assert protocol.runner_package.trajectory_expectations[0].artifact_role == "trajectory"
+    assert protocol.runner_package.trajectory_expectations[0].format_ref == "dcd"
+    assert protocol.runner_package.expected_artifact_roles == [
+        "topology",
+        "coordinates",
+        "protocol_manifest",
+        "trajectory",
+        "energy_log",
+        "checkpoint",
+        "metrics_summary",
+    ]
+    assert protocol.runner_package.runner_dispatch_permitted is False
+    assert protocol.runner_package.scheduler_submit_permitted is False
+    assert "selected openmm from candidate_backends" in protocol.backend_decision_reasons
+
+    assert isinstance(preflight, md.MdLocalPreflightPackage)
+    assert preflight.preflight_passed is False
+    assert preflight.ready_for_authorization is False
+    assert preflight.runner_dispatch_permitted is False
+    assert preflight.filesystem_materialized is False
+    assert preflight.final_protocol_approved is False
+    assert [gate.status for gate in preflight.gates] == [
+        GateStatus.PASS,
+        GateStatus.PASS,
+        GateStatus.BLOCKED,
+        GateStatus.BLOCKED,
+    ]
+    assert "final_protocol_approval_required_before_materialization" in preflight.blockers
+    assert "real_compute_authorization_required_before_submit" in preflight.blockers
+
+    assert isinstance(execution_preview, md.MdExecutionPreview)
+    assert execution_preview.scheduler_submit_permitted is False
+    assert execution_preview.remote_mutation_permitted is False
+    assert execution_preview.runner_dispatch_permitted is False
+    assert execution_preview.rejected_remote_execution is True
+    assert execution_preview.expected_artifact_roles == [
+        "topology",
+        "trajectory",
+        "energy_log",
+        "checkpoint",
+        "metrics_summary",
+    ]
+    assert any("blocked" in item for item in execution_preview.command_preview)
+    assert "external_id" not in dumped
+    assert "run_handle" not in dumped
+
+
+def test_md_protocol_preview_rejects_unsupported_backend_combination() -> None:
+    unsupported_backend = md.preview_md_backend(
+        md.MdBackendPreviewRequest(
+            request_id="md-backend.unsupported.fixture",
+            research_decision_package_ref="research-decision.md.fixture",
+            task_graph_ref="task-graph.md.fixture",
+            protocol_ref="protocol.diffusion.fixture",
+            candidate_backends=["lammps"],
+            required_features=["diffusion_analysis"],
+        )
+    )
+
+    protocol = md.compile_md_protocol_preview(
+        md.MdProtocolPreviewRequest(
+            request_id="md-protocol.unsupported.fixture",
+            system_preparation_preview=_system_preview(),
+            backend_preview=unsupported_backend,
+            force_field_ref="forcefield.md.opls.fixture",
+            ensemble="NVT",
+            temperature_k=298.15,
+            timestep_fs=2.0,
+            duration_ps=50.0,
+            resource_envelope=md.MdResourceEnvelope(
+                runner_profile_ref="runner.md.lammps.local.v1",
+                node_count=1,
+                task_count=1,
+                cpu_cores=8,
+                gpu_count=0,
+                walltime_minutes=30,
+                stop_conditions=["walltime_limit"],
+            ),
+            trajectory_expectations=[
+                md.MdTrajectoryExpectation(
+                    artifact_role="trajectory",
+                    format_ref="dcd",
+                    sampling_ref="sampling.md.diffusion.fixture",
+                )
+            ],
+        )
+    )
+
+    assert protocol.materialization_preview_ready is False
+    assert protocol.runner_package is None
+    assert "required_features_not_supported:diffusion_analysis" in protocol.blockers
+    assert "supported_backend_required" in protocol.blockers
+
+
+def test_md_protocol_preview_rejects_unsupported_ensemble_for_backend() -> None:
+    protocol = md.compile_md_protocol_preview(
+        md.MdProtocolPreviewRequest(
+            request_id="md-protocol.bad-ensemble.fixture",
+            system_preparation_preview=_system_preview(),
+            backend_preview=_backend_preview(),
+            force_field_ref="forcefield.md.opls.fixture",
+            ensemble="NPH",
+            temperature_k=298.15,
+            timestep_fs=2.0,
+            duration_ps=50.0,
+            resource_envelope=md.MdResourceEnvelope(
+                runner_profile_ref="runner.md.openmm.local.v1",
+                node_count=1,
+                task_count=1,
+                cpu_cores=4,
+                gpu_count=0,
+                walltime_minutes=30,
+                stop_conditions=["walltime_limit"],
+            ),
+            trajectory_expectations=[
+                md.MdTrajectoryExpectation(
+                    artifact_role="trajectory",
+                    format_ref="dcd",
+                    sampling_ref="sampling.md.diffusion.fixture",
+                )
+            ],
+        )
+    )
+
+    assert protocol.materialization_preview_ready is False
+    assert protocol.runner_package is None
+    assert "unsupported_backend_ensemble" in protocol.blockers
+
+
+def test_md_trajectory_analysis_and_recovery_stay_fixture_bound() -> None:
+    artifact = ArtifactReceipt(
+        artifact_id="artifact.fixture.md.metrics.diffusion",
+        uri=f"fixture://{METRICS_FIXTURE_PATH.name}",
+        sha256="d" * 64,
+        byte_size=METRICS_FIXTURE_PATH.stat().st_size,
+        media_type="application/json",
+        role=ArtifactRole.RAW_OUTPUT,
+        producing_run_id="run.fixture.md.diffusion",
+    )
+
+    indexed = md.index_md_trajectory_fixture(
+        task_id="task.md.diffusion.fixture",
+        artifact=artifact,
+        metrics_payload=_metrics_fixture_payload(),
+    )
+    analysis = md.analyze_md_diffusion_metrics(indexed.parsed_result)
+    recovery = md.classify_md_failure(
+        FailureRecord(
+            run_id="run.fixture.md.diffusion",
+            failure_type="sampling_insufficient",
+            message="Fixture trajectory is too short for statistical diffusion claims.",
+            evidence_refs=[indexed.trajectory_quality_gate.gate_id],
+        )
+    )
+
+    assert isinstance(indexed, md.MdTrajectoryIndexPackage)
+    assert indexed.trajectory_quality_gate.status == GateStatus.PASS
+    assert indexed.parsed_result.data["frame_count"] == 120
+    assert indexed.parsed_result.data["analysis_target"] == "Li+"
+    assert indexed.parsed_result.data["unit_system"] == "md_fixture_units"
+    assert indexed.parsed_result.data["unit_bindings"] == {
+        "time_window_ps": "ps",
+        "sampling_interval_ps": "ps",
+        "msd_slope_nm2_per_ps": "nm^2/ps",
+        "diffusion_coefficient_candidate_cm2_s": "cm^2/s",
+        "energy_drift_kj_per_mol_per_ns": "kJ mol^-1 ns^-1",
+        "frame_count": "count",
+        "replicate_count": "count",
+    }
+    assert indexed.parsed_result.data["metric_evidence_refs"][
+        "diffusion_coefficient_candidate_cm2_s"
+    ] == ["artifact.fixture.md.metrics.diffusion"]
+    assert indexed.evidence_record.level == "parser_replay"
+    assert indexed.evidence_record.metadata["unit_system"] == "md_fixture_units"
+    assert indexed.evidence_record.metadata["metric_unit_bindings"][
+        "diffusion_coefficient_candidate_cm2_s"
+    ] == "cm^2/s"
+    assert indexed.evidence_record.metadata["metric_evidence_refs"][
+        "energy_drift_kj_per_mol_per_ns"
+    ] == ["artifact.fixture.md.metrics.diffusion"]
+    assert indexed.provenance_event.metadata["metric_keys"] == [
+        "diffusion_coefficient_candidate_cm2_s",
+        "energy_drift_kj_per_mol_per_ns",
+        "frame_count",
+        "msd_slope_nm2_per_ps",
+        "replicate_count",
+        "sampling_interval_ps",
+        "time_window_ps",
+    ]
+    assert indexed.claim_eligibility_ceiling == "engineering_validation"
+    assert indexed.rejected_scientific_claims == [
+        "final_diffusion_coefficient",
+        "transport_property_publication",
+        "published_scientific_conclusion",
+    ]
+
+    assert analysis.summary["claim_eligibility_ceiling"] == "engineering_validation"
+    assert analysis.summary["diffusion_coefficient_candidate_cm2_s"] == 2.1e-06
+    assert analysis.summary["unit_bindings"][
+        "diffusion_coefficient_candidate_cm2_s"
+    ] == "cm^2/s"
+    assert analysis.summary["metric_evidence_refs"][
+        "diffusion_coefficient_candidate_cm2_s"
+    ] == ["artifact.fixture.md.metrics.diffusion"]
+    assert analysis.gate_results[0].status == GateStatus.BLOCKED
+    assert "authorized_real_compute_required" in analysis.gate_results[0].blockers
+    assert "statistical_sampling_required" in analysis.gate_results[0].blockers
+    assert "reference_state_required" in analysis.gate_results[0].blockers
+
+    assert recovery.recoverable is True
+    assert recovery.strategy == "md_recovery_review_required"
+    assert recovery.gate_result is not None
+    assert recovery.gate_result.status == GateStatus.BLOCKED
+    assert "increase_sampling_or_replicates_after_authorization" in recovery.actions
+
+
+def test_md_trajectory_index_blocks_unknown_unit_system() -> None:
+    artifact = ArtifactReceipt(
+        artifact_id="artifact.fixture.md.metrics.bad-units",
+        uri=f"fixture://{METRICS_FIXTURE_PATH.name}",
+        sha256="e" * 64,
+        byte_size=METRICS_FIXTURE_PATH.stat().st_size,
+        media_type="application/json",
+        role=ArtifactRole.RAW_OUTPUT,
+        producing_run_id="run.fixture.md.diffusion",
+    )
+    payload = _metrics_fixture_payload() | {"unit_system": "unknown_units"}
+
+    indexed = md.index_md_trajectory_fixture(
+        task_id="task.md.diffusion.bad-units",
+        artifact=artifact,
+        metrics_payload=payload,
+    )
+    analysis = md.analyze_md_diffusion_metrics(indexed.parsed_result)
+
+    assert indexed.trajectory_quality_gate.status == GateStatus.BLOCKED
+    assert "unit_system_not_supported" in indexed.trajectory_quality_gate.blockers
+    assert indexed.evidence_record.gate_statuses == [GateStatus.BLOCKED]
+    assert "unit_validation_required" in analysis.gate_results[0].blockers
+
+
+def test_md_final_input_approval_consumes_only_bound_core_decisions() -> None:
+    system_preview = _system_preview()
+    protocol_preview = _protocol_preview()
+    approval = _final_input_approval(system_preview, protocol_preview)
+
+    accepted = md.validate_md_final_input_approval(
+        system_preview,
+        protocol_preview,
+        approval,
+    )
+    missing_topology_gate = core.evaluate_final_input_approval(
+        approval.request.model_copy(
+            update={"structure_gates": approval.request.structure_gates[1:]}
+        )
+    )
+    blocked = md.validate_md_final_input_approval(
+        system_preview,
+        protocol_preview,
+        missing_topology_gate,
+    )
+    mismatched = md.validate_md_final_input_approval(
+        system_preview,
+        protocol_preview.model_copy(update={"protocol_preview_id": "md-protocol.other"}),
+        approval,
+    )
+    changed_content = md.validate_md_final_input_approval(
+        system_preview,
+        protocol_preview.model_copy(update={"duration_ps": 100.0}),
+        approval,
+    )
+    changed_system = md.validate_md_final_input_approval(
+        system_preview.model_copy(update={"force_field_ref": "forcefield.md.other"}),
+        protocol_preview,
+        approval,
+    )
+
+    assert accepted.blockers == []
+    assert accepted.status == GateStatus.PASS
+    assert blocked.status == GateStatus.BLOCKED
+    assert "missing_structure_gate:core.structure.topology.v1" in blocked.blockers
+    assert mismatched.status == GateStatus.FAIL
+    assert "final_input_approval_candidate_mismatch" in mismatched.blockers
+    assert changed_content.status == GateStatus.FAIL
+    assert "final_input_approval_candidate_content_mismatch" in changed_content.blockers
+    assert changed_system.status == GateStatus.FAIL
+    assert "final_input_approval_candidate_content_mismatch" in changed_system.blockers

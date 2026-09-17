@@ -1,0 +1,554 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "chem_compute_core.provenance_store.v1",
+  "title": "ProvenanceGraphV1",
+  "$comment": "Cross-item reference-key uniqueness, cross-array endpoint membership, result-package ID equality, per-node edge cardinality, and directed-cycle rejection are enforced by the chem_compute_core ProvenanceGraph runtime validator.",
+  "type": "object",
+  "required": [
+    "contract_version",
+    "graph_id",
+    "result_package_id",
+    "result_state",
+    "limitations",
+    "nodes",
+    "edges"
+  ],
+  "properties": {
+    "contract_version": {
+      "type": "string",
+      "const": "chem_compute_core.provenance_store.v1"
+    },
+    "graph_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "result_package_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "result_state": {
+      "type": "string",
+      "minLength": 1
+    },
+    "limitations": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string"
+      }
+    },
+    "nodes": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/ProvenanceGraphNode"
+      },
+      "allOf": [
+        {
+          "contains": {
+            "properties": {
+              "role": {
+                "const": "result_package"
+              }
+            }
+          },
+          "minContains": 1,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "properties": {
+              "role": {
+                "const": "input"
+              }
+            }
+          },
+          "minContains": 1
+        },
+        {
+          "contains": {
+            "properties": {
+              "role": {
+                "const": "output"
+              }
+            }
+          },
+          "minContains": 1
+        },
+        {
+          "contains": {
+            "properties": {
+              "role": {
+                "const": "log"
+              }
+            }
+          },
+          "minContains": 1
+        },
+        {
+          "contains": {
+            "properties": {
+              "role": {
+                "const": "validation"
+              }
+            }
+          },
+          "minContains": 1
+        },
+        {
+          "contains": {
+            "properties": {
+              "role": {
+                "const": "authorization_receipt"
+              }
+            }
+          },
+          "minContains": 1
+        },
+        {
+          "contains": {
+            "properties": {
+              "role": {
+                "const": "producing_node"
+              }
+            }
+          },
+          "minContains": 1
+        },
+        {
+          "contains": {
+            "properties": {
+              "role": {
+                "const": "evidence"
+              }
+            }
+          },
+          "minContains": 1
+        }
+      ]
+    },
+    "edges": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/ProvenanceGraphEdge"
+      },
+      "allOf": [
+        {
+          "contains": {
+            "properties": {
+              "relation": {
+                "const": "input"
+              }
+            }
+          },
+          "minContains": 1
+        },
+        {
+          "contains": {
+            "properties": {
+              "relation": {
+                "const": "output"
+              }
+            }
+          },
+          "minContains": 1
+        },
+        {
+          "contains": {
+            "properties": {
+              "relation": {
+                "const": "log"
+              }
+            }
+          },
+          "minContains": 1
+        },
+        {
+          "contains": {
+            "properties": {
+              "relation": {
+                "const": "validation"
+              }
+            }
+          },
+          "minContains": 1
+        },
+        {
+          "contains": {
+            "properties": {
+              "relation": {
+                "const": "authorization_receipt"
+              }
+            }
+          },
+          "minContains": 1
+        },
+        {
+          "contains": {
+            "properties": {
+              "relation": {
+                "const": "producing_node"
+              }
+            }
+          },
+          "minContains": 1
+        },
+        {
+          "contains": {
+            "properties": {
+              "relation": {
+                "const": "evidence"
+              }
+            }
+          },
+          "minContains": 1
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "DomainRef": {
+      "type": "object",
+      "required": [
+        "ref_id",
+        "ref_type"
+      ],
+      "properties": {
+        "ref_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ref_type": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "ProvenanceNodeRole": {
+      "type": "string",
+      "enum": [
+        "result_package",
+        "input",
+        "output",
+        "log",
+        "validation",
+        "authorization_receipt",
+        "producing_node",
+        "evidence",
+        "claim"
+      ]
+    },
+    "ProvenanceRelation": {
+      "type": "string",
+      "enum": [
+        "input",
+        "output",
+        "log",
+        "validation",
+        "authorization_receipt",
+        "producing_node",
+        "evidence",
+        "claim"
+      ]
+    },
+    "ProvenanceGraphNode": {
+      "type": "object",
+      "required": [
+        "ref",
+        "role"
+      ],
+      "properties": {
+        "ref": {
+          "$ref": "#/$defs/DomainRef"
+        },
+        "role": {
+          "$ref": "#/$defs/ProvenanceNodeRole"
+        }
+      },
+      "oneOf": [
+        {
+          "properties": {
+            "role": {
+              "const": "result_package"
+            },
+            "ref": {
+              "properties": {
+                "ref_type": {
+                  "const": "result_package"
+                }
+              }
+            }
+          }
+        },
+        {
+          "properties": {
+            "role": {
+              "enum": [
+                "input",
+                "output",
+                "log"
+              ]
+            },
+            "ref": {
+              "properties": {
+                "ref_type": {
+                  "const": "artifact"
+                }
+              }
+            }
+          }
+        },
+        {
+          "properties": {
+            "role": {
+              "const": "validation"
+            },
+            "ref": {
+              "properties": {
+                "ref_type": {
+                  "const": "gate_result"
+                }
+              }
+            }
+          }
+        },
+        {
+          "properties": {
+            "role": {
+              "const": "authorization_receipt"
+            },
+            "ref": {
+              "properties": {
+                "ref_id": {
+                  "pattern": "^authorization\\.receipt\\.v1\\.[0-9a-f]{64}$"
+                },
+                "ref_type": {
+                  "const": "authorization_receipt"
+                }
+              }
+            }
+          }
+        },
+        {
+          "properties": {
+            "role": {
+              "const": "producing_node"
+            },
+            "ref": {
+              "properties": {
+                "ref_type": {
+                  "enum": [
+                    "node",
+                    "task_node",
+                    "execution_attempt",
+                    "run"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "properties": {
+            "role": {
+              "const": "evidence"
+            },
+            "ref": {
+              "properties": {
+                "ref_type": {
+                  "enum": [
+                    "evidence_package",
+                    "evidence_record"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "properties": {
+            "role": {
+              "const": "claim"
+            },
+            "ref": {
+              "properties": {
+                "ref_type": {
+                  "const": "claim"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "additionalProperties": false
+    },
+    "ProvenanceGraphEdge": {
+      "type": "object",
+      "required": [
+        "source_ref",
+        "target_ref",
+        "relation"
+      ],
+      "properties": {
+        "source_ref": {
+          "$ref": "#/$defs/DomainRef"
+        },
+        "target_ref": {
+          "$ref": "#/$defs/DomainRef"
+        },
+        "relation": {
+          "$ref": "#/$defs/ProvenanceRelation"
+        }
+      },
+      "oneOf": [
+        {
+          "properties": {
+            "relation": {
+              "enum": [
+                "input",
+                "output",
+                "log"
+              ]
+            },
+            "source_ref": {
+              "properties": {
+                "ref_type": {
+                  "const": "artifact"
+                }
+              }
+            },
+            "target_ref": {
+              "properties": {
+                "ref_type": {
+                  "const": "result_package"
+                }
+              }
+            }
+          }
+        },
+        {
+          "properties": {
+            "relation": {
+              "const": "validation"
+            },
+            "source_ref": {
+              "properties": {
+                "ref_type": {
+                  "const": "gate_result"
+                }
+              }
+            },
+            "target_ref": {
+              "properties": {
+                "ref_type": {
+                  "const": "result_package"
+                }
+              }
+            }
+          }
+        },
+        {
+          "properties": {
+            "relation": {
+              "const": "authorization_receipt"
+            },
+            "source_ref": {
+              "properties": {
+                "ref_id": {
+                  "pattern": "^authorization\\.receipt\\.v1\\.[0-9a-f]{64}$"
+                },
+                "ref_type": {
+                  "const": "authorization_receipt"
+                }
+              }
+            },
+            "target_ref": {
+              "properties": {
+                "ref_type": {
+                  "const": "result_package"
+                }
+              }
+            }
+          }
+        },
+        {
+          "properties": {
+            "relation": {
+              "const": "producing_node"
+            },
+            "source_ref": {
+              "properties": {
+                "ref_type": {
+                  "enum": [
+                    "node",
+                    "task_node",
+                    "execution_attempt",
+                    "run"
+                  ]
+                }
+              }
+            },
+            "target_ref": {
+              "properties": {
+                "ref_type": {
+                  "const": "result_package"
+                }
+              }
+            }
+          }
+        },
+        {
+          "properties": {
+            "relation": {
+              "const": "evidence"
+            },
+            "source_ref": {
+              "properties": {
+                "ref_type": {
+                  "enum": [
+                    "evidence_package",
+                    "evidence_record"
+                  ]
+                }
+              }
+            },
+            "target_ref": {
+              "properties": {
+                "ref_type": {
+                  "const": "result_package"
+                }
+              }
+            }
+          }
+        },
+        {
+          "properties": {
+            "relation": {
+              "const": "claim"
+            },
+            "source_ref": {
+              "properties": {
+                "ref_type": {
+                  "const": "claim"
+                }
+              }
+            },
+            "target_ref": {
+              "properties": {
+                "ref_type": {
+                  "const": "result_package"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

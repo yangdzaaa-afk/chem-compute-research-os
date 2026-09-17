@@ -14,7 +14,7 @@ This registry is the single source of truth for implementation sequencing, task 
 ## Do not use for
 
 - Detailed design prose. Use the relevant contract doc or ADR.
-- Execution evidence. Use `TASK_LOG.md`, `PR_LEDGER.md`, and `TEST_EVIDENCE.md`.
+- Execution evidence for ledgered `L2`/`L3` work. Use `TASK_LOG.md`, `PR_LEDGER.md`, and `TEST_EVIDENCE.md`.
 - Historical discussion. Use ADRs, decision log, and PR history.
 
 ## Task Status Model
@@ -25,11 +25,11 @@ This registry is the single source of truth for implementation sequencing, task 
 | `ready` | Scope, required reading, completion standard, and verification are clear. |
 | `in_progress` | Actively being changed in the current branch. |
 | `blocked` | Cannot proceed without external input, dependency, or explicit decision. |
-| `completed` | Merged or committed with required ledgers and verification evidence. |
+| `completed` | Merged or committed with the required closeout evidence for its protocol tier. |
 | `deferred` | Valid task, intentionally postponed. |
 | `rejected` | Not part of the target plan. |
 
-`completed` means the task was executed and ledgered.
+`completed` means the task was executed with the required closeout evidence for its protocol tier.
 `completed` does not mean the produced capability is promoted or safe to use as a downstream dependency.
 
 ## Capability-Gated Admission Fields
@@ -48,7 +48,7 @@ Historical task status is not enough to determine readiness. Each future ready o
 
 ## Execution Rules
 
-- Each implementation task must have exactly one registry row before or during execution.
+- Each `L2_capability_slice`, `L3_real_compute_or_infra`, or capability milestone batch must have exactly one registry row before or during execution. `L0_trivial` and fast-lane `L1_repair` changes do not need task rows unless they escalate or the operator asks for one.
 - Use the protocol level from `docs/03_CODEX_EXECUTION_PROTOCOL.md`: `L0_trivial`, `L1_repair`, `L2_capability_slice`, or `L3_real_compute_or_infra`.
 - Each `L2_capability_slice` or `L3_real_compute_or_infra` ready task must include a required reading pack.
 - Each `L2_capability_slice` or `L3_real_compute_or_infra` ready or active task must have a Task Readiness Report or equivalent task note with dependency gate, closure gate, mock debt gate, mainline eligibility, and allowed action mode.
@@ -56,16 +56,40 @@ Historical task status is not enough to determine readiness. Each future ready o
 - The required reading pack should be the smallest sufficient set; do not default to reading every architecture document.
 - Long-lived architecture decisions go to ADRs, not this registry.
 - Current status belongs here, not in chat logs or scattered documents.
-- After completion, summarize the outcome in `TASK_LOG.md` and keep this registry row concise.
+- After `L2`/`L3` completion, summarize the task or batch outcome in `TASK_LOG.md` and keep this registry row concise. For small `L0`/`L1` work, keep evidence in the commit message and final report unless escalation conditions require ledger records.
+
+## Capability Milestone Batch Rules
+
+- Prefer a capability milestone batch when 3-6 strongly related queue items or internal checkpoints advance one closure path with the same reading pack, main risk class, acceptance path, and batch closeout validation.
+- Default task intake is batch-first: run `python tools/agent_task_queue.py next --write`, then select the next 3-6 dependency-ready items from `docs/execution/AGENT_TASK_QUEUE.md` / `docs/execution/AGENT_TASK_QUEUE.json` as one batch window. Use `docs/execution/AGENT_FULL_IMPLEMENTATION_TASKS.md` / `docs/execution/AGENT_FULL_IMPLEMENTATION_TASKS.json` as the complete design-derived backlog when the precision queue needs expansion. Use a single item only when fewer than 3 eligible items exist, the next item hits a hard boundary, or the available items have unrelated dominant risks.
+- A batch registry row must state the batch goal, internal checkpoints, unified observable acceptance path, batch-level verification command, and split/rollback condition.
+- Batch-internal checkpoints are not independent task rows, ledger rows, commits, or PR reports unless they are independently committed, change capability maturity, change public contracts, trigger real compute, or cross authorization/security/remote-mutation boundaries.
+- Do not use batch mode to hide unrelated work, promote capabilities by implication, weaken scientific/authorization/evidence boundaries, or combine checkpoints with different dominant risks.
+
+## Current Priority Lane
+
+Until a newer ready task row explicitly supersedes this lane, the default mainline is a no-real-compute VASP preview batch: `ResearchDecisionPackage`-gated VASP task preview work that passes through TaskCenter/StateCenter, authorization checks, artifact/provenance receipts, evidence records, and one inspectable CLI/API/MCP surface only when that surface exposes or unblocks the slice. `TASK-0051` completed the current VASP renderer file-manifest slice in `INIT-0117`; the next mainline batch must be selected by the next startup context rather than by stale task history.
+
+Do not start broad MCP completeness work, UI/API/report projection, engine expansion, design-tree maintenance, or ledger-only cleanup ahead of this lane unless the task row names it as the blocker. The next mainline task must state the closure level before and after, one dominant risk, one observable acceptance path, and the narrowest validation command.
+
+## Status Conflict Resolution
+
+- Task queue, current priority, task status, required reading, completion standard, and verification command conflicts resolve to this registry.
+- Capability maturity, promotion readiness, closure level, mock debt, and downstream usability conflicts resolve to `docs/execution/CAPABILITY_REGISTRY.md`.
+- Validation result conflicts resolve to `docs/execution/TEST_EVIDENCE.md`; summaries in `TASK_LOG.md` or `PR_LEDGER.md` cannot exceed the recorded command result.
+- Durable architecture or process decision conflicts resolve to ADRs and `docs/execution/DECISION_LOG.md`.
+- Design-tree queue and index files are development-time context; they do not override repository task status, capability maturity, product contracts, or validation evidence.
+- When sources disagree, the stricter or blocking source wins until the stale source is corrected in a scoped update.
 
 ## Capability-Slice Selection Rules
 
 - Prefer tasks that advance a real parser, renderer, validator, provider, runner, campaign, knowledge, CLI/API, fixture replay, dry-run evidence, or authorized compute capability.
+- When a target design already exists, select design-backed fill-in batches by default: map the design gap, current abstractions, reusable official/OSS behavior, and relevant legacy references, then implement the largest safe 3-6 item batch with one observable acceptance path.
 - Do not select standalone receipt-field, metadata-alignment, ledger-wording, rename, or process-doc tasks unless they block a capability acceptance test.
 - If a field, registry row, or ledger entry is needed for observability, include it in the capability task instead of opening a separate task.
-- A valid capability task should have a concrete fixture/replay/dry-run/mock/authorized-compute acceptance path, an internal object or adapter output, an evidence/provenance/gate/CLI/API observable result, and narrow validation.
+- A valid capability task or batch should have a concrete fixture/replay/dry-run/mock/authorized-compute acceptance path, an internal object or adapter output, an evidence/provenance/gate/CLI/API observable result, and focused checkpoint validation plus one batch closeout validation.
 - For task creation, keep required reading packs compressed to the architecture route plus only necessary docs, ADRs, registries, and package `AGENTS.md` files.
-- Inner-loop validation should start with touched tests, affected package tests, and repo verifier. Full `uv run pytest` and `uv run pre-commit run --all-files` are required for commit readiness when the task row says so, at batch close, or for public/cross-package contract changes.
+- Inner-loop validation should start with touched tests and affected package tests; run the repo verifier inside the loop only when package boundaries can be affected. Full `uv run pytest` and `uv run pre-commit run --all-files` are required for commit readiness when the task or batch row says so, at batch close, or for public/cross-package contract changes.
 - Query `chem-design-kb` before broad manual document reading and then read only the original source documents returned by the gate/query.
 - Do not select MCP-completeness work as mainline unless the current capability slice requires that MCP tool for retrieval, tool invocation, verification, or authorized operation.
 - Do not select UI/API/report projection ahead of the research-decision chain, authoritative state, TaskGraph compilation, authorization, artifact/provenance, evidence, and repair reentry gates.
@@ -91,6 +115,79 @@ Capability maturity and downstream usability are tracked in `docs/execution/CAPA
 
 | Task ID | Title | Owner | Status | Phase | Architecture area | Real compute? | Required ledgers | Notes |
 |---|---|---|---|---|---|---|---|---|
+| TASK-0190 | Fail-close MCP engine submission and VASP scientific admission gaps | codex | completed | L2_capability_slice | MCP router scheduler boundary; VASP safe-submit parameter, structure, and constraint gates | no; current-source local fixture tests only; installed-runtime sync deferred until post-merge | TASK_REGISTRY, TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER, OSS_REUSE_LEDGER | Completed in `INIT-0355` / `TEST-0758`: generic `sbatch`/`qsub` submission is blocked before authorization or transport, including quoted executable names; VASP safe-submit now requires decision-backed parameter reasons, structure/POSCAR hash consistency, complete adsorption atom partitions, selective dynamics, and an exact fixed-atom mask. Developer-tool candidate only; no remote action, scientific success, claim release, or promotion. Readiness: `docs/execution/readiness/TASK-0190.md`. |
+| TASK-0189 | Authorized yzw three-potential Scheme C prescreen campaign | codex | in_progress | L3_real_compute_or_infra | current-source MCP authorization, yzw runner, operator-owned potential models, screening postprocess | yes; 42 structures x 3 potential models only after fresh authorization and deterministic preflight | TASK_REGISTRY, COMPUTE_RUN_REGISTRY, authorization/execution records | Hard-blocked as of `TEST-0759`: all 11 current tickets are expired and the current source has no MLIP-specific, authorization-bound Slurm submit entrypoint. Historical v3 created one empty campaign directory only: uploaded bytes `0`, submitted jobs `0`, no Slurm allocation. Do not reuse v7 or generic scheduler tools; fresh authorization plus the dedicated entrypoint are required. Outputs remain `mlip_screening`, `publication_ready=false`. Readiness: `docs/execution/readiness/TASK-0189.md`. |
+| PROM-T0033 | Qualify Gaussian input, checkpoint, and recovery package | codex | completed | production-promotion / L2_capability_slice | decision-bound Gaussian checkpoint postprocess capability with formal `chkchk`, `formchk`, `newzmat`, and `cubegen` nodes; shared RunnerPort handoff; strict MCP projection | no real side effect; source contracts, fixtures, trusted-readback DTOs, fake runner, and current-source MCP tests only; no local Gaussian installation, installed-runtime sync, SSH/SLURM, remote write, Gaussian execution, durable production store, science, claim, or promotion | TASK_REGISTRY, TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, AGENT_PRODUCTION_PROMOTION_QUEUE | Completed in `INIT-0357` / `TEST-0760` at `L4 dry_run_integration_validated` / `candidate`. Four deterministic nodes exact-bind typed graph refs, Gaussian final approval, route type/digest, checkpoint/source/artifact policy, resource-envelope digest and output-storage budget, authorization scope, command manifest, trusted staging manifest/readback, remote binding, output role, and runner profile. The sole dispatch path rebuilds an attempt-level ID and runner request with non-caller-controlled current UTC before `RunnerPort.submit`. Core adds only the engine-neutral immutable staging ref type while preserving VASP compatibility. `PROM-T0034` is available for evidence-package work; `PROM-T0035` real qualification and `PROM-T0036` promotion remain separate hard gates. |
+| TASK-0207 | Stage CI-NEB continuation topology through the VASP MCP | codex | completed | L2_capability_slice | VASP-owned local continuation topology, content-addressed input manifest, approved-ticket-root local-write gate, and thin MCP staging projection | current-source local fixtures/MCP subprocess plus an independent installed-MCP read-only preview; no Codex config change, project authority write, SSH, remote staging, scheduler submit, VASP, claim, or promotion | TASK_REGISTRY, TASK_LOG, PR_LEDGER, TEST_EVIDENCE, INTERFACE_REGISTRY, OSS_REUSE_LEDGER | `INIT-0359` / `TEST-0762` close only the R1 topology slice. It transforms `00/POSCAR`, internal `NN/CONTCAR`, and the final endpoint into a hash-verified `NN/POSCAR` layout; local materialization additionally requires a ticket bound to the configured approved root. The installed copy exposes the read-only preview, but returns no `submission_ref` and cannot submit until a distinct signed authority binding is available. Readiness: `docs/execution/readiness/TASK-0207.md`. |
+| TASK-0206 | Deploy and accept the installed VASP production submission path for NEB | codex | in_progress | L3_real_compute_or_infra | signed installed-runtime submission composition; project-bound resolver/state/evidence authority; independently signed immutable staging; request-bound SSH/SLURM and remote job-start manifest verification; authorized NEB execution and image-directory monitoring | yes; local installed-runtime/config/identity writes, project-local authority/evidence writes, SSH, bounded remote staging, SLURM submission/observation, VASP NEB, and artifact collection only after deterministic preflight and an exact authorization packet | TASK_REGISTRY, TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER, OSS_REUSE_LEDGER, COMPUTE_RUN_REGISTRY | In progress from clean pushed `591f258`. The source implementation must fail closed unless a strong immutable backend or independently enforced equivalent is verified; same-user directories, chmod/read-only bits, unsigned hashes, logical identity strings, and caller booleans are insufficient. The installed MCP must compose the service automatically from a signed runtime profile without changing Codex config, and all task state/evidence must remain under the explicit calculation project. Scheduler completion, parser success, NEB qualification, scientific conclusions, dependable-upstream use, claim release, and capability promotion remain separate states. Readiness: `docs/execution/readiness/TASK-0206.md`. |
+| TASK-0205 | Bind VASP remote execution and persist submission control state | codex | completed | L2_capability_slice | Core request-scoped remote execution and durable submission-state contracts; Ops SQLite state adapter and request-bound SSH/SLURM workdirs; VASP trusted staging/job-start composition | no; current-source contracts, local SQLite, and fake transport/provider tests only; no installed MCP sync, credential or service deployment, SSH, SLURM, remote write, scheduler submit, VASP, science, claim, or promotion | TASK_REGISTRY, TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER, OSS_REUSE_LEDGER | Completed in `INIT-0354` / `TEST-0757` at the unchanged `L4 dry_run_integration_validated` / `candidate` ceiling. Core now exact-binds one normalized remote POSIX namespace/workdir, staging manifest/readback, authorization, runner, identities and job-start verifier per request and run handle; Saga persists submit intent before the runner and forbids automatic retry after that boundary. Ops supplies atomic SQLite compare-and-set state plus request-bound SSH/SLURM lifecycle workdirs. VASP service v3 reconstructs terminal authority, preserves unknown/misbound job evidence, requires explicit production dependencies, and accepts a job-start result only for the exact request just issued. Independent staging identity, ACL/Object Lock backend, operational durable authority, installed MCP synchronization, SSH/SLURM/job-start acceptance, real NEB, monitoring closure, science, dependable-upstream use and promotion remain separate L3 gates. Readiness: `docs/execution/readiness/TASK-0205.md`. |
+| TASK-0204 | Require authority-verified production isolation for VASP submission | codex | completed | L2_capability_slice | Core production-isolation attestation/verification contracts and verifier port, Ops Ed25519 verifier, and fail-closed SubmissionGateV3 admission | no; current-source contracts, verifier adapter, and local tamper tests only; no installed MCP sync, service deployment, credential creation, SSH, SLURM, remote write, scheduler submit, VASP, science, claim, or promotion | TASK_REGISTRY, TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER, OSS_REUSE_LEDGER | Completed in `INIT-0353` / `TEST-0756` at the unchanged `L4 dry_run_integration_validated` / `candidate` ceiling. A caller-set `production_isolation_verified=True` no longer admits submission; Core exact-binds the signed authority/enforcement/manifest/namespace/staged-readback/authorization/runner/identity/time claims, Ops verifies only configured Ed25519 public keys, and VASP requires an injected verification decision before `runner.submit()`. Missing, rejected, malformed, exceptional, expired, tampered, or misbound evidence fails closed with zero runner calls. Local staging remains explicitly non-production. A separately authorized L3 task must still deploy an independent service identity plus ACL/object-lock-equivalent backend, bind the remote workdir, and perform SSH/SLURM/job-start acceptance before any NEB submission. Readiness: `docs/execution/readiness/TASK-0204.md`. |
+| TASK-0203 | Synchronize and accept installed task-ref NEB qualification | codex | completed | L3_real_compute_or_infra | unified Codex-host structure-review/NEB qualification runtime, thin VASP MCP projection, signed installed-runtime update, and official protocol acceptance | authorized local independent MCP source/config update, signing-identity reuse, project-local acceptance writes, and fresh-process calls only; no Codex config update, model API, VASP, SSH, SLURM, remote write, scheduler submit, science, claim, or promotion | TASK_REGISTRY, TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER, COMPUTE_RUN_REGISTRY | Completed in `INIT-0352` / `TEST-0755` without maturity or dependable-upstream promotion. Attempts v1-v5 remain preserved as fail-closed evidence for periodic OVITO wrapping, timeout, persisted path-evidence hash, persisted/domain identity, and direct MCP discovery-payload defects. Authorization `auth.task-0203-neb-qualification-workstation-20260727-v6` at source `bf708cab` produced byte-identical preflight `ef622f41...`, manifest `8061ddb3...`, signed config `389735b0...`, and acceptance `3fb5c1e8...`. A fresh official SDK process discovered 53 VASP tools and called `vasp_neb_qualify_project(project_root, task_ref)`; exact files produced a historical `internal_review_candidate`, while same-size `01/OSZICAR` drift produced `neb_file_hash_mismatch` and intentionally left the latest authoritative index `blocked`. Read-only closeout verified 357 manifest files, 169 current-source projections, 97 signed records, 388 CAS files, 11 qualification file refs, and unchanged Codex config/signing identity. Real/repeated NEB, production isolation, remote execution/monitoring, scheduler authority, science, claims, dependable-upstream use, and promotion remain separate hard gates. Readiness: `docs/execution/readiness/TASK-0203.md`. |
+| TASK-0202 | Assemble authoritative project-local NEB qualification evidence | codex | completed | L2_capability_slice | VASP-owned full-artifact project adapter and task-ref-only qualification service over the existing signed project SQLite/CAS store | no real compute; source tests and disposable project-local store writes only; no installed MCP sync, model API, VASP, SSH, SLURM, remote write, scheduler submit, science, claim, or promotion | TASK_REGISTRY, TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER, OSS_REUSE_LEDGER | Completed in `INIT-0351` / `TEST-0754` at `L5 local_real_execution_validated` / `candidate` for automatic project-local assembly only. A signed current context resolved by `task_ref` now confines and hashes every required INCAR/POSCAR/CONTCAR/OSZICAR/OUTCAR, analyzes the complete ordered path with pymatgen `NEBAnalysis`, binds the current signed structure-review receipt/path evidence, writes and byte-verifies all artifacts, persists evidence/request/qualification/result objects, and reconstructs the latest deterministic result. Missing/extra/reordered images, symlinks/path escape, byte/stat drift, CAS mismatch, stale/current-review drift, binding drift, and unexpected assembly failures fail closed. Installed synchronization, production isolation, real/repeated NEB execution, monitoring closure, scientific conclusions, dependable-upstream use, and capability promotion remain separate hard gates. Readiness: `docs/execution/readiness/TASK-0202.md`. |
+| TASK-0201 | Expose, synchronize, and accept installed Chem MCP NEB barrier qualification | codex | completed | L3_real_compute_or_infra | thin `chem-vasp` projection of `IF-0174`, independent installed-source snapshot update, and official MCP protocol acceptance | authorized local MCP install update/fresh-process acceptance and task-record writes only; no Codex config update, VASP, SSH, SLURM, remote write, scheduler submit, model API, science, claim, or promotion | TASK_REGISTRY, TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER, COMPUTE_RUN_REGISTRY | Completed in `INIT-0350` / `TEST-0753` without maturity promotion. Source commit `c976566` and authorization `auth.task-0201-neb-barrier-mcp-workstation-20260727-v1` produced byte-identical preflight `2f7caa4a...`, installed manifest `8dbdeb65...`, and acceptance `1c0a771b...`. All 342 installed files matched the manifest, 312 source projections matched current source, and 30 wrappers were independently generated. A fresh official-SDK router listed and called `vasp_neb_qualify_barrier`; the exact request reached only `internal_review_candidate`, while reissued backend-energy drift returned router/gate `blocked`. Codex config remained SHA-256 `eee693b4...`. Automatic authoritative evidence assembly, real NEB execution, production isolation, science, claims, dependable-upstream use, and promotion remain separate gates. Readiness: `docs/execution/readiness/TASK-0201.md`. |
+| TASK-0200 | Add fail-closed VASP NEB barrier qualification | codex | completed | L2_capability_slice | versioned NEB input/profile binding, parsed-image/path/visual-review evidence binding, discrete barrier analysis, and internal-review-only qualification gate | no; pure contracts and fixture/local integration only, with no installed MCP sync, VASP, SSH, SLURM, remote/store write, claim release, or promotion | TASK_REGISTRY, TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER | Completed in `INIT-0349` / `TEST-0752` at `L4 dry_run_integration_validated` / `candidate`. The evaluator fails closed unless ordered parser observations, exact input/profile evidence, deterministic path evidence, a current passing structure-review binding, independent full-artifact backend analysis, and the version-matched path-quality gate all agree. It reports only a discrete maximum-image barrier at an internal-review-candidate ceiling; installed MCP synchronization, authoritative provider/store resolution, real VASP/SSH/SLURM NEB, interpolated saddle analysis, scientific success, claims, shared production, and promotion remain separate hard gates. Readiness: `docs/execution/readiness/TASK-0200.md`. |
+| PROM-T0032 | Promote or block VASP production chain | codex | completed | production-promotion | independent bounded promotion review for authorized VASP final-input materialization and product evidence | no; registry-only review over preserved PROM-T0029/PROM-T0031 evidence, with no VASP, SSH, SLURM, remote/store write, claim release, or production action | TASK_REGISTRY, TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, INTERFACE_REGISTRY, PRODUCTION_GAP_LEDGER, AGENT_PRODUCTION_PROMOTION_QUEUE | Completed in `INIT-0348` / `TEST-0751`. Direct audit matched v7 manifest/audit sidecars and all ten retained objects. `PROM-T0032-001/002` promote only `IF-0157` and `IF-0158` to bounded internal use for fresh-ticket, exact-binding Si-relax qualification mechanics. General VASP systems/task families, NEB barriers, persistent authority/stores, recovery, sustained monitoring, scientific success, claims, external release, and `promoted_production` remain blocked. Readiness: `docs/execution/readiness/PROM-T0032.md`. |
+| TASK-0199 | Synchronize and accept installed Chem MCP ordered NEB review | codex | completed | L3_real_compute_or_infra | task-scoped independent MCP update; ordered NEB automatic lifecycle, dual-render, signed project-local evidence, and fresh installed-runtime replay | authorized local install update, render, SQLite/CAS writes, signing-identity reuse, and MCP restart only; no Codex config update, model API, VASP, SSH, SLURM, remote write, scheduler submit, science, claims, or promotion | TASK_REGISTRY, TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, RISK_REGISTER, COMPUTE_RUN_REGISTRY | Completed in `INIT-0347` / `TEST-0750` at the existing `L5 local_real_execution_validated` / `candidate` ceiling, now including installed ordered-NEB local geometry review. v1-v4 failures and the successful v5 pre-format acceptance are preserved; format-clean v6 synchronized 153 source-snapshot files without a source bridge, accepted ordered `00/01/02` initial/internal/final images, six image receipts, two path receipts, 40 artifact refs, signed project-local SQLite/CAS replay, and fresh-process MCP prepare/finalize. Codex config and the signing identity remained unchanged; the final receipt is non-authorizing `fail`. No barrier qualification, production isolation, model API, VASP, SSH, SLURM, remote write, scheduler submit, science, claims, dependable-upstream use, or promotion. Readiness: `docs/execution/readiness/TASK-0199.md`. |
+| TASK-0198 | Enable ordered multi-image VASP NEB structure review | codex | completed | L2_capability_slice | Core ordered structure-image contract; VASP NEB candidate lifecycle, authority resolution, path rules, dual rendering, and review evidence | no; source, fixture, and controlled local render evidence only | TASK_REGISTRY, TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER, OSS_REUSE_LEDGER | Completed in `INIT-0346` / `TEST-0749` at `L4 dry_run_integration_validated` / `candidate`: only a continuous unique initial/internal/final image sequence is admitted; every image binds actual bytes and canonical semantics; deterministic checks reject identity/species/lattice/PBC/constraint drift, duplicates, unsafe adjacent jumps, and missing/reordered/drifting path evidence. Both existing independent backends render every image and aggregate path contact sheets. The preparation packet, final receipt, replay document, and stale consumer bind the same persisted path evidence. Controlled local evidence produced six per-image and two path receipts plus 40 artifact refs with zero model API, VASP, SSH, SLURM, remote-write, or scheduler calls. Installed-runtime synchronization, barrier qualification, production isolation, science, claims, dependable-upstream use, and capability promotion remain separate blocked boundaries. Readiness: `docs/execution/readiness/TASK-0198.md`. |
+| TASK-0197 | Automate authority-resolved VASP candidate structure review | codex | completed | L2_capability_slice | trusted task/profile resolution, candidate lifecycle review trigger, stale requeue, and manual/pre-submit service equivalence | authorized v8 installed-runtime update and project-local acceptance added after source completion; no external or compute side effect | TASK_REGISTRY, TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER, OSS_REUSE_LEDGER | Completed in `INIT-0344` / `TEST-0747` as source automatic lifecycle evidence, then synchronized and accepted in the independent installed MCP by `INIT-0345` / `TEST-0748`: admitted TaskCenter/Campaign decisions derive generic/slab/adsorption/defect review profiles; candidate identity comes from actual file bytes; signed project-local task context/current lifecycle state survives reconstruction; compare-and-set prevents stale replacement; final receipts write back automatically. No background consumer or candidate-trigger MCP tool exists because the trusted candidate-materialization boundary calls the lifecycle directly. At this task's closure NEB failed closed pending an ordered multi-image contract; `TASK-0198` now closes that gap in current source only, without synchronizing the installed runtime. No production isolation, external model API, VASP, SSH, SLURM, remote write, scheduler submit, science, claims, dependable-upstream use or capability promotion. Readiness: `docs/execution/readiness/TASK-0197.md`. |
+| TASK-0196 | Install and accept the portable Codex-hosted VASP structure-review runtime | codex | completed | L3_real_compute_or_infra | configurable independent MCP install root, `codex.host`, dedicated signing identity, explicit `project_root`, and project-local signed SQLite/CAS evidence | authorized local install, render, project-store, and Codex-host review only with `model_api_requests=0`; no SSH, SLURM, VASP, remote write, scheduler submit, science, or promotion | TASK_REGISTRY, TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, EXTERNAL_DEPENDENCY_REGISTRY, OSS_REUSE_LEDGER, COMPUTE_RUN_REGISTRY | Completed in `INIT-0343` / `TEST-0746`, with installed automatic lifecycle qualification in `INIT-0345` / `TEST-0748`. Fresh v13/v2 proved immutable same-project CAS reuse, three signed reviews and a non-authorizing final `fail`. Workstation v4-v6 established controlled source synchronization. V7 synchronized `c22a1fc` but its automatic acceptance failed on a duplicate immutable logical-ref binding and remains preserved; v8 synchronized fix `c818bac`, passed automatic candidate preparation/finalization/reconstruction and fresh-process MCP acceptance, matched 309 source-backed plus 30 installer-generated manifest files with zero installed mismatches, and produced 55 project-local signed objects. The signing key was reused, the real Codex config SHA-256 stayed `2d2a920f...` with update false, and model/API, VASP, SSH, SLURM, remote, scheduler, science and promotion counts stayed zero. B-drive paths are tool dependencies only; task inputs and all authority/evidence derive from explicit `project_root`. Readiness: `docs/execution/readiness/TASK-0196.md`. |
+| TASK-0195 | Add signed durable authority and evidence storage for VASP structure review | codex | completed | L2_capability_slice | Ops-owned DPAPI-protected Ed25519 identity, signed project-local CAS evidence, SQLite authority index, immutable content reuse, and retention policy | source tests plus authorized disposable installed-project writes under TASK-0196; no shared production store | TASK_REGISTRY, TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER, EXTERNAL_DEPENDENCY_REGISTRY, OSS_REUSE_LEDGER | Review receipts, signatures, and hashes are permanent; raw structure inputs and rendered images receive a configurable one-year retention date. Repeated tasks reuse identical project CAS objects while each preparation preserves its own usage provenance. Readiness: `docs/execution/readiness/TASK-0195.md`. |
+| TASK-0194 | Add the official VASP structure-review factory and GPT multimodal reviewers | codex | completed | L2_capability_slice | VASP production request/backend adapters, default Codex-hosted three-role review, optional OpenAI Responses adapter, and MCP composition root | source and installed local validation only; no external model API, remote, scheduler, or VASP side effect | TASK_REGISTRY, TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, EXTERNAL_DEPENDENCY_REGISTRY, OSS_REUSE_LEDGER | Default provider is `codex.host` with pinned model `gpt-5.6-sol`; it uses the calling Codex session and requires no separately deployed model or API credential. The optional OpenAI adapter remains strict (`store=false`, original-detail images, isolated roles, schema/hash/refusal checks) when explicitly selected. Readiness: `docs/execution/readiness/TASK-0194.md`. |
+| TASK-0193 | Enforce immutable VASP staging and submission control v3 | codex | completed | L2_capability_slice | Core final-input/submission contracts; VASP staging and single submission service; MCP delegation | no; local contract and control-flow evidence only | TASK_REGISTRY, TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER, OSS_REUSE_LEDGER | Completed as an `L4 dry_run_integration_validated` / `candidate` in `INIT-0342` / `TEST-0745`: resolver-backed review consumption, exact four-file candidate bindings, post-stage V3 admission, content-addressed exclusive local staging with tamper detection, immutable Saga gate/job bindings, same-service non-retry replay with malformed-result job-ID preservation, one VASP submission service, and fail-closed locator/ref-only MCP delegation. TASK-0195/0196 now provide signed project-local review evidence, but it is not promoted as a dependable production pre-submit authority. Local staging still lacks production isolation and result replay is not durable/cross-instance atomic, so the real runner path remains blocked. No production service identity/ACL, durable Saga/result state, SSH, SLURM, remote write, scheduler submit, job-start verification, scientific success, dependable-upstream use, claim release, or promotion. Readiness: `docs/execution/readiness/TASK-0193.md`; external queue: `TASK-015-vasp-004` / `SLICE-VASP-004`. |
+| TASK-0192 | Implement VASP periodic-structure dual-render review | codex | completed | L2_capability_slice | VASP raw parser/render adapters, task-family rules, review service, and thin manual MCP adapter | no; controlled local artifacts only | TASK_REGISTRY, TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, EXTERNAL_DEPENDENCY_REGISTRY when dependencies change | Completed as an `L4 dry_run_integration_validated` / `candidate` in `INIT-0341` / `TEST-0744`: independent OVITO/Tachyon and ASE/PyVista/VTK raw chains, pymatgen semantic cross-check, fixed four-view artifacts, typed service evidence readback, three reviewer roles, Core-only reduction, and configured/unconfigured source-backed MCP behavior. Real local contact sheets were visually reviewed. Durable authority/store, a production reviewer provider, and a default production service factory remain absent; no submit, remote mutation, scientific success, dependable-upstream use, claim release, or promotion. Readiness: `docs/execution/readiness/TASK-0192.md`; external queue: `TASK-014-vasp-003` / `SLICE-VASP-003`. |
+| TASK-0191 | Implement authority-backed structure-review core contract | codex | completed | L2_capability_slice | Core structure-review authority/evidence contracts, deterministic reducer, and receipt consumer | no; P0 pure contracts and fixtures only | TASK_REGISTRY, TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, ADR/DECISION_LOG | Completed as a fixture-validated candidate in `INIT-0340` / `TEST-0743`. No renderer, file/network/model/store side effect, materialization, submit, scientific success, claim release, dependable-upstream promotion, or capability promotion. Readiness: `docs/execution/readiness/TASK-0191.md`; external queue: `TASK-013-core-004`. |
+| TASK-0188 | Repair adversarial authority, concurrency, scientific-gate, and evidence-integrity defects | codex | completed | L2_capability_slice | core lease/submission/Saga/installed-runtime contracts; ops Redis adapters; knowledge claim authority; VASP scientific gates; prior evidence correction | no; local fail-closed tests and append-only record corrections only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER, OSS_REUSE_LEDGER, COMPUTE_RUN_REGISTRY, production closure matrix, affected authorization records | Completed locally in INIT-0339 with TEST-0742. Invalid evidence is retained and explicitly superseded; no promotion or real side effect. Readiness: `docs/execution/readiness/TASK-0188.md`; plan: `docs/superpowers/plans/2026-07-21-adversarial-authority-remediation.md`. |
+| TASK-0187 | Product SshSlurmRunner marker on idle yzw-cluster | codex | blocked | L3_real_compute_or_infra | product runner submit/poll marker job | invalid evidence; job 41653 remains an observation only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPUTE_RUN_REGISTRY | Invalidated by TASK-0188: remote discovery/directory side effects preceded the in-memory ticket and required authorization fields/events are absent. Independent PROM-T0023 runner evidence remains valid. |
+| TASK-0186 | Durable evidence package and claim_ready path for job 41644 | codex | blocked | L2_capability_slice | local artifact store package + claim authority | no new remote mutation; evidence derived from invalid TASK-0183 run | TASK_LOG, PR_LEDGER, TEST_EVIDENCE | Invalidated by TASK-0188: source output records `external_release_performed=true` while TEST-0740/matrix claimed release blocked; pure qualification is not release authority. |
+| TASK-0185 | Production-grade 37-item MCP closure matrix, MCP tool parity, job 41644 science/claim bind | codex | blocked | L2_capability_slice | production closure matrix; installed parity; job 41644 bind | no new remote mutation; evidence claims invalidated | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY (refs), design matrix | Invalidated by TASK-0188: alias retirement and parity checks were incomplete, and job 41644 bindings inherit TASK-0183's invalid authorization timeline. |
+| TASK-0184 | Shared-production PostgreSQL/Redis promotion review | codex | completed | L2_capability_slice | registry-only promotion review for IF-0164 and IF-0165 | no; no containers or adapter edits | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, INTERFACE_REGISTRY | Historical review completed in INIT-0336 with TEST-0738. TASK-0188 retains IF-0164 PostgreSQL internal approval but invalidates TASK-0184-002 and returns IF-0165 Redis to candidate; shared-production remains denied. |
+| TASK-0183 | Minimal authorized real VASP Si relax on idle node | codex | blocked | L3_real_compute_or_infra | attempted authorized Si relax smoke | yes; job 41644 observation preserved but authorization invalid | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPUTE_RUN_REGISTRY, authorization/execution records | Invalidated by TASK-0188: side effects began at 14:14:47 and sbatch ran at 14:15 before the authorization record's 14:25 creation time. Not authorized-real evidence. |
+| TASK-0181 | Authorized yzw-cluster read-only SSH smoke | codex | completed | L3_real_compute_or_infra | read-only hostname/sinfo/squeue on yzw-cluster | yes; OpenSSH read-only only under fresh authorization; no sbatch/mutation | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPUTE_RUN_REGISTRY, authorization/execution records | Completed in INIT-0333 with TEST-0735. Markers TASK0181_HOSTNAME_OK/SINFO_OK/SQUEUE_OK/READONLY_SMOKE_OK. No job submission or remote mutation. |
+| TASK-0180 | Sync installed Chem MCP runtime and source freshness smoke | codex | completed | L2_capability_slice | install_local_codex_mcp without config mutation; source/installed file hash match; installed_runtime freshness/heartbeat contracts | no remote cluster | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, authorization-free local install sync | Completed in INIT-0332 with TEST-0734. Installed runtime synced; chem_mcp_server.py/shared match source; freshness match; heartbeat aligned. config_updated=false. |
+| TASK-0179 | Build installed MCP freshness and automation heartbeat contracts v1 | codex | completed | L2_capability_slice | source-vs-installed catalog freshness, alias retirement, ledger-aligned automation heartbeat | no live cluster | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, OSS_REUSE_LEDGER, CAPABILITY_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER | Completed in INIT-0331 with TEST-0733 (2 passed). Adds chem_compute_core.installed_runtime.v1. Live yzw-cluster smoke and minimal real VASP remain separately authorized residual WP-11 gates. |
+| TASK-0178 | Build durable claim qualification tiers and release authority v1 | codex | completed | L2_capability_slice | screening/CI_NEB/static/claim_ready tiers and durable package-bound claim release | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, OSS_REUSE_LEDGER, CAPABILITY_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER | Completed in INIT-0330 with TEST-0732 (2 passed). Adds chem_compute_knowledge.claim_authority.v1. Scheduler/parser success cannot fabricate release; durable evidence package hash is mandatory. |
+| TASK-0177 | Build versioned VASP scientific gates v1 | codex | completed | L2_capability_slice | magnetism/topology/path-quality/static-settings/system-quality gates under method profiles | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, OSS_REUSE_LEDGER, CAPABILITY_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER | Completed in INIT-0329 with TEST-0731 (2 passed). Adds chem_compute_vasp.scientific_gates.v1. Gates bind profile version/hash, emit blockers and ceilings, and never grant scientific_success or claim release. |
+| TASK-0176 | Build atomic submission gate and recoverable submit saga v1 | codex | completed | L2_capability_slice | core submission gate + saga contracts and in-memory saga store; real scheduler acceptance split to later authorized task | no; current-source pure and in-memory tests only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, OSS_REUSE_LEDGER, CAPABILITY_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER | Completed in INIT-0328 with TEST-0730 (6 passed). Adds chem_compute_core.submission_gate.v1 and submission_saga.v1: one decision binds resources/duplicate/parent/structure/restart/script/input hashes/authorization/profile/fencing; saga is profile-bound and idempotent through admit/stage/upload/submit/bind/evidence with compensation. No real scheduler mutation, science, claims, or promotion. |
+| TASK-0175 | Validate Redis fenced lease authority on isolated real runtime | codex | completed | L3_real_compute_or_infra | historical isolated Redis v1 run for IF-0165 and capability.campaign.redis_fenced_lease | yes; final v1 loopback-only Docker Redis 7 under exact authorization; no shared/remote Redis | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPUTE_RUN_REGISTRY, CAPABILITY_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER, OSS_REUSE_LEDGER, authorization/execution records | Historical run completed in INIT-0327 with TEST-0729, but TASK-0188 invalidates its acceptance use: the race assertion permitted two winners and did not cover collision-free keys or atomic v2 history/rate limiting. Ping/restart/cleanup observations remain retained; fresh authorized v2 acceptance is required. |
+| TASK-0174 | Build Redis fenced lease, snapshot history, stall, and warning-notification contracts v1 | codex | completed | L2_capability_slice | historical v1 core fencing/lease/trend/notification contracts plus in-memory store | no; current-source pure and in-memory store tests only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, OSS_REUSE_LEDGER, CAPABILITY_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER | Historical v1 task completed in `INIT-0326` with `TEST-0728`. TASK-0188 supersedes its owner-release and provider-atomicity semantics with `chem_compute_core.fenced_lease.v2`; current capability evidence is local candidate-only pending fresh real Redis validation. |
+| TASK-0173 | Validate PostgreSQL campaign ledger authority on isolated real runtime | codex | completed | L3_real_compute_or_infra | isolated PostgreSQL acceptance for `IF-0164` and `capability.campaign.postgresql_ledger_authority` | yes; final v3 loopback-only Docker PostgreSQL 18.4 under fresh exact authorization; preserved v1/v2 failures; no shared/remote database | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPUTE_RUN_REGISTRY, CAPABILITY_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER, OSS_REUSE_LEDGER, authorization/execution records | Completed in `INIT-0325` with `TEST-0727`. Final v3 preflight sha256 `c20b429a1bdd39e037b2750023139fdc551fef711afcc528466e041f64daee71` and final audit sha256 `38e64bbceea8c6327165797a6c18f14ffa24f199c4e65551e49201aa5afe211c` prove migration target 2, append-only UPDATE/DELETE refusal, concurrent register idempotency, same-version authorize conflict, transaction rollback, fresh-client event rebuild, migration target 0, credential redaction, resource bounds, and exact cleanup on profile `campaign-ledger.postgresql.task-0173-v3`. Preserved v1 (missing `qdrant_client`) and v2 (`NameError` in race setup) remain non-acceptance evidence. Success is isolated-provider validation only: no Redis, scheduler, installed MCP, science, claim release, shared production, or capability promotion. |
+| TASK-0172 | Build PostgreSQL campaign ledger authority v1 | codex | completed | L2_capability_slice | core campaign-ledger contract plus ops PostgreSQL append-only transition events, current projection, replay, lineage, and active-task query | no; current-source pure/stateful-fake PostgreSQL tests only, with isolated authorized PostgreSQL acceptance split to TASK-0173 | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, OSS_REUSE_LEDGER, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER, DECISION_LOG | Completed in `INIT-0324` with `TEST-0726` (`42 passed, 1 skipped`) and `IF-0164`, closing only the current-source code/contract half of WP-06. The operational lifecycle is monotonic from `registered` through `parsed`, with terminal `failed`/`cancelled`; every advance validates the exact prior event, aggregate version, idempotency, append-only refs, parent lineage, and action-specific authorization/input/runner/submission/job/output/parser evidence. PostgreSQL writes use one authorized event-plus-projection transaction; corrupt projection/replay/event-chain/active-state data fail through safe receipts or typed sanitized reads rather than appearing missing. Real PostgreSQL trigger/locking/concurrency/restart/rollback behavior remains TASK-0173, so WP-06 and audit items 19/21/22/29 remain partial. `qualified`, `claim_released`, submission permission, scientific success, Redis fencing, installed MCP parity, and capability promotion remain forbidden; see `docs/execution/readiness/TASK-0172.md`. |
+| TASK-0171 | Build remote VASP/NEB parser chain v1 | codex | completed | L2_capability_slice | `chem_compute_vasp` structured parser observations plus current-source MCP remote snapshot replay and strict remote POSIX routing | no; current-source local snapshot/fixture/source-backed tests only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, OSS_REUSE_LEDGER, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER, DECISION_LOG | `TEST-0725` and `IF-0163` close WP-05 for current repository source. One opt-in bounded WP-04 snapshot is exact-bound to target plus a trusted resolved `vasp_workdir` without localizing `remote_workdir`; each image emits ionic step, final energy, final complete force-block maximum, required-accuracy/fatal observations, representation fingerprints, and complete finite local moments where present. Representation fingerprints do not establish physical equivalence or satisfy a scientific gate. Missing/truncated evidence stays partial or unknown. Focused `74`, Ruff/format, compile, focused Mypy, repository contracts, diff audit, and specification/code-quality re-reviews pass. Magnetism qualification, reaction topology, path quality, scientific convergence, barrier/claim readiness, installed/live parity, submission admission, and real infrastructure remain forbidden; see `docs/execution/readiness/TASK-0171.md` and `docs/superpowers/plans/2026-07-20-remote-vasp-neb-parser-chain.md`. |
+| TASK-0170 | Build atomic Slurm/VASP monitor snapshot v1 | codex | completed | L2_capability_slice | core monitor-observation contract plus one current-source remote-cluster snapshot tool and VASP lifecycle projection | no; current-source pure/fixture/source-backed tests only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, OSS_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER, DECISION_LOG | `TEST-0724` closes WP-04 for current repository source: immutable `chem_compute_core.monitor_snapshot.v1`, one bounded `remote_vasp_monitor_snapshot` transport batch, canonical job/error and named node-resource projections, bounded progress/logs, classified warnings/fatals, monitor-only NEB image discovery, and one-call VASP lifecycle projection. Legacy scheduler/progress fixtures fail closed unless replaced by a framed snapshot fixture. This does not claim scheduler transaction isolation, installed/live parity, per-image energy/force/convergence parsing, durable campaign state, authorization changes, science, claim release, or promotion; see `docs/execution/readiness/TASK-0170.md`. |
+| TASK-0169 | Add canonical transport and path-observation receipt v1 | codex | completed | L2_capability_slice | core transport/path observation contract plus current-source MCP local, SSH, tail, snapshot, VASP progress, and parser-input projections | no; current-source local/mocked fixtures only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, OSS_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER | Completed in `INIT-0321` with `TEST-0723`. `chem_compute_core.transport_observation.v1` now separates execution location, transport, target, client workdir, requested/resolved path, path domain, local materialization, missing policy, and failure. Current-source local/SSH subprocesses, guarded tail, VASP progress, remote snapshot, and local VASP parser adapters project the contract. `report` missing no longer fails the observation, `required` missing blocks, failed transport stays failed, and Windows local parsers refuse `/home/...` before `Path.resolve()`. No live SSH/Slurm, installed MCP, authorization change, durable state, science, claim release, or promotion evidence is claimed. |
+| TASK-0168 | Establish canonical MCP discovery and invocation contract v1 | codex | completed | L2_capability_slice | project-owned developer MCP discovery, strict schemas, alias resolution, invocation status, and sanitized error contract across direct SDK and compute router paths | no; current-source stdio/direct tests only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0320` with `TEST-0722`. One shared `ToolSpec` now owns strict discovery metadata; direct SDK and router calls share fail-before-execute Draft 2020-12 validation and sanitized `chem.mcp.error.v1`; router results use `chem.mcp.discovery.v1` / `chem.mcp.invocation.v1`; domain `BLOCK` remains distinct from invocation failure; all eight accepted historical alias forms are declared deprecated metadata; current-source callers are migrated. Installed runtime, Codex restart, SSH/Slurm, durable state, science, claims, and promotion remain blocked. |
+| TASK-0156 | Close MCP remote-read and authorization remediation | codex | completed | L2_capability_slice | current-source MCP remote-read policy, exact file-ticket admission, preauthorized stage/collect capability propagation, bounded transport cleanup, and Slurm full-idle classification | no; local fixture/current-source tests only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, INTERFACE_REGISTRY, RISK_REGISTER | Readiness: existing ticket, router, transfer, snapshot, and node-status abstractions were sufficient; no capability promotion or real infrastructure action was admitted. Acceptance completed locally: inline tickets and generic remote-read transfer directions are rejected; requested and resolved remote paths, sensitive descendants, symlinks, VASP artifact names, and temporary archives are guarded; VASP/Gaussian stage preserves one compatible wildcard admission before mutation; the hash collector carries an internal scoped capability; sensitive POTCAR data remains metadata-only; exact Slurm `idle` CPU tuples are required; process groups are reaped on timeout/overflow. `TEST-0721` records current-source validation. No installed-runtime, SSH, Slurm, remote-write, scientific, claim-release, or promotion evidence is claimed. |
+| PROM-T0031 | Run authorized VASP qualification on idle resources | codex | completed | production-promotion | current-source shared runner, VASP parser/qualification, task-scoped versioned method profile, and durable artifact/provenance/evidence composition | yes; preserved v1-v6 admission, queue, parser, runbook, and audit-harness failures plus final v7 job `41546` on `cn5/64cores`, 48 CPUs, elapsed `00:00:08`, exact source-backed stage/collect, and local B-drive evidence writes | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, PRODUCTION_GAP_LEDGER, AGENT_PRODUCTION_PROMOTION_QUEUE, COMPUTE_RUN_REGISTRY, authorization/execution records | Completed in `INIT-0318` with `TEST-0720`. A real six-column OUTCAR row exposed and fixed the parser's seven-column assumption. The task-scoped `vasp.si.relax.required-accuracy-qualification@2` profile changes only `NSW=1` to `NSW=2`, with original and materialized hashes separately authorized; it is not a global scientific default. Final v7 used two byte-identical preflights (`db4af5b474c128a2542fd265e4e1f42299d38f5554df9edb977e43dd2869ec4d`), Slurm `COMPLETED`/`0:0`, ten durable artifact readbacks, provenance/evidence integrity, and blocker-free parser/convergence/analysis/product gates. Manifest sha256=`60a75551cc9de00dc2bb86c20a21a022e702223c61e5ea525048b24ae7d30dbd`; audit sha256=`77131e8dab61cabc3a6ecd7b4e91f33ba2a8cb5af4a669c269c11573908850c7`. Result is only `PASS_internal_review_candidate`; scientific success, publication readiness, claim release, and capability promotion remain false. `PROM-T0032` is the independent promotion gate. |
+| PROM-T0030 | Build VASP product-level evidence package | codex | completed | production-promotion | versioned VASP result-evidence qualification and shared durable-store composition | no; contract and isolated temporary-store integration only; no VASP executable, RunnerPort, SSH/Slurm, remote/shared write, claim release, or promotion | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, PRODUCTION_GAP_LEDGER, AGENT_PRODUCTION_PROMOTION_QUEUE | Completed in `INIT-0317` with `TEST-0719`. `chem_compute_vasp.product_evidence.v1` exact-binds materialized inputs, runner/scheduler/collection refs, ten durable artifact readbacks, parser/version evidence, reference state, method profile, convergence, analysis gates, authorization receipts, result package, provenance graph, and evidence document. The ceiling is derived: complete authorized-real evidence permits internal review only; missing/replay/failed/mismatched evidence remains science-blocked at engineering level. Shared ops stores round-trip the package without engine-owned persistence. Real VASP execution, scientific acceptance, claim release, and promotion remain PROM-T0031/PROM-T0032. |
+| PROM-T0028 | Promote storage adapter readiness | codex | completed | production-promotion | bounded promotion review for PostgreSQL metadata, retained S3/MinIO artifact, and Qdrant vector adapters | no; registry-only promotion decision over preserved evidence; no database/object/vector write, service/container, credential access, remote action, science, claim release, or production deployment | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, PRODUCTION_GAP_LEDGER, AGENT_PRODUCTION_PROMOTION_QUEUE | Completed in `INIT-0315` with `TEST-0716`. `PROM-T0028-001` to `PROM-T0028-003` move only the exact PostgreSQL, retained S3/MinIO, and Qdrant interfaces from `authorized_real_validated` / `candidate` to `promoted_internal` / `internal`. Approved downstream use always requires a fresh task-specific ticket, exact registered profile/namespace, bounded resources, source/artifact or migration/version bindings, and an adapter-specific rollback/rebuild plan. Shared verified TLS, least privilege/rotation, HA/failover/replication, load, backup/restore, monitoring, durable cross-process authority, production migration/data, cross-store consistency/recovery, Qdrant embedding/semantic quality, scientific truth, automatic artifact or claim release, direct engine clients, and `promoted_production` are explicitly blocked. Bounded `GAP-014` and `PROM-P007` close; independent `PROM-T0029`, `PROM-T0033`, `PROM-T0037`, and `PROM-T0041` become available under their own hard gates. |
+| PROM-T0029 | Authorize and materialize final VASP inputs | codex | completed | production-promotion | VASP-owned ticket-gated local materialization of explicit POSCAR/INCAR/KPOINTS and safe POTCAR manifest bytes | yes; final v2 used two deterministic no-side-effect preflights and one authorized local B-drive namespace with four-file hash readback; no VASP executable, scheduler, SSH/Slurm, network, durable store, claim release, or capability promotion | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, PRODUCTION_GAP_LEDGER, AGENT_PRODUCTION_PROMOTION_QUEUE, COMPUTE_RUN_REGISTRY, authorization/execution records | Completed in `INIT-0316` with `TEST-0717`/`TEST-0718` and implementation commit `b9dc349`. The first v1 write is preserved as temporally invalid preliminary evidence; final v2 binds a ticket created before the fixed admission time, revalidates ResearchDecisionPackage, method/model/parameter, structure/reference, and method-profile bindings, validates POTCAR policy evidence and manifest shape without content access, and performs an atomic fresh-namespace write with exact readback hashes. The closeout also fixes file-loaded `tools/verify_repo_contracts.py` so it can load the PowerShell safety checker without ambient `PYTHONPATH`. The capability is candidate internal downstream input only; product evidence persistence, VASP qualification, scientific acceptance, claim release, and production promotion remain `PROM-T0030` to `PROM-T0032`. |
+| PROM-T0027 | Add production vector-index rebuild and rollback profile | codex | completed | production-promotion | core-owned vector profile/rebuild/rollback contracts, knowledge-compatible local exports, and ops-owned authorized Qdrant adapter with source/artifact trace evidence | yes; preserved isolated Qdrant v1/v2 failures, one zero-write v3 probe, and one fresh loopback v3 acceptance; no shared production data, database/object-store mutation, queue consumer, runner, science, claim release, or capability promotion | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, EXTERNAL_DEPENDENCY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, CAPABILITY_REGISTRY, PRODUCTION_GAP_LEDGER, AGENT_PRODUCTION_PROMOTION_QUEUE, COMPUTE_RUN_REGISTRY, authorization/execution records | Completed in `INIT-0314` with `TEST-0715`. Core adds `chem_compute_core.vector_index.v1` with explicit distance, credential-free endpoint, `SecretRef`, bounded rebuild, snapshot, rollback-plan, and receipt contracts while knowledge preserves its public local JSONL surface. Ops adopts official `qdrant-client 1.18.0` and `zstandard 0.25.0`, refuses before secret/client access, uses hash-derived physical collections and atomic aliases, verifies point/source/artifact/vector readback, treats exact replay as unchanged, snapshots the prior collection, restores it, and deletes only the replacement. V1 stopped before collection creation on the initial existence path; v2 stopped before collection creation on a partial shared zstandard install; both cleaned and remain failure evidence. V3 bound stable preflight sha256 `9ce8fa63c902edcca8f7de86f9ed4b6fa00f8a65e632dc9deb2e2487f16774ef`, passed real integration with four receipts, one snapshot, exact rollback, zero secrets/listeners/containers/volumes, and final audit sha256 `d176a2b96de6fdc7932cd86bbd32cfc3e21dc16f351c60f3d1222eac054fdf11`. Capability reaches `L5 local_real_execution_validated` / `internal` only through `PROM-T0028-003`; shared TLS/HA/backups/monitoring, durable authority, production embeddings/data, semantic quality, cross-store recovery, claims, and production promotion remain blocked. `PROM-T0029`, `PROM-T0033`, `PROM-T0037`, and `PROM-T0041` are now independently available. |
+| PROM-T0026 | Add production object-store retention and rollback profile | codex | completed | production-promotion | core credential-free MinIO/S3 object-store profile plus ops-owned authorized adapter, retention, checksum, delete refusal, and rollback evidence | yes; isolated loopback MinIO v1 failure plus fresh v2 acceptance under separate authorizations; no shared production data, vector store, queue consumer, runner, science, claim release, or capability promotion | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, EXTERNAL_DEPENDENCY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, CAPABILITY_REGISTRY, PRODUCTION_GAP_LEDGER, AGENT_PRODUCTION_PROMOTION_QUEUE, COMPUTE_RUN_REGISTRY, authorization/execution records | Completed in `INIT-0313` with `TEST-0714`. Core extends `chem_compute_core.artifact_store.v1` with credential-free S3/MinIO profile, exact version IDs, GOVERNANCE retention, and rollback receipts; ops adopts official `boto3 1.43.51`, refuses before secret/client access, writes and reads checksum-bound object/manifest versions, verifies retention, denies rollback without bypass, and deletes only exact authorized versions. V1 proved MinIO returns `InvalidRequest` for the required no-bypass refusal and exposed a post-cleanup audit-order defect; its two versions were removed and failure evidence preserved. Fresh v2 used stable preflight sha256 `46ba567fdc3b52e0f8d463f9c566ccb96ad27908023d21a052fa52ba6f0131de`, passed real integration, produced four authorization receipts, removed both versions and the bucket, left zero credentials/containers/ports/volumes, and has final audit sha256 `516a4c8dcadb0ada57d3f74dde5c2870cd649e812e00da5fa9b30d4b4486437e`. Capability reaches `L5 local_real_execution_validated` / `internal` only through `PROM-T0028-002`; shared verified TLS/HA/replication, backup/recovery, durable authority, production data, Qdrant, cross-store recovery, claim release, and promotion remain blocked. `PROM-T0029`, `PROM-T0033`, `PROM-T0037`, and `PROM-T0041` are now independently available. |
+| PROM-T0025 | Add production metadata database adapter profile | codex | completed | production-promotion | core PostgreSQL metadata profile/migration contracts plus ops-owned authorized adapter | yes; one isolated loopback PostgreSQL 18.4 container/schema lifecycle under v3 authorization; v1/v2 failed harness runs preserved; no shared production data, object/vector store, queue consumer, runner, science, claim release, or capability promotion | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, EXTERNAL_DEPENDENCY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, CAPABILITY_REGISTRY, PRODUCTION_GAP_LEDGER, AGENT_PRODUCTION_PROMOTION_QUEUE, COMPUTE_RUN_REGISTRY, authorization/execution records | Completed in `INIT-0312` with `TEST-0713`. Core exposes `chem_compute_core.metadata_store_profile.v1` credential-free PostgreSQL URI/schema/SecretRef/TLS/timeout/P4 contracts and migration/receipt evidence; ops uses official `psycopg 3.3.4` for authorization-before-secret/connection refusal, identifier-safe schema SQL, parameterized values, atomic migration/write/rollback, exact replay, and same-version drift rejection. V1 stopped before database testing on the PostgreSQL 18 data-root change; v2 stopped on an over-strict Docker tmpfs inspect assumption. Fresh v3 used a pure checker shared by six offline fixtures and execution, stable preflight sha256 `b31e35197432295349f26bc4842ad22cd8fdaffa59a90ffa17e0148239ac8b2f`, integration `1 passed`, empty post-rollback migration history, no records table, `7,927,487` bytes, zero credential occurrences, zero container/port/volume residue, and final audit sha256 `7696311493bbab8d0edb4ea5e06fe6fb698071549e789901c527c452e1d79c4a`. Capability remains `L5 local_real_execution_validated` / `candidate`; shared verify-full TLS/HA, pooling, backup/restore, monitoring, durable authority, production data, object/vector storage, cross-store recovery, claim release, and promotion remain blocked. `PROM-T0026` is separately available. |
+| PROM-T0024 | Promote runner transport readiness | codex | completed | production-promotion | bounded internal maturity decision for the shared profile-bound SSH/Slurm runner transport | no; registry-only capability promotion after `PROM-T0023`; no product code/field change, SSH, scheduler action, remote mutation, scientific input/result, claim release, or production promotion | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, PRODUCTION_GAP_LEDGER, AGENT_PRODUCTION_PROMOTION_QUEUE | Completed in `INIT-0311` with `TEST-0712` and promotion record `PROM-T0024-001`. Evidence from exact transport binding (`PROM-T0021`), coherent lifecycle/failure refs (`PROM-T0022`), and authorized current-source jobs `41482`/`41483` (`PROM-T0023`) supports `promoted_internal`/`internal` use only for ticket-backed submit, poll, logs, checksum collection, and owned cancellation through the exact registered shared profile. `IF-0002` and `IF-0118` become internal; engine packages remain forbidden from direct SSH, Slurm, or subprocess bypass. Every downstream real call still needs a fresh authorization and evidence record. Persistent cross-process state/receipt authority, restart/manual takeover, input/artifact byte staging/transfer/storage, recovery dispatch, credential lifecycle, multi-cluster/sustained operation, engine science, artifact/claim release, and production use remain blocked. Rollback removes `PROM-T0024-001`, restores candidate status and `GAP-008`, blocks new downstream dependencies, and preserves all real-run evidence. `PROM-P006` and bounded `GAP-008` close; `PROM-T0025` is available under a separate database-write gate. |
+| PROM-T0023 | Run authorized idle-node runner lifecycle smoke | codex | completed | production-promotion | current-source product `SshSlurmRunner` through profile-bound OpenSSH/Slurm on authorized idle resources | yes; authorization `auth.prom-t0023-runner-lifecycle-20260717-v1`; idle `cn8`; completion job `41482`; owned-cancellation job `41483`; bounded namespace, logs, six remote hashes, accounting, 19 product receipts, and execution evidence; no installed Chem MCP, scientific engine/result, remote deletion, other-user action, claim release, or capability promotion | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, OSS_REUSE_LEDGER, COMPUTE_RUN_REGISTRY, authorization YAML/execution JSONL, CAPABILITY_REGISTRY, PRODUCTION_GAP_LEDGER, AGENT_PRODUCTION_PROMOTION_QUEUE | Completed in `INIT-0310` with `TEST-0711`. A byte-stable two-pass preflight bound commit `8b6d953`, current-source `yzw-cluster.slurm`, exact authorization/profile/path/resources, and two admitted payloads before first SSH. Job `41482` completed in two seconds with `ExitCode=0:0`; job `41483` emitted its startup log and was cancelled only through the shared product port, with `sacct` reporting `CANCELLED by 1000` after three seconds. Both used one node, one CPU, 64M, no GPU on `cn8`; marker/stdout/stderr hashes, 19 authorization receipts, 23 JSONL events, local logs/accounting, and manifest sha256 `48214347b99364b0b651a48789766efd8a5c0b1f9945645d7cf9e0ca6b7ec4dc` independently audit cleanly. Capability status advances to `authorized_real_validated` at L6 but remains `candidate`; one cluster/account, process-local runner state/receipt journal, no durable external authority, no input transfer/staging, no recovery dispatch, no engine science, and no promotion remain. `PROM-T0024` is available under its separate capability-promotion gate. |
+| PROM-T0022 | Add runner transport integration tests | codex | completed | production-promotion | shared RunnerPort lifecycle integration evidence over the profile-bound ops SSH/Slurm adapter | no side effect; local simulated scheduler responses only; no SSH connection, scheduler command, remote read/write, installed Chem MCP use, durable store write, real compute, claim release, or capability promotion | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, PRODUCTION_GAP_LEDGER, AGENT_PRODUCTION_PROMOTION_QUEUE | Completed in `INIT-0309` with `TEST-0710`. One simulated lifecycle exact-binds run identity, five action-scoped authorization receipts, normalized submit/running/collected/cancel states, log cursor/content, checksum artifact refs, ordered P0 lifecycle events, and a read-only fixture evidence lineage; typed submit/scheduler/collection/cancel failure classes and existing timeout paths are covered. No production source, public contract, SSH, scheduler, remote state, durable store, claim, science, or capability promotion changed. `PROM-T0023` is available under its separate real-compute/remote-mutation gate. Readiness: `L2_capability_slice` with no independent hard gate. Dependency gate passes for `PROM-T0021` profile-bound transport, core runner result contracts, ticket/authorization receipts, lifecycle event contracts, artifact receipts, and evidence-package refs; it fails for real transport, durable external authority, operational rollback, or dependable-upstream promotion. Closure before: lifecycle unit tests assert scheduler normalization and authorization refs, but no one integration scenario proves the submit/status/log/collect/cancel sequence retains a coherent run identity and citeable receipt/event/artifact/evidence chain across success, timeout, and failure paths. Expected after: current contracts and adapter-owned records provide one deterministic local integration package with exact refs and fail-closed mismatch tests; no new execution framework or remote call. Mock debt remains simulated scheduler output, process-local records, no remote byte transfer, no idle-node evidence, and no promotion. Mainline eligible because it shortens the path from the profile-bound adapter to auditable lifecycle evidence required by `PROM-T0023`. Allowed mode: `implementation_allowed`. Validation: focused RED/GREEN integration selector, related runner/contracts tests, then required core+ops selector and touched Ruff/Mypy/compile/structured/text/repository checks. Stop on public-contract expansion not already designed, SSH/network or scheduler action, credential access, persistent write, dependency adoption, capability promotion, or scientific claim. |
+| PROM-T0021 | Bind SshSlurmRunner transport to authorized profile | codex | completed | production-promotion | core RunnerPort to ops-owned profile-bound OpenSSH/Slurm transport plus current-source MCP profile projection | no side effect in this standalone authorization/security task; no SSH connection, scheduler command, remote read/write, real compute, installed Chem MCP use, dependency adoption, engine bypass, claim release, or capability promotion | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, OSS_REUSE_LEDGER, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, PRODUCTION_GAP_LEDGER, AGENT_PRODUCTION_PROMOTION_QUEUE | Completed in `INIT-0308` with `TEST-0709`; frozen profile-bound OpenSSH transport, fail-closed binding/path/command checks, current-source MCP projection, refreshed bypass audits, and warning-free safe tar extraction are implemented locally. No SSH, scheduler command, remote mutation, real compute, installed Chem MCP use, claim release, or capability promotion occurred. `PROM-T0022` completed local integration evidence in `INIT-0309`; `PROM-T0023` is available for the separately authorized real run, and `PROM-T0024` retains the promotion gate. Readiness: standalone `L2_capability_slice` under the authorization/security hard gate; `PROM-T0022` is split because integration evidence is a separate queue item, while `PROM-T0023` is a real-compute/remote-mutation gate and `PROM-T0024` is capability promotion. Dependency gate passes for candidate implementation use of the shared `RunnerPort`, completed `SshSlurmRunner` skeleton, ticket-backed authorization/refusal receipts, bounded persistence/replay evidence from `PROM-T0008`/`PROM-T0012`, and current-source MCP job `41293`; it fails for dependable authorization authority, real runner evidence, or promotion. Closure before: runner lifecycle is tested only through an unbound recording executor while MCP invokes OpenSSH separately. Expected after: one frozen deployment transport profile binds runner profile, SSH target, remote root, real executable, command allowlist, timeout, and source ref; the concrete executor uses argument-list local subprocess plus POSIX-quoted remote commands, and current-source MCP exposes the same profile without becoming product authority. Mock debt after `PROM-T0022` remains no real network call, T0023 authorized idle-node lifecycle, durable receipt authority, manual takeover, and rollback/recovery. Mainline eligible because it replaces the injected-only transport edge and blocks profile/target/path/command substitution. Allowed mode: `implementation_allowed`; target is local contract/integration validation at candidate scope only. Validation: focused RED/GREEN transport/profile and source-MCP profile selectors, then required core+ops packages, touched Ruff/Mypy/compile, current-source fixture/structured/text/repository checks. Stop on any SSH/network call, scheduler mutation, secret/credential read or logging, path outside the configured remote root, installed Chem MCP use, direct engine SSH/SLURM path, new dependency, capability promotion, or scientific claim. |
+| PROM-T0020 | Gate final domain input approval on structure evidence | codex | completed | production-promotion | shared core final-input approval contract consumed by VASP, Gaussian, MD, and ML input boundaries | no side effect; standalone public-contract gate only; no structure conversion/materialization, renderer call, scientific choice/default, runner dispatch, authorization issuance, real compute, remote mutation, persistent write, claim release, or capability promotion | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, OSS_REUSE_LEDGER, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, PRODUCTION_GAP_LEDGER, AGENT_PRODUCTION_PROMOTION_QUEUE | Completed in `INIT-0307` with `TEST-0708`. `chem_compute_core.final_input_approval.v1` binds one engine candidate ref/content SHA-256 to candidate-owned canonical/coordinate/method refs, typed conversion/topology/unit/reference/calibration/decision refs, reconstructed method-engine/digest evidence, and all four passing shared structure gates. It reconstructs copied/nested-mutated requests and decisions, hashes MD system+protocol, retains the ML frozen dataset snapshot, and emits deterministic approval IDs while every side-effect/science/promotion flag remains false. Same-ID structure/method/dataset mutation and cross-engine method-profile relabeling fail. VASP/Gaussian preflights require the complete decision instead of a naked ref. Capability remains `fixture_validated` / `candidate` at L2; later materialized file-byte equality, materialization, execution authorization, scientific success, claim release, dependable-upstream use, and promotion remain gated. `PROM-P005` and bounded `GAP-007` close; `PROM-T0021` is next under its separate authorization/security gate. |
+| PROM-T0019 | Build calibrated reference-state package examples | codex | completed | production-promotion | evidence-bound reference-state, condition, unit, method-profile, source/gate hash, and release-ceiling examples | v1 authorized remote staging stopped before scheduler submission; v2 job `41471` is preserved as preliminary evidence after timeline/self-hash audit; final v3 job `41472` used current repository source, `cn3`, 48 cores, 1GB, and an explicit 10-minute ceiling, then collected/parsed/qualified artifacts. No final-input approval, accepted scientific claim, claim release, publication readiness, or capability promotion | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, OSS_REUSE_LEDGER, CAPABILITY_REGISTRY, PRODUCTION_GAP_LEDGER, AGENT_PRODUCTION_PROMOTION_QUEUE, COMPUTE_RUN_REGISTRY, authorization/execution records, COMPONENT_REGISTRY, INTERFACE_REGISTRY | Completed in `INIT-0306` with `TEST-0707`. The positive package binds job `41472`, explicit `298.15 K` / `1 atm` / ideal-gas-vacuum conditions, HF/STO-3G Opt/Freq method profile, unit/source/gate hashes, zero imaginary frequencies, and a thermal Gibbs projection to `engineering_validation` only. Prior job `41300` remains a fail-closed negative fixture with no invented temperature, pressure, standard state, or solvent. `ClaimReleasePolicy` now enforces its existing policy-specific level ceilings so record metadata cannot bypass them. Full core passed `530`; `PROM-T0020` is available under a separate public-contract hard gate. |
+| PROM-T0018 | Implement topology, units, and method-profile validation gates | codex | completed | production-promotion | core-owned structure/topology/unit/reference-state/method-profile validation | local contract and optional dependency behavior only; no automatic scientific choice, provider call, structure materialization, store write, runner dispatch, real compute, remote mutation, final-input approval, claim release, or capability promotion | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, OSS_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, CAPABILITY_REGISTRY, PRODUCTION_GAP_LEDGER, AGENT_PRODUCTION_PROMOTION_QUEUE | Completed in `INIT-0305` with `TEST-0706`. `chem_compute_core.structure_scientific_validation.v1` adds four stable `GateResult` paths that reconstruct copied inputs; reject topology/ref/atom/bond/review inconsistencies; require explicit units and Pint-verified source-bound conversions; require reference source/value/unit/conditions/summary/policy/exact method-profile binding; reject implicit settings and same-version profile content drift; and emit canonical method-profile SHA-256 evidence. `capability.structure.scientific_validation_gates` is only `fixture_validated` / `candidate` at `L2 contract_validated`. No topology or scientific setting was inferred, no reference state was calibrated, and no final input or capability was approved. `PROM-T0019` is available under its separate scientific-default gate. |
+| PROM-T0017 | Select structure conversion and topology implementation path | codex | completed | production-promotion | core-owned structure conversion/topology dependency and adapter selection | local B-drive dependency installation and disposable object tests only; no Chem MCP, persistent structure mutation, scientific default, final-input approval, store write, runner dispatch, real compute, remote mutation, claim release, or capability promotion | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, EXTERNAL_DEPENDENCY_REGISTRY, PRODUCTION_GAP_LEDGER, AGENT_PRODUCTION_PROMOTION_QUEUE | Completed in `INIT-0304` with `TEST-0705`. The lazy `chem-compute-core[structure]` extra locks pymatgen `2026.5.4` for periodic materials, RDKit `2026.3.4` for molecular topology, ASE `3.29.0` for non-authoritative atomistic I/O interoperability, and Pint `0.25.3` for explicit units; all are aligned in `B:\Chem_Compute\.venv-main`. Future adapters must keep third-party objects internal and emit only Chem Compute canonical objects, conversion/unit/topology receipts, review packets, and gate refs. Open Babel was rejected for GPL-2.0-only licensing; MDAnalysis/MDTraj remain deferred to the MD owner. No scientific semantics or structure capability was promoted. `PROM-T0018` is available under its separate scientific-default hard gate. |
+| PROM-T0016 | Promote research-decision mainline readiness | codex | completed | production-promotion | capability-promotion review for the evidence-bound research-decision-to-TaskGraph compiler and admission path | no real side effect; registry-only capability-promotion gate; no provider call, store write, final input, runner dispatch, real compute, remote mutation, claim release, or scientific result promotion | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, PRODUCTION_GAP_LEDGER, AGENT_PRODUCTION_PROMOTION_QUEUE | Completed in `INIT-0303` with promotion record `PROM-T0016-001` and validation record `TEST-0704`. The deterministic `chem_compute_campaign.research_decision_task_graph.v1` compiler and source-backed TaskCenter/VASP admission behavior move from `integration_validated` / `candidate` to `promoted_internal` / `internal` for downstream no-side-effect implementation, integration, and preflight use. This promotion does not include `capability.research.input_provenance_chain`, `capability.research.method_modeling_parameter_decisions`, live/durable source or policy authority, persistent TaskGraph/TaskCenter services, final-input approval, authorization, runner dispatch, real scientific validation, accepted claims, claim release, or production readiness. `GAP-005` and `PROM-P004` are closed at this bounded contract scope; `PROM-T0017` is available under a separate dependency-adoption hard gate. |
+| PROM-T0015 | Compile evidence-bound ResearchDecisionPackage into executable TaskGraph | codex | completed | production-promotion | evidence-bound research-decision compiler; campaign-owned public DAG contract and TaskGraph provenance/recovery admission | no real side effect; standalone public-contract gate only; no durable-store write, final-input compilation, runner dispatch, remote mutation, claim release, dependable-upstream use, or capability promotion | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, PRODUCTION_GAP_LEDGER, AGENT_PRODUCTION_PROMOTION_QUEUE | Completed in `INIT-0302` at `L4 integration_validated` / `candidate`; `PROM-T0016` remains a separate capability-promotion gate. `chem_compute_campaign.research_decision_task_graph.v1` now requires a freshly revalidated evidence-bound package and matching CampaignSpec, emits deterministic typed nodes/edges with complete decision/evidence/recovery/provenance refs plus role/readiness/invalidation semantics, records source-package and graph SHA-256 digests, and keeps only the engine plan executable. TaskCenter and VASP-preview admission reject handwritten requests, generic `WorkflowGraph` downgrade, copied/tampered content, package/graph mismatch, non-engine executable nodes, CampaignSpec-divergent payloads, and post-construction copied-request substitution at the execution entry point. `TEST-0703` records the contract RED, focused/intermediate GREEN, complete-suite fixture repair, copied-request boundary checks, final campaign `127 passed`, final ops `193 passed`, targeted static checks, and repository validation. Reuse stayed within current Chem Compute contracts, Python SHA-256/JSON, and installed Pydantic; workflow frameworks remained references only and no dependency or compatibility layer was added. Mock debt remains local fixture refs, no live/durable source or policy authority, no persisted TaskGraph/TaskCenter service, no final domain input, no authorized scientific execution, no claim release, and no dependable-upstream or production promotion. `PROM-T0016` is available to record the explicit promotion decision or blockers. |
+| PROM-T0014 | Require MethodDecision, ModelingDecision, and ParameterDecisionSet | codex | completed | production-promotion | explicit scientific method, modeling, and parameter decisions; campaign decision selection and TaskGraph decision-ref admission | no real side effect; scientific-default and method-profile contract gate only; no live source resolution, final-input compilation, TaskGraph mainline expansion, runner dispatch, remote mutation, claim release, or capability promotion | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, PRODUCTION_GAP_LEDGER, AGENT_PRODUCTION_PROMOTION_QUEUE | Readiness: standalone `L2_capability_slice` under the scientific-default hard gate; `PROM-T0015` is a separate public-contract gate and `PROM-T0016` is a capability-promotion gate. Required sources are `GAP-005`, `docs/04_PACKAGE_BOUNDARIES.md`, `docs/07_WORKFLOW_DAG_CONTRACT.md`, `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`, `docs/12_VALIDATION_AND_GATE_CONTRACT.md`, `docs/23_OPEN_SOURCE_REUSE_POLICY.md`, the three research-decision design-tree anchors and acceptance matrix, campaign package rules, and the relevant capability rows. Dependency gate passes for candidate use of `PROM-T0013` provenance-bound question/context/candidate/scoring records and `capability.research.workflow_score_matrix`; it fails for live/durable source authority, policy-backed approvals, final-input authority, executable mainline, real compute, claim release, or promotion. Closure before = `select_method_and_parameters` silently chooses the first method candidate, hard-codes parameter values, and fabricates rule/default source records. Closure after = callers must supply revalidated, versioned, selected-route-consistent `MethodDecisionModel`, `ModelingDecisionModel`, and `ParameterDecisionSetModel`; missing parameter authority and unresolved modeling choices remain explicit blockers, and existing engine-plan nodes must cite their decision refs. Mock debt remains local fixture decisions and unresolved live policy/source/approval authority, so the promotion ceiling is `L4 integration_validated` / `candidate`. Mainline eligible because the task removes a fixed-template scientific shortcut. Allowed action mode: `implementation_allowed`. Verification: focused RED/GREEN plus `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_campaign\tests -q`, touched Ruff/mypy/compile checks, repository contracts, and document checks. Completed in `INIT-0301`; `TEST-0702` records RED/GREEN, required campaign `111 passed`, adjacent TaskCenter `8 passed`, and closeout checks; `PROM-T0015` is available under its separate public-contract gate; stop on any automatic scientific selection, hidden default/source synthesis, external side effect, final-input approval, execution approval, claim release, or capability promotion. |
+| PROM-T0013 | Bind research-question intake to source and evidence refs | codex | completed | production-promotion | research-question intake, context package, candidate workflow provenance, scoring admission, campaign + knowledge | no real side effect; public research-decision contract change only; no source-provider call, durable write, scientific-default change, TaskGraph compilation, runner dispatch, claim release, or capability promotion | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, PRODUCTION_GAP_LEDGER, AGENT_PRODUCTION_PROMOTION_QUEUE | Completed in `INIT-0300` at `L4 integration_validated` / `candidate`. The versioned `chem_compute_campaign.research_input_provenance.v1` contract requires source/operator/intake-method/evidence refs at question intake, admits context sources only from the research question or `SourceQualityGate`, retains and extends refs in context, exact-binds them to every candidate, reconstructs copied models and checks the full chain before scoring, emits evidence-only score citations, and preserves rejected-route rationale/review reasons. `TEST-0701` records expected RED `20 failed, 19 passed`, version-record RED, unverified-source review RED, focused GREEN `40 passed`, adjacent cross-package `20 passed`, required campaign+knowledge `120 passed`, and closeout static/repository checks. Live/durable source or evidence authority, scientific method/model/parameter decisions, executable TaskGraph readiness, real compute, claim release, dependable-upstream status, and production promotion remain blocked. `PROM-T0014` completed in `INIT-0301`; `PROM-T0015` is available under its separate public-contract hard gate. |
+| PROM-T0012 | Gate queue consumers with authorization and idempotency | codex | completed | production-promotion | ops-owned NATS JetStream durable pull consumer, authorization, external effect receipts, ACK/redelivery, shutdown, rollback, promotion review | authorized bounded loopback-only NATS consumer creation, message fetch/ACK/NAK, restart, ACL probes, and deletion of only the exact adapter-created consumer under immutable v1-v3 evidence roots; no remote/shared broker, scientific compute, runner dispatch, authoritative state write, claim release, or automatic recovery | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, COMPUTE_RUN_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, PRODUCTION_GAP_LEDGER, AGENT_PRODUCTION_PROMOTION_QUEUE | Completed in `INIT-0299` at `L5 local_real_execution_validated` / `candidate`; dependable-upstream promotion was reviewed and denied. Ops now exposes exact-bound durable pull consumer profiles, authorization refusal before connect, create-or-verify drift rejection, injected external effect handlers and receipt stores, receipt readback before ACK, replay deduplication, NAK retention, bounded shutdown, and authorization-gated rollback only for consumers created by the current adapter. `TEST-0700` records the `11` consumer tests, all `188` ops tests, and final v3 source-backed NATS acceptance: two messages/receipts, one NAK/redelivery, two restart deduplications with zero repeated handler effects, four denied ACL probes, two exact rollbacks, zero residual consumers/password occurrences, stopped PIDs `7572`/`37936`, and released ports. v1 records the corrected event-idempotency refusal and v2 records a pre-broker helper-generation failure; neither is acceptance evidence. Production durable idempotency storage, authoritative-state reconciliation, shared TLS/HA, and actual recovery dispatch remain explicit promotion blockers. `PROM-T0013` completed in `INIT-0300`; `PROM-T0014` is now available under its separate scientific-default hard gate. |
+| PROM-T0011 | Connect retry, cancellation, and recovery reconstruction | codex | completed | production-promotion | durable recovery state, repair branch verification, campaign re-entry, core + ops + campaign | no new real side effect; prior durable replay evidence plus pure/fake-JetStream reconstruction only; no consumer, acknowledgement, runner dispatch, remote mutation, authoritative state write, automatic recovery, claim release, or capability promotion | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, PRODUCTION_GAP_LEDGER, AGENT_PRODUCTION_PROMOTION_QUEUE | Completed in `INIT-0298`. `chem_compute_core.durable_recovery_reconstruction.v1` binds replay/event and policy-request hashes, typed failures, versioned retry policies, retry limits, one distinct authorization ref per retry, repair admission/patch/rollback/reproduce/focused/contract/restore/reentry evidence, and completion evidence. Ops places read-only recovery facts on durable replay receipts; campaign and the lower repair planner require the same branch, revalidate copied models, allow resume only, and never replace prior failure/cancel history. `TEST-0699` records focused `27 passed`, required ops+campaign `267 passed`, core `508 passed, 1 warning`, and the adjacent ticket-fixture repair. Maturity is `L4 integration_validated` / `candidate`; `PROM-T0012` owns consumers, recovery actuation, state reconciliation, shared deployment, and promotion. |
+| PROM-T0010 | Replay lifecycle state from durable events | codex | completed | production-promotion | durable lifecycle event reads, projection rebuild, divergence detection, core + ops | authorized bounded local-only JetStream registration/publication/restart/direct-read validation in immutable v1-v6 namespaces; final v6 uses persisted content-bound authorization receipts, an independent replay-reader role, exact Stream and event validation, six ACL refusals, and explicitly non-authoritative caller-state comparison; no consumer, acknowledgement, queue worker, authoritative state write, remote/shared broker, scientific compute, claim release, or capability promotion | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, COMPUTE_RUN_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, PRODUCTION_GAP_LEDGER, AGENT_PRODUCTION_PROMOTION_QUEUE | Completed in `INIT-0297` as standalone `L3_real_compute_or_infra` / `L5 local_real_execution_validated` candidate work under the database/broker-write gate. The security closeout added a third credential role, shared envelope semantic validation, full Stream drift checks, pre-read byte admission, durable authorization-receipt injection after restart, and non-authoritative divergence fields. Final v6 restored 14 receipts and 14 events, read 9,306 payload bytes, denied all six reader writes, found zero invalid messages/consumers/password leakage, stopped PIDs `7932` and `21256`, and released both ports. v1-v5 remain preserved failed/superseded evidence; `PROM-T0011` is released under its separate public-contract gate. |
+| PROM-T0009 | Register durable lifecycle topics and broker profile | codex | completed | production-promotion | lifecycle event bus, durable topics, broker profiles, core + ops | authorized official NATS server/client plus bounded local-only JetStream registration, publish/readback, restart, retention, ACL, acknowledgement-loss, and sequence-anchor validation under fresh B-drive namespaces; no shared broker, remote action, scientific compute, state-authority write, claim release, or capability promotion | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, EXTERNAL_DEPENDENCY_REGISTRY, COMPUTE_RUN_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, PRODUCTION_GAP_LEDGER, AGENT_PRODUCTION_PROMOTION_QUEUE | Readiness: standalone `L3_real_compute_or_infra` task under the queue-consumer hard gate; it is not batched with `PROM-T0010` because durable replay has a separate broker-write gate, `PROM-T0011` changes recovery contracts, and `PROM-T0012` is the capability-promotion gate. Required sources are `GAP-004`, `docs/09_DATA_PLATFORM_CONTRACT.md`, `docs/14_REAL_COMPUTE_AUTHORIZATION.md`, `docs/16_OBSERVABILITY_AND_OPERATIONS.md`, `docs/23_OPEN_SOURCE_REUSE_POLICY.md`, ADR-0004, ADR-0007, the design-tree event-bus topic/replay specification, and core/ops package rules. Dependency gate passes for candidate use of the typed lifecycle envelope/topic policy, authorization tickets/receipts, `SecretRef`, authoritative-state sequence anchors, local reducer, and completed persistence evidence; it fails for authoritative JetStream state, consumers, replayed side effects, durable reconstruction, recovery reentry, shared production broker readiness, claim release, or dependable-upstream promotion. Official NATS JetStream and `nats-py` were selected over a hand-written broker; third-party objects remain inside ops. Completed in `INIT-0296`: core owns the v1 topic/retention/profile/register/publish/anchor contract with four-reference separation, exact profile binding, P3 minimum, content-bound authorization, semantic ordering, contiguous admission, and bounded capacity. Ops deep-snapshots inputs, requires four pairwise-distinct runtime credential values, creates or verifies immutable Streams including `template_owner`, validates duplicate receipts through the process journal, protects authorization/anchor/concurrency headers, distinguishes official wrong-last errors, reconciles provable lost acknowledgements, returns `OUTCOME_UNKNOWN` for unresolved writes, and performs exact readback. Final run `run.prom-t0009.local-jetstream-20260716-v9` under `auth.prom-t0009-local-jetstream-v9-20260716` registered nine bounded Streams, denied all unauthenticated/out-of-role probes, enforced duplicate/content/order/ticket/profile rules, stored one concurrent sequence-3 contender, restored three messages, reconciled sequence-4 ACK loss, expired four messages, and stored anchored sequence 5; final state was one message, zero consumers, released ports, zero credential occurrences, and `failure_count=0`. v1-v8 remain preserved historical evidence, including the v8 wrong-last misclassification failure. `TEST-0697` records RED `3 failed`, GREEN `3 passed`, focused `35 passed`, and required core+ops `660 passed, 1 warning`. `PROM-T0010` is released under its separate broker-write gate; consumers, replay/state reconstruction, recovery reentry, shared broker, claim release, and promotion remain blocked. |
+| PROM-T0008 | Backfill prior real-smoke artifacts into durable evidence packages | codex | completed | production-promotion | recorded smoke ingestion, artifact/provenance/evidence storage, ops | authorized reads of the four existing SYS-P019 local artifact roots plus writes only to a new B-drive local immutable object-store root; no remote action or new scientific compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, COMPUTE_RUN_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, PRODUCTION_GAP_LEDGER, AGENT_PRODUCTION_PROMOTION_QUEUE | Readiness: standalone `L3_real_compute_or_infra` task under the database/object-store-write hard gate using `GAP-003`, `GAP-018`, `COMPUTE_RUN_REGISTRY`, the four `SYS-T0079` to `SYS-T0082` authorization/execution records and manifests, `docs/14_REAL_COMPUTE_AUTHORIZATION.md`, `docs/23_OPEN_SOURCE_REUSE_POLICY.md`, `ADR-0007`, `ADR-0012`, and core/ops package rules. Dependency gate passes for candidate use of `PROM-T0005` ArtifactStore, `PROM-T0006` ProvenanceStore, and `PROM-T0007` EvidenceStore only. Preflight independently verified all 61 recorded files across VASP/Gaussian/MD/ML: every path exists and every size/SHA-256 matches its manifest. Closure requires one ops-owned normalized local ingestion flow that rejects authorization, source-root escape, manifest/run/task mismatch, missing/zero/tampered source handling ambiguity, evidence-ceiling escalation, partial qualification promotion, and storage failure; persists verified non-empty unique artifacts plus source manifests, provenance graphs, and evidence packages; preserves original authorization/run/task citations and an explicit blocked production-qualification gate; performs one authorized current-source four-engine backfill/readback under a new B-drive root; and records durable refs without changing the original scientific claims. Allowed mode: `integration_allowed`; target is `L5 local_real_execution_validated` / `candidate`, not production promotion. Stop on any source hash/size/path mismatch, authorization refusal, unbounded root, object budget breach, overwrite/delete, shared infrastructure, remote access, evidence level/ceiling escalation, claim release, scientific acceptance, or capability promotion. Completed in `INIT-0295`: `TEST-0696` records trusted source-registry and authorization-file ID binding, four-engine failure refusal, cumulative bounded source-read plus object/storage admission, post-admission growth refusal, invalid-budget authorization denial, nested write-receipt and immediate graph/package readback integrity, focused `37 passed`, required ops `130 passed`, repository-contract validation, and current-source run `run.prom-t0008.recorded-smoke-backfill-20260715-v5`. The final run admitted and consumed exactly 2,646,595 source-read bytes, persisted 60 source objects plus four provenance/evidence pairs, independently verified 68 content/metadata pairs, and retained VASP/Gaussian/MD as authorized-real-compute evidence and ML as model prediction at an engineering-only ceiling with production qualification blocked. Maturity remains `L5 local_real_execution_validated` / `candidate`; shared S3/MinIO, retention/recovery, claim release, science, and promotion remain blocked. `PROM-T0009` is released under its separate queue-consumer gate. |
+| PROM-T0007 | Persist evidence packages with tamper checks | codex | completed | production-promotion | evidence packages, artifact/provenance storage, core, ops | authorized local artifact-store writes only; no shared S3/MinIO, database, queue, remote action, claim release, or scientific compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, INTERFACE_REGISTRY, COMPONENT_REGISTRY, COMPUTE_RUN_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, PRODUCTION_GAP_LEDGER, AGENT_PRODUCTION_PROMOTION_QUEUE | Readiness: standalone public-contract hard gate using `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`, `docs/08_ARTIFACT_PROVENANCE_CONTRACT.md`, `docs/02_ARCHITECTURE_INVARIANTS.md`, `docs/14_REAL_COMPUTE_AUTHORIZATION.md`, `docs/23_OPEN_SOURCE_REUSE_POLICY.md`, `ADR-0007`, `ADR-0012`, the external EvidencePackage field spec/example, and core/ops package rules. Dependency gate passes for candidate use of `PROM-T0005`'s `ArtifactStore`, `PROM-T0006`'s `ProvenanceStore`, and existing `EvidencePackage`, assembly, lineage-query, evidence-level, and claim-eligibility ceiling contracts; no shared production store, signed authorization authority, claim release, or scientific acceptance is inferred. Closure requires one versioned evidence-store document/port, stable canonical serialization and schema, bindings for artifacts, logs, validation refs/statuses, source citations, authorization receipts, provenance storage ref, evidence level and claim ceiling, an ArtifactStore-only ops adapter that verifies the provenance graph cites the package, tamper/noncanonical/storage-identity refusal, read-only projection, and an authorized current-source local write/secure-retry/read smoke. Mainline eligible because it persists the existing evidence package boundary without adding a second artifact/provenance store or third-party authoritative model. Allowed mode: `integration_allowed`; target is `L5 local_real_execution_validated` / `candidate`, not production promotion. Stop on authorization failure, direct I/O outside `ArtifactStore`, provenance/package mismatch, evidence ceiling escalation, hash/manifest/identity failure, shared infrastructure access, overwrite/delete, claim release, scientific inference, or capability promotion. Completed in `INIT-0294`: `TEST-0695` records canonical/schema/ceiling/receipt/provenance-role/tamper tests, authorized local graph/package write-secure-retry-read evidence, and required `588 passed, 1 warning`; maturity remains `L5 local_real_execution_validated` / `candidate`. `PROM-T0008` is released under its separate database/object-store-write gate; prior-smoke backfill, shared storage, claim release, science, and promotion remain blocked. |
+| PROM-T0006 | Persist provenance graph and lineage round trips | codex | completed | production-promotion | provenance, lineage, artifact storage, core, ops | authorized local artifact-store writes only; no shared S3/MinIO, database, queue, remote action, or scientific compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, INTERFACE_REGISTRY, COMPONENT_REGISTRY, COMPUTE_RUN_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, PRODUCTION_GAP_LEDGER, AGENT_PRODUCTION_PROMOTION_QUEUE | Completed in `INIT-0293` under the standalone public-contract gate and the recorded reading pack. Added `chem_compute_core.provenance_store.v1`, `ResultPackage`, canonical graph/schema/hash/object-key contracts, and the ops `ArtifactStore`-backed adapter with no direct I/O or legacy compatibility. Required lineage, round-trip reconstruction, duplicate/orphan/cycle/role validation, tamper/noncanonical/storage-identity refusal, secure retry, and current-source authorized local persistence are recorded in `TEST-0694` and `run.prom-t0006.local-provenance-store-20260715-v1`. Maturity is `L5 local_real_execution_validated` / `candidate`; evidence-package persistence, shared storage, retention/recovery, claim release, scientific acceptance, and production promotion remain gated. `PROM-T0007` is released under its separate public-contract gate. |
+| PROM-T0005 | Implement durable artifact-store adapter contract | codex | completed | production-promotion | artifact storage, authorization, core, ops | authorized local filesystem object-store writes only; no shared S3/MinIO or database write | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, INTERFACE_REGISTRY, COMPONENT_REGISTRY, COMPUTE_RUN_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, AGENT_PRODUCTION_PROMOTION_QUEUE | Completed in `INIT-0292` as a standalone `L3_real_compute_or_infra` task under the database/object-store write gate. The greenfield `chem_compute_core.artifact_store.v1` port now has typed write/read receipts and errors; `chem_compute_ops.LocalArtifactStoreAdapter` binds the exact configured profile and ticket before writes, installs immutable content-addressed object/canonical-manifest pairs, preserves media type, role, producer/run and authorization refs, verifies content/manifest hashes, requires the prior manifest hash for existing-pair retries, and rejects missing, tampered, blind-retry, spoofed, unsafe, over-budget, unauthorized, or shared paths. Current-source run `run.prom-t0005.local-artifact-store-20260713-v3` proves a real B-drive write/secure-retry/read round trip with no shared infrastructure. Maturity is `L5 local_real_execution_validated` / `candidate`; shared S3/MinIO, durable provenance/evidence stores, signed authorization authority, retention/deletion/recovery, claim release, and production promotion remain debt. `PROM-T0006` is released under its separate public-contract hard gate. |
+| PROM-T0004 | Promote authorization gate as dependable upstream | codex | completed | production-promotion | authorization, capability-promotion, core, ops, cli, mcp | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, INTERFACE_REGISTRY, COMPONENT_REGISTRY, PRODUCTION_GAP_LEDGER, AGENT_PRODUCTION_PROMOTION_QUEUE | Completed in `INIT-0291` as a standalone capability-promotion review. Dependency gate passed on `PROM-T0001` inventory, `PROM-T0002` ticket enforcement, and `PROM-T0003` stable decision receipts, but closure failed for dependable-upstream promotion because receipts are process-local, not signed or time-authoritative, real runner transport is not promoted, CLI pre-runner refusals and developer MCP file-ticket paths do not emit the shared receipt, and manual-takeover execution plus rollback/recovery integration remain missing. Capability status stays `integration_validated` / `candidate`; approved downstream use is limited to candidate local-runner/evidence-package refs and negative admission tests. `PROM-T0005` is released under the separate database/object-store write hard gate. |
+| PROM-T0003 | Emit approval, refusal, and manual-takeover receipts | codex | completed | production-promotion | authorization, receipts, core, ops | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, AGENT_PRODUCTION_PROMOTION_QUEUE | Completed in `INIT-0290` under the standalone public-contract hard gate. Added deterministic content-addressed `chem_compute_core.authorization_receipt.v1` refs for approval, refusal, expiration, wrong scope, over-budget, and manual-takeover decisions; one-pass gate+receipt evaluation; projected approval/risk refs; no-op/local-fake/SSH-Slurm lifecycle result linkage and process-local lookup. `TEST-0691` records required `499 passed, 1 warning`. Durable/signed persistence, real transport, CLI pre-runner refusal convergence, developer MCP file-ticket convergence, manual-takeover execution, and capability promotion remain blocked for `PROM-T0004` review or later gated tasks. |
+| PROM-T0002 | Enforce authorization tickets across mutable entry points | codex | completed | production-promotion | authorization, side-effect, core, ops, campaign, cli, mcp | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, AGENT_PRODUCTION_PROMOTION_QUEUE | Completed in `INIT-0289`. Readiness: `L2_capability_slice` under the standalone authorization/security hard gate; dependency gate passed on the existing ticket validator and `PROM-T0001` audit; closure gate requires CLI, campaign no-op admission, concrete runners, and canonical Gaussian remote submit to use ticket-backed authorization or reject before handle creation, transport calls, or remote preflight; mock debt remains for real transport and durable stores; allowed mode was `implementation_allowed`; promotion remains blocked until `PROM-T0003` receipts and `PROM-T0004` review. |
+| PROM-T0001 | Inventory production side-effect entry points | codex | completed | production-promotion | authorization, side-effect-audit, core, ops, cli, mcp | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, AGENT_PRODUCTION_PROMOTION_QUEUE | Completed in `INIT-0288`; refreshed the structured side-effect entrypoint audit so every known CLI/API/runner/queue/storage/remote/MCP/developer-tool path records current gate strength, missing production blocker, next code files, next test files, and next `PROM-T####` boundary. Readiness: `implementation_allowed` for audit-only metadata; `PROM-T0002` remains the next available task and is split because it crosses the authorization/security hard gate. |
 | TASK-0009 | Add execution routing and implementation task registry model | assistant | completed | P1 | repo-governance, execution-system | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, DECISION_LOG, RISK_REGISTER, ADR_INDEX | Established route-based execution model without adding business implementation. |
 | TASK-0010 | Inventory old project provider/source configuration as redacted candidates | assistant | completed | P2 | source-governance, legacy-reuse, security | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, SOURCE_REGISTRY, LEGACY_REUSE_LEDGER, OSS_REUSE_LEDGER | Inventoried redacted legacy provider/source candidates and selected official/API or future narrow adapter paths; no secret values copied. |
 | TASK-0011 | Implement first source provider dry-run adapter | assistant | completed | P2 | source-governance, lit, knowledge | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, SOURCE_REGISTRY, OSS_REUSE_LEDGER, INTERFACE_REGISTRY | Added Crossref dry-run adapter with official API behavior reference, provider metadata, and non-claim engineering evidence. |
@@ -133,12 +230,12 @@ Capability maturity and downstream usability are tracked in `docs/execution/CAPA
 | TASK-0048 | Expose literature provider metadata in campaign dry-run receipts | assistant | completed | P7 | campaign, CLI, literature, source-governance, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, SOURCE_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER, RISK_REGISTER | Exposed existing Crossref dry-run `SourceProvider` metadata under `literature.provider` without live provider calls, source stores, schema engines, secret values, real compute, or claim release. |
 | TASK-0049 | Shift task selection to capability-slice workflow | assistant | completed | P1 | repo-governance, execution-system | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, DECISION_LOG, RISK_REGISTER | Updated existing execution rules to prioritize real capability slices over standalone receipt-field or ledger-only tasks; no new workflow document. |
 | TASK-0050 | Extend VASP OSZICAR fixture replay with convergence summary | assistant | completed | P7 | vasp, parser, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER | Completed fixture ionic/electronic convergence summary in `INIT-0056`; registry status corrected so future rounds do not resume stale work. |
-| TASK-0051 | Add VASP dry-run input renderer file manifest fixture | assistant | candidate | P7 | vasp, renderer, artifact-provenance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER | Real capability slice: render a no-write VASP input bundle manifest for POSCAR/INCAR/KPOINTS fixture content with method-profile traceability and artifact/evidence observability. |
+| TASK-0051 | Add VASP dry-run input renderer file manifest fixture | assistant | completed | P7 | vasp, renderer, artifact-provenance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER | Completed in `INIT-0117`: VASP dry-run renderer bundles now expose a no-write `file_manifest` for `POSCAR`, `INCAR`, `KPOINTS`, and `POTCAR`, and campaign CLI dry-run payloads serialize it. No final input approval, runner dispatch, artifact-store write, evidence-ledger write, claim release, real compute, or capability promotion was added. |
 | TASK-0052 | Add fixture-backed Crossref record normalization summary | assistant | completed | P7 | literature, provider, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, SOURCE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER | Completed in `INIT-0058`; dry-run literature receipts now expose fixture-backed normalized Crossref records, record summaries, and quality notes without live provider calls. |
 | TASK-0053 | Bind VASP parser replay evidence into campaign dry-run | assistant | completed | P7 | campaign, vasp, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER | Completed in `INIT-0059`; campaign dry-run receipts now bind fixture-backed VASP parser replay metadata, gate refs/statuses, and provenance refs into dry-run evidence without live compute. |
 | TASK-0054 | Add dependency- and closure-gated Codex task admission | assistant | completed | P1 | repo-governance, execution-system | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, DECISION_LOG, RISK_REGISTER, ADR_INDEX | Completed in `INIT-0060` and closed out in `INIT-0083`; capability-gated admission protocol, capability registry, readiness and promotion templates, verifier checks, and ledger rules are in place so completed tasks cannot masquerade as promoted upstream capability. |
-| TASK-0055 | Audit current completed tasks for dependency, closure, and promotion readiness | assistant | ready | P1 | repo-governance, execution-system, capability-governance | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, RISK_REGISTER | Reclassify historically completed tasks by actual dependency readiness, closure level, evidence ceiling, and downstream usability; do not change product code. |
-| TASK-0056 | Re-sequence near-term queue by closed-loop distance reduction | assistant | candidate | P1 | repo-governance, execution-system, capability-governance | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, RISK_REGISTER | Replace phase-only next-step selection with capability-cluster sequencing that prefers upstream closure, debt retirement, and promotion work over downstream receipt/detail increments. |
+| TASK-0055 | Audit current completed tasks for dependency, closure, and promotion readiness | assistant | completed | P1 | repo-governance, execution-system, capability-governance | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, RISK_REGISTER | Process-only audit completed in `INIT-0114`; current C2/core/ops/knowledge/lit mainline capabilities remain candidate, mostly unit/fixture-level upstreams, older dry-run integrations cannot bypass ResearchDecisionPackage gates, and no product code or capability promotion changed. |
+| TASK-0056 | Re-sequence near-term queue by closed-loop distance reduction | assistant | completed | P1 | repo-governance, execution-system, capability-governance | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, RISK_REGISTER | Process-only resequencing completed in `INIT-0115`; it selected `TASK-0076` as the next mainline at that time and kept downstream `TASK-0051` candidate until the ResearchDecisionPackage-gated local execution-readiness package closed the immediate TaskGraph-to-TaskCenter gap. |
 | TASK-0057 | Adopt production-first execution defaults | assistant | completed | P1 | repo-governance, execution-system | authorized real validation allowed when isolated and logged | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, DECISION_LOG, RISK_REGISTER | Process-only update: Codex must prefer production libraries, official tools/docs, web-researched scientific semantics, and authorized idle-resource validation over hand-written substitutes; no product code changed. |
 | TASK-0058 | Author end-state Research OS design documentation tree from current repo, legacy systems, and OSS references | assistant | in_progress | P1 | repo-governance, system-design, legacy-reuse, oss-reuse | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, DECISION_LOG, RISK_REGISTER | Design-only task: synthesize current Chem Compute contracts, legacy execution lessons, and official OSS architecture references into a desktop-hosted Chinese design-document tree that acts as the future implementation mother set. |
 | TASK-0059 | Add local design KB vector indexer and slice retrieval gate | assistant | completed | P1 | developer-tooling, knowledge-ops, execution-system | live embedding API call only; no scientific compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, OSS_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, DECISION_LOG, RISK_REGISTER | Completed in `INIT-0062`; local SQLite/SiliconFlow design KB index and slice pre-development retrieval gate now return must-read originals, local tool audit hits, OSS/legacy context, and evidence-boundary reminders before implementation. |
@@ -146,6 +243,87 @@ Capability maturity and downstream usability are tracked in `docs/execution/CAPA
 | TASK-0061 | Add project-owned MCP servers for WSL runtime, remote cluster, remote transfer, and VASPKIT/VTST | assistant | completed | P1 | developer-tooling, mcp-integration, remote-ops, vasp-tooling | local MCP stdio registration and non-compute protocol/profile smoke only; installed tools can perform SSH/transfer/tool actions when explicitly called | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, EXTERNAL_DEPENDENCY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, DECISION_LOG, RISK_REGISTER | Completed in `INIT-0064`; second-wave project MCP servers now expose direct WSL command/Python/wrapper calls, SSH/module/scheduler/log calls, scp/sftp/rsync/rclone/checksum/pack transfer calls, and VASPKIT/VTST WSL/remote/local-wrapper calls, with installed local Codex registrations for all seven project MCP servers. |
 | TASK-0062 | Add VASP MCP task-readiness audit checklist | assistant | completed | P1 | developer-tooling, mcp-integration, vasp-tooling | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, OSS_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER | Completed in `INIT-0084`; `chem-vasp` now exposes a 26-section VASP rule catalog and task-readiness audit, wires audit blockers into family acceptance, emits structured PASS/WARN/REVIEW/BLOCK/FAIL/RUNNING/PENDING findings, and routes specialized follow-up checks to structure/defect/electronic/remote/VASPKIT MCP owners without adding new dependencies or claiming product-level VASP acceptance. |
 | TASK-0063 | Add VASP MCP compute-task audit aggregator | assistant | completed | P1 | developer-tooling, mcp-integration, vasp-tooling | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, OSS_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER | Completed in `INIT-0085`; `chem-vasp` now exposes compute-task audit aggregation, dependency DAG checking, cost/queue strategy estimation, and canonical directory duplicate detection as developer-tool JSON checks without adding dependencies or product runtime state. |
+| TASK-0064 | Expand Gaussian/QC MCP expert tooling and workflow helpers | assistant | completed | P1 | developer-tooling, mcp-integration, gaussian, qc-workflow, structure, remote-ops | local parser/renderer/tool smoke; remote Gaussian commands require explicit tool calls and submit/cancel/cleanup require authorization tickets | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, OSS_REUSE_LEDGER, EXTERNAL_DEPENDENCY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, DECISION_LOG, RISK_REGISTER | Completed in `INIT-0091`; `chem-gaussian` now exposes shared-engine Gaussian rendering, auditing, cclib-backed parsing, scientific gates, recovery, checkpoint/fchk/cube helpers, remote Gaussian utilities were added to remote/transfer MCPs, Gaussian structure helpers were added to `chem-structure`, four QC helper MCPs were registered, and the local Codex MCP installer now registers 28 servers while preserving product-boundary fields and authorization gates. |
+| TASK-0065 | Reconcile VASP/remote shared MCP contracts for scheduler, restart, and diagnostics | assistant | completed | P1 | developer-tooling, mcp-integration, remote-ops, vasp-tooling, gaussian | local parser/fixture/tool smoke; remote submissions remain authorization-gated | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, OSS_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, COMPUTE_RUN_REGISTRY, RISK_REGISTER | Completed in `INIT-0098`; VASP/remote campaign classification, monitor summaries, restart planning, numeric anomaly diagnosis, parent/interface audit severity, node eligibility/filtering, Gaussian high-level manifest/authorization/workfile helpers, stability/checkpoint/ModRedundant parsing, router exposure, and Slurm pending `NumNodes=1-1` verification are covered by focused tests and installed cold-start smoke. |
+| TASK-0066 | Repair MCP safe-submit, Gaussian resource rewrite, progress, and audit gaps | assistant | completed | P1 | developer-tooling, mcp-integration, remote-ops, gaussian, vasp-tooling | fixture/router smoke only; no real submit/cancel/remote write | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, OSS_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY | Completed in `INIT-0099`; VASP preflight now blocks same-workdir active jobs, numeric anomaly warnings use stable names, Gaussian canonical submit supports authorized pending queue with split Slurm/Gaussian CPU resources and recovery lineage, Link0 resources can be structurally rewritten, remote Gaussian progress is aggregated, remote shell side-effect audit escalates scheduler writes, and router/tool discovery smoke covers the exposed tools. |
+| TASK-0067 | Repair residual Gaussian remote MCP regressions with real validation | assistant | completed | P1 | developer-tooling, mcp-integration, gaussian, remote-ops | authorized yzw-cluster Gaussian validation job and artifact collection only; no production artifact promotion or scientific acceptance | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, OSS_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, COMPUTE_RUN_REGISTRY | Completed in `INIT-0100`; Gaussian/remote MCP now expands default output globs, accepts `allowed_actions` authorization tickets, avoids Link9999 false errors on normal terminations, accepts `Guess=Read Geom=AllCheck`, normalizes equivalent memory aliases, suggests the site Gaussian module, returns compact submit payloads by default, and exposes node class/eligible partitions for resource policy. Real validation submitted job `40936`, collected `.log/.chk/.out/.err`, and parsed `normal_termination=true` without promoting scientific success. |
+| TASK-0068 | Add research-backed VASP settings recommendation MCP | assistant | completed | P1 | developer-tooling, mcp-integration, vasp-tooling, method-advice | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, OSS_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY | Completed in `INIT-0106`; `chem-vasp` now exposes read-only `vasp_recommend_task_settings`, which combines POSCAR structure parsing, task family, system type, method-profile defaults, and official-documentation evidence refs into review-required Selective Dynamics, INCAR, and KPOINTS recommendations. It does not write input files, submit jobs, bypass C2 MethodDecision, certify scientific correctness, or promote final VASP inputs. |
+| TASK-0069 | Add unified research-backed engine recommendation router | assistant | completed | P1 | developer-tooling, mcp-integration, method-advice, literature-source | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, OSS_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY | Completed in `INIT-0107`; `chem-compute` now exposes read-only `chem_compute_recommend_engine_settings`, which emits Codex/web/Firecrawl/scholarly-provider search plans, accepts caller-supplied external evidence, reuses `chem_compute_lit` source-quality gates, delegates implemented VASP recommendations, and blocks unsupported engine recommendations without fabricating settings. It does not invoke host web search, write files, submit jobs, bypass C2 MethodDecision, or promote final inputs. |
+| TASK-0070 | Add MLIP MCP runtime wrapper and public-weight routing | assistant | completed | P1 | developer-tooling, mcp-integration, mlip, remote-ops | authorized yzw-cluster CPU runtime install/probe only; no Slurm, GPU, model training, product artifact promotion, or scientific acceptance | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, OSS_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, COMPUTE_RUN_REGISTRY | Completed in `INIT-0108`; `chem-mlip` now exposes CPU MLIP prescreen model selection, scoring, short relaxation, batch manifest/run/status/collect, and agreement-summary tools for CHGNet, SevenNet, and MatterSim, backed by public installed checkpoints under `/home/gengzi/yzw/mlip_runtime` and authorization-gated remote operations. |
+| TASK-0071 | Repoint Chem Compute MCP wrapper protocol Python to managed B-drive env | assistant | completed | P1 | developer-tooling, mcp-integration, local-runtime | local MCP installer/config/pre-commit smoke only; no scientific compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY | Completed in `INIT-0109`; local Chem Compute MCP installer now embeds the selected `-ProtocolPython` into generated `chem-*.ps1` wrappers, and local pre-commit hooks route `uv run` through the managed B-drive Python environment while preserving C-drive `.codex\mcp` and project `tools\mcp` locations. |
+| TASK-0072 | Optimize fast-start context and B-drive runtime routing | assistant | completed | P1 | developer-tooling, execution-system, local-runtime | no scientific compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, COMPONENT_REGISTRY | Completed in `INIT-0110`; added `tools/start_task_context.py`, made the execution protocol use design KB + code graph + Serena as the default fast-start path, removed active D-drive Python defaults from MCP/tooling routes, and moved design-tree maintenance to tiered synchronization. |
+| TASK-0073 | Auto-refresh fast-start code navigation indexes | assistant | completed | P1 | developer-tooling, execution-system, local-runtime | no scientific compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY | Completed in `INIT-0111`; `tools/start_task_context.py` now runs code-review-graph incremental update by default, offers optional daemon watcher startup, refreshes Serena target-file indexes for the current design task, and keeps full graph/Serena project rebuilds explicit. |
+| TASK-0074 | Harden OSS reuse gate in fast-start and repo contracts | assistant | completed | P1 | developer-tooling, execution-system, reuse-governance | no scientific compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, OSS_REUSE_LEDGER | Completed in `INIT-0112`; `tools/start_task_context.py` now emits an OSS reuse gate with required search scope, ledger path, and task closeout blocker, and `tools/verify_repo_contracts.py` verifies that OSS reuse policy, PR template, ledger structure, and fast-start hook remain wired. |
+| TASK-0075 | Harden fast-start freshness and audit-task routing | assistant | completed | P1 | developer-tooling, execution-system, capability-governance | no scientific compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, OSS_REUSE_LEDGER | Completed in `INIT-0113`; `tools/start_task_context.py` now separates code-graph metadata head matching from graph-content freshness, avoids default full rebuilds after zero-change incremental checks, and treats no-product-code audit tasks as process-only for OSS gate routing. |
+| TASK-0076 | Add ResearchDecisionPackage-gated local execution readiness package | assistant | completed | C2-core-ops | campaign, ops, core-contracts, taskcenter, state-explanation, artifact-provenance, evidence-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0116`; ops now exposes `LocalExecutionReadinessPackageModel` and `build_local_execution_readiness_package`, aggregating ResearchDecisionPackage/CampaignSpec/TaskGraph refs, TaskCenter admission, StateExplanation, authorization refs, artifact/provenance/evidence expectation refs, qualification ceilings, blockers, and next actions into one L3 fixture-local readiness object. It emits no runner dispatch, final input, persistent store write, real compute, claim release, final success, scientific conclusion, or capability promotion. |
+| TASK-0077 | Bind TaskCenter readiness into campaign dry-run receipt | assistant | completed | C2-campaign-ops | campaign, ops, taskcenter, evidence-boundary, CLI-observability | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0118`; campaign dry-run receipts now carry optional externally supplied ops readiness objects, mirror a whitelisted readiness metadata subset into evidence, and serialize supplied readiness in the CLI helper while preserving no runner dispatch, no final input approval, no store write, no claim release, no real compute, and no capability promotion. |
+| TASK-0078 | Add VASP task family intake decision slice | assistant | completed | VASP-mainline | vasp, task-family, research-decision-chain, evidence-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0119`; `chem_compute_vasp` now exposes a pure `VaspTaskFamilyIntakeRequest` -> `VaspTaskFamilyDecision` classifier with supported-family, review-required, unsupported, required-input-role, rejected-remote-execution, P0, fixture-only, and forbidden-output boundaries. It emits no VASP input compile, filesystem input write, TaskGraph creation, runner dispatch, remote submit, final input approval, claim release, scientific conclusion, or capability promotion. |
+| TASK-0079 | Add VASP input preview compile receipt | assistant | completed | VASP-mainline | vasp, input-preview, research-decision-chain, evidence-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0120`; `chem_compute_vasp` now exposes a pure `VaspInputPreviewRequest` -> `VaspInputPreviewReceipt` compiler that emits planned INCAR/KPOINTS/POSCAR/POTCAR role previews with no run directory, no file writes, no runner dispatch, no final input approval, no claim release, no scientific conclusion, and no capability promotion. |
+| TASK-0080 | Bind VASP input preview receipt into campaign dry-run observability | assistant | completed | VASP-mainline | campaign, vasp, input-preview, evidence-boundary, CLI-observability | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0121`; campaign dry-run receipts now carry optional externally supplied VASP input preview receipts, mirror a whitelisted preview metadata subset into evidence, and serialize supplied preview receipts in the CLI helper while preserving no campaign-side VASP compilation, no final input approval, no file writes, no runner dispatch, no real compute, no claim release, and no capability promotion. |
+| TASK-0081 | Bridge ResearchDecisionPackage TaskGraph objects to VASP input preview | assistant | completed | VASP-mainline | campaign, vasp, input-preview, research-decision-chain, evidence-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0122`; campaign now exposes a bridge that validates real `ResearchDecisionPackageModel`, `CampaignSpecModel`, `WorkflowGraph`, method/modeling/parameter decision, and `VaspTaskFamilyDecision` objects before calling the existing VASP input-preview compiler, without final input rendering, POTCAR selection, file writes, runner dispatch, stores, claim release, real compute, or capability promotion. |
+| TASK-0082 | Gate ResearchDecisionPackage VASP preview bridge with TaskCenter readiness | assistant | completed | VASP-mainline | campaign, ops, vasp, input-preview, taskcenter-readiness, evidence-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0123`; campaign now exposes a readiness-gated bridge that validates an admitted local TaskCenter readiness object and matching ResearchDecisionPackage/CampaignSpec/TaskGraph/task-node/authorization refs before delegating to the existing VASP preview compiler, without importing ops production code, duplicating TaskCenter admission logic, final input rendering, POTCAR selection, file writes, runner dispatch, stores, claim release, real compute, or capability promotion. |
+| TASK-0083 | Bind readiness-gated VASP preview into campaign dry-run receipts | assistant | completed | VASP-mainline | campaign, vasp, input-preview, taskcenter-readiness, evidence-boundary, CLI-observability | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0124`; campaign dry-run orchestration and the CLI payload helper can consume an already-built `VaspPreviewReadinessGateRequest`, compile the existing readiness-gated VASP preview receipt, and expose both readiness and preview metadata in the existing receipt/evidence/CLI path without creating TaskCenter admissions, importing ops production logic, rendering final inputs, writing files, dispatching runners, releasing claims, real compute, or capability promotion. |
+| TASK-0084 | Add no-op runner admission preview receipt | assistant | completed | C2-runner-admission | core, campaign, cli, runner, authorization, evidence-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0125`; core now exposes `NoOpRunnerAdmissionPreview` and `preview_no_op_runner_admission`, `execute_authorized_no_op_run` records the preview and blocks before handle creation when admission gates fail, and campaign/CLI dry-run payloads expose a `runner_admission` object while preserving no dispatch approval, no external compute, no persistent writes, no final inputs, no claim release, and no capability promotion. |
+| TASK-0085 | Add local execution evidence package preview | assistant | completed | C2-evidence-package | core, campaign, cli, artifact-provenance, evidence-boundary, runner-admission, taskcenter-readiness | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0126`; core dry-run evidence packets now carry local context refs/metadata, campaign dry-run receipts build a no-write `local_evidence_package` from no-op run artifact/provenance refs plus runner admission/parser replay/readiness/VASP preview context, and CLI payloads expose packet/evidence/artifact/provenance/context refs, boundary flags, and limitations without artifact/provenance/evidence store writes, runner dispatch, final inputs, claim release, real compute, scientific acceptance, or capability promotion. |
+| TASK-0086 | Add VASP input text compile preview | assistant | completed | VASP-mainline | vasp, input-preview, text-preview, research-decision-chain, evidence-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0127`; `chem_compute_vasp` preview receipts now carry fixture-local no-write INCAR/KPOINTS/POSCAR text previews and keep POTCAR as `selection_required` with no rendered content, while preserving no final input approval, file writes, run directory, runner dispatch, store writes, claim release, real compute, scientific acceptance, or capability promotion. |
+| TASK-0087 | Bind VASP preview receipt into no-write materialized input bundle preview | assistant | completed | VASP-mainline | vasp, input-preview, materialized-input-bundle, research-decision-chain, evidence-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0128`; `chem_compute_vasp` now exposes a pure helper that converts an existing `VaspInputPreviewReceipt` into a no-write `MaterializedInputBundle` preview using current receipt role metadata and boundary refs, without final input approval, POTCAR selection/content rendering, file writes, run directory creation, runner dispatch, store writes, claim release, real compute, scientific acceptance, or capability promotion. |
+| TASK-0088 | Bind VASP preview bundle into campaign dry-run observability | assistant | completed | VASP-mainline | campaign, vasp, input-preview, materialized-input-bundle, local-evidence, evidence-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0129`; campaign dry-run receipts now carry optional no-write `vasp_input_bundle_preview` metadata derived from an existing or readiness-gated `VaspInputPreviewReceipt`, mirror the bounded summary into evidence/local evidence/CLI payloads, and keep the runner-owned `input_bundle` unchanged without final input approval, POTCAR selection/content rendering, file writes, run directory creation, runner dispatch, store writes, claim release, real compute, scientific acceptance, or capability promotion. |
+| TASK-0089 | Add VASP input materialization readiness gate | assistant | completed | VASP-mainline | vasp, input-preview, materialized-input-bundle, final-input-gate, potcar-policy, evidence-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0130`; `chem_compute_vasp` now exposes a pure `VaspInputMaterializationReadiness` gate over existing no-write preview bundles, reporting final-input approval, POTCAR policy/content, and filesystem authorization blockers while preserving no final input approval, no POTCAR selection/content rendering, no file writes, no run directory creation, no runner dispatch, no store writes, no claim release, no real compute, no scientific acceptance, and no capability promotion. |
+| TASK-0090 | Add VASP input materialization authorization preview | assistant | completed | VASP-mainline | vasp, input-preview, materialized-input-bundle, authorization, final-input-gate, potcar-policy, evidence-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0131`; `chem_compute_vasp` now exposes a pure `VaspInputMaterializationAuthorizationPreview` over existing readiness plus core `ComputeAuthorization`/`GateResult`, checking the future `vasp.input.materialize` command scope while preserving blocked final-input/POTCAR gates, no filesystem materialization, no POTCAR content rendering, no runner admission/dispatch, no store write, no real compute, no scientific acceptance, and no capability promotion. |
+| TASK-0091 | Expose VASP materialization authorization preview in campaign dry-run observability | assistant | completed | VASP-mainline | campaign, vasp, input-preview, materialization-authorization, local-evidence, cli, evidence-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0134`; campaign dry-run receipts and CLI payloads now carry optional externally supplied `vasp_materialization_authorization_preview` metadata into evidence and local-evidence context while preserving no final input approval, no POTCAR selection/content rendering, no filesystem materialization, no run directory creation, no runner dispatch, no store write, no real compute, no scientific acceptance, and no capability promotion. |
+| TASK-0092 | Derive VASP materialization authorization preview inside campaign dry-run | assistant | completed | VASP-mainline | campaign, vasp, input-preview, materialization-authorization, local-evidence, cli, evidence-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0135`; campaign dry-run now derives a no-write VASP materialization authorization preview from an existing or readiness-gated VASP preview plus a supplied materialization `ComputeAuthorization`, rejects ambiguous supplied-and-derived inputs, requires a preview path before derivation, and preserves no final input approval, no POTCAR selection/content rendering, no filesystem materialization, no run directory creation, no runner dispatch, no store write, no real compute, no scientific acceptance, and no capability promotion. |
+| TASK-0093 | Add VASP final input materialization preflight package | assistant | completed | VASP-mainline | vasp, input-preview, final-input-gate, materialization-preflight, potcar-policy, evidence-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0136`; `chem_compute_vasp` now exposes a pure `VaspFinalInputMaterializationPreflight` and builder that composes the existing no-write preview bundle, materialization readiness, and materialization authorization preview into one auditable final-input/materialization preflight package while preserving blocked final-input/POTCAR gates, no filesystem materialization, no POTCAR content rendering, no runner admission/dispatch, no store write, no real compute, no scientific acceptance, and no capability promotion. |
+| TASK-0094 | Bind VASP final input materialization preflight into campaign dry-run observability | assistant | completed | VASP-mainline | campaign, vasp, input-preview, materialization-preflight, local-evidence, cli, evidence-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0137`; campaign dry-run now derives a no-write VASP final input materialization preflight from a resolved VASP preview plus materialization `ComputeAuthorization`, exposes it on receipt/evidence/local-evidence/CLI payloads, and continues to expose the nested materialization authorization preview while preserving no final input approval, no POTCAR selection/content rendering, no filesystem materialization, no run directory creation, no runner dispatch, no store write, no real compute, no scientific acceptance, and no capability promotion. |
+| TASK-0095 | Gate VASP final input preflight against runner admission in campaign dry-run | assistant | completed | VASP-mainline | campaign, vasp, runner-admission, materialization-preflight, local-evidence, cli, evidence-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0139`; campaign dry-run now emits an evidence-visible gate comparing the VASP final-input/materialization preflight task with the local no-op runner admission task, exposes it in evidence/local-evidence/CLI payloads, and blocks mismatches while preserving no final input approval, no file writes, no run directory creation, no runner dispatch, no store write, no real compute, no scientific acceptance, and no capability promotion. |
+| TASK-0096 | Align readiness-gated VASP preview task ref with TaskGraph node | assistant | completed | VASP-mainline | campaign, vasp, taskcenter-readiness, taskgraph, runner-admission, materialization-preflight, evidence-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0140`; readiness-gated VASP preview compilation now uses the validated domain TaskGraph node ID as the preview/preflight task ref, so the campaign dry-run preflight-to-runner admission gate can pass for aligned TaskGraph tasks and still preserves no final input approval, no file writes, no run directory creation, no runner dispatch, no store write, no real compute, no scientific acceptance, and no capability promotion. |
+| TASK-0097 | Build ComputeAuthorization from authorization ticket | assistant | completed | core-authorization | core, authorization, runner-admission, taskcenter-readiness, execution-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0141`; core authorization now exposes a pure bridge from an issued authorization ticket to `ComputeAuthorization`, preserving command scope, runner profiles, resource limits, expiry, and stop conditions so readiness/admission slices can reuse ticket objects before no-op execution previews without creating stores, runners, remote submission, real compute, claim release, or capability promotion. |
+| TASK-0098 | Add structure source provider catalog MCP dry-run | assistant | completed | MCP-structure-source | mcp-integration, structure, source-governance, evidence-boundary | no real compute; no live provider calls | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, SOURCE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER | Completed in `INIT-0142`; `chem-structure` now exposes source-provider catalog and source-record dry-run/fixture replay tools for Materials Project, OPTIMADE index, COD, OQMD, JARVIS, NOMAD, AFLOW, C2DB, PubChem, and RCSB PDB. Outputs expose source metadata, secret env var names/existence only, missing-required-secret blockers, source-quality ceiling, fixture hashes, and conversion-readiness blockers without live API calls, canonicalization, final inputs, real compute, secret value exposure, or capability promotion. |
+| TASK-0099 | Admit no-op runner directly from authorization ticket | assistant | completed | core-runner | core, authorization, runner-admission, execution-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0143`; core no-op runner now exposes ticket-backed admission preview and local no-op execution helpers that reuse the existing ticket-to-`ComputeAuthorization` bridge before the existing runner gates, so issued tickets can enter local admission evidence without caller-side DTO construction and without stores, TaskCenter mutation, remote submission, real compute, claim release, or capability promotion. |
+| TASK-0100 | Admit campaign dry-run from authorization ticket | assistant | completed | campaign-mainline | campaign, core, authorization, runner-admission, execution-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0144`; campaign dry-run specs can now carry an issued runner authorization ticket plus explicit operator/purpose, and orchestration routes that ticket through the core ticket-backed no-op runner helper when no hand-built `ComputeAuthorization` is supplied, preserving old authorization-object calls while avoiding caller-side DTO construction, stores, TaskCenter mutation, remote submission, real compute, claim release, or capability promotion. |
+| TASK-0101 | Add structure source provider live metadata adapters | assistant | completed | MCP-structure-source | mcp-integration, structure, source-governance, live-provider, evidence-boundary | live public/API metadata calls only; no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, SOURCE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER | Completed in `INIT-0145`; `chem-structure` source-record resolution now supports `mode=live` for Materials Project, OPTIMADE index, COD, OQMD, JARVIS, NOMAD, AFLOW, C2DB, PubChem, and RCSB PDB. Live adapters perform bounded metadata calls, hash provider responses, record status/content metadata, read Materials Project and NOMAD credentials only from environment variables, expose no secret values or raw content previews, and preserve no source artifact persistence, canonicalization, conversion receipts, engine preflight approval, final inputs, real compute, claim release, or capability promotion. |
+| TASK-0102 | Admit CLI campaign dry-run from authorization ticket | assistant | completed | cli-mainline | cli, campaign, authorization, runner-admission, execution-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0146`; campaign CLI dry-run payload construction can now accept an issued runner authorization ticket plus explicit operator/purpose and pass it through the campaign ticket-backed dry-run path, so public dry-run receipts can show ticket-backed local runner admission evidence without caller-side `ComputeAuthorization` construction, stores, TaskCenter mutation, remote submission, real compute, claim release, or capability promotion. |
+| TASK-0103 | Add MCP structure package handoff gate for VASP safe-submit | assistant | completed | MCP-structure-handoff | mcp-integration, structure, vasp, conversion-receipt, lineage, submit-gate, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0147`; `chem-structure` now emits a bounded structure preparation package with source artifact, canonical object, conversion receipt, lineage, and task-family gate refs, slab generation fails closed instead of writing fallback candidates when construction cannot be verified, and `submit_canonical_vasp_task` blocks structure-sensitive submissions that lack the required structure package refs or passing task-family structure gate. |
+| TASK-0104 | Gate VASP safe-submit on C2 decision refs or manual reproduction contract | assistant | completed | MCP-vasp-submit-decision-gate | mcp-integration, vasp, research-decision, parameter-decision, manual-reproduction, submit-gate, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0148`; `submit_canonical_vasp_task` now blocks final-ish VASP submissions unless they carry ResearchDecisionPackage, MethodDecision, ModelingDecision, and ParameterDecisionSet refs or an explicit manual reproduction contract with user parameter/source refs, qualification ceiling, and no auto-upgrade permission. Submit provenance records the selected decision source. |
+| TASK-0105 | Gate VASP safe-submit on input bundle and materialization preflight refs | assistant | completed | MCP-vasp-submit-input-bundle-gate | mcp-integration, vasp, input-bundle, materialization-preflight, submit-gate, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0149`; `submit_canonical_vasp_task` now blocks scheduler submission unless bounded input bundle/materialization preflight refs are present and the input bundle gate status is passing. Submit provenance records the input bundle gate, while preserving no persistent ref resolution, no final input approval, no POTCAR content, no filesystem materialization, no real compute, and no capability promotion. |
+| TASK-0106 | MCP forced-closure checkpoint batch for VASP/Gaussian/MD/structure boundaries | assistant | completed | MCP-forced-closure-checkpoint | mcp-integration, vasp, gaussian, md, structure, result-qualification, readiness-gate, builder-receipt, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0150`; MCP now closes multiple direct bypasses in one batch: VASP acceptance blocks parser/postprocess success without result-qualification refs and a passing convergence gate, Gaussian submit-ready paths block missing canonical molecule and charge/spin readiness refs, MD analysis blocks missing topology/force-field/method-profile/sampling refs while MD engine/probe payloads expose non-promotable evidence ceilings, and structure builders emit candidate receipts, lineage, fingerprints, and selection policies. No real compute, SSH/SLURM, remote mutation, final input approval, persistent ref resolution, claim release, scientific acceptance, or capability promotion was added. |
+| TASK-0107 | MCP source-artifact and submit-gate verification checkpoint | assistant | completed | MCP-source-submit-checkpoint | mcp-integration, structure, vasp, source-artifact, canonical-package, submit-gate, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0151`; `chem-structure` source records can explicitly write bounded local source artifact snapshots and `structure_prepare_canonical_package` can consume that snapshot path into a canonical package/handoff manifest. VASP safe-submit now blocks bare structure-package ref strings and verifies supplied refs against a compact structure package summary before scheduler submission. This is not full MCP final completion: no SSH/SLURM, remote mutation, final input approval, POTCAR content, persistent source/canonical store, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
+| TASK-0108 | MCP VASP input-bundle/POTCAR submit-handoff checkpoint | assistant | completed | MCP-input-potential-submit-checkpoint | mcp-integration, vasp, input-bundle, materialization-preflight, potcar, submit-gate, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0152`; `vasp_input_bundle_compile` now emits a submit handoff containing machine-checkable input file hashes/sizes, bounded materialization-preflight refs, and a redacted POTCAR order/hash/size summary. `submit_canonical_vasp_task` now rejects bare input-bundle refs, mismatched local input hashes/sizes, POTCAR order mismatches, claimed final-input/materialization permission, or any POTCAR content preview. This is still not full MCP final completion: no final VASP input approval, POTCAR content handling, SSH/SLURM, real compute, persistent ref resolution, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
+| TASK-0109 | MCP CIF source artifact to canonical/domain-readiness checkpoint | assistant | completed | MCP-cif-canonical-readiness-checkpoint | mcp-integration, structure, source-artifact, canonical-package, conversion-receipt, domain-readiness, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0153`; CIF source artifact snapshots now canonicalize through the managed `pymatgen` runtime into bounded POSCAR handoffs, with conversion rule/backend/hash metadata and a domain-readiness aggregate that binds source snapshot quality, canonicalization, conversion receipt, lineage, and task-family gate status. Missing source snapshots now BLOCK even when a loose structure path is supplied. This is not full MCP final completion: no persistent product artifact store, final input approval, SSH/SLURM, real compute, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
+| TASK-0110 | MCP multi-engine submit/readiness bypass hardening batch | assistant | completed | MCP-multi-engine-readiness-hardening | mcp-integration, md, gaussian, system-readiness, molecule-source, submit-gate, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0154`; MD MCP now blocks execution-style use unless system, topology, coordinates, force-field, box, and backend-profile refs are present, while still blocking trajectory readiness without a trajectory ref. Gaussian submit readiness now requires either a canonical molecule ref or a complete manual molecule source contract plus charge/spin readiness, and missing molecule source blockers propagate to submit-ready output. This is not full MCP final completion: no long-term product artifact store, final input approval, SSH/SLURM real submit, real compute, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
+| TASK-0111 | MCP VASP audit forced structure-preflight batch | assistant | completed | MCP-vasp-audit-structure-preflight | mcp-integration, vasp, structure-preflight, audit-gate, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0155`; VASP compute-task audit now automatically runs structure preflight for structure-sensitive families instead of relying on callers to pass `structure_preflight=true`, and VASP safe-submit now consumes that task-family structure preflight as a hard pre-submit blocker. Adsorption jobs missing adsorbate indices now block at audit and submit entry points. This is not full MCP final completion: no persistent product artifact store, final input approval, SSH/SLURM real submit, real VASP run, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
+| TASK-0112 | MCP VASP result/provenance chain consistency gate | assistant | completed | MCP-vasp-result-provenance-chain-gate | mcp-integration, vasp, result-qualification, submit-provenance, structure-package, input-bundle, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0156`; VASP result qualification now rejects mismatched structure/input/method handoff refs, VASP submit preflight now blocks mismatched structure/input/decision chains before any scheduler fixture submission, and submit provenance now records the structure preflight, structure package, input bundle, decision source, and chain-consistency gate. This is not full MCP final completion: no persistent product artifact store, final input approval, SSH/SLURM real submit, real VASP run, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
+| TASK-0113 | MCP side-effect authorization hardening batch | assistant | completed | MCP-side-effect-authorization | mcp-integration, vasp, gaussian, authorization, remote-mutation, local-file-write, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0157`; VASP restart/POTCAR writes and Gaussian remote checkpoint/rehome side-effect helpers now block without authorization before local write, remote write, or scheduler rehome execution paths. This is not full MCP final completion: no persistent artifact store, final input approval, SSH/SLURM real submit, real VASP/Gaussian run, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
+| TASK-0114 | MCP real-run planning and parameter-reason gates | assistant | completed | MCP-real-run-planning-parameter-gates | mcp-integration, router, vasp, gaussian, parameter-reasons, neb, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0158`; the router now lists the required real-compute sequence for VASP/Gaussian without executing side effects, VASP/Gaussian now block missing critical parameter reasons, and VASP NEB endpoint mismatches block before submit-style use. This is not full MCP final completion: no persistent artifact store, final input approval, SSH/SLURM real submit, real VASP/Gaussian run, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
+| TASK-0115 | MCP real-run lifecycle facade batch | assistant | completed | MCP-real-run-lifecycle-facade | mcp-integration, router, remote-status, remote-preview, collect-parse-qualify, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0159`; the router now exposes unified VASP/Gaussian lifecycle facade tools for status, bounded preview, collect, parse, and qualify routing while preserving target tool authorization behavior and explicit non-promotion boundaries. This is not full MCP final completion: no persistent artifact store, final input approval, unauthorized SSH/SLURM real submit, real engine run, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
+| TASK-0116 | MCP real-run record/cancel facade batch | assistant | completed | MCP-real-run-record-cancel-facade | mcp-integration, router, authorization-record, cancel-gate, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0160`; the router now exposes execution-record and cancel facades that plan by default, delegate to existing authorization/remote tools only when explicitly executed, block unsupported cancel engines, and keep record/cancel success separate from scientific success. This is not full MCP final completion: no persistent artifact store, final input approval, unauthorized SSH/SLURM real cancel, real engine run, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
+| TASK-0117 | MCP real-run preflight/submit facade batch | assistant | completed | MCP-real-run-preflight-submit-facade | mcp-integration, router, vasp, gaussian, submit-gate, authorization, evidence-boundary | no unauthorized real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0161`; the router now exposes planned-by-default VASP/Gaussian real-run preflight and submit facades, delegates only to existing domain tools when explicitly executed, propagates missing-authorization blockers, and returns standard MCP acceptance gaps for unsupported lifecycle tools such as Gaussian collect and VASP cancel. This is not full MCP final completion: no persistent artifact store, final input approval, unauthorized SSH/SLURM submit, real engine run, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
+| TASK-0118 | MCP real-run Gaussian collect and transfer authorization hardening | assistant | completed | MCP-real-run-collect-authorization | mcp-integration, router, gaussian, vasp, remote-transfer, authorization, evidence-boundary | no unauthorized real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0162`; the router now routes Gaussian real-run collection to the existing Gaussian output collector instead of reporting it as missing, supports local Gaussian collection smoke with hashes/manifests, and blocks VASP/Gaussian remote artifact transfer through the unified real-run collect facade unless an authorization ticket is supplied. This is not full MCP final completion: no persistent artifact store, final input approval, unauthorized remote transfer, real VASP/Gaussian run, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
+| TASK-0119 | MCP real-run parser backend receipt hardening | assistant | completed | MCP-real-run-parser-receipts | mcp-integration, router, gaussian, vasp, parser-backend, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0163`; the router now returns a parser-backend receipt for real-run parse calls, Gaussian can explicitly route text-summary vs cclib-backed fchk parsing, and unknown Gaussian parser requests block with a standard MCP acceptance gap. This is not full MCP final completion: no persistent artifact store, final input approval, real VASP/Gaussian run, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
+| TASK-0120 | MCP real-run status evidence completeness hardening | assistant | completed | MCP-real-run-status-evidence | mcp-integration, router, vasp, gaussian, scheduler-progress, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0164`; the router now marks real-run status evidence as complete only when scheduler evidence and engine progress evidence are both observed, returns `REVIEW` for scheduler-only status, and returns `BLOCK` when no status evidence is available. This is not full MCP final completion: no persistent artifact store, final input approval, real VASP/Gaussian run, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
+| TASK-0121 | MCP real-run qualification blocker propagation | assistant | completed | MCP-real-run-qualification-propagation | mcp-integration, router, vasp, gaussian, result-qualification, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0165`; the router now propagates rejected, blocked, failed, or unknown real-run qualification results instead of returning outer `ok` just because the target tool call succeeded. This is not full MCP final completion: no persistent artifact store, final input approval, real VASP/Gaussian run, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
+| TASK-0122 | MCP real-run parse input and exception blockers | assistant | completed | MCP-real-run-parse-blockers | mcp-integration, router, gaussian, vasp, parser-boundary, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0166`; the router now blocks missing parser inputs before delegation and converts delegated target-tool exceptions into structured `BLOCK` responses instead of crashing or reporting parser success. This is not full MCP final completion: no persistent artifact store, final input approval, real VASP/Gaussian run, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
+| TASK-0123 | MCP real-run collect missing-output blockers | assistant | completed | MCP-real-run-collect-blockers | mcp-integration, router, gaussian, remote-transfer, collect-boundary, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0167`; Gaussian local collect and the real-run collect facade now block missing source directories or zero collected outputs instead of returning success with an empty manifest. This is not full MCP final completion: no persistent artifact store, final input approval, real VASP/Gaussian run, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
+| TASK-0124 | MCP real-run record authorization path blocker | assistant | completed | MCP-real-run-record-blockers | mcp-integration, router, authorization, execution-record, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0168`; the real-run record facade now blocks `execute=true` record writes when the authorization ticket path is missing, instead of letting a generic target exception hide the reason. This is not full MCP final completion: no persistent artifact store, final input approval, real VASP/Gaussian run, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
+| TASK-0125 | MCP real-run cancel authorization path blocker | assistant | completed | MCP-real-run-cancel-blockers | mcp-integration, router, gaussian, cancel-gate, authorization, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0169`; the real-run cancel facade now blocks `execute=true` Gaussian cancel requests when an explicit authorization ticket path is missing, before reaching remote scheduler mutation tools. This is not full MCP final completion: no persistent artifact store, final input approval, real VASP/Gaussian run, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
+| TASK-0126 | MCP real-run submit authorization path blocker | assistant | completed | MCP-real-run-submit-blockers | mcp-integration, router, vasp, gaussian, submit-gate, authorization, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0170`; the real-run submit facade now blocks `execute=true` VASP/Gaussian submit requests when an explicit authorization ticket path is missing, before reaching scheduler submit tools. This is not full MCP final completion: no persistent artifact store, final input approval, real VASP/Gaussian run, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
+| TASK-0127 | MCP real-run collect authorization path blocker | assistant | completed | MCP-real-run-collect-auth-path-blockers | mcp-integration, router, vasp, gaussian, remote-transfer, collect-gate, authorization, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0171`; the real-run collect facade now blocks `execute=true` VASP/Gaussian remote collection requests when an explicit authorization ticket path is missing, before reaching remote artifact transfer tools. This is not full MCP final completion: no persistent artifact store, final input approval, real VASP/Gaussian run, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
+| TASK-0128 | MCP real-run status target-tool exception blocker | assistant | completed | MCP-real-run-status-exception-blockers | mcp-integration, router, vasp, gaussian, remote-monitoring, status-gate, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0172`; the real-run status facade now blocks delegated scheduler/progress tool failures instead of downgrading them to partial evidence review. This is not full MCP final completion: no persistent artifact store, final input approval, real VASP/Gaussian run, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
+| TASK-0129 | MCP real-run preflight and submit failed-result blockers | assistant | completed | MCP-real-run-preflight-submit-result-blockers | mcp-integration, router, vasp, gaussian, preflight-gate, submit-gate, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0173`; the real-run preflight and submit facades now block target tools that return failed/error/rejected statuses even when the target tool call itself returns normally. This is not full MCP final completion: no persistent artifact store, final input approval, real VASP/Gaussian run, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
+| TASK-0130 | MCP real-run collect failed-result side-effect boundary | assistant | completed | MCP-real-run-collect-side-effect-boundary | mcp-integration, router, vasp, gaussian, remote-transfer, collect-gate, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0174`; the real-run collect facade now keeps remote-transfer and generic side-effect flags false when the delegated collect tool returns a failed/error result. This is not full MCP final completion: no persistent artifact store, final input approval, real VASP/Gaussian run, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
+| TASK-0131 | MCP real-run preview failed-result boundary | assistant | completed | MCP-real-run-preview-result-boundary | mcp-integration, router, vasp, gaussian, remote-read, preview-gate, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0175`; the real-run preview facade now keeps read-only preview execution false when the delegated preview tool returns a failed/error result. This is not full MCP final completion: no persistent artifact store, final input approval, real VASP/Gaussian run, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
+| TASK-0132 | MCP real-run cancel no-ticket pre-delegation blocker | assistant | completed | MCP-real-run-cancel-auth-boundary | mcp-integration, router, gaussian, cancel-gate, authorization, side-effect-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0176`; the real-run cancel facade now blocks missing authorization tickets before delegating to the remote scheduler cancel tool. This is not full MCP final completion: no persistent artifact store, final input approval, real VASP/Gaussian run, real scheduler cancellation, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
+| TASK-0133 | MCP real-run preview remote-read authorization blocker | assistant | completed | MCP-real-run-preview-auth-boundary | mcp-integration, router, vasp, gaussian, remote-read, preview-gate, authorization, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0177`; the real-run preview facade now blocks remote log/file preview execution without an authorization ticket before delegating to remote read tools. This is not full MCP final completion: no persistent artifact store, final input approval, real VASP/Gaussian run, remote SSH read, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
+| TASK-0134 | MCP real-run status remote-read authorization blocker | assistant | completed | MCP-real-run-status-auth-boundary | mcp-integration, router, vasp, gaussian, remote-read, status-gate, authorization, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0178`; the real-run status facade now blocks remote scheduler/progress status reads without an authorization ticket before delegating to remote status tools. This is not full MCP final completion: no persistent artifact store, final input approval, real VASP/Gaussian run, remote SSH read, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
+| TASK-0135 | MCP real-run submit no-ticket pre-delegation blocker | assistant | completed | MCP-real-run-submit-auth-boundary | mcp-integration, router, vasp, gaussian, submit-gate, authorization, side-effect-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0179`; the real-run submit facade now blocks VASP/Gaussian submit execution without an authorization ticket before delegating to submit tools. This is not full MCP final completion: no persistent artifact store, final input approval, real VASP/Gaussian run, remote scheduler submission, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
+| TASK-0136 | MCP real-run VASP preflight remote-read authorization blocker | assistant | completed | MCP-real-run-preflight-auth-boundary | mcp-integration, router, vasp, preflight-gate, remote-read, authorization, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0180`; the real-run VASP preflight facade now blocks non-fixture remote preflight reads without an authorization ticket before delegating to the VASP preflight tool. This is not full MCP final completion: no persistent artifact store, final input approval, real VASP/Gaussian run, remote SSH read, remote scheduler submission, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
+| TASK-0137 | MCP real-run Gaussian preflight remote-environment gate | assistant | completed | MCP-real-run-gaussian-preflight-environment | mcp-integration, router, gaussian, preflight-gate, remote-environment, authorization, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0181`; the real-run Gaussian preflight facade now requires authorization before remote module/scratch environment checks and, when authorized, combines submit-readiness with module and scratch checks before reporting preflight `ok`. This is not full MCP final completion: no persistent artifact store, final input approval, real Gaussian run, remote SSH validation, remote scheduler submission, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
+| TASK-0138 | MCP real-run qualification input-evidence gate | assistant | completed | MCP-real-run-qualification-evidence-boundary | mcp-integration, router, vasp, gaussian, qualify-gate, parser-collect-boundary, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0182`; the real-run qualification facade now blocks execute-mode result qualification when no collected output evidence, parsed result reference, log/path input, or explicit gate input is present, before delegating to engine result gates. This is not full MCP final completion: no persistent artifact store, final input approval, real VASP/Gaussian run, remote SSH validation, remote scheduler submission, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
+| TASK-0139 | MCP real-run execution-record evidence gate | assistant | completed | MCP-real-run-record-evidence-boundary | mcp-integration, router, authorization, record-gate, job-artifact-outcome-boundary, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0183`; the real-run record facade now blocks execute-mode execution records without scheduler job id, artifact ids, and outcome or return-code evidence before writing authorization execution records. This is not full MCP final completion: no persistent artifact store, final input approval, real VASP/Gaussian run, remote SSH validation, remote scheduler submission, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
+| TASK-0140 | MCP real-run Gaussian plan qualification step | assistant | completed | MCP-real-run-plan-qualification-boundary | mcp-integration, router, gaussian, lifecycle-plan, qualification-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0184`; the real-run Gaussian operator plan now lists result qualification after parsing and before execution recording, so normal termination or parser success is not presented as the end of the lifecycle. This is not full MCP final completion: no persistent artifact store, final input approval, real VASP/Gaussian run, remote SSH validation, remote scheduler submission, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
+| TASK-0141 | MCP Gaussian real remote smoke closure batch | assistant | completed | MCP-gaussian-real-remote-smoke | mcp-integration, gaussian, remote-transfer, remote-cluster, authorization, real-compute, evidence-boundary | authorized yzw-cluster Gaussian short smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, COMPUTE_RUN_REGISTRY, RISK_REGISTER | Completed in `INIT-0185`; MCP-only Gaussian H2 single-point smoke reached stage, submit, status/log preview, collect, parse, qualify, and record. First job `41241` failed and exposed a Gaussian input terminator bug; renderer was fixed and retry job `41242` completed with `sacct` `COMPLETED ExitCode=0:0`, collected manifest `runs/TASK-0141/mcp_gaussian_h2_sp_20260709/collected_41242/gaussian_collect_manifest.json`, parser `normal_termination=true`, qualification `PASS`, and authorization/compute-run records. This is operator execution evidence only: no persistent artifact store, final input approval, evidence packet construction, claim release, scientific acceptance, publication readiness, VASP closure, or capability promotion was added. Remaining MCP gaps: preflight manifest/work-root mismatch, preview execute schema ticket propagation, and qualification evidence-ref schema exposure. |
+| TASK-0142 | MCP VASP real remote smoke closure batch | assistant | completed | MCP-vasp-real-remote-smoke | mcp-integration, vasp, structure, remote-transfer, remote-cluster, authorization, real-compute, evidence-boundary | authorized yzw-cluster VASP short smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, COMPUTE_RUN_REGISTRY, RISK_REGISTER | Completed in `INIT-0186`; MCP-only Si relax smoke reached plan/input/materialize, parameter reason gate, authorization-gated stage, submit job `41249`, scheduler plus VASP progress status, collect, parse, basic VASP acceptance, and execution record. Evidence: authorization ticket `examples/compute_authorizations/auth.mcp-vasp-si-relax-smoke-20260709.yaml`, job `41249` `sacct` `COMPLETED ExitCode=0:0`, collected artifacts under `B:\Chem_Compute\work\TASK-0142\mcp_vasp_si_relax_20260709\collected_41249`, parser outputs ok, `vasp_acceptance_check` accepted/converged, and compute-run registry row `TASK-0142-vasp-si-relax-smoke-41249`. `vasp_acceptance_by_family` remained rejected because product-level result refs are absent; no product claim release, publication readiness, final-input approval, artifact promotion, scientific acceptance, VASP capability promotion, cleanup/delete/cancel, or product evidence packet was added. |
+| TASK-0143 | MCP remote authorization semantic ticket scope hardening | assistant | completed | MCP-authorization-semantic-scope | mcp-integration, authorization, remote-transfer, remote-cluster, vasp, side-effect-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0187`; file-backed MCP authorization tickets are now checked for semantic scope before selected VASP remote stage/collect and VASP submit side effects: target, command/action, path scope including Windows paths with spaces, resource and walltime limits, expected artifacts, expiry, and stop condition. Inline token compatibility remains unchanged. This does not add real compute, remote mutation in tests, final input approval, artifact promotion, claim release, scientific acceptance, capability promotion, or full production authorization-store resolution. |
+| TASK-0144 | MCP Slurm sbatch workdir wrapper repair | assistant | completed | MCP-scheduler-workdir-wrapper | mcp-integration, remote-cluster, scheduler, vasp, gaussian, md, side-effect-boundary | authorized yzw-cluster wrapper smoke only; no science compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, COMPUTE_RUN_REGISTRY | Completed in `INIT-0188`; generic MCP `remote_scheduler` now injects or preserves Slurm `--chdir`, infers workdir from an absolute submit script or explicit `workdir`, records `job_id/workdir/submission_wrapper`, and verifies `WorkDir`, `Command`, `StdOut`, and `StdErr` with `scontrol show job -o` after submit. Generic `remote_run_shell` now blocks bare `sbatch` and unsafe `cd ...; sbatch` submissions. `remote_job_detail` classifies command/workdir mismatches like historical jobs `41243/41244/41245` as `submission_wrapper_failure`, not VASP/science failure. Real yzw-cluster wrapper smokes submitted Gaussian module-probe job `41255` and MD/GROMACS module-probe job `41256` through MCP and verified `scontrol` `PASS`; both were then cancelled through MCP authorization. No VASP/Gaussian/MD scientific input defaults, claim release, publication readiness, artifact promotion, scientific acceptance, or capability promotion was added. |
 | TASK-C2-001 | Implement ResearchQuestion intake gate | assistant | completed | C2 | research-decision, campaign, workflow-planning | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, EXTERNAL_DEPENDENCY_REGISTRY | Completed in `INIT-0068`; campaign now exposes `ResearchQuestionModel` and `build_research_question_from_mission`, with fixture coverage for adsorption, diffusion, thermochemistry, defect stability, ML screening, and ambiguity blocking before any executable TaskGraph or final domain input. |
 | TASK-LIT-001 | Add fixture-level source route and quality gate | assistant | completed | C2 | literature, source-governance, evidence-boundary | no live provider | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0069`; lit now exposes `SourceRoutePackage`, `SourceQualityGate`, `build_source_route_package`, and `evaluate_source_quality_gate` so background-only sources are rejected as parameter evidence before C2 context packaging. |
 | TASK-C2-002 | Implement ResearchContextPackage source/tool evidence gate | assistant | completed | C2 | research-decision, literature, legacy-reuse, tool-audit | no live provider by default; live metadata smoke only when task authorizes it | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0070`; campaign now exposes `SourceNeedSet`, `ResearchContextPackageModel`, `infer_source_needs_for_research_question`, and `build_research_context_package`, separating background/method/parameter evidence and blocking method/parameter gaps before candidate workflows. |
@@ -2779,6 +2957,2646 @@ Risk gate:
 
 - Stop if the slice requires live VASP execution, a generalized parser/evidence framework, new artifact/provenance storage, runner changes, schema engines, knowledge-store writes, queue consumers, accepted/external scientific claim eligibility, duplicated workflow/evidence infrastructure, direct engine imports in CLI outside approved plugin interfaces, or production imports from legacy/tools/tests/examples.
 
+### TASK-0055 Audit current completed tasks for dependency, closure, and promotion readiness
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/00_PROJECT_CHARTER.md`
+- `docs/02_ARCHITECTURE_INVARIANTS.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/execution/README.md`
+- `docs/execution/TASK_REGISTRY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/RISK_REGISTER.md`
+- `docs/execution/TASK_LOG.md`
+- `docs/execution/PR_LEDGER.md`
+- `docs/execution/TEST_EVIDENCE.md`
+
+Completion standard:
+
+- Historical completed-task status is reconciled against current capability maturity, validation level, evidence ceiling, and downstream usability.
+- `CAPABILITY_REGISTRY.md` records a concise audit snapshot showing which capabilities are usable only as fixture/unit/candidate upstreams and which older dry-run integrations cannot bypass the C2 ResearchDecisionPackage gate.
+- `TASK-0056` is made ready for queue resequencing after the audit, without promoting product capabilities or changing production code.
+- No new documentation file, product runtime dependency, package boundary, scientific default, real compute path, or capability promotion is added.
+
+Verification:
+
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\start_task_context.py --task-id TASK-0055 --include-git-status --json`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if the audit weakens evidence ceilings, treats completed tasks as promoted capabilities, starts downstream implementation before resequencing, changes product code, or bypasses `ResearchDecisionPackage` for TaskGraph/final-input/real-compute paths.
+
+### TASK-0056 Re-sequence near-term queue by closed-loop distance reduction
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/00_PROJECT_CHARTER.md`
+- `docs/02_ARCHITECTURE_INVARIANTS.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/execution/README.md`
+- `docs/execution/TASK_REGISTRY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/RISK_REGISTER.md`
+- `docs/execution/TASK_LOG.md`
+- `docs/execution/PR_LEDGER.md`
+- `docs/execution/TEST_EVIDENCE.md`
+
+Completion standard:
+
+- Near-term task order is derived from the `TASK-0055` capability audit snapshot, current priority lane, dependency gates, closure gates, and mock/dry-run debt.
+- The next mainline task states closure level before/after, dominant risk, observable acceptance path, and narrow validation command before implementation begins.
+- Queue updates prefer upstream closure, debt retirement, and promotion readiness over downstream receipt-field, MCP-completeness, UI/API/report, or engine-expansion work.
+- No product code is changed unless the resequenced task explicitly authorizes a separate implementation slice.
+
+Verification:
+
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\start_task_context.py --task-id TASK-0056 --include-git-status --json`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if resequencing promotes unit/fixture/dry-run capabilities by implication, starts `TASK-0051` before dependency/closure gates pass, selects ledger-only cleanup ahead of mainline closure work, or weakens real-compute/evidence/authorization boundaries.
+
+### TASK-0076 Add ResearchDecisionPackage-gated local execution readiness package
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/07_WORKFLOW_DAG_CONTRACT.md`
+- `docs/08_ARTIFACT_PROVENANCE_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `packages/chem_compute_campaign/AGENTS.md`
+- `packages/chem_compute_core/AGENTS.md`
+- `packages/chem_compute_ops/AGENTS.md`
+- `packages/chem_compute_knowledge/AGENTS.md`
+
+Completion standard:
+
+- A package-owned local execution-readiness package consumes `ResearchDecisionPackageModel` / `CampaignSpecModel` / `WorkflowGraph` refs, TaskCenter admission records, StateExplanation records, authorization ticket refs, artifact/provenance expectation refs, evidence expectation refs, and qualification ceilings into one inspectable fixture-level object.
+- The package has no persistent state store, queue consumer, runner handle, remote submit receipt, final VASP/Gaussian/MD/ML input, artifact/provenance store write, evidence ledger write, claim release, accepted/external scientific claim, or capability promotion.
+- Closure level moves only from fragmented L1/L2 unit/contract fixture seeds to L3 fixture-level local integration for the readiness package; it does not claim closed-loop execution, real compute, or production downstream usability.
+- `TASK-0051` can become ready only after this package gives the VASP preview slice an explicit ResearchDecisionPackage-gated readiness path.
+- Current Chem Compute abstractions and mature official/OSS alternatives for DTO/schema validation are checked before implementation; reuse decisions are recorded without adding dependencies unless the selected path needs one.
+
+Verification:
+
+- RED/GREEN ops test asserts an admitted ResearchDecisionPackage-gated TaskGraph fixture builds the readiness package with TaskCenter/StateExplanation refs, authorization refs, artifact/provenance expectation refs, evidence expectation refs, and qualification ceilings.
+- RED/GREEN ops test asserts missing ResearchDecisionPackage or method/modeling/parameter refs block readiness and preserve next actions.
+- Forbidden-output test asserts no runner handles, remote submit receipts, final domain inputs, persistent store writes, claim release, scientific conclusions, final success, or promotion fields are emitted.
+- `uv run pytest packages\chem_compute_ops\tests\test_task_center_admission.py packages\chem_compute_campaign\tests\test_research_decision.py -q`
+- `uv run python tools\verify_repo_contracts.py`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if the slice needs real compute, SSH/SLURM mutation, runner submission, persistent StateCenter/TaskCenter service, event stream, queue consumer, database/object-store/vector-store writes, artifact/provenance store writes, evidence ledger writes, final domain input rendering, claim release, accepted/external scientific claims, capability promotion, direct engine imports in CLI, production imports from tools/tests/examples/legacy code, or a new workflow/orchestration framework.
+
+### TASK-0077 Bind TaskCenter readiness into campaign dry-run receipt
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/07_WORKFLOW_DAG_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `packages/chem_compute_campaign/AGENTS.md`
+- `packages/chem_compute_ops/AGENTS.md`
+
+Task readiness note:
+
+- task_execution_status: `integration_ready`
+- dependency_gate: pass for fixture-local use of existing `ResearchDecisionPackageModel`, `CampaignSpecModel`, core `WorkflowGraph`, and ops `LocalExecutionReadinessPackageModel`; fail for any persistent TaskCenter/StateCenter service, runner dispatch, final input compilation, artifact/provenance store authority, evidence-ledger authority, or claim release.
+- closure_gate: before = `L3_fixture_local_execution_readiness` exists only in ops tests; after = the same readiness package can be carried by campaign dry-run receipts, evidence metadata, and CLI payloads as inspectable engineering evidence. This does not become closed-loop execution or real compute.
+- mock_debt_gate: dry-run/no-op runner/parser-replay debt remains declared; this task exposes readiness refs and forbidden outputs only, and cannot retire final input, runner, store, or claim debt.
+- mainline_eligibility: eligible because it connects the ResearchDecisionPackage-gated TaskGraph readiness package from `TASK-0076` into the current campaign dry-run observable path, reducing closed-loop distance more than another isolated receipt-field update.
+- allowed_action_mode: `integration_allowed`
+- capability_promotion_target: no promotion; update downstream usability of campaign dry-run receipt and local execution readiness only.
+
+Completion standard:
+
+- `CampaignDryRunSpec` / `CampaignDryRunReceipt` can carry a package-owned TaskCenter readiness object supplied by ops without duplicating TaskCenter admission logic in campaign.
+- Dry-run evidence metadata records the readiness package id, admission state, TaskCenter admission/state refs, StateExplanation ref/current state, ResearchDecisionPackage ref, TaskGraph ref, node readiness, blockers, next actions, expectation refs, and qualification ceiling.
+- Campaign CLI dry-run payload serializes the readiness package when supplied and omits it when absent; existing default dry-run behavior remains compatible.
+- No persistent state store, queue consumer, runner dispatch beyond local no-op, remote submit receipt, final VASP/Gaussian/MD/ML input, filesystem input write, artifact/provenance store write, evidence ledger write, claim release, accepted/external scientific claim, real compute, or capability promotion is added.
+- Current Chem Compute abstractions and mature official/OSS alternatives for workflow/readiness/state DTOs are checked before implementation; reuse decisions are recorded without adding dependencies unless the selected path needs one.
+
+Verification:
+
+- RED/GREEN campaign orchestration test asserts an ops readiness package is preserved on `CampaignDryRunReceipt` and mirrored into evidence metadata without forbidden execution outputs.
+- RED/GREEN CLI payload test asserts supplied readiness metadata is serialized and default dry-run payloads remain no-real-compute.
+- `uv run --no-sync --with pytest python -m pytest packages\chem_compute_campaign\tests\test_dry_run_orchestration.py packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py -q`
+- `uv run --no-sync --with pytest python -m pytest packages\chem_compute_campaign -q`
+- `uv run --no-sync --with pytest python -m pytest packages\chem_compute_ops\tests\test_task_center_admission.py -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if the slice creates a persistent TaskCenter/StateCenter service, imports developer tools/design tree into production packages, duplicates ops TaskCenter logic in campaign, changes scientific defaults, adds a workflow engine, requires live providers, executes real compute, writes final inputs, mutates remote/cluster state, bypasses ResearchDecisionPackage refs, or presents readiness metadata as dispatch approval or scientific acceptance.
+
+### TASK-0078 Add VASP task family intake decision slice
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `docs/execution/LEGACY_REUSE_LEDGER.md`
+- `packages/chem_compute_vasp/AGENTS.md`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.vasp.task_family_intake`
+- slice_id: `SLICE-VASP-001`
+- slice_card: `08_实施规格/04_SLICE_CARDS/SLICE-VASP-001-task-family-intake.md`
+- acceptance_matrix_entry_found: true; required command is `uv run pytest packages/chem_compute_vasp/tests/test_task_family_intake.py -q`
+- slice_card_function_signature_found: true for `classify_vasp_task_family(request: VaspTaskFamilyIntakeRequest) -> VaspTaskFamilyDecision`
+- model_field_spec_refs_checked: checked `02B_MODEL_FIELD_SPEC.yaml` for global no-upgrade and VASP final-input gates; no dedicated `VaspTaskFamilyDecision` row is present, so this slice is constrained by the slice card and acceptance matrix only.
+- legacy_anchor_ids_checked: `legacy.vasp.task_family_intake.templates` is present in the design anchor map; local `D:\SYSTEM\Desktop\vasp_calculDFT` was not present during this round, so no legacy code was copied.
+- oss_reference_ids_checked: `oss.pymatgen`, `oss.ase`, and `oss.atomate2.semantic_reference` checked; no dependency is added because this slice is a pure text/DTO classifier.
+- target_files_allowed: `packages/chem_compute_vasp/src/chem_compute_vasp/task_families.py`
+- test_files_allowed: `packages/chem_compute_vasp/tests/test_task_family_intake.py`
+- fixture_files_allowed: `fixtures/vasp/task_family_intake_minimal.json`
+- capability_promotion_allowed: false
+- local_result_qualification_boundary: fixture/local-preview only; no final success, no accepted claim, no scientific conclusion.
+
+Task readiness note:
+
+- task_execution_status: `implementation_ready`
+- dependency_gate: pass for fixture-local mission/goal text intake through existing core `MissionModel` and campaign research-decision mission dict patterns; fail for any claim that a standalone MissionService, persistent StateCenter truth, executable TaskGraph, VASP input compile, runner dispatch, or real compute path exists.
+- closure_gate: before = VASP input preview compile is blocked by missing task-family intake; after = `chem_compute_vasp` can produce a bounded task-family decision with required input roles and a rejected remote execution flag, unblocking later preview compile planning only.
+- mock_debt_gate: fixture-only/local-preview debt remains; the classifier cannot retire VASP input compilation, final input approval, POTCAR selection, runner, remote, parser, artifact-store, evidence-ledger, or claim debt.
+- mainline_eligibility: eligible because it supplies the missing upstream gate for `capability.vasp.input_preview_compile` and shortens the ResearchDecisionPackage -> TaskGraph -> VASP preview path without adding another receipt-only field.
+- allowed_action_mode: `implementation_allowed` (completed)
+- capability_promotion_target: no promotion beyond fixture-local evidence; do not mark final input readiness or scientific usability.
+
+Completion standard:
+
+- `chem_compute_vasp.task_families` exposes `VaspTaskFamilyIntakeRequest`, `VaspTaskFamilyDecision`, `VaspTaskFamily`, `classify_vasp_task_family`, `QualificationBoundaryError`, and `ForbiddenSideEffectError`.
+- The classifier returns a decision object with `task_family`, `candidate_families`, `required_inputs`, `unsupported_reasons`, `rejected_remote_execution`, `qualification_ceiling`, and forbidden-output boundaries.
+- Supported fixture text selects adsorption, defect, NEB, AIMD, relaxation, or static-style families without compiling inputs, writing files, submitting jobs, or creating claims.
+- Ambiguous or unsupported text returns a blocked/local decision instead of raising final-input, runner, remote-submit, claim, or capability-promotion semantics.
+- Current Chem Compute abstractions and official/OSS/legacy references are checked before implementation; reuse decisions are recorded without adding dependencies.
+
+Verification:
+
+- RED/GREEN VASP task-family test asserts adsorption fixture classification, required inputs, rejected remote execution, qualification ceiling, and absence of forbidden outputs.
+- RED/GREEN test asserts ambiguous multi-family text remains local/review-required and does not compile or submit.
+- RED/GREEN test asserts declared enum fields reject unknown values.
+- `uv run pytest packages/chem_compute_vasp/tests/test_task_family_intake.py -q`
+- `uv run pytest packages/chem_compute_vasp -q`
+- `B:\Chem_Compute\.venv-main\Scripts\ruff.exe check packages\chem_compute_vasp\src\chem_compute_vasp\task_families.py packages\chem_compute_vasp\tests\test_task_family_intake.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if the slice imports forbidden network/remote/runner libraries, adds a dependency, writes files outside the declared fixture, compiles INCAR/KPOINTS/POSCAR/POTCAR, selects POTCAR, mutates ledgers from production code, creates a TaskGraph, dispatches a runner, performs real compute, releases a claim, creates scientific conclusions, or promotes capability/final success.
+
+### TASK-0079 Add VASP input preview compile receipt
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/06_ENGINE_PLUGIN_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/22_LEGACY_TOOL_REUSE_POLICY.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `docs/execution/LEGACY_REUSE_LEDGER.md`
+- `packages/chem_compute_vasp/AGENTS.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\IMPLEMENTATION_QUEUE.yaml`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\03_CAPABILITY_REGISTRY_INITIAL.yaml`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\04_SLICE_CARDS\SLICE-VASP-002-input-preview-compile.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\09_CODEX_SLICE_PROMPTS\PROMPT-SLICE-VASP-002.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\02B_MODEL_FIELD_SPEC.yaml`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\05_LEGACY_CODE_ANCHOR_MAP.yaml`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\06_OSS_REFERENCE_MANIFEST.yaml`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\07_ACCEPTANCE_TEST_MATRIX.yaml`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.vasp.input_preview_compile`
+- design_queue_task_id: `TASK-012-vasp-002`
+- repo_task_id: `TASK-0079`
+- slice_id: `SLICE-VASP-002`
+- slice_card: `08_实施规格/04_SLICE_CARDS/SLICE-VASP-002-input-preview-compile.md`
+- acceptance_matrix_entry_found: true; required command is `uv run pytest packages/chem_compute_vasp/tests/test_input_preview_compile.py -q`
+- slice_card_function_signature_found: true for `compile_vasp_input_preview(request: VaspInputPreviewRequest) -> VaspInputPreviewReceipt`
+- model_field_spec_refs_checked: checked `02B_MODEL_FIELD_SPEC.yaml` for MethodDecision/ModelingDecision/ParameterDecisionSet gates, ResearchDecisionPackage/TaskGraph refs, and global no-upgrade forbidden outputs; no dedicated `VaspInputPreviewReceipt` model row is present, so this slice is constrained by the slice card, acceptance matrix, and global no-final-input/no-claim boundary.
+- legacy_anchor_ids_checked: `legacy.vasp.input_compile.vasp_inputs` is present in the design anchor map and local legacy file `D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\integrations\pymatgen_input_set_bridge.py` contains `build_pymatgen_input_set_plan`; use as behavior reference only, not as production dependency or copied architecture.
+- oss_reference_ids_checked: `oss.pymatgen`, `oss.ase`, `oss.custodian.semantic_reference`, and official VASP Wiki input-file docs checked; no dependency is added because this slice emits Chem Compute preview DTOs and does not render final VASP inputs.
+- target_files_allowed: `packages/chem_compute_vasp/src/chem_compute_vasp/input_compile.py`
+- test_files_allowed: `packages/chem_compute_vasp/tests/test_input_preview_compile.py`
+- fixture_files_allowed: `fixtures/vasp/adsorption_minimal_request.json`
+- capability_promotion_allowed: false
+- local_result_qualification_boundary: fixture/local-preview only; no final success, no accepted claim, no scientific conclusion.
+
+Task readiness note:
+
+- task_execution_status: `completed_after_fixture_validation`
+- dependency_gate: pass for fixture-local use of `capability.vasp.task_family_intake`, `capability.research.decision_package_to_taskgraph`, and `capability.core.authorization_ticket` refs; fail for treating any upstream as final-input approval, POTCAR selection, runner authorization enforcement, artifact/provenance store authority, evidence-ledger authority, claim release, scientific acceptance, or capability promotion.
+- closure_gate: before = ResearchDecisionPackage/TaskGraph/local readiness can reach VASP task-family intake but lacks a package-owned input preview receipt; after = `chem_compute_vasp` can emit a bounded preview receipt with planned INCAR/KPOINTS/POSCAR/POTCAR roles and blockers/next actions while preserving no filesystem run directory and no execution edge.
+- mock_debt_gate: fixture-only/local-preview debt remains; this task cannot retire final input rendering, POTCAR selection, VASP executable validation, runner dispatch, remote receipt, parser replay, artifact-store, evidence-ledger, accepted-claim, or scientific validation debt.
+- mainline_eligibility: eligible because it implements the next missing VASP preview capability on the current ResearchDecisionPackage -> TaskGraph -> local VASP preview path and exposes one observable package DTO instead of only adding ledger fields.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; update capability maturity only to fixture/local-preview evidence if tests pass, and do not mark downstream final input readiness or scientific usability.
+
+Completion standard:
+
+- `chem_compute_vasp.input_compile` exposes `VaspInputPreviewRequest`, `VaspInputPreviewReceipt`, and `compile_vasp_input_preview`.
+- The compiler returns planned INCAR/KPOINTS/POSCAR/POTCAR role previews using existing core input-manifest concepts and no filesystem run directory.
+- The request requires task-family, ResearchDecisionPackage, TaskGraph, MethodDecision, ModelingDecision, ParameterDecisionSet, and authorization refs before preview compilation.
+- The receipt carries qualification ceiling, P0 side-effect level, blockers/next actions, dry-run evidence, and forbidden-output/side-effect boundaries.
+- Tests assert fixture output shape and the absence of `RunHandle`, `remote_submit_receipt`, `accepted_claim`, `scientific_conclusion`, `capability_promoted`, `final_success`, final input approval, and filesystem writes.
+- Current Chem Compute abstractions and official/OSS/legacy references are checked before implementation; reuse decisions are recorded without adding dependencies.
+
+Verification:
+
+- RED/GREEN VASP input-preview test asserts adsorption fixture compilation produces planned INCAR/KPOINTS/POSCAR/POTCAR role previews, no run directory, P0 side-effect level, and fixture-local qualification ceiling.
+- RED/GREEN test asserts missing ResearchDecisionPackage/TaskGraph/method/modeling/parameter/authorization refs block preview compilation before any final-input or execution semantics.
+- RED/GREEN test asserts forbidden output fields and forbidden side effects are absent.
+- `uv run --no-sync --with pytest python -m pytest packages\chem_compute_vasp\tests\test_input_preview_compile.py -q`
+- `uv run --no-sync --with pytest python -m pytest packages\chem_compute_vasp -q`
+- `uvx --from ruff ruff check packages\chem_compute_vasp\src\chem_compute_vasp\input_compile.py packages\chem_compute_vasp\src\chem_compute_vasp\__init__.py packages\chem_compute_vasp\tests\test_input_preview_compile.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\start_task_context.py --task-id TASK-0079 --include-git-status --json`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if the slice imports forbidden network/remote/runner libraries, adds a dependency, writes input files, creates a filesystem run directory, compiles final INCAR/KPOINTS/POSCAR/POTCAR text, selects or validates POTCAR, mutates ledgers from production code, creates TaskGraph nodes, dispatches a runner, performs real compute, releases a claim, creates scientific conclusions, or promotes capability/final success.
+
+### TASK-0080 Bind VASP input preview receipt into campaign dry-run observability
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/TASK_REGISTRY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `packages/chem_compute_campaign/AGENTS.md`
+- `packages/chem_compute_campaign/src/chem_compute_campaign/dry_run.py`
+- `packages/chem_compute_campaign/src/chem_compute_campaign/cli_dry_run.py`
+- `packages/chem_compute_vasp/src/chem_compute_vasp/input_compile.py`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.campaign.dry_run_orchestration`, `capability.cli.campaign_dry_run_receipt`, `capability.vasp.input_preview_compile`
+- repo_task_id: `TASK-0080`
+- evidence_base: current HEAD before edits `691623984cc7d845dd042dc734b4826de2a71973`, startup context with current registries/design KB/code graph/Serena, code graph communities, Serena symbol overview for campaign dry-run/CLI and VASP input preview, existing TaskCenter readiness binding pattern, official VASP Wiki input-file pages, pymatgen/atomate2 official docs as non-adopted future input/workflow references, and focused RED/GREEN tests.
+- target_files_allowed: `packages/chem_compute_campaign/src/chem_compute_campaign/dry_run.py`, `packages/chem_compute_campaign/src/chem_compute_campaign/cli_dry_run.py`
+- test_files_allowed: `packages/chem_compute_campaign/tests/test_dry_run_orchestration.py`, `packages/chem_compute_campaign/tests/test_cli_dry_run_vertical_slice.py`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+- local_result_qualification_boundary: fixture/local-preview observability only; no final success, no accepted claim, no scientific conclusion.
+
+Task readiness note:
+
+- task_execution_status: `completed_after_fixture_validation`
+- dependency_gate: pass for fixture-local consumption of externally supplied `VaspInputPreviewReceipt`-compatible objects by campaign dry-run receipt/evidence/CLI payloads; fail for campaign-side VASP input compilation, final input approval, POTCAR selection, runner authorization, artifact/provenance store authority, evidence-ledger authority, claim release, scientific acceptance, or capability promotion.
+- closure_gate: before = `capability.vasp.input_preview_compile` produced a package-owned preview receipt but campaign dry-run evidence and CLI observability could not carry it; after = campaign can carry and expose the supplied preview receipt through receipt, evidence metadata, and CLI payload while preserving dry-run boundaries.
+- mock_debt_gate: fixture-only/local-preview debt remains; this task cannot retire final input rendering, POTCAR selection, VASP executable validation, runner dispatch, remote receipt, parser replay closure, artifact-store, evidence-ledger, accepted-claim, or scientific validation debt.
+- mainline_eligibility: eligible because it connects the VASP preview receipt from `TASK-0079` into the existing ResearchDecisionPackage/TaskGraph-to-campaign observable path, reducing closed-loop distance more than another isolated VASP DTO field.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; update only candidate/fixture observability evidence and do not mark downstream final input readiness or scientific usability.
+
+Completion standard:
+
+- `CampaignDryRunSpec` and `CampaignDryRunReceipt` accept an optional externally supplied `vasp_input_preview`.
+- Campaign dry-run evidence metadata contains a whitelisted `vasp_input_preview` subset with preview IDs, upstream refs, input roles, blockers/next actions, and no-write/no-final-input boundary fields.
+- `build_campaign_dry_run_cli_payload(..., vasp_input_preview=...)` serializes the supplied preview receipt at top level and mirrors the whitelisted evidence metadata.
+- Campaign does not import VASP preview compilation logic into orchestration, generate VASP inputs, write files, create run directories, select POTCAR, dispatch runners, mutate stores, release claims, or promote capability.
+
+Verification:
+
+- RED tests first failed with missing `vasp_input_preview` parameters on `CampaignDryRunSpec` and `build_campaign_dry_run_cli_payload`.
+- GREEN tests assert a fixture-built `VaspInputPreviewReceipt` is carried in receipt/evidence metadata and CLI payload without `run_handle`, `run_directory`, or `workdir` preview metadata.
+- `uv run --no-sync --with pytest python -m pytest packages\chem_compute_campaign\tests\test_dry_run_orchestration.py::test_campaign_dry_run_binds_vasp_input_preview_metadata packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py::test_campaign_cli_payload_serializes_supplied_vasp_input_preview -q`
+- `uv run --no-sync --with pytest python -m pytest packages\chem_compute_campaign\tests\test_dry_run_orchestration.py packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py -q`
+- `uv run --no-sync --with pytest python -m pytest packages\chem_compute_campaign -q`
+- `uv run --no-sync --with pytest python -m pytest packages\chem_compute_vasp\tests\test_input_preview_compile.py -q`
+- `uvx --from ruff ruff check packages\chem_compute_campaign\src\chem_compute_campaign\dry_run.py packages\chem_compute_campaign\src\chem_compute_campaign\cli_dry_run.py packages\chem_compute_campaign\tests\test_dry_run_orchestration.py packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\start_task_context.py --task-id TASK-0080 --include-git-status --json`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if the slice adds a dependency, lets campaign compile VASP inputs, renders final INCAR/KPOINTS/POSCAR/POTCAR text, writes files, creates run directories, selects POTCAR, mutates ledgers from production code, creates TaskGraph nodes, dispatches a runner, performs real compute, releases a claim, creates scientific conclusions, or promotes capability/final success.
+
+### TASK-0081 Bridge ResearchDecisionPackage TaskGraph objects to VASP input preview
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/07_WORKFLOW_DAG_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/TASK_REGISTRY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `packages/chem_compute_campaign/AGENTS.md`
+- `packages/chem_compute_campaign/src/chem_compute_campaign/research_decision.py`
+- `packages/chem_compute_campaign/src/chem_compute_campaign/vasp_preview_bridge.py`
+- `packages/chem_compute_vasp/src/chem_compute_vasp/input_compile.py`
+- `packages/chem_compute_vasp/src/chem_compute_vasp/task_families.py`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.campaign.vasp_preview_bridge`, `capability.vasp.input_preview_compile`, `capability.research.decision_package_to_taskgraph`
+- repo_task_id: `TASK-0081`
+- evidence_base: current HEAD before edits `a753f5cf3a8c4665b3d016a5945ce1ec9736c4bc`, startup context with current registries/design KB/code graph/Serena, design-KB lexical hits for ResearchDecisionPackage/TaskGraph/VASP preview gates, code graph campaign/VASP communities, Serena symbol overview for research decision, VASP input preview, and VASP task-family APIs, official VASP Wiki input-file pages, pymatgen official VASP I/O docs and MIT license evidence, atomate2 VASP workflow docs as non-adopted future workflow reference, and focused RED/GREEN tests.
+- target_files_allowed: `packages/chem_compute_campaign/src/chem_compute_campaign/vasp_preview_bridge.py`, `packages/chem_compute_campaign/src/chem_compute_campaign/__init__.py`
+- test_files_allowed: `packages/chem_compute_campaign/tests/test_vasp_preview_bridge.py`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+- local_result_qualification_boundary: fixture/local-preview bridge only; no final success, no accepted claim, no scientific conclusion.
+
+Task readiness note:
+
+- task_execution_status: `completed_after_fixture_validation`
+- dependency_gate: pass for fixture-local use of `capability.research.decision_package_to_taskgraph`, `capability.vasp.task_family_intake`, and `capability.vasp.input_preview_compile`; fail for treating the bridge as final input approval, POTCAR selection, dispatch approval, persistent state truth, artifact/evidence store authority, claim release, scientific acceptance, or capability promotion.
+- closure_gate: before = VASP preview compilation required string refs or externally supplied receipts, leaving the C2 `ResearchDecisionPackageModel`/`CampaignSpecModel`/`WorkflowGraph` object chain outside preview request construction; after = campaign can validate those real in-memory objects and compile a VASP preview receipt through the existing VASP compiler while preserving P0 fixture-only boundaries.
+- mock_debt_gate: fixture/local-preview debt remains; this task cannot retire persistent StateCenter/TaskCenter resolution, final VASP input rendering, POTCAR selection, VASP executable validation, runner dispatch, artifact-store, evidence-ledger, accepted-claim, or scientific validation debt.
+- mainline_eligibility: eligible because it replaces string-only/manual preview request construction with object-bound C2-to-VASP preview request validation on the current ResearchDecisionPackage -> TaskGraph -> VASP preview path.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; update only fixture-local bridge maturity and do not mark downstream final input readiness or scientific usability.
+
+Completion standard:
+
+- `chem_compute_campaign.vasp_preview_bridge` exposes `VaspPreviewBridgeRequest` and `compile_vasp_preview_from_research_decision`.
+- The bridge consumes `ResearchDecisionPackageModel`, `CampaignSpecModel`, core `WorkflowGraph`, `MethodModelingParameterDecisionModel`, and `VaspTaskFamilyDecision` objects and validates matching package/spec/graph/method/modeling/parameter/domain-node refs.
+- The bridge builds the existing `VaspInputPreviewRequest` and calls `compile_vasp_input_preview` without rendering final VASP input text, selecting POTCAR, writing files, creating run directories, dispatching runners, mutating stores, releasing claims, or promoting capability.
+- Tests assert successful object-bound receipt compilation plus rejection of task-graph mismatch, unapproved ResearchDecisionPackage, and method-ref mismatch.
+
+Verification:
+
+- RED test first failed with `ModuleNotFoundError: No module named 'chem_compute_campaign.vasp_preview_bridge'`.
+- GREEN tests assert C2 object-bound preview receipt compilation and boundary rejection cases.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages\chem_compute_campaign\tests\test_vasp_preview_bridge.py -q` with `PYTHONPATH` including `work\pytest-target` and package `src` dirs
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages\chem_compute_campaign -q` with the same local pytest fallback
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages\chem_compute_vasp\tests\test_input_preview_compile.py packages\chem_compute_vasp\tests\test_task_family_intake.py -q` with the same local pytest fallback
+- `uvx --from ruff ruff check packages\chem_compute_campaign\src\chem_compute_campaign\vasp_preview_bridge.py packages\chem_compute_campaign\src\chem_compute_campaign\__init__.py packages\chem_compute_campaign\tests\test_vasp_preview_bridge.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\start_task_context.py --task-id TASK-0081 --include-git-status --json`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if the slice adds a dependency, renders final INCAR/KPOINTS/POSCAR/POTCAR text, writes files, creates run directories, selects POTCAR, mutates ledgers from production code, creates new TaskGraph nodes, dispatches a runner, performs real compute, releases a claim, creates scientific conclusions, or promotes capability/final success.
+
+### TASK-0082 Gate ResearchDecisionPackage VASP preview bridge with TaskCenter readiness
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/07_WORKFLOW_DAG_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/TASK_REGISTRY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `packages/chem_compute_campaign/AGENTS.md`
+- `packages/chem_compute_ops/AGENTS.md`
+- `packages/chem_compute_vasp/AGENTS.md`
+- `packages/chem_compute_campaign/src/chem_compute_campaign/vasp_preview_bridge.py`
+- `packages/chem_compute_ops/src/chem_compute_ops/task_center.py`
+- `packages/chem_compute_vasp/src/chem_compute_vasp/input_compile.py`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.campaign.vasp_preview_bridge`, `capability.ops.taskcenter_admission_gate`, `capability.vasp.input_preview_compile`, `capability.research.decision_package_to_taskgraph`
+- repo_task_id: `TASK-0082`
+- evidence_base: current HEAD before edits `20a19fd7d312925000375118452224c29a0dfcbd`, startup context with current registries/design KB/code graph/Serena, design-KB lexical hits for ResearchDecisionPackage/TaskGraph/TaskCenter/authorization/artifact/provenance/evidence, code graph campaign/VASP/remote communities, Serena symbol overview for VASP bridge, TaskCenter readiness, and VASP preview APIs, and official/OSS workflow reference search for Pydantic/jobflow/AiiDA/Temporal.
+- target_files_allowed: `packages/chem_compute_campaign/src/chem_compute_campaign/vasp_preview_bridge.py`, `packages/chem_compute_campaign/src/chem_compute_campaign/__init__.py`
+- test_files_allowed: `packages/chem_compute_campaign/tests/test_vasp_preview_bridge.py`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+- local_result_qualification_boundary: fixture/local-preview bridge only; no final success, no accepted claim, no scientific conclusion.
+
+Task readiness note:
+
+- task_execution_status: `completed_after_fixture_validation`
+- dependency_gate: pass for fixture-local use of `capability.research.decision_package_to_taskgraph`, `capability.ops.taskcenter_admission_gate`, `capability.vasp.task_family_intake`, and `capability.vasp.input_preview_compile`; fail for treating readiness as persistent StateCenter/TaskCenter truth, dispatch approval, final input readiness, POTCAR selection, artifact/evidence store authority, claim release, scientific acceptance, or capability promotion.
+- closure_gate: before = the VASP preview bridge validated C2 objects but accepted raw authorization refs without requiring the already-built local execution-readiness package; after = a readiness-gated bridge path validates matching ResearchDecisionPackage, CampaignSpec, TaskGraph, task node, authorization, and no-dispatch boundaries before compiling the existing VASP preview receipt.
+- mock_debt_gate: fixture/local-preview debt remains; this task cannot retire persistent StateCenter/TaskCenter resolution, final VASP input rendering, POTCAR selection, VASP executable validation, runner dispatch, artifact-store, evidence-ledger, accepted-claim, or scientific validation debt.
+- mainline_eligibility: eligible because it connects the current ResearchDecisionPackage -> TaskGraph -> TaskCenter readiness -> VASP preview path and removes one manual/string-ref gate on the current critical path.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; update only fixture-local bridge maturity/limitations and do not mark downstream final input readiness or scientific usability.
+
+Completion standard:
+
+- `chem_compute_campaign.vasp_preview_bridge` exposes a readiness-gated bridge request/helper that consumes the existing `VaspPreviewBridgeRequest` plus a local TaskCenter readiness object.
+- The helper validates matching ResearchDecisionPackage, CampaignSpec, TaskGraph, task node, and authorization refs before calling the existing `compile_vasp_preview_from_research_decision`.
+- The helper rejects blocked readiness packages and mismatched task graph or authorization refs.
+- The helper does not import ops into campaign production code, duplicate TaskCenter admission logic, render final VASP input text, select POTCAR, write files, create run directories, dispatch runners, mutate stores, release claims, or promote capability.
+
+Verification:
+
+- RED test must first fail for the missing readiness-gated bridge API.
+- GREEN focused bridge tests assert successful readiness-gated preview compilation plus rejection of blocked readiness and authorization/ref mismatch.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages\chem_compute_campaign\tests\test_vasp_preview_bridge.py -q` with local pytest fallback/PYTHONPATH if needed.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages\chem_compute_campaign -q` with the same local pytest fallback/PYTHONPATH if needed.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages\chem_compute_ops\tests\test_task_center_admission.py packages\chem_compute_vasp\tests\test_input_preview_compile.py packages\chem_compute_vasp\tests\test_task_family_intake.py -q` with the same local pytest fallback/PYTHONPATH if needed.
+- `uvx --from ruff ruff check packages\chem_compute_campaign\src\chem_compute_campaign\vasp_preview_bridge.py packages\chem_compute_campaign\src\chem_compute_campaign\__init__.py packages\chem_compute_campaign\tests\test_vasp_preview_bridge.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\start_task_context.py --task-id TASK-0082 --include-git-status --json`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if the slice adds a dependency, imports ops production code into campaign, duplicates TaskCenter admission logic, renders final INCAR/KPOINTS/POSCAR/POTCAR text, writes files, creates run directories, selects POTCAR, mutates ledgers from production code, creates new TaskGraph nodes, dispatches a runner, performs real compute, releases a claim, creates scientific conclusions, or promotes capability/final success.
+
+### TASK-0083 Bind readiness-gated VASP preview into campaign dry-run receipts
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/07_WORKFLOW_DAG_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/TASK_REGISTRY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `packages/chem_compute_campaign/AGENTS.md`
+- `packages/chem_compute_campaign/src/chem_compute_campaign/dry_run.py`
+- `packages/chem_compute_campaign/src/chem_compute_campaign/cli_dry_run.py`
+- `packages/chem_compute_campaign/src/chem_compute_campaign/vasp_preview_bridge.py`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.campaign.dry_run_orchestration`, `capability.cli.campaign_dry_run_receipt`, `capability.campaign.vasp_preview_bridge`, `capability.ops.taskcenter_admission_gate`, `capability.vasp.input_preview_compile`
+- repo_task_id: `TASK-0083`
+- evidence_base: current HEAD before edits `c97f686b361fa1227196747b98187c4aab63193c`, startup context with clean git status, current registries/design KB/code graph/Serena freshness, design-KB lexical hits for ResearchDecisionPackage/TaskGraph/TaskCenter/readiness/VASP preview/dry-run observability, internal reuse search for `task_center_readiness`, `vasp_input_preview`, and `compile_vasp_preview_from_task_center_readiness`, and official/OSS reference search for Pydantic/AiiDA workflow patterns.
+- target_files_allowed: `packages/chem_compute_campaign/src/chem_compute_campaign/dry_run.py`, `packages/chem_compute_campaign/src/chem_compute_campaign/cli_dry_run.py`
+- test_files_allowed: `packages/chem_compute_campaign/tests/test_vasp_preview_bridge.py`, `packages/chem_compute_campaign/tests/test_dry_run_orchestration.py`, `packages/chem_compute_campaign/tests/test_cli_dry_run_vertical_slice.py`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+- local_result_qualification_boundary: fixture/local dry-run observability only; no final success, no accepted claim, no scientific conclusion.
+
+Task readiness note:
+
+- task_execution_status: `completed_after_fixture_validation`
+- dependency_gate: pass for fixture-local consumption of an externally supplied `VaspPreviewReadinessGateRequest` and existing campaign dry-run/CLI metadata binding; fail for creating TaskCenter admission in campaign, persistent StateCenter/TaskCenter truth, authorization enforcement, dispatch approval, final input readiness, POTCAR selection, artifact/evidence store authority, claim release, scientific acceptance, or capability promotion.
+- closure_gate: before = readiness-gated VASP preview compilation exists but a campaign dry-run caller must manually compile and pass a separate preview receipt; after = the dry-run receipt path can consume the readiness-gated bridge object, compile the existing preview receipt through the existing bridge, and expose readiness plus preview metadata together.
+- mock_debt_gate: fixture/local-preview debt remains; this task cannot retire persistent StateCenter/TaskCenter resolution, final VASP input rendering, POTCAR selection, VASP executable validation, runner dispatch, artifact-store, evidence-ledger, accepted-claim, or scientific validation debt.
+- mainline_eligibility: eligible because it removes one manual bridge step on the current ResearchDecisionPackage -> TaskGraph -> TaskCenter readiness -> VASP preview -> dry-run evidence/CLI observable path.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; update only fixture-local dry-run observability limitations and do not mark downstream final input readiness or scientific usability.
+
+Completion standard:
+
+- `CampaignDryRunSpec` can carry an already-built readiness-gated VASP preview request and `orchestrate_campaign_dry_run` resolves it through `compile_vasp_preview_from_task_center_readiness`.
+- The resolved dry-run receipt and evidence metadata expose both the TaskCenter readiness object and the VASP input preview receipt without requiring the caller to separately pass a precompiled preview receipt.
+- `build_campaign_dry_run_cli_payload` can consume the same readiness-gated preview request and serialize both `task_center_readiness` and `vasp_input_preview` in the existing CLI payload shape.
+- The implementation rejects ambiguous or mismatched supplied readiness/preview inputs rather than bypassing the readiness gate.
+- The implementation does not import ops production code into campaign, duplicate TaskCenter admission logic, create TaskCenter admissions, render final VASP input text, select POTCAR, write files, create run directories, dispatch runners, mutate stores, release claims, perform real compute, or promote capability.
+
+Verification:
+
+- RED tests must first fail because `CampaignDryRunSpec` / `build_campaign_dry_run_cli_payload` do not accept a readiness-gated VASP preview request.
+- GREEN focused bridge/dry-run tests assert readiness-gated preview compilation into receipt/evidence metadata and CLI payload serialization.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages\chem_compute_campaign\tests\test_vasp_preview_bridge.py -q` with local pytest fallback/PYTHONPATH if needed.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages\chem_compute_campaign\tests\test_dry_run_orchestration.py packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py -q` with the same local pytest fallback/PYTHONPATH if needed.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages\chem_compute_campaign -q` with the same local pytest fallback/PYTHONPATH if needed.
+- `uvx --from ruff ruff check packages\chem_compute_campaign\src\chem_compute_campaign\dry_run.py packages\chem_compute_campaign\src\chem_compute_campaign\cli_dry_run.py packages\chem_compute_campaign\tests\test_vasp_preview_bridge.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\start_task_context.py --task-id TASK-0083 --include-git-status --json`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if the slice adds a dependency, imports ops production code into campaign, duplicates TaskCenter admission logic, creates TaskCenter admission records, renders final INCAR/KPOINTS/POSCAR/POTCAR text, writes files, creates run directories, selects POTCAR, mutates ledgers from production code, creates new TaskGraph nodes, dispatches a runner, performs real compute, releases a claim, creates scientific conclusions, or promotes capability/final success.
+
+### TASK-0084 Add no-op runner admission preview receipt
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/TASK_REGISTRY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `packages/chem_compute_core/AGENTS.md`
+- `packages/chem_compute_core/src/chem_compute_core/noop_runner.py`
+- `packages/chem_compute_campaign/src/chem_compute_campaign/cli_dry_run.py`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.runner.local_noop_authorized_run`, `capability.campaign.dry_run_orchestration`, `capability.cli.campaign_dry_run_receipt`
+- repo_task_id: `TASK-0084`
+- evidence_base: current HEAD before edits `f3eb22441ddf97225a69ae347e888b3fe1774975`, clean startup context, `TASK_REGISTRY.md`, `CAPABILITY_REGISTRY.md`, design-KB lexical hits for ResearchDecisionPackage/TaskGraph/TaskCenter/VASP preview/runner admission, code graph stats and explicit changed-file impact, Serena symbol overviews for no-op runner, TaskCenter readiness, and campaign CLI dry-run, internal reuse search for `NoOpRunner.validate_authorization`, `NoOpRunner.validate_resource_budget`, and existing `runner_gates`, plus official/OSS reference search for Python dataclasses, AiiDA dry-run/provenance, and jobflow workflow concepts.
+- target_files_allowed: `packages/chem_compute_core/src/chem_compute_core/noop_runner.py`, `packages/chem_compute_core/src/chem_compute_core/__init__.py`, `packages/chem_compute_campaign/src/chem_compute_campaign/cli_dry_run.py`
+- test_files_allowed: `packages/chem_compute_core/tests/test_noop_runner.py`, `packages/chem_compute_campaign/tests/test_cli_dry_run_vertical_slice.py`, `packages/chem_compute_cli/tests/test_campaign_dry_run_cli.py`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+- local_result_qualification_boundary: fixture/local runner-admission preview only; no dispatch approval, no real compute, no final input readiness, no accepted claim, and no scientific conclusion.
+
+Task readiness note:
+
+- task_execution_status: `completed_after_fixture_validation`
+- dependency_gate: pass for reusing existing core no-op runner authorization/resource-budget gates and existing campaign/CLI dry-run payload wiring; fail for real runner adapters, SSH/SLURM dispatch, persistent authorization store, TaskCenter service mutation, artifact/provenance/evidence store authority, final input readiness, scientific acceptance, or capability promotion.
+- closure_gate: before = campaign dry-run exposed runner gates only after the no-op run path and had no distinct admission-preview object; after = core emits a pre-submit admission preview receipt, no-op execution records that preview, failed admission stops before handle creation, and the campaign/CLI observable path exposes `runner_admission`.
+- mock_debt_gate: no real runner admission, remote scheduler validation, persistent TaskCenter/StateCenter truth, artifact/provenance/evidence persistence, final input rendering, or accepted-claim debt is retired.
+- mainline_eligibility: eligible because it adds the next explicit runner-admission boundary after the current ResearchDecisionPackage -> TaskGraph -> TaskCenter readiness -> VASP preview -> dry-run observable path.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; update only fixture-local runner-admission observability limitations.
+
+Completion standard:
+
+- Core exposes `NoOpRunnerAdmissionPreview` and `preview_no_op_runner_admission`.
+- The preview aggregates existing no-op authorization and resource-budget gates, preserves command/runner/plugin/authorization refs, and explicitly reports `dispatch_permitted=false`, `external_compute=false`, and `runner_submit_performed=false`.
+- `execute_authorized_no_op_run` includes the preview in `NoOpRunReceipt` and refuses to create a handle when preview blockers exist.
+- Campaign/CLI dry-run payloads expose `runner_admission` without removing the existing `runner_gates` compatibility payload.
+- The slice does not add dependencies, real runner adapters, SSH/SLURM actions, persistent state/store writes, final VASP inputs, artifact promotion, evidence-ledger writes, claim release, scientific conclusions, or capability promotion.
+
+Verification:
+
+- RED focused tests first fail because `preview_no_op_runner_admission` is missing.
+- GREEN focused tests cover admission preview no-submit behavior, failed-admission no-handle behavior, and campaign CLI `runner_admission` payload serialization.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages\chem_compute_core\tests\test_noop_runner.py packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py::test_campaign_cli_payload_wires_lit_run_evidence_claim_and_projection -q` with local pytest fallback/PYTHONPATH if needed.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages\chem_compute_core\tests\test_noop_runner.py packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py packages\chem_compute_cli\tests\test_campaign_dry_run_cli.py -q` with the same local pytest fallback/PYTHONPATH if needed.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages\chem_compute_campaign -q` with the same local pytest fallback/PYTHONPATH if needed.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages\chem_compute_core\tests\test_contracts.py packages\chem_compute_core\tests\test_noop_runner.py -q` with the same local pytest fallback/PYTHONPATH if needed.
+- `uvx --from ruff ruff check` on touched Python files.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\start_task_context.py --task-id TASK-0084 --include-git-status --json`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if the slice adds a dependency, treats admission preview as dispatch approval, adds real runner adapters, performs SSH/SLURM or external compute, writes final inputs, creates run directories, mutates persistent state/stores, writes artifact/provenance/evidence ledgers from production code, releases claims, creates scientific conclusions, or promotes capability/final success.
+
+### TASK-0085 Add local execution evidence package preview
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/08_ARTIFACT_PROVENANCE_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/adr/ADR-0012-scientific-evidence-and-repair-governance.md`
+- `docs/execution/TASK_REGISTRY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `packages/chem_compute_core/AGENTS.md`
+- `packages/chem_compute_campaign/AGENTS.md`
+- `packages/chem_compute_core/src/chem_compute_core/artifact_provenance.py`
+- `packages/chem_compute_campaign/src/chem_compute_campaign/dry_run.py`
+- `packages/chem_compute_campaign/src/chem_compute_campaign/cli_dry_run.py`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.core.artifact_provenance_receipt`, `capability.knowledge.evidence_and_claim_basics`, `capability.ops.taskcenter_admission_gate`, `capability.vasp.input_preview_compile`, `capability.runner.local_noop_authorized_run`, `capability.campaign.dry_run_orchestration`, `capability.cli.campaign_dry_run_receipt`
+- repo_task_id: `TASK-0085`
+- evidence_base: current HEAD before edits `017817da4dccc2fdf6eceb9ce58a906c4e20ad0a`, clean startup context, `TASK_REGISTRY.md`, `CAPABILITY_REGISTRY.md`, design-KB lexical hits for ResearchDecisionPackage/TaskGraph/runner admission/artifact provenance/evidence package/VASP preview, code graph search for `DryRunEvidencePacket`, Serena references for `build_dry_run_evidence_packet` and `CampaignDryRunReceipt`, internal reuse search for existing `DryRunEvidencePacket`, campaign `EvidenceRecord`, run artifact/provenance payloads, and no-op admission preview, plus official/OSS reference checks for W3C PROV, AiiDA provenance concepts, and RO-Crate packageable research object concepts.
+- target_files_allowed: `packages/chem_compute_core/src/chem_compute_core/artifact_provenance.py`, `packages/chem_compute_core/src/chem_compute_core/__init__.py`, `packages/chem_compute_campaign/src/chem_compute_campaign/dry_run.py`, `packages/chem_compute_campaign/src/chem_compute_campaign/cli_dry_run.py`
+- test_files_allowed: `packages/chem_compute_core/tests/test_artifact_provenance_dry_run.py`, `packages/chem_compute_campaign/tests/test_cli_dry_run_vertical_slice.py`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+- local_result_qualification_boundary: local dry-run execution evidence package preview only; no persistent artifact/provenance/evidence store, no dispatch approval, no final input readiness, no accepted claim, and no scientific conclusion.
+
+Task readiness note:
+
+- task_execution_status: `completed`
+- dependency_gate: pass for fixture-local reuse of existing `DryRunEvidencePacket`, `ArtifactReceipt`, `ProvenanceEvent`, `EvidenceRecord`, TaskCenter readiness metadata, VASP input-preview metadata, parser replay refs, and no-op runner admission preview; fail for persistent artifact/provenance/evidence stores, real runner adapters, SSH/SLURM dispatch, final input readiness, scientific acceptance, or capability promotion.
+- closure_gate: before = dry-run campaign evidence exposes run artifacts/provenance, readiness, VASP preview, parser replay, and runner admission as separate receipt fields; after = one local evidence package preview binds those refs and limitations into an inspectable no-write package on the dry-run path.
+- mock_debt_gate: fixture/local dry-run debt remains; this task cannot retire persistent StateCenter/TaskCenter truth, real authorization enforcement/store, artifact/provenance/evidence persistence, final input rendering, real runner admission/dispatch, or accepted-claim debt.
+- mainline_eligibility: eligible because it reduces the current ResearchDecisionPackage -> TaskGraph -> TaskCenter readiness -> VASP preview -> runner admission -> evidence package distance without adding a store or promoting dry-run evidence.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; update only fixture-local evidence-package observability limitations.
+
+Completion standard:
+
+- Core `DryRunEvidencePacket` can carry local context refs and metadata for readiness, preview, runner admission, parser replay, and boundary flags without changing existing callers.
+- Campaign dry-run receipts build a `local_evidence_package` from the existing no-op run artifact/provenance events and evidence record, preserving dry-run claim eligibility.
+- CLI dry-run payloads serialize `local_evidence_package` with packet/evidence/artifact/provenance refs, context refs, boundary flags, limitations, and no forbidden output fields.
+- The slice does not add dependencies, real runner adapters, SSH/SLURM actions, persistent store writes, final VASP inputs, artifact promotion, evidence-ledger writes, claim release, scientific conclusions, or capability promotion.
+
+Verification:
+
+- RED focused tests first fail because `build_dry_run_evidence_packet` does not accept context refs and campaign payloads do not expose `local_evidence_package`.
+- GREEN focused tests cover core local evidence package context metadata and campaign CLI payload serialization.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages\chem_compute_core\tests\test_artifact_provenance_dry_run.py packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py::test_campaign_cli_payload_wires_lit_run_evidence_claim_and_projection -q` with local pytest fallback/PYTHONPATH if needed.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py packages\chem_compute_core\tests\test_artifact_provenance_dry_run.py -q` with the same local pytest fallback/PYTHONPATH if needed.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages\chem_compute_campaign -q` with the same local pytest fallback/PYTHONPATH if needed.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages\chem_compute_core\tests\test_artifact_provenance_dry_run.py packages\chem_compute_core\tests\test_artifact_provenance_receipt.py -q` with the same local pytest fallback/PYTHONPATH if needed.
+- `uvx --from ruff ruff check` on touched Python files.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\start_task_context.py --task-id TASK-0085 --include-git-status --json`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if the slice adds a dependency, treats local evidence package preview as persisted evidence-ledger truth, writes artifacts/provenance/evidence stores, treats runner admission as dispatch approval, adds real runner adapters, performs SSH/SLURM or external compute, writes final inputs, creates run directories, releases claims, creates scientific conclusions, or promotes capability/final success.
+
+### TASK-0086 Add VASP input text compile preview
+
+- `AGENTS.md`
+- `packages/chem_compute_vasp/AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/06_ENGINE_PLUGIN_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/TASK_REGISTRY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `packages/chem_compute_vasp/src/chem_compute_vasp/input_compile.py`
+- `packages/chem_compute_vasp/tests/test_input_preview_compile.py`
+- `fixtures/vasp/adsorption_minimal_request.json`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.vasp.input_preview_compile`
+- repo_task_id: `TASK-0086`
+- evidence_base: current HEAD before edits `6a649b3b1b62f112250fc3f597e0992915d59ba9`, clean startup context, `TASK_REGISTRY.md`, `CAPABILITY_REGISTRY.md`, design-KB lexical query for ResearchDecisionPackage/TaskGraph/VASP input preview text roles, code-review-graph minimal context, Serena symbol checks for `VaspInputPreviewReceipt` and `compile_vasp_input_preview`, internal reuse check for existing `MaterializedInputFile` role previews and fixture payload, plus Firecrawl official/OSS searches for VASP input-file docs, pymatgen VASP I/O, and ASE VASP calculator references.
+- target_files_allowed: `packages/chem_compute_vasp/src/chem_compute_vasp/input_compile.py`, `packages/chem_compute_vasp/src/chem_compute_vasp/__init__.py`
+- test_files_allowed: `packages/chem_compute_vasp/tests/test_input_preview_compile.py`
+- fixture_files_allowed: `fixtures/vasp/adsorption_minimal_request.json`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+- local_result_qualification_boundary: fixture-local/no-write VASP input text preview only; no final input approval, no POTCAR content, no run directory, no filesystem materialization, no runner dispatch, no store write, no accepted claim, and no scientific conclusion.
+
+Task readiness note:
+
+- task_execution_status: `completed`
+- dependency_gate: pass for fixture-local reuse of the existing `VaspInputPreviewRequest`, `VaspInputPreviewReceipt`, `MaterializedInputFile`, and adsorption fixture; fail for adding pymatgen/ASE as dependencies without full version/license evidence, selecting or rendering POTCAR, final input approval, filesystem materialization, runner admission/dispatch, artifact/provenance/evidence persistence, accepted scientific validation, or real compute.
+- closure_gate: before = `capability.vasp.input_preview_compile` emits planned INCAR/KPOINTS/POSCAR/POTCAR role previews but no input text; after = the receipt includes auditable fixture-local text previews for INCAR, KPOINTS, and POSCAR while POTCAR remains a selection-required blocker with no content.
+- mock_debt_gate: fixture/local-preview debt remains; this task cannot retire persistent StateCenter/TaskCenter object resolution, production VASP input rendering, POTCAR policy, filesystem materialization, VASP executable validation, runner dispatch, artifact-store, evidence-ledger, accepted-claim, or scientific validation debt.
+- mainline_eligibility: eligible because it shortens the current ResearchDecisionPackage -> TaskGraph -> TaskCenter readiness -> VASP preview -> dry-run/evidence observable path by making the VASP preview inspectable beyond file-role metadata without crossing into final input readiness.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; update only fixture-local preview content and limitations.
+
+Completion standard:
+
+- `VaspInputPreviewReceipt` carries a deterministic no-write `compiled_input_previews` list for INCAR, KPOINTS, POSCAR, and POTCAR.
+- INCAR/KPOINTS/POSCAR previews include stable, auditable text derived from request refs and fixture-level defaults, clearly marked as preview-only.
+- POTCAR preview has no rendered content and records `selection_required` plus a blocker/limitation for pseudopotential policy.
+- Existing `input_role_previews` behavior remains compatible for downstream campaign/dry-run consumers.
+- Tests assert forbidden outputs/side effects remain absent and no run directory, file write, final input approval, dispatch, store write, claim release, scientific conclusion, or capability promotion is emitted.
+
+Verification:
+
+- RED focused test first fails because `VaspInputPreviewReceipt` does not expose compiled text previews.
+- GREEN focused VASP input-preview tests cover text preview shape, POTCAR selection blocker, role preview compatibility, and boundary flags.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages\chem_compute_vasp\tests\test_input_preview_compile.py -q` with local pytest fallback/PYTHONPATH if needed.
+- `uvx --from ruff ruff check` on touched Python files.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\start_task_context.py --task-id TASK-0086 --include-git-status --json`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if the slice adds a dependency, selects or renders POTCAR, treats preview text as final VASP input, writes files, creates run directories, performs SSH/SLURM or external compute, dispatches runners, mutates persistent state/stores, releases claims, creates scientific conclusions, or promotes capability/final success.
+
+### TASK-0087 Bind VASP preview receipt into no-write materialized input bundle preview
+
+- `AGENTS.md`
+- `packages/chem_compute_vasp/AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/06_ENGINE_PLUGIN_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/TASK_REGISTRY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `packages/chem_compute_vasp/src/chem_compute_vasp/input_compile.py`
+- `packages/chem_compute_vasp/src/chem_compute_vasp/plugin.py`
+- `packages/chem_compute_vasp/tests/test_input_preview_compile.py`
+- `fixtures/vasp/adsorption_minimal_request.json`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.vasp.input_preview_compile`
+- repo_task_id: `TASK-0087`
+- evidence_base: current HEAD before edits `0721a24c2933fd559468db5ab694f8a057ac1f15`, clean startup context, `TASK_REGISTRY.md`, `CAPABILITY_REGISTRY.md`, design-KB lexical query for VASP input preview/materialized input bundle/no-write boundary, code-review-graph architecture and flow list, Serena symbol overviews for `input_compile.py`, `plugin.py`, and core contracts, internal reuse checks for `MaterializedInputBundle`/`MaterializedInputFile` and VASP dry-run renderer, plus Firecrawl official/OSS searches for VASP input-file docs, pymatgen VASP I/O, and ASE VASP calculator references.
+- target_files_allowed: `packages/chem_compute_vasp/src/chem_compute_vasp/input_compile.py`, `packages/chem_compute_vasp/src/chem_compute_vasp/__init__.py`
+- test_files_allowed: `packages/chem_compute_vasp/tests/test_input_preview_compile.py`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+- local_result_qualification_boundary: fixture-local/no-write VASP input bundle preview only; no final input approval, no POTCAR selection/content, no run directory, no filesystem materialization, no runner dispatch, no store write, no accepted claim, and no scientific conclusion.
+
+Task readiness note:
+
+- task_execution_status: `completed`
+- dependency_gate: pass for fixture-local reuse of the existing `VaspInputPreviewReceipt`, `VaspInputTextPreview`, `MaterializedInputFile`, `MaterializedInputBundle`, and adsorption fixture; fail for adding pymatgen/ASE as dependencies without full version/license evidence, selecting or rendering POTCAR, final input approval, filesystem materialization, runner admission/dispatch, artifact/provenance/evidence persistence, accepted scientific validation, or real compute.
+- closure_gate: before = the current VASP preview receipt carries no-write text previews but is not bound back into the core input bundle contract; after = a pure helper returns a `MaterializedInputBundle` preview whose manifest mirrors the receipt roles, whose command preview carries receipt/ResearchDecisionPackage/TaskGraph boundary refs, and whose workdir is caller-supplied preview metadata only.
+- mock_debt_gate: fixture/local-preview debt remains; this task cannot retire persistent StateCenter/TaskCenter object resolution, production VASP input rendering, POTCAR policy, filesystem materialization, VASP executable validation, runner dispatch, artifact-store, evidence-ledger, accepted-claim, or scientific validation debt.
+- mainline_eligibility: eligible because it shortens the current ResearchDecisionPackage -> TaskGraph -> TaskCenter readiness -> VASP preview -> MaterializedInputBundle -> dry-run/evidence observable path without crossing into final input readiness.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; update only fixture-local no-write materialized input bundle preview behavior and limitations.
+
+Completion standard:
+
+- Existing `VaspInputPreviewReceipt` objects can be converted to `MaterializedInputBundle` previews without writing or creating a directory.
+- The resulting bundle uses the preview receipt ID/request as local preview metadata, mirrors INCAR/KPOINTS/POSCAR/POTCAR role manifest entries, keeps all manifest entries `would_write=false`, and keeps POTCAR `selection_required`.
+- The command preview exposes the receipt/request/ResearchDecisionPackage/TaskGraph/authorization boundary and explicitly blocks final input approval, POTCAR rendering, and runner dispatch.
+- Tests assert forbidden outputs/side effects remain absent and no run directory, file write, final input approval, dispatch, store write, claim release, scientific conclusion, or capability promotion is emitted.
+
+Verification:
+
+- RED focused test first fails because no helper exists to build a `MaterializedInputBundle` from `VaspInputPreviewReceipt`.
+- GREEN focused VASP input-preview tests cover no-write bundle shape, manifest mirroring, command preview boundary refs, nonexistent preview workdir preservation, and forbidden-output absence.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages\chem_compute_vasp\tests\test_input_preview_compile.py -q` with local pytest fallback/PYTHONPATH if needed.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages\chem_compute_vasp\tests -q`
+- `uvx --from ruff ruff check` on touched Python files.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\start_task_context.py --task-id TASK-0087 --include-git-status --json`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if the slice adds a dependency, selects or renders POTCAR, treats the bundle preview as final VASP input materialization, writes files, creates run directories, performs SSH/SLURM or external compute, dispatches runners, mutates persistent state/stores, releases claims, creates scientific conclusions, or promotes capability/final success.
+
+### TASK-0088 Bind VASP preview bundle into campaign dry-run observability
+
+- `AGENTS.md`
+- `packages/chem_compute_vasp/AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/06_ENGINE_PLUGIN_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/TASK_REGISTRY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `packages/chem_compute_campaign/src/chem_compute_campaign/dry_run.py`
+- `packages/chem_compute_campaign/src/chem_compute_campaign/cli_dry_run.py`
+- `packages/chem_compute_campaign/tests/test_dry_run_orchestration.py`
+- `packages/chem_compute_campaign/tests/test_cli_dry_run_vertical_slice.py`
+- `packages/chem_compute_vasp/src/chem_compute_vasp/input_compile.py`
+- `fixtures/vasp/adsorption_minimal_request.json`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.campaign.dry_run_orchestration`, `capability.vasp.input_preview_compile`
+- repo_task_id: `TASK-0088`
+- evidence_base: current HEAD before edits `6fca130215c51ccb404fb508292b20c2e5ca5baf`, clean startup context, `TASK_REGISTRY.md`, `CAPABILITY_REGISTRY.md`, design-KB lexical query for VASP preview bundle/campaign dry-run/local evidence boundaries, code-review-graph architecture and flow list, Serena symbol overviews for campaign dry-run/CLI and VASP input compile APIs, internal reuse checks for existing `vasp_input_preview`, `local_evidence_package`, `MaterializedInputBundle`, `NoOpRunner` command authorization, plus official VASP input-file docs and pymatgen/ASE VASP I/O references.
+- target_files_allowed: `packages/chem_compute_campaign/src/chem_compute_campaign/dry_run.py`, `packages/chem_compute_campaign/src/chem_compute_campaign/cli_dry_run.py`
+- test_files_allowed: `packages/chem_compute_campaign/tests/test_dry_run_orchestration.py`, `packages/chem_compute_campaign/tests/test_cli_dry_run_vertical_slice.py`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+- local_result_qualification_boundary: fixture-local/no-write VASP preview bundle observability only; no final input approval, no POTCAR selection/content, no run directory, no filesystem materialization, no runner dispatch, no store write, no accepted claim, and no scientific conclusion.
+
+Task readiness note:
+
+- task_execution_status: `completed`
+- dependency_gate: pass for fixture-local reuse of `VaspInputPreviewReceipt`, `build_vasp_preview_materialized_input_bundle`, existing campaign optional VASP preview binding, existing CLI payload serializers, and local evidence package context metadata; fail for replacing runner-owned `input_bundle`, adding dependencies, selecting/rendering POTCAR, final input approval, filesystem materialization, runner admission/dispatch, artifact/provenance/evidence persistence, accepted scientific validation, or real compute.
+- closure_gate: before = campaign dry-run can carry a VASP preview receipt, but the preview-built `MaterializedInputBundle` from `TASK-0087` is not visible in receipt/evidence/CLI/local evidence context; after = campaign dry-run exposes an optional `vasp_input_bundle_preview` derived from an existing or readiness-gated VASP preview while preserving the existing runner input bundle.
+- mock_debt_gate: fixture/local-preview debt remains; this task cannot retire persistent StateCenter/TaskCenter object resolution, production VASP input rendering, POTCAR policy, filesystem materialization, VASP executable validation, runner dispatch, artifact-store, evidence-ledger, accepted-claim, or scientific validation debt.
+- mainline_eligibility: eligible because it shortens the current ResearchDecisionPackage -> TaskGraph -> TaskCenter readiness -> VASP preview -> MaterializedInputBundle preview -> dry-run/evidence observable path without crossing into final input readiness or runner authority.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; update only no-write dry-run observability.
+- completion_result: `TASK-0088` added optional `vasp_input_bundle_preview` to campaign dry-run receipt/evidence/local-evidence/CLI observability, kept runner-owned `input_bundle` unchanged, and passed focused/affected campaign plus VASP package validation before final closeout.
+
+Completion standard:
+
+- When a campaign dry-run receipt contains a VASP input preview receipt, it also carries a no-write `vasp_input_bundle_preview` derived through the VASP-owned helper.
+- The existing `input_bundle` used by the no-op runner remains the engine-rendered runner bundle and is not replaced by the VASP preview bundle.
+- Evidence metadata and local evidence package context metadata include a bounded preview-bundle summary with task ID, preview workdir string, command preview, role manifest metadata, artifact count, and no-write/final-input boundary flags.
+- CLI dry-run payloads expose top-level `vasp_input_bundle_preview` without preview text, POTCAR content, final input approval, or filesystem materialization.
+
+Verification:
+
+- RED focused campaign dry-run test first fails because `CampaignDryRunReceipt` does not expose `vasp_input_bundle_preview`.
+- RED CLI payload test first fails because `build_campaign_dry_run_cli_payload(..., vasp_input_preview=...)` does not serialize `vasp_input_bundle_preview`.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages\chem_compute_campaign\tests\test_dry_run_orchestration.py packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py -q` with local pytest fallback/PYTHONPATH if needed.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages\chem_compute_campaign -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages\chem_compute_vasp\tests -q`
+- `uvx --from ruff ruff check` on touched Python files.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\start_task_context.py --task-id TASK-0088 --include-git-status --json`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if the slice replaces the runner-owned `input_bundle`, widens no-op runner authorization, adds a dependency, selects or renders POTCAR, treats the preview bundle as final VASP input materialization, writes files, creates run directories, performs SSH/SLURM or external compute, dispatches runners, mutates persistent state/stores, releases claims, creates scientific conclusions, or promotes capability/final success.
+
+### TASK-0089 Add VASP input materialization readiness gate
+
+- `AGENTS.md`
+- `packages/chem_compute_vasp/AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/06_ENGINE_PLUGIN_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/TASK_REGISTRY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `packages/chem_compute_vasp/src/chem_compute_vasp/input_compile.py`
+- `packages/chem_compute_vasp/src/chem_compute_vasp/__init__.py`
+- `packages/chem_compute_vasp/tests/test_input_preview_compile.py`
+- `fixtures/vasp/adsorption_minimal_request.json`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.vasp.input_preview_compile`
+- repo_task_id: `TASK-0089`
+- evidence_base: current HEAD before edits `47e0ac7a2945b3c1ed50c34959b3d8bfe6fc123f`, clean startup context, `TASK_REGISTRY.md`, `CAPABILITY_REGISTRY.md`, design-KB lexical query for ResearchDecisionPackage/TaskGraph/TaskCenter/VASP final input/POTCAR/materialization boundaries, code-review-graph architecture and flow list, Serena activation/memories, internal reuse checks for existing `VaspInputPreviewReceipt`, `MaterializedInputBundle`, `build_vasp_preview_materialized_input_bundle`, and VASP preview role metadata, plus official VASP input-file docs and pymatgen/ASE VASP I/O references.
+- target_files_allowed: `packages/chem_compute_vasp/src/chem_compute_vasp/input_compile.py`, `packages/chem_compute_vasp/src/chem_compute_vasp/__init__.py`
+- test_files_allowed: `packages/chem_compute_vasp/tests/test_input_preview_compile.py`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+- local_result_qualification_boundary: fixture-local/no-write materialization readiness only; no final input approval, no POTCAR selection/content, no filesystem materialization, no runner dispatch, no store write, no accepted claim, and no scientific conclusion.
+
+Task readiness note:
+
+- task_execution_status: `completed`
+- dependency_gate: pass for fixture-local reuse of `VaspInputPreviewReceipt`, `MaterializedInputBundle`, `MaterializedInputFile`, `build_vasp_preview_materialized_input_bundle`, existing VASP input role metadata, and adsorption fixture; fail for adding dependencies, selecting/rendering POTCAR, approving final inputs, filesystem materialization, runner admission/dispatch, artifact/provenance/evidence persistence, accepted scientific validation, or real compute.
+- closure_gate: before = the no-write preview bundle is inspectable, but there is no machine-readable VASP-owned gate explaining why it is not yet materializable as final VASP input; after = VASP exposes a pure readiness receipt/gate that lists required approvals, POTCAR policy, path/materialization preconditions, blockers, next actions, forbidden side effects, and boundary flags before any write-capable final input compiler can exist.
+- mock_debt_gate: fixture/local-preview debt remains; this task cannot retire persistent StateCenter/TaskCenter object resolution, production VASP input rendering, POTCAR policy implementation, filesystem materialization, VASP executable validation, runner dispatch, artifact-store, evidence-ledger, accepted-claim, or scientific validation debt.
+- mainline_eligibility: eligible because it shortens the current ResearchDecisionPackage -> TaskGraph -> TaskCenter readiness -> VASP preview -> MaterializedInputBundle preview -> final input materialization path by making the next blockers explicit without crossing into writes or runner authority.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; update only no-write readiness gating.
+- completion_result: `TASK-0089` added `VaspInputMaterializationReadiness` and `evaluate_vasp_input_materialization_readiness`, exported the API, kept materialization blocked, rejected write-capable manifests, and passed focused/affected VASP plus campaign dry-run validation before final closeout.
+
+Completion standard:
+
+- VASP exposes a pure readiness helper for an existing no-write `MaterializedInputBundle` preview.
+- The readiness payload states `materialization_permitted=false`, `filesystem_materialized=false`, `final_input_approved=false`, and `potcar_content_rendered=false`.
+- The readiness payload includes blockers for final input approval and POTCAR policy/content selection, plus next actions that route to an authorized final input compiler only after required approvals.
+- The helper rejects preview bundles whose file manifest would write, preserving no-write boundaries.
+- No directories or files are created and no runner/remote/store side effects occur.
+
+Verification:
+
+- RED focused VASP test first fails because the readiness helper/export does not exist.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages\chem_compute_vasp\tests\test_input_preview_compile.py -q` with local pytest fallback/PYTHONPATH if needed.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages\chem_compute_vasp\tests -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages\chem_compute_campaign\tests\test_dry_run_orchestration.py packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py -q`
+- `uvx --from ruff ruff check` on touched Python files.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\start_task_context.py --task-id TASK-0089 --include-git-status --json`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if the slice adds a dependency, selects or renders POTCAR, treats readiness as final VASP input approval, writes files, creates run directories, performs SSH/SLURM or external compute, dispatches runners, mutates persistent state/stores, releases claims, creates scientific conclusions, or promotes capability/final success.
+
+### TASK-0090 Add VASP input materialization authorization preview
+
+- `AGENTS.md`
+- `packages/chem_compute_vasp/AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/06_ENGINE_PLUGIN_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/TASK_REGISTRY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `packages/chem_compute_vasp/src/chem_compute_vasp/input_compile.py`
+- `packages/chem_compute_vasp/src/chem_compute_vasp/__init__.py`
+- `packages/chem_compute_vasp/tests/test_input_preview_compile.py`
+- `fixtures/vasp/adsorption_minimal_request.json`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.vasp.input_preview_compile`
+- repo_task_id: `TASK-0090`
+- evidence_base: current HEAD before edits `7d757b04350bc1825ca12fcdab298f2d80d4af00`, clean startup context, `TASK_REGISTRY.md`, `CAPABILITY_REGISTRY.md`, design-KB lexical queries for ResearchDecisionPackage/TaskGraph/TaskCenter/VASP final input/POTCAR/materialization/authorization boundaries, code-review-graph architecture overview with metadata lag noted, Serena activation plus symbol checks, internal reuse checks for `VaspInputMaterializationReadiness`, `MaterializedInputBundle`, `ComputeAuthorization`, `GateResult`, and no-op runner admission previews, plus official VASP input/POTCAR docs and pymatgen/ASE VASP input-writing references.
+- target_files_allowed: `packages/chem_compute_vasp/src/chem_compute_vasp/input_compile.py`, `packages/chem_compute_vasp/src/chem_compute_vasp/__init__.py`
+- test_files_allowed: `packages/chem_compute_vasp/tests/test_input_preview_compile.py`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+- local_result_qualification_boundary: fixture-local/no-write authorization preview only; no final input approval, no POTCAR selection/content, no filesystem materialization, no runner dispatch, no store write, no accepted claim, and no scientific conclusion.
+
+Task readiness note:
+
+- task_execution_status: `completed`
+- dependency_gate: pass for fixture-local reuse of existing `VaspInputMaterializationReadiness`, core `ComputeAuthorization`, `GateResult`, `GateStatus`, `Severity`, existing no-op runner command-authorization semantics, VASP preview bundle metadata, and adsorption fixture; fail for adding dependencies, selecting/rendering POTCAR, approving final inputs, filesystem materialization, runner admission/dispatch, artifact/provenance/evidence persistence, accepted scientific validation, or real compute.
+- closure_gate: before = VASP readiness reports final-input/POTCAR/filesystem blockers but does not connect them to a core authorization object or required command scope; after = VASP exposes a pure authorization preview that breaks out final-input, POTCAR, and filesystem authorization gates and records whether a future materialization command is currently authorized, while keeping materialization blocked.
+- mock_debt_gate: fixture/local-preview debt remains; this task cannot retire persistent StateCenter/TaskCenter object resolution, production VASP input rendering, POTCAR policy implementation, filesystem materialization, VASP executable validation, runner dispatch, artifact-store, evidence-ledger, accepted-claim, or scientific validation debt.
+- mainline_eligibility: eligible because it shortens the current ResearchDecisionPackage -> TaskGraph -> TaskCenter readiness -> VASP preview -> MaterializedInputBundle preview -> materialization readiness -> authorization boundary path without crossing into writes or runner authority.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; update only no-write materialization authorization preview gating.
+- completion_result: `TASK-0090` added `VaspInputMaterializationAuthorizationPreview` and `preview_vasp_input_materialization_authorization`, exported the API, kept materialization blocked, exposed final-input/POTCAR/filesystem authorization gates, checked the `vasp.input.materialize` command scope, and passed focused/affected VASP plus campaign dry-run validation before final closeout.
+
+Completion standard:
+
+- VASP exposes a pure authorization preview helper for an existing `VaspInputMaterializationReadiness` plus core `ComputeAuthorization`.
+- The preview includes `GateResult` objects for final input approval, POTCAR policy/content, and filesystem materialization authorization.
+- The filesystem authorization gate checks a required materialization command scope in `ComputeAuthorization.allowed_commands` and expiration, but does not perform or permit materialization.
+- The preview keeps `materialization_permitted=false`, `filesystem_materialized=false`, `final_input_approved=false`, `potcar_content_rendered=false`, and `runner_dispatch_permitted=false`.
+- The helper rejects readiness objects that would already permit materialization and never creates directories, writes files, renders POTCAR, dispatches runners, mutates stores, or promotes capability.
+
+Verification:
+
+- RED focused VASP test first fails because the authorization preview helper/export does not exist.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages\chem_compute_vasp\tests\test_input_preview_compile.py -q` with local pytest fallback/PYTHONPATH if needed.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages\chem_compute_vasp\tests -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages\chem_compute_campaign\tests\test_dry_run_orchestration.py packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py -q`
+- `uvx --from ruff ruff check` on touched Python files.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\start_task_context.py --task-id TASK-0090 --include-git-status --json`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if the slice adds a dependency, selects or renders POTCAR, treats authorization preview as final VASP input approval, writes files, creates run directories, performs SSH/SLURM or external compute, dispatches runners, mutates persistent state/stores, releases claims, creates scientific conclusions, or promotes capability/final success.
+
+### TASK-0091 Expose VASP materialization authorization preview in campaign dry-run observability
+
+- `AGENTS.md`
+- `packages/chem_compute_campaign/AGENTS.md`
+- `packages/chem_compute_vasp/AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/06_ENGINE_PLUGIN_CONTRACT.md`
+- `docs/07_WORKFLOW_DAG_CONTRACT.md`
+- `docs/08_ARTIFACT_PROVENANCE_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/TASK_REGISTRY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `packages/chem_compute_campaign/src/chem_compute_campaign/dry_run.py`
+- `packages/chem_compute_campaign/src/chem_compute_campaign/cli_dry_run.py`
+- `packages/chem_compute_campaign/tests/test_dry_run_orchestration.py`
+- `packages/chem_compute_campaign/tests/test_cli_dry_run_vertical_slice.py`
+- `packages/chem_compute_vasp/src/chem_compute_vasp/input_compile.py`
+- `fixtures/vasp/adsorption_minimal_request.json`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.campaign.dry_run_orchestration`
+- repo_task_id: `TASK-0091`
+- evidence_base: current HEAD before edits `77aae00daa4b9e88981ef8d2f8470f88663f8c24`, clean startup context after local UV cache/TMP override, `TASK_REGISTRY.md`, `CAPABILITY_REGISTRY.md`, design-KB lexical query for ResearchDecisionPackage/TaskGraph/VASP materialization authorization/final-input/POTCAR/filesystem boundaries, code-review-graph architecture overview and suggested bridge-node questions, Serena activation plus symbol checks for campaign dry-run/CLI and VASP materialization authorization APIs, internal reuse checks for `VaspInputMaterializationAuthorizationPreview`, `VaspInputMaterializationReadiness`, `MaterializedInputBundle`, `EvidenceRecord.metadata`, `DryRunEvidencePacket.context_metadata`, and existing campaign VASP preview/bundle metadata serializers, plus official VASP input-file docs and pymatgen/ASE/custodian VASP input-writing references from Firecrawl.
+- target_files_allowed: `packages/chem_compute_campaign/src/chem_compute_campaign/dry_run.py`, `packages/chem_compute_campaign/src/chem_compute_campaign/cli_dry_run.py`
+- test_files_allowed: `packages/chem_compute_campaign/tests/test_dry_run_orchestration.py`, `packages/chem_compute_campaign/tests/test_cli_dry_run_vertical_slice.py`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+- local_result_qualification_boundary: fixture-local/no-write observability only; no final input approval, no POTCAR selection/content, no filesystem materialization, no runner dispatch, no store write, no accepted claim, and no scientific conclusion.
+
+Task readiness note:
+
+- task_execution_status: `completed`
+- dependency_gate: pass for fixture-local reuse of existing campaign dry-run receipt/evidence/local-evidence/CLI payload paths plus existing VASP materialization authorization preview DTOs; fail for final input generation, POTCAR selection/rendering, filesystem materialization, runner admission/dispatch, persistent TaskCenter/StateCenter truth, artifact/provenance/evidence persistence, accepted scientific validation, real compute, or dependency adoption.
+- closure_gate: before = VASP materialization authorization preview exists only at the VASP package boundary and is not visible on the current campaign dry-run/evidence/CLI observable path; after = campaign can carry an externally supplied VASP materialization authorization preview into receipt, evidence metadata, local evidence context refs/metadata, and CLI JSON while keeping it preview-only and blocked.
+- mock_debt_gate: fixture/local-preview debt remains; this task cannot retire persistent StateCenter/TaskCenter object resolution, production VASP input rendering, POTCAR policy implementation, filesystem materialization, runner dispatch, artifact-store, evidence-ledger, accepted-claim, or scientific validation debt.
+- mainline_eligibility: eligible because it shortens the current ResearchDecisionPackage -> TaskGraph -> TaskCenter readiness -> VASP preview -> MaterializedInputBundle preview -> materialization readiness -> authorization preview -> campaign dry-run/evidence/CLI observable path.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; update only optional no-write materialization authorization observability.
+- completion_result: `TASK-0091` added optional `vasp_materialization_authorization_preview` binding to campaign dry-run spec/receipt, evidence metadata, local evidence context, and CLI payloads; tests prove final-input/POTCAR gates remain blocked, filesystem authorization is inspectable, and no workdir/files are created.
+
+Completion standard:
+
+- Campaign dry-run accepts an externally supplied `VaspInputMaterializationAuthorizationPreview`-compatible object without creating it internally.
+- Campaign receipt carries the preview separately from the runner-owned `input_bundle` and existing `vasp_input_bundle_preview`.
+- Evidence metadata and local evidence context metadata expose a bounded JSON-safe subset containing preview IDs, authorization ID, required command, required inputs, file manifest, gate payloads, blockers, next actions, and no-write/no-final-input/no-POTCAR/no-dispatch boundary flags.
+- CLI payload exposes the same bounded metadata under `vasp_materialization_authorization_preview`.
+- The slice never creates directories, writes files, renders or selects POTCAR, approves final inputs, dispatches runners, mutates stores, performs real compute, releases claims, or promotes capability.
+
+Verification:
+
+- RED focused campaign/CLI tests first fail because `CampaignDryRunSpec` and `build_campaign_dry_run_cli_payload` do not accept `vasp_materialization_authorization_preview`.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_campaign\tests\test_dry_run_orchestration.py::test_campaign_dry_run_binds_vasp_materialization_authorization_preview packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py::test_campaign_cli_payload_serializes_vasp_materialization_authorization_preview -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_campaign\tests\test_dry_run_orchestration.py packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_campaign -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_vasp\tests\test_input_preview_compile.py -q`
+- `uvx --from ruff ruff check` on touched Python files.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\start_task_context.py --task-id TASK-0091 --include-git-status --json`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if the slice adds a dependency, creates or mutates TaskCenter admission, selects or renders POTCAR, treats materialization authorization preview as final VASP input approval, writes files, creates run directories, performs SSH/SLURM or external compute, dispatches runners, mutates persistent state/stores, releases claims, creates scientific conclusions, or promotes capability/final success.
+
+### TASK-0092 Derive VASP materialization authorization preview inside campaign dry-run
+
+- `AGENTS.md`
+- `packages/chem_compute_campaign/AGENTS.md`
+- `packages/chem_compute_vasp/AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/06_ENGINE_PLUGIN_CONTRACT.md`
+- `docs/07_WORKFLOW_DAG_CONTRACT.md`
+- `docs/08_ARTIFACT_PROVENANCE_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/TASK_REGISTRY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `packages/chem_compute_campaign/src/chem_compute_campaign/dry_run.py`
+- `packages/chem_compute_campaign/src/chem_compute_campaign/cli_dry_run.py`
+- `packages/chem_compute_campaign/tests/test_dry_run_orchestration.py`
+- `packages/chem_compute_campaign/tests/test_cli_dry_run_vertical_slice.py`
+- `packages/chem_compute_vasp/src/chem_compute_vasp/input_compile.py`
+- `fixtures/vasp/adsorption_minimal_request.json`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.campaign.dry_run_orchestration`
+- repo_task_id: `TASK-0092`
+- evidence_base: current HEAD before edits `f8db43194d84878f15424a9c427cad0af120427c`, clean startup context, current `TASK_REGISTRY.md`, `CAPABILITY_REGISTRY.md`, design-KB lexical query for ResearchDecisionPackage/TaskGraph/TaskCenter/VASP materialization authorization/final-input/POTCAR/filesystem/runner boundaries, code-review-graph architecture overview with metadata lag noted but no indexed-file changes, Serena activation plus symbol checks for campaign dry-run/CLI, VASP preview bridge, VASP materialization readiness/authorization helpers, and ops readiness models, internal reuse checks for `build_vasp_preview_materialized_input_bundle`, `evaluate_vasp_input_materialization_readiness`, `preview_vasp_input_materialization_authorization`, `VaspInputMaterializationAuthorizationPreview`, `ComputeAuthorization`, `EvidenceRecord.metadata`, and `DryRunEvidencePacket.context_metadata`, plus official VASP input docs and pymatgen/ASE/custodian VASP input-writing references checked during this session.
+- target_files_allowed: `packages/chem_compute_campaign/src/chem_compute_campaign/dry_run.py`, `packages/chem_compute_campaign/src/chem_compute_campaign/cli_dry_run.py`
+- test_files_allowed: `packages/chem_compute_campaign/tests/test_dry_run_orchestration.py`, `packages/chem_compute_campaign/tests/test_cli_dry_run_vertical_slice.py`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+- local_result_qualification_boundary: fixture-local/no-write derivation and observability only; no final input approval, no POTCAR selection/content, no filesystem materialization, no runner dispatch, no store write, no accepted claim, and no scientific conclusion.
+
+Task readiness note:
+
+- task_execution_status: `completed`
+- dependency_gate: pass for fixture-local reuse of existing readiness-gated VASP preview bridge, preview-to-bundle helper, VASP materialization readiness helper, materialization authorization preview helper, core `ComputeAuthorization`, and campaign dry-run evidence/local-evidence/CLI serializers; fail for final input generation, POTCAR selection/rendering, filesystem materialization, runner admission/dispatch, persistent TaskCenter/StateCenter truth, artifact/provenance/evidence persistence, accepted scientific validation, real compute, or dependency adoption.
+- closure_gate: before = campaign can expose only an externally supplied materialization authorization preview, so callers must manually stitch VASP preview -> bundle -> readiness -> authorization preview outside the dry-run path; after = campaign can derive the same no-write authorization preview when supplied an existing or readiness-gated VASP preview plus materialization `ComputeAuthorization`, then expose it through the existing receipt/evidence/local-evidence/CLI path.
+- mock_debt_gate: fixture/local-preview debt remains; this task cannot retire persistent StateCenter/TaskCenter object resolution, production VASP input rendering, POTCAR policy implementation, filesystem materialization, runner dispatch, artifact-store, evidence-ledger, accepted-claim, or scientific validation debt.
+- mainline_eligibility: eligible because it shortens the current ResearchDecisionPackage -> TaskGraph -> TaskCenter readiness -> VASP preview -> MaterializedInputBundle preview -> materialization readiness -> authorization preview -> campaign dry-run/evidence/CLI observable path by moving the VASP-owned no-write derivation into campaign dry-run orchestration.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; update only optional no-write derivation/observability within campaign dry-run.
+- completion_result: `TASK-0092` added optional `vasp_materialization_authorization` binding to campaign dry-run and CLI helper, derives a no-write materialization authorization preview through existing VASP helpers when a VASP preview/bundle path is present, rejects ambiguous supplied-and-derived inputs, rejects derivation without a VASP preview path, exposes the bounded preview through existing evidence/local-evidence/CLI metadata, and keeps final-input/POTCAR/materialization/runner gates blocked.
+
+Completion standard:
+
+- Campaign dry-run accepts a supplied materialization `ComputeAuthorization` and derives a `VaspInputMaterializationAuthorizationPreview` from the resolved VASP input preview/bundle path.
+- Campaign rejects ambiguous input when both an already-built materialization authorization preview and a materialization authorization object are supplied.
+- Campaign receipt, evidence metadata, local evidence context metadata, and CLI payload expose the same bounded authorization-preview metadata already used by `TASK-0091`.
+- The derived preview remains separate from the runner-owned `input_bundle`, never uses the no-op runner authorization as materialization authorization, and preserves blocked final-input/POTCAR gates.
+- The slice never creates directories, writes files, renders or selects POTCAR, approves final inputs, dispatches runners, mutates stores, performs real compute, releases claims, or promotes capability.
+
+Verification:
+
+- RED focused campaign/CLI tests first fail because campaign dry-run cannot derive `vasp_materialization_authorization_preview` from `vasp_materialization_authorization`.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_campaign\tests\test_dry_run_orchestration.py::test_campaign_dry_run_derives_vasp_materialization_authorization_preview packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py::test_campaign_cli_payload_derives_vasp_materialization_authorization_preview -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_campaign\tests\test_dry_run_orchestration.py packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_campaign -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_vasp\tests\test_input_preview_compile.py -q`
+- `uvx --from ruff ruff check` on touched Python files.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\start_task_context.py --task-id TASK-0092 --include-git-status --json`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if the slice adds a dependency, creates or mutates TaskCenter admission, selects or renders POTCAR, treats materialization authorization preview as final VASP input approval, writes files, creates run directories, performs SSH/SLURM or external compute, dispatches runners, mutates persistent state/stores, releases claims, creates scientific conclusions, or promotes capability/final success.
+
+### TASK-0093 Add VASP final input materialization preflight package
+
+- `AGENTS.md`
+- `packages/chem_compute_vasp/AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/06_ENGINE_PLUGIN_CONTRACT.md`
+- `docs/07_WORKFLOW_DAG_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/TASK_REGISTRY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\04_SLICE_CARDS\SLICE-VASP-002-input-preview-compile.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\02B_MODEL_FIELD_SPEC.yaml`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\07_ACCEPTANCE_TEST_MATRIX.yaml`
+- `packages/chem_compute_vasp/src/chem_compute_vasp/input_compile.py`
+- `packages/chem_compute_vasp/src/chem_compute_vasp/__init__.py`
+- `packages/chem_compute_vasp/tests/test_input_preview_compile.py`
+- `fixtures/vasp/adsorption_minimal_request.json`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.vasp.input_preview_compile`
+- repo_task_id: `TASK-0093`
+- evidence_base: current HEAD before edits `c315e32591d55ef834bdf5c2aee29da2b79a8cd3`, clean startup context, current `TASK_REGISTRY.md`, `CAPABILITY_REGISTRY.md`, design-KB lexical queries for ResearchDecisionPackage/TaskGraph/VASP final input/POTCAR/materialization authorization boundaries, code-review-graph status and no-change detection with metadata lag noted, startup-reported Serena fresh state, internal reuse checks for `build_vasp_preview_materialized_input_bundle`, `evaluate_vasp_input_materialization_readiness`, `preview_vasp_input_materialization_authorization`, `VaspInputMaterializationReadiness`, `VaspInputMaterializationAuthorizationPreview`, `ComputeAuthorization`, and `GateResult`, plus official VASP input/POTCAR docs and pymatgen/ASE/custodian VASP input-writing references checked during this session.
+- target_files_allowed: `packages/chem_compute_vasp/src/chem_compute_vasp/input_compile.py`, `packages/chem_compute_vasp/src/chem_compute_vasp/__init__.py`
+- test_files_allowed: `packages/chem_compute_vasp/tests/test_input_preview_compile.py`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+- local_result_qualification_boundary: fixture-local/no-write preflight package only; no final input approval, no POTCAR selection/content, no filesystem materialization, no runner dispatch, no store write, no accepted claim, and no scientific conclusion.
+
+Task readiness note:
+
+- task_execution_status: `completed`
+- dependency_gate: pass for fixture-local reuse of existing VASP preview receipt, no-write preview-bundle helper, materialization readiness helper, materialization authorization preview helper, core `ComputeAuthorization`, and core `GateResult`; fail for final VASP input rendering, POTCAR selection/rendering, filesystem materialization, runner admission/dispatch, persistent StateCenter/TaskCenter truth, artifact/provenance/evidence persistence, accepted scientific validation, real compute, or dependency adoption.
+- closure_gate: before = callers can inspect preview bundle, readiness, and materialization authorization preview only as separate objects; after = VASP exposes one preflight package that binds those objects and gate results into a final-input/materialization preflight handoff for future compiler work while keeping the path blocked.
+- mock_debt_gate: fixture/local-preview debt remains; this task cannot retire persistent object resolution, production VASP input rendering, POTCAR policy implementation, filesystem materialization, runner dispatch, artifact-store, evidence-ledger, accepted-claim, or scientific validation debt.
+- mainline_eligibility: eligible because it shortens the current ResearchDecisionPackage -> TaskGraph -> TaskCenter readiness -> VASP preview -> MaterializedInputBundle preview -> materialization readiness -> authorization preview -> final-input compiler preflight handoff path without adding receipt-only fields.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; update only a no-write VASP final-input/materialization preflight package.
+
+Completion standard:
+
+- `chem_compute_vasp` exposes a pure `VaspFinalInputMaterializationPreflight` package and builder that consumes an existing `VaspInputPreviewReceipt`, target preview workdir, and materialization `ComputeAuthorization`.
+- The builder reuses existing VASP helpers to create the no-write `MaterializedInputBundle` preview, materialization readiness, and materialization authorization preview, then binds them with consistent task/workdir/required-input refs and gate results.
+- The preflight package reports final-input and POTCAR gates as blocked, reports filesystem command authorization separately, and keeps materialization/final-input compiler permissions false.
+- The package never creates directories, writes files, renders or selects POTCAR, approves final inputs, dispatches runners, mutates stores, performs real compute, releases claims, or promotes capability.
+
+Verification:
+
+- RED focused VASP test first fails because `VaspFinalInputMaterializationPreflight` and `build_vasp_final_input_materialization_preflight` do not exist.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_vasp\tests\test_input_preview_compile.py::test_vasp_final_input_materialization_preflight_packages_preview_chain -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_vasp\tests\test_input_preview_compile.py -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_vasp -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_campaign\tests\test_dry_run_orchestration.py packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py -q`
+- `uvx --from ruff ruff check` on touched Python files.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\start_task_context.py --task-id TASK-0093 --include-git-status --json`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if the slice adds a dependency, creates or mutates TaskCenter admission, selects or renders POTCAR, treats preflight as final VASP input approval, writes files, creates run directories, performs SSH/SLURM or external compute, dispatches runners, mutates persistent state/stores, releases claims, creates scientific conclusions, or promotes capability/final success.
+
+### TASK-0094 Bind VASP final input materialization preflight into campaign dry-run observability
+
+- `AGENTS.md`
+- `packages/chem_compute_campaign/AGENTS.md`
+- `packages/chem_compute_vasp/AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/06_ENGINE_PLUGIN_CONTRACT.md`
+- `docs/07_WORKFLOW_DAG_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/TASK_REGISTRY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\04_SLICE_CARDS\SLICE-VASP-002-input-preview-compile.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\02B_MODEL_FIELD_SPEC.yaml`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\07_ACCEPTANCE_TEST_MATRIX.yaml`
+- `packages/chem_compute_campaign/src/chem_compute_campaign/dry_run.py`
+- `packages/chem_compute_campaign/src/chem_compute_campaign/cli_dry_run.py`
+- `packages/chem_compute_campaign/tests/test_dry_run_orchestration.py`
+- `packages/chem_compute_campaign/tests/test_cli_dry_run_vertical_slice.py`
+- `packages/chem_compute_vasp/src/chem_compute_vasp/input_compile.py`
+- `fixtures/vasp/adsorption_minimal_request.json`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.campaign.dry_run_orchestration`, `capability.cli.campaign_dry_run_receipt`
+- repo_task_id: `TASK-0094`
+- evidence_base: current HEAD before edits `ac75565aedbe6d0a3b08859f6796fc5b21268fc4`, clean startup context, current `TASK_REGISTRY.md`, `CAPABILITY_REGISTRY.md`, design-KB coverage at 224 documents and 18 capabilities, code graph content check with metadata lag but no indexed-file changes, startup-reported Serena fresh state, internal reuse checks for `build_vasp_final_input_materialization_preflight`, existing campaign dry-run evidence/local-evidence/CLI metadata serializers, `ComputeAuthorization`, `MaterializedInputBundle`, and VASP preview chain, plus official VASP input/POTCAR docs and pymatgen/ASE/custodian VASP input-writing references checked during this session.
+- target_files_allowed: `packages/chem_compute_campaign/src/chem_compute_campaign/dry_run.py`, `packages/chem_compute_campaign/src/chem_compute_campaign/cli_dry_run.py`
+- test_files_allowed: `packages/chem_compute_campaign/tests/test_dry_run_orchestration.py`, `packages/chem_compute_campaign/tests/test_cli_dry_run_vertical_slice.py`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+- local_result_qualification_boundary: fixture-local/no-write campaign observability only; no final input approval, no POTCAR selection/content, no filesystem materialization, no runner dispatch, no store write, no accepted claim, and no scientific conclusion.
+
+Task readiness note:
+
+- task_execution_status: `completed`
+- dependency_gate: pass for fixture-local reuse of existing campaign dry-run receipt/evidence/local-evidence/CLI payload paths, the VASP final-input/materialization preflight builder, existing VASP preview receipt/bundle/readiness/authorization-preview chain, and core `ComputeAuthorization`; fail for final VASP input rendering, POTCAR selection/rendering, filesystem materialization, runner admission/dispatch, persistent StateCenter/TaskCenter truth, artifact/provenance/evidence persistence, accepted scientific validation, real compute, or dependency adoption.
+- closure_gate: before = campaign dry-run could derive and expose the materialization authorization preview, while the VASP final-input/materialization preflight package stayed outside dry-run/evidence/CLI observability; after = campaign dry-run derives the preflight package from the same resolved preview and authorization, exposes it through receipt/evidence/local evidence/CLI metadata, and keeps the nested authorization preview visible.
+- mock_debt_gate: fixture/local-preview debt remains; this task cannot retire persistent object resolution, production VASP input rendering, POTCAR policy implementation, filesystem materialization, runner dispatch, artifact-store, evidence-ledger, accepted-claim, or scientific validation debt.
+- mainline_eligibility: eligible because it shortens the current ResearchDecisionPackage -> TaskGraph -> TaskCenter readiness -> VASP preview -> MaterializedInputBundle preview -> materialization readiness -> authorization preview -> final-input/materialization preflight -> campaign dry-run/evidence/CLI observable path.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; update only no-write campaign dry-run observability for the VASP final-input/materialization preflight package.
+
+Completion standard:
+
+- Campaign dry-run derives `VaspFinalInputMaterializationPreflight` through `build_vasp_final_input_materialization_preflight` when `vasp_materialization_authorization` and a resolved VASP preview are supplied.
+- The receipt exposes `vasp_final_input_materialization_preflight` and continues exposing `vasp_materialization_authorization_preview` from the nested preflight.
+- Evidence metadata, local evidence package context metadata, and CLI payloads include a bounded JSON-safe `vasp_final_input_materialization_preflight` summary with gate payloads, file manifest, and nested authorization-preview summary.
+- Ambiguous supplied authorization-preview plus supplied materialization authorization remains rejected, and a VASP preview remains required before derivation.
+- The path never creates directories, writes files, renders or selects POTCAR, approves final inputs, dispatches runners, mutates stores, performs real compute, releases claims, or promotes capability.
+
+Verification:
+
+- RED focused campaign tests first failed because `CampaignDryRunReceipt.vasp_final_input_materialization_preflight` and CLI top-level `vasp_final_input_materialization_preflight` did not exist.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_campaign\tests\test_dry_run_orchestration.py::test_campaign_dry_run_derives_vasp_final_input_materialization_preflight -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py::test_campaign_cli_payload_derives_vasp_final_input_materialization_preflight -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_campaign\tests\test_dry_run_orchestration.py packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_campaign -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_vasp\tests\test_input_preview_compile.py -q`
+- `uvx --from ruff ruff check` on touched Python files.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\start_task_context.py --task-id TASK-0094 --include-git-status --json`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if the slice adds a dependency, creates or mutates TaskCenter admission, selects or renders POTCAR, treats preflight as final VASP input approval, writes files, creates run directories, performs SSH/SLURM or external compute, dispatches runners, mutates persistent state/stores, releases claims, creates scientific conclusions, or promotes capability/final success.
+
+### TASK-0095 Gate VASP final input preflight against runner admission in campaign dry-run
+
+- `AGENTS.md`
+- `packages/chem_compute_campaign/AGENTS.md`
+- `packages/chem_compute_vasp/AGENTS.md`
+- `packages/chem_compute_core/AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/07_WORKFLOW_DAG_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/TASK_REGISTRY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `packages/chem_compute_campaign/src/chem_compute_campaign/dry_run.py`
+- `packages/chem_compute_campaign/src/chem_compute_campaign/cli_dry_run.py`
+- `packages/chem_compute_campaign/tests/test_dry_run_orchestration.py`
+- `packages/chem_compute_campaign/tests/test_cli_dry_run_vertical_slice.py`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.campaign.dry_run_orchestration`, `capability.cli.campaign_dry_run_receipt`
+- repo_task_id: `TASK-0095`
+- evidence_base: current HEAD before edits `aa59dfeaba7b3c4d6894c95e18178263af1fe859`, clean startup context, current `TASK_REGISTRY.md`, `CAPABILITY_REGISTRY.md`, design-KB lexical hits for ResearchDecisionPackage/TaskGraph/final input preflight/runner admission/evidence package, code graph minimal context with content checked and metadata lag noted, Serena fresh state, internal reuse checks for `VaspFinalInputMaterializationPreflight`, `NoOpRunnerAdmissionPreview`, `GateResult`, campaign dry-run evidence/local-evidence/CLI serializers, plus Firecrawl GitHub search for AiiDA workflow/provenance references.
+- target_files_allowed: `packages/chem_compute_campaign/src/chem_compute_campaign/dry_run.py`, `packages/chem_compute_campaign/src/chem_compute_campaign/cli_dry_run.py`
+- test_files_allowed: `packages/chem_compute_campaign/tests/test_dry_run_orchestration.py`, `packages/chem_compute_campaign/tests/test_cli_dry_run_vertical_slice.py`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+- local_result_qualification_boundary: fixture-local/no-write consistency gate only; no final input approval, no POTCAR selection/content, no filesystem materialization, no runner dispatch, no store write, no accepted claim, and no scientific conclusion.
+
+Task readiness note:
+
+- task_execution_status: `completed`
+- dependency_gate: pass for fixture-local reuse of existing campaign dry-run receipt/evidence/local-evidence/CLI payload paths, VASP final-input/materialization preflight metadata, core no-op runner admission preview, and core `GateResult`; fail for real runner adapters, final VASP input rendering, POTCAR selection/rendering, filesystem materialization, persistent TaskCenter/StateCenter truth, artifact/provenance/evidence persistence, accepted scientific validation, real compute, or dependency adoption.
+- closure_gate: before = campaign dry-run exposed VASP final-input/materialization preflight and no-op runner admission as separate metadata paths, so mismatched task refs could appear side by side without a single evidence-visible gate; after = campaign dry-run emits a `GateResult`-shaped preflight-to-runner consistency gate into evidence metadata, local evidence context, and CLI payloads.
+- mock_debt_gate: fixture/local-preview debt remains; this task cannot retire persistent object resolution, production VASP input rendering, POTCAR policy implementation, filesystem materialization, real runner dispatch, artifact-store, evidence-ledger, accepted-claim, or scientific validation debt.
+- mainline_eligibility: eligible because it shortens the current ResearchDecisionPackage -> TaskGraph -> TaskCenter readiness -> VASP preview -> MaterializedInputBundle preview -> materialization readiness -> authorization preview -> final-input/materialization preflight -> runner admission -> evidence/CLI observable path by making preflight/runner task mismatch explicit.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; update only no-write campaign dry-run consistency observability.
+
+Completion standard:
+
+- Campaign dry-run creates an evidence-visible VASP preflight/runner admission gate whenever a VASP final-input/materialization preflight is present.
+- A mismatched preflight task and runner admission task yields a blocked gate with bounded task IDs, refs, blocker reason, no-dispatch/no-materialization flags, and forbidden outputs.
+- Evidence metadata, local evidence package context metadata, and CLI payloads include the same JSON-safe gate summary.
+- The path never creates directories, writes files, renders or selects POTCAR, approves final inputs, dispatches runners, mutates stores, performs real compute, releases claims, or promotes capability.
+
+Verification:
+
+- RED focused campaign test first failed because `EvidenceRecord.metadata["vasp_preflight_runner_admission_gate"]` did not exist.
+- RED CLI test first failed because top-level `vasp_preflight_runner_admission_gate` did not exist.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_campaign\tests\test_dry_run_orchestration.py::test_campaign_dry_run_blocks_preflight_runner_task_mismatch -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py::test_campaign_cli_payload_derives_vasp_final_input_materialization_preflight -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_campaign\tests\test_dry_run_orchestration.py packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py -q`
+
+Risk gate:
+
+- Stop if the slice adds a dependency, creates or mutates TaskCenter admission, selects or renders POTCAR, treats the gate as final VASP input approval or dispatch approval, writes files, creates run directories, performs SSH/SLURM or external compute, dispatches runners, mutates persistent state/stores, releases claims, creates scientific conclusions, or promotes capability/final success.
+
+### TASK-0096 Align readiness-gated VASP preview task ref with TaskGraph node
+
+- `AGENTS.md`
+- `packages/chem_compute_campaign/AGENTS.md`
+- `packages/chem_compute_vasp/AGENTS.md`
+- `packages/chem_compute_core/AGENTS.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/07_WORKFLOW_DAG_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/TASK_REGISTRY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `packages/chem_compute_campaign/src/chem_compute_campaign/vasp_preview_bridge.py`
+- `packages/chem_compute_campaign/tests/test_vasp_preview_bridge.py`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.campaign.vasp_preview_bridge`, `capability.campaign.dry_run_orchestration`
+- repo_task_id: `TASK-0096`
+- evidence_base: current HEAD before edits `29ca53aff12182da3f9b9084b901417763417c8b`, clean fast-start context, current task/capability registries by targeted line lookup, code graph campaign/VASP communities, Serena symbol overview for the VASP preview bridge tests, internal reuse checks for `VaspPreviewReadinessGateRequest`, `_domain_task_graph_node_id`, `compile_vasp_preview_from_research_decision`, VASP preview receipts, campaign dry-run preflight metadata, and no-op runner admission preview.
+- target_files_allowed: `packages/chem_compute_campaign/src/chem_compute_campaign/vasp_preview_bridge.py`
+- test_files_allowed: `packages/chem_compute_campaign/tests/test_vasp_preview_bridge.py`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+- local_result_qualification_boundary: fixture-local/no-write task-ref alignment only; no final input approval, no POTCAR selection/content, no filesystem materialization, no runner dispatch, no store write, no accepted claim, and no scientific conclusion.
+
+Task readiness note:
+
+- task_execution_status: `completed`
+- dependency_gate: pass for internal reuse of the existing campaign-owned VASP preview bridge, domain TaskGraph node binding helper, readiness validation, VASP preview compiler, campaign dry-run orchestration, and no-op runner admission preview; fail for new workflow engines, new TaskCenter logic, VASP final input rendering, POTCAR selection/rendering, filesystem materialization, real runners, persistent stores, accepted scientific validation, real compute, or dependency adoption.
+- closure_gate: before = readiness-gated VASP preview compilation validated the TaskGraph node but still used the bridge request ID as the VASP preview/preflight task ref, so a campaign dry-run using the validated domain task could hit the preflight/runner mismatch gate; after = readiness-gated preview compilation uses the validated domain TaskGraph node ID as the preview/preflight task ref, allowing the downstream preflight/runner admission consistency gate to pass when the campaign task is aligned.
+- mock_debt_gate: fixture/local-preview debt remains; this task cannot retire persistent object resolution, production VASP input rendering, POTCAR policy implementation, filesystem materialization, real runner dispatch, artifact-store, evidence-ledger, accepted-claim, or scientific validation debt.
+- mainline_eligibility: eligible because it shortens the current ResearchDecisionPackage -> TaskGraph -> TaskCenter readiness -> VASP preview -> final-input/materialization preflight -> runner admission -> evidence path by aligning the task reference used across the bridge and dry-run admission.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; update only readiness-gated VASP preview task-ref alignment.
+
+Completion standard:
+
+- Readiness-gated VASP preview compilation uses the validated domain TaskGraph node ID as the preview receipt request ID.
+- Campaign dry-run with a readiness-gated VASP preview and materialization preflight produces a passing preflight-to-runner admission gate when the `CalculationTask.task_id` matches the domain TaskGraph node.
+- The path never creates directories, writes files, renders or selects POTCAR, approves final inputs, dispatches runners, mutates stores, performs real compute, releases claims, or promotes capability.
+
+Verification:
+
+- RED focused bridge test first failed because the readiness-gated preview request ID remained `vasp-input-preview.adsorption.bridge` instead of `domain_task_plan`.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_campaign\tests\test_vasp_preview_bridge.py::test_readiness_gated_vasp_preview_bridge_compiles_from_admitted_readiness -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_campaign\tests\test_vasp_preview_bridge.py::test_campaign_dry_run_readiness_gated_preflight_matches_runner_admission -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_campaign\tests\test_vasp_preview_bridge.py packages\chem_compute_campaign\tests\test_dry_run_orchestration.py -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check packages\chem_compute_campaign\src\chem_compute_campaign\vasp_preview_bridge.py packages\chem_compute_campaign\tests\test_vasp_preview_bridge.py`
+
+Risk gate:
+
+- Stop if the slice adds a dependency, creates or mutates TaskCenter admission, changes direct non-readiness bridge semantics, selects or renders POTCAR, treats task-ref alignment as final VASP input approval or dispatch approval, writes files, creates run directories, performs SSH/SLURM or external compute, dispatches runners, mutates persistent state/stores, releases claims, creates scientific conclusions, or promotes capability/final success.
+
+### TASK-0097 Build ComputeAuthorization from authorization ticket
+
+- `AGENTS.md`
+- `packages/chem_compute_core/AGENTS.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/TASK_REGISTRY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `packages/chem_compute_core/src/chem_compute_core/authorization.py`
+- `packages/chem_compute_core/src/chem_compute_core/__init__.py`
+- `packages/chem_compute_core/tests/test_authorization_ticket.py`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.core.authorization_ticket`, `capability.runner.local_noop_authorized_run`
+- repo_task_id: `TASK-0097`
+- evidence_base: current HEAD before edits `f4100ccbbfddb101d0b15bdabbb11496fdf3249d`, clean fast-start context, current task/capability registry targeted lookups, internal reuse checks for `AuthorizationTicketModel`, `AuthorizationTicketIssueRequest`, `ComputeAuthorization`, and no-op runner authorization consumers.
+- target_files_allowed: `packages/chem_compute_core/src/chem_compute_core/authorization.py`, `packages/chem_compute_core/src/chem_compute_core/__init__.py`
+- test_files_allowed: `packages/chem_compute_core/tests/test_authorization_ticket.py`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+- local_result_qualification_boundary: pure local DTO bridge only; no approval workflow, authorization store, TaskCenter mutation, runner handle, remote submit, final input, accepted claim, or scientific conclusion.
+
+Task readiness note:
+
+- task_execution_status: `completed`
+- dependency_gate: pass for internal reuse of existing authorization ticket models and core `ComputeAuthorization`; fail for policy engines, persistent authorization stores, TaskCenter services, real runner adapters, remote schedulers, artifact/provenance stores, real compute, or dependency adoption.
+- closure_gate: before = ticket issuance and no-op/preflight execution authorization were separate DTO paths that required hand-built `ComputeAuthorization`; after = core exposes a pure bridge that turns an issued ticket into `ComputeAuthorization` while preserving ticket command scope, runner profiles, resource limits, expiry, and stop conditions.
+- mock_debt_gate: fixture/local DTO debt remains; this task cannot retire persistent approval ownership, authorization storage, TaskCenter state integration, production runner dispatch, artifact-store, evidence-ledger, accepted-claim, or scientific validation debt.
+- mainline_eligibility: eligible because it shortens the ResearchDecisionPackage -> TaskGraph -> TaskCenter readiness -> authorization ticket -> no-op runner/preflight authorization path.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; update only pure authorization-ticket-to-compute-authorization bridge.
+
+Completion standard:
+
+- Core exposes a pure function that accepts an issued authorization ticket and returns a `ComputeAuthorization`.
+- The bridge preserves ticket ID, expiry, allowed commands, runner profile refs, stop conditions, and bounded resource limits.
+- The path does not create approval decisions, persist authorization state, issue runner handles, submit remote work, write stores, release claims, or promote capability.
+
+Verification:
+
+- RED focused test first failed because `build_compute_authorization_from_ticket` was not exported by `chem_compute_core.authorization`.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_core\tests\test_authorization_ticket.py::test_authorization_ticket_builds_compute_authorization -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_core\tests\test_authorization_ticket.py packages\chem_compute_core\tests\test_noop_runner.py -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check packages\chem_compute_core\src\chem_compute_core\authorization.py packages\chem_compute_core\src\chem_compute_core\__init__.py packages\chem_compute_core\tests\test_authorization_ticket.py`
+
+Risk gate:
+
+- Stop if the slice adds a dependency, broadens command scope beyond the ticket, fabricates plugin or runner authority, creates persistent authorization state, creates or mutates TaskCenter admission, dispatches runners, performs SSH/SLURM or external compute, mutates persistent state/stores, releases claims, creates scientific conclusions, or promotes capability/final success.
+
+### TASK-0099 Admit no-op runner directly from authorization ticket
+
+- `AGENTS.md`
+- `packages/chem_compute_core/AGENTS.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/TASK_REGISTRY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `packages/chem_compute_core/src/chem_compute_core/noop_runner.py`
+- `packages/chem_compute_core/src/chem_compute_core/__init__.py`
+- `packages/chem_compute_core/tests/test_noop_runner.py`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.runner.local_noop_authorized_run`, `capability.core.authorization_ticket`
+- repo_task_id: `TASK-0099`
+- evidence_base: dirty startup context with parallel MCP files left unowned, current task/capability targeted lookups, code graph impact check for core authorization/no-op runner files, Serena project activation, internal reuse checks for `build_compute_authorization_from_ticket`, `AuthorizationTicketModel`, `NoOpRunner`, `preview_no_op_runner_admission`, and `execute_authorized_no_op_run`.
+- target_files_allowed: `packages/chem_compute_core/src/chem_compute_core/noop_runner.py`, `packages/chem_compute_core/src/chem_compute_core/__init__.py`
+- test_files_allowed: `packages/chem_compute_core/tests/test_noop_runner.py`
+- ledger_files_allowed: `docs/execution/TASK_REGISTRY.md`, `TASK_LOG.md`, `PR_LEDGER.md`, `TEST_EVIDENCE.md`, `CAPABILITY_REGISTRY.md`, `COMPONENT_REGISTRY.md`, `INTERFACE_REGISTRY.md`, `OSS_REUSE_LEDGER.md`, `RISK_REGISTER.md`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+- local_result_qualification_boundary: local ticket-backed no-op runner admission and no-op receipt only; no approval workflow, authorization store, TaskCenter mutation, remote submit, real compute, final input, accepted claim, or scientific conclusion.
+
+Task readiness note:
+
+- task_execution_status: `completed`
+- dependency_gate: pass for internal reuse of existing ticket-to-compute-authorization bridge and existing no-op runner gates; fail for policy engines, persistent authorization stores, TaskCenter services, real runner adapters, remote schedulers, artifact/provenance stores, real compute, or dependency adoption.
+- closure_gate: before = callers had to manually convert issued tickets into `ComputeAuthorization` before local no-op runner admission; after = core exposes ticket-backed preview and no-op execution helpers that route issued tickets through the existing bridge and runner gates.
+- mock_debt_gate: fixture/local runner debt remains; this task cannot retire persistent approval ownership, authorization storage, TaskCenter state integration, production runner dispatch, artifact-store, evidence-ledger, accepted-claim, or scientific validation debt.
+- mainline_eligibility: eligible because it shortens the ResearchDecisionPackage -> TaskGraph -> authorization ticket -> local runner admission evidence path.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; update only local no-op runner helper surface and tests.
+
+Completion standard:
+
+- Core no-op runner exposes helpers that accept an issued authorization ticket for admission preview and no-op execution.
+- The helpers reuse `build_compute_authorization_from_ticket` and then delegate to existing `preview_no_op_runner_admission` / `execute_authorized_no_op_run`.
+- Package exports expose the new helpers alongside existing no-op runner helpers.
+- The path does not create approval decisions, persist authorization state, mutate TaskCenter, submit remote work, write stores, release claims, or promote capability.
+
+Verification:
+
+- RED focused test first failed because ticket-backed no-op runner helpers were missing from `chem_compute_core.noop_runner`.
+- RED export test first failed because package-level exports were missing.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_core\tests\test_noop_runner.py::test_authorization_ticket_can_preview_and_execute_noop_runner_admission -q`
+- `$env:PYTHONPATH = 'D:\SYSTEM\Desktop\chem_compute_codex_workspace\packages\chem_compute_core\src'; B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages\chem_compute_core\tests\test_noop_runner.py::test_authorization_ticket_noop_runner_helpers_are_exported_from_core_package -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_core\tests\test_authorization_ticket.py packages\chem_compute_core\tests\test_noop_runner.py -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check packages\chem_compute_core\src\chem_compute_core\noop_runner.py packages\chem_compute_core\src\chem_compute_core\__init__.py packages\chem_compute_core\tests\test_noop_runner.py`
+
+Risk gate:
+
+- Stop if the slice adds a dependency, broadens command scope beyond the ticket, fabricates plugin or runner authority, creates persistent authorization state, creates or mutates TaskCenter admission, dispatches runners beyond the existing local no-op receipt, performs SSH/SLURM or external compute, mutates persistent state/stores, releases claims, creates scientific conclusions, or promotes capability/final success.
+
+### TASK-0100 Admit campaign dry-run from authorization ticket
+
+- `AGENTS.md`
+- `packages/chem_compute_campaign/AGENTS.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/TASK_REGISTRY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `packages/chem_compute_campaign/src/chem_compute_campaign/dry_run.py`
+- `packages/chem_compute_campaign/tests/test_dry_run_orchestration.py`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.campaign.dry_run_orchestration`, `capability.runner.local_noop_authorized_run`, `capability.core.authorization_ticket`
+- repo_task_id: `TASK-0100`
+- evidence_base: dirty startup context with parallel MCP files left unowned, targeted dry-run/authorization searches, code graph impact check for campaign dry-run, Serena project activation, internal reuse checks for `CampaignDryRunSpec`, `orchestrate_campaign_dry_run`, `AuthorizationTicketModel`, and `execute_authorized_no_op_run_from_ticket`.
+- target_files_allowed: `packages/chem_compute_campaign/src/chem_compute_campaign/dry_run.py`
+- test_files_allowed: `packages/chem_compute_campaign/tests/test_dry_run_orchestration.py`
+- ledger_files_allowed: `docs/execution/TASK_REGISTRY.md`, `TASK_LOG.md`, `PR_LEDGER.md`, `TEST_EVIDENCE.md`, `CAPABILITY_REGISTRY.md`, `COMPONENT_REGISTRY.md`, `INTERFACE_REGISTRY.md`, `OSS_REUSE_LEDGER.md`, `RISK_REGISTER.md`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+- local_result_qualification_boundary: local campaign dry-run no-op admission only; no approval workflow, authorization store, TaskCenter mutation, remote submit, real compute, final input, accepted claim, or scientific conclusion.
+
+Task readiness note:
+
+- task_execution_status: `completed`
+- dependency_gate: pass for internal reuse of the core ticket-backed no-op runner helper and existing campaign dry-run orchestration; fail for policy engines, persistent authorization stores, TaskCenter services, real runner adapters, remote schedulers, artifact/provenance stores, real compute, or dependency adoption.
+- closure_gate: before = campaign dry-run callers had to provide a hand-built `ComputeAuthorization`; after = campaign dry-run can consume an issued authorization ticket directly through existing core runner gates while preserving the old authorization-object path.
+- mock_debt_gate: fixture/local dry-run debt remains; this task cannot retire persistent approval ownership, authorization storage, TaskCenter state integration, production runner dispatch, artifact-store, evidence-ledger, accepted-claim, or scientific validation debt.
+- mainline_eligibility: eligible because it shortens the ResearchDecisionPackage -> TaskGraph -> authorization ticket -> campaign dry-run -> local runner admission evidence path.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; update only campaign dry-run ticket-backed admission wiring and tests.
+
+Completion standard:
+
+- Campaign dry-run spec accepts an issued runner authorization ticket plus explicit operator and purpose.
+- Orchestration accepts either a supplied `ComputeAuthorization` or a spec ticket, rejects both, and rejects neither.
+- Ticket-backed orchestration delegates to the core ticket-backed no-op runner helper.
+- Existing authorization-object callers continue to pass.
+- The path does not create approval decisions, persist authorization state, mutate TaskCenter, submit remote work, write stores, release claims, or promote capability.
+
+Verification:
+
+- RED focused test first failed because `CampaignDryRunSpec` did not accept `runner_authorization_ticket`.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_campaign\tests\test_dry_run_orchestration.py::test_campaign_dry_run_admits_noop_runner_from_authorization_ticket -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_campaign\tests\test_dry_run_orchestration.py -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check packages\chem_compute_campaign\src\chem_compute_campaign\dry_run.py packages\chem_compute_campaign\tests\test_dry_run_orchestration.py`
+
+Risk gate:
+
+- Stop if the slice adds a dependency, broadens command scope beyond the ticket, fabricates plugin or runner authority, creates persistent authorization state, creates or mutates TaskCenter admission, dispatches runners beyond the existing local no-op receipt, performs SSH/SLURM or external compute, mutates persistent state/stores, releases claims, creates scientific conclusions, or promotes capability/final success.
+
+### TASK-0098 Add structure source provider catalog MCP dry-run
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/22_LEGACY_TOOL_REUSE_POLICY.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/SOURCE_REGISTRY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/EXTERNAL_DEPENDENCY_REGISTRY.md`
+- `tools/mcp/README.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\04_共性子程序\02_结构准备与结构转换子程序.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\04_共性子程序\06_结构对象_转换回执_拓扑审查字段规范.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\04_共性子程序\09_结构准备_结构转换完整任务链.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\05_领域子程序\VASP子程序\00_VASP子程序总设计.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\05_领域子程序\VASP子程序\01_VASP任务族与任务入口.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\05_领域子程序\VASP子程序\02_VASP结构准备_输入编译.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\05_领域子程序\VASP子程序\05_VASP完整任务链_节点输出与Owner映射.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\IMPLEMENTATION_QUEUE.yaml`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\02B_MODEL_FIELD_SPEC.yaml`
+- legacy references: `cas_md_automation/src/cas_md_automation/builders/fetchers/provider_index.py`, `cas_md_automation/src/cas_md_automation/builders/fetchers/providers.py`, `cas_md_automation/src/cas_md_automation/builders/fetchers/fetcher.py`
+- `tools/mcp/servers/structure.py`
+- `packages/chem_compute_core/tests/test_project_mcp_servers.py`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.structure.source_provider_catalog_mcp`, `capability.lit.source_route_and_quality`
+- repo_task_id: `TASK-0098`
+- evidence_base: dirty startup context with unrelated no-op runner and authorization edits classified as not-owned, design-tree structure/VASP source-chain docs, source registry provider candidates, official provider/API documentation searches, legacy OPTIMADE-first fetcher files inspected as behavior reference only, and focused RED/GREEN MCP tests.
+- target_files_allowed: `tools/mcp/servers/structure.py`, `tools/mcp/README.md`
+- test_files_allowed: `packages/chem_compute_core/tests/test_project_mcp_servers.py`
+- ledger_files_allowed: `docs/execution/TASK_REGISTRY.md`, `TASK_LOG.md`, `PR_LEDGER.md`, `TEST_EVIDENCE.md`, `CAPABILITY_REGISTRY.md`, `SOURCE_REGISTRY.md`, `OSS_REUSE_LEDGER.md`, `LEGACY_REUSE_LEDGER.md`, `COMPONENT_REGISTRY.md`, `INTERFACE_REGISTRY.md`, `RISK_REGISTER.md`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+- local_result_qualification_boundary: MCP source metadata and fixture replay only; no live provider retrieval, canonical structure object, conversion receipt, engine preflight pass, final input approval, real compute, accepted claim, or scientific conclusion.
+
+Task readiness note:
+
+- task_execution_status: `completed`
+- dependency_gate: pass for developer-tool use of existing source registry candidates, existing MCP protocol/server framework, and fixture-level source-quality boundary; fail for live provider retrieval, persistent source stores, canonical structure contracts, conversion receipt persistence, engine handoff, real compute, or claim evidence.
+- closure_gate: before = `chem-structure` exposed structure manipulation/preflight helpers but no governed provider catalog or source-record dry-run surface; after = MCP can return governed provider metadata and fixture-backed source records with hashes and source-quality ceilings, reducing the source-chain gap before canonicalization tasks.
+- mock_debt_gate: dry-run/fixture debt remains; this task declares no live API calls and cannot retire canonicalization, conversion receipt, lineage, structure quality gates, final engine input, or real provider ingestion debt.
+- mainline_eligibility: eligible as an MCP/front-door source-chain slice because it prevents source-free structures from being treated as engine-ready and exposes missing-secret or fixture-replay status in machine-readable form.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; add developer-tool source-provider catalog and source-record dry-run/replay only.
+
+Completion standard:
+
+- `chem-structure` exposes a provider catalog covering Materials Project, OPTIMADE index, COD, OQMD, JARVIS, NOMAD, AFLOW, C2DB, PubChem, and RCSB PDB.
+- Provider rows include provider ID, capabilities, official/source URL basis, license note, auth scheme, and secret environment variable names only.
+- Source-record resolution supports dry-run status, missing-required-secret blocking, and fixture replay with `sha256:` raw hash and canonical-candidate ref.
+- Outputs record source-quality/evidence ceiling and conversion-readiness blockers, and state that provider responses cannot replace `ResearchDecisionPackage`, `CanonicalStructure`, `ConversionReceipt`, structure gates, final inputs, or claim evidence.
+
+Verification:
+
+- RED focused tests first failed because `structure_provider_catalog` and `structure_resolve_source_record` did not exist.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_core\tests\test_project_mcp_servers.py::test_structure_provider_catalog_exposes_registered_source_boundaries packages\chem_compute_core\tests\test_project_mcp_servers.py::test_structure_source_record_blocks_missing_required_token packages\chem_compute_core\tests\test_project_mcp_servers.py::test_structure_source_record_fixture_replay_emits_hash_and_canonical_ref -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_core\tests\test_project_mcp_servers.py::test_fourth_wave_mcp_servers_list_expected_tools -q`
+- Direct Python behavior/redaction script covering provider catalog, missing Materials Project API-key blocking, COD fixture replay hash, and JARVIS contact-email env-var redaction.
+- Lightweight structure-only MCP JSON-RPC `initialize` / `tools/list` smoke covering `structure_provider_catalog` and `structure_resolve_source_record`.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check tools\mcp\servers\structure.py packages\chem_compute_core\tests\test_project_mcp_servers.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall tools\mcp`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+
+Risk gate:
+
+- Stop if the slice reads or emits secret values, performs live provider network calls, adds dependencies, imports legacy code, writes source artifacts, creates canonical structures, writes conversion receipts as authoritative product records, approves engine handoff, changes scientific defaults, runs real compute, mutates remote state, installs Codex MCP runtime, releases claims, or promotes capability/final success.
+
+### TASK-0102 Admit CLI campaign dry-run from authorization ticket
+
+- `AGENTS.md`
+- `packages/chem_compute_campaign/AGENTS.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/TASK_REGISTRY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `packages/chem_compute_campaign/src/chem_compute_campaign/cli_dry_run.py`
+- `packages/chem_compute_campaign/tests/test_cli_dry_run_vertical_slice.py`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.cli.campaign_dry_run_receipt`, `capability.campaign.dry_run_orchestration`, `capability.runner.local_noop_authorized_run`, `capability.core.authorization_ticket`
+- repo_task_id: `TASK-0102`
+- evidence_base: dirty startup context with parallel MCP/live-provider files left unowned, targeted CLI dry-run/authorization searches, code graph impact check for the CLI dry-run payload path, Serena project activation, internal reuse checks for `build_campaign_dry_run_cli_payload`, `CampaignDryRunSpec`, `AuthorizationTicketModel`, and `orchestrate_campaign_dry_run`, plus a narrow external authorization-framework search confirming no dependency adoption.
+- target_files_allowed: `packages/chem_compute_campaign/src/chem_compute_campaign/cli_dry_run.py`
+- test_files_allowed: `packages/chem_compute_campaign/tests/test_cli_dry_run_vertical_slice.py`
+- ledger_files_allowed: `docs/execution/TASK_REGISTRY.md`, `TASK_LOG.md`, `PR_LEDGER.md`, `TEST_EVIDENCE.md`, `CAPABILITY_REGISTRY.md`, `COMPONENT_REGISTRY.md`, `INTERFACE_REGISTRY.md`, `OSS_REUSE_LEDGER.md`, `RISK_REGISTER.md`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+- local_result_qualification_boundary: public CLI payload construction and local campaign dry-run no-op admission only; no approval workflow, authorization store, TaskCenter mutation, remote submit, real compute, final input, accepted claim, or scientific conclusion.
+
+Task readiness note:
+
+- task_execution_status: `completed`
+- dependency_gate: pass for reusing the campaign dry-run ticket path and core ticket-backed local no-op runner helper; fail for policy engines, persistent authorization stores, TaskCenter services, real runner adapters, remote schedulers, artifact/provenance stores, real compute, or dependency adoption.
+- closure_gate: before = CLI dry-run payload construction still built a local `ComputeAuthorization` internally; after = callers can provide an issued runner authorization ticket directly into the CLI payload helper and see the ticket ID in runner admission and run registry evidence.
+- mock_debt_gate: fixture/local dry-run debt remains; this task cannot retire persistent approval ownership, authorization storage, TaskCenter state integration, production runner dispatch, artifact-store, evidence-ledger, accepted-claim, or scientific validation debt.
+- mainline_eligibility: eligible because it shortens the ResearchDecisionPackage -> TaskGraph -> authorization ticket -> campaign dry-run -> CLI payload/local runner admission evidence path.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; update only CLI dry-run ticket-backed admission wiring and tests.
+
+Completion standard:
+
+- `build_campaign_dry_run_cli_payload` accepts an issued runner authorization ticket plus explicit operator and purpose.
+- The CLI payload helper passes the ticket into `CampaignDryRunSpec` and does not also construct a local `ComputeAuthorization`.
+- The resulting payload exposes the ticket ID through existing runner admission and run registry evidence fields.
+- Existing CLI dry-run payload tests continue to pass.
+- The path does not create approval decisions, persist authorization state, mutate TaskCenter, submit remote work, write stores, release claims, or promote capability.
+
+Verification:
+
+- RED focused test first failed because `build_campaign_dry_run_cli_payload` did not accept `runner_authorization_ticket`; after implementation it failed once on an incorrect direct `run.authorization_id` assertion before being corrected to the existing `run.registry_entry.authorization_id` payload path.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py::test_campaign_cli_payload_can_use_runner_authorization_ticket -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check packages\chem_compute_campaign\src\chem_compute_campaign\cli_dry_run.py packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py`
+
+Risk gate:
+
+- Stop if the slice adds a dependency, broadens command scope beyond the ticket, fabricates plugin or runner authority, creates persistent authorization state, creates or mutates TaskCenter admission, dispatches runners beyond the existing local no-op receipt, performs SSH/SLURM or external compute, mutates persistent state/stores, releases claims, creates scientific conclusions, or promotes capability/final success.
+
+### TASK-0101 Add structure source provider live metadata adapters
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/10_KNOWLEDGE_OS_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/17_SECURITY_AND_SECRETS.md`
+- `docs/19_EXTERNAL_REFERENCE_SOURCES.md`
+- `docs/22_LEGACY_TOOL_REUSE_POLICY.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/SOURCE_REGISTRY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/EXTERNAL_DEPENDENCY_REGISTRY.md`
+- `docs/adr/ADR-0013-provider-secret-source-registry.md`
+- `tools/mcp/README.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\04_共性子程序\02_结构准备与结构转换子程序.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\04_共性子程序\06_结构对象_转换回执_拓扑审查字段规范.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\04_共性子程序\09_结构准备_结构转换完整任务链.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\05_领域子程序\VASP子程序\00_VASP子程序总设计.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\05_领域子程序\VASP子程序\01_VASP任务族与任务入口.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\05_领域子程序\VASP子程序\02_VASP结构准备_输入编译.md`
+- `tools/mcp/servers/structure.py`
+- `packages/chem_compute_core/tests/test_project_mcp_structure.py`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.structure.source_provider_catalog_mcp`
+- repo_task_id: `TASK-0101`
+- evidence_base: resumed dirty tree with split MCP tests complete, task objective requiring live providers, user-supplied Materials Project and NOMAD secret values stored only in user/process environment variables, source registry provider candidates, official provider/API references, legacy OPTIMADE-first fetchers retained as behavior-boundary reference only, focused MCP structure tests, direct live provider script, and structure-only JSON-RPC smoke.
+- target_files_allowed: `tools/mcp/servers/structure.py`, `tools/mcp/README.md`
+- test_files_allowed: `packages/chem_compute_core/tests/test_project_mcp_structure.py`
+- ledger_files_allowed: `docs/execution/TASK_REGISTRY.md`, `TASK_LOG.md`, `PR_LEDGER.md`, `TEST_EVIDENCE.md`, `CAPABILITY_REGISTRY.md`, `SOURCE_REGISTRY.md`, `OSS_REUSE_LEDGER.md`, `LEGACY_REUSE_LEDGER.md`, `COMPONENT_REGISTRY.md`, `INTERFACE_REGISTRY.md`, `RISK_REGISTER.md`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+- local_result_qualification_boundary: live provider metadata and bounded response hash only; no source artifact persistence, canonical structure object, conversion receipt, lineage gate, engine preflight pass, final input approval, real compute, accepted claim, or scientific conclusion.
+
+Task readiness note:
+
+- task_execution_status: `completed`
+- dependency_gate: pass for developer-tool live metadata calls through existing MCP framework, existing source registry candidates, official provider endpoints/`mp-api` already available in the managed runtime, and environment-variable secret refs; fail for persistent source stores, canonical structure contracts, conversion receipt persistence, engine handoff, real compute, or claim evidence.
+- closure_gate: before = provider catalog/source-record path was dry-run/fixture only; after = `chem-structure` can perform bounded live metadata retrieval for all ten registered structure/molecule providers, including required Materials Project key and optional NOMAD bearer token from environment variables only.
+- mock_debt_gate: dry-run and fixture replay remain supported, but live metadata debt for the provider front door is reduced; source artifact persistence, canonicalization, conversion receipt, lineage, structure quality gate, and engine-readiness debt remain.
+- mainline_eligibility: eligible as a live provider capability slice because it replaces a dry-run-only source-record edge with actual provider calls while preserving evidence ceilings and secret redaction.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no internal or production promotion; move `capability.structure.source_provider_catalog_mcp` from fixture-only evidence to integration-validated live metadata evidence.
+
+Completion standard:
+
+- `structure_resolve_source_record` supports `mode=live` for Materials Project, OPTIMADE index, COD, OQMD, JARVIS, NOMAD, AFLOW, C2DB, PubChem, and RCSB PDB.
+- Required and optional provider credentials are read only from environment variables, and serialized outputs expose no API key, token, contact-email value, raw source payload, POTCAR content, or remote state.
+- Live results record `live_request` metadata, response status, bounded bytes hashed, `sha256:` raw hash, adapter ID, and `source_metadata_only` qualification boundary.
+- MCP schema accepts live-mode timeout arguments, and dry-run/fixture replay behavior remains compatible with split structure MCP tests.
+- Documentation and registries record live metadata status without claiming source artifact persistence, canonicalization, conversion receipts, engine preflight approval, final input approval, real compute, claim release, or capability promotion.
+
+Verification:
+
+- Focused structure provider tests: `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_core\tests\test_project_mcp_structure.py::test_structure_provider_catalog_exposes_registered_source_boundaries packages\chem_compute_core\tests\test_project_mcp_structure.py::test_structure_source_record_blocks_missing_required_token packages\chem_compute_core\tests\test_project_mcp_structure.py::test_structure_source_record_fixture_replay_emits_hash_and_canonical_ref packages\chem_compute_core\tests\test_project_mcp_structure.py::test_structure_source_record_live_mode_uses_registered_adapter_without_secret_leak packages\chem_compute_core\tests\test_project_mcp_structure.py::test_structure_provider_catalog_declares_live_provider_adapter_statuses`
+- Direct Python live-provider script loaded Materials Project and NOMAD values from user environment into process environment, called all ten providers with `mode=live`, and asserted no serialized secret value leakage.
+- Structure-only MCP JSON-RPC smoke initialized `--server structure`, listed tools, called `structure_provider_catalog`, and called COD live source resolution through `tools/call`.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check tools\mcp\servers\structure.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall tools\mcp`
+
+Risk gate:
+
+- Stop if the slice emits secret values or raw provider payloads, treats provider metadata as claim evidence, writes source artifacts, creates canonical structures, writes conversion receipts as authoritative product records, approves engine handoff, changes scientific defaults, runs real compute, mutates remote state, installs Codex MCP runtime, releases claims, or promotes capability/final success.
+### TASK-0103 Add MCP structure package handoff gate for VASP safe-submit
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/06_ENGINE_PLUGIN_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/22_LEGACY_TOOL_REUSE_POLICY.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `tools/mcp/README.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\04_共性子程序\06_结构对象_转换回执_拓扑审查字段规范.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\04_共性子程序\09_结构准备_结构转换完整任务链.md`
+- `tools/mcp/servers/structure.py`
+- `tools/mcp/servers/vasp.py`
+- `packages/chem_compute_core/tests/test_project_mcp_structure.py`
+- `packages/chem_compute_core/tests/test_project_mcp_vasp_inputs.py`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.structure.source_provider_catalog_mcp`, `capability.vasp.safe_submit_mcp`
+- repo_task_id: `TASK-0103`
+- evidence_base: user objective requires final MCP structure-to-submit closure, current source provider live metadata is completed but explicitly lacks source artifact persistence, canonicalization, conversion receipts, lineage gates, and engine handoff; current `structure_build_slab` still writes fallback slab candidates after ASE failure; current VASP safe-submit preflight lacks structure package refs and can pass with only file/family checks.
+- target_files_allowed: `tools/mcp/servers/structure.py`, `tools/mcp/servers/vasp.py`, `tools/mcp/README.md`
+- test_files_allowed: `packages/chem_compute_core/tests/test_project_mcp_structure.py`, `packages/chem_compute_core/tests/test_project_mcp_vasp_inputs.py`, `packages/chem_compute_core/tests/test_project_mcp_catalog.py`
+- ledger_files_allowed: `docs/execution/TASK_REGISTRY.md`, `TASK_LOG.md`, `PR_LEDGER.md`, `TEST_EVIDENCE.md`, `CAPABILITY_REGISTRY.md`, `OSS_REUSE_LEDGER.md`, `RISK_REGISTER.md`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+- local_result_qualification_boundary: bounded MCP handoff package and hard pre-submit blocker only; no product source artifact store, authoritative canonical structure persistence, final VASP input approval, POTCAR content handling, real compute, accepted claim, or scientific conclusion.
+
+Task readiness note:
+
+- task_execution_status: `completed`
+- dependency_gate: pass for extending existing MCP structure source records, local POSCAR parser, MCP tool framework, VASP safe-submit preflight, and existing submit blocker tests; fail for product-level persistent canonical structure store, TaskCenter/StateCenter authority, final input materializer, or real compute.
+- closure_gate: before = source provider metadata and VASP safe-submit were disconnected, slab fallback could silently create unverifiable structures, and submit preflight could pass without structure lineage/conversion refs; after = MCP emits a bounded structure preparation package and VASP safe-submit blocks structure-sensitive submissions unless source artifact, canonical object, conversion receipt, lineage, and task-family structure gate refs are present with a passing task-family structure gate.
+- mock_debt_gate: local parser/fixture MCP debt remains; package refs are bounded developer-tool handoff refs, not authoritative persisted records; dry-run/fixture scope blocks promotion to production/final scientific use.
+- mainline_eligibility: eligible because it reduces a concrete forbidden bypass path between structure source/canonicalization debt and VASP scheduler submission.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; add integration-visible blocker evidence for MCP structure handoff readiness.
+
+Completion standard:
+
+- `chem-structure` exposes a structure preparation package tool or equivalent output containing `source_artifact_ref`, `canonical_object`, `conversion_receipt`, `lineage`, `task_family_structure_gate`, `required_handoff_refs`, and evidence ceiling fields.
+- Slab construction no longer writes or returns a fallback slab candidate when ASE/pymatgen-style slab construction fails; the tool returns `BLOCK` or `REVIEW` with reasons and next actions.
+- `submit_canonical_vasp_task` schema accepts explicit structure package refs and automatically blocks structure-sensitive task families when source artifact, canonical object, conversion receipt, lineage, or task-family structure gate refs are missing or failed.
+- Existing fixture submit behavior can pass only when the new required structure refs/gate are supplied for structure-sensitive families.
+- Outputs preserve no claim evidence, no final input approval, no real compute success, no raw provider payload, and no POTCAR content exposure.
+
+Verification:
+
+- RED/GREEN focused structure tests covering package output and fail-closed slab behavior.
+- RED/GREEN focused VASP submit tests covering missing structure package blocker and passing fixture submit with required structure refs.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_core\tests\test_project_mcp_structure.py::test_structure_prepare_canonical_package_links_source_receipt_lineage_and_gate packages\chem_compute_core\tests\test_project_mcp_structure.py::test_structure_build_slab_blocks_instead_of_writing_fallback packages\chem_compute_core\tests\test_project_mcp_vasp_inputs.py::test_submit_canonical_vasp_task_blocks_missing_structure_package_for_adsorption packages\chem_compute_core\tests\test_project_mcp_vasp_inputs.py::test_submit_canonical_vasp_task_writes_chdir_submission_and_provenance packages\chem_compute_core\tests\test_project_mcp_catalog.py::test_fourth_wave_mcp_servers_list_expected_tools`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_core\tests\test_project_mcp_structure.py::test_structure_required_high_level_builders_run_on_fixtures`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check tools\mcp\servers\structure.py tools\mcp\servers\vasp.py packages\chem_compute_core\tests\test_project_mcp_structure.py packages\chem_compute_core\tests\test_project_mcp_vasp_inputs.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall tools\mcp`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `tools\mcp\install_local_codex_mcp.ps1 -RepoRoot D:\SYSTEM\Desktop\chem_compute_codex_workspace -UpdateConfig -ConfigProfile router`
+- installed `C:\Users\yangz\.codex\mcp\chem-structure-mcp.ps1` cold-start `tools/list` and `structure_prepare_canonical_package` smoke
+
+Risk gate:
+
+- Stop if the slice writes authoritative product source artifacts, creates persistent canonical structure records, treats MCP package refs as final input approval, weakens authorization, exposes raw provider payloads/secrets/POTCAR content, imports legacy packages, adds dependencies without approval, performs SSH/SLURM or real compute, mutates remote state, releases claims, or promotes capability/final success.
+### TASK-0104 Gate VASP safe-submit on C2 decision refs or manual reproduction contract
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/06_ENGINE_PLUGIN_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `tools/mcp/README.md`
+- `tools/mcp/servers/vasp.py`
+- `packages/chem_compute_core/tests/test_project_mcp_vasp_inputs.py`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.vasp.safe_submit_mcp`
+- repo_task_id: `TASK-0104`
+- evidence_base: user objective requires MCP to move toward real compute-ready closure, and `docs/03_CODEX_EXECUTION_PROTOCOL.md` states paths that can generate final input or execution must either consume ResearchDecisionPackage, MethodDecision, ModelingDecision, and ParameterDecisionSet refs or be explicitly `manual_reproduction_mode`; current `submit_canonical_vasp_task` can reach submit preflight with authorization, files, DAG, family checks, and structure package refs but without those decision/manual refs.
+- target_files_allowed: `tools/mcp/servers/vasp.py`, `tools/mcp/README.md`
+- test_files_allowed: `packages/chem_compute_core/tests/test_project_mcp_vasp_inputs.py`, `packages/chem_compute_core/tests/test_project_mcp_catalog.py`
+- ledger_files_allowed: `docs/execution/TASK_REGISTRY.md`, `TASK_LOG.md`, `PR_LEDGER.md`, `TEST_EVIDENCE.md`, `CAPABILITY_REGISTRY.md`, `OSS_REUSE_LEDGER.md`, `RISK_REGISTER.md`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+- local_result_qualification_boundary: hard pre-submit decision-source blocker only; no ResearchDecisionPackage construction, no ParameterDecisionSet construction, no final input approval, no POTCAR content handling, no real compute, no accepted claim, and no scientific conclusion.
+
+Task readiness note:
+
+- task_execution_status: `completed`
+- dependency_gate: pass for extending the existing MCP safe-submit preflight, C2 ref naming already present in campaign design, authorization checks, and local fixture submit tests; fail for production TaskCenter/StateCenter authority, final input materializer authority, or real compute.
+- closure_gate: before = authorized VASP MCP submission could proceed without C2 decision refs or explicit manual reproduction contract once other preflight checks passed; after = safe-submit blocks unless C2 refs are present or manual reproduction mode includes user parameter/source refs, a qualification ceiling, and forbidden automatic promotion.
+- mock_debt_gate: refs remain developer-tool refs and are not validated against a persistent decision store; manual reproduction contract is a bounded MCP input contract, not an approval workflow.
+- mainline_eligibility: eligible because it closes a direct forbidden-bypass path called out by the objective and protocol before scheduler submission.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; add integration-visible submit blocker evidence.
+
+Completion standard:
+
+- `submit_canonical_vasp_task` schema accepts `research_decision_package_ref`, `method_decision_ref`, `modeling_decision_ref`, `parameter_decision_set_ref`, `manual_reproduction_mode`, `manual_parameter_source_ref`, `manual_user_parameter_ref`, and `manual_reproduction_qualification_ceiling`.
+- Submit preflight returns a `decision_source` gate and blocks when neither complete C2 refs nor valid manual reproduction contract are supplied.
+- Complete C2 refs allow existing fixture submit behavior to proceed when authorization and other preflight gates pass.
+- Manual reproduction mode can proceed only when source/user parameter refs and a non-empty qualification ceiling are supplied and automatic promotion remains forbidden.
+- Outputs preserve no final input approval, no real compute success, no claim evidence, and no capability promotion.
+
+Verification:
+
+- RED/GREEN focused VASP submit tests covering missing decision source blocker, passing C2 refs, and passing manual reproduction contract.
+- RED first: `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_core\tests\test_project_mcp_vasp_inputs.py::test_submit_canonical_vasp_task_blocks_missing_decision_source_gate packages\chem_compute_core\tests\test_project_mcp_vasp_inputs.py::test_submit_canonical_vasp_task_accepts_complete_c2_decision_refs packages\chem_compute_core\tests\test_project_mcp_vasp_inputs.py::test_submit_canonical_vasp_task_accepts_manual_reproduction_contract`
+- GREEN and adjacent submit regression: `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_core\tests\test_project_mcp_vasp_inputs.py::test_submit_canonical_vasp_task_blocks_missing_decision_source_gate packages\chem_compute_core\tests\test_project_mcp_vasp_inputs.py::test_submit_canonical_vasp_task_accepts_complete_c2_decision_refs packages\chem_compute_core\tests\test_project_mcp_vasp_inputs.py::test_submit_canonical_vasp_task_accepts_manual_reproduction_contract packages\chem_compute_core\tests\test_project_mcp_vasp_inputs.py::test_submit_canonical_vasp_task_requires_authorization_ticket packages\chem_compute_core\tests\test_project_mcp_vasp_inputs.py::test_submit_canonical_vasp_task_blocks_missing_structure_package_for_adsorption packages\chem_compute_core\tests\test_project_mcp_vasp_inputs.py::test_submit_canonical_vasp_task_writes_chdir_submission_and_provenance packages\chem_compute_core\tests\test_project_mcp_vasp_inputs.py::test_submit_canonical_vasp_task_blocks_failed_preflight packages\chem_compute_core\tests\test_project_mcp_vasp_inputs.py::test_submit_canonical_vasp_task_blocks_family_preflight_failure packages\chem_compute_core\tests\test_project_mcp_vasp_inputs.py::test_submit_canonical_vasp_task_has_family_preflight_and_resource_policy`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check tools\mcp\servers\vasp.py packages\chem_compute_core\tests\test_project_mcp_vasp_inputs.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall tools\mcp`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `tools\mcp\install_local_codex_mcp.ps1 -RepoRoot D:\SYSTEM\Desktop\chem_compute_codex_workspace -UpdateConfig -ConfigProfile router`
+- installed `C:\Users\yangz\.codex\mcp\chem-vasp-mcp.ps1` cold-start `tools/list` and target submit gate smoke
+
+Risk gate:
+
+- Stop if the slice constructs or mutates C2 decisions, treats user-supplied refs as final input approval, weakens authorization, exposes POTCAR content, adds dependencies without reuse review, imports legacy packages, performs SSH/SLURM or real compute, mutates remote state, releases claims, or promotes capability/final success.
+### TASK-0105 Gate VASP safe-submit on input bundle and materialization preflight refs
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/06_ENGINE_PLUGIN_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `tools/mcp/README.md`
+- `tools/mcp/servers/vasp.py`
+- `packages/chem_compute_core/tests/test_project_mcp_vasp_inputs.py`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.vasp.safe_submit_mcp`
+- repo_task_id: `TASK-0105`
+- evidence_base: user objective requires MCP to become a stronger real-compute-ready chain, and design specs require VASP final input paths to pass through ResearchDecisionPackage and bounded final-input/materialization preflight before execution. Current `submit_canonical_vasp_task` can proceed with files, authorization, structure refs, and decision refs but no input-bundle/materialization preflight refs.
+- target_files_allowed: `tools/mcp/servers/vasp.py`
+- test_files_allowed: `packages/chem_compute_core/tests/test_project_mcp_vasp_inputs.py`, `packages/chem_compute_core/tests/test_project_mcp_catalog.py`
+- ledger_files_allowed: `docs/execution/TASK_REGISTRY.md`, `TASK_LOG.md`, `PR_LEDGER.md`, `TEST_EVIDENCE.md`, `CAPABILITY_REGISTRY.md`, `OSS_REUSE_LEDGER.md`, `RISK_REGISTER.md`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+- local_result_qualification_boundary: hard pre-submit input-bundle/materialization-preflight ref blocker only; no persistent ref resolution, no final input approval, no POTCAR selection/content rendering, no filesystem materialization, no SSH/SLURM, no accepted claim, and no scientific conclusion.
+
+Task readiness note:
+
+- task_execution_status: `completed`
+- dependency_gate: pass for extending existing MCP safe-submit preflight, existing no-write VASP input bundle/materialization preflight contracts, and local fixture submit tests; fail for persistent object resolution, final input compiler approval, POTCAR policy completion, or real compute.
+- closure_gate: before = authorized VASP MCP submission can proceed without any input-bundle/materialization preflight refs once file and earlier MCP gates pass; after = safe-submit blocks unless bounded input bundle/preflight refs are present and the input bundle gate status is passing.
+- mock_debt_gate: refs remain developer-tool refs and are not validated against persistent stores or materialized final input bundles.
+- mainline_eligibility: eligible because it blocks another direct MCP submit bypass on the real-compute path.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; add integration-visible submit blocker evidence.
+
+Completion standard:
+
+- `submit_canonical_vasp_task` and `remote_submit_canonical_vasp_task` schemas accept input-bundle/materialization-preflight refs and an input-bundle gate status.
+- Submit preflight returns an `input_bundle` gate and blocks when required refs are absent or the gate status is not passing.
+- Existing complete C2 and manual reproduction fixture submit paths can proceed only when the new input bundle gate is also present.
+- Submit provenance records the input bundle gate.
+- Outputs preserve no final input approval, no POTCAR content, no real compute success, no claim evidence, and no capability promotion.
+
+Verification:
+
+- RED/GREEN focused VASP submit tests covering missing input bundle gate blocker and passing input bundle gate.
+- Adjacent safe-submit regression selector covering authorization, structure package, decision source, provenance, failed input preflight, family preflight failure, and resource policy.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check tools\mcp\servers\vasp.py packages\chem_compute_core\tests\test_project_mcp_vasp_inputs.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall tools\mcp`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `tools\mcp\install_local_codex_mcp.ps1 -RepoRoot D:\SYSTEM\Desktop\chem_compute_codex_workspace -UpdateConfig -ConfigProfile router`
+- installed `C:\Users\yangz\.codex\mcp\chem-vasp-mcp.ps1` cold-start `tools/list` and target missing-input-bundle tool-call smoke
+
+Risk gate:
+
+- Stop if the slice approves final input, materializes files, renders POTCAR content, weakens authorization, treats refs as persistent object truth, performs SSH/SLURM or real compute, mutates remote state, releases claims, or promotes capability/final success.
+### TASK-0106 MCP forced-closure checkpoint batch for VASP/Gaussian/MD/structure boundaries
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/06_ENGINE_PLUGIN_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/22_LEGACY_TOOL_REUSE_POLICY.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `tools/mcp/README.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\05_领域子程序\VASP子程序\05_VASP完整任务链_节点输出与Owner映射.md`
+- `tools/mcp/servers/vasp.py`
+- `tools/mcp/servers/gaussian.py`
+- `tools/mcp/servers/md_analysis.py`
+- `tools/mcp/servers/md_engine.py`
+- `tools/mcp/servers/structure.py`
+- `packages/chem_compute_core/tests/test_project_mcp_vasp_family.py`
+- `packages/chem_compute_core/tests/test_project_mcp_gaussian.py`
+- `packages/chem_compute_core/tests/test_project_mcp_md.py`
+- `packages/chem_compute_core/tests/test_project_mcp_structure.py`
+- `packages/chem_compute_gaussian/src/chem_compute_gaussian/toolkit.py`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.vasp.safe_submit_mcp`, MCP Gaussian/MD/structure developer-tool boundary surfaces
+- repo_task_id: `TASK-0106`
+- evidence_base: user objective requires MCP to move toward real compute-ready closure in a batch rather than field-level slices. The target gap list calls out four direct bypass classes: VASP result qualification not bound to structure/input/method/evidence refs; Gaussian submit readiness not forced through canonical molecule and charge/spin readiness refs; MD analysis not bound to topology, force field, method profile, and sampling refs; and structure builders producing candidate files without builder receipts, lineage, fingerprints, or selection policy.
+- target_files_allowed: `tools/mcp/servers/vasp.py`, `tools/mcp/servers/gaussian.py`, `tools/mcp/servers/md_analysis.py`, `tools/mcp/servers/md_engine.py`, `tools/mcp/servers/structure.py`, `packages/chem_compute_gaussian/src/chem_compute_gaussian/toolkit.py`
+- test_files_allowed: `packages/chem_compute_core/tests/test_project_mcp_vasp_family.py`, `packages/chem_compute_core/tests/test_project_mcp_gaussian.py`, `packages/chem_compute_core/tests/test_project_mcp_md.py`, `packages/chem_compute_core/tests/test_project_mcp_structure.py`
+- ledger_files_allowed: `docs/execution/TASK_REGISTRY.md`, `TASK_LOG.md`, `PR_LEDGER.md`, `TEST_EVIDENCE.md`, `CAPABILITY_REGISTRY.md`, `OSS_REUSE_LEDGER.md`, `LEGACY_REUSE_LEDGER.md`, `RISK_REGISTER.md`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+- forced_closure_boundary: hard MCP ref/blocker/evidence-ceiling batch only; no persistent ref resolution, no final input approval, no canonical object store, no reference-state computation, no evidence packet construction, no real compute, no accepted claim, and no scientific conclusion.
+
+Task readiness note:
+
+- task_execution_status: `completed`
+- dependency_gate: pass for extending existing MCP schemas, current boundary payload helpers, local POSCAR/fixture parsers, existing Gaussian submit manifests, and MD analysis helpers; fail for persistent StateCenter/TaskCenter object resolution, authoritative canonical/system asset stores, evidence packet storage, claim support/release gates, or real compute.
+- closure_gate: before = VASP acceptance, Gaussian submit-ready, MD analysis, and structure builder outputs could each be interpreted as stronger evidence than their required upstream refs allowed; after = each path emits blockers or non-promotable builder/readiness/evidence boundaries before downstream handoff.
+- mock_debt_gate: refs remain developer-tool refs and are not validated against persistent stores; fixture outputs, parser/readiness checks, and builder receipts remain engineering evidence only and block promotion to final scientific success.
+- mainline_eligibility: eligible because it closes multiple explicit MCP bypasses called out by the objective and reduces the path where local tool success can be mistaken for real scientific success.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; add integration-visible forced-closure blocker and boundary evidence.
+
+Completion standard:
+
+- `vasp_acceptance_by_family` schema accepts result-qualification refs for structure package, input bundle, method profile, reference state, convergence gate, and evidence packet.
+- Acceptance returns a `result_qualification` gate and rejects otherwise clean fixture outputs when required refs are missing or the convergence gate is not passing.
+- Existing complete fixture acceptance can pass only when the result-qualification refs and passing convergence gate status are supplied.
+- Gaussian submit-ready and batch manifest paths require canonical molecule and charge/spin readiness refs with a passing readiness status before dry-run/submit-ready success.
+- MD analysis tools require topology, force-field, method-profile, and sampling refs before producing energy/RDF/MSD analysis payloads, and MD engine/probe outputs expose non-promotable evidence ceilings.
+- Structure adsorption/interface/defect builders emit builder receipt, lineage, candidate fingerprint, selection policy, evidence ceiling, and no-promotion flags for generated candidates.
+- Outputs preserve parser/postprocess/readiness/builder success as engineering evidence only and expose `can_promote_to_success=false`, `can_promote_to_claim_evidence=false`, and `publication_ready=false`.
+- No real VASP/Gaussian/MD run, SSH, SLURM, remote mutation, final input approval, reference-state computation, evidence packet construction, or capability promotion is added.
+
+Verification:
+
+- RED/GREEN focused tests covering structure builder missing receipt/lineage/fingerprint/selection policy and passing fields.
+- Focused VASP acceptance tests covering missing result-qualification refs and passing refs.
+- Focused Gaussian submit-ready test covering missing canonical molecule and charge/spin readiness refs.
+- Focused MD tests covering missing topology/force-field/method-profile/sampling refs and non-promotable MD boundary fields.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check tools\mcp\servers\vasp.py tools\mcp\servers\gaussian.py tools\mcp\servers\md_analysis.py tools\mcp\servers\md_engine.py tools\mcp\servers\structure.py packages\chem_compute_core\tests\test_project_mcp_vasp_family.py packages\chem_compute_core\tests\test_project_mcp_gaussian.py packages\chem_compute_core\tests\test_project_mcp_md.py packages\chem_compute_core\tests\test_project_mcp_structure.py packages\chem_compute_gaussian\src\chem_compute_gaussian\toolkit.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall tools\mcp`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `tools\mcp\install_local_codex_mcp.ps1 -RepoRoot D:\SYSTEM\Desktop\chem_compute_codex_workspace -UpdateConfig -ConfigProfile router`
+- installed MCP cold-start `tools/list` and representative VASP/Gaussian/MD/structure target tool-call smokes
+
+Risk gate:
+
+- Stop if the batch computes reference states, constructs evidence packets, approves final input, weakens authorization, treats refs as persistent object truth, performs SSH/SLURM or real compute, mutates remote state, releases claims, imports legacy packages, adds dependencies without approval, or promotes capability/final success.
+
+### TASK-0107 MCP source-artifact and submit-gate verification checkpoint
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/02_ARCHITECTURE_INVARIANTS.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/06_ENGINE_PLUGIN_CONTRACT.md`
+- `docs/08_ARTIFACT_PROVENANCE_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `tools/mcp/README.md`
+- `tools/mcp/servers/structure.py`
+- `tools/mcp/servers/vasp.py`
+- `packages/chem_compute_core/tests/test_project_mcp_structure.py`
+- `packages/chem_compute_core/tests/test_project_mcp_vasp_inputs.py`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.vasp.safe_submit_mcp`, MCP structure developer-tool source/canonical handoff surface
+- repo_task_id: `TASK-0107`
+- evidence_base: the user objective requires MCP to keep moving toward a real-compute-ready chain and explicitly rejects treating the previous boundary-gate batch as final completion. The next remaining direct bypass is that structure source records do not produce a bounded source artifact snapshot for canonicalization, and VASP safe-submit can still accept bare structure-package ref strings without a machine-checkable handoff summary.
+- target_files_allowed: `tools/mcp/servers/structure.py`, `tools/mcp/servers/vasp.py`, `tools/mcp/README.md`
+- test_files_allowed: `packages/chem_compute_core/tests/test_project_mcp_structure.py`, `packages/chem_compute_core/tests/test_project_mcp_vasp_inputs.py`
+- ledger_files_allowed: `docs/execution/TASK_REGISTRY.md`, `TASK_LOG.md`, `PR_LEDGER.md`, `TEST_EVIDENCE.md`, `CAPABILITY_REGISTRY.md`, `OSS_REUSE_LEDGER.md`, `RISK_REGISTER.md`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+- source_artifact_boundary: local bounded snapshot and handoff manifest only; no product artifact store, no authoritative canonical object store, no persistent ref resolver, no final input approval, and no claim evidence.
+
+Task readiness note:
+
+- task_execution_status: `completed`
+- dependency_gate: pass for extending existing MCP source-record, local POSCAR parsing, structure package, and VASP safe-submit gates; fail for durable source artifact storage, persistent canonical/system asset stores, TaskCenter/StateCenter ref resolution, evidence packet storage, claim release, or real compute.
+- closure_gate: before = provider/fixture content could stop at source metadata or be converted through a loose local path, and VASP submit accepted ref-like strings without verifying the structure package summary; expected after = source record can produce a bounded local source artifact snapshot consumed by canonical package preparation, and VASP submit blocks bare/unverified structure refs.
+- mock_debt_gate: source snapshots, canonical package summaries, and submit gates remain developer-tool handoff evidence; refs are not resolved against persistent product stores and cannot promote final input, scientific success, or claim evidence.
+- mainline_eligibility: eligible because it reduces closed-loop distance on the user-specified source -> canonical package -> submit gate path and replaces a ref-only dry-run edge with a locally checkable handoff summary.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; improve MCP integration evidence and blocker strength only.
+
+Completion standard:
+
+- `structure_resolve_source_record` can optionally write a bounded local source artifact snapshot from fixture/live fetch content when explicitly requested, while preserving secret redaction and non-claim evidence ceilings.
+- `structure_prepare_canonical_package` can consume a source record carrying a local source artifact snapshot path when no separate `structure_path` is supplied.
+- The structure package includes a compact handoff manifest with source artifact, canonical object, conversion receipt, lineage, and task-family gate summary suitable for submit-gate verification.
+- `submit_canonical_vasp_task` blocks structure-sensitive submissions when only bare structure refs are supplied and no verifiable structure package summary/manifest is present.
+- Existing complete C2/manual fixture submit paths pass only when the structure package summary is internally consistent with the refs and passing structure gate.
+- No real VASP/Gaussian/MD run, SSH, SLURM, remote mutation, final input approval, POTCAR content, durable artifact/canonical store, evidence packet construction, claim release, scientific acceptance, or capability promotion is added.
+
+Verification:
+
+- RED/GREEN focused structure test for source record snapshot -> canonical package handoff.
+- RED/GREEN focused VASP safe-submit test for blocking bare/unverified structure package refs.
+- Adjacent VASP submit regression selector covering complete C2/manual/provenance paths.
+- Touched-file Ruff for structure/VASP MCP and tests.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall tools\mcp`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- MCP installer sync and installed runtime marker/smoke for changed structure/VASP tools.
+
+Risk gate:
+
+- Stop if the batch turns local source snapshots into product artifact-store truth, resolves refs against nonexistent durable stores, approves final inputs, exposes raw secrets or POTCAR content, weakens authorization, performs SSH/SLURM or real compute, mutates remote state, releases claims, imports legacy packages, adds dependencies without approval, or promotes capability/final success.
+
+### TASK-0108 MCP VASP input-bundle/POTCAR submit-handoff checkpoint
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/06_ENGINE_PLUGIN_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `tools/mcp/README.md`
+- `tools/mcp/servers/vasp.py`
+- `packages/chem_compute_core/tests/test_project_mcp_vasp_inputs.py`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.vasp.safe_submit_mcp`
+- repo_task_id: `TASK-0108`
+- evidence_base: the user objective requires MCP to move toward a real-compute-ready chain and rejects treating ref-only gates as terminal completion. After TASK-0107, the next direct bypass was that VASP safe-submit still trusted input-bundle/materialization refs without a machine-checkable input file and POTCAR safety summary.
+- target_files_allowed: `tools/mcp/servers/vasp.py`, `tools/mcp/README.md`
+- test_files_allowed: `packages/chem_compute_core/tests/test_project_mcp_vasp_inputs.py`
+- ledger_files_allowed: `docs/execution/TASK_REGISTRY.md`, `TASK_LOG.md`, `PR_LEDGER.md`, `TEST_EVIDENCE.md`, `CAPABILITY_REGISTRY.md`, `OSS_REUSE_LEDGER.md`, `RISK_REGISTER.md`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+- potcar_boundary: order/hash/size/redaction metadata only; no POTCAR content preview, copy, publication, or final-input approval.
+
+Task readiness note:
+
+- task_execution_status: `completed_task`
+- dependency_gate: pass for extending existing VASP MCP input compile, file validation, POTCAR order check, and safe-submit gate helpers; fail for durable input-bundle stores, persistent ref resolution, final input approval, authorized SSH/SLURM, and real compute.
+- closure_gate: before = submit could proceed with bare input-bundle/materialization refs and no verifiable file/POTCAR summary; after = compile emits a local submit handoff and submit blocks missing/mismatched summaries, POTCAR content previews, POTCAR order mismatches, and false final-input/materialization permission claims.
+- mock_debt_gate: scheduler submission remains fixture stdout, refs remain local handoff strings, and summaries remain MCP developer-tool evidence only.
+- mainline_eligibility: eligible because it replaces a weak ref-only edge on the current source -> structure package -> input bundle -> submit path with a machine-checkable local handoff and forbidden-bypass tests.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; improve MCP hard-gate evidence only.
+
+Completion standard:
+
+- `vasp_input_bundle_compile` emits a submit handoff containing input bundle refs, file manifest hashes/sizes, materialization preflight refs, and a redacted POTCAR summary.
+- `submit_canonical_vasp_task` blocks when input-bundle refs are supplied without a verifiable summary.
+- Submit blocks POTCAR content previews, non-redacted POTCAR summaries, POTCAR order mismatches, file hash/size mismatches, and any summary that claims final input approval or materialization permission.
+- Complete C2/manual/provenance fixture submit paths remain passable only with matching local file summaries.
+- No final input approval, POTCAR content output, SSH/SLURM, real compute, remote mutation, evidence packet construction, claim release, scientific acceptance, or capability promotion is added.
+
+Verification:
+
+- RED/GREEN compile handoff test for `vasp_input_bundle_compile`.
+- RED/GREEN submit tests for missing input-bundle summary and POTCAR content preview blocking.
+- Focused submit selector covering compile handoff -> submit, C2, manual reproduction, and provenance paths.
+- Touched-file Ruff for VASP MCP and tests.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall tools\mcp`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- MCP installer sync and installed runtime marker check for changed VASP helpers.
+
+Risk gate:
+
+- Stop if the batch exposes POTCAR content, treats local hashes as product artifact-store truth, approves final inputs, grants materialization permission, performs SSH/SLURM or real compute, mutates remote state, resolves refs against nonexistent durable stores, releases claims, imports legacy packages, adds dependencies without approval, or promotes capability/final success.
+
+### TASK-0113 MCP side-effect authorization hardening batch
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `tools/mcp/README.md`
+- `tools/mcp/servers/vasp.py`
+- `tools/mcp/servers/gaussian.py`
+- `packages/chem_compute_core/AGENTS.md`
+- `packages/chem_compute_core/tests/test_project_mcp_vasp_campaign.py`
+- `packages/chem_compute_core/tests/test_project_mcp_gaussian.py`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.mcp.side_effect_authorization`
+- repo_task_id: `TASK-0113`
+- evidence_base: the user objective requires MCP tools to be usable for real calculation preparation and rejects treating dry-run or partial gates as final completion. After TASK-0110 through TASK-0112, the next direct bypass is that helper tools which write local files, execute remote file utilities, generate POTCARs, or plan scheduler rehome operations can be called without a uniform authorization blocker.
+- target_files_allowed: `tools/mcp/servers/vasp.py`, `tools/mcp/servers/gaussian.py`, `tools/mcp/README.md`
+- test_files_allowed: `packages/chem_compute_core/tests/test_project_mcp_vasp_campaign.py`, `packages/chem_compute_core/tests/test_project_mcp_gaussian.py`
+- ledger_files_allowed: `docs/execution/TASK_REGISTRY.md`, `TASK_LOG.md`, `PR_LEDGER.md`, `TEST_EVIDENCE.md`, `CAPABILITY_REGISTRY.md`, `OSS_REUSE_LEDGER.md`, `RISK_REGISTER.md`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+
+Task readiness note:
+
+- task_execution_status: `completed_task`
+- dependency_gate: pass for extending existing MCP authorization helpers and no-real-compute fixture tests; fail for real SSH/SLURM execution, durable authorization stores, final input approval, and product artifact/provenance/evidence persistence.
+- closure_gate: before = selected VASP/Gaussian helper tools can expose or execute write/rehome paths without a consistent authorization blocker; after = local writes, remote file writes, remote POTCAR generation, and scheduler rehome plans require inline or file authorization before side effects.
+- mock_debt_gate: tests use MCP fixture calls and monkeypatched remote execution to avoid real compute; this remains developer-tool hardening evidence only.
+- mainline_eligibility: eligible because it closes a direct side-effect bypass on the MCP real-compute preparation path.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; add MCP hard-gate evidence only.
+
+Completion standard:
+
+- `prepare_vasp_restart` blocks local or remote `write=true` without authorization and performs no local or remote mutation.
+- `generate_potcar_default` blocks local or remote `write=true` without authorization while preserving authorized local fixture writes.
+- Gaussian checkpoint/file utility tools block remote write-producing calls without authorization before remote command execution.
+- `remote_rehome_own_pending_gaussian_job` blocks non-dry-run rehome plans without authorization and exposes inline/file authorization consistently.
+- Read-only/dry-run paths remain inspectable and no real SSH/SLURM/VASP/Gaussian command is executed.
+- No persistent artifact store, final input approval, real compute, evidence packet construction, claim release, scientific acceptance, or capability promotion is added.
+
+Verification:
+
+- RED/GREEN focused tests for VASP restart/POTCAR no-authorization blockers.
+- RED/GREEN focused tests for Gaussian remote file utility and rehome no-authorization blockers.
+- Touched-file Ruff for VASP/Gaussian MCP and tests.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall tools\mcp`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- MCP installer sync and installed router/domain smoke for the changed tools.
+
+Risk gate:
+
+- Stop if the batch performs real SSH/SLURM/VASP/Gaussian execution, deletes real remote files, exposes POTCAR content beyond existing licensed local fixture tests, grants final input approval, creates a persistent artifact/authorization store, weakens existing submit gates, releases claims, adds dependencies, imports legacy packages, or promotes capability/final success.
+
+### TASK-0114 MCP real-run planning and parameter-reason gates
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `tools/mcp/README.md`
+- `tools/mcp/chem_mcp_server.py`
+- `tools/mcp/servers/vasp.py`
+- `tools/mcp/servers/gaussian.py`
+- `packages/chem_compute_core/AGENTS.md`
+- `packages/chem_compute_core/tests/test_project_mcp_router.py`
+- `packages/chem_compute_core/tests/test_project_mcp_vasp_inputs.py`
+- `packages/chem_compute_core/tests/test_project_mcp_vasp_family.py`
+- `packages/chem_compute_core/tests/test_project_mcp_gaussian.py`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.mcp.real_run_planning_parameter_gates`
+- repo_task_id: `TASK-0114`
+- evidence_base: `ChemCompute_MCP_Optimization_Analysis.md` recommends operator-facing real-run lifecycle planning, VASP/Gaussian parameter-reason gates, and VASP NEB endpoint consistency checks as high-value MCP optimizations before real compute.
+- target_files_allowed: `tools/mcp/chem_mcp_server.py`, `tools/mcp/servers/vasp.py`, `tools/mcp/servers/gaussian.py`, `tools/mcp/README.md`
+- test_files_allowed: `packages/chem_compute_core/tests/test_project_mcp_router.py`, `packages/chem_compute_core/tests/test_project_mcp_vasp_inputs.py`, `packages/chem_compute_core/tests/test_project_mcp_vasp_family.py`, `packages/chem_compute_core/tests/test_project_mcp_gaussian.py`
+- ledger_files_allowed: `docs/execution/TASK_REGISTRY.md`, `TASK_LOG.md`, `PR_LEDGER.md`, `TEST_EVIDENCE.md`, `CAPABILITY_REGISTRY.md`, `OSS_REUSE_LEDGER.md`, `RISK_REGISTER.md`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+
+Task readiness note:
+
+- task_execution_status: `completed_task`
+- dependency_gate: pass for adding no-real-compute MCP planning/gate tools that reuse existing router, VASP, Gaussian, and authorization boundaries; fail for real SSH/SLURM execution, persistent stores, final input approval, and scientific claim release.
+- closure_gate: before = operators must manually infer real-run order and parameter explanations are not separately checkable through MCP; after = router lists the required real-run sequence and VASP/Gaussian expose parameter-reason gates while NEB endpoint mismatch is blocked before submit.
+- mock_debt_gate: focused tests use local MCP subprocesses and direct function calls only; this remains developer-tool gate evidence, not real compute validation.
+- mainline_eligibility: eligible because it reduces real-compute misuse risk and closes parameter-explanation and NEB endpoint gaps identified by the MCP optimization analysis.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; add MCP planning/gate evidence only.
+
+Completion standard:
+
+- Router exposes a write-free real-run plan for VASP and Gaussian that lists decision/source/input/parameter/authorization/submit/status/collect/parse/qualification/record steps and states scheduler/parser success is not scientific success.
+- VASP exposes parameter-reason coverage for critical INCAR and task-family parameters, requiring either decision refs or a manual reproduction contract.
+- Gaussian exposes parameter-reason coverage for route, Link0 resources, charge, and multiplicity, requiring either decision refs or a manual reproduction contract.
+- VASP exposes a NEB endpoint consistency gate that blocks atom-count/species-order/count/image mismatches and warns on common NEB setting gaps.
+- No real SSH/SLURM/VASP/Gaussian command is executed; no persistent artifact store, final input approval, evidence packet construction, claim release, scientific acceptance, or capability promotion is added.
+
+Verification:
+
+- Focused tests for router real-run VASP/Gaussian plan sequence.
+- Focused tests for VASP parameter-reason PASS/BLOCK and NEB reason coverage.
+- Focused tests for Gaussian parameter-reason PASS/BLOCK.
+- Focused tests for VASP NEB endpoint consistency PASS/BLOCK/warning.
+- Touched-file Ruff for router, VASP, Gaussian, and tests.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall tools\mcp`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- MCP installer sync and installed router/domain smoke for the new tools.
+
+Risk gate:
+
+- Stop if the batch performs real SSH/SLURM/VASP/Gaussian execution, creates a second runner, adds heavy scientific dependencies, approves final inputs, creates persistent artifact/authorization stores, exposes POTCAR content, weakens existing submit authorization gates, releases claims, imports legacy packages, copies external code, or promotes capability/final success.
+
+### TASK-0115 MCP real-run lifecycle facade batch
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `tools/mcp/README.md`
+- `tools/mcp/chem_mcp_server.py`
+- `tools/mcp/servers/remote_cluster.py`
+- `tools/mcp/servers/vasp.py`
+- `tools/mcp/servers/gaussian.py`
+- `packages/chem_compute_core/AGENTS.md`
+- `packages/chem_compute_core/tests/test_project_mcp_router.py`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.mcp.real_run_lifecycle_facade`
+- repo_task_id: `TASK-0115`
+- evidence_base: `ChemCompute_MCP_Optimization_Analysis.md` recommends a unified lifecycle facade for status, preview, collect, parse, qualify, record, and cancel behavior, while keeping authorization and result qualification boundaries separate.
+- target_files_allowed: `tools/mcp/chem_mcp_server.py`, `tools/mcp/README.md`
+- test_files_allowed: `packages/chem_compute_core/tests/test_project_mcp_router.py`
+- ledger_files_allowed: `docs/execution/TASK_REGISTRY.md`, `TASK_LOG.md`, `PR_LEDGER.md`, `TEST_EVIDENCE.md`, `CAPABILITY_REGISTRY.md`, `OSS_REUSE_LEDGER.md`, `RISK_REGISTER.md`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+
+Task readiness note:
+
+- task_execution_status: `completed_task`
+- dependency_gate: pass for adding router-level lifecycle facade tools that delegate to existing MCP domain tools and preserve original authorization behavior; fail for real SSH/SLURM execution, new runner/provider abstraction, persistent stores, final input approval, and scientific claim release.
+- closure_gate: before = real-run plan lists steps but operators must call status/progress/parse/qualify tools one-by-one and may confuse scheduler/parser success with scientific success; after = router exposes unified lifecycle entrypoints that combine or route status, preview, collect, parse, and qualify actions with explicit non-promotion boundaries.
+- mock_debt_gate: focused tests use local MCP subprocesses and monkeypatched/router fixture calls only; this remains developer-tool integration evidence, not real compute validation.
+- mainline_eligibility: eligible because it reduces real-compute misuse risk and closes the lifecycle-facade gap identified by the MCP optimization analysis.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; add MCP lifecycle-facade evidence only.
+
+Completion standard:
+
+- Router exposes a status facade for VASP and Gaussian that combines scheduler detail with engine progress where arguments allow and states scheduler completion is not scientific success.
+- Router exposes a bounded preview facade that only routes to existing read-only remote preview/tail tools and marks preview content as non-evidence.
+- Router exposes collect/parse/qualify routing helpers that return the exact target MCP server/tool/argument plan or delegated result while preserving the target tool's authorization behavior.
+- Unsupported engines/actions return clear blockers rather than guessing.
+- No real SSH/SLURM/VASP/Gaussian command is executed by tests; no persistent artifact store, final input approval, evidence packet construction, claim release, scientific acceptance, or capability promotion is added.
+
+Verification:
+
+- Focused tests for VASP/Gaussian real-run status facade non-promotion and target routing.
+- Focused tests for preview, collect, parse, and qualify lifecycle routing boundaries.
+- Touched-file Ruff for router and tests.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall tools\mcp`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- MCP installer sync and installed router smoke for the new lifecycle facade tools.
+
+Risk gate:
+
+- Stop if the batch performs unauthorized SSH/SLURM/VASP/Gaussian execution, transfers real artifacts in tests, creates a second runner/provider abstraction, adds heavy scientific dependencies, approves final inputs, creates persistent artifact/authorization stores, exposes POTCAR content, weakens existing submit/transfer authorization gates, releases claims, imports legacy packages, copies external code, or promotes capability/final success.
+
+### TASK-0116 MCP real-run record/cancel facade batch
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `tools/mcp/README.md`
+- `tools/mcp/chem_mcp_server.py`
+- `tools/mcp/servers/authorization.py`
+- `tools/mcp/servers/remote_cluster.py`
+- `tools/mcp/servers/gaussian.py`
+- `packages/chem_compute_core/AGENTS.md`
+- `packages/chem_compute_core/tests/test_project_mcp_router.py`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.mcp.real_run_record_cancel_facade`
+- repo_task_id: `TASK-0116`
+- evidence_base: `ChemCompute_MCP_Optimization_Analysis.md` recommends completing the unified lifecycle facade with `record_real_run` and `cancel_real_run`, mapping record to authorization execution records and cancel to authorization-gated scheduler cancellation.
+- target_files_allowed: `tools/mcp/chem_mcp_server.py`, `tools/mcp/README.md`
+- test_files_allowed: `packages/chem_compute_core/tests/test_project_mcp_router.py`
+- ledger_files_allowed: `docs/execution/TASK_REGISTRY.md`, `TASK_LOG.md`, `PR_LEDGER.md`, `TEST_EVIDENCE.md`, `CAPABILITY_REGISTRY.md`, `OSS_REUSE_LEDGER.md`, `RISK_REGISTER.md`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+
+Task readiness note:
+
+- task_execution_status: `completed_task`
+- dependency_gate: pass for adding router-level record/cancel facade tools that delegate to existing authorization and remote-cluster MCP domain tools; fail for new runner/provider abstractions, real remote cancellation in tests, persistent artifact/evidence stores, final input approval, and scientific claim release.
+- closure_gate: before = lifecycle facade covers status/preview/collect/parse/qualify but record/cancel remain outside the operator-facing router path; after = router exposes execution-record and cancel planning/delegation with explicit execute flags, authorization boundaries, unsupported-engine blockers, and non-promotion boundaries.
+- mock_debt_gate: tests use local temporary authorization records and no-authorization cancel blockers only; this remains developer-tool integration evidence, not real compute or real scheduler cancellation validation.
+- mainline_eligibility: eligible because it closes two remaining lifecycle steps from the MCP optimization analysis and reduces misuse risk around records and scheduler cancellation.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; add MCP record/cancel facade evidence only.
+
+Completion standard:
+
+- Router exposes an execution-record facade that plans by default, delegates to `authorization_record_execution` only when `execute=true`, writes only a local execution record in tests, and never promotes records to scientific evidence.
+- Router exposes a cancel facade that plans by default, delegates only to existing authorization-gated cancel tools when `execute=true`, blocks unsupported engines such as VASP when no registered cancel tool exists, and does not run real scheduler cancellation in tests.
+- Record/cancel responses preserve explicit non-promotion boundaries and distinguish local record writes from remote scheduler mutation.
+- No real SSH/SLURM/VASP/Gaussian command is executed by tests; no persistent artifact store, final input approval, evidence packet construction, claim release, scientific acceptance, or capability promotion is added.
+
+Verification:
+
+- Focused tests for execution-record planning/writing and cancel planning/blocking boundaries.
+- Touched-file Ruff for router and tests.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall tools\mcp`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- MCP installer sync and installed router smoke for the new record/cancel facade tools.
+
+Risk gate:
+
+- Stop if the batch performs unauthorized SSH/SLURM/VASP/Gaussian cancellation, creates a second runner/provider abstraction, adds heavy scientific dependencies, approves final inputs, creates persistent artifact/authorization stores beyond existing execution-record helper behavior, weakens existing authorization gates, releases claims, imports legacy packages, copies external code, or promotes capability/final success.
+
+### TASK-0117 MCP real-run preflight/submit facade batch
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `tools/mcp/README.md`
+- `tools/mcp/chem_mcp_server.py`
+- `tools/mcp/servers/vasp.py`
+- `tools/mcp/servers/gaussian.py`
+- `tools/mcp/servers/remote_cluster.py`
+- `packages/chem_compute_core/AGENTS.md`
+- `packages/chem_compute_core/tests/test_project_mcp_router.py`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.mcp.real_run_preflight_submit_facade`
+- repo_task_id: `TASK-0117`
+- evidence_base: `ChemCompute_MCP_Optimization_Analysis.md` recommends completing the unified real-run lifecycle with prepare/preflight/submit routing while preserving authorization and result qualification boundaries.
+- target_files_allowed: `tools/mcp/chem_mcp_server.py`, `tools/mcp/README.md`
+- test_files_allowed: `packages/chem_compute_core/tests/test_project_mcp_router.py`
+- ledger_files_allowed: `docs/execution/TASK_REGISTRY.md`, `TASK_LOG.md`, `PR_LEDGER.md`, `TEST_EVIDENCE.md`, `CAPABILITY_REGISTRY.md`, `OSS_REUSE_LEDGER.md`, `RISK_REGISTER.md`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+
+Task readiness note:
+
+- task_execution_status: `completed_task`
+- dependency_gate: pass for adding router-level preflight and submit facades that delegate to existing VASP/Gaussian MCP domain tools and preserve those tools' authorization behavior; fail for new runner/provider abstractions, unauthorized real SSH/SLURM execution, persistent stores, final input approval, and scientific claim release.
+- closure_gate: before = lifecycle facade covers plan/status/preview/collect/parse/qualify/record/cancel but submit readiness and submit delegation remain outside the operator-facing router path; after = router exposes planned-by-default preflight and submit entrypoints for VASP/Gaussian with explicit execute flags, target tool calls, authorization preservation, and non-promotion boundaries.
+- mock_debt_gate: focused tests use function-level routing and local fixture blockers only; this remains developer-tool integration evidence, not real compute validation.
+- mainline_eligibility: eligible because it closes the submit-facing lifecycle gap identified by the MCP optimization analysis without adding stores, final approvals, or a second runner.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; add MCP preflight/submit facade evidence only.
+
+Completion standard:
+
+- Router exposes a preflight facade that plans by default, delegates VASP to the existing read-only submission preflight and Gaussian to the existing submit-ready dry-run path only when `execute=true`, and returns clear blockers for unsupported engines.
+- Router exposes a submit facade that plans by default, delegates only to existing VASP/Gaussian submit tools when `execute=true`, and preserves missing-authorization blockers without performing unauthorized side effects.
+- Responses distinguish planned routing, actual scheduler submission, local fixture writes, and scientific success boundaries.
+- No new runner/provider, persistent artifact store, final input approval, evidence packet construction, claim release, scientific acceptance, or capability promotion is added.
+
+Verification:
+
+- Focused tests for preflight/submit planning and missing-authorization blocking.
+- Touched-file Ruff for router and tests.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall tools\mcp`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- MCP installer sync and installed router smoke for the new preflight/submit facade tools.
+
+Risk gate:
+
+- Stop if the batch performs unauthorized SSH/SLURM/VASP/Gaussian submit, creates a second runner/provider abstraction, adds heavy scientific dependencies, approves final inputs, creates persistent artifact/authorization stores, weakens existing authorization gates, releases claims, imports legacy packages, copies external code, or promotes capability/final success.
+
+### TASK-0118 MCP real-run Gaussian collect and transfer authorization hardening
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `tools/mcp/README.md`
+- `tools/mcp/chem_mcp_server.py`
+- `packages/chem_compute_core/AGENTS.md`
+- `packages/chem_compute_core/tests/test_project_mcp_router.py`
+- `ChemCompute_MCP_Optimization_Analysis.md`
+- `chem-real-compute-orchestration`, `chem-vasp-real-compute-runbook`, and `chem-gaussian-real-compute-runbook` skills
+
+Implementation Evidence Check:
+
+- capability_id: `capability.mcp.real_run_lifecycle_facade`
+- repo_task_id: `TASK-0118`
+- evidence_base: `ChemCompute_MCP_Optimization_Analysis.md` and the real-compute runbook skills require collect to be a first-class lifecycle step and keep artifact transfer separate from scientific success.
+- target_files_allowed: `tools/mcp/chem_mcp_server.py`, `tools/mcp/README.md`
+- test_files_allowed: `packages/chem_compute_core/tests/test_project_mcp_router.py`
+- ledger_files_allowed: `docs/execution/TASK_REGISTRY.md`, `TASK_LOG.md`, `PR_LEDGER.md`, `TEST_EVIDENCE.md`, `CAPABILITY_REGISTRY.md`, `OSS_REUSE_LEDGER.md`, `RISK_REGISTER.md`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+
+Task readiness note:
+
+- task_execution_status: `completed_task`
+- dependency_gate: pass for wiring the existing Gaussian output collector into the router lifecycle facade; fail for new runner/provider abstractions, unauthorized real SSH/SLURM execution, persistent stores, final input approval, and scientific claim release.
+- closure_gate: before = the router treated Gaussian collect as a missing lifecycle tool even though the remote-transfer collector existed; after = Gaussian collect routes to the existing collector, local collection can produce a manifest, and remote transfer through the facade blocks without authorization.
+- mock_debt_gate: focused tests use local Gaussian output fixtures and missing-authorization blockers only; this remains developer-tool integration evidence, not authorized remote collect validation.
+- mainline_eligibility: eligible because it removes a false collect gap and hardens remote artifact transfer admission without adding stores, final approvals, or a second runner.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; add MCP collect-routing and authorization-boundary evidence only.
+
+Completion standard:
+
+- Router routes Gaussian collect to `remote_collect_gaussian_outputs` instead of returning a missing-tool acceptance gap.
+- Local Gaussian collect smoke copies bounded output fixtures, writes a manifest, and keeps parser/scientific-success promotion false.
+- VASP and Gaussian remote collect through the real-run facade require authorization when `execute=true`; missing tickets return `BLOCK` before remote artifact transfer.
+- No new runner/provider, persistent artifact store, final input approval, evidence packet construction, claim release, scientific acceptance, or capability promotion is added.
+
+Verification:
+
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_core\tests\test_project_mcp_router.py -k lifecycle`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check tools\mcp\chem_mcp_server.py packages\chem_compute_core\tests\test_project_mcp_router.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall tools\mcp`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `git diff --check`
+- MCP installer sync and installed router smoke for Gaussian local collect plus VASP/Gaussian remote collect no-authorization blockers.
+
+Risk gate:
+
+- Stop if the batch performs unauthorized SSH/SLURM/VASP/Gaussian execution, performs unauthorized remote transfer, creates a second runner/provider abstraction, adds heavy scientific dependencies, approves final inputs, creates persistent artifact/authorization stores, weakens existing authorization gates, releases claims, imports legacy packages, copies external code, or promotes capability/final success.
+
+### TASK-0119 MCP real-run parser backend receipt hardening
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `tools/mcp/README.md`
+- `tools/mcp/chem_mcp_server.py`
+- `tools/mcp/servers/gaussian.py`
+- `packages/chem_compute_core/AGENTS.md`
+- `packages/chem_compute_core/tests/test_project_mcp_router.py`
+- `ChemCompute_MCP_Optimization_Analysis.md`
+- `chem-real-compute-orchestration`, `chem-vasp-real-compute-runbook`, and `chem-gaussian-real-compute-runbook` skills
+
+Implementation Evidence Check:
+
+- capability_id: `capability.mcp.real_run_lifecycle_facade`
+- repo_task_id: `TASK-0119`
+- evidence_base: `ChemCompute_MCP_Optimization_Analysis.md` and the real-compute runbook skills require parse success, Gaussian normal termination, result qualification, evidence packet construction, and claim release to remain separate lifecycle boundaries.
+- target_files_allowed: `tools/mcp/chem_mcp_server.py`, `tools/mcp/README.md`
+- test_files_allowed: `packages/chem_compute_core/tests/test_project_mcp_router.py`
+- ledger_files_allowed: `docs/execution/TASK_REGISTRY.md`, `TASK_LOG.md`, `PR_LEDGER.md`, `TEST_EVIDENCE.md`, `CAPABILITY_REGISTRY.md`, `OSS_REUSE_LEDGER.md`, `RISK_REGISTER.md`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+
+Task readiness note:
+
+- task_execution_status: `completed_task`
+- dependency_gate: pass for routing the existing Gaussian text parser and cclib-backed fchk parser through the real-run parse facade; fail for new parser dependencies, unauthorized remote reads/writes, persistent artifact stores, final input approval, evidence packet construction, claim release, and scientific-success promotion.
+- closure_gate: before = real-run parse delegated to parsers but did not return a machine-readable parser-backend receipt and Gaussian parse selection was fixed to text-summary; after = parse routing records the selected backend, supports explicit cclib fchk routing, and blocks unknown Gaussian parser requests with a standard acceptance gap.
+- mock_debt_gate: tests use local parser text/path fixtures and planned cclib routing only; this remains developer-tool integration evidence, not authorized remote parsing or result qualification.
+- mainline_eligibility: eligible because it strengthens the parse-to-qualify boundary on the real-run lifecycle path without adding stores, final approvals, or a second runner.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; add MCP parse-routing and parser-boundary evidence only.
+
+Completion standard:
+
+- Real-run parse returns a parser-backend receipt for VASP and Gaussian parser routes.
+- Gaussian parse supports explicit text-summary and cclib-backed fchk parser routing through existing domain tools.
+- Unknown Gaussian parser requests return `BLOCK` with a standard MCP acceptance gap.
+- Parser success and Gaussian normal termination remain explicitly non-promotable and cannot become scientific success, claim evidence, or publication readiness.
+- No new runner/provider, persistent artifact store, final input approval, evidence packet construction, claim release, scientific acceptance, or capability promotion is added.
+
+Verification:
+
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_core\tests\test_project_mcp_router.py::test_compute_router_lifecycle_facades_route_without_promotion -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_core\tests\test_project_mcp_router.py -k lifecycle`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check tools\mcp\chem_mcp_server.py packages\chem_compute_core\tests\test_project_mcp_router.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall tools\mcp`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `git diff --check`
+- MCP installer sync and installed router smoke for Gaussian text-summary parse, Gaussian cclib fchk parse plan, and unknown-parser blocker.
+
+Risk gate:
+
+- Stop if the batch performs unauthorized SSH/SLURM/VASP/Gaussian execution, performs unauthorized remote transfer, creates a second runner/provider abstraction, adds parser dependencies, approves final inputs, creates persistent artifact/authorization stores, weakens existing authorization gates, releases claims, imports legacy packages, copies external code, or promotes parser success to scientific success.
+
+### TASK-0120 MCP real-run status evidence completeness hardening
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `tools/mcp/README.md`
+- `tools/mcp/chem_mcp_server.py`
+- `tools/mcp/servers/remote_cluster.py`
+- `tools/mcp/servers/gaussian.py`
+- `packages/chem_compute_core/AGENTS.md`
+- `packages/chem_compute_core/tests/test_project_mcp_router.py`
+- `ChemCompute_MCP_Optimization_Analysis.md`
+- `chem-real-compute-orchestration`, `chem-vasp-real-compute-runbook`, and `chem-gaussian-real-compute-runbook` skills
+
+Implementation Evidence Check:
+
+- capability_id: `capability.mcp.real_run_lifecycle_facade`
+- repo_task_id: `TASK-0120`
+- evidence_base: the real-compute runbook skills require VASP/Gaussian monitoring to pair scheduler state with bounded engine progress/log evidence and forbid treating scheduler completion as scientific success.
+- target_files_allowed: `tools/mcp/chem_mcp_server.py`, `tools/mcp/README.md`
+- test_files_allowed: `packages/chem_compute_core/tests/test_project_mcp_router.py`
+- ledger_files_allowed: `docs/execution/TASK_REGISTRY.md`, `TASK_LOG.md`, `PR_LEDGER.md`, `TEST_EVIDENCE.md`, `CAPABILITY_REGISTRY.md`, `OSS_REUSE_LEDGER.md`, `RISK_REGISTER.md`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+
+Task readiness note:
+
+- task_execution_status: `completed_task`
+- dependency_gate: pass for strengthening the existing router status facade over existing scheduler/progress tools; fail for new remote runners, direct SSH/sbatch workarounds, authorization bypasses, persistent stores, final input approval, evidence packet construction, claim release, and scientific-success promotion.
+- closure_gate: before = executed status calls could return outer `ok` even when engine progress evidence was skipped or missing; after = status calls expose evidence completeness and return `REVIEW` for scheduler-only evidence or `BLOCK` for no evidence.
+- mock_debt_gate: focused tests use scheduler/progress fixtures only; this remains developer-tool integration evidence, not authorized remote monitoring validation.
+- mainline_eligibility: eligible because it closes a real-compute monitor misuse path called out by both VASP and Gaussian runbooks.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; add MCP monitoring-boundary evidence only.
+
+Completion standard:
+
+- Real-run status returns `status_evidence_complete`, `monitoring_evidence_status`, observed-evidence flags, and blockers.
+- VASP/Gaussian status with scheduler evidence and engine progress evidence remains `ok`/`PASS`.
+- VASP/Gaussian scheduler-only status returns `REVIEW` with `engine_progress_evidence_missing`.
+- Calls with no scheduler or progress evidence return `BLOCK`.
+- Scheduler completion remains explicitly non-promotable and cannot become scientific success, claim evidence, or publication readiness.
+- No new runner/provider, persistent artifact store, final input approval, evidence packet construction, claim release, scientific acceptance, or capability promotion is added.
+
+Verification:
+
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_core\tests\test_project_mcp_router.py::test_compute_router_real_run_status_combines_vasp_scheduler_and_progress -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_core\tests\test_project_mcp_router.py -k lifecycle`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check tools\mcp\chem_mcp_server.py packages\chem_compute_core\tests\test_project_mcp_router.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall tools\mcp`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `git diff --check`
+- MCP installer sync and installed router smoke for complete VASP status and scheduler-only VASP/Gaussian `REVIEW` status.
+
+Risk gate:
+
+- Stop if the batch performs unauthorized SSH/SLURM/VASP/Gaussian execution, performs unauthorized remote transfer, creates a second runner/provider abstraction, approves final inputs, creates persistent artifact/authorization stores, weakens existing authorization gates, releases claims, imports legacy packages, copies external code, or promotes scheduler completion to scientific success.
+
 ### TASK-0057 Adopt production-first execution defaults
 
 - `AGENTS.md`
@@ -2844,3 +5662,1517 @@ Verification:
 Risk gate:
 
 - Stop if the slice requires real compute, SSH, SLURM, live provider calls, plugin renderer calls, runner submission, database/object-store/vector-store writes, queue consumers, accepted/external scientific claim eligibility, a duplicated schema/workflow engine, direct engine imports in CLI, production imports from legacy/tools/tests/examples, or hard-coded secrets/hosts/accounts.
+
+### TASK-0069 Add unified research-backed engine recommendation router
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/10_KNOWLEDGE_OS_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/19_EXTERNAL_REFERENCE_SOURCES.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `packages/chem_compute_core/AGENTS.md`
+- `packages/chem_compute_lit/AGENTS.md`
+
+Completion standard:
+
+- `chem-compute` exposes `chem_compute_recommend_engine_settings` as a stable read-only router tool.
+- The tool returns a structured `evidence_search_plan` for Codex web search, Firecrawl page extraction, Crossref, OpenAlex, Semantic Scholar, official documentation, and OA access routes.
+- The tool accepts `external_evidence_results`, normalizes source refs/types/roles, reuses `chem_compute_lit` source quality gates when available, and rejects background-only source types when offered as parameter evidence.
+- VASP requests delegate to the existing `vasp_recommend_task_settings` result without copying VASP recommendation logic into the router.
+- Unsupported engines such as ORCA return `BLOCK` with a search plan and clear blocker instead of fabricated settings.
+- Output explicitly states that MCP does not invoke host web search, write inputs, submit jobs, create ResearchDecisionPackage/MethodDecision/ParameterDecisionSet, certify scientific acceptance, promote final inputs, or release claims.
+- Current Chem Compute contracts, ARS source-access policy, official/scholarly metadata routes, existing `chem_compute_lit` gates, and existing VASP recommender reuse are compared and recorded.
+
+Verification:
+
+- RED/GREEN router tests assert tool discovery, VASP delegation, search-plan providers, external evidence gating, and unsupported-engine blocking.
+- Adjacent MCP selector asserts existing router discovery and VASP recommender behavior remains green.
+- `uv run ruff check tools\mcp\chem_mcp_server.py packages\chem_compute_core\tests\test_project_mcp_servers.py`
+- `uv run python -m compileall tools\mcp\chem_mcp_server.py`
+- `uv run python tools\verify_repo_contracts.py`
+- `uv run pre-commit run --all-files`
+- Local Codex MCP installer sync and installed-wrapper JSON-RPC smoke for `chem_compute_recommend_engine_settings`.
+
+Risk gate:
+
+- Stop if the slice requires live provider calls from inside MCP, credentials, web-search execution by the MCP process, real compute, SSH/SLURM mutation, input writes, product StateCenter/TaskCenter writes, artifact promotion, accepted/external scientific claims, final method/parameter decisions, final input compilation, engine-specific recommendation logic outside the owning engine/tool, or production imports from tools/tests/examples/legacy code.
+
+### TASK-0070 Add MLIP MCP runtime wrapper and public-weight routing
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `docs/execution/COMPUTE_RUN_REGISTRY.md`
+
+Completion standard:
+
+- `chem-mlip` exposes CHGNet, SevenNet, and MatterSim model/weight discovery, explicit/default weight selection, CPU single-structure score, bounded short relaxation, batch manifest/run/status/collect, and model-agreement summary tools.
+- The MCP dispatcher registers `chem-mlip`, validates tool arguments before handler execution, and redacts inline authorization tokens in returned payloads.
+- Remote MLIP operations require authorization or return a dry-run preview; successful authorized probes remain MLIP prescreen/developer-tool evidence only.
+- Public installed CHGNet/SevenNet/MatterSim weights are routed through package/runtime loaders and explicit checkpoint refs without adding repo dependencies or promoting predictions to final science.
+- Existing remote shell and scheduler mutation tools block P4/P5 side effects without authorization.
+
+Verification:
+
+- `uv run pytest packages\chem_compute_core\tests\test_project_mcp_servers.py -q -k "mlip"`
+- `uv run pytest packages\chem_compute_core\tests\test_project_mcp_servers.py -q -k "compute_router_mcp_lists_and_calls_all_domain_servers or mlip"`
+- `uv run ruff check tools\mcp\servers\mlip.py tools\mcp\chem_mcp_server.py packages\chem_compute_core\tests\test_project_mcp_servers.py`
+- `uv run python -m compileall tools\mcp`
+- `uv run python tools\verify_repo_contracts.py`
+- Authorized yzw-cluster CPU-only CHGNet and SevenNet smoke probes under `/home/gengzi/yzw/mlip_runtime`.
+
+Risk gate:
+
+- Stop if the slice requires Slurm/GPU allocation, model training, writes outside `/home/gengzi/yzw/mlip_runtime`, credentials, non-public model assets, product runner/artifact/provenance promotion, StateCenter/TaskCenter writes, DFT acceptance, scientific claim release, final method/parameter authority, or production imports from tools/tests/examples/legacy code.
+
+### TASK-0071 Repoint Chem Compute MCP wrapper protocol Python to managed B-drive env
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `tools/mcp/README.md`
+
+Completion standard:
+
+- `tools/mcp/install_local_codex_mcp.ps1` keeps Codex MCP files under `C:\Users\<you>\.codex\mcp` and project MCP source under `tools\mcp`, but embeds an explicit `-ProtocolPython` into generated `chem-*.ps1` wrappers.
+- Generated wrappers prefer `CHEM_COMPUTE_PROTOCOL_PYTHON`, then the installed protocol Python, then the managed B-drive main environment fallback.
+- Local pre-commit hooks use a repository wrapper that sets `UV_PROJECT_ENVIRONMENT` to the managed B-drive environment when present and clears unrelated `PYTHONPATH` contamination.
+- Codex `config.toml` update behavior remains scoped to managed Chem Compute MCP entries and preserves unrelated MCP entries.
+- No real compute, SSH, SLURM, remote mutation, product artifact promotion, or scientific acceptance is performed.
+
+Verification:
+
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages\chem_compute_core\tests\test_project_mcp_servers.py::test_local_codex_mcp_installer_embeds_protocol_python_in_wrappers -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages\chem_compute_core\tests\test_project_mcp_servers.py -q -k "local_codex_mcp_installer"`
+- PowerShell parser check for `tools\mcp\install_local_codex_mcp.ps1`
+- `tools\mcp\install_local_codex_mcp.ps1 -RepoRoot D:\SYSTEM\Desktop\chem_compute_codex_workspace -ProtocolPython B:\Chem_Compute\.venv-main\Scripts\python.exe -UpdateConfig -ConfigProfile router`
+- Installed-wrapper content check for embedded B-drive protocol Python.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m pre_commit run --all-files`
+
+Risk gate:
+
+- Stop if the slice requires moving `.codex\mcp`, moving project `tools\mcp`, replacing unrelated MCP entries, deleting language environments, remote compute actions, credentials, or changes to scientific/tool business handlers.
+
+### TASK-0072 Optimize fast-start context and B-drive runtime routing
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `tools/mcp/README.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\README_实施规格层说明.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\VERSION_DRIFT_MAINTENANCE.md`
+
+Completion standard:
+
+- `tools/start_task_context.py` prints the minimum task-start context: design index health, matching implementation-queue entry, code graph freshness, target files, focused tests, and index/tool next actions.
+- Root execution docs route future work through design-tree vector retrieval, code-review-graph structure/impact context, and Serena symbol navigation before broad manual reading.
+- Active MCP/tooling Python defaults use `B:\Chem_Compute` managed environments instead of project `.venv` or old D-drive Python paths.
+- Design-tree maintenance uses tiered synchronization: ordinary slices update only minimal status/evidence, while stage closeout refreshes overview/audit/index state.
+- No product runtime capability, scientific default, real compute path, remote mutation, or claim eligibility is changed.
+
+Verification:
+
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\start_task_context.py --capability-id capability.research.question_intake`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\design_kb.py verify --docs-root "D:\SYSTEM\Desktop\ChemCompute_终态设计文档树" --provider offline --json`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\design_kb.py query "快速开工 索引 code-review-graph Serena 分级同步" --provider offline --query-mode lexical --top-k 5 --json`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages\chem_compute_core\tests\test_project_mcp_servers.py -q -k "local_codex_mcp_installer"`
+- `B:\Chem_Compute\.venv-main\Scripts\ruff.exe check` on touched Python files.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+
+Risk gate:
+
+- Stop if the change reintroduces D-drive language environment defaults, makes design-tree indexes product runtime dependencies, refreshes broad design docs for ordinary implementation progress, or treats developer-tool output as capability promotion or scientific evidence.
+
+### TASK-0121 MCP real-run qualification blocker propagation
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `tools/mcp/README.md`
+- `C:\Users\yangz\.codex\attachments\3ebe305e-6412-4ce0-b26a-b3ae416ef231\goal-objective.md`
+- `D:\SYSTEM\Desktop\ChemCompute_MCP_GitHub_References\ChemCompute_MCP_Optimization_Analysis.md`
+
+Readiness note:
+
+- Task type: `L1_repair` for a focused MCP router repair after `TASK-0120`.
+- Dependency gate: pass for reusing the existing router and VASP qualification tool; fail for real compute, final input approval, claim release, or capability promotion.
+- Closure gate: improves the real-run lifecycle facade by ensuring rejected or blocked qualification results cannot be hidden by a successful tool call wrapper.
+- Mock/dry-run debt gate: local fixture and installed-router smoke only; this does not replace authorized remote result qualification or evidence packet construction.
+- Allowed action mode: `repair_allowed`.
+
+Completion standard:
+
+- `chem_compute_real_run_qualify` propagates target qualification outcomes: rejected, blocked, failed, or unknown results must not return outer `ok`.
+- VASP fixture qualification missing required result refs returns outer `BLOCK` through the router, while keeping target-call status and target-result status visible.
+- Promotion and publication flags remain false.
+- Installed Codex MCP runtime is synchronized and proves the same blocker behavior.
+
+Verification:
+
+- RED/GREEN focused router qualification test or equivalent narrow direct smoke.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check tools\mcp\chem_mcp_server.py packages\chem_compute_core\tests\test_project_mcp_router.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall tools\mcp`
+- `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\mcp\install_local_codex_mcp.ps1 -RepoRoot D:\SYSTEM\Desktop\chem_compute_codex_workspace -UpdateConfig -ConfigProfile router`
+- Installed runtime direct-call smoke for rejected VASP qualification.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if the repair requires SSH, SLURM, remote mutation, real VASP/Gaussian execution, final input approval, persistent artifact/ref stores, evidence packet construction, claim release, or scientific success promotion.
+
+### TASK-0145 SYS-T0039 Implement VASP input renderer
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/02_ARCHITECTURE_INVARIANTS.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/06_ENGINE_PLUGIN_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/PRODUCTION_GAP_LEDGER.md`
+- `packages/chem_compute_vasp/AGENTS.md`
+
+Task readiness note:
+
+- repo_task_id: `TASK-0145`
+- system_completion_task_id: `SYS-T0039`
+- task_execution_status: `completed_task`
+- dependency_gate: pass only for consuming existing shared `CanonicalStructure`, `CoordinateSet`, `MethodProfile`, decision references, and VASP preview/audit contracts. The completed `SYS-T0038` audit proves the preview is insufficient. It does not permit an engine-local artifact store, runner, authorization system, or direct `tools/mcp` import.
+- closure_gate: before = VASP can only produce no-write placeholder previews. After = a deterministic in-memory renderer produces POSCAR, INCAR, KPOINTS, and a licensed-content-free POTCAR manifest from explicitly supplied structure, method-profile, parameter, and pseudopotential-policy inputs. It does not materialize files or approve execution.
+- mock_debt_gate: fixture-only renderer tests cannot prove pseudopotential licensing, final input approval, filesystem materialization, VASP executable compatibility, scheduler readiness, real-compute evidence, scientific acceptance, or capability promotion.
+- mainline_eligibility: eligible because the renderer replaces the current placeholder input preview on the VASP production path while preserving the later preflight, authorization, and runner gates.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion. Record only deterministic renderer and boundary-test evidence.
+
+Completion standard:
+
+- The renderer requires caller-supplied, versioned VASP method-profile and parameter-decision provenance; it supplies no scientific parameter defaults.
+- It deterministically renders POSCAR, INCAR, and KPOINTS in memory from explicit structure and VASP-domain inputs.
+- It requires a pseudopotential policy manifest, records only safe identifiers and hashes, and never reads, selects, or emits POTCAR content.
+- Missing method/profile/parameter provenance, invalid structure geometry, or missing pseudopotential policy is rejected before a render receipt is emitted.
+- The result remains no-write, non-authorizing, non-executing, and ineligible as a scientific result.
+
+Verification:
+
+- RED then GREEN: `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_vasp/tests/test_input_preview_compile.py -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check packages\chem_compute_vasp\src\chem_compute_vasp\input_compile.py packages\chem_compute_vasp\src\chem_compute_vasp\__init__.py packages\chem_compute_vasp\tests\test_input_preview_compile.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `git diff --check`
+
+Risk gate:
+
+- Stop and split the task if it selects a scientific method, changes a method profile, adds or adopts a dependency, reads or writes licensed POTCAR content, materializes files, creates a run directory, dispatches a runner, accesses SSH/SLURM, writes durable stores, releases claims, creates scientific conclusions, or promotes a capability.
+
+Completion record:
+
+- Completed in `INIT-0242` with deterministic in-memory rendering and no scientific default selection, POTCAR-content access, file materialization, execution approval, real compute, claim release, or capability promotion.
+
+### TASK-0146 SYS-T0040 VASP preflight and runner submit package
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/02_ARCHITECTURE_INVARIANTS.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/06_ENGINE_PLUGIN_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `packages/chem_compute_vasp/AGENTS.md`
+
+Task readiness note:
+
+- repo_task_id: `TASK-0146`
+- system_completion_task_id: `SYS-T0040`
+- task_execution_status: `completed_task`
+- dependency_gate: pass for consuming `SYS-T0039` rendered-input receipts, existing core `ExecutionPackage`, `RunnerSubmitRequest`, `MaterializedInputBundle`, and `ComputeAuthorization` contracts. Fail for POTCAR selection/content, materialization, runner invocation, remote mutation, real compute, stores, claim release, or promotion.
+- closure_gate: before = VASP exposes only a blocked execution preview. After = preflight can reject incomplete inputs and create a typed core runner-submit request only when external final-input approval, policy gate, authorization scope, resources, stop conditions, and expected artifacts are explicit.
+- mock_debt_gate: local DTO validation cannot prove file existence, licensed pseudopotential provenance, runner transport, scheduler submission, collected artifacts, VASP execution, or scientific acceptance.
+- mainline_eligibility: eligible because it consumes the completed renderer and closes the next explicit no-side-effect handoff to the shared runner port.
+- allowed_action_mode: `implementation_allowed` (completed)
+- capability_promotion_target: no promotion; preserve a no-dispatch execution-package ceiling.
+
+Completion standard:
+
+- Preflight rejects missing final-input approval, POTCAR policy gate, required files, resource budget, stop conditions, or authorization scope.
+- A complete no-side-effect request produces an `ExecutionPackage` and `RunnerSubmitRequest` that agree on task, runner profile, authorization, inputs, artifacts, and stop conditions.
+- No function invokes a runner, writes inputs, creates a directory, calls SSH/SLURM, or reports scientific success.
+
+Verification:
+
+- RED then GREEN: `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_vasp/tests/test_domain_chain_preview.py -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check packages\chem_compute_vasp\src\chem_compute_vasp\preflight.py packages\chem_compute_vasp\src\chem_compute_vasp\execution_preview.py packages\chem_compute_vasp\src\chem_compute_vasp\__init__.py packages\chem_compute_vasp\tests\test_domain_chain_preview.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `git diff --check`
+
+Risk gate:
+
+- Stop and split if the task selects a method/profile, selects or accesses POTCAR content, materializes inputs, calls a runner, submits or cancels a job, modifies remote state, writes a store, adds a dependency, releases a claim, creates a scientific conclusion, or promotes capability.
+
+Completion record:
+
+- Completed in `INIT-0243` with a typed, no-dispatch VASP handoff to the existing shared runner port. The package rejects incomplete inputs, missing approval or POTCAR policy, scope mismatches, resource overages, and missing authorized stop conditions; it neither invokes the runner nor materializes files.
+
+### TASK-0147 SYS-T0041 VASP parser and post-processing
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/02_ARCHITECTURE_INVARIANTS.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/06_ENGINE_PLUGIN_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `packages/chem_compute_vasp/AGENTS.md`
+
+Task readiness note:
+
+- repo_task_id: `TASK-0147`
+- system_completion_task_id: `SYS-T0041`
+- task_execution_status: `completed_task`
+- dependency_gate: pass for consuming `SYS-T0040` no-dispatch handoff, existing `ParsedResult`, `EvidenceRecord`, `ProvenanceEvent`, and qualification contracts. Fail for output collection, file-system reads in production code, full VASP I/O dependency adoption, remote mutation, real compute, claim release, or promotion.
+- closure_gate: before = only OSZICAR fixture replay exists. After = in-memory realistic OUTCAR, vasprun.xml, and CONTCAR fixtures produce energy, force, convergence, and structure summaries bound to source artifact, provenance, and evidence refs; malformed output is explicit parser failure.
+- mock_debt_gate: local fixtures cannot prove remote artifact integrity, full-output compatibility, VASP execution, reference-state coherence, scientific convergence, accepted adsorption energy, or capability promotion.
+- mainline_eligibility: eligible because the task fills the next VASP production-chain gap without invoking a runner or changing a method profile.
+- allowed_action_mode: `implementation_allowed` (completed)
+- capability_promotion_target: no promotion; preserve fixture-replay and engineering-validation ceilings.
+
+Completion standard:
+
+- Parser tests use OUTCAR, vasprun.xml, and CONTCAR-like fixtures, extract energy, force, completion, convergence, and structure summaries, and bind every output to artifact/provenance/evidence contracts.
+- Malformed vasprun input becomes an explicit failed parser gate rather than a false success or uncaught result.
+- Fixture adsorption-energy arithmetic requires caller-supplied reference and method refs and remains blocked from scientific use.
+- No parser or analysis path collects files, invokes a runner, accesses SSH/SLURM, writes a store, or reports scientific success.
+
+Verification:
+
+- RED then GREEN: `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_vasp/tests/test_output_fixture_parse.py -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_vasp/tests -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check packages\chem_compute_vasp\src\chem_compute_vasp\parse.py packages\chem_compute_vasp\src\chem_compute_vasp\analyze.py packages\chem_compute_vasp\src\chem_compute_vasp\__init__.py packages\chem_compute_vasp\tests\test_output_fixture_parse.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `git diff --check`
+
+Risk gate:
+
+- Stop and split if the task adds a dependency, attempts a full VASP I/O implementation, collects files, dispatches a runner, accesses SSH/SLURM, writes durable state, changes scientific defaults, accepts a scientific claim, or promotes capability.
+
+Completion record:
+
+- Completed in `INIT-0244` with standard-library fixture parsing only. Parsed output and fixture adsorption-energy summaries remain engineering-validation evidence, with explicit no-real-compute and no-scientific-claim gates.
+
+### TASK-0148 SYS-T0042 VASP recovery policy
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/02_ARCHITECTURE_INVARIANTS.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/06_ENGINE_PLUGIN_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `packages/chem_compute_vasp/AGENTS.md`
+
+Task readiness note:
+
+- repo_task_id: `TASK-0148`
+- system_completion_task_id: `SYS-T0042`
+- task_execution_status: `completed_task`
+- dependency_gate: pass for using `SYS-T0041` fixture parser gates and existing core `FailureRecord`/`RecoveryPlan` contracts. Fail for retry execution, restart-file manipulation, artifact collection, queue inspection, remote mutation, real compute, claim release, or promotion.
+- closure_gate: before = SCF/ionic/parser/reference cases only. After = review-only plans also classify stale static-from-relax, missing artifact, and queue/scheduler failure cases with explicit evidence and authorization gates.
+- mock_debt_gate: local plans cannot prove restart lineage, artifact recollection, queue state, retry execution, output quality, scientific acceptance, or capability promotion.
+- mainline_eligibility: eligible because it closes the VASP fixture-policy path without adding an engine-local runner, queue, artifact store, or authorization system.
+- allowed_action_mode: `implementation_allowed` (completed)
+- capability_promotion_target: no promotion; retain fixture-local recovery planning only.
+
+Completion standard:
+
+- Recovery tests cover unconverged, stale static, missing artifact, and queue failure records.
+- Every recoverable plan is review-only and blocks action pending the exact additional evidence and authorization required.
+- Reference-state failure remains non-recoverable and science-blocked; no plan marks a result successful or dispatches a retry.
+
+Verification:
+
+- RED then GREEN: `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_vasp/tests/test_recovery_policy.py -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_vasp/tests -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check packages\chem_compute_vasp\src\chem_compute_vasp\recovery.py packages\chem_compute_vasp\tests\test_recovery_policy.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `git diff --check`
+
+Risk gate:
+
+- Stop and split if the task copies restart inputs, starts a parser or runner against a workdir, queries or mutates a scheduler, accesses SSH/SLURM, writes durable state, adds a dependency, changes scientific defaults, accepts a claim, or promotes capability.
+
+Completion record:
+
+- Completed in `INIT-0245` with review-only `RecoveryPlan` classifications. No restart, recollection, requeue, remote access, real compute, claim release, or capability promotion was performed.
+
+### TASK-0149 SYS-T0045 Gaussian preflight and runner submit package
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/02_ARCHITECTURE_INVARIANTS.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/06_ENGINE_PLUGIN_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `packages/chem_compute_gaussian/AGENTS.md`
+
+Task readiness note:
+
+- repo_task_id: `TASK-0149`
+- system_completion_task_id: `SYS-T0045`
+- task_execution_status: `completed_task`
+- dependency_gate: pass for consuming `SYS-T0044` Gaussian input preview evidence and existing core `ExecutionPackage`, `RunnerSubmitRequest`, `MaterializedInputBundle`, and `ComputeAuthorization` contracts. Fail for input materialization, runner invocation, SSH/SLURM, remote mutation, real compute, stores, claim release, or promotion.
+- closure_gate: before = Gaussian exposes only blocked local execution preview plus in-memory GJF rendering. After = preflight can reject incomplete input, approval, resource, expected-artifact, authorization, and stop-condition data before creating a typed core runner-submit request.
+- mock_debt_gate: local DTO validation cannot prove real file existence, runner transport, scheduler submission, module/scratch readiness, collected artifacts, Gaussian execution, thermochemistry correctness, or scientific acceptance.
+- mainline_eligibility: eligible because it consumes the completed renderer and closes the next explicit no-side-effect handoff to the shared runner port.
+- allowed_action_mode: `implementation_allowed` (completed)
+- capability_promotion_target: no promotion; preserve a no-dispatch execution-package ceiling.
+
+Completion standard:
+
+- Preflight rejects missing final-input approval, missing `.gjf`, incomplete expected log/checkpoint artifacts, resource budget excess, stop-condition mismatch, or authorization scope mismatch.
+- A complete no-side-effect request produces an `ExecutionPackage` and `RunnerSubmitRequest` that agree on task, runner profile, authorization, inputs, artifacts, and stop conditions.
+- No function invokes a runner, writes inputs, creates a directory, calls SSH/SLURM, or reports scientific success.
+
+Verification:
+
+- RED then GREEN: `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_gaussian/tests/test_domain_chain_preview.py -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check packages\chem_compute_gaussian\src\chem_compute_gaussian\preflight.py packages\chem_compute_gaussian\src\chem_compute_gaussian\__init__.py packages\chem_compute_gaussian\tests\test_domain_chain_preview.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `git diff --check`
+
+Risk gate:
+
+- Stop and split if the task selects a method/profile, materializes inputs, calls a runner, submits or cancels a job, modifies remote state, writes a store, adds a dependency, releases a claim, creates a scientific conclusion, or promotes capability.
+
+Completion record:
+
+- Completed in `INIT-0247` with a typed, no-dispatch Gaussian handoff to the existing shared runner port. The package rejects incomplete input/approval/artifact/authorization/resource/stop-condition data; it neither invokes the runner nor materializes files.
+
+### TASK-0150 SYS-T0046 Gaussian parser and thermochemistry
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/02_ARCHITECTURE_INVARIANTS.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/06_ENGINE_PLUGIN_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `packages/chem_compute_gaussian/AGENTS.md`
+
+Task readiness note:
+
+- repo_task_id: `TASK-0150`
+- system_completion_task_id: `SYS-T0046`
+- task_execution_status: `completed_task`
+- dependency_gate: pass for consuming `SYS-T0045` no-dispatch runner handoff and existing core `ParsedResult`, `EvidenceRecord`, `ProvenanceEvent`, and gate contracts. Fail for artifact collection, production-workdir reads, remote mutation, real compute, scientific claim release, or promotion.
+- closure_gate: before = parser extracted only coarse SCF/frequency/termination fields. After = realistic fixture logs produce route metadata, termination status, frequency and imaginary-mode data, thermochemistry corrections/sums, failure markers, and evidence metadata.
+- mock_debt_gate: local fixtures cannot prove collected artifact integrity, full Gaussian output compatibility, Gaussian execution, thermochemistry correctness, reference-state coherence, accepted mechanism conclusions, or capability promotion.
+- mainline_eligibility: eligible because the task fills the next Gaussian production-chain parser gap without invoking a runner, collecting files, or changing a scientific default.
+- allowed_action_mode: `implementation_allowed` (completed)
+- capability_promotion_target: no promotion; preserve parser-replay and engineering-validation ceilings.
+
+Completion standard:
+
+- Parser tests cover normal termination, route metadata, frequencies, thermochemistry corrections, imaginary-mode count, and error termination.
+- Parsed output binds thermochemistry and failure state into shared parsed-result, provenance, evidence, and gate records.
+- Thermochemistry analysis exposes parsed data but remains blocked from scientific claims until real-compute, reference-state, citation, and release gates pass.
+- No parser or analysis path collects files, invokes a runner, accesses SSH/SLURM, writes a store, or reports scientific success.
+
+Verification:
+
+- RED then GREEN: `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_gaussian/tests/test_parse_thermochemistry.py -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_gaussian/tests -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check packages\chem_compute_gaussian\src\chem_compute_gaussian\parse.py packages\chem_compute_gaussian\src\chem_compute_gaussian\thermochemistry.py packages\chem_compute_gaussian\tests\test_parse_thermochemistry.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `git diff --check`
+
+Risk gate:
+
+- Stop and split if the task adds a dependency, attempts a complete Gaussian I/O replacement, collects files, dispatches a runner, accesses SSH/SLURM, writes durable state, changes scientific defaults, accepts a scientific claim, or promotes capability.
+
+Completion record:
+
+- Completed in `INIT-0248` with standard-library fixture parsing plus existing toolkit parser reuse. Parsed thermochemistry and failure summaries remain engineering-validation evidence, with explicit no-real-compute and no-scientific-claim gates.
+
+### TASK-0151 SYS-T0047 Gaussian recovery policy
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/02_ARCHITECTURE_INVARIANTS.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/06_ENGINE_PLUGIN_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `packages/chem_compute_gaussian/AGENTS.md`
+
+Task readiness note:
+
+- repo_task_id: `TASK-0151`
+- system_completion_task_id: `SYS-T0047`
+- task_execution_status: `completed_task`
+- dependency_gate: pass for consuming `SYS-T0046` fixture parser evidence and existing core `FailureRecord`, `RecoveryPlan`, and `GateResult` contracts. Fail for actual retry, restart, artifact transfer, queue observation or mutation, remote access, real compute, durable writes, scientific claim release, or capability promotion.
+- closure_gate: before = Gaussian recovery returned one generic review-required strategy for most failures. After = recovery classifies SCF, optimization, frequency, memory, walltime, malformed-output/parser, evidence-gap, and scientific validation failures into explicit retry-preparation, artifact-recollection, science-blocked, or manual-triage plans.
+- mock_debt_gate: local failure records and fixture tests cannot prove real Gaussian restart quality, checkpoint integrity, artifact recollection, scheduler behavior, resource suitability, scientific acceptance, or capability promotion.
+- mainline_eligibility: eligible because the task closes the Gaussian production-chain local recovery policy gap without invoking a runner, touching remote state, or changing a scientific default.
+- allowed_action_mode: `implementation_allowed` (completed)
+- capability_promotion_target: no promotion; preserve fixture-local recovery-policy ceiling.
+
+Completion standard:
+
+- Recovery tests cover retryable SCF, optimization, frequency, memory, and walltime failures with explicit authorization and review blockers.
+- Recovery tests cover malformed-output/parser failures as artifact-recollection work, not compute retry authority.
+- Recovery tests cover non-retryable frequency-validation and evidence-gap failures as science-blocked or negative-result actions.
+- No recovery plan executes retry, restart, file copy, artifact transfer, SSH/SLURM action, real compute, claim release, or promotion.
+
+Verification:
+
+- RED then GREEN: `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_gaussian\tests\test_recovery_policy.py -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_gaussian\tests -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check packages\chem_compute_gaussian\src\chem_compute_gaussian\recovery.py packages\chem_compute_gaussian\tests\test_recovery_policy.py packages\chem_compute_gaussian\tests\test_domain_chain_preview.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\check_structured_files.py docs\execution\AGENT_SYSTEM_COMPLETION_QUEUE.json`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `git diff --check`
+
+Risk gate:
+
+- Stop and split if the task attempts actual restart/retry execution, checkpoint manipulation, artifact collection, remote access, queue inspection, SSH/SLURM mutation, dependency adoption, scientific-default changes, scientific acceptance, claim release, or capability promotion.
+
+Completion record:
+
+- Completed in `INIT-0249` with a local, review-only Gaussian recovery classifier. The policy proposes next actions and blockers only; it does not authorize or perform real recovery. `SYS-P011` is complete as a fixture/local production-chain slice, while authorized Gaussian real-compute validation remains queued under `SYS-T0080`.
+
+### TASK-0152 SYS-T0049 MD system preparation
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/02_ARCHITECTURE_INVARIANTS.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/06_ENGINE_PLUGIN_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `packages/chem_compute_md/AGENTS.md`
+
+Task readiness note:
+
+- repo_task_id: `TASK-0152`
+- system_completion_task_id: `SYS-T0049`
+- task_execution_status: `completed_task`
+- dependency_gate: pass for consuming `SYS-T0048` audit evidence and existing core `ScientificSystem`, `TopologyReviewPacket`, dry-run evidence, and gate contracts. Fail for hidden force-field, solvent, box, constraint, or method defaults; topology materialization; protocol compilation; runner invocation; remote mutation; real compute; durable writes; scientific claim release; or capability promotion.
+- closure_gate: before = MD system preview carried a topology review and force-field ref, but did not require explicit method profile, topology/coordinate assets, solvent/box/constraint refs, validation receipts, or force-field compatibility evidence. After = request validation rejects missing topology evidence, force-field mismatches, and unsafe `auto/default` scientific refs while preview exposes all explicit preparation refs.
+- mock_debt_gate: local dry-run request validation cannot prove real topology files, force-field parameter quality, solvent/box physical suitability, prepared coordinate integrity, backend compatibility, simulation stability, or capability promotion.
+- mainline_eligibility: eligible because the task closes the MD system-preparation gate by requiring explicit upstream decisions without selecting scientific defaults or invoking MD tooling.
+- allowed_action_mode: `implementation_allowed` (completed)
+- capability_promotion_target: no promotion; preserve dry-run and fixture-local ceilings.
+
+Completion standard:
+
+- System-preparation tests reject missing topology evidence.
+- System-preparation tests reject force-field references not compatible with the topology review.
+- System-preparation tests reject unsafe `auto/default` scientific refs for solvent, box, or constraints.
+- Successful previews expose method profile, topology asset, coordinate asset, solvent model, box spec, constraint profile, and validation receipt refs while remaining non-simulation-ready and no-write.
+
+Verification:
+
+- RED then GREEN: `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_md\tests\test_domain_chain_preview.py -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_md\tests -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check packages\chem_compute_md\src\chem_compute_md\system_prepare.py packages\chem_compute_md\tests\test_domain_chain_preview.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\check_structured_files.py docs\execution\AGENT_SYSTEM_COMPLETION_QUEUE.json`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `git diff --check`
+
+Risk gate:
+
+- Stop and split if the task chooses a force field, solvent, box, constraint, or ensemble default; adds an MD dependency; materializes topology or coordinate files; runs OpenMM/GROMACS/LAMMPS; accesses SSH/SLURM; writes stores; accepts a scientific claim; or promotes capability.
+
+Completion record:
+
+- Completed in `INIT-0250` with an explicit MD system-preparation gate. The preview can carry caller-supplied topology, coordinate, method-profile, force-field, solvent, box, constraint, and validation refs, but still cannot materialize systems, approve simulation readiness, run MD, release claims, or promote capability.
+
+### TASK-0153 SYS-T0050 MD protocol and backend package
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/02_ARCHITECTURE_INVARIANTS.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/06_ENGINE_PLUGIN_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `packages/chem_compute_md/AGENTS.md`
+
+Task readiness note:
+
+- repo_task_id: `TASK-0153`
+- system_completion_task_id: `SYS-T0050`
+- task_execution_status: `completed_task`
+- dependency_gate: pass for consuming `SYS-T0049` explicit system-preparation refs, existing MD backend preview, dry-run protocol preview, and P0 boundary contracts. Fail for final protocol approval, topology/protocol materialization, actual OpenMM/GROMACS/LAMMPS execution, runner dispatch, scheduler submit, remote mutation, durable writes, accepted diffusion claims, or capability promotion.
+- closure_gate: before = MD protocol preview carried backend/ensemble/timestep/duration and blocked execution, but did not emit a deterministic backend runner-package preview with resource envelope, trajectory expectations, stop conditions, expected artifacts, or unsupported-combination blockers. After = backend preview exposes selected capability profile and runner profile refs, and protocol preview emits a blocked runner package only when backend, ensemble, runner profile, and trajectory formats are compatible.
+- mock_debt_gate: local dry-run runner package cannot prove installed MD engines, topology/protocol files, scheduler transport, trajectory generation, artifact collection, diffusion statistics, scientific acceptance, or promotion.
+- mainline_eligibility: eligible because the task closes the MD protocol/backend package handoff without adopting dependencies or performing side effects.
+- allowed_action_mode: `implementation_allowed` (completed)
+- capability_promotion_target: no promotion; preserve dry-run and fixture-local ceilings.
+
+Completion standard:
+
+- Backend preview tests expose deterministic backend profile, runner profile, supported ensemble, trajectory format, and supported feature metadata.
+- Backend preview tests reject candidate sets that cannot satisfy required protocol features.
+- Protocol tests emit a blocked runner package preview with resource envelope, stop conditions, trajectory expectations, expected artifact roles, and collect/failure policies.
+- Protocol tests reject unsupported backend/feature and backend/ensemble combinations without emitting a runner package.
+
+Verification:
+
+- RED then GREEN: `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_md\tests\test_backend_preview.py packages\chem_compute_md\tests\test_domain_chain_preview.py -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_md\tests -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check packages\chem_compute_md\src\chem_compute_md\backend_select.py packages\chem_compute_md\src\chem_compute_md\protocol_compile.py packages\chem_compute_md\src\chem_compute_md\__init__.py packages\chem_compute_md\tests\test_backend_preview.py packages\chem_compute_md\tests\test_domain_chain_preview.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\check_structured_files.py docs\execution\AGENT_SYSTEM_COMPLETION_QUEUE.json`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `git diff --check`
+
+Risk gate:
+
+- Stop and split if the task adds an MD dependency, writes input files, approves final protocol or materialization, calls OpenMM/GROMACS/LAMMPS, accesses SSH/SLURM, submits a scheduler job, mutates remote state, writes stores, accepts a scientific claim, or promotes capability.
+
+Completion record:
+
+- Completed in `INIT-0251` with a deterministic, blocked MD backend runner-package preview. It carries resource envelope, stop conditions, trajectory expectations, expected artifacts, collect/failure policies, and unsupported-combination blockers, but it still cannot materialize files, dispatch a runner, submit a scheduler job, certify trajectories, release diffusion claims, or promote capability.
+
+### TASK-0154 SYS-T0051 MD trajectory ingest and analysis
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/02_ARCHITECTURE_INVARIANTS.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/06_ENGINE_PLUGIN_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `packages/chem_compute_md/AGENTS.md`
+
+Task readiness note:
+
+- repo_task_id: `TASK-0154`
+- system_completion_task_id: `SYS-T0051`
+- task_execution_status: `completed_task`
+- dependency_gate: pass for consuming `SYS-T0050` expected trajectory/artifact refs, existing parser-replay evidence contracts, and current MD fixture metrics. Fail for real trajectory parsing, production workdir reads, MD backend execution, artifact collection, scientific diffusion acceptance, claim release, or capability promotion.
+- closure_gate: before = trajectory indexing carried a parsed fixture payload and evidence record, but did not bind metric units or metric-level evidence refs and did not block unsupported unit systems. After = fixture metrics expose unit bindings, metric-to-artifact evidence refs, provenance metric keys, evidence metadata, and analysis summary unit/evidence metadata; unsupported unit systems block the trajectory quality gate and analysis.
+- mock_debt_gate: parser-replay metrics cannot prove real trajectory integrity, statistical sampling, PBC unwrapping, reference-state suitability, method-profile correctness, or scientific acceptance.
+- mainline_eligibility: eligible because the task closes fixture trajectory ingest/evidence binding without calling MD engines or changing scientific defaults.
+- allowed_action_mode: `implementation_allowed` (completed)
+- capability_promotion_target: no promotion; preserve parser-replay and engineering-validation ceilings.
+
+Completion standard:
+
+- Trajectory fixture tests validate metric values and units.
+- Trajectory fixture tests bind each metric to the source artifact evidence ref.
+- Evidence and provenance records carry unit system, metric unit bindings, metric evidence refs, and sorted metric keys.
+- Unknown unit systems block the trajectory quality gate and analysis readiness.
+
+Verification:
+
+- RED then GREEN: `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_md\tests -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check packages\chem_compute_md\src\chem_compute_md\trajectory_index.py packages\chem_compute_md\src\chem_compute_md\analyze.py packages\chem_compute_md\tests\test_domain_chain_preview.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\check_structured_files.py docs\execution\AGENT_SYSTEM_COMPLETION_QUEUE.json`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `git diff --check`
+
+Risk gate:
+
+- Stop and split if the task reads production trajectories, adds MDAnalysis/MDTraj or another dependency, launches an MD backend, collects artifacts from real runs, accepts diffusion science, releases claims, or promotes capability.
+
+Completion record:
+
+- Completed in `INIT-0252` with fixture trajectory metrics unit/evidence binding. The analysis surface carries units and metric evidence refs and blocks unknown units, but it still cannot certify real trajectory quality, diffusion statistics, or scientific claims.
+
+### TASK-0155 SYS-T0052 MD recovery policy
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/02_ARCHITECTURE_INVARIANTS.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/06_ENGINE_PLUGIN_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `packages/chem_compute_md/AGENTS.md`
+
+Task readiness note:
+
+- repo_task_id: `TASK-0155`
+- system_completion_task_id: `SYS-T0052`
+- task_execution_status: `completed_task`
+- dependency_gate: pass for consuming `SYS-T0051` parser-replay analysis blockers and existing core `FailureRecord`/`RecoveryPlan`/`GateResult` contracts. Fail for actual restart/retry execution, artifact recollection, scheduler/runner calls, remote mutation, real compute, accepted scientific recovery, claim release, or capability promotion.
+- closure_gate: before = MD recovery used broad sampling/stability/topology/operator branches and did not distinguish missing trajectory artifact recollection, backend launch failures, or non-retryable analysis failures. After = recovery tests classify unstable simulations, missing trajectory artifacts, backend failures, analysis failures, topology/parameter failures, and unknown failures into distinct blocked recovery or negative-result actions.
+- mock_debt_gate: local failure classification cannot prove real queue state, backend log content, artifact recollection, restart success, or scientific validity.
+- mainline_eligibility: eligible because the task closes local recovery-policy classification without side effects.
+- allowed_action_mode: `implementation_allowed` (completed)
+- capability_promotion_target: no promotion; preserve review-only recovery ceilings.
+
+Completion standard:
+
+- Recovery tests cover retryable stability failures.
+- Recovery tests cover missing trajectory artifact recollection.
+- Recovery tests cover backend launch/runner failures.
+- Recovery tests cover non-retryable analysis failures and negative-result routing.
+- Recovery tests preserve topology/parameter blockers and unknown failure operator review.
+
+Verification:
+
+- RED then GREEN: `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_md\tests -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check packages\chem_compute_md\src\chem_compute_md\recovery.py packages\chem_compute_md\tests\test_recovery_policy.py packages\chem_compute_md\tests\test_domain_chain_preview.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\check_structured_files.py docs\execution\AGENT_SYSTEM_COMPLETION_QUEUE.json`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `git diff --check`
+
+Risk gate:
+
+- Stop and split if the task performs restart/retry execution, recollects artifacts, queries/mutates runners or schedulers, accesses SSH/SLURM, writes stores, marks recovered science accepted, releases claims, or promotes capability.
+
+Completion record:
+
+- Completed in `INIT-0253` with a review-only MD recovery classifier. The policy proposes retry preparation, artifact recollection, analysis rework or negative-result handling, system-preparation blockers, and operator triage, but it does not perform any recovery side effect.
+
+### TASK-0137 MCP real-run Gaussian preflight remote-environment gate
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `tools/mcp/README.md`
+- `C:\Users\yangz\.codex\attachments\3ebe305e-6412-4ce0-b26a-b3ae416ef231\goal-objective.md`
+- `D:\SYSTEM\Desktop\ChemCompute_MCP_GitHub_References\ChemCompute_MCP_Optimization_Analysis.md`
+
+Readiness note:
+
+- Task type: `L1_repair` for a focused MCP router Gaussian preflight lifecycle repair after `TASK-0136`.
+- Dependency gate: pass for reusing the existing Gaussian submit-readiness tool, existing remote Gaussian module/scratch probe tools, authorization-ticket shape, and real-run preflight facade; fail for real compute, remote mutation in tests, persistent artifact/ref stores, final input approval, evidence packet construction, claim release, scientific acceptance, or capability promotion.
+- Closure gate: improves the real-run Gaussian preflight lifecycle by blocking remote environment checks without an authorization ticket and combining submit-readiness, module probe, and scratch readiness before reporting preflight `ok`.
+- Mock/dry-run debt gate: local monkeypatched remote-environment probes, no-delegation blocker test, and installed-router smoke only; this does not replace authorization ticket semantic validation, authorized real module/scratch validation, result qualification, cleanup accounting, or compute-run registry persistence.
+- Allowed action mode: `repair_allowed`.
+
+Completion standard:
+
+- `chem_compute_real_run_preflight` still plans Gaussian preflight checks without side effects when `execute=false`.
+- `chem_compute_real_run_preflight` returns `BLOCK` with `authorization_ticket_required` and no delegation when execute-mode Gaussian remote preflight lacks a ticket.
+- Authorized Gaussian remote preflight delegates to submit readiness plus module and scratch checks, and reports remote environment `PASS` only when both remote checks pass.
+- Preflight remains separate from submit authorization, final input approval, claim release, and scientific success.
+- Installed Codex MCP runtime is synchronized and proves the same no-ticket Gaussian preflight blocker behavior.
+
+Verification:
+
+- RED/GREEN focused router Gaussian preflight remote-environment authorization test.
+- Adjacent preflight/submit/lifecycle selector.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check tools\mcp\chem_mcp_server.py packages\chem_compute_core\tests\test_project_mcp_router.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall tools\mcp`
+- `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\mcp\install_local_codex_mcp.ps1 -RepoRoot D:\SYSTEM\Desktop\chem_compute_codex_workspace -UpdateConfig -ConfigProfile router`
+- Installed runtime direct-call smoke for Gaussian preflight no-ticket blocker.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\start_task_context.py --task-id TASK-0137 --skip-code-graph-update --skip-serena-refresh --include-git-status`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if the repair requires SSH, SLURM, remote mutation, real VASP/Gaussian execution, final input approval, persistent artifact/ref stores, evidence packet construction, claim release, or scientific success promotion.
+
+### TASK-0140 MCP real-run Gaussian plan qualification step
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `tools/mcp/README.md`
+- `C:\Users\yangz\.codex\attachments\3ebe305e-6412-4ce0-b26a-b3ae416ef231\goal-objective.md`
+- `D:\SYSTEM\Desktop\ChemCompute_MCP_GitHub_References\ChemCompute_MCP_Optimization_Analysis.md`
+
+Readiness note:
+
+- Task type: `L1_repair` for a focused MCP router lifecycle-plan repair after `TASK-0139`.
+- Dependency gate: pass for reusing the existing router real-run plan, Gaussian gate tools, real-compute runbook boundary rules, and no-promotion fields; fail for real compute, remote mutation in tests, persistent artifact/ref stores, final input approval, evidence packet construction, claim release, scientific acceptance, or capability promotion.
+- Closure gate: improves the operator-facing Gaussian lifecycle plan by forcing the plan to show result qualification after parsing and before execution recording.
+- Mock/dry-run debt gate: MCP subprocess plan tests and installed-router smoke only; this does not replace authorized real compute, parser evidence on real outputs, result qualification on real outputs, evidence packet construction, or capability promotion.
+- Allowed action mode: `repair_allowed`.
+
+Completion standard:
+
+- `chem_compute_real_run_plan` for Gaussian lists `result_qualification` after `parse` and before `execution_record`.
+- The qualification step points at the existing Gaussian gate surface and states that normal termination/parser success are separate from scientific gate status.
+- VASP plan ordering and no-promotion boundary fields remain unchanged.
+- No remote read, remote scheduler submission, artifact transfer, final input approval, evidence packet construction, claim release, scientific acceptance, or capability promotion is added.
+
+Verification:
+
+- RED/GREEN focused router Gaussian real-run plan test.
+- Adjacent real-run plan selector.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check tools\mcp\chem_mcp_server.py packages\chem_compute_core\tests\test_project_mcp_router.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall tools\mcp`
+- `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\mcp\install_local_codex_mcp.ps1 -RepoRoot D:\SYSTEM\Desktop\chem_compute_codex_workspace -UpdateConfig -ConfigProfile router`
+- Installed runtime direct-call smoke for Gaussian real-run plan ordering.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\start_task_context.py --task-id TASK-0140 --skip-code-graph-update --skip-serena-refresh --include-git-status`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if the repair requires SSH, SLURM, remote mutation, real VASP/Gaussian execution, final input approval, persistent artifact/ref stores, evidence packet construction, claim release, or scientific success promotion.
+
+### TASK-0139 MCP real-run execution-record evidence gate
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `tools/mcp/README.md`
+- `C:\Users\yangz\.codex\attachments\3ebe305e-6412-4ce0-b26a-b3ae416ef231\goal-objective.md`
+- `D:\SYSTEM\Desktop\ChemCompute_MCP_GitHub_References\ChemCompute_MCP_Optimization_Analysis.md`
+
+Readiness note:
+
+- Task type: `L1_repair` for a focused MCP router execution-record lifecycle repair after `TASK-0138`.
+- Dependency gate: pass for reusing the existing router lifecycle boundary payloads, authorization execution-record tool, and no-promotion fields; fail for real compute, remote mutation in tests, persistent artifact/ref stores, final input approval, evidence packet construction, claim release, scientific acceptance, or capability promotion.
+- Closure gate: improves the real-run record lifecycle by blocking execute-mode execution records until scheduler job id, artifact ids, and outcome or return-code evidence are present.
+- Mock/dry-run debt gate: local record-file fixture, no-write blocker test, and installed-router smoke only; this does not replace authorized real compute recording, compute-run registry completeness, artifact-store ingestion, scientific evidence release, or capability promotion.
+- Allowed action mode: `repair_allowed`.
+
+Completion standard:
+
+- `chem_compute_real_run_record` still plans execution recording without side effects when `execute=false`.
+- Execute-mode record requests with no scheduler job id, no artifact ids, or no outcome/return-code evidence return `BLOCK` before writing any execution record.
+- Successful execution records preserve job id, artifact ids, outcome summary, resource summary, and existing no-claim boundary fields.
+- Execution records remain separate from remote scheduler mutation, artifact-store ingestion, evidence packet construction, claim release, and scientific success.
+- Installed Codex MCP runtime is synchronized and proves the same missing-evidence record blocker behavior.
+
+Verification:
+
+- RED/GREEN focused router execution-record missing-evidence no-write test.
+- Adjacent record/cancel selector.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check tools\mcp\chem_mcp_server.py tools\mcp\servers\authorization.py packages\chem_compute_core\tests\test_project_mcp_router.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall tools\mcp`
+- `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\mcp\install_local_codex_mcp.ps1 -RepoRoot D:\SYSTEM\Desktop\chem_compute_codex_workspace -UpdateConfig -ConfigProfile router`
+- Installed runtime direct-call smoke for execution-record missing-evidence blocker.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\start_task_context.py --task-id TASK-0139 --skip-code-graph-update --skip-serena-refresh --include-git-status`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if the repair requires SSH, SLURM, remote mutation, real VASP/Gaussian execution, final input approval, persistent artifact/ref stores, evidence packet construction, claim release, or scientific success promotion.
+
+### TASK-0138 MCP real-run qualification input-evidence gate
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `tools/mcp/README.md`
+- `C:\Users\yangz\.codex\attachments\3ebe305e-6412-4ce0-b26a-b3ae416ef231\goal-objective.md`
+- `D:\SYSTEM\Desktop\ChemCompute_MCP_GitHub_References\ChemCompute_MCP_Optimization_Analysis.md`
+
+Readiness note:
+
+- Task type: `L1_repair` for a focused MCP router result-qualification lifecycle repair after `TASK-0137`.
+- Dependency gate: pass for reusing the existing router lifecycle boundary payloads, existing VASP/Gaussian qualification gates, existing parse/collect boundary shape, and no-promotion payload fields; fail for real compute, remote mutation in tests, persistent artifact/ref stores, final input approval, evidence packet construction, claim release, scientific acceptance, or capability promotion.
+- Closure gate: improves the real-run qualification lifecycle by blocking execute-mode result qualification until collected output evidence, parsed result evidence, bounded log/path input, or explicit gate input is present.
+- Mock/dry-run debt gate: local no-delegation blocker test and installed-router smoke only; this does not replace collected artifact manifests, parser evidence packets, authorized real result collection, scientific evidence release, or compute-run registry persistence.
+- Allowed action mode: `repair_allowed`.
+
+Completion standard:
+
+- `chem_compute_real_run_qualify` still plans qualification without side effects when `execute=false`.
+- Execute-mode Gaussian qualification with no result evidence returns `BLOCK` before delegating to Gaussian gates.
+- Execute-mode VASP qualification continues to allow the existing workdir-based VASP acceptance path, while empty qualification requests require result evidence.
+- Qualification remains separate from parser success, scheduler completion, evidence packet construction, claim release, and scientific success.
+- Installed Codex MCP runtime is synchronized and proves the same no-result-evidence blocker behavior.
+
+Verification:
+
+- RED/GREEN focused router qualification missing-evidence no-delegation test.
+- Adjacent qualification/lifecycle selector.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check tools\mcp\chem_mcp_server.py packages\chem_compute_core\tests\test_project_mcp_router.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall tools\mcp`
+- `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\mcp\install_local_codex_mcp.ps1 -RepoRoot D:\SYSTEM\Desktop\chem_compute_codex_workspace -UpdateConfig -ConfigProfile router`
+- Installed runtime direct-call smoke for Gaussian qualification missing-evidence blocker.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\start_task_context.py --task-id TASK-0138 --skip-code-graph-update --skip-serena-refresh --include-git-status`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if the repair requires SSH, SLURM, remote mutation, real VASP/Gaussian execution, final input approval, persistent artifact/ref stores, evidence packet construction, claim release, or scientific success promotion.
+
+### TASK-0136 MCP real-run VASP preflight remote-read authorization blocker
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `tools/mcp/README.md`
+- `C:\Users\yangz\.codex\attachments\3ebe305e-6412-4ce0-b26a-b3ae416ef231\goal-objective.md`
+- `D:\SYSTEM\Desktop\ChemCompute_MCP_GitHub_References\ChemCompute_MCP_Optimization_Analysis.md`
+
+Readiness note:
+
+- Task type: `L1_repair` for a focused MCP router preflight-lifecycle repair after `TASK-0135`.
+- Dependency gate: pass for reusing the existing VASP preflight tool, authorization-ticket shape, and real-run preflight facade; fail for real compute, remote mutation in tests, persistent artifact/ref stores, final input approval, evidence packet construction, claim release, scientific acceptance, or capability promotion.
+- Closure gate: improves the real-run preflight lifecycle by blocking VASP non-fixture remote preflight reads without an authorization ticket before the router delegates to the VASP preflight tool.
+- Mock/dry-run debt gate: local fixture, no-delegation blocker test, and installed-router smoke only; this does not replace authorization ticket semantic validation, authorized real remote preflight, result qualification, cleanup accounting, or compute-run registry persistence.
+- Allowed action mode: `repair_allowed`.
+
+Completion standard:
+
+- `chem_compute_real_run_preflight` still plans preflight checks without side effects when `execute=false`.
+- `chem_compute_real_run_preflight` still allows fixture-backed VASP preflight tests without a ticket.
+- `chem_compute_real_run_preflight` returns `BLOCK` with `authorization_ticket_required` and no delegation when execute-mode VASP preflight would require non-fixture remote reads without a ticket.
+- Installed Codex MCP runtime is synchronized and proves the same no-ticket preflight blocker behavior.
+
+Verification:
+
+- RED/GREEN focused router VASP preflight no-ticket delegation test.
+- Adjacent preflight/submit/lifecycle selector.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check tools\mcp\chem_mcp_server.py packages\chem_compute_core\tests\test_project_mcp_router.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall tools\mcp`
+- `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\mcp\install_local_codex_mcp.ps1 -RepoRoot D:\SYSTEM\Desktop\chem_compute_codex_workspace -UpdateConfig -ConfigProfile router`
+- Installed runtime direct-call smoke for VASP preflight no-ticket blocker.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\start_task_context.py --task-id TASK-0136 --skip-code-graph-update --skip-serena-refresh --include-git-status`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if the repair requires SSH, SLURM, remote mutation, real VASP/Gaussian execution, final input approval, persistent artifact/ref stores, evidence packet construction, claim release, or scientific success promotion.
+
+### TASK-0135 MCP real-run submit no-ticket pre-delegation blocker
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `tools/mcp/README.md`
+- `C:\Users\yangz\.codex\attachments\3ebe305e-6412-4ce0-b26a-b3ae416ef231\goal-objective.md`
+- `D:\SYSTEM\Desktop\ChemCompute_MCP_GitHub_References\ChemCompute_MCP_Optimization_Analysis.md`
+
+Readiness note:
+
+- Task type: `L1_repair` for a focused MCP router submit-lifecycle repair after `TASK-0134`.
+- Dependency gate: pass for reusing the existing VASP/Gaussian submit tools, authorization-ticket shape, and real-run submit facade; fail for real compute, remote mutation in tests, persistent artifact/ref stores, final input approval, evidence packet construction, claim release, scientific acceptance, or capability promotion.
+- Closure gate: improves the real-run submit lifecycle by blocking VASP/Gaussian submit execution without an authorization ticket before the router delegates to submit tools.
+- Mock/dry-run debt gate: local fixture, no-delegation blocker test, and installed-router smoke only; this does not replace authorization ticket semantic validation, real scheduler submission, result qualification, cleanup accounting, or compute-run registry persistence.
+- Allowed action mode: `repair_allowed`.
+
+Completion standard:
+
+- `chem_compute_real_run_submit` still plans submit checks without side effects when `execute=false`.
+- `chem_compute_real_run_submit` returns `BLOCK` with `authorization_ticket_required` and no delegation when execute-mode VASP/Gaussian submit lacks a ticket.
+- Missing explicit submit authorization ticket paths still return a clear blocker before submit tools are called.
+- Submit target failed/error/rejected results still propagate as outer `BLOCK` when a test authorization ticket is supplied.
+- Installed Codex MCP runtime is synchronized and proves the same no-ticket blocker behavior.
+
+Verification:
+
+- RED/GREEN focused router submit no-ticket delegation test.
+- Adjacent preflight/submit/lifecycle selector.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check tools\mcp\chem_mcp_server.py packages\chem_compute_core\tests\test_project_mcp_router.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall tools\mcp`
+- `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\mcp\install_local_codex_mcp.ps1 -RepoRoot D:\SYSTEM\Desktop\chem_compute_codex_workspace -UpdateConfig -ConfigProfile router`
+- Installed runtime direct-call smoke for Gaussian submit no-ticket blocker.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\start_task_context.py --task-id TASK-0135 --skip-code-graph-update --skip-serena-refresh --include-git-status`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if the repair requires SSH, SLURM, remote mutation, real VASP/Gaussian execution, final input approval, persistent artifact/ref stores, evidence packet construction, claim release, or scientific success promotion.
+
+### TASK-0134 MCP real-run status remote-read authorization blocker
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `tools/mcp/README.md`
+- `C:\Users\yangz\.codex\attachments\3ebe305e-6412-4ce0-b26a-b3ae416ef231\goal-objective.md`
+- `D:\SYSTEM\Desktop\ChemCompute_MCP_GitHub_References\ChemCompute_MCP_Optimization_Analysis.md`
+
+Readiness note:
+
+- Task type: `L1_repair` for a focused MCP router status-lifecycle repair after `TASK-0133`.
+- Dependency gate: pass for reusing the existing scheduler/progress status tools, authorization-ticket shape, and real-run status facade; fail for real compute, remote mutation in tests, persistent artifact/ref stores, final input approval, evidence packet construction, claim release, scientific acceptance, or capability promotion.
+- Closure gate: improves the real-run status lifecycle by blocking remote scheduler/progress reads without an authorization ticket before the router delegates to remote status tools.
+- Mock/dry-run debt gate: local fixture, no-delegation blocker test, and installed-router smoke only; this does not replace authorization ticket semantic validation, authorized real remote monitoring, result qualification, cleanup accounting, or compute-run registry persistence.
+- Allowed action mode: `repair_allowed`.
+
+Completion standard:
+
+- `chem_compute_real_run_status` still plans status checks without side effects when `execute=false`.
+- Fixture-backed VASP/Gaussian status tests still exercise scheduler/progress parsing without requiring a real remote authorization ticket.
+- `chem_compute_real_run_status` returns `BLOCK` with `authorization_ticket_required` and no delegation when an execute-mode remote status read lacks a ticket.
+- Missing explicit status authorization ticket paths return a clear blocker before remote status tools are called.
+- Installed Codex MCP runtime is synchronized and proves the same no-ticket blocker behavior.
+
+Verification:
+
+- RED/GREEN focused router status no-ticket delegation test.
+- Adjacent real-run status/lifecycle selector.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check tools\mcp\chem_mcp_server.py packages\chem_compute_core\tests\test_project_mcp_router.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall tools\mcp`
+- `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\mcp\install_local_codex_mcp.ps1 -RepoRoot D:\SYSTEM\Desktop\chem_compute_codex_workspace -UpdateConfig -ConfigProfile router`
+- Installed runtime direct-call smoke for VASP status no-ticket blocker.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\start_task_context.py --task-id TASK-0134 --skip-code-graph-update --skip-serena-refresh --include-git-status`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if the repair requires SSH, SLURM, remote mutation, real VASP/Gaussian execution, final input approval, persistent artifact/ref stores, evidence packet construction, claim release, or scientific success promotion.
+
+### TASK-0123 MCP real-run collect missing-output blockers
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `tools/mcp/README.md`
+- `C:\Users\yangz\.codex\attachments\3ebe305e-6412-4ce0-b26a-b3ae416ef231\goal-objective.md`
+- `D:\SYSTEM\Desktop\ChemCompute_MCP_GitHub_References\ChemCompute_MCP_Optimization_Analysis.md`
+
+Readiness note:
+
+- Task type: `L1_repair` for a focused MCP remote-transfer and router lifecycle repair after `TASK-0122`.
+- Dependency gate: pass for reusing the existing Gaussian collector and real-run lifecycle wrapper; fail for real compute, persistent artifact/ref stores, final input approval, evidence packet construction, claim release, scientific acceptance, or capability promotion.
+- Closure gate: improves the real-run collect lifecycle by ensuring missing local source directories or zero collected outputs cannot be reported as a successful collect.
+- Mock/dry-run debt gate: local fixture and installed-router smoke only; this does not replace authorized remote transfer, remote artifact verification, parser quality gates, or evidence packet construction.
+- Allowed action mode: `repair_allowed`.
+
+Completion standard:
+
+- Gaussian local collect returns `BLOCK` when the requested source directory is missing.
+- Gaussian local collect returns `BLOCK` when no requested/default output files are collected.
+- The real-run collect facade propagates the delegated collect blocker as an outer `BLOCK`.
+- Successful local fixture collection still returns `ok` with a manifest, and promotion/publication flags remain false.
+- Installed Codex MCP runtime is synchronized and proves the same missing-source blocker behavior.
+
+Verification:
+
+- RED/GREEN focused remote-transfer collect test.
+- RED/GREEN focused router lifecycle collect test.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check tools\mcp\chem_mcp_server.py packages\chem_compute_core\tests\test_project_mcp_remote.py packages\chem_compute_core\tests\test_project_mcp_router.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall tools\mcp`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\mcp\install_local_codex_mcp.ps1 -RepoRoot D:\SYSTEM\Desktop\chem_compute_codex_workspace -UpdateConfig -ConfigProfile router`
+- Installed runtime direct-call smoke for Gaussian local collect success and missing-source blocker.
+- `git diff --check`
+
+Risk gate:
+
+- Stop if the repair requires SSH, SLURM, remote mutation, real VASP/Gaussian execution, final input approval, persistent artifact/ref stores, evidence packet construction, claim release, or scientific success promotion.
+
+### TASK-0124 MCP real-run record authorization path blocker
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `tools/mcp/README.md`
+- `C:\Users\yangz\.codex\attachments\3ebe305e-6412-4ce0-b26a-b3ae416ef231\goal-objective.md`
+- `D:\SYSTEM\Desktop\ChemCompute_MCP_GitHub_References\ChemCompute_MCP_Optimization_Analysis.md`
+
+Readiness note:
+
+- Task type: `L1_repair` for a focused MCP router lifecycle repair after `TASK-0123`.
+- Dependency gate: pass for reusing the existing authorization record tool and real-run record facade; fail for real compute, persistent artifact/ref stores, final input approval, evidence packet construction, claim release, scientific acceptance, or capability promotion.
+- Closure gate: improves the real-run record lifecycle by requiring an existing authorization ticket file before an explicit record write.
+- Mock/dry-run debt gate: local fixture and installed-router smoke only; this does not replace authorization ticket semantic validation, compute-run registry persistence, evidence packet construction, or authorized remote execution.
+- Allowed action mode: `repair_allowed`.
+
+Completion standard:
+
+- `chem_compute_real_run_record` still plans without side effects when `execute` is absent or false.
+- `chem_compute_real_run_record` writes a local execution record only when required fields and an existing ticket path are supplied with `execute=true`.
+- `chem_compute_real_run_record` returns `BLOCK` with `authorization_ticket_path_missing` and no record side effect when the ticket path is missing.
+- Record outputs remain non-claim evidence, publication readiness remains false, and no remote/scheduler side effects are executed.
+- Installed Codex MCP runtime is synchronized and proves the same success/blocker behavior.
+
+Verification:
+
+- RED/GREEN focused router record/cancel test.
+- Adjacent lifecycle selector for record/cancel plus lifecycle facade tests.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check tools\mcp\chem_mcp_server.py packages\chem_compute_core\tests\test_project_mcp_router.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall tools\mcp`
+- `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\mcp\install_local_codex_mcp.ps1 -RepoRoot D:\SYSTEM\Desktop\chem_compute_codex_workspace -UpdateConfig -ConfigProfile router`
+- Installed runtime direct-call smoke for record success and missing-ticket blocker.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if the repair requires SSH, SLURM, remote mutation, real VASP/Gaussian execution, final input approval, persistent artifact/ref stores, evidence packet construction, claim release, or scientific success promotion.
+
+### TASK-0130 MCP real-run collect failed-result side-effect boundary
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `tools/mcp/README.md`
+- `C:\Users\yangz\.codex\attachments\3ebe305e-6412-4ce0-b26a-b3ae416ef231\goal-objective.md`
+- `D:\SYSTEM\Desktop\ChemCompute_MCP_GitHub_References\ChemCompute_MCP_Optimization_Analysis.md`
+
+Readiness note:
+
+- Task type: `L1_repair` for a focused MCP router collect-lifecycle repair after `TASK-0129`.
+- Dependency gate: pass for reusing existing VASP/Gaussian collect tools and the real-run collect facade; fail for real compute, remote mutation in tests, persistent artifact/ref stores, final input approval, evidence packet construction, claim release, scientific acceptance, or capability promotion.
+- Closure gate: improves the real-run collect lifecycle by keeping remote-transfer and side-effect flags false when the delegated collect tool returns a failed/error target result.
+- Mock/dry-run debt gate: local fixture, monkeypatched failed collect target result, and installed-router smoke only; this does not replace authorized real remote transfer, artifact-store ingestion, cleanup accounting, or compute-run registry persistence.
+- Allowed action mode: `repair_allowed`.
+
+Completion standard:
+
+- `chem_compute_real_run_collect` returns `BLOCK` when the delegated collect tool returns a failed/error target result.
+- Failed collect target results keep `remote_artifact_transfer_executed=false`.
+- Failed collect target results keep `side_effects_executed=false`.
+- Failed collect target results keep `artifact_promotion_performed=false`.
+- Installed Codex MCP runtime is synchronized and proves the same blocker behavior.
+
+Verification:
+
+- RED/GREEN focused router collect failed-target-result test.
+- Adjacent collect/lifecycle selector.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check tools\mcp\chem_mcp_server.py packages\chem_compute_core\tests\test_project_mcp_router.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall tools\mcp`
+- `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\mcp\install_local_codex_mcp.ps1 -RepoRoot D:\SYSTEM\Desktop\chem_compute_codex_workspace -UpdateConfig -ConfigProfile router`
+- Installed runtime direct-call smoke for VASP collect failed-target-result side-effect flags.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\start_task_context.py --task-id TASK-0130 --skip-code-graph-update --skip-serena-refresh --include-git-status`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if the repair requires SSH, SLURM, remote mutation, real VASP/Gaussian execution, final input approval, persistent artifact/ref stores, evidence packet construction, claim release, or scientific success promotion.
+
+### TASK-0143 MCP remote authorization semantic ticket scope hardening
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/16_OBSERVABILITY_AND_OPERATIONS.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/COMPUTE_RUN_REGISTRY.md`
+- `docs/execution/RISK_REGISTER.md`
+- `packages/chem_compute_core/AGENTS.md`
+- `C:\Users\yangz\.codex\attachments\81362330-41d6-44f8-8301-b81cdf79ec0f\goal-objective.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\03_执行与数据\06_授权票据_审批记录_副作用字段规范.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\04_SLICE_CARDS\SLICE-CORE-002-authorization-ticket.md`
+
+Readiness note:
+
+- Task type: `L2_capability_slice` for authorization/security behavior hardening on an existing MCP side-effect path; batch mode is not used because authorization behavior changes must be isolated.
+- Dependency gate: pass for reusing existing Chem Compute MCP authorization tickets, router lifecycle blockers, VASP submit authorization hooks, and `authorization_check_ticket` command/target semantics; fail for real compute, remote mutation in tests, new scheduler or transfer frameworks, persistent authorization stores, artifact/ref stores, final input approval, evidence packet construction, claim release, scientific acceptance, or capability promotion.
+- Closure gate: improves the remote side-effect authorization closure path from ticket-presence/expiry checks to semantic ticket-scope checks before remote VASP staging, collection, and scheduler submission can proceed.
+- Mock/dry-run debt gate: local fixture tickets, monkeypatched remote calls, and installed-router smoke only; this does not replace authorized real cluster validation, persistent ticket storage, full product artifact scope resolution, cleanup/cancel accounting, or compute-run registry persistence.
+- Mainline eligibility: yes; this reduces `RISK-0133` and closes a real MCP acceptance gap exposed by `TASK-0142`.
+- Allowed action mode: `repair_allowed`.
+- Capability promotion target: no promotion; developer/operator MCP gate evidence only.
+
+Completion standard:
+
+- File-backed remote authorization blocks when requested target does not match the ticket target.
+- File-backed remote authorization blocks when requested command/action is outside ticket `allowed_commands`.
+- File-backed remote authorization blocks when requested remote workdir is outside the ticket's declared command/path/stop-condition scope.
+- File-backed VASP submit authorization blocks when requested target, scheduler command, workdir/path scope, walltime, or node/resource intent exceeds the ticket scope.
+- Positive fixture tickets that include target, command, path, resource/walltime, expected artifacts, and stop condition still authorize the intended local fixture path.
+- Inline ticket compatibility remains limited to existing fixture/dry-run tests and must not be described as production authorization semantics.
+
+Verification:
+
+- RED/GREEN focused remote authorization semantic tests.
+- RED/GREEN focused VASP submit authorization semantic tests.
+- Adjacent remote/VASP MCP selectors.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check tools\mcp\chem_mcp_server.py tools\mcp\servers\authorization.py tools\mcp\servers\vasp.py packages\chem_compute_core\tests\test_project_mcp_remote.py packages\chem_compute_core\tests\test_project_mcp_vasp_inputs.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall tools\mcp`
+- `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\mcp\install_local_codex_mcp.ps1 -RepoRoot D:\SYSTEM\Desktop\chem_compute_codex_workspace -UpdateConfig -ConfigProfile router`
+- Installed runtime direct-call smoke for denied semantic mismatch and allowed fixture ticket.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\start_task_context.py --task-id TASK-0143 --skip-code-graph-update --skip-serena-refresh --include-git-status`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if the repair requires SSH, SLURM, remote mutation, real VASP/Gaussian execution, final input approval, persistent artifact/ref stores, evidence packet construction, claim release, scientific success promotion, or destructive cleanup.
+
+### TASK-0144 MCP Slurm sbatch workdir wrapper repair
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/16_OBSERVABILITY_AND_OPERATIONS.md`
+- `docs/execution/COMPUTE_RUN_REGISTRY.md`
+- `packages/chem_compute_core/AGENTS.md`
+- `C:\Users\yangz\.codex\attachments\81362330-41d6-44f8-8301-b81cdf79ec0f\goal-objective.md`
+- `D:\SYSTEM\Desktop\co_koh_benzaldehyde_mcp_issues_20260708.md`
+
+Readiness note:
+
+- Task type: `L1_repair` for a focused MCP scheduler wrapper bug exposed by real Slurm submissions.
+- Dependency gate: pass for reusing existing Chem Compute MCP authorization, remote scheduler, remote shell, VASP/Gaussian submit wrappers, and Slurm job-detail parsing; fail for scientific input changes, new scheduler frameworks, product artifact stores, final input approval, claim release, scientific acceptance, or capability promotion.
+- Closure gate: all generic MCP Slurm submit paths either run with a target workdir via `--chdir`/`-D`/safe `cd ... && sbatch`, or block before scheduler mutation; submitted jobs are verified with `scontrol show job -o`.
+- Mock/dry-run debt gate: unit tests cover wrapper planning, blocking, verification, and failed-job classification. Authorized yzw-cluster wrapper smoke covers Gaussian and MD/GROMACS module-probe scripts only; it does not prove scientific Gaussian/MD closure.
+- Mainline eligibility: yes; this closes a submission-wrapper failure mode that caused jobs `41243/41244/41245` to run with `WorkDir=/home/gengzi`.
+- Allowed action mode: `repair_allowed`.
+- Capability promotion target: no promotion; developer/operator MCP wrapper evidence only.
+
+Completion standard:
+
+- `remote_scheduler` injects `--chdir=<workdir>` for `sbatch` when missing and a workdir can be inferred or supplied.
+- `remote_scheduler` returns `job_id`, `workdir`, `submission_wrapper`, and post-submit `scheduler_workdir_verification`.
+- `remote_run_shell` blocks bare `sbatch /path/to/submit.sh` and unsafe `cd workdir; sbatch` patterns unless a safe workdir mechanism is explicit.
+- `remote_job_detail` marks Slurm records whose `Command` points to a submit script under one directory but `WorkDir` or stdio point elsewhere as `submission_wrapper_failure`.
+- Real wrapper smoke covers at least one non-VASP path; Gaussian and MD/GROMACS wrapper probes must verify `WorkDir`, `Command`, `StdOut`, and `StdErr` under the target workdir.
+
+Verification:
+
+- RED/GREEN focused remote scheduler wrapper tests.
+- VASP dedicated `--chdir` submit-script regression test.
+- Authorized MCP-only yzw-cluster wrapper smoke for Gaussian job `41255` and MD/GROMACS job `41256`.
+- Authorized MCP-only cancellation of wrapper smoke jobs `41255` and `41256`.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check tools\mcp\chem_mcp_server.py tools\mcp\servers\remote_cluster.py packages\chem_compute_core\tests\test_project_mcp_remote.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m py_compile tools\mcp\chem_mcp_server.py tools\mcp\servers\remote_cluster.py packages\chem_compute_core\tests\test_project_mcp_remote.py`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if the repair requires changing VASP/Gaussian/MD scientific inputs, deleting remote artifacts, cleaning scratch, cancelling non-probe jobs, promoting scientific success, or bypassing MCP for real side effects.
+
+### TASK-0129 MCP real-run preflight and submit failed-result blockers
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `tools/mcp/README.md`
+- `C:\Users\yangz\.codex\attachments\3ebe305e-6412-4ce0-b26a-b3ae416ef231\goal-objective.md`
+- `D:\SYSTEM\Desktop\ChemCompute_MCP_GitHub_References\ChemCompute_MCP_Optimization_Analysis.md`
+
+Readiness note:
+
+- Task type: `L1_repair` for a focused MCP router preflight/submit lifecycle repair after `TASK-0128`.
+- Dependency gate: pass for reusing existing VASP/Gaussian preflight/submit tools and the real-run lifecycle facade; fail for real compute, remote mutation in tests, persistent artifact/ref stores, final input approval, evidence packet construction, claim release, scientific acceptance, or capability promotion.
+- Closure gate: improves the real-run preflight and submit lifecycle by treating target-tool `ERROR`, `FAILED`, or `REJECTED` statuses as hard outer blockers instead of relying only on target tool-call success.
+- Mock/dry-run debt gate: local fixture, monkeypatched failed target result, and installed-router smoke only; this does not replace authorized real submit, final input approval, result qualification, cleanup accounting, or compute-run registry persistence.
+- Allowed action mode: `repair_allowed`.
+
+Completion standard:
+
+- `chem_compute_real_run_preflight` returns `BLOCK` when the delegated preflight tool returns a failed/error/rejected target result.
+- `chem_compute_real_run_submit` returns `BLOCK` when the delegated submit tool returns a failed/error/rejected target result.
+- Submit-side side-effect flags remain false unless the delegated submit result is an actual submitted status.
+- Parser/scheduler/tool success remains separate from scientific success.
+- Installed Codex MCP runtime is synchronized and proves the same blocker behavior.
+
+Verification:
+
+- RED/GREEN focused router preflight/submit failed-result test.
+- Adjacent preflight/submit, status, and lifecycle selector.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check tools\mcp\chem_mcp_server.py packages\chem_compute_core\tests\test_project_mcp_router.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall tools\mcp`
+- `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\mcp\install_local_codex_mcp.ps1 -RepoRoot D:\SYSTEM\Desktop\chem_compute_codex_workspace -UpdateConfig -ConfigProfile router`
+- Installed runtime direct-call smoke for VASP preflight/submit failed-target-result blockers.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\start_task_context.py --task-id TASK-0129 --skip-code-graph-update --skip-serena-refresh --include-git-status`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if the repair requires SSH, SLURM, remote mutation, real VASP/Gaussian execution, final input approval, persistent artifact/ref stores, evidence packet construction, claim release, or scientific success promotion.
+
+### TASK-0128 MCP real-run status target-tool exception blocker
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `tools/mcp/README.md`
+- `C:\Users\yangz\.codex\attachments\3ebe305e-6412-4ce0-b26a-b3ae416ef231\goal-objective.md`
+- `D:\SYSTEM\Desktop\ChemCompute_MCP_GitHub_References\ChemCompute_MCP_Optimization_Analysis.md`
+
+Readiness note:
+
+- Task type: `L1_repair` for a focused MCP router status-lifecycle repair after `TASK-0127`.
+- Dependency gate: pass for reusing existing scheduler/progress status tools and the real-run status facade; fail for real compute, remote mutation in tests, persistent artifact/ref stores, final input approval, evidence packet construction, claim release, scientific acceptance, or capability promotion.
+- Closure gate: improves the real-run status lifecycle by converting scheduler/progress target-tool exceptions into outer `BLOCK` status instead of treating them as ordinary missing evidence.
+- Mock/dry-run debt gate: local fixture, monkeypatched exception, and installed-router smoke only; this does not replace authorized remote monitoring, real log/progress inspection on a cluster, result qualification, cleanup accounting, or compute-run registry persistence.
+- Allowed action mode: `repair_allowed`.
+
+Completion standard:
+
+- `chem_compute_real_run_status` still reports complete scheduler-plus-progress evidence as passing monitoring evidence.
+- `chem_compute_real_run_status` still reports scheduler-only evidence as `REVIEW`.
+- `chem_compute_real_run_status` returns `BLOCK` when a delegated scheduler or engine-progress tool fails or raises an exception.
+- Target-tool failure blockers are surfaced in the outer status result, while scheduler completion remains separate from scientific success.
+- Installed Codex MCP runtime is synchronized and proves the same blocker behavior.
+
+Verification:
+
+- RED/GREEN focused router status exception test.
+- Adjacent real-run status/lifecycle selector.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check tools\mcp\chem_mcp_server.py packages\chem_compute_core\tests\test_project_mcp_router.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall tools\mcp`
+- `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\mcp\install_local_codex_mcp.ps1 -RepoRoot D:\SYSTEM\Desktop\chem_compute_codex_workspace -UpdateConfig -ConfigProfile router`
+- Installed runtime direct-call smoke for VASP status progress-tool exception blocker.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\start_task_context.py --task-id TASK-0128 --skip-code-graph-update --skip-serena-refresh --include-git-status`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if the repair requires SSH, SLURM, remote mutation, real VASP/Gaussian execution, final input approval, persistent artifact/ref stores, evidence packet construction, claim release, or scientific success promotion.
+
+### TASK-0127 MCP real-run collect authorization path blocker
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `tools/mcp/README.md`
+- `C:\Users\yangz\.codex\attachments\3ebe305e-6412-4ce0-b26a-b3ae416ef231\goal-objective.md`
+- `D:\SYSTEM\Desktop\ChemCompute_MCP_GitHub_References\ChemCompute_MCP_Optimization_Analysis.md`
+
+Readiness note:
+
+- Task type: `L1_repair` for a focused MCP router collect-lifecycle repair after `TASK-0126`.
+- Dependency gate: pass for reusing existing VASP/Gaussian remote collection tools and the real-run collect facade; fail for real compute, remote mutation in tests, persistent artifact/ref stores, final input approval, evidence packet construction, claim release, scientific acceptance, or capability promotion.
+- Closure gate: improves the real-run collect lifecycle by requiring an existing authorization ticket file before an explicit VASP/Gaussian remote collection request can reach remote artifact transfer tools.
+- Mock/dry-run debt gate: local fixture and installed-router smoke only; this does not replace authorization ticket semantic validation, real remote transfer, artifact-store ingestion, cleanup accounting, or compute-run registry persistence.
+- Allowed action mode: `repair_allowed`.
+
+Completion standard:
+
+- `chem_compute_real_run_collect` still plans or dry-runs collection without remote transfer side effects where appropriate.
+- `chem_compute_real_run_collect` keeps missing inline authorization as a collect blocker when no ticket is supplied for remote transfer.
+- `chem_compute_real_run_collect` returns `BLOCK` with `authorization_ticket_path_missing` and no remote artifact transfer when an explicit ticket path is missing.
+- Installed Codex MCP runtime is synchronized and proves the same blocker behavior for VASP and Gaussian.
+
+Verification:
+
+- RED/GREEN focused router lifecycle collect test.
+- Adjacent lifecycle/collect selector.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check tools\mcp\chem_mcp_server.py packages\chem_compute_core\tests\test_project_mcp_router.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall tools\mcp`
+- `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\mcp\install_local_codex_mcp.ps1 -RepoRoot D:\SYSTEM\Desktop\chem_compute_codex_workspace -UpdateConfig -ConfigProfile router`
+- Installed runtime direct-call smoke for VASP/Gaussian collect missing-ticket blockers.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if the repair requires SSH, SLURM, remote mutation, real VASP/Gaussian execution, final input approval, persistent artifact/ref stores, evidence packet construction, claim release, or scientific success promotion.
+
+### TASK-0126 MCP real-run submit authorization path blocker
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `tools/mcp/README.md`
+- `C:\Users\yangz\.codex\attachments\3ebe305e-6412-4ce0-b26a-b3ae416ef231\goal-objective.md`
+- `D:\SYSTEM\Desktop\ChemCompute_MCP_GitHub_References\ChemCompute_MCP_Optimization_Analysis.md`
+
+Readiness note:
+
+- Task type: `L1_repair` for a focused MCP router submit-lifecycle repair after `TASK-0125`.
+- Dependency gate: pass for reusing existing VASP/Gaussian submit tools and the real-run submit facade; fail for real compute, remote mutation in tests, persistent artifact/ref stores, final input approval, evidence packet construction, claim release, scientific acceptance, or capability promotion.
+- Closure gate: improves the real-run submit lifecycle by requiring an existing authorization ticket file before an explicit VASP/Gaussian submit request can reach scheduler submit tools.
+- Mock/dry-run debt gate: local fixture and installed-router smoke only; this does not replace authorization ticket semantic validation, real scheduler submission, remote staging, cleanup accounting, or compute-run registry persistence.
+- Allowed action mode: `repair_allowed`.
+
+Completion standard:
+
+- `chem_compute_real_run_submit` still plans VASP/Gaussian submission without side effects when `execute` is absent or false.
+- `chem_compute_real_run_submit` keeps missing inline authorization as a delegated submit blocker when no ticket is supplied.
+- `chem_compute_real_run_submit` returns `BLOCK` with `authorization_ticket_path_missing` and no scheduler submit when an explicit ticket path is missing.
+- Installed Codex MCP runtime is synchronized and proves the same blocker behavior.
+
+Verification:
+
+- RED/GREEN focused router preflight/submit test.
+- Adjacent lifecycle selector for preflight/submit plus lifecycle facade tests.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check tools\mcp\chem_mcp_server.py packages\chem_compute_core\tests\test_project_mcp_router.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall tools\mcp`
+- `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\mcp\install_local_codex_mcp.ps1 -RepoRoot D:\SYSTEM\Desktop\chem_compute_codex_workspace -UpdateConfig -ConfigProfile router`
+- Installed runtime direct-call smoke for submit missing-ticket blocker.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if the repair requires SSH, SLURM, remote mutation, real VASP/Gaussian execution, final input approval, persistent artifact/ref stores, evidence packet construction, claim release, or scientific success promotion.
+
+### TASK-0125 MCP real-run cancel authorization path blocker
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `tools/mcp/README.md`
+- `C:\Users\yangz\.codex\attachments\3ebe305e-6412-4ce0-b26a-b3ae416ef231\goal-objective.md`
+- `D:\SYSTEM\Desktop\ChemCompute_MCP_GitHub_References\ChemCompute_MCP_Optimization_Analysis.md`
+
+Readiness note:
+
+- Task type: `L1_repair` for a focused MCP router lifecycle repair after `TASK-0124`.
+- Dependency gate: pass for reusing the existing Gaussian cancel tool and real-run cancel facade; fail for real compute, remote mutation in tests, persistent artifact/ref stores, final input approval, evidence packet construction, claim release, scientific acceptance, or capability promotion.
+- Closure gate: improves the real-run cancel lifecycle by requiring an existing authorization ticket file before an explicit cancel request can reach the remote scheduler mutation tool.
+- Mock/dry-run debt gate: local fixture and installed-router smoke only; this does not replace authorization ticket semantic validation, real scheduler cancellation, cleanup accounting, or compute-run registry persistence.
+- Allowed action mode: `repair_allowed`.
+
+Completion standard:
+
+- `chem_compute_real_run_cancel` still plans Gaussian cancellation without side effects when `execute` is absent or false.
+- `chem_compute_real_run_cancel` returns the existing authorization-required blocker when no ticket is supplied.
+- `chem_compute_real_run_cancel` returns `BLOCK` with `authorization_ticket_path_missing` and no remote scheduler mutation when an explicit ticket path is missing.
+- VASP cancel remains a standard MCP acceptance gap until a registered VASP cancel tool exists.
+- Installed Codex MCP runtime is synchronized and proves the same planned/blocker behavior.
+
+Verification:
+
+- RED/GREEN focused router record/cancel test.
+- Adjacent lifecycle selector for record/cancel plus lifecycle facade tests.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check tools\mcp\chem_mcp_server.py packages\chem_compute_core\tests\test_project_mcp_router.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall tools\mcp`
+- `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\mcp\install_local_codex_mcp.ps1 -RepoRoot D:\SYSTEM\Desktop\chem_compute_codex_workspace -UpdateConfig -ConfigProfile router`
+- Installed runtime direct-call smoke for cancel plan and missing-ticket blocker.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if the repair requires SSH, SLURM, remote mutation, real VASP/Gaussian execution, final input approval, persistent artifact/ref stores, evidence packet construction, claim release, or scientific success promotion.
+
+### TASK-0122 MCP real-run parse input and exception blockers
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `tools/mcp/README.md`
+- `C:\Users\yangz\.codex\attachments\3ebe305e-6412-4ce0-b26a-b3ae416ef231\goal-objective.md`
+- `D:\SYSTEM\Desktop\ChemCompute_MCP_GitHub_References\ChemCompute_MCP_Optimization_Analysis.md`
+
+Readiness note:
+
+- Task type: `L1_repair` for a focused MCP router repair after `TASK-0121`.
+- Dependency gate: pass for reusing existing parser routes and router lifecycle responses; fail for real compute, artifact/evidence stores, final input approval, claim release, or capability promotion.
+- Closure gate: improves the real-run parse lifecycle by replacing handler crashes and missing-input ambiguity with structured `BLOCK` responses.
+- Mock/dry-run debt gate: local fixture and installed-router smoke only; this does not replace authorized remote artifact collection, full parser quality gates, or evidence packet construction.
+- Allowed action mode: `repair_allowed`.
+
+Completion standard:
+
+- Gaussian parse without `path` or `log_text` returns `BLOCK` with a parse-input gap instead of raising an exception.
+- VASP parse without `path` returns `BLOCK` with a parse-input gap.
+- Delegated parser exceptions return structured `BLOCK` with target exception details and non-promotion flags.
+- Installed Codex MCP runtime is synchronized and proves the same blocker behavior.
+
+Verification:
+
+- RED/GREEN focused router lifecycle parse test.
+- Direct source smoke for Gaussian missing input, VASP missing input, and VASP missing file exception.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check tools\mcp\chem_mcp_server.py packages\chem_compute_core\tests\test_project_mcp_router.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall tools\mcp`
+- `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\mcp\install_local_codex_mcp.ps1 -RepoRoot D:\SYSTEM\Desktop\chem_compute_codex_workspace -UpdateConfig -ConfigProfile router`
+- Installed runtime direct-call smoke for parse blockers.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if the repair requires SSH, SLURM, remote mutation, real VASP/Gaussian execution, final input approval, persistent artifact/ref stores, evidence packet construction, claim release, or scientific success promotion.

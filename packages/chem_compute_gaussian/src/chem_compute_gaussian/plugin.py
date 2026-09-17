@@ -5,9 +5,7 @@ from pathlib import Path
 from chem_compute_core.contracts import (
     AnalysisResult,
     ArtifactBundle,
-    ArtifactStore,
     CalculationTask,
-    ComputeAuthorization,
     EngineFamily,
     FailureRecord,
     GateResult,
@@ -16,11 +14,20 @@ from chem_compute_core.contracts import (
     ParsedResult,
     ProbeResult,
     RecoveryPlan,
-    RunHandle,
-    Runner,
-    RunObservation,
+    RunnerArtifactCollectionRequest,
+    RunnerArtifactCollectionResult,
+    RunnerPollRequest,
+    RunnerPort,
+    RunnerQueueStatus,
+    RunnerSubmitRequest,
+    RunnerSubmitResult,
     RuntimeContext,
     Severity,
+)
+
+from chem_compute_gaussian.postprocess import (
+    GaussianPostprocessRunnerPackage,
+    dispatch_gaussian_postprocess_node,
 )
 
 
@@ -42,20 +49,25 @@ class GaussianEngine:
     def render_inputs(self, task: CalculationTask, workdir: Path) -> MaterializedInputBundle:
         return MaterializedInputBundle(task_id=task.task_id, workdir=workdir)
 
-    def submit(
-        self, bundle: MaterializedInputBundle, runner: Runner, authorization: ComputeAuthorization
-    ) -> RunHandle:
-        return runner.submit(bundle, authorization)
+    def submit(self, request: RunnerSubmitRequest, runner: RunnerPort) -> RunnerSubmitResult:
+        return runner.submit(request)
 
-    def observe(self, handle: RunHandle) -> RunObservation:
-        return RunObservation(
-            run_id=handle.run_id,
-            status="unknown",
-            message="runner-owned observation not implemented in stub",
-        )
+    def submit_postprocess(
+        self,
+        package: GaussianPostprocessRunnerPackage,
+        runner: RunnerPort,
+    ) -> RunnerSubmitResult:
+        return dispatch_gaussian_postprocess_node(package, runner)
 
-    def collect(self, handle: RunHandle, artifact_store: ArtifactStore) -> ArtifactBundle:
-        return ArtifactBundle(run_id=handle.run_id)
+    def observe(self, request: RunnerPollRequest, runner: RunnerPort) -> RunnerQueueStatus:
+        return runner.poll(request)
+
+    def collect(
+        self,
+        request: RunnerArtifactCollectionRequest,
+        runner: RunnerPort,
+    ) -> RunnerArtifactCollectionResult:
+        return runner.collect_artifacts(request)
 
     def parse(self, artifacts: ArtifactBundle) -> ParsedResult:
         return ParsedResult(task_id="unknown", parser_id=f"{self.engine_id}.stub_parser", data={})

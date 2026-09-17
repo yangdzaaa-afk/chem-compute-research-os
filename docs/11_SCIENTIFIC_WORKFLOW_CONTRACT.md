@@ -21,6 +21,25 @@ A method profile is a versioned scientific configuration. It must include:
 - recommended citations or documentation sources
 - owner/reviewer
 
+## Scientific decision admission
+
+`chem_compute_campaign.scientific_decision.v1` is the campaign-owned contract between selected workflow scoring and ResearchDecisionPackage compilation.
+
+- Callers must provide explicit `MethodDecisionModel`, `ModelingDecisionModel`, and `ParameterDecisionSetModel` objects.
+- Selected and rejected method profiles must use numeric `.vN` versions.
+- Decision admission must bind the selected workflow, method profile, model assumptions, parameter domain/values, and source records before creating the aggregate decision.
+- The selector must not choose the first candidate method, hard-code parameter values, synthesize evidence, or create rule/default parameter-source records.
+- Missing parameter authority, unresolved modeling choices, or explicit approval requirements block real execution and final-input compilation.
+- Copied Pydantic objects must be reconstructed and revalidated at decision and package-compilation trust boundaries.
+
+This contract is local decision-admission evidence only. It does not approve a final input, compile the evidence/recovery-complete executable TaskGraph mainline, authorize execution, validate science, release a claim, or promote a capability.
+
+## Evidence-bound TaskGraph admission
+
+Before executable planning, `ResearchDecisionPackageModel` must be bound to explicit source routes, captured decision sources, evidence packages and records, recovery refs, provenance refs, and a canonical evidence-binding digest. Only this evidence-bound form may enter `chem_compute_campaign.research_decision_task_graph.v1`.
+
+An unbound package, copied or tampered package, raw `CampaignSpec`, or handwritten domain-node mapping must fail closed. The resulting typed TaskGraph retains complete decision, evidence, recovery, and provenance refs on every node, marks only the engine task plan executable, and remains neither final-input approval nor execution approval.
+
 ## Structure and molecule normalization
 
 Before compute planning, structures must be normalized with explicit records for:

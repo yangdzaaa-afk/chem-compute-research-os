@@ -1,0 +1,1407 @@
+{
+  "generated_at": "2026-09-12T03:40:38+00:00",
+  "source_path": "D:\\SYSTEM\\Desktop\\ChemCompute_终态设计文档树\\08_实施规格\\IMPLEMENTATION_QUEUE.yaml",
+  "task_count": 21,
+  "next_batch": {
+    "selected": [
+      {
+        "order": 1,
+        "batch_group": 1,
+        "task_id": "TASK-001-core-001",
+        "slice_id": "SLICE-CORE-001",
+        "capability_id": "capability.core.authoritative_state_models",
+        "owner_package": "chem_compute_core",
+        "status": "planned_not_implemented",
+        "status_bucket": "todo",
+        "dependency_ids": [],
+        "dependency_ready": true,
+        "missing_dependencies": [],
+        "target_files": [
+          "packages/chem_compute_core/src/chem_compute_core/models_state.py",
+          "packages/chem_compute_campaign/src/chem_compute_campaign/models.py",
+          "packages/chem_compute_campaign/src/chem_compute_campaign/task_graph.py"
+        ],
+        "tests": [
+          "packages/chem_compute_core/tests/test_authoritative_state_models.py"
+        ],
+        "fixtures": [
+          "fixtures/core/mission_campaign_taskgraph_minimal.json"
+        ],
+        "required_command": "uv run pytest packages/chem_compute_core/tests/test_authoritative_state_models.py -q",
+        "required_classes": [
+          "MissionModel",
+          "CampaignModel",
+          "TaskGraphModel",
+          "TaskNodeModel"
+        ],
+        "required_functions": [
+          "build_mission_model_from_request",
+          "build_campaign_seed",
+          "build_task_graph_seed",
+          "build_task_node"
+        ],
+        "expected_outputs": [
+          "MissionModel",
+          "CampaignModel",
+          "TaskGraphModel",
+          "TaskNodeModel"
+        ],
+        "stop_conditions": [
+          "acceptance matrix entry missing",
+          "slice function signature missing",
+          "legacy anchor unresolved",
+          "OSS version/license verification required for dependency use",
+          "implementation attempts promotion or final success wording"
+        ],
+        "forbidden_side_effects": [
+          "network_call",
+          "remote_scheduler_submit",
+          "filesystem_write_outside_declared_temp_fixture",
+          "ledger_mutation_without_authorization",
+          "claim_release",
+          "capability_registry_promotion"
+        ],
+        "legacy_anchor_ids": [
+          "legacy.vasp.task_runtime.transition",
+          "legacy.cas_research_os.workflow.state_objects"
+        ],
+        "oss_reference_ids": [
+          "oss.aiida.semantic_reference"
+        ],
+        "slice_card": "08_实施规格/04_SLICE_CARDS/SLICE-CORE-001-authoritative-state-models.md",
+        "codex_prompt": "08_实施规格/09_CODEX_SLICE_PROMPTS/PROMPT-SLICE-CORE-001.md",
+        "acceptance_matrix_ref": "capability.core.authoritative_state_models",
+        "local_result_boundary": "fixture/dry-run/parser-replay/local-preview only; no final success, no accepted claim, no capability promotion"
+      },
+      {
+        "order": 2,
+        "batch_group": 1,
+        "task_id": "TASK-002-core-002",
+        "slice_id": "SLICE-CORE-002",
+        "capability_id": "capability.core.authorization_ticket",
+        "owner_package": "chem_compute_core",
+        "status": "planned_not_implemented",
+        "status_bucket": "todo",
+        "dependency_ids": [],
+        "dependency_ready": true,
+        "missing_dependencies": [],
+        "target_files": [
+          "packages/chem_compute_core/src/chem_compute_core/authorization.py"
+        ],
+        "tests": [
+          "packages/chem_compute_core/tests/test_authorization_ticket.py"
+        ],
+        "fixtures": [
+          "fixtures/core/authorization_ticket_minimal.json"
+        ],
+        "required_command": "uv run pytest packages/chem_compute_core/tests/test_authorization_ticket.py -q",
+        "required_classes": [
+          "ApprovalRequestModel",
+          "ApprovalDecisionModel",
+          "AuthorizationTicketModel"
+        ],
+        "required_functions": [
+          "build_approval_request",
+          "record_approval_decision",
+          "issue_authorization_ticket_from_decision"
+        ],
+        "expected_outputs": [
+          "ApprovalRequestModel",
+          "ApprovalDecisionModel",
+          "AuthorizationTicketModel"
+        ],
+        "stop_conditions": [
+          "acceptance matrix entry missing",
+          "slice function signature missing",
+          "legacy anchor unresolved",
+          "OSS version/license verification required for dependency use",
+          "implementation attempts promotion or final success wording"
+        ],
+        "forbidden_side_effects": [
+          "network_call",
+          "remote_scheduler_submit",
+          "filesystem_write_outside_declared_temp_fixture",
+          "ledger_mutation_without_authorization",
+          "claim_release",
+          "capability_registry_promotion"
+        ],
+        "legacy_anchor_ids": [
+          "legacy.md.execution_authorization.build_decision",
+          "legacy.cas_research_os.governance.side_effect_policy"
+        ],
+        "oss_reference_ids": [],
+        "slice_card": "08_实施规格/04_SLICE_CARDS/SLICE-CORE-002-authorization-ticket.md",
+        "codex_prompt": "08_实施规格/09_CODEX_SLICE_PROMPTS/PROMPT-SLICE-CORE-002.md",
+        "acceptance_matrix_ref": "capability.core.authorization_ticket",
+        "local_result_boundary": "fixture/dry-run/parser-replay/local-preview only; no final success, no accepted claim, no capability promotion"
+      }
+    ],
+    "reason": "selected batch_group=1; 2 eligible item(s) before next dependency or risk boundary; fewer than 3 same-group items are currently eligible",
+    "eligible_count": 2
+  },
+  "tasks": [
+    {
+      "order": 1,
+      "batch_group": 1,
+      "task_id": "TASK-001-core-001",
+      "slice_id": "SLICE-CORE-001",
+      "capability_id": "capability.core.authoritative_state_models",
+      "owner_package": "chem_compute_core",
+      "status": "planned_not_implemented",
+      "status_bucket": "todo",
+      "dependency_ids": [],
+      "dependency_ready": true,
+      "missing_dependencies": [],
+      "target_files": [
+        "packages/chem_compute_core/src/chem_compute_core/models_state.py",
+        "packages/chem_compute_campaign/src/chem_compute_campaign/models.py",
+        "packages/chem_compute_campaign/src/chem_compute_campaign/task_graph.py"
+      ],
+      "tests": [
+        "packages/chem_compute_core/tests/test_authoritative_state_models.py"
+      ],
+      "fixtures": [
+        "fixtures/core/mission_campaign_taskgraph_minimal.json"
+      ],
+      "required_command": "uv run pytest packages/chem_compute_core/tests/test_authoritative_state_models.py -q",
+      "required_classes": [
+        "MissionModel",
+        "CampaignModel",
+        "TaskGraphModel",
+        "TaskNodeModel"
+      ],
+      "required_functions": [
+        "build_mission_model_from_request",
+        "build_campaign_seed",
+        "build_task_graph_seed",
+        "build_task_node"
+      ],
+      "expected_outputs": [
+        "MissionModel",
+        "CampaignModel",
+        "TaskGraphModel",
+        "TaskNodeModel"
+      ],
+      "stop_conditions": [
+        "acceptance matrix entry missing",
+        "slice function signature missing",
+        "legacy anchor unresolved",
+        "OSS version/license verification required for dependency use",
+        "implementation attempts promotion or final success wording"
+      ],
+      "forbidden_side_effects": [
+        "network_call",
+        "remote_scheduler_submit",
+        "filesystem_write_outside_declared_temp_fixture",
+        "ledger_mutation_without_authorization",
+        "claim_release",
+        "capability_registry_promotion"
+      ],
+      "legacy_anchor_ids": [
+        "legacy.vasp.task_runtime.transition",
+        "legacy.cas_research_os.workflow.state_objects"
+      ],
+      "oss_reference_ids": [
+        "oss.aiida.semantic_reference"
+      ],
+      "slice_card": "08_实施规格/04_SLICE_CARDS/SLICE-CORE-001-authoritative-state-models.md",
+      "codex_prompt": "08_实施规格/09_CODEX_SLICE_PROMPTS/PROMPT-SLICE-CORE-001.md",
+      "acceptance_matrix_ref": "capability.core.authoritative_state_models",
+      "local_result_boundary": "fixture/dry-run/parser-replay/local-preview only; no final success, no accepted claim, no capability promotion"
+    },
+    {
+      "order": 2,
+      "batch_group": 1,
+      "task_id": "TASK-002-core-002",
+      "slice_id": "SLICE-CORE-002",
+      "capability_id": "capability.core.authorization_ticket",
+      "owner_package": "chem_compute_core",
+      "status": "planned_not_implemented",
+      "status_bucket": "todo",
+      "dependency_ids": [],
+      "dependency_ready": true,
+      "missing_dependencies": [],
+      "target_files": [
+        "packages/chem_compute_core/src/chem_compute_core/authorization.py"
+      ],
+      "tests": [
+        "packages/chem_compute_core/tests/test_authorization_ticket.py"
+      ],
+      "fixtures": [
+        "fixtures/core/authorization_ticket_minimal.json"
+      ],
+      "required_command": "uv run pytest packages/chem_compute_core/tests/test_authorization_ticket.py -q",
+      "required_classes": [
+        "ApprovalRequestModel",
+        "ApprovalDecisionModel",
+        "AuthorizationTicketModel"
+      ],
+      "required_functions": [
+        "build_approval_request",
+        "record_approval_decision",
+        "issue_authorization_ticket_from_decision"
+      ],
+      "expected_outputs": [
+        "ApprovalRequestModel",
+        "ApprovalDecisionModel",
+        "AuthorizationTicketModel"
+      ],
+      "stop_conditions": [
+        "acceptance matrix entry missing",
+        "slice function signature missing",
+        "legacy anchor unresolved",
+        "OSS version/license verification required for dependency use",
+        "implementation attempts promotion or final success wording"
+      ],
+      "forbidden_side_effects": [
+        "network_call",
+        "remote_scheduler_submit",
+        "filesystem_write_outside_declared_temp_fixture",
+        "ledger_mutation_without_authorization",
+        "claim_release",
+        "capability_registry_promotion"
+      ],
+      "legacy_anchor_ids": [
+        "legacy.md.execution_authorization.build_decision",
+        "legacy.cas_research_os.governance.side_effect_policy"
+      ],
+      "oss_reference_ids": [],
+      "slice_card": "08_实施规格/04_SLICE_CARDS/SLICE-CORE-002-authorization-ticket.md",
+      "codex_prompt": "08_实施规格/09_CODEX_SLICE_PROMPTS/PROMPT-SLICE-CORE-002.md",
+      "acceptance_matrix_ref": "capability.core.authorization_ticket",
+      "local_result_boundary": "fixture/dry-run/parser-replay/local-preview only; no final success, no accepted claim, no capability promotion"
+    },
+    {
+      "order": 3,
+      "batch_group": 2,
+      "task_id": "TASK-003-core-003",
+      "slice_id": "SLICE-CORE-003",
+      "capability_id": "capability.core.artifact_provenance_receipt",
+      "owner_package": "chem_compute_core",
+      "status": "planned_not_implemented",
+      "status_bucket": "todo",
+      "dependency_ids": [
+        "capability.core.authoritative_state_models"
+      ],
+      "dependency_ready": false,
+      "missing_dependencies": [
+        "capability.core.authoritative_state_models"
+      ],
+      "target_files": [
+        "packages/chem_compute_core/src/chem_compute_core/artifact_provenance.py",
+        "packages/chem_compute_core/src/chem_compute_core/provenance_events.py"
+      ],
+      "tests": [
+        "packages/chem_compute_core/tests/test_artifact_provenance_receipt.py"
+      ],
+      "fixtures": [
+        "fixtures/core/artifact_provenance_minimal.json"
+      ],
+      "required_command": "uv run pytest packages/chem_compute_core/tests/test_artifact_provenance_receipt.py -q",
+      "required_classes": [
+        "ArtifactReceiptModel",
+        "ProvenanceEventModel"
+      ],
+      "required_functions": [
+        "build_artifact_receipt",
+        "build_provenance_event"
+      ],
+      "expected_outputs": [
+        "ArtifactReceiptModel",
+        "ProvenanceEventModel"
+      ],
+      "stop_conditions": [
+        "acceptance matrix entry missing",
+        "slice function signature missing",
+        "legacy anchor unresolved",
+        "OSS version/license verification required for dependency use",
+        "implementation attempts promotion or final success wording"
+      ],
+      "forbidden_side_effects": [
+        "network_call",
+        "remote_scheduler_submit",
+        "filesystem_write_outside_declared_temp_fixture",
+        "ledger_mutation_without_authorization",
+        "claim_release",
+        "capability_registry_promotion"
+      ],
+      "legacy_anchor_ids": [
+        "legacy.gaussian.remote_action_service.record",
+        "legacy.vasp.task_runtime.transition"
+      ],
+      "oss_reference_ids": [
+        "oss.aiida.semantic_reference"
+      ],
+      "slice_card": "08_实施规格/04_SLICE_CARDS/SLICE-CORE-003-artifact-provenance-receipt.md",
+      "codex_prompt": "08_实施规格/09_CODEX_SLICE_PROMPTS/PROMPT-SLICE-CORE-003.md",
+      "acceptance_matrix_ref": "capability.core.artifact_provenance_receipt",
+      "local_result_boundary": "fixture/dry-run/parser-replay/local-preview only; no final success, no accepted claim, no capability promotion"
+    },
+    {
+      "order": 4,
+      "batch_group": 2,
+      "task_id": "TASK-004-campaign-001",
+      "slice_id": "SLICE-CAMPAIGN-001",
+      "capability_id": "capability.campaign.mission_service",
+      "owner_package": "chem_compute_campaign",
+      "status": "planned_not_implemented",
+      "status_bucket": "todo",
+      "dependency_ids": [
+        "capability.core.authoritative_state_models"
+      ],
+      "dependency_ready": false,
+      "missing_dependencies": [
+        "capability.core.authoritative_state_models"
+      ],
+      "target_files": [
+        "packages/chem_compute_campaign/src/chem_compute_campaign/mission_service.py",
+        "packages/chem_compute_campaign/src/chem_compute_campaign/models.py",
+        "packages/chem_compute_campaign/src/chem_compute_campaign/task_graph.py"
+      ],
+      "tests": [
+        "packages/chem_compute_campaign/tests/test_mission_service.py"
+      ],
+      "fixtures": [
+        "fixtures/campaign/minimal_mission_seed.json"
+      ],
+      "required_command": "uv run pytest packages/chem_compute_campaign/tests/test_mission_service.py -q",
+      "required_classes": [
+        "MissionDraft",
+        "MissionSeedReceipt",
+        "CampaignModel",
+        "TaskGraphModel"
+      ],
+      "required_functions": [
+        "build_mission_draft",
+        "build_mission_seed"
+      ],
+      "expected_outputs": [
+        "MissionDraft",
+        "CampaignModel",
+        "TaskGraphModel"
+      ],
+      "stop_conditions": [
+        "acceptance matrix entry missing",
+        "slice function signature missing",
+        "legacy anchor unresolved",
+        "OSS version/license verification required for dependency use",
+        "implementation attempts promotion or final success wording"
+      ],
+      "forbidden_side_effects": [
+        "network_call",
+        "remote_scheduler_submit",
+        "filesystem_write_outside_declared_temp_fixture",
+        "ledger_mutation_without_authorization",
+        "claim_release",
+        "capability_registry_promotion"
+      ],
+      "legacy_anchor_ids": [
+        "legacy.ml.orchestration.run_curated_local_research_sequence",
+        "legacy.vasp.mission_control_loop.seed_plan"
+      ],
+      "oss_reference_ids": [
+        "oss.jobflow.semantic_reference"
+      ],
+      "slice_card": "08_实施规格/04_SLICE_CARDS/SLICE-CAMPAIGN-001-mission-service.md",
+      "codex_prompt": "08_实施规格/09_CODEX_SLICE_PROMPTS/PROMPT-SLICE-CAMPAIGN-001.md",
+      "acceptance_matrix_ref": "capability.campaign.mission_service",
+      "local_result_boundary": "fixture/dry-run/parser-replay/local-preview only; no final success, no accepted claim, no capability promotion"
+    },
+    {
+      "order": 5,
+      "batch_group": 2,
+      "task_id": "TASK-005-lit-001",
+      "slice_id": "SLICE-LIT-001",
+      "capability_id": "capability.lit.source_route_and_quality",
+      "owner_package": "chem_compute_lit",
+      "status": "planned_not_implemented",
+      "status_bucket": "todo",
+      "dependency_ids": [
+        "capability.core.authoritative_state_models"
+      ],
+      "dependency_ready": false,
+      "missing_dependencies": [
+        "capability.core.authoritative_state_models"
+      ],
+      "target_files": [
+        "packages/chem_compute_lit/src/chem_compute_lit/source_route.py",
+        "packages/chem_compute_lit/src/chem_compute_lit/source_quality.py"
+      ],
+      "tests": [
+        "packages/chem_compute_lit/tests/test_source_route.py"
+      ],
+      "fixtures": [
+        "fixtures/lit/source_route_minimal.json"
+      ],
+      "required_command": "uv run pytest packages/chem_compute_lit/tests/test_source_route.py -q",
+      "required_classes": [
+        "SourceRoutePackage",
+        "SourceQualityGate"
+      ],
+      "required_functions": [
+        "build_source_route_package",
+        "evaluate_source_quality_gate"
+      ],
+      "expected_outputs": [
+        "SourceRoutePackage",
+        "SourceQualityGate"
+      ],
+      "stop_conditions": [
+        "acceptance matrix entry missing",
+        "slice function signature missing",
+        "legacy anchor unresolved",
+        "OSS version/license verification required for dependency use",
+        "implementation attempts promotion or final success wording"
+      ],
+      "forbidden_side_effects": [
+        "network_call",
+        "remote_scheduler_submit",
+        "filesystem_write_outside_declared_temp_fixture",
+        "ledger_mutation_without_authorization",
+        "claim_release",
+        "capability_registry_promotion"
+      ],
+      "legacy_anchor_ids": [
+        "legacy.ml.literature.source_route",
+        "legacy.gaussian.tool_catalog.capability_rows"
+      ],
+      "oss_reference_ids": [],
+      "slice_card": "08_实施规格/04_SLICE_CARDS/SLICE-LIT-001-source-route-and-quality-gate.md",
+      "codex_prompt": "08_实施规格/09_CODEX_SLICE_PROMPTS/PROMPT-SLICE-LIT-001.md",
+      "acceptance_matrix_ref": "capability.lit.source_route_and_quality",
+      "local_result_boundary": "fixture/dry-run/parser-replay/local-preview only; no final success, no accepted claim, no capability promotion"
+    },
+    {
+      "order": 6,
+      "batch_group": 2,
+      "task_id": "TASK-006-ops-001",
+      "slice_id": "SLICE-OPS-001",
+      "capability_id": "capability.ops.repair_admission_and_reentry",
+      "owner_package": "chem_compute_ops",
+      "status": "planned_not_implemented",
+      "status_bucket": "todo",
+      "dependency_ids": [
+        "capability.core.authoritative_state_models",
+        "capability.core.authorization_ticket"
+      ],
+      "dependency_ready": false,
+      "missing_dependencies": [
+        "capability.core.authoritative_state_models",
+        "capability.core.authorization_ticket"
+      ],
+      "target_files": [
+        "packages/chem_compute_ops/src/chem_compute_ops/repair_ops.py",
+        "packages/chem_compute_core/src/chem_compute_core/repair_contracts.py"
+      ],
+      "tests": [
+        "packages/chem_compute_ops/tests/test_repair_admission.py"
+      ],
+      "fixtures": [
+        "fixtures/ops/repair_admission_minimal.json"
+      ],
+      "required_command": "uv run pytest packages/chem_compute_ops/tests/test_repair_admission.py -q",
+      "required_classes": [
+        "RepairAdmissionRecordModel",
+        "RepairAttemptModel",
+        "ReentryDecisionModel"
+      ],
+      "required_functions": [
+        "admit_repair_branch",
+        "record_repair_attempt",
+        "record_reentry_decision"
+      ],
+      "expected_outputs": [
+        "RepairAdmissionRecordModel",
+        "RepairAttemptModel",
+        "ReentryDecisionModel"
+      ],
+      "stop_conditions": [
+        "acceptance matrix entry missing",
+        "slice function signature missing",
+        "legacy anchor unresolved",
+        "OSS version/license verification required for dependency use",
+        "implementation attempts promotion or final success wording"
+      ],
+      "forbidden_side_effects": [
+        "network_call",
+        "remote_scheduler_submit",
+        "filesystem_write_outside_declared_temp_fixture",
+        "ledger_mutation_without_authorization",
+        "claim_release",
+        "capability_registry_promotion"
+      ],
+      "legacy_anchor_ids": [
+        "legacy.ml.repo_patch.generate_repo_patch",
+        "legacy.ml.sandbox_provider.sandbox_flow"
+      ],
+      "oss_reference_ids": [
+        "oss.custodian.semantic_reference"
+      ],
+      "slice_card": "08_实施规格/04_SLICE_CARDS/SLICE-OPS-001-repair-admission-and-reentry.md",
+      "codex_prompt": "08_实施规格/09_CODEX_SLICE_PROMPTS/PROMPT-SLICE-OPS-001.md",
+      "acceptance_matrix_ref": "capability.ops.repair_admission_and_reentry",
+      "local_result_boundary": "fixture/dry-run/parser-replay/local-preview only; no final success, no accepted claim, no capability promotion"
+    },
+    {
+      "order": 7,
+      "batch_group": 3,
+      "task_id": "TASK-007-know-001",
+      "slice_id": "SLICE-KNOW-001",
+      "capability_id": "capability.knowledge.evidence_and_claim_basics",
+      "owner_package": "chem_compute_knowledge",
+      "status": "planned_not_implemented",
+      "status_bucket": "todo",
+      "dependency_ids": [
+        "capability.core.artifact_provenance_receipt"
+      ],
+      "dependency_ready": false,
+      "missing_dependencies": [
+        "capability.core.artifact_provenance_receipt"
+      ],
+      "target_files": [
+        "packages/chem_compute_knowledge/src/chem_compute_knowledge/evidence_service.py",
+        "packages/chem_compute_knowledge/src/chem_compute_knowledge/claim_service.py"
+      ],
+      "tests": [
+        "packages/chem_compute_knowledge/tests/test_evidence_and_claim_basics.py"
+      ],
+      "fixtures": [
+        "fixtures/knowledge/evidence_claim_minimal.json"
+      ],
+      "required_command": "uv run pytest packages/chem_compute_knowledge/tests/test_evidence_and_claim_basics.py -q",
+      "required_classes": [
+        "EvidenceRecordModel",
+        "ClaimModel"
+      ],
+      "required_functions": [
+        "build_evidence_record",
+        "build_draft_claim"
+      ],
+      "expected_outputs": [
+        "EvidenceRecordModel",
+        "ClaimModel"
+      ],
+      "stop_conditions": [
+        "acceptance matrix entry missing",
+        "slice function signature missing",
+        "legacy anchor unresolved",
+        "OSS version/license verification required for dependency use",
+        "implementation attempts promotion or final success wording"
+      ],
+      "forbidden_side_effects": [
+        "network_call",
+        "remote_scheduler_submit",
+        "filesystem_write_outside_declared_temp_fixture",
+        "ledger_mutation_without_authorization",
+        "claim_release",
+        "capability_registry_promotion"
+      ],
+      "legacy_anchor_ids": [
+        "legacy.ml.knowledge.evidence_paths"
+      ],
+      "oss_reference_ids": [],
+      "slice_card": "08_实施规格/04_SLICE_CARDS/SLICE-KNOW-001-evidence-and-claim-basics.md",
+      "codex_prompt": "08_实施规格/09_CODEX_SLICE_PROMPTS/PROMPT-SLICE-KNOW-001.md",
+      "acceptance_matrix_ref": "capability.knowledge.evidence_and_claim_basics",
+      "local_result_boundary": "fixture/dry-run/parser-replay/local-preview only; no final success, no accepted claim, no capability promotion"
+    },
+    {
+      "order": 8,
+      "batch_group": 4,
+      "task_id": "TASK-C2-001-research-question",
+      "slice_id": "C2-RESEARCH-001",
+      "capability_id": "capability.research.question_intake",
+      "owner_package": "chem_compute_campaign",
+      "status": "planned_not_implemented",
+      "status_bucket": "todo",
+      "dependency_ids": [
+        "capability.campaign.mission_service"
+      ],
+      "dependency_ready": false,
+      "missing_dependencies": [
+        "capability.campaign.mission_service"
+      ],
+      "target_files": [
+        "packages/chem_compute_campaign/src/chem_compute_campaign/research_decision.py"
+      ],
+      "tests": [
+        "packages/chem_compute_campaign/tests/test_research_decision.py"
+      ],
+      "fixtures": [
+        "fixtures/campaign/research_question_adsorption.json",
+        "fixtures/campaign/research_question_ambiguous.json"
+      ],
+      "required_command": "uv run pytest packages/chem_compute_campaign/tests/test_research_decision.py -q",
+      "required_classes": [
+        "ResearchQuestionModel"
+      ],
+      "required_functions": [
+        "build_research_question_from_mission"
+      ],
+      "expected_outputs": [
+        "ResearchQuestionModel"
+      ],
+      "stop_conditions": [],
+      "forbidden_side_effects": [],
+      "legacy_anchor_ids": [],
+      "oss_reference_ids": [],
+      "slice_card": "",
+      "codex_prompt": "08_实施规格/08_CODEX_IMPLEMENTATION_PROMPT_TEMPLATE.md",
+      "acceptance_matrix_ref": "capability.research.question_intake",
+      "local_result_boundary": "ResearchQuestion fixture only; no route selection, final parameter decision, TaskGraph, execution, or scientific conclusion"
+    },
+    {
+      "order": 9,
+      "batch_group": 4,
+      "task_id": "TASK-C2-002-research-context",
+      "slice_id": "C2-RESEARCH-002",
+      "capability_id": "capability.research.context_package",
+      "owner_package": "chem_compute_campaign",
+      "status": "planned_not_implemented",
+      "status_bucket": "todo",
+      "dependency_ids": [
+        "capability.research.question_intake",
+        "capability.lit.source_route_and_quality"
+      ],
+      "dependency_ready": false,
+      "missing_dependencies": [
+        "capability.research.question_intake",
+        "capability.lit.source_route_and_quality"
+      ],
+      "target_files": [
+        "packages/chem_compute_campaign/src/chem_compute_campaign/research_decision.py"
+      ],
+      "tests": [
+        "packages/chem_compute_campaign/tests/test_research_decision.py"
+      ],
+      "fixtures": [
+        "fixtures/campaign/research_context_adsorption.json"
+      ],
+      "required_command": "uv run pytest packages/chem_compute_campaign/tests/test_research_decision.py -q",
+      "required_classes": [
+        "ResearchContextPackageModel"
+      ],
+      "required_functions": [
+        "infer_source_needs_for_research_question",
+        "build_research_context_package"
+      ],
+      "expected_outputs": [
+        "ResearchContextPackageModel"
+      ],
+      "stop_conditions": [],
+      "forbidden_side_effects": [],
+      "legacy_anchor_ids": [],
+      "oss_reference_ids": [],
+      "slice_card": "",
+      "codex_prompt": "08_实施规格/08_CODEX_IMPLEMENTATION_PROMPT_TEMPLATE.md",
+      "acceptance_matrix_ref": "capability.research.context_package",
+      "local_result_boundary": "context package is decision evidence input only; no selected route or execution success"
+    },
+    {
+      "order": 10,
+      "batch_group": 4,
+      "task_id": "TASK-C2-003-candidate-workflows",
+      "slice_id": "C2-RESEARCH-003",
+      "capability_id": "capability.research.candidate_workflows",
+      "owner_package": "chem_compute_campaign",
+      "status": "planned_not_implemented",
+      "status_bucket": "todo",
+      "dependency_ids": [
+        "capability.research.context_package"
+      ],
+      "dependency_ready": false,
+      "missing_dependencies": [
+        "capability.research.context_package"
+      ],
+      "target_files": [
+        "packages/chem_compute_campaign/src/chem_compute_campaign/research_decision.py"
+      ],
+      "tests": [
+        "packages/chem_compute_campaign/tests/test_research_decision.py"
+      ],
+      "fixtures": [
+        "fixtures/campaign/candidate_workflows_adsorption.json"
+      ],
+      "required_command": "uv run pytest packages/chem_compute_campaign/tests/test_research_decision.py -q",
+      "required_classes": [
+        "CandidateWorkflowSetModel"
+      ],
+      "required_functions": [
+        "generate_candidate_workflows"
+      ],
+      "expected_outputs": [
+        "CandidateWorkflowSetModel"
+      ],
+      "stop_conditions": [],
+      "forbidden_side_effects": [],
+      "legacy_anchor_ids": [],
+      "oss_reference_ids": [],
+      "slice_card": "",
+      "codex_prompt": "08_实施规格/08_CODEX_IMPLEMENTATION_PROMPT_TEMPLATE.md",
+      "acceptance_matrix_ref": "capability.research.candidate_workflows",
+      "local_result_boundary": "candidate workflows are route options only; no final decision or execution success"
+    },
+    {
+      "order": 11,
+      "batch_group": 4,
+      "task_id": "TASK-C2-004-workflow-scoring",
+      "slice_id": "C2-RESEARCH-004",
+      "capability_id": "capability.research.workflow_scoring",
+      "owner_package": "chem_compute_campaign",
+      "status": "planned_not_implemented",
+      "status_bucket": "todo",
+      "dependency_ids": [
+        "capability.research.candidate_workflows"
+      ],
+      "dependency_ready": false,
+      "missing_dependencies": [
+        "capability.research.candidate_workflows"
+      ],
+      "target_files": [
+        "packages/chem_compute_campaign/src/chem_compute_campaign/research_decision.py"
+      ],
+      "tests": [
+        "packages/chem_compute_campaign/tests/test_research_decision.py"
+      ],
+      "fixtures": [
+        "fixtures/campaign/workflow_score_adsorption.json"
+      ],
+      "required_command": "uv run pytest packages/chem_compute_campaign/tests/test_research_decision.py -q",
+      "required_classes": [
+        "WorkflowScoreMatrixModel"
+      ],
+      "required_functions": [
+        "score_candidate_workflows",
+        "select_candidate_workflow"
+      ],
+      "expected_outputs": [
+        "WorkflowScoreMatrixModel",
+        "SelectedWorkflowDecision"
+      ],
+      "stop_conditions": [],
+      "forbidden_side_effects": [],
+      "legacy_anchor_ids": [],
+      "oss_reference_ids": [],
+      "slice_card": "",
+      "codex_prompt": "08_实施规格/08_CODEX_IMPLEMENTATION_PROMPT_TEMPLATE.md",
+      "acceptance_matrix_ref": "capability.research.workflow_scoring",
+      "local_result_boundary": "score matrix is selection rationale only; no scientific conclusion or execution approval"
+    },
+    {
+      "order": 12,
+      "batch_group": 4,
+      "task_id": "TASK-C2-005-method-modeling-parameter",
+      "slice_id": "C2-RESEARCH-005",
+      "capability_id": "capability.research.method_modeling_parameter_decision",
+      "owner_package": "chem_compute_campaign",
+      "status": "planned_not_implemented",
+      "status_bucket": "todo",
+      "dependency_ids": [
+        "capability.research.workflow_scoring"
+      ],
+      "dependency_ready": false,
+      "missing_dependencies": [
+        "capability.research.workflow_scoring"
+      ],
+      "target_files": [
+        "packages/chem_compute_campaign/src/chem_compute_campaign/research_decision.py"
+      ],
+      "tests": [
+        "packages/chem_compute_campaign/tests/test_research_decision.py"
+      ],
+      "fixtures": [
+        "fixtures/campaign/method_modeling_parameter_adsorption.json"
+      ],
+      "required_command": "uv run pytest packages/chem_compute_campaign/tests/test_research_decision.py -q",
+      "required_classes": [
+        "MethodDecisionModel",
+        "ModelingDecisionModel",
+        "ParameterDecisionSetModel"
+      ],
+      "required_functions": [
+        "select_method_and_parameters"
+      ],
+      "expected_outputs": [
+        "MethodDecisionModel",
+        "ModelingDecisionModel",
+        "ParameterDecisionSetModel"
+      ],
+      "stop_conditions": [],
+      "forbidden_side_effects": [],
+      "legacy_anchor_ids": [],
+      "oss_reference_ids": [],
+      "slice_card": "",
+      "codex_prompt": "08_实施规格/08_CODEX_IMPLEMENTATION_PROMPT_TEMPLATE.md",
+      "acceptance_matrix_ref": "capability.research.method_modeling_parameter_decision",
+      "local_result_boundary": "method/modeling/parameter decisions are execution-prep decisions only; no preflight pass or run success"
+    },
+    {
+      "order": 13,
+      "batch_group": 4,
+      "task_id": "TASK-C2-006-decision-to-taskgraph",
+      "slice_id": "C2-RESEARCH-006",
+      "capability_id": "capability.research.decision_package_to_taskgraph",
+      "owner_package": "chem_compute_campaign",
+      "status": "planned_not_implemented",
+      "status_bucket": "todo",
+      "dependency_ids": [
+        "capability.research.method_modeling_parameter_decision",
+        "capability.core.authorization_ticket",
+        "capability.core.artifact_provenance_receipt"
+      ],
+      "dependency_ready": false,
+      "missing_dependencies": [
+        "capability.research.method_modeling_parameter_decision",
+        "capability.core.authorization_ticket",
+        "capability.core.artifact_provenance_receipt"
+      ],
+      "target_files": [
+        "packages/chem_compute_campaign/src/chem_compute_campaign/research_decision.py",
+        "packages/chem_compute_campaign/src/chem_compute_campaign/task_graph.py"
+      ],
+      "tests": [
+        "packages/chem_compute_campaign/tests/test_research_decision.py"
+      ],
+      "fixtures": [
+        "fixtures/campaign/research_decision_package_adsorption.json",
+        "fixtures/campaign/taskgraph_without_research_decision_forbidden.json"
+      ],
+      "required_command": "uv run pytest packages/chem_compute_campaign/tests/test_research_decision.py -q",
+      "required_classes": [
+        "ResearchDecisionPackageModel",
+        "TaskGraphModel"
+      ],
+      "required_functions": [
+        "compile_campaign_spec_from_research_decision",
+        "compile_task_graph_from_research_decision"
+      ],
+      "expected_outputs": [
+        "ResearchDecisionPackageModel",
+        "CampaignSpec",
+        "TaskGraphModel"
+      ],
+      "stop_conditions": [],
+      "forbidden_side_effects": [],
+      "legacy_anchor_ids": [],
+      "oss_reference_ids": [],
+      "slice_card": "",
+      "codex_prompt": "08_实施规格/08_CODEX_IMPLEMENTATION_PROMPT_TEMPLATE.md",
+      "acceptance_matrix_ref": "capability.research.decision_package_to_taskgraph",
+      "local_result_boundary": "decision-to-TaskGraph compile is local fixture validation only; no execution success or capability promotion"
+    },
+    {
+      "order": 14,
+      "batch_group": 5,
+      "task_id": "TASK-011-ml-001",
+      "slice_id": "SLICE-ML-001",
+      "capability_id": "capability.ml.dataset_freeze",
+      "owner_package": "chem_compute_ml",
+      "status": "planned_not_implemented",
+      "status_bucket": "todo",
+      "dependency_ids": [
+        "capability.research.context_package"
+      ],
+      "dependency_ready": false,
+      "missing_dependencies": [
+        "capability.research.context_package"
+      ],
+      "target_files": [
+        "packages/chem_compute_ml/src/chem_compute_ml/dataset_ops.py"
+      ],
+      "tests": [
+        "packages/chem_compute_ml/tests/test_dataset_freeze.py"
+      ],
+      "fixtures": [
+        "fixtures/ml/minimal_dataset_snapshot.csv"
+      ],
+      "required_command": "uv run pytest packages/chem_compute_ml/tests/test_dataset_freeze.py -q",
+      "required_classes": [
+        "DatasetSnapshot"
+      ],
+      "required_functions": [
+        "freeze_dataset_snapshot"
+      ],
+      "expected_outputs": [
+        "DatasetSnapshot"
+      ],
+      "stop_conditions": [
+        "acceptance matrix entry missing",
+        "slice function signature missing",
+        "legacy anchor unresolved",
+        "OSS version/license verification required for dependency use",
+        "implementation attempts promotion or final success wording",
+        "implementation turns dataset freeze or model prediction into route selection, validation, or scientific claim without ResearchDecisionPackage"
+      ],
+      "forbidden_side_effects": [
+        "network_call",
+        "remote_scheduler_submit",
+        "filesystem_write_outside_declared_temp_fixture",
+        "ledger_mutation_without_authorization",
+        "claim_release",
+        "capability_registry_promotion"
+      ],
+      "legacy_anchor_ids": [
+        "legacy.ml.dataset_benchmark.dataset_discovery"
+      ],
+      "oss_reference_ids": [
+        "oss.mlflow",
+        "oss.dvc"
+      ],
+      "slice_card": "08_实施规格/04_SLICE_CARDS/SLICE-ML-001-dataset-freeze.md",
+      "codex_prompt": "08_实施规格/09_CODEX_SLICE_PROMPTS/PROMPT-SLICE-ML-001.md",
+      "acceptance_matrix_ref": "capability.ml.dataset_freeze",
+      "local_result_boundary": "fixture/dry-run/parser-replay/local-preview only; no final success, no accepted claim, no capability promotion"
+    },
+    {
+      "order": 15,
+      "batch_group": 5,
+      "task_id": "TASK-008-vasp-001",
+      "slice_id": "SLICE-VASP-001",
+      "capability_id": "capability.vasp.task_family_intake",
+      "owner_package": "chem_compute_vasp",
+      "status": "planned_not_implemented",
+      "status_bucket": "todo",
+      "dependency_ids": [
+        "capability.research.decision_package_to_taskgraph"
+      ],
+      "dependency_ready": false,
+      "missing_dependencies": [
+        "capability.research.decision_package_to_taskgraph"
+      ],
+      "target_files": [
+        "packages/chem_compute_vasp/src/chem_compute_vasp/task_families.py"
+      ],
+      "tests": [
+        "packages/chem_compute_vasp/tests/test_task_family_intake.py"
+      ],
+      "fixtures": [
+        "fixtures/vasp/task_family_intake_minimal.json"
+      ],
+      "required_command": "uv run pytest packages/chem_compute_vasp/tests/test_task_family_intake.py -q",
+      "required_classes": [
+        "VaspTaskFamilyDecision"
+      ],
+      "required_functions": [
+        "classify_vasp_task_family"
+      ],
+      "expected_outputs": [
+        "VaspTaskFamilyDecision"
+      ],
+      "stop_conditions": [
+        "acceptance matrix entry missing",
+        "slice function signature missing",
+        "legacy anchor unresolved",
+        "OSS version/license verification required for dependency use",
+        "implementation attempts promotion or final success wording",
+        "implementation accepts raw Mission, CLI JSON, web form, MCP output, or fixed VASP template without ResearchDecisionPackage refs"
+      ],
+      "forbidden_side_effects": [
+        "network_call",
+        "remote_scheduler_submit",
+        "filesystem_write_outside_declared_temp_fixture",
+        "ledger_mutation_without_authorization",
+        "claim_release",
+        "capability_registry_promotion"
+      ],
+      "legacy_anchor_ids": [
+        "legacy.vasp.task_family_intake.templates"
+      ],
+      "oss_reference_ids": [
+        "oss.pymatgen",
+        "oss.ase",
+        "oss.atomate2.semantic_reference"
+      ],
+      "slice_card": "08_实施规格/04_SLICE_CARDS/SLICE-VASP-001-task-family-intake.md",
+      "codex_prompt": "08_实施规格/09_CODEX_SLICE_PROMPTS/PROMPT-SLICE-VASP-001.md",
+      "acceptance_matrix_ref": "capability.vasp.task_family_intake",
+      "local_result_boundary": "fixture/dry-run/parser-replay/local-preview only; no final success, no accepted claim, no capability promotion"
+    },
+    {
+      "order": 16,
+      "batch_group": 5,
+      "task_id": "TASK-009-gaussian-001",
+      "slice_id": "SLICE-GAUSSIAN-001",
+      "capability_id": "capability.gaussian.route_preview",
+      "owner_package": "chem_compute_gaussian",
+      "status": "planned_not_implemented",
+      "status_bucket": "todo",
+      "dependency_ids": [
+        "capability.research.decision_package_to_taskgraph"
+      ],
+      "dependency_ready": false,
+      "missing_dependencies": [
+        "capability.research.decision_package_to_taskgraph"
+      ],
+      "target_files": [
+        "packages/chem_compute_gaussian/src/chem_compute_gaussian/route_compile.py"
+      ],
+      "tests": [
+        "packages/chem_compute_gaussian/tests/test_route_preview.py"
+      ],
+      "fixtures": [
+        "fixtures/gaussian/opt_freq_minimal_request.json"
+      ],
+      "required_command": "uv run pytest packages/chem_compute_gaussian/tests/test_route_preview.py -q",
+      "required_classes": [
+        "GaussianRoutePreview"
+      ],
+      "required_functions": [
+        "compile_gaussian_route_preview"
+      ],
+      "expected_outputs": [
+        "GaussianRoutePreview"
+      ],
+      "stop_conditions": [
+        "acceptance matrix entry missing",
+        "slice function signature missing",
+        "legacy anchor unresolved",
+        "OSS version/license verification required for dependency use",
+        "implementation attempts promotion or final success wording",
+        "implementation accepts raw Mission, CLI JSON, web form, MCP output, or fixed Gaussian template without ResearchDecisionPackage refs"
+      ],
+      "forbidden_side_effects": [
+        "network_call",
+        "remote_scheduler_submit",
+        "filesystem_write_outside_declared_temp_fixture",
+        "ledger_mutation_without_authorization",
+        "claim_release",
+        "capability_registry_promotion"
+      ],
+      "legacy_anchor_ids": [
+        "legacy.gaussian.route_planner.methodspec"
+      ],
+      "oss_reference_ids": [
+        "oss.ase",
+        "oss.cclib",
+        "oss.atomate2.semantic_reference",
+        "oss.custodian.semantic_reference"
+      ],
+      "slice_card": "08_实施规格/04_SLICE_CARDS/SLICE-GAUSSIAN-001-route-preview.md",
+      "codex_prompt": "08_实施规格/09_CODEX_SLICE_PROMPTS/PROMPT-SLICE-GAUSSIAN-001.md",
+      "acceptance_matrix_ref": "capability.gaussian.route_preview",
+      "local_result_boundary": "fixture/dry-run/parser-replay/local-preview only; no final success, no accepted claim, no capability promotion"
+    },
+    {
+      "order": 17,
+      "batch_group": 5,
+      "task_id": "TASK-010-md-001",
+      "slice_id": "SLICE-MD-001",
+      "capability_id": "capability.md.backend_preview",
+      "owner_package": "chem_compute_md",
+      "status": "planned_not_implemented",
+      "status_bucket": "todo",
+      "dependency_ids": [
+        "capability.research.decision_package_to_taskgraph"
+      ],
+      "dependency_ready": false,
+      "missing_dependencies": [
+        "capability.research.decision_package_to_taskgraph"
+      ],
+      "target_files": [
+        "packages/chem_compute_md/src/chem_compute_md/backend_select.py",
+        "packages/chem_compute_md/src/chem_compute_md/protocol_compile.py"
+      ],
+      "tests": [
+        "packages/chem_compute_md/tests/test_backend_preview.py"
+      ],
+      "fixtures": [
+        "fixtures/md/diffusion_backend_preview_request.json"
+      ],
+      "required_command": "uv run pytest packages/chem_compute_md/tests/test_backend_preview.py -q",
+      "required_classes": [
+        "MdBackendPreview"
+      ],
+      "required_functions": [
+        "preview_md_backend"
+      ],
+      "expected_outputs": [
+        "MdBackendPreview"
+      ],
+      "stop_conditions": [
+        "acceptance matrix entry missing",
+        "slice function signature missing",
+        "legacy anchor unresolved",
+        "OSS version/license verification required for dependency use",
+        "implementation attempts promotion or final success wording",
+        "implementation accepts raw Mission, CLI JSON, web form, MCP output, or fixed MD template without ResearchDecisionPackage refs"
+      ],
+      "forbidden_side_effects": [
+        "network_call",
+        "remote_scheduler_submit",
+        "filesystem_write_outside_declared_temp_fixture",
+        "ledger_mutation_without_authorization",
+        "claim_release",
+        "capability_registry_promotion"
+      ],
+      "legacy_anchor_ids": [
+        "legacy.md.backend_probe.build_report"
+      ],
+      "oss_reference_ids": [
+        "oss.ase",
+        "oss.mdanalysis",
+        "oss.openmm"
+      ],
+      "slice_card": "08_实施规格/04_SLICE_CARDS/SLICE-MD-001-backend-preview.md",
+      "codex_prompt": "08_实施规格/09_CODEX_SLICE_PROMPTS/PROMPT-SLICE-MD-001.md",
+      "acceptance_matrix_ref": "capability.md.backend_preview",
+      "local_result_boundary": "fixture/dry-run/parser-replay/local-preview only; no final success, no accepted claim, no capability promotion"
+    },
+    {
+      "order": 18,
+      "batch_group": 6,
+      "task_id": "TASK-012-vasp-002",
+      "slice_id": "SLICE-VASP-002",
+      "capability_id": "capability.vasp.input_preview_compile",
+      "owner_package": "chem_compute_vasp",
+      "status": "fixture_validated_local_implementation",
+      "status_bucket": "done",
+      "dependency_ids": [
+        "capability.vasp.task_family_intake",
+        "capability.research.decision_package_to_taskgraph",
+        "capability.core.authorization_ticket"
+      ],
+      "dependency_ready": false,
+      "missing_dependencies": [
+        "capability.vasp.task_family_intake",
+        "capability.research.decision_package_to_taskgraph",
+        "capability.core.authorization_ticket"
+      ],
+      "target_files": [
+        "packages/chem_compute_vasp/src/chem_compute_vasp/input_compile.py"
+      ],
+      "tests": [
+        "packages/chem_compute_vasp/tests/test_input_preview_compile.py"
+      ],
+      "fixtures": [
+        "fixtures/vasp/adsorption_minimal_request.json"
+      ],
+      "required_command": "uv run pytest packages/chem_compute_vasp/tests/test_input_preview_compile.py -q",
+      "required_classes": [
+        "VaspInputPreviewReceipt"
+      ],
+      "required_functions": [
+        "compile_vasp_input_preview"
+      ],
+      "expected_outputs": [
+        "VaspInputPreviewReceipt"
+      ],
+      "stop_conditions": [
+        "acceptance matrix entry missing",
+        "slice function signature missing",
+        "legacy anchor unresolved",
+        "OSS version/license verification required for dependency use",
+        "implementation attempts promotion or final success wording",
+        "implementation compiles final INCAR/KPOINTS/POSCAR/POTCAR roles without MethodDecision, ModelingDecision, and ParameterDecisionSet refs"
+      ],
+      "forbidden_side_effects": [
+        "network_call",
+        "remote_scheduler_submit",
+        "filesystem_write_outside_declared_temp_fixture",
+        "ledger_mutation_without_authorization",
+        "claim_release",
+        "capability_registry_promotion"
+      ],
+      "legacy_anchor_ids": [
+        "legacy.vasp.input_compile.vasp_inputs"
+      ],
+      "oss_reference_ids": [
+        "oss.pymatgen",
+        "oss.ase",
+        "oss.custodian.semantic_reference"
+      ],
+      "slice_card": "08_实施规格/04_SLICE_CARDS/SLICE-VASP-002-input-preview-compile.md",
+      "codex_prompt": "08_实施规格/09_CODEX_SLICE_PROMPTS/PROMPT-SLICE-VASP-002.md",
+      "acceptance_matrix_ref": "capability.vasp.input_preview_compile",
+      "local_result_boundary": "fixture/dry-run/parser-replay/local-preview only; no final success, no accepted claim, no capability promotion"
+    },
+    {
+      "order": 19,
+      "batch_group": 7,
+      "task_id": "TASK-013-core-004",
+      "slice_id": "SLICE-CORE-004",
+      "capability_id": "capability.core.structure_review_contract",
+      "owner_package": "chem_compute_core",
+      "status": "in_progress",
+      "status_bucket": "todo",
+      "dependency_ids": [
+        "capability.core.authoritative_state_models",
+        "capability.core.artifact_provenance_receipt",
+        "capability.research.decision_package_to_taskgraph"
+      ],
+      "dependency_ready": false,
+      "missing_dependencies": [
+        "capability.core.authoritative_state_models",
+        "capability.core.artifact_provenance_receipt",
+        "capability.research.decision_package_to_taskgraph"
+      ],
+      "target_files": [
+        "packages/chem_compute_core/src/chem_compute_core/structure_review.py",
+        "packages/chem_compute_core/src/chem_compute_core/evidence_resolution.py",
+        "packages/chem_compute_core/src/chem_compute_core/__init__.py"
+      ],
+      "tests": [
+        "packages/chem_compute_core/tests/test_structure_review.py",
+        "packages/chem_compute_core/tests/test_structure_review_evidence_resolution.py"
+      ],
+      "fixtures": [
+        "fixtures/core/structure_review/complete_pass.json",
+        "fixtures/core/structure_review/high_finding_fail.json",
+        "fixtures/core/structure_review/missing_backend_blocked.json",
+        "fixtures/core/structure_review/stale_receipt.json"
+      ],
+      "required_command": "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_core/tests/test_structure_review.py packages/chem_compute_core/tests/test_structure_review_evidence_resolution.py -q",
+      "required_classes": [],
+      "required_functions": [],
+      "expected_outputs": [],
+      "stop_conditions": [
+        "user approval missing",
+        "typed authority resolver or evidence read receipt contract unresolved",
+        "implementation trusts caller-selected task family, profile, issuer, or actual hash",
+        "reducer permits missing evidence, majority vote, or High/Critical waiver",
+        "Core imports VASP or MCP implementation"
+      ],
+      "forbidden_side_effects": [],
+      "legacy_anchor_ids": [],
+      "oss_reference_ids": [],
+      "slice_card": "08_实施规格/04_SLICE_CARDS/SLICE-CORE-004-structure-review-contract.md",
+      "codex_prompt": "",
+      "acceptance_matrix_ref": "capability.core.structure_review_contract",
+      "local_result_boundary": "fixture-validated shared contract only; no renderer, materialization, submit, scientific success, claim release, or promotion"
+    },
+    {
+      "order": 20,
+      "batch_group": 8,
+      "task_id": "TASK-014-vasp-003",
+      "slice_id": "SLICE-VASP-003",
+      "capability_id": "capability.vasp.periodic_structure_dual_render_review",
+      "owner_package": "chem_compute_vasp",
+      "status": "blocked",
+      "status_bucket": "unknown",
+      "dependency_ids": [
+        "capability.core.structure_review_contract",
+        "capability.vasp.task_family_intake",
+        "capability.vasp.input_preview_compile"
+      ],
+      "dependency_ready": false,
+      "missing_dependencies": [
+        "capability.core.structure_review_contract",
+        "capability.vasp.task_family_intake"
+      ],
+      "target_files": [
+        "packages/chem_compute_vasp/src/chem_compute_vasp/structure_review.py",
+        "packages/chem_compute_vasp/src/chem_compute_vasp/structure_review_profiles.py",
+        "packages/chem_compute_vasp/src/chem_compute_vasp/render_ovito.py",
+        "packages/chem_compute_vasp/src/chem_compute_vasp/render_pyvista.py",
+        "packages/chem_compute_vasp/src/chem_compute_vasp/structure_review_rules.py",
+        "tools/mcp/servers/structure.py"
+      ],
+      "tests": [
+        "packages/chem_compute_vasp/tests/test_structure_review_service.py",
+        "packages/chem_compute_vasp/tests/test_structure_review_render_backends.py",
+        "packages/chem_compute_vasp/tests/test_structure_review_rules.py",
+        "packages/chem_compute_core/tests/test_project_mcp_structure_review.py"
+      ],
+      "fixtures": [
+        "fixtures/vasp/structure_review/bulk_periodic",
+        "fixtures/vasp/structure_review/slab_adsorption",
+        "fixtures/vasp/structure_review/defect_parent_mapping",
+        "fixtures/vasp/structure_review/neb_identity_path",
+        "fixtures/vasp/structure_review/adversarial_renderer"
+      ],
+      "required_command": "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_vasp/tests/test_structure_review_service.py packages/chem_compute_vasp/tests/test_structure_review_render_backends.py packages/chem_compute_vasp/tests/test_structure_review_rules.py packages/chem_compute_core/tests/test_project_mcp_structure_review.py -q",
+      "required_classes": [],
+      "required_functions": [],
+      "expected_outputs": [],
+      "stop_conditions": [
+        "user approval missing",
+        "any required dependency version, license, or headless runtime contract unresolved",
+        "render chains share parsed lattice, coordinates, species, or scene object",
+        "pymatgen feeds either renderer",
+        "missing backend, view, or reviewer can pass",
+        "POTCAR bytes enter review storage",
+        "implementation attempts real VASP, SSH, SLURM, or remote write"
+      ],
+      "forbidden_side_effects": [],
+      "legacy_anchor_ids": [],
+      "oss_reference_ids": [
+        "oss.ovito",
+        "oss.ase",
+        "oss.pyvista",
+        "oss.vtk",
+        "oss.pymatgen",
+        "oss.pillow"
+      ],
+      "slice_card": "08_实施规格/04_SLICE_CARDS/SLICE-VASP-003-periodic-structure-dual-render-review.md",
+      "codex_prompt": "",
+      "acceptance_matrix_ref": "capability.vasp.periodic_structure_dual_render_review",
+      "local_result_boundary": "local controlled render artifacts and engineering review only; no adsorption stability, defect charge-state, NEB barrier, VASP success, scientific success, claim release, or promotion"
+    },
+    {
+      "order": 21,
+      "batch_group": 9,
+      "task_id": "TASK-015-vasp-004",
+      "slice_id": "SLICE-VASP-004",
+      "capability_id": "capability.vasp.submission_control_v3",
+      "owner_package": "chem_compute_vasp",
+      "status": "blocked",
+      "status_bucket": "unknown",
+      "dependency_ids": [
+        "capability.core.structure_review_contract",
+        "capability.vasp.periodic_structure_dual_render_review",
+        "capability.vasp.input_preview_compile",
+        "capability.core.authorization_ticket"
+      ],
+      "dependency_ready": false,
+      "missing_dependencies": [
+        "capability.core.structure_review_contract",
+        "capability.vasp.periodic_structure_dual_render_review",
+        "capability.core.authorization_ticket"
+      ],
+      "target_files": [
+        "packages/chem_compute_core/src/chem_compute_core/final_input_approval.py",
+        "packages/chem_compute_core/src/chem_compute_core/submission_gate.py",
+        "packages/chem_compute_core/src/chem_compute_core/submission_saga.py",
+        "packages/chem_compute_vasp/src/chem_compute_vasp/final_input_approval.py",
+        "packages/chem_compute_vasp/src/chem_compute_vasp/materialization.py",
+        "packages/chem_compute_vasp/src/chem_compute_vasp/preflight.py",
+        "packages/chem_compute_vasp/src/chem_compute_vasp/submission_service.py",
+        "tools/mcp/servers/vasp.py",
+        "tools/mcp/servers/remote_cluster.py",
+        "tools/mcp/chem_mcp_server.py"
+      ],
+      "tests": [
+        "packages/chem_compute_core/tests/test_final_input_approval_v2.py",
+        "packages/chem_compute_core/tests/test_submission_gate_v3.py",
+        "packages/chem_compute_core/tests/test_submission_saga_v3.py",
+        "packages/chem_compute_vasp/tests/test_submission_service.py",
+        "packages/chem_compute_vasp/tests/test_immutable_staging.py",
+        "packages/chem_compute_core/tests/test_vasp_submit_entrypoint_audit.py"
+      ],
+      "fixtures": [
+        "fixtures/core/structure_review/final_input_approval_v2.json",
+        "fixtures/core/structure_review/submission_gate_v3.json",
+        "fixtures/vasp/submission/staged_bundle_manifest.json",
+        "fixtures/vasp/submission/toctou_mutation_cases.json"
+      ],
+      "required_command": "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_core/tests/test_final_input_approval_v2.py packages/chem_compute_core/tests/test_submission_gate_v3.py packages/chem_compute_core/tests/test_submission_saga_v3.py packages/chem_compute_vasp/tests/test_submission_service.py packages/chem_compute_vasp/tests/test_immutable_staging.py packages/chem_compute_core/tests/test_vasp_submit_entrypoint_audit.py -q",
+      "required_classes": [],
+      "required_functions": [],
+      "expected_outputs": [],
+      "stop_conditions": [
+        "user approval missing",
+        "independent service identity or equivalent immutable staging isolation cannot be proven",
+        "any VASP scheduler submit bypass remains",
+        "gate runs before final staged readback",
+        "caller can supply actual hash, issuer, task family, or profile authority",
+        "implementation requires real SSH, SLURM, remote write, or submit before a new authorization task"
+      ],
+      "forbidden_side_effects": [],
+      "legacy_anchor_ids": [],
+      "oss_reference_ids": [],
+      "slice_card": "08_实施规格/04_SLICE_CARDS/SLICE-VASP-004-submission-control-v3.md",
+      "codex_prompt": "",
+      "acceptance_matrix_ref": "capability.vasp.submission_control_v3",
+      "local_result_boundary": "local control-flow implementation and tests only; authorized integration validation is a separate future task and scheduler success is not scientific success"
+    }
+  ]
+}

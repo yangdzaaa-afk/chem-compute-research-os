@@ -1,0 +1,1580 @@
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import os
+from pathlib import Path
+from typing import Any
+
+import pytest
+from _mcp_test_helpers import (
+    call_mcp_tool,
+    import_structure_server,
+    initialize_mcp,
+    mcp_request,
+    start_mcp_server,
+    write_adsorption_vasp_input_set,
+    write_minimal_vasp_input_set,
+)
+
+
+def test_structure_mcp_runs_packmol_with_real_input_file(tmp_path: Path) -> None:
+    water = tmp_path / "water.xyz"
+    water.write_text(
+        "3\nwater\nO 0.0 0.0 0.0\nH 0.8 0.0 0.0\nH -0.2 0.7 0.0\n",
+        encoding="utf-8",
+    )
+    input_file = tmp_path / "packmol.inp"
+    output_file = tmp_path / "packed.xyz"
+    input_file.write_text(
+        "\n".join(
+            [
+                "tolerance 2.0",
+                "filetype xyz",
+                "output packed.xyz",
+                "",
+                "structure water.xyz",
+                "  number 1",
+                "  inside box 0. 0. 0. 5. 5. 5.",
+                "end structure",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    process = start_mcp_server("structure")
+    try:
+        initialize_mcp(process)
+        response = mcp_request(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {
+                    "name": "structure_run_packmol",
+                    "arguments": {
+                        "args": ["-i", str(input_file.name)],
+                        "workdir": str(tmp_path),
+                        "expected_outputs": [str(output_file)],
+                        "timeout_seconds": 60,
+                    },
+                },
+            },
+        )
+        payload = json.loads(response["result"]["content"][0]["text"])
+        assert payload["status"] == "completed"
+        assert payload["exit_code"] == 0
+        assert output_file.exists()
+    finally:
+        process.kill()
+
+
+def test_structure_provider_catalog_exposes_registered_source_boundaries() -> None:
+    structure = import_structure_server()
+    payload = structure.structure_provider_catalog({})
+
+    provider_ids = {provider["provider_id"] for provider in payload["providers"]}
+
+    assert payload["status"] == "ok"
+    assert payload["provider_count"] >= 10
+    assert {
+        "provider.materials-project",
+        "provider.optimade-index",
+        "provider.cod",
+        "provider.oqmd",
+        "provider.jarvis",
+        "provider.nomad",
+        "provider.aflow",
+        "provider.c2db",
+        "provider.pubchem",
+        "provider.rcsb-pdb",
+    }.issubset(provider_ids)
+    materials_project = next(
+        provider
+        for provider in payload["providers"]
+        if provider["provider_id"] == "provider.materials-project"
+    )
+    assert materials_project["auth_requirement"]["secret_env_vars"] == [
+        "CHEM_COMPUTE_MATERIALS_PROJECT_API_KEY"
+    ]
+    assert payload["evidence_ceiling"] == "source_metadata_only"
+    assert payload["can_promote_to_claim_evidence"] is False
+    assert "ResearchDecisionPackage" in payload["qualification_boundary"]
+
+
+def test_structure_review_vasp_delegates_to_formal_service_and_preserves_receipt(
+    tmp_path: Path,
+    monkeypatch: Any,
+) -> None:
+    from chem_compute_core.contracts import EngineFamily
+
+    from chem_compute_core import (
+        DomainRef,
+        StructureReviewReplayDocument,
+        StructureReviewRunResult,
+        reduce_structure_review,
+    )
+
+    structure = import_structure_server()
+    fixture = (
+        Path(__file__).resolve().parents[3]
+        / "fixtures"
+        / "core"
+        / "structure_review"
+        / "complete_pass.json"
+    )
+    replay = StructureReviewReplayDocument.model_validate_json(fixture.read_bytes())
+    expected = StructureReviewRunResult(
+        review_receipt=reduce_structure_review(replay.reduction_request()),
+        review_receipt_ref=DomainRef(
+            ref_id="structure-review-receipt.fixture",
+            ref_type="structure_review_receipt",
+        ),
+        execution_receipt_refs=(
+            DomainRef(ref_id="execution.fixture", ref_type="execution_receipt"),
+        ),
+        artifact_refs=(DomainRef(ref_id="artifact.fixture", ref_type="artifact"),),
+    )
+
+    class RecordingService:
+        def __init__(self) -> None:
+            self.requests = []
+
+        def review(self, request):
+            self.requests.append(request)
+            return expected
+
+    service = RecordingService()
+    requested_projects: list[Path] = []
+
+    def build_service(project_root: Path) -> RecordingService:
+        requested_projects.append(project_root)
+        return service
+
+    monkeypatch.setattr(structure, "_structure_review_service_factory", build_service)
+    poscar = tmp_path / "POSCAR"
+    poscar.write_text(
+        "Si\n1\n5 0 0\n0 5 0\n0 0 5\nSi\n1\nDirect\n0 0 0\n",
+        encoding="utf-8",
+    )
+
+    payload = structure.structure_review_vasp(
+        {
+            "request_id": "mcp-review.fixture",
+            "invocation_kind": "manual",
+            "project_root": str(tmp_path),
+            "review_subject_locator": str(poscar),
+            "raw_source_locators": [str(poscar)],
+            "caller_claims": {"task_family": "adsorption"},
+            "expected_hashes": {},
+        }
+    )
+
+    assert len(service.requests) == 1
+    assert requested_projects == [tmp_path.resolve()]
+    request = service.requests[0]
+    assert request.engine_family == EngineFamily.VASP
+    assert request.review_subject_locator == str(poscar.resolve())
+    assert request.raw_source_locators == (str(poscar.resolve()),)
+    assert request.caller_claims == (("task_family", "adsorption"),)
+    assert payload["status"] == "ok"
+    assert payload["outcome"] == expected.review_receipt.outcome.value
+    assert payload["review_receipt"] == expected.review_receipt.model_dump(mode="json")
+    assert payload["review_receipt_ref"] == {
+        "ref_id": "structure-review-receipt.fixture",
+        "ref_type": "structure_review_receipt",
+    }
+    assert payload["execution_receipt_refs"] == [
+        {"ref_id": "execution.fixture", "ref_type": "execution_receipt"}
+    ]
+    assert payload["artifact_refs"] == [{"ref_id": "artifact.fixture", "ref_type": "artifact"}]
+    assert payload["scientific_success"] is False
+    assert payload["runner_dispatch_permitted"] is False
+
+
+def test_structure_review_prepare_vasp_returns_codex_prompts_and_mcp_images(
+    tmp_path: Path,
+    monkeypatch: Any,
+) -> None:
+    structure = import_structure_server()
+    from chem_compute_ops.codex_host_structure_reviewer import (
+        CODEX_HOST_OUTPUT_SCHEMA_VERSION,
+        CODEX_HOST_PROVIDER_ID,
+        CodexHostReviewBundle,
+        CodexHostReviewerPrompt,
+        CodexHostReviewImageBinding,
+        CodexHostStructureReviewOutput,
+    )
+    from chem_compute_ops.openai_structure_reviewer import ResolvedReviewImage
+    from chem_compute_vasp.structure_review_service import VaspStructureReviewPreparation
+    from structure_review_factory import CodexHostPreparedReview
+
+    from chem_compute_core import DomainRef, StructureReviewReplayDocument
+    from chem_compute_vasp import VaspStructureReviewPacket
+
+    image_bytes = b"\x89PNG\r\n\x1a\nstructure-review-mcp-fixture"
+    image_sha256 = hashlib.sha256(image_bytes).hexdigest()
+    image_ref = DomainRef(
+        ref_id="artifact.structure-review.TOP",
+        ref_type="rendered_view_manifest",
+    )
+    roles = (
+        "visual_geometry_reviewer",
+        "vasp_task_family_reviewer",
+        "adversarial_consistency_reviewer",
+    )
+    bundle = CodexHostReviewBundle(
+        review_packet_sha256="a" * 64,
+        model_id="gpt-5.6-sol",
+        provider_id=CODEX_HOST_PROVIDER_ID,
+        image_bindings=(
+            CodexHostReviewImageBinding(
+                backend_id="ovito-tachyon",
+                view_id="TOP",
+                artifact_ref=image_ref,
+                artifact_sha256=image_sha256,
+            ),
+        ),
+        reviewer_prompts=tuple(
+            CodexHostReviewerPrompt(
+                reviewer_role=role,
+                agent_profile_ref=DomainRef(
+                    ref_id=f"codex-host.structure-review.{role}.v1",
+                    ref_type="agent_profile",
+                ),
+                system_prompt="Review only the packet-bound evidence.",
+                role_instruction=f"Perform the {role} review.",
+                output_schema_version=CODEX_HOST_OUTPUT_SCHEMA_VERSION,
+                prompt_protocol_sha256=str(index) * 64,
+            )
+            for index, role in enumerate(roles, start=1)
+        ),
+        output_schema=CodexHostStructureReviewOutput.model_json_schema(),
+    )
+    preparation_ref = DomainRef(
+        ref_id="vasp-structure-review-preparation.fixture",
+        ref_type="vasp_structure_review_preparation",
+    )
+    replay_path = (
+        Path(__file__).resolve().parents[3]
+        / "fixtures"
+        / "core"
+        / "structure_review"
+        / "complete_pass.json"
+    )
+    reduction = StructureReviewReplayDocument.model_validate_json(
+        replay_path.read_bytes()
+    ).reduction_request()
+    prepared = CodexHostPreparedReview(
+        preparation=VaspStructureReviewPreparation(
+            packet=VaspStructureReviewPacket(
+                resolved_request=reduction.resolved_request,
+                render_backend_evidence=reduction.render_backend_evidence,
+                deterministic_findings=reduction.deterministic_findings,
+            )
+        ),
+        preparation_ref=preparation_ref,
+        review_bundle=bundle,
+        images=(
+            ResolvedReviewImage.from_bytes(
+                artifact_ref=image_ref,
+                content=image_bytes,
+                media_type="image/png",
+            ),
+        ),
+    )
+
+    class RecordingRuntime:
+        def __init__(self) -> None:
+            self.requests = []
+
+        def prepare(self, request):
+            self.requests.append(request)
+            return prepared
+
+    runtime = RecordingRuntime()
+    monkeypatch.setattr(structure, "_structure_review_service_factory", lambda _root: runtime)
+    poscar = tmp_path / "POSCAR"
+    poscar.write_text(
+        "Si\n1\n5 0 0\n0 5 0\n0 0 5\nSi\n1\nDirect\n0 0 0\n",
+        encoding="utf-8",
+    )
+
+    payload = structure.structure_review_prepare_vasp(
+        {
+            "request_id": "mcp-review.prepare",
+            "invocation_kind": "manual",
+            "project_root": str(tmp_path),
+            "review_subject_locator": str(poscar),
+            "raw_source_locators": [str(poscar)],
+        }
+    )
+
+    assert len(runtime.requests) == 1
+    assert payload["status"] == "prepared_for_codex_review"
+    assert payload["preparation_ref"] == preparation_ref.model_dump(mode="json")
+    assert payload["review_packet_sha256"] == "a" * 64
+    assert [item["reviewer_role"] for item in payload["reviewer_prompts"]] == list(roles)
+    assert payload["output_schema"] == CodexHostStructureReviewOutput.model_json_schema()
+    assert payload["images"] == [
+        {
+            "backend_id": "ovito-tachyon",
+            "view_id": "TOP",
+            "artifact_ref": image_ref.model_dump(mode="json"),
+            "artifact_sha256": image_sha256,
+            "media_type": "image/png",
+        }
+    ]
+    assert [item["type"] for item in payload["__mcp_content__"]] == ["text", "image"]
+    assert base64.b64decode(payload["__mcp_content__"][1]["data"]) == image_bytes
+    assert payload["__mcp_content__"][1]["_meta"]["view_id"] == "TOP"
+    assert payload["runner_dispatch_permitted"] is False
+
+
+def test_structure_candidate_review_hook_is_not_an_external_mcp_tool() -> None:
+    structure = import_structure_server()
+    names = {item.name for item in structure.tools()}
+
+    assert "structure_review_prepare_vasp_candidate" not in names
+    assert not hasattr(structure, "structure_review_prepare_vasp_candidate")
+
+
+def test_structure_review_finalize_vasp_validates_outputs_and_returns_receipt(
+    tmp_path: Path,
+    monkeypatch: Any,
+) -> None:
+    from chem_compute_ops.codex_host_structure_reviewer import CodexHostStructureReviewOutput
+
+    from chem_compute_core import (
+        DomainRef,
+        StructureReviewReplayDocument,
+        StructureReviewRunResult,
+        reduce_structure_review,
+    )
+
+    structure = import_structure_server()
+    fixture = (
+        Path(__file__).resolve().parents[3]
+        / "fixtures"
+        / "core"
+        / "structure_review"
+        / "complete_pass.json"
+    )
+    replay = StructureReviewReplayDocument.model_validate_json(fixture.read_bytes())
+    expected = StructureReviewRunResult(
+        review_receipt=reduce_structure_review(replay.reduction_request()),
+        review_receipt_ref=DomainRef(
+            ref_id="structure-review-receipt.finalized",
+            ref_type="structure_review_receipt",
+        ),
+        execution_receipt_refs=(),
+        artifact_refs=(),
+    )
+    preparation_ref = DomainRef(
+        ref_id="vasp-structure-review-preparation.fixture",
+        ref_type="vasp_structure_review_preparation",
+    )
+    roles = (
+        "visual_geometry_reviewer",
+        "vasp_task_family_reviewer",
+        "adversarial_consistency_reviewer",
+    )
+
+    class RecordingRuntime:
+        def __init__(self) -> None:
+            self.finalized = None
+
+        def finalize(self, submitted_ref, outputs):
+            self.finalized = (submitted_ref, outputs)
+            return expected
+
+    runtime = RecordingRuntime()
+    monkeypatch.setattr(structure, "_structure_review_service_factory", lambda _root: runtime)
+
+    payload = structure.structure_review_finalize_vasp(
+        {
+            "project_root": str(tmp_path),
+            "preparation_ref": preparation_ref.model_dump(mode="json"),
+            "reviewer_outputs": [
+                {
+                    "reviewer_role": role,
+                    "outcome": "pass",
+                    "findings": [],
+                    "limitations": [],
+                }
+                for role in roles
+            ],
+        }
+    )
+
+    assert runtime.finalized is not None
+    assert runtime.finalized[0] == preparation_ref
+    assert all(isinstance(item, CodexHostStructureReviewOutput) for item in runtime.finalized[1])
+    assert payload["status"] == "ok"
+    assert payload["request_id"] == expected.review_receipt.resolved_request.request_id
+    assert payload["review_receipt_ref"] == expected.review_receipt_ref.model_dump(mode="json")
+    assert payload["scientific_success"] is False
+    assert payload["capability_promotion_performed"] is False
+
+
+def test_structure_review_vasp_source_backed_mcp_loads_configured_service(
+    tmp_path: Path,
+) -> None:
+    fixture = (
+        Path(__file__).resolve().parents[3]
+        / "fixtures"
+        / "core"
+        / "structure_review"
+        / "complete_pass.json"
+    )
+    factory_module = tmp_path / "configured_structure_review_service.py"
+    factory_module.write_text(
+        "import os\n"
+        "from pathlib import Path\n"
+        "from chem_compute_core import StructureReviewReplayDocument, "
+        "StructureReviewRunResult, reduce_structure_review\n"
+        "\n"
+        "class FixtureService:\n"
+        "    def review(self, _request):\n"
+        "        fixture = Path(os.environ['CHEM_COMPUTE_STRUCTURE_REVIEW_FIXTURE'])\n"
+        "        replay = StructureReviewReplayDocument.model_validate_json(fixture.read_bytes())\n"
+        "        return StructureReviewRunResult(\n"
+        "            review_receipt=reduce_structure_review(replay.reduction_request()),\n"
+        "            review_receipt_ref=__import__('chem_compute_core').DomainRef(\n"
+        "                ref_id='structure-review-receipt.fixture',\n"
+        "                ref_type='structure_review_receipt',\n"
+        "            ),\n"
+        "            execution_receipt_refs=(),\n"
+        "            artifact_refs=(),\n"
+        "        )\n"
+        "\n"
+        "def build_service(_project_root):\n"
+        "    return FixtureService()\n",
+        encoding="utf-8",
+    )
+    poscar = tmp_path / "POSCAR"
+    poscar.write_text(
+        "Si\n1\n5 0 0\n0 5 0\n0 0 5\nSi\n1\nDirect\n0 0 0\n",
+        encoding="utf-8",
+    )
+    inherited_pythonpath = os.environ.get("PYTHONPATH", "")
+    pythonpath = os.pathsep.join(item for item in (str(tmp_path), inherited_pythonpath) if item)
+    process = start_mcp_server(
+        "structure",
+        env_overrides={
+            "CHEM_COMPUTE_STRUCTURE_REVIEW_SERVICE_FACTORY": (
+                "configured_structure_review_service:build_service"
+            ),
+            "CHEM_COMPUTE_STRUCTURE_REVIEW_FIXTURE": str(fixture),
+            "PYTHONPATH": pythonpath,
+        },
+    )
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "structure_review_vasp",
+            {
+                "request_id": "mcp-review.subprocess",
+                "invocation_kind": "manual",
+                "project_root": str(tmp_path),
+                "review_subject_locator": str(poscar),
+                "raw_source_locators": [str(poscar)],
+            },
+        )
+    finally:
+        process.kill()
+
+    assert payload["status"] == "ok", payload
+    assert payload["request_id"] == "mcp-review.subprocess"
+    assert payload["review_receipt"]["outcome"] == "pass"
+    assert payload["scientific_success"] is False
+    assert payload["capability_promotion_performed"] is False
+
+
+def test_structure_review_vasp_unconfigured_source_backed_mcp_blocks_cleanly(
+    tmp_path: Path,
+) -> None:
+    poscar = tmp_path / "POSCAR"
+    poscar.write_text(
+        "Si\n1\n5 0 0\n0 5 0\n0 0 5\nSi\n1\nDirect\n0 0 0\n",
+        encoding="utf-8",
+    )
+    process = start_mcp_server(
+        "structure",
+        env_overrides={"CHEM_COMPUTE_STRUCTURE_REVIEW_SERVICE_FACTORY": ""},
+    )
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "structure_review_vasp",
+            {
+                "request_id": "mcp-review.unconfigured",
+                "invocation_kind": "manual",
+                "project_root": str(tmp_path),
+                "review_subject_locator": str(poscar),
+                "raw_source_locators": [str(poscar)],
+            },
+        )
+    finally:
+        process.kill()
+
+    assert payload["status"] == "blocked", payload
+    assert payload["request_id"] == "mcp-review.unconfigured"
+    assert payload["review_receipt"] is None
+    assert payload["review_receipt_ref"] is None
+    assert payload["blockers"] == ["structure_review_runtime_config_missing"]
+    assert payload["execution_authorized"] is False
+    assert payload["runner_dispatch_permitted"] is False
+    assert payload["scientific_success"] is False
+    assert payload["capability_promotion_performed"] is False
+
+
+def test_structure_review_vasp_rejects_sensitive_or_out_of_root_paths(tmp_path: Path) -> None:
+    structure = import_structure_server()
+    allowed = tmp_path / "allowed"
+    allowed.mkdir()
+    potcar = allowed / "POTCAR"
+    potcar.write_text("sensitive fixture", encoding="utf-8")
+    outside = tmp_path / "outside" / "POSCAR"
+    outside.parent.mkdir()
+    outside.write_text("outside", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="sensitive"):
+        structure.structure_review_vasp(
+            {
+                "request_id": "mcp-review.potcar",
+                "invocation_kind": "manual",
+                "project_root": str(allowed),
+                "review_subject_locator": str(potcar),
+                "raw_source_locators": [str(potcar)],
+            }
+        )
+    with pytest.raises(ValueError, match="calculation project root"):
+        structure.structure_review_vasp(
+            {
+                "request_id": "mcp-review.outside",
+                "invocation_kind": "manual",
+                "project_root": str(allowed),
+                "review_subject_locator": str(outside),
+                "raw_source_locators": [str(outside)],
+            }
+        )
+
+
+def test_structure_source_record_blocks_missing_required_token(monkeypatch: Any) -> None:
+    structure = import_structure_server()
+    monkeypatch.delenv("CHEM_COMPUTE_MATERIALS_PROJECT_API_KEY", raising=False)
+    payload = structure.structure_resolve_source_record(
+        {"provider_id": "provider.materials-project", "record_id": "mp-149"}
+    )
+
+    assert payload["status"] == "blocked"
+    assert payload["retrieval_status"] == "blocked_missing_secret"
+    assert payload["source_record"]["provider_id"] == "provider.materials-project"
+    assert payload["source_record"]["record_id"] == "mp-149"
+    assert payload["source_record"]["raw_hash"] is None
+    assert payload["required_secret_env_vars"] == ["CHEM_COMPUTE_MATERIALS_PROJECT_API_KEY"]
+    assert payload["secret_values_exposed"] is False
+    assert payload["source_quality_boundary"]["evidence_ceiling"] == "source_metadata_only"
+    assert payload["source_quality_boundary"]["can_promote_to_claim_evidence"] is False
+
+
+def test_structure_source_record_fixture_replay_emits_hash_and_canonical_ref() -> None:
+    structure = import_structure_server()
+    fixture_payload = {
+        "provider_id": "provider.cod",
+        "record_id": "cod-9008467",
+        "content": "data_cod_9008467\n_cell_length_a 5.43\n",
+        "canonical_candidate_ref": "canonical-structure.cod-9008467",
+    }
+    payload = structure.structure_resolve_source_record(
+        {"provider_id": "provider.cod", "record_id": "9008467", "fixture": fixture_payload}
+    )
+
+    record = payload["source_record"]
+    assert payload["status"] == "ok"
+    assert payload["retrieval_status"] == "fixture_replay"
+    assert record["provider_id"] == "provider.cod"
+    assert record["record_id"] == "cod-9008467"
+    assert record["canonical_candidate_ref"] == "canonical-structure.cod-9008467"
+    assert record["source_url"].endswith("9008467.cif")
+    assert record["raw_hash"].startswith("sha256:")
+    assert payload["conversion_readiness"]["source_artifact_ref_required"] is True
+    assert payload["conversion_readiness"]["conversion_receipt_required"] is True
+    assert payload["qualification_boundary"].startswith("provider response is source metadata")
+
+
+def test_structure_prepare_canonical_package_links_source_receipt_lineage_and_gate(
+    tmp_path: Path,
+) -> None:
+    structure = import_structure_server()
+    poscar = tmp_path / "POSCAR"
+    poscar.write_text(
+        "\n".join(
+            [
+                "Pt slab",
+                "1.0",
+                "8 0 0",
+                "0 8 0",
+                "0 0 18",
+                "Pt",
+                "2",
+                "Cartesian",
+                "0 0 0",
+                "2 2 1.5",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    source_payload = structure.structure_resolve_source_record(
+        {
+            "provider_id": "provider.cod",
+            "record_id": "9008467",
+            "write_source_artifact": True,
+            "source_artifact_dir": str(tmp_path / "source-artifacts"),
+            "fixture": {
+                "provider_id": "provider.cod",
+                "record_id": "cod-9008467",
+                "content": "data_cod_9008467\n_cell_length_a 5.43\n",
+            },
+        }
+    )
+
+    payload = structure.structure_prepare_canonical_package(
+        {
+            "structure_path": str(poscar),
+            "source_record": source_payload["source_record"],
+            "task_family": "slab",
+        }
+    )
+
+    package = payload["structure_package"]
+    canonical = package["canonical_object"]
+    receipt = package["conversion_receipt"]
+    lineage = package["lineage"]
+    gate = package["task_family_structure_gate"]
+    assert payload["status"] == "ok"
+    assert package["source_artifact_ref"].startswith("source-artifact:")
+    assert canonical["canonical_object_id"].startswith("canonical-structure:")
+    assert canonical["source_artifact_ref"] == package["source_artifact_ref"]
+    assert canonical["representation_kind"] == "periodic"
+    assert canonical["elements"] == ["Pt"]
+    assert canonical["pbc"] == [True, True, True]
+    assert receipt["input_ref"] == package["source_artifact_ref"]
+    assert receipt["output_ref"] == canonical["canonical_object_id"]
+    assert receipt["conversion_rule"] == "poscar_to_canonical_structure"
+    assert lineage["parent_refs"] == [package["source_artifact_ref"]]
+    assert lineage["output_ref"] == canonical["canonical_object_id"]
+    assert gate["status"] == "PASS"
+    assert gate["task_family"] == "slab"
+    assert set(package["required_handoff_refs"]) == {
+        "source_artifact_ref",
+        "canonical_object_ref",
+        "conversion_receipt_ref",
+        "lineage_ref",
+        "task_family_structure_gate_ref",
+    }
+    assert package["can_promote_to_success"] is False
+    assert package["publication_ready"] is False
+
+
+def test_structure_source_record_writes_snapshot_and_canonicalizes_from_source_artifact(
+    tmp_path: Path,
+) -> None:
+    structure = import_structure_server()
+    artifact_dir = tmp_path / "source_artifacts"
+    fixture_payload = {
+        "provider_id": "provider.cod",
+        "record_id": "cod-pt",
+        "content": "\n".join(
+            [
+                "Pt source POSCAR",
+                "1.0",
+                "8 0 0",
+                "0 8 0",
+                "0 0 18",
+                "Pt",
+                "2",
+                "Cartesian",
+                "0 0 0",
+                "2 2 1.5",
+            ]
+        ),
+        "content_format": "poscar",
+    }
+
+    source_payload = structure.structure_resolve_source_record(
+        {
+            "provider_id": "provider.cod",
+            "record_id": "cod-pt",
+            "fixture": fixture_payload,
+            "write_source_artifact": True,
+            "source_artifact_dir": str(artifact_dir),
+        }
+    )
+
+    source_record = source_payload["source_record"]
+    source_artifact = source_payload["source_artifact"]
+    assert source_payload["status"] == "ok"
+    assert source_artifact["status"] == "written"
+    assert source_artifact["source_artifact_ref"].startswith("source-artifact:")
+    assert source_record["source_artifact_ref"] == source_artifact["source_artifact_ref"]
+    assert Path(source_artifact["snapshot_path"]).exists()
+    assert source_artifact["content_hash"] == source_record["raw_hash"]
+    assert source_artifact["content_format"] == "poscar"
+    assert source_artifact["can_promote_to_claim_evidence"] is False
+
+    package_payload = structure.structure_prepare_canonical_package(
+        {
+            "source_record": source_record,
+            "task_family": "slab",
+        }
+    )
+
+    package = package_payload["structure_package"]
+    assert package_payload["status"] == "ok"
+    assert package["source_artifact_ref"] == source_artifact["source_artifact_ref"]
+    assert package["source_artifact"]["snapshot_path"] == source_artifact["snapshot_path"]
+    assert package["canonical_object"]["structure_hash"] == source_artifact["content_hash"]
+    assert package["conversion_receipt"]["input_ref"] == source_artifact["source_artifact_ref"]
+    assert package["conversion_receipt"]["input_content_hash"] == source_artifact["content_hash"]
+    assert package["task_family_structure_gate"]["status"] == "PASS"
+    assert package["handoff_manifest_ref"].startswith("structure-handoff-manifest:")
+    assert (
+        package["handoff_manifest"]["source_artifact"]["content_hash"]
+        == (source_artifact["content_hash"])
+    )
+    assert package["can_promote_to_claim_evidence"] is False
+
+
+def test_structure_cif_source_artifact_canonicalizes_with_domain_readiness(
+    tmp_path: Path,
+) -> None:
+    structure = import_structure_server()
+    artifact_dir = tmp_path / "source_artifacts"
+    cif_text = "\n".join(
+        [
+            "data_NaCl",
+            "_symmetry_space_group_name_H-M 'P 1'",
+            "_cell_length_a 5.6402",
+            "_cell_length_b 5.6402",
+            "_cell_length_c 5.6402",
+            "_cell_angle_alpha 90",
+            "_cell_angle_beta 90",
+            "_cell_angle_gamma 90",
+            "_symmetry_Int_Tables_number 1",
+            "loop_",
+            "_symmetry_equiv_pos_as_xyz",
+            "'x, y, z'",
+            "loop_",
+            "_atom_site_label",
+            "_atom_site_type_symbol",
+            "_atom_site_fract_x",
+            "_atom_site_fract_y",
+            "_atom_site_fract_z",
+            "Na1 Na 0 0 0",
+            "Cl1 Cl 0.5 0.5 0.5",
+            "",
+        ]
+    )
+    source_payload = structure.structure_resolve_source_record(
+        {
+            "provider_id": "provider.cod",
+            "record_id": "cod-nacl",
+            "fixture": {
+                "provider_id": "provider.cod",
+                "record_id": "cod-nacl",
+                "content": cif_text,
+                "content_format": "cif",
+            },
+            "write_source_artifact": True,
+            "source_artifact_dir": str(artifact_dir),
+        }
+    )
+
+    package_payload = structure.structure_prepare_canonical_package(
+        {
+            "source_record": source_payload["source_record"],
+            "task_family": "bulk",
+        }
+    )
+
+    package = package_payload["structure_package"]
+    readiness = package["domain_readiness"]
+    assert package_payload["status"] == "ok"
+    assert package["source_artifact"]["content_format"] == "cif"
+    assert package["canonical_object"]["elements"] == ["Na", "Cl"]
+    assert package["canonical_object"]["source_content_format"] == "cif"
+    assert package["canonical_object"]["canonical_format"] == "poscar"
+    assert package["conversion_receipt"]["conversion_rule"] == "cif_to_canonical_structure"
+    assert package["conversion_receipt"]["tool_backend"] == "pymatgen"
+    assert (
+        package["conversion_receipt"]["input_content_hash"]
+        == source_payload["source_artifact"]["content_hash"]
+    )
+    assert package["conversion_receipt"]["output_content_hash"].startswith("sha256:")
+    assert readiness["status"] == "PASS"
+    assert readiness["source_quality"]["status"] == "PASS"
+    assert readiness["canonicalization"]["status"] == "PASS"
+    assert readiness["conversion_receipt"]["status"] == "PASS"
+    assert readiness["task_family_structure_gate"]["status"] == "PASS"
+    assert readiness["can_promote_to_claim_evidence"] is False
+
+
+def test_structure_source_record_live_mode_uses_registered_adapter_without_secret_leak(
+    monkeypatch: Any,
+) -> None:
+    structure = import_structure_server()
+    calls: list[str] = []
+
+    def fake_fetch(url: str, timeout_seconds: int) -> dict[str, Any]:
+        calls.append(url)
+        assert timeout_seconds == 3
+        return {
+            "status_code": 200,
+            "content": "data_9008467\n_cell_length_a 5.43\n",
+            "content_type": "text/plain",
+            "content_length": 31,
+        }
+
+    monkeypatch.setattr(structure, "_fetch_live_source", fake_fetch)
+    payload = structure.structure_resolve_source_record(
+        {
+            "provider_id": "provider.cod",
+            "record_id": "9008467",
+            "mode": "live",
+            "timeout_seconds": 3,
+        }
+    )
+
+    assert calls == ["https://www.crystallography.net/cod/9008467.cif"]
+    assert payload["status"] == "ok"
+    assert payload["retrieval_status"] == "live_retrieved"
+    assert payload["live_request"]["network_call_performed"] is True
+    assert payload["live_request"]["response_status_code"] == 200
+    assert payload["source_record"]["raw_hash"].startswith("sha256:")
+    assert payload["source_record"]["content_preview"] is None
+    assert payload["secret_values_exposed"] is False
+    assert payload["can_promote_to_claim_evidence"] is False
+
+
+def test_structure_provider_catalog_declares_live_provider_adapter_statuses() -> None:
+    structure = import_structure_server()
+    payload = structure.structure_provider_catalog({})
+    providers = {provider["provider_id"]: provider for provider in payload["providers"]}
+
+    assert providers["provider.cod"]["adapter_status"] == "live_http_available"
+    assert providers["provider.materials-project"]["adapter_status"] == "live_http_requires_secret"
+    assert providers["provider.jarvis"]["adapter_status"] == "live_http_available"
+    assert providers["provider.nomad"]["adapter_status"] == "live_http_available"
+    assert providers["provider.pubchem"]["adapter_status"] == "live_http_available"
+
+
+def test_structure_adsorption_preflight_checks_height_lateral_and_potcar(tmp_path: Path) -> None:
+    poscar = tmp_path / "POSCAR"
+    potcar = tmp_path / "POTCAR"
+    poscar.write_text(
+        "\n".join(
+            [
+                "adsorption fixture",
+                "1.0",
+                "10 0 0",
+                "0 10 0",
+                "0 0 20",
+                "Pt H",
+                "2 1",
+                "Cartesian",
+                "0 0 0",
+                "2 0 0",
+                "1 1 2.2",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    potcar.write_text("VRHFIN =Pt: d9s1\nVRHFIN =H: s1\n", encoding="utf-8")
+    process = start_mcp_server("structure")
+    try:
+        initialize_mcp(process)
+        response = mcp_request(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {
+                    "name": "structure_adsorption_preflight",
+                    "arguments": {
+                        "structure_path": str(poscar),
+                        "potcar_path": str(potcar),
+                        "adsorbate_indices": [2],
+                        "slab_indices": [0, 1],
+                        "min_adsorbate_height": 1.0,
+                        "min_lateral_image_distance": 6.0,
+                    },
+                },
+            },
+        )
+        payload = json.loads(response["result"]["content"][0]["text"])
+        assert payload["status"] == "ok"
+        assert payload["height_summary"]["min_height_above_slab"] == 2.2
+        assert payload["potcar_summary"]["symbols"] == ["Pt", "H"]
+        assert payload["problems"] == []
+    finally:
+        process.kill()
+
+
+def test_structure_adsorption_batch_preflight_checks_selective_dynamics_and_vacuum(
+    tmp_path: Path,
+) -> None:
+    good_poscar = tmp_path / "POSCAR.good"
+    bad_poscar = tmp_path / "POSCAR.bad"
+    potcar = tmp_path / "POTCAR"
+    good_poscar.write_text(
+        "\n".join(
+            [
+                "adsorption batch fixture good",
+                "1.0",
+                "10 0 0",
+                "0 10 0",
+                "0 0 20",
+                "Pt H",
+                "2 1",
+                "Selective dynamics",
+                "Cartesian",
+                "0 0 0 F F F",
+                "2 0 0 F F F",
+                "1 1 2.5 T T T",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    bad_poscar.write_text(
+        "\n".join(
+            [
+                "adsorption batch fixture bad",
+                "1.0",
+                "10 0 0",
+                "0 10 0",
+                "0 0 8",
+                "Pt H",
+                "2 1",
+                "Cartesian",
+                "0 0 0",
+                "2 0 0",
+                "1 1 0.3",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    potcar.write_text("VRHFIN =Pt: d9s1\nVRHFIN =H: s1\n", encoding="utf-8")
+    process = start_mcp_server("structure")
+    try:
+        initialize_mcp(process)
+        response = mcp_request(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {
+                    "name": "structure_adsorption_batch_preflight",
+                    "arguments": {
+                        "structure_paths": [str(good_poscar), str(bad_poscar)],
+                        "potcar_path": str(potcar),
+                        "adsorbate_indices": [2],
+                        "slab_indices": [0, 1],
+                        "fixed_layer_indices": [0, 1],
+                        "require_selective_dynamics": True,
+                        "min_adsorbate_height": 1.0,
+                        "min_adsorbate_slab_distance": 1.0,
+                        "min_lateral_image_distance": 6.0,
+                        "min_vacuum_thickness": 12.0,
+                    },
+                },
+            },
+        )
+        payload = json.loads(response["result"]["content"][0]["text"])
+        assert payload["status"] == "invalid"
+        assert payload["count"] == 2
+        assert payload["consistency_summary"]["valid_count"] == 1
+        assert payload["consistency_summary"]["invalid_count"] == 1
+        assert payload["consistency_summary"]["element_orders"] == [["Pt", "H"]]
+        assert payload["invalid_paths"] == [str(bad_poscar.resolve())]
+        assert payload["results"][0]["status"] == "ok"
+        assert payload["results"][0]["selective_dynamics"]["unfixed_requested_indices"] == []
+        assert payload["results"][0]["vacuum_thickness"] == 17.5
+        assert payload["results"][1]["status"] == "invalid"
+        assert "selective_dynamics_missing" in payload["results"][1]["problems"]
+        assert "adsorbate_too_close_to_slab" in payload["results"][1]["problems"]
+    finally:
+        process.kill()
+
+
+def test_structure_adsorption_preflight_rejects_unexpected_fixed_atoms(tmp_path: Path) -> None:
+    poscar = tmp_path / "POSCAR"
+    poscar.write_text(
+        "\n".join(
+            [
+                "adsorption exact fixed mask fixture",
+                "1.0",
+                "10 0 0",
+                "0 10 0",
+                "0 0 20",
+                "Pt H",
+                "2 1",
+                "Selective dynamics",
+                "Cartesian",
+                "0 0 0 F F F",
+                "2 0 0 F F F",
+                "1 1 2.5 T T T",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    structure = import_structure_server()
+
+    payload = structure.structure_adsorption_preflight(
+        {
+            "structure_path": str(poscar),
+            "adsorbate_indices": [2],
+            "slab_indices": [0, 1],
+            "fixed_layer_indices": [0],
+            "require_selective_dynamics": True,
+            "min_adsorbate_height": 1.0,
+            "min_adsorbate_slab_distance": 1.0,
+            "min_lateral_image_distance": 6.0,
+            "min_vacuum_thickness": 12.0,
+        }
+    )
+
+    assert payload["status"] == "invalid"
+    assert "fixed_layer_mask_mismatch" in payload["problems"]
+    assert payload["selective_dynamics"]["actual_fixed_indices"] == [0, 1]
+    assert payload["selective_dynamics"]["unexpected_fixed_indices"] == [1]
+
+
+def test_structure_remote_adsorption_batch_preflight_uses_snapshot_and_infers_indices(
+    tmp_path: Path,
+) -> None:
+    remote_root = tmp_path / "remote_structures"
+    task_a = remote_root / "con2c_h2o_ads_relax"
+    task_b = remote_root / "con2c_h2o_ads_static"
+    write_adsorption_vasp_input_set(task_a, title="remote relax")
+    write_adsorption_vasp_input_set(task_b, title="remote static")
+    (task_a / "CONTCAR").write_text(
+        (task_a / "POSCAR").read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    (task_b / "CONTCAR").write_text(
+        (task_b / "POSCAR").read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    process = start_mcp_server("structure")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "structure_remote_adsorption_batch_preflight",
+            {
+                "target": "yzw-cluster",
+                "workdirs": [str(task_a), str(task_b)],
+                "structure_filename": "CONTCAR",
+                "remote_fixture_mode": "local_snapshot",
+                "adsorbate_symbols": ["H"],
+                "min_adsorbate_height": 1.0,
+                "min_lateral_image_distance": 6.0,
+            },
+        )
+
+        assert payload["status"] == "ok"
+        assert payload["backend"] == "remote"
+        assert payload["count"] == 2
+        assert [result["remote_workdir"] for result in payload["results"]] == [
+            str(task_a),
+            str(task_b),
+        ]
+        assert payload["results"][0]["adsorbate_indices"] == [2]
+        assert payload["results"][0]["slab_indices"] == [0, 1]
+        assert payload["results"][0]["evidence_paths"]["remote_structure_path"].endswith("/CONTCAR")
+        assert Path(payload["results"][0]["evidence_paths"]["snapshot_structure_path"]).exists()
+    finally:
+        process.kill()
+
+
+def test_structure_remote_snapshot_blocks_case_insensitive_sensitive_payloads(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    structure = import_structure_server()
+    import chem_mcp_shared
+
+    calls: list[dict[str, Any]] = []
+    data = b"sensitive bytes"
+    encoded = base64.b64encode(data).decode("ascii")
+    digest = hashlib.sha256(data).hexdigest()
+    remote_workdir = "/home/gengzi/yzw/structure/run"
+    marker = f"__CHEM_TRANSPORT_PATH_V1__|observed|{remote_workdir.encode('utf-8').hex()}|\n"
+    for name in ["potcar", "WaVeCaR", "aeccar2"]:
+        stdout = "\n".join(
+            [
+                f"__CHEM_FILE_META__|{name}|15|metadata_only|{digest}",
+                f"__CHEM_FILE__|{name}|15",
+                encoded,
+                "__CHEM_ENDFILE__",
+            ]
+        )
+
+        def fake_remote_snapshot_process(_stdout: str = stdout, **kwargs: Any) -> dict[str, Any]:
+            calls.append(kwargs)
+            return {"status": "completed", "stdout": _stdout, "stderr": marker}
+
+        monkeypatch.setattr(
+            chem_mcp_shared, "run_remote_snapshot_process", fake_remote_snapshot_process
+        )
+        destination = tmp_path / f"snapshot-{name}"
+        result = structure.snapshot_structure_remote_workdir(
+            remote_workdir=remote_workdir,
+            target="yzw-cluster",
+            destination=destination,
+            filenames=[name],
+            max_file_bytes=100,
+            fixture_mode="",
+        )
+
+        assert result["status"] == "BLOCK"
+        assert result["failure_class"] == "remote_snapshot_protocol"
+        assert result["blockers"] == ["remote_snapshot_sensitive_body_forbidden"]
+        assert not (destination / name).exists()
+    assert all('tr "[:lower:]" "[:upper:]"' in call["remote_command"] for call in calls)
+
+
+def test_structure_remote_adsorption_preflight_omits_case_insensitive_sensitive_filenames(
+    tmp_path: Path,
+) -> None:
+    remote_workdir = tmp_path / "remote_structure"
+    write_adsorption_vasp_input_set(remote_workdir)
+    for name in ["potcar", "WaVeCaR", "aeccar2"]:
+        (remote_workdir / name).write_bytes(b"sensitive bytes")
+    process = start_mcp_server("structure")
+    try:
+        initialize_mcp(process)
+        for structure_filename in ["potcar", "WaVeCaR"]:
+            payload = call_mcp_tool(
+                process,
+                "structure_remote_adsorption_batch_preflight",
+                {
+                    "target": "yzw-cluster",
+                    "workdirs": [str(remote_workdir)],
+                    "structure_filename": structure_filename,
+                    "remote_fixture_mode": "local_snapshot",
+                    "adsorbate_symbols": ["H"],
+                },
+            )
+            result = payload["results"][0]
+            snapshot = Path(result["snapshot_workdir"])
+            assert result["evidence_paths"]["snapshot_potcar_path"] is None
+            for name in ["potcar", "WaVeCaR", "aeccar2", "POTCAR"]:
+                assert not (snapshot / name).exists()
+    finally:
+        process.kill()
+
+
+def test_structure_remote_adsorption_batch_preflight_parent_model_does_not_apply_adsorption_vacuum_rule(
+    tmp_path: Path,
+) -> None:
+    remote_root = tmp_path / "remote_structures"
+    parent = remote_root / "parent_dual_relax"
+    write_minimal_vasp_input_set(parent)
+    (parent / "CONTCAR").write_text(
+        "\n".join(
+            [
+                "compact interface parent",
+                "1.0",
+                "10 0 0",
+                "0 10 0",
+                "0 0 36",
+                "Co C N",
+                "1 1 1",
+                "Cartesian",
+                "0 0 0",
+                "1 1 18",
+                "2 2 35.3",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    process = start_mcp_server("structure")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "structure_remote_adsorption_batch_preflight",
+            {
+                "target": "yzw-cluster",
+                "workdirs": [str(parent)],
+                "structure_filename": "CONTCAR",
+                "remote_fixture_mode": "local_snapshot",
+                "task_family": "parent",
+                "min_vacuum_thickness": 12.0,
+            },
+            1,
+        )
+
+        assert payload["status"] == "ok"
+        result = payload["results"][0]
+        assert result["status"] == "review"
+        assert result["model_type"] == "parent"
+        assert result["adsorption_rules_applied"] is False
+        assert result["problems"] == []
+        assert "slab_vacuum_too_thin" not in result["problems"]
+    finally:
+        process.kill()
+
+
+def test_structure_remote_adsorption_batch_preflight_interface_parent_skips_adsorption_rules(
+    tmp_path: Path,
+) -> None:
+    remote_root = tmp_path / "remote_structures"
+    parent = remote_root / "parent_dual_relax"
+    write_minimal_vasp_input_set(parent)
+    (parent / "CONTCAR").write_text(
+        "\n".join(
+            [
+                "compact interface parent",
+                "1.0",
+                "10 0 0",
+                "0 10 0",
+                "0 0 36",
+                "Co C N",
+                "1 1 1",
+                "Cartesian",
+                "0 0 0",
+                "1 1 18",
+                "2 2 35.3",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    process = start_mcp_server("structure")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "structure_remote_adsorption_batch_preflight",
+            {
+                "target": "yzw-cluster",
+                "workdirs": [str(parent)],
+                "structure_filename": "CONTCAR",
+                "remote_fixture_mode": "local_snapshot",
+                "model_type": "interface_parent",
+                "task_family": "relax",
+                "min_vacuum_thickness": 12.0,
+            },
+            1,
+        )
+
+        assert payload["status"] == "ok"
+        result = payload["results"][0]
+        assert result["status"] == "review"
+        assert result["model_type"] == "parent"
+        assert result["adsorption_rules_applied"] is False
+        assert result["problems"] == []
+        assert "slab_vacuum_too_thin" not in result["problems"]
+    finally:
+        process.kill()
+
+
+def test_structure_required_high_level_builders_run_on_fixtures(tmp_path: Path) -> None:
+    base = tmp_path / "POSCAR.base"
+    base.write_text(
+        "\n".join(
+            [
+                "Pt slab",
+                "1.0",
+                "8 0 0",
+                "0 8 0",
+                "0 0 16",
+                "Pt",
+                "2",
+                "Cartesian",
+                "0 0 0",
+                "2 2 1.5",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    adsorbate = tmp_path / "H.xyz"
+    adsorbate.write_text("1\nH\nH 0 0 0\n", encoding="utf-8")
+    potcar = tmp_path / "POTCAR"
+    potcar.write_text("VRHFIN =Pt: d9s1\nVRHFIN =H: s1\n", encoding="utf-8")
+    process = start_mcp_server("structure")
+    try:
+        initialize_mcp(process)
+        slab = call_mcp_tool(
+            process,
+            "structure_build_slab",
+            {
+                "input_path": str(base),
+                "output_path": str(tmp_path / "POSCAR.slab"),
+                "miller_index": [1, 1, 1],
+                "layers": 3,
+                "vacuum": 18,
+            },
+            1,
+        )
+        assert slab["status"] in {"completed", "planned"}
+        assert Path(slab["output_path"]).exists()
+
+        sites = call_mcp_tool(
+            process,
+            "structure_build_adsorption_sites",
+            {
+                "slab_path": str(slab["output_path"]),
+                "adsorbate_path": str(adsorbate),
+                "output_dir": str(tmp_path / "ads_sites"),
+                "site_types": ["top", "bridge", "hollow"],
+                "height": 1.8,
+            },
+            2,
+        )
+        assert sites["status"] == "ok"
+        assert len(sites["candidates"]) == 3
+        assert all(Path(candidate["path"]).exists() for candidate in sites["candidates"])
+
+        interface = call_mcp_tool(
+            process,
+            "structure_build_interface",
+            {
+                "film_path": str(base),
+                "substrate_path": str(base),
+                "output_path": str(tmp_path / "POSCAR.interface"),
+                "gap": 2.5,
+            },
+            3,
+        )
+        assert interface["status"] == "ok"
+        assert Path(interface["output_path"]).exists()
+
+        vacancy = call_mcp_tool(
+            process,
+            "structure_build_defect",
+            {
+                "structure_path": str(base),
+                "output_path": str(tmp_path / "POSCAR.vacancy"),
+                "defect_type": "vacancy",
+                "site_index": 0,
+            },
+            4,
+        )
+        assert vacancy["status"] == "ok"
+        assert vacancy["defect"]["type"] == "vacancy"
+
+        dopant = call_mcp_tool(
+            process,
+            "structure_build_dopant",
+            {
+                "structure_path": str(base),
+                "output_path": str(tmp_path / "POSCAR.dopant"),
+                "site_index": 1,
+                "dopant_symbol": "Au",
+            },
+            5,
+        )
+        assert dopant["status"] == "ok"
+        assert "Au" in dopant["symbols"]
+
+        vacancy_interstitial = call_mcp_tool(
+            process,
+            "structure_build_vacancy_interstitial",
+            {
+                "structure_path": str(base),
+                "output_dir": str(tmp_path / "vi"),
+                "vacancy_indices": [0],
+                "interstitial_symbol": "H",
+                "interstitial_frac": [0.5, 0.5, 0.5],
+            },
+            6,
+        )
+        assert vacancy_interstitial["status"] == "ok"
+        assert Path(vacancy_interstitial["vacancy_path"]).exists()
+        assert Path(vacancy_interstitial["interstitial_path"]).exists()
+
+        batch = call_mcp_tool(
+            process,
+            "structure_batch_generate_candidates",
+            {
+                "structure_path": str(base),
+                "adsorbate_path": str(adsorbate),
+                "output_dir": str(tmp_path / "batch"),
+                "task_family": "adsorption",
+            },
+            7,
+        )
+        assert batch["status"] == "ok"
+        assert len(batch["candidates"]) >= 3
+
+        candidate = sites["candidates"][0]
+        adsorbate_indices = candidate["adsorbate_indices"]
+        slab_indices = [
+            index
+            for index in range(candidate["fingerprint"]["atom_count"])
+            if index not in set(adsorbate_indices)
+        ]
+        preflight = call_mcp_tool(
+            process,
+            "structure_scientific_preflight_by_task_family",
+            {
+                "task_family": "adsorption",
+                "structure_path": candidate["path"],
+                "potcar_path": str(potcar),
+                "adsorbate_indices": adsorbate_indices,
+                "slab_indices": slab_indices,
+                "min_adsorbate_height": 1.0,
+            },
+            8,
+        )
+        assert preflight["status"] == "ok"
+        assert preflight["task_family"] == "adsorption"
+        assert preflight["preflight"]["problems"] == []
+    finally:
+        process.kill()
+
+
+def test_structure_builders_emit_receipt_lineage_fingerprint_and_selection_policy(
+    tmp_path: Path,
+) -> None:
+    structure = import_structure_server()
+    base = tmp_path / "POSCAR.base"
+    base.write_text(
+        "\n".join(
+            [
+                "Pt slab",
+                "1.0",
+                "8 0 0",
+                "0 8 0",
+                "0 0 16",
+                "Pt",
+                "2",
+                "Cartesian",
+                "0 0 0",
+                "2 2 1.5",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    adsorbate = tmp_path / "H.xyz"
+    adsorbate.write_text("1\nH\nH 0 0 0\n", encoding="utf-8")
+
+    adsorption = structure.structure_build_adsorption_sites(
+        {
+            "slab_path": str(base),
+            "adsorbate_path": str(adsorbate),
+            "output_dir": str(tmp_path / "ads_sites"),
+            "site_types": ["top", "bridge"],
+            "height": 1.8,
+        }
+    )
+    assert adsorption["status"] == "ok"
+    assert adsorption["selection_policy"]["policy"] == "enumerate_requested_adsorption_sites"
+    assert adsorption["can_promote_to_success"] is False
+    assert adsorption["can_promote_to_claim_evidence"] is False
+    assert adsorption["publication_ready"] is False
+    assert len(adsorption["candidates"]) == 2
+    for rank, candidate in enumerate(adsorption["candidates"]):
+        assert Path(candidate["path"]).exists()
+        assert candidate["builder_receipt"]["builder_receipt_id"].startswith(
+            "structure-builder-receipt:"
+        )
+        assert candidate["builder_receipt"]["operation"] == "build_adsorption_candidate"
+        assert candidate["builder_receipt"]["output_hash"].startswith("sha256:")
+        assert candidate["lineage"]["parent_refs"]
+        assert candidate["lineage"]["operation"] == "build_adsorption_candidate"
+        assert (
+            candidate["fingerprint"]["content_hash"] == candidate["builder_receipt"]["output_hash"]
+        )
+        assert candidate["fingerprint"]["atom_count"] == 3
+        assert candidate["selection_policy"]["candidate_rank"] == rank
+        assert candidate["selection_policy"]["dedupe_key"] == candidate["fingerprint"]["dedupe_key"]
+        assert candidate["can_promote_to_success"] is False
+        assert candidate["can_promote_to_claim_evidence"] is False
+        assert candidate["publication_ready"] is False
+
+    interface = structure.structure_build_interface(
+        {
+            "film_path": str(base),
+            "substrate_path": str(base),
+            "output_path": str(tmp_path / "POSCAR.interface"),
+            "gap": 2.5,
+        }
+    )
+    assert interface["status"] == "ok"
+    assert interface["builder_receipt"]["operation"] == "build_interface_candidate"
+    assert interface["lineage"]["parent_refs"]
+    assert interface["fingerprint"]["content_hash"].startswith("sha256:")
+    assert interface["selection_policy"]["policy"] == "single_interface_candidate_requires_review"
+    assert interface["can_promote_to_success"] is False
+    assert interface["can_promote_to_claim_evidence"] is False
+
+    defect = structure.structure_build_defect(
+        {
+            "structure_path": str(base),
+            "output_path": str(tmp_path / "POSCAR.vacancy"),
+            "defect_type": "vacancy",
+            "site_index": 0,
+        }
+    )
+    assert defect["status"] == "ok"
+    assert defect["builder_receipt"]["operation"] == "build_defect_candidate"
+    assert defect["lineage"]["operation"] == "build_defect_candidate"
+    assert defect["fingerprint"]["composition"] == {"Pt": 1}
+    assert defect["selection_policy"]["policy"] == "single_defect_candidate_requires_review"
+    assert defect["can_promote_to_claim_evidence"] is False
+
+
+def test_structure_build_slab_blocks_instead_of_writing_fallback(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    structure = import_structure_server()
+    base = tmp_path / "POSCAR.base"
+    output = tmp_path / "POSCAR.slab"
+    base.write_text(
+        "\n".join(
+            [
+                "Pt bulk",
+                "1.0",
+                "4 0 0",
+                "0 4 0",
+                "0 0 4",
+                "Pt",
+                "1",
+                "Cartesian",
+                "0 0 0",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    def fail_surface(**_kwargs: Any) -> dict[str, Any]:
+        return {
+            "status": "failed",
+            "failure_class": "tool_failed",
+            "stderr": "unsupported Miller index for fixture",
+        }
+
+    monkeypatch.setattr(structure, "run_process", fail_surface)
+
+    payload = structure.structure_build_slab(
+        {
+            "input_path": str(base),
+            "output_path": str(output),
+            "miller_index": [9, 9, 9],
+            "layers": 3,
+            "vacuum": 18,
+        }
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert "slab_generation_failed" in payload["blockers"]
+    assert "fallback_slab_disabled" in payload["blockers"]
+    assert payload["output_written"] is False
+    assert not output.exists()

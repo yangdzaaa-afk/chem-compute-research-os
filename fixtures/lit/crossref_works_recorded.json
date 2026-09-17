@@ -1,0 +1,60 @@
+{
+  "provider_id": "provider.crossref",
+  "query": "CO2 reduction catalyst",
+  "items": [
+    {
+      "DOI": "10.1038/s41929-023-01008-0",
+      "title": [
+        "Electrochemical CO2 reduction with single-atom catalysts"
+      ],
+      "container-title": [
+        "Nature Catalysis"
+      ],
+      "type": "journal-article",
+      "published": {
+        "date-parts": [
+          [
+            2023,
+            10,
+            1
+          ]
+        ]
+      },
+      "author": [
+        {
+          "given": "Jane Q.",
+          "family": "Researcher"
+        },
+        {
+          "given": "Alex T.",
+          "family": "Chemist"
+        }
+      ]
+    },
+    {
+      "DOI": "10.1021/example-editorial",
+      "title": [
+        "Editorial: Perspectives on CO2 electrocatalysis"
+      ],
+      "container-title": [
+        "ACS Energy Letters"
+      ],
+      "type": "editorial",
+      "published": {
+        "date-parts": [
+          [
+            2022,
+            6,
+            15
+          ]
+        ]
+      },
+      "author": [
+        {
+          "given": "Taylor",
+          "family": "Editor"
+        }
+      ]
+    }
+  ]
+}

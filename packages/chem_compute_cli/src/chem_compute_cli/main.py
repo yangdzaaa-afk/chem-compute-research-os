@@ -5,27 +5,87 @@ import subprocess
 import sys
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Annotated, cast
+from typing import Annotated, NoReturn, TypeVar, cast
 
 import typer
+from chem_compute_core.artifact_provenance import (
+    EvidencePackageAssemblyRequest,
+    assemble_evidence_package,
+    query_evidence_lineage,
+)
+from chem_compute_core.authorization import (
+    AuthorizationTicketModel,
+    build_compute_authorization_from_ticket,
+    validate_authorization_ticket_for_side_effect,
+)
+from chem_compute_core.contracts import (
+    ArtifactRole,
+    CollectionPackage,
+    ComputeAuthorization,
+    DomainRef,
+    ExecutionPackage,
+    GateStatus,
+    MaterializedInputBundle,
+    RunHandle,
+    RunnerArtifactCollectionRequest,
+    RunnerCancelRequest,
+    RunnerLogStreamKind,
+    RunnerLogStreamRequest,
+    RunnerPollRequest,
+    RunnerSubmitRequest,
+)
+from chem_compute_core.repair_contracts import (
+    ReentryDecisionRequest,
+    RepairAdmissionRequest,
+    RepairAttemptRecordRequest,
+)
+from pydantic import ValidationError
 
 from chem_compute_campaign import (
+    MissionSeedRequest,
+    ResearchDecisionPackageModel,
     build_campaign_dry_run_cli_payload,
     build_campaign_dry_run_cli_payload_from_spec,
     build_campaign_plan_cli_payload,
     build_campaign_spec_validation_cli_payload,
+    build_claim_review_cli_payload,
+    build_mission_seed,
+    compile_research_decision_task_graph,
+)
+from chem_compute_ops import (
+    LocalFakeRunner,
+    admit_repair_branch,
+    build_projection_surface_from_dry_run_payload,
+    record_reentry_decision,
+    record_repair_attempt,
 )
 
 _DEFAULT_WORKDIR = Path(".")
+_LOCAL_FAKE_RUNNER = LocalFakeRunner()
+_T = TypeVar("_T")
 
 app = typer.Typer(help="chem-compute Research OS CLI")
 dev_app = typer.Typer(help="Developer commands")
 plugin_app = typer.Typer(help="Plugin commands")
+mission_app = typer.Typer(help="Mission commands")
+decision_app = typer.Typer(help="Decision commands")
+run_app = typer.Typer(help="Run commands")
+artifact_app = typer.Typer(help="Artifact commands")
+provenance_app = typer.Typer(help="Provenance commands")
+claim_app = typer.Typer(help="Claim commands")
 campaign_app = typer.Typer(help="Campaign commands")
+ops_app = typer.Typer(help="Ops commands")
 validate_app = typer.Typer(help="Validation commands")
 app.add_typer(dev_app, name="dev")
 app.add_typer(plugin_app, name="plugin")
+app.add_typer(mission_app, name="mission")
+app.add_typer(decision_app, name="decision")
+app.add_typer(run_app, name="run")
+app.add_typer(artifact_app, name="artifact")
+app.add_typer(provenance_app, name="provenance")
+app.add_typer(claim_app, name="claim")
 app.add_typer(campaign_app, name="campaign")
+app.add_typer(ops_app, name="ops")
 app.add_typer(validate_app, name="validate")
 
 
@@ -49,6 +109,540 @@ def plugin_list() -> None:
     """List discovered plugins. Full discovery is implemented later."""
     for plugin_id in ["vasp.default", "gaussian.default", "md.default", "ml.default"]:
         typer.echo(plugin_id)
+
+
+@mission_app.command("create")
+def mission_create(
+    mission_id: Annotated[str, typer.Option("--mission-id")],
+    campaign_id: Annotated[str, typer.Option("--campaign-id")],
+    task_graph_id: Annotated[str, typer.Option("--task-graph-id")],
+    goal: Annotated[str, typer.Option("--goal")],
+    node_refs: Annotated[str, typer.Option("--node-refs")] = "task-node.cli.seed",
+    normalized_goal_summary: Annotated[
+        str | None,
+        typer.Option("--normalized-goal-summary"),
+    ] = None,
+) -> None:
+    """Create a local Mission seed without execution side effects."""
+    try:
+        receipt = build_mission_seed(
+            MissionSeedRequest(
+                mission_id=mission_id,
+                campaign_id=campaign_id,
+                task_graph_id=task_graph_id,
+                user_goal_text=goal,
+                normalized_goal_summary=normalized_goal_summary,
+                node_refs=_split_csv_option(node_refs, "--node-refs"),
+            )
+        )
+    except ValidationError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    payload = {
+        "schema_version": "chem_compute.cli.mission_create.v1",
+        "action": "mission.create",
+        "status": "accepted_local_seed",
+        "side_effect_level": receipt.side_effect_level,
+        "qualification_ceiling": receipt.qualification_ceiling,
+        "authoritative_refs": {
+            "mission": receipt.mission_ref,
+            "campaign": receipt.campaign_ref,
+            "planned_task_graph": receipt.planned_task_graph_ref,
+        },
+        "mission": receipt.mission.model_dump(mode="json"),
+        "campaign": receipt.campaign.model_dump(mode="json"),
+        "task_graph": receipt.task_graph.model_dump(mode="json"),
+        "limitations": list(receipt.limitations),
+        "forbidden_side_effects": [
+            "runner_dispatch",
+            "remote_submit",
+            "state_store_write",
+            "claim_release",
+            "scientific_success",
+        ],
+    }
+    typer.echo(json.dumps(payload, indent=2, sort_keys=True))
+
+
+@decision_app.command("review")
+def decision_review(
+    package_text: Annotated[str | None, typer.Option("--package")] = None,
+    package_file: Annotated[Path | None, typer.Option("--package-file")] = None,
+    task_graph_id: Annotated[str | None, typer.Option("--task-graph-id")] = None,
+    campaign_id: Annotated[str | None, typer.Option("--campaign-id")] = None,
+) -> None:
+    """Review a research decision package and preview TaskGraph compilation."""
+    if (package_text is None) == (package_file is None):
+        raise typer.BadParameter("provide exactly one of --package or --package-file")
+    if package_file is not None:
+        package_payload = _load_json_object_option(package_file, "--package-file")
+    else:
+        package_payload = _load_json_object_text_option(package_text or "", "--package")
+    try:
+        package = ResearchDecisionPackageModel(**dict(package_payload))
+    except (TypeError, ValueError, ValidationError) as exc:
+        raise typer.BadParameter(
+            f"research decision package is invalid: {exc}"
+        ) from exc
+
+    blockers: list[str] = []
+    task_graph_payload: dict[str, object] | None = None
+    authoritative_refs: dict[str, str] = {
+        "research_decision_package": package.research_decision_package_id,
+    }
+    if package.decision_approved_for_taskgraph:
+        try:
+            task_graph = compile_research_decision_task_graph(
+                package,
+                task_graph_id=task_graph_id,
+                campaign_ref=campaign_id,
+            )
+        except ValueError as exc:
+            raise typer.BadParameter(f"TaskGraph preview failed: {exc}") from exc
+        task_graph_payload = task_graph.model_dump(mode="json")
+        authoritative_refs["task_graph"] = task_graph.task_graph_id
+        review_status = "taskgraph_preview_ready"
+    else:
+        blockers.append("decision_not_approved_for_taskgraph")
+        review_status = "blocked"
+
+    payload = {
+        "schema_version": "chem_compute.cli.decision_review.v1",
+        "action": "decision.review",
+        "review_status": review_status,
+        "side_effect_level": "P0",
+        "qualification_ceiling": package.qualification_ceiling,
+        "authoritative_refs": authoritative_refs,
+        "research_decision_package": package.model_dump(mode="json"),
+        "task_graph_preview": task_graph_payload,
+        "blockers": blockers,
+        "forbidden_side_effects": [
+            "runner_dispatch",
+            "remote_submit",
+            "final_input_compilation",
+            "claim_release",
+            "scientific_success",
+        ],
+    }
+    typer.echo(json.dumps(payload, indent=2, sort_keys=True))
+
+
+@run_app.command("submit")
+def run_submit(
+    task_id: Annotated[str, typer.Option("--task-id")],
+    workdir: Annotated[Path, typer.Option("--workdir")] = _DEFAULT_WORKDIR,
+    runner_profile: Annotated[str, typer.Option("--runner-profile")] = "local.fake",
+    authorization_id: Annotated[str | None, typer.Option("--authorization-id")] = None,
+    authorization_file: Annotated[Path | None, typer.Option("--authorization-file")] = None,
+    command: Annotated[str, typer.Option("--command")] = "fake-run",
+) -> None:
+    """Submit a local fake-runner request only when authorization is present."""
+    authorization = _authorization_from_cli(
+        schema_version="chem_compute.cli.run_submit.v1",
+        authorization_id=authorization_id,
+        authorization_file=authorization_file,
+        runner_profile=runner_profile,
+        action="run.submit",
+        command=command,
+        side_effect_field="runner_submit_performed",
+    )
+    if authorization is None:
+        _emit_authorization_required(
+            schema_version="chem_compute.cli.run_submit.v1",
+            action="run.submit",
+            runner_profile=runner_profile,
+            side_effect_field="runner_submit_performed",
+        )
+    _ensure_local_fake_runner_profile(
+        schema_version="chem_compute.cli.run_submit.v1",
+        action="run.submit",
+        runner_profile=runner_profile,
+        side_effect_field="runner_submit_performed",
+    )
+    submit_result = _LOCAL_FAKE_RUNNER.submit(
+        RunnerSubmitRequest(
+            request_id=f"cli.submit.{task_id}",
+            execution_package=_execution_package(
+                task_id=task_id,
+                runner_profile=runner_profile,
+                authorization=authorization,
+                command=command,
+            ),
+            input_bundle=MaterializedInputBundle(
+                task_id=task_id,
+                workdir=workdir.resolve(),
+                command_preview=[command],
+            ),
+            authorization=authorization,
+            runner_profile_id=runner_profile,
+        )
+    )
+    payload = {
+        "schema_version": "chem_compute.cli.run_submit.v1",
+        "action": "run.submit",
+        "status": "submitted" if submit_result.run_handle is not None else "blocked",
+        "runner_submit_performed": submit_result.run_handle is not None,
+        "queue_status": submit_result.queue_status.model_dump(mode="json"),
+        "run_handle": (
+            submit_result.run_handle.model_dump(mode="json")
+            if submit_result.run_handle is not None
+            else None
+        ),
+        "failure": _failure_payload(submit_result.failure),
+        "scientific_success_claimed": False,
+        "remote_mutation_performed": False,
+    }
+    typer.echo(json.dumps(payload, indent=2, sort_keys=True))
+    if submit_result.failure is not None:
+        raise typer.Exit(3)
+
+
+@run_app.command("observe")
+def run_observe(
+    run_id: Annotated[str, typer.Option("--run-id")],
+    task_id: Annotated[str, typer.Option("--task-id")],
+    runner_profile: Annotated[str, typer.Option("--runner-profile")] = "local.fake",
+    authorization_id: Annotated[str | None, typer.Option("--authorization-id")] = None,
+    authorization_file: Annotated[Path | None, typer.Option("--authorization-file")] = None,
+) -> None:
+    """Poll a local fake-runner handle."""
+    authorization = _require_cli_authorization(
+        schema_version="chem_compute.cli.run_observe.v1",
+        action="run.observe",
+        authorization_id=authorization_id,
+        authorization_file=authorization_file,
+        runner_profile=runner_profile,
+        command="fake-run",
+    )
+    _ensure_local_fake_runner_profile(
+        schema_version="chem_compute.cli.run_observe.v1",
+        action="run.observe",
+        runner_profile=runner_profile,
+        side_effect_field="runner_action_performed",
+    )
+    status = _LOCAL_FAKE_RUNNER.poll(
+        RunnerPollRequest(
+            run_handle=_run_handle(run_id, task_id, runner_profile),
+            authorization=authorization,
+        )
+    )
+    payload = {
+        "schema_version": "chem_compute.cli.run_observe.v1",
+        "action": "run.observe",
+        "status": "observed",
+        "queue_status": status.model_dump(mode="json"),
+        "scientific_success_claimed": False,
+    }
+    typer.echo(json.dumps(payload, indent=2, sort_keys=True))
+
+
+@run_app.command("logs")
+def run_logs(
+    run_id: Annotated[str, typer.Option("--run-id")],
+    task_id: Annotated[str, typer.Option("--task-id")],
+    runner_profile: Annotated[str, typer.Option("--runner-profile")] = "local.fake",
+    authorization_id: Annotated[str | None, typer.Option("--authorization-id")] = None,
+    authorization_file: Annotated[Path | None, typer.Option("--authorization-file")] = None,
+    cursor: Annotated[str | None, typer.Option("--cursor")] = None,
+) -> None:
+    """Read local fake-runner logs."""
+    authorization = _require_cli_authorization(
+        schema_version="chem_compute.cli.run_logs.v1",
+        action="run.logs",
+        authorization_id=authorization_id,
+        authorization_file=authorization_file,
+        runner_profile=runner_profile,
+        command="fake-run",
+    )
+    _ensure_local_fake_runner_profile(
+        schema_version="chem_compute.cli.run_logs.v1",
+        action="run.logs",
+        runner_profile=runner_profile,
+        side_effect_field="runner_action_performed",
+    )
+    chunks = _LOCAL_FAKE_RUNNER.stream_logs(
+        RunnerLogStreamRequest(
+            run_handle=_run_handle(run_id, task_id, runner_profile),
+            authorization=authorization,
+            stream=RunnerLogStreamKind.STDOUT,
+            cursor=cursor,
+        )
+    )
+    payload = {
+        "schema_version": "chem_compute.cli.run_logs.v1",
+        "action": "run.logs",
+        "status": "logs_read",
+        "chunks": [chunk.model_dump(mode="json") for chunk in chunks],
+        "remote_read_performed": False,
+        "scientific_success_claimed": False,
+    }
+    typer.echo(json.dumps(payload, indent=2, sort_keys=True))
+
+
+@run_app.command("collect")
+def run_collect(
+    run_id: Annotated[str, typer.Option("--run-id")],
+    task_id: Annotated[str, typer.Option("--task-id")],
+    runner_profile: Annotated[str, typer.Option("--runner-profile")] = "local.fake",
+    authorization_id: Annotated[str | None, typer.Option("--authorization-id")] = None,
+    authorization_file: Annotated[Path | None, typer.Option("--authorization-file")] = None,
+) -> None:
+    """Collect local fake-runner memory artifacts."""
+    authorization = _require_cli_authorization(
+        schema_version="chem_compute.cli.run_collect.v1",
+        action="run.collect",
+        authorization_id=authorization_id,
+        authorization_file=authorization_file,
+        runner_profile=runner_profile,
+        command="fake-run",
+    )
+    _ensure_local_fake_runner_profile(
+        schema_version="chem_compute.cli.run_collect.v1",
+        action="run.collect",
+        runner_profile=runner_profile,
+        side_effect_field="runner_action_performed",
+    )
+    handle = _run_handle(run_id, task_id, runner_profile)
+    collection = _LOCAL_FAKE_RUNNER.collect_artifacts(
+        RunnerArtifactCollectionRequest(
+            request_id=f"cli.collect.{run_id}",
+            run_handle=handle,
+            authorization=authorization,
+            collection_package=CollectionPackage(
+                collection_package_id=f"collection.{run_id}",
+                execution_attempt_ref=DomainRef(ref_id=run_id, ref_type="run"),
+                source_locations=[f"memory://{run_id}/stdout"],
+                artifact_role_plan={"stdout": ArtifactRole.LOG},
+                sensitive_scan_required=True,
+                max_transfer_bytes=4096,
+                expected_required_files=["stdout"],
+                missing_file_policy="block collection",
+            ),
+        )
+    )
+    payload = {
+        "schema_version": "chem_compute.cli.run_collect.v1",
+        "action": "run.collect",
+        "status": "collected" if collection.failure is None else "blocked",
+        "artifact_bundle": collection.artifact_bundle.model_dump(mode="json"),
+        "queue_status": collection.queue_status.model_dump(mode="json"),
+        "failure": _failure_payload(collection.failure),
+        "artifact_store_write_performed": False,
+        "scientific_success_claimed": False,
+    }
+    typer.echo(json.dumps(payload, indent=2, sort_keys=True))
+    if collection.failure is not None:
+        raise typer.Exit(3)
+
+
+@run_app.command("cancel")
+def run_cancel(
+    run_id: Annotated[str, typer.Option("--run-id")],
+    task_id: Annotated[str, typer.Option("--task-id")],
+    reason: Annotated[str, typer.Option("--reason")],
+    runner_profile: Annotated[str, typer.Option("--runner-profile")] = "local.fake",
+    authorization_id: Annotated[str | None, typer.Option("--authorization-id")] = None,
+    authorization_file: Annotated[Path | None, typer.Option("--authorization-file")] = None,
+) -> None:
+    """Cancel a local fake-runner handle."""
+    authorization = _require_cli_authorization(
+        schema_version="chem_compute.cli.run_cancel.v1",
+        action="run.cancel",
+        authorization_id=authorization_id,
+        authorization_file=authorization_file,
+        runner_profile=runner_profile,
+        command="fake-run",
+    )
+    _ensure_local_fake_runner_profile(
+        schema_version="chem_compute.cli.run_cancel.v1",
+        action="run.cancel",
+        runner_profile=runner_profile,
+        side_effect_field="runner_action_performed",
+    )
+    cancellation = _LOCAL_FAKE_RUNNER.cancel(
+        RunnerCancelRequest(
+            request_id=f"cli.cancel.{run_id}",
+            run_handle=_run_handle(run_id, task_id, runner_profile),
+            authorization=authorization,
+            reason=reason,
+        )
+    )
+    payload = {
+        "schema_version": "chem_compute.cli.run_cancel.v1",
+        "action": "run.cancel",
+        "status": "cancelled" if cancellation.cancellation_accepted else "blocked",
+        "cancellation_accepted": cancellation.cancellation_accepted,
+        "queue_status": cancellation.queue_status.model_dump(mode="json"),
+        "failure": _failure_payload(cancellation.failure),
+        "remote_mutation_performed": False,
+        "scientific_success_claimed": False,
+    }
+    typer.echo(json.dumps(payload, indent=2, sort_keys=True))
+    if cancellation.failure is not None:
+        raise typer.Exit(3)
+
+
+@artifact_app.command("inspect")
+def artifact_inspect(
+    assembly: Annotated[str | None, typer.Option("--assembly")] = None,
+    assembly_file: Annotated[Path | None, typer.Option("--assembly-file")] = None,
+) -> None:
+    """Inspect an evidence package assembly without writing stores."""
+    request = _load_model_json_option(
+        text=assembly,
+        path=assembly_file,
+        text_option="--assembly",
+        file_option="--assembly-file",
+        model=EvidencePackageAssemblyRequest,
+    )
+    assembled = assemble_evidence_package(request)
+    lineage = query_evidence_lineage(assembled)
+    package = assembled.evidence_package
+    payload = {
+        "schema_version": "chem_compute.cli.artifact_inspect.v1",
+        "action": "artifact.inspect",
+        "status": "inspected",
+        "evidence_package": package.model_dump(mode="json"),
+        "evidence_refs": [package.ref().model_dump(mode="json")],
+        "artifact_refs": [ref.model_dump(mode="json") for ref in package.artifact_refs],
+        "claim_eligibility_ceiling": package.claim_eligibility_ceiling.value,
+        "lineage_warnings": list(lineage.warnings),
+        "read_only": True,
+        "side_effects_performed": False,
+        "scientific_success_claimed": False,
+    }
+    typer.echo(json.dumps(payload, indent=2, sort_keys=True))
+
+
+@provenance_app.command("trace")
+def provenance_trace(
+    assembly: Annotated[str | None, typer.Option("--assembly")] = None,
+    assembly_file: Annotated[Path | None, typer.Option("--assembly-file")] = None,
+) -> None:
+    """Trace evidence package lineage without writing provenance state."""
+    request = _load_model_json_option(
+        text=assembly,
+        path=assembly_file,
+        text_option="--assembly",
+        file_option="--assembly-file",
+        model=EvidencePackageAssemblyRequest,
+    )
+    assembled = assemble_evidence_package(request)
+    lineage = query_evidence_lineage(assembled)
+    package = assembled.evidence_package
+    payload = {
+        "schema_version": "chem_compute.cli.provenance_trace.v1",
+        "action": "provenance.trace",
+        "status": "traced",
+        "evidence_refs": [package.ref().model_dump(mode="json")],
+        "artifact_refs": [ref.model_dump(mode="json") for ref in package.artifact_refs],
+        "lineage": lineage.model_dump(mode="json"),
+        "read_only": lineage.read_only,
+        "side_effects_performed": False,
+        "scientific_success_claimed": False,
+    }
+    typer.echo(json.dumps(payload, indent=2, sort_keys=True))
+
+
+@claim_app.command("review")
+def claim_review(
+    binding: Annotated[str | None, typer.Option("--binding")] = None,
+    binding_file: Annotated[Path | None, typer.Option("--binding-file")] = None,
+) -> None:
+    """Review claim evidence binding without releasing claims."""
+    if (binding is None) == (binding_file is None):
+        raise typer.BadParameter("provide exactly one of --binding or --binding-file")
+    raw_binding = (
+        _load_json_object_option(binding_file, "--binding-file")
+        if binding_file is not None
+        else _load_json_object_text_option(binding or "", "--binding")
+    )
+    try:
+        payload = build_claim_review_cli_payload(raw_binding)
+    except ValueError as exc:
+        raise typer.BadParameter(f"--binding payload is invalid: {exc}") from exc
+    typer.echo(json.dumps(payload, indent=2, sort_keys=True))
+
+
+@ops_app.command("repair-admit")
+def ops_repair_admit(
+    request: Annotated[str | None, typer.Option("--request")] = None,
+    request_file: Annotated[Path | None, typer.Option("--request-file")] = None,
+) -> None:
+    """Create a local repair admission receipt without executing repair work."""
+    admission_request = _load_model_json_option(
+        text=request,
+        path=request_file,
+        text_option="--request",
+        file_option="--request-file",
+        model=RepairAdmissionRequest,
+    )
+    admission = admit_repair_branch(admission_request)
+    payload = {
+        "schema_version": "chem_compute.cli.repair_admit.v1",
+        "action": "ops.repair-admit",
+        "status": "repair_admitted",
+        "repair_admission": admission.model_dump(mode="json"),
+        "repair_attempt_ref": None,
+        "side_effects_performed": False,
+        "scientific_success_claimed": False,
+    }
+    typer.echo(json.dumps(payload, indent=2, sort_keys=True))
+
+
+@ops_app.command("repair-verify")
+def ops_repair_verify(
+    request: Annotated[str | None, typer.Option("--request")] = None,
+    request_file: Annotated[Path | None, typer.Option("--request-file")] = None,
+) -> None:
+    """Record a repair verification receipt without running validation commands."""
+    attempt_request = _load_model_json_option(
+        text=request,
+        path=request_file,
+        text_option="--request",
+        file_option="--request-file",
+        model=RepairAttemptRecordRequest,
+    )
+    attempt = record_repair_attempt(attempt_request)
+    payload = {
+        "schema_version": "chem_compute.cli.repair_verify.v1",
+        "action": "ops.repair-verify",
+        "status": "repair_verification_recorded",
+        "repair_attempt": attempt.model_dump(mode="json"),
+        "repair_attempt_ref": attempt.repair_attempt_id,
+        "validation_evidence_ref": attempt.validation_result_ref,
+        "validation_command_executed": False,
+        "side_effects_performed": False,
+        "scientific_success_claimed": False,
+    }
+    typer.echo(json.dumps(payload, indent=2, sort_keys=True))
+
+
+@ops_app.command("repair-reenter")
+def ops_repair_reenter(
+    request: Annotated[str | None, typer.Option("--request")] = None,
+    request_file: Annotated[Path | None, typer.Option("--request-file")] = None,
+) -> None:
+    """Record a repair reentry decision without mutating mainline state."""
+    reentry_request = _load_model_json_option(
+        text=request,
+        path=request_file,
+        text_option="--request",
+        file_option="--request-file",
+        model=ReentryDecisionRequest,
+    )
+    decision = record_reentry_decision(reentry_request)
+    payload = {
+        "schema_version": "chem_compute.cli.repair_reenter.v1",
+        "action": "ops.repair-reenter",
+        "status": "reentry_reviewed",
+        "reentry_decision": decision.model_dump(mode="json"),
+        "repair_attempt_ref": decision.repair_attempt_ref,
+        "reentry_status": decision.decision.value,
+        "mainline_reentry_performed": False,
+        "side_effects_performed": False,
+        "scientific_success_claimed": False,
+    }
+    typer.echo(json.dumps(payload, indent=2, sort_keys=True))
 
 
 @campaign_app.command("dry-run")
@@ -117,6 +711,28 @@ def campaign_plan(
     typer.echo(json.dumps(payload, indent=2, sort_keys=True))
 
 
+@ops_app.command("projection")
+def ops_projection(
+    receipt: Annotated[str | None, typer.Option()] = None,
+    receipt_file: Annotated[Path | None, typer.Option()] = None,
+) -> None:
+    """Emit read-only projection and report DTOs from a dry-run receipt."""
+    if (receipt is None) == (receipt_file is None):
+        raise typer.BadParameter("provide exactly one of --receipt or --receipt-file")
+    try:
+        if receipt_file is not None:
+            payload = build_projection_surface_from_dry_run_payload(
+                _load_json_object_option(receipt_file, "--receipt-file")
+            )
+        else:
+            payload = build_projection_surface_from_dry_run_payload(
+                _load_json_object_text_option(receipt or "", "--receipt")
+            )
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    typer.echo(json.dumps(payload, indent=2, sort_keys=True))
+
+
 @validate_app.command("campaign-spec")
 def validate_campaign_spec(
     spec: Annotated[str | None, typer.Option()] = None,
@@ -160,6 +776,266 @@ def _load_json_object_option(path: Path, option_name: str) -> Mapping[str, objec
     if not isinstance(raw_spec, Mapping):
         raise typer.BadParameter(f"{option_name} must contain a JSON object")
     return cast(Mapping[str, object], raw_spec)
+
+
+def _load_model_json_option(
+    *,
+    text: str | None,
+    path: Path | None,
+    text_option: str,
+    file_option: str,
+    model: type[_T],
+) -> _T:
+    if (text is None) == (path is None):
+        raise typer.BadParameter(f"provide exactly one of {text_option} or {file_option}")
+    payload = (
+        _load_json_object_option(path, file_option)
+        if path is not None
+        else _load_json_object_text_option(text or "", text_option)
+    )
+    try:
+        return model(**dict(payload))
+    except ValidationError as exc:
+        raise typer.BadParameter(f"{text_option} payload is invalid: {exc}") from exc
+
+
+def _split_csv_option(value: str, option_name: str) -> list[str]:
+    values = [part.strip() for part in value.split(",") if part.strip()]
+    if not values:
+        raise typer.BadParameter(f"{option_name} must contain at least one value")
+    return values
+
+
+def _authorization_from_cli(
+    *,
+    schema_version: str,
+    authorization_id: str | None,
+    authorization_file: Path | None,
+    runner_profile: str,
+    action: str,
+    command: str | None,
+    side_effect_field: str,
+) -> ComputeAuthorization | None:
+    if authorization_id is not None and authorization_file is not None:
+        raise typer.BadParameter("provide only one of --authorization-id or --authorization-file")
+    if authorization_id is not None:
+        _emit_authorization_required(
+            schema_version=schema_version,
+            action=action,
+            runner_profile=runner_profile,
+            side_effect_field=side_effect_field,
+            failure_kind="authorization_ticket_required",
+            failure_message="provide --authorization-file containing AuthorizationTicketModel",
+        )
+    if authorization_file is not None:
+        payload = _load_json_object_option(authorization_file, "--authorization-file")
+        try:
+            ticket = AuthorizationTicketModel(**dict(payload))
+        except ValidationError as exc:
+            raise typer.BadParameter(
+                f"authorization file must contain AuthorizationTicketModel: {exc}"
+            ) from exc
+        purpose = f"Authorize local fake runner {action} only."
+        gate = validate_authorization_ticket_for_side_effect(
+            ticket,
+            action=action,
+            target_environment="local",
+            operator="chem-compute-cli",
+            purpose=purpose,
+            runner_profile_ref=runner_profile,
+            command=command,
+            requested_resources={
+                "max_walltime_minutes": 0,
+                "max_nodes": 0,
+                "max_cpus": 0,
+                "max_gpus": 0,
+                "max_storage_gb": 0.0,
+            },
+        )
+        if gate.status != GateStatus.PASS:
+            _emit_authorization_refused(
+                schema_version=schema_version,
+                action=action,
+                runner_profile=runner_profile,
+                side_effect_field=side_effect_field,
+                blockers=list(gate.blockers),
+            )
+        return build_compute_authorization_from_ticket(
+            ticket,
+            operator="chem-compute-cli",
+            purpose=purpose,
+        )
+    if authorization_id is None:
+        return None
+    return None
+
+
+def _require_cli_authorization(
+    *,
+    schema_version: str,
+    action: str,
+    authorization_id: str | None,
+    authorization_file: Path | None,
+    runner_profile: str,
+    command: str | None,
+) -> ComputeAuthorization:
+    authorization = _authorization_from_cli(
+        schema_version=schema_version,
+        authorization_id=authorization_id,
+        authorization_file=authorization_file,
+        runner_profile=runner_profile,
+        action=action,
+        command=command,
+        side_effect_field="runner_action_performed",
+    )
+    if authorization is None:
+        _emit_authorization_required(
+            schema_version=schema_version,
+            action=action,
+            runner_profile=runner_profile,
+            side_effect_field="runner_action_performed",
+        )
+    return authorization
+
+
+def _ensure_local_fake_runner_profile(
+    *,
+    schema_version: str,
+    action: str,
+    runner_profile: str,
+    side_effect_field: str,
+) -> None:
+    if runner_profile == "local.fake":
+        return
+    _emit_runner_profile_blocked(
+        schema_version=schema_version,
+        action=action,
+        runner_profile=runner_profile,
+        side_effect_field=side_effect_field,
+    )
+
+
+def _emit_authorization_required(
+    *,
+    schema_version: str,
+    action: str,
+    runner_profile: str,
+    side_effect_field: str,
+    failure_kind: str = "authorization_required",
+    failure_message: str = "provide --authorization-file containing AuthorizationTicketModel",
+) -> NoReturn:
+    payload = {
+        "schema_version": schema_version,
+        "action": action,
+        "status": "blocked",
+        "authorization_required": True,
+        "runner_profile": runner_profile,
+        side_effect_field: False,
+        "failure": {
+            "kind": failure_kind,
+            "message": failure_message,
+            "retryable": False,
+        },
+        "scientific_success_claimed": False,
+        "remote_mutation_performed": False,
+    }
+    typer.echo(json.dumps(payload, indent=2, sort_keys=True))
+    raise typer.Exit(3)
+
+
+def _emit_authorization_refused(
+    *,
+    schema_version: str,
+    action: str,
+    runner_profile: str,
+    side_effect_field: str,
+    blockers: list[str],
+) -> NoReturn:
+    payload = {
+        "schema_version": schema_version,
+        "action": action,
+        "status": "blocked",
+        "authorization_required": True,
+        "runner_profile": runner_profile,
+        side_effect_field: False,
+        "failure": {
+            "kind": "authorization_ticket_refused",
+            "message": "authorization ticket validation failed",
+            "blockers": blockers,
+            "retryable": False,
+        },
+        "scientific_success_claimed": False,
+        "remote_mutation_performed": False,
+    }
+    typer.echo(json.dumps(payload, indent=2, sort_keys=True))
+    raise typer.Exit(3)
+
+
+def _emit_runner_profile_blocked(
+    *,
+    schema_version: str,
+    action: str,
+    runner_profile: str,
+    side_effect_field: str,
+) -> NoReturn:
+    payload = {
+        "schema_version": schema_version,
+        "action": action,
+        "status": "blocked",
+        "authorization_required": True,
+        "runner_profile": runner_profile,
+        side_effect_field: False,
+        "failure": {
+            "kind": "runner_profile_not_available",
+            "message": "this CLI slice only exposes local.fake runner behavior",
+            "retryable": False,
+        },
+        "scientific_success_claimed": False,
+        "remote_mutation_performed": False,
+    }
+    typer.echo(json.dumps(payload, indent=2, sort_keys=True))
+    raise typer.Exit(4)
+
+
+def _execution_package(
+    *,
+    task_id: str,
+    runner_profile: str,
+    authorization: ComputeAuthorization,
+    command: str,
+) -> ExecutionPackage:
+    return ExecutionPackage(
+        execution_package_id=f"execution-package.{task_id}",
+        mission_ref=DomainRef(ref_id=f"mission.{task_id}", ref_type="mission"),
+        task_graph_ref=DomainRef(ref_id=f"task-graph.{task_id}", ref_type="task_graph"),
+        node_ref=DomainRef(ref_id=task_id, ref_type="task_node"),
+        capability_ref=DomainRef(ref_id="capability.runner-port", ref_type="capability"),
+        engine_or_provider_ref=DomainRef(ref_id="engine.vasp.default", ref_type="engine"),
+        authorization_ticket_ref=authorization.ref(),
+        materialized_input_refs=[DomainRef(ref_id=f"artifact.input.{task_id}", ref_type="artifact")],
+        runner_profile_ref=runner_profile,
+        command_or_submission_descriptor=command,
+        expected_artifact_roles=[ArtifactRole.LOG],
+        collect_policy="collect declared fake-runner log artifacts only",
+        failure_policy="classify runner failures without scientific qualification",
+    )
+
+
+def _run_handle(run_id: str, task_id: str, runner_profile: str) -> RunHandle:
+    return RunHandle(
+        run_id=run_id,
+        task_id=task_id,
+        runner_profile_id=runner_profile,
+        external_id=f"fake-{task_id}",
+    )
+
+
+def _failure_payload(failure: object | None) -> dict[str, object] | None:
+    if failure is None:
+        return None
+    if hasattr(failure, "model_dump"):
+        return failure.model_dump(mode="json")
+    return {"kind": "unknown", "message": str(failure), "retryable": False}
 
 
 if __name__ == "__main__":

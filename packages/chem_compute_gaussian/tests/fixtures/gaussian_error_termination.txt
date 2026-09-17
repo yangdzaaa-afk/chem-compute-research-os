@@ -1,0 +1,7 @@
+ Entering Gaussian System
+ #p B3LYP/6-31G(d) Opt Freq
+
+ Chem Compute Gaussian error fixture
+
+ SCF Done:  E(RB3LYP) =  -76.1000000000     A.U. after   10 cycles
+ Error termination via Lnk1e in /opt/gaussian/g16/l9999.exe at Thu Jul 09 12:00:00 2026.

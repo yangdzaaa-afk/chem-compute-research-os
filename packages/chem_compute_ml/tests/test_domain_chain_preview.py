@@ -1,0 +1,482 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+from chem_compute_core.contracts import DomainRef, FailureRecord, GateStatus
+from pydantic import ValidationError
+
+import chem_compute_core as core
+import chem_compute_ml as ml
+
+DATASET_FIXTURE_PATH = (
+    Path(__file__).resolve().parents[3] / "fixtures" / "ml" / "minimal_dataset_snapshot.csv"
+)
+BENCHMARK_FIXTURE_PATH = Path(__file__).parent / "fixtures" / "ml_screening_metrics.json"
+FINAL_INPUT_APPROVAL_FIXTURE_PATH = (
+    Path(__file__).resolve().parents[3]
+    / "fixtures"
+    / "core"
+    / "final_input_approval_complete_request.json"
+)
+
+
+def _benchmark_payload() -> dict[str, Any]:
+    return json.loads(BENCHMARK_FIXTURE_PATH.read_text(encoding="utf-8"))
+
+
+def _dataset_snapshot() -> ml.DatasetSnapshot:
+    return ml.freeze_dataset_snapshot(
+        ml.DatasetFreezeRequest(
+            dataset_id="dataset.ml.screen.fixture",
+            source_path=str(DATASET_FIXTURE_PATH),
+            source_refs=("source.ml.fixture",),
+            split_strategy=ml.SplitStrategySpec(
+                strategy_id="split.ml.screen.fixture.fixed.v1",
+                strategy="fixed_column",
+                split_column="split",
+                method_profile_ref="method.ml.split.fixed_column.fixture.v1",
+                source_refs=("source.ml.fixture",),
+            ),
+            feature_recipe=ml.FeatureRecipeSpec(
+                recipe_id="feature.ml.screen.fixture.scalar.v1",
+                feature_columns=("feature",),
+                target_column="target",
+                method_profile_ref="method.ml.feature.scalar.fixture.v1",
+                source_refs=("source.ml.fixture",),
+            ),
+        )
+    )
+
+
+def _input_preview() -> ml.MlInputObjectPreview:
+    return ml.prepare_ml_input_object_preview(
+        ml.MlInputObjectPreviewRequest(
+            request_id="ml-input.screen.fixture",
+            research_decision_package_ref="rdp.ml.screen.fixture",
+            research_question_ref="rq.ml.screen.fixture",
+            task_graph_ref="task-graph.ml.fixture",
+            task_family_decision="active_learning",
+            canonical_object_ref=DomainRef(
+                ref_id="canonical-structure.ml.screen.fixture",
+                ref_type="canonical_structure",
+            ),
+            coordinate_set_ref=DomainRef(
+                ref_id="coordinates.ml.screen.fixture",
+                ref_type="coordinate_set",
+            ),
+            method_decision_ref="method-decision.ml.screen.fixture",
+            method_profile_ref="ml.fixture.active-learning.v1@1.0.0",
+            method_profile_sha256="a" * 64,
+            dataset_snapshot=_dataset_snapshot(),
+            target_spec={
+                "column": "target",
+                "unit": "eV",
+                "optimization_direction": "minimize",
+            },
+            feature_spec={
+                "feature_family": "scalar_fixture",
+                "columns": ["feature"],
+            },
+            split_spec={
+                "strategy": "fixed_column",
+                "split_refs": _dataset_snapshot().split_refs,
+            },
+            benchmark_suite_ref="benchmark-suite.ml.fixture",
+            source_refs=["DESIGN-DOC-0075", "PLAN-B011"],
+        )
+    )
+
+
+def _final_input_approval(
+    preview: ml.MlInputObjectPreview,
+) -> core.FinalInputApprovalDecision:
+    payload = json.loads(FINAL_INPUT_APPROVAL_FIXTURE_PATH.read_text(encoding="utf-8"))
+    payload["engine_family"] = "ml"
+    payload["input_candidate_ref"] = {
+        "ref_id": preview.preview_id,
+        "ref_type": "ml_input_object_preview",
+    }
+    payload["input_candidate_sha256"] = core.final_input_candidate_sha256(preview)
+    old_canonical_ref = payload["canonical_object_ref"]["ref_id"]
+    old_coordinate_ref = payload["coordinate_set_ref"]["ref_id"]
+    payload["canonical_object_ref"] = preview.canonical_object_ref.model_dump(mode="json")
+    payload["coordinate_set_ref"] = preview.coordinate_set_ref.model_dump(mode="json")
+    payload["research_decision_package_ref"]["ref_id"] = (
+        preview.research_decision_package_ref
+    )
+    payload["method_decision_ref"]["ref_id"] = preview.method_decision_ref
+    payload["method_profile_ref"]["ref_id"] = preview.method_profile_ref
+    payload["method_profile_engine_family"] = preview.method_profile_engine_family.value
+    payload["method_profile_sha256"] = preview.method_profile_sha256
+    for gate in payload["structure_gates"]:
+        gate["evidence_refs"] = [
+            preview.canonical_object_ref.ref_id
+            if ref == old_canonical_ref
+            else preview.coordinate_set_ref.ref_id
+            if ref == old_coordinate_ref
+            else ref
+            for ref in gate["evidence_refs"]
+        ]
+    payload["structure_gates"][-1]["evidence_refs"] = [
+        f"method_profile:{preview.method_profile_ref}",
+        f"method_profile_engine_family:{preview.method_profile_engine_family.value}",
+        f"method_profile_sha256:{preview.method_profile_sha256}",
+    ]
+    request = core.FinalInputApprovalRequest.model_validate(payload)
+    return core.evaluate_final_input_approval(request)
+
+
+def _training_preview() -> ml.MlTrainingEvaluationPreview:
+    return ml.compile_ml_training_evaluation_preview(
+        ml.MlTrainingEvaluationPreviewRequest(
+            request_id="ml-train.screen.fixture",
+            input_preview=_input_preview(),
+            model_family="random_forest_baseline",
+            training_profile_ref="training-profile.ml.fixture",
+            metrics=["mae_ev", "r2"],
+            metric_results={"mae_ev": 0.19, "r2": 0.81},
+            metric_directions={
+                "mae_ev": "lower_is_better",
+                "r2": "higher_is_better",
+            },
+            benchmark_metric_targets={"mae_ev": 0.25},
+            resource_profile=ml.MlTrainingResourceProfile(
+                profile_id="resource.ml.fixture.local-small",
+                runner_kind="local_small_run",
+                cpu_cores=1,
+                memory_gb=1.0,
+                max_walltime_minutes=5,
+                max_train_rows=2,
+                max_validation_rows=1,
+                random_seed=17,
+            ),
+            stop_conditions=(
+                ml.MlTrainingStopCondition(
+                    condition_id="stop.ml.fixture.walltime",
+                    kind="walltime_limit",
+                    max_walltime_minutes=5,
+                    reason="fixture small-run must stay bounded",
+                ),
+                ml.MlTrainingStopCondition(
+                    condition_id="stop.ml.fixture.mae",
+                    kind="metric_threshold",
+                    metric_name="mae_ev",
+                    operator="<=",
+                    threshold=0.25,
+                    reason="fixture MAE target reached",
+                ),
+            ),
+            model_output_contract=ml.MlModelOutputContract(
+                contract_id="model-output.ml.fixture.random-forest",
+                model_artifact_ref="artifact.ml.fixture.model-preview",
+                prediction_schema={
+                    "candidate_ref": "string",
+                    "prediction": "float",
+                    "uncertainty": "float",
+                },
+                target_column="target",
+                feature_columns=("feature",),
+                serialization_format="json",
+            ),
+            source_refs=["DESIGN-DOC-0076", "PLAN-B011"],
+        )
+    )
+
+
+def _selection_criteria() -> tuple[ml.MlActiveLearningSelectionCriterion, ...]:
+    return (
+        ml.MlActiveLearningSelectionCriterion(
+            criterion_id="criterion.ml.fixture.expected-improvement",
+            acquisition_function="expected_improvement",
+            score_field="score",
+            uncertainty_field="uncertainty",
+            direction="descending",
+            evidence_refs=(
+                _training_preview().metric_evidence_record.evidence_id,
+            ),
+            rationale="Select high-scoring candidates with explicit uncertainty evidence.",
+        ),
+    )
+
+
+def test_ml_input_preview_keeps_dataset_local_and_not_modeling_success() -> None:
+    preview = _input_preview()
+    dumped = preview.model_dump(mode="json")
+
+    assert isinstance(preview, ml.MlInputObjectPreview)
+    assert preview.preview_id == "ml-input.screen.fixture.preview"
+    assert preview.task_family == "active_learning"
+    assert preview.dataset_ref == "dataset.ml.screen.fixture"
+    assert preview.planned_input_roles == [
+        "research_question",
+        "dataset_snapshot",
+        "target_spec",
+        "feature_spec",
+        "split_spec",
+        "benchmark_suite",
+    ]
+    assert preview.dataset_validated is True
+    assert preview.input_object_ready is True
+    assert preview.modeling_success is False
+    assert preview.training_or_evaluation_executed is False
+    assert preview.registry_promotion_permitted is False
+    assert preview.evidence_level == "dry_run"
+    assert preview.qualification_ceiling == "fixture_validated_only"
+    assert "run_handle" not in dumped
+    assert "scientific_conclusion" not in dumped
+    assert "accepted_claim" not in dumped
+
+
+def test_ml_training_evaluation_preview_blocks_execution_and_registry_promotion() -> None:
+    preview = _training_preview()
+    dumped = preview.model_dump(mode="json")
+
+    assert isinstance(preview, ml.MlTrainingEvaluationPreview)
+    assert preview.preview_id == "ml-train.screen.fixture.preview"
+    assert preview.feature_built is True
+    assert preview.split_locked is True
+    assert preview.training_profile_ready is True
+    assert preview.training_package_ready is True
+    assert preview.metric_evidence_ready is True
+    assert preview.resource_profile.runner_kind == "local_small_run"
+    assert preview.resource_profile.random_seed == 17
+    assert [condition.kind for condition in preview.stop_conditions] == [
+        "walltime_limit",
+        "metric_threshold",
+    ]
+    assert preview.model_output_contract.prediction_schema == {
+        "candidate_ref": "string",
+        "prediction": "float",
+        "uncertainty": "float",
+    }
+    assert preview.model_output_contract.registry_write_permitted is False
+    assert [record.metric_name for record in preview.metric_evidence] == [
+        "mae_ev",
+        "r2",
+    ]
+    assert preview.metric_evidence[0].observed_value == 0.19
+    assert preview.metric_evidence[0].target_value == 0.25
+    assert preview.metric_evidence[0].meets_target is True
+    assert preview.metric_evidence[1].meets_target is None
+    assert preview.determinism_key == _training_preview().determinism_key
+    assert preview.benchmark_completed is False
+    assert preview.training_run_permitted is False
+    assert preview.benchmark_execution_permitted is False
+    assert preview.model_registry_write_permitted is False
+    assert preview.expected_artifact_roles == [
+        "dataset_snapshot",
+        "feature_preview",
+        "split_manifest",
+        "training_profile",
+        "model_output_contract",
+        "metric_evidence",
+        "benchmark_summary",
+    ]
+    assert preview.command_preview == [
+        "blocked: ML training preview for ml-train.screen.fixture",
+        "blocked: no training run without execution authorization",
+        "blocked: no registry write without benchmark and review gates",
+    ]
+    assert "external_id" not in dumped
+    assert "run_handle" not in dumped
+
+
+def test_ml_training_package_analysis_reports_metric_evidence_without_claim_release() -> None:
+    preview = _training_preview()
+    analysis = ml.analyze_ml_training_evaluation_package(preview)
+
+    assert analysis.summary["training_package_ready"] is True
+    assert analysis.summary["metric_evidence_ready"] is True
+    assert analysis.summary["resource_profile"]["runner_kind"] == "local_small_run"
+    assert analysis.summary["metric_evidence"]["mae_ev"] == {
+        "observed_value": 0.19,
+        "target_value": 0.25,
+        "direction": "lower_is_better",
+        "meets_target": True,
+    }
+    assert analysis.summary["determinism_key"] == preview.determinism_key
+    assert analysis.gate_results[0].status == GateStatus.BLOCKED
+    assert "model_registry_review_required" in analysis.gate_results[0].blockers
+    assert "accepted_claim_release_blocked" in analysis.gate_results[0].blockers
+
+
+def test_ml_training_package_rejects_metric_targets_without_direction() -> None:
+    with pytest.raises(ValidationError, match="metric targets require explicit"):
+        ml.MlTrainingEvaluationPreviewRequest(
+            request_id="ml-train.bad-metric-target.fixture",
+            input_preview=_input_preview(),
+            model_family="random_forest_baseline",
+            training_profile_ref="training-profile.ml.fixture",
+            metrics=["mae_ev"],
+            metric_results={"mae_ev": 0.19},
+            metric_directions={},
+            benchmark_metric_targets={"mae_ev": 0.25},
+            resource_profile=ml.MlTrainingResourceProfile(
+                profile_id="resource.ml.fixture.local-small",
+                runner_kind="local_small_run",
+                cpu_cores=1,
+                memory_gb=1.0,
+                max_walltime_minutes=5,
+                max_train_rows=2,
+                max_validation_rows=1,
+                random_seed=17,
+            ),
+            stop_conditions=(
+                ml.MlTrainingStopCondition(
+                    condition_id="stop.ml.fixture.mae",
+                    kind="metric_threshold",
+                    metric_name="mae_ev",
+                    operator="<=",
+                    threshold=0.25,
+                    reason="fixture MAE target reached",
+                ),
+            ),
+            model_output_contract=ml.MlModelOutputContract(
+                contract_id="model-output.ml.fixture.random-forest",
+                model_artifact_ref="artifact.ml.fixture.model-preview",
+                prediction_schema={"prediction": "float"},
+                target_column="target",
+                feature_columns=("feature",),
+                serialization_format="json",
+            ),
+        )
+
+
+def test_ml_active_learning_analysis_and_recovery_stay_proposal_only() -> None:
+    bridge = ml.build_ml_active_learning_bridge(
+        ml.MlActiveLearningBridgeRequest(
+            request_id="ml-active.screen.fixture",
+            training_preview=_training_preview(),
+            candidate_pool_ref="candidate-pool.ml.fixture",
+            benchmark_payload=_benchmark_payload(),
+            acquisition_function="expected_improvement",
+            selection_criteria=_selection_criteria(),
+            top_k=2,
+            source_refs=["DESIGN-DOC-0077", "PLAN-B011"],
+        )
+    )
+    analysis = ml.analyze_ml_benchmark_preview(bridge)
+    recovery = ml.classify_ml_failure(
+        FailureRecord(
+            run_id="run.fixture.ml.screen",
+            failure_type="benchmark_degraded",
+            message="Fixture benchmark is not enough for model promotion.",
+            evidence_refs=[bridge.bridge_quality_gate.gate_id],
+        )
+    )
+
+    assert isinstance(bridge, ml.MlActiveLearningBridge)
+    assert bridge.active_learning_rank_ready is True
+    assert bridge.registry_candidate is True
+    assert bridge.model_registry_candidate.registry_status == "registry_review_pending"
+    assert bridge.model_registry_candidate.training_evidence_ref == (
+        _training_preview().metric_evidence_record.evidence_id
+    )
+    assert bridge.model_registry_candidate.registry_write_performed is False
+    assert bridge.model_registry_candidate.promotion_permitted is False
+    assert bridge.selection_criteria[0].uncertainty_field == "uncertainty"
+    assert bridge.campaign_task_proposals[0].proposal_kind == "campaign_task_candidate"
+    assert bridge.campaign_task_proposals[0].candidate_ref == "candidate.cat-001"
+    assert bridge.campaign_task_proposals[0].rank == 1
+    assert bridge.campaign_task_proposals[0].selection_score == 0.91
+    assert bridge.campaign_task_proposals[0].uncertainty == 0.22
+    assert bridge.campaign_task_proposals[0].side_effect_performed is False
+    assert bridge.campaign_task_proposals[0].evidence_refs == [
+        bridge.evidence_record.evidence_id,
+        _training_preview().metric_evidence_record.evidence_id,
+    ]
+    assert "criterion.ml.fixture.expected-improvement" in (
+        bridge.campaign_task_proposals[0].selection_rationale
+    )
+    assert bridge.registry_promotion_permitted is False
+    assert bridge.external_evaluation_request_preview_ready is True
+    assert bridge.external_evaluation_requested is False
+    assert bridge.external_evaluation_collected is False
+    assert bridge.ranked_candidate_refs == ["candidate.cat-001", "candidate.cat-002"]
+    assert bridge.evidence_record.level == "model_prediction"
+    assert bridge.claim_eligibility_ceiling == "internal_review"
+    assert bridge.rejected_scientific_claims == [
+        "accepted_model_claim",
+        "production_model_registration",
+        "published_scientific_conclusion",
+    ]
+
+    assert analysis.summary["claim_eligibility_ceiling"] == "internal_review"
+    assert analysis.summary["best_candidate_ref"] == "candidate.cat-001"
+    assert analysis.gate_results[0].status == GateStatus.BLOCKED
+    assert "external_evaluation_required" in analysis.gate_results[0].blockers
+    assert "artifact_evidence_binding_required" in analysis.gate_results[0].blockers
+    assert "accepted_claim_release_blocked" in analysis.gate_results[0].blockers
+
+    assert recovery.recoverable is True
+    assert recovery.strategy == "ml_benchmark_or_feature_review_required"
+    assert recovery.gate_result is not None
+    assert recovery.gate_result.status == GateStatus.BLOCKED
+    assert "return_to_benchmark_or_feature_review" in recovery.actions
+
+
+def test_ml_active_learning_blocks_campaign_tasks_without_uncertainty() -> None:
+    payload = _benchmark_payload()
+    payload["candidate_scores"] = [
+        {key: value for key, value in candidate.items() if key != "uncertainty"}
+        for candidate in payload["candidate_scores"]
+    ]
+
+    bridge = ml.build_ml_active_learning_bridge(
+        ml.MlActiveLearningBridgeRequest(
+            request_id="ml-active.missing-uncertainty.fixture",
+            training_preview=_training_preview(),
+            candidate_pool_ref="candidate-pool.ml.fixture",
+            benchmark_payload=payload,
+            acquisition_function="expected_improvement",
+            selection_criteria=_selection_criteria(),
+            top_k=2,
+        )
+    )
+
+    assert bridge.active_learning_rank_ready is False
+    assert bridge.registry_candidate is False
+    assert bridge.campaign_task_proposals == ()
+    assert "candidate_uncertainty_required" in bridge.bridge_quality_gate.blockers
+
+
+def test_ml_final_input_approval_consumes_only_bound_core_decisions() -> None:
+    preview = _input_preview()
+    approval = _final_input_approval(preview)
+
+    accepted = ml.validate_ml_final_input_approval(preview, approval)
+    missing_decisions = core.evaluate_final_input_approval(
+        approval.request.model_copy(update={"method_decision_ref": None})
+    )
+    blocked = ml.validate_ml_final_input_approval(preview, missing_decisions)
+    mismatched = ml.validate_ml_final_input_approval(
+        preview.model_copy(update={"preview_id": "ml-input-preview.other"}),
+        approval,
+    )
+    changed_content = ml.validate_ml_final_input_approval(
+        preview.model_copy(update={"target_spec": {"column": "other"}}),
+        approval,
+    )
+    changed_dataset = ml.validate_ml_final_input_approval(
+        preview.model_copy(
+            update={
+                "dataset_snapshot": preview.dataset_snapshot.model_copy(
+                    update={"content_hash": "f" * 64}
+                )
+            }
+        ),
+        approval,
+    )
+
+    assert accepted.status == GateStatus.PASS
+    assert blocked.status == GateStatus.BLOCKED
+    assert "missing_method_decision_ref" in blocked.blockers
+    assert mismatched.status == GateStatus.FAIL
+    assert "final_input_approval_candidate_mismatch" in mismatched.blockers
+    assert changed_content.status == GateStatus.FAIL
+    assert "final_input_approval_candidate_content_mismatch" in changed_content.blockers
+    assert changed_dataset.status == GateStatus.FAIL
+    assert "final_input_approval_candidate_content_mismatch" in changed_dataset.blockers

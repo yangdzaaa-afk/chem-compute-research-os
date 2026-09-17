@@ -11,6 +11,15 @@ Architecture area:
 
 ## Scope
 
+## Capability Milestone Batch
+
+- Batch mode: yes/no
+- Batch goal:
+- Internal checkpoints:
+- Unified observable acceptance path:
+- Checkpoint rollback or split rule:
+- Ledger policy: batch closeout only unless a checkpoint is independently committed, changes capability maturity, changes public contracts, triggers real compute, or crosses authorization/security/remote-mutation boundaries.
+
 ## Required Reading Pack
 
 - `AGENTS.md`
@@ -36,11 +45,15 @@ Architecture area:
 
 ## Task Readiness Report
 
+- batch_mode:
+- batch_goal:
+- internal_checkpoints:
 - dependency_gate:
 - closure_gate:
 - mock_dry_run_debt_gate:
 - mainline_eligibility:
 - Allowed action mode:
+- batch_closeout_validation:
 - capability_promotion_target:
 
 ## Architecture Invariants To Check

@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
 from enum import StrEnum
-from pathlib import Path
+from hashlib import sha256
+from pathlib import Path, PurePosixPath
 from typing import Any, Protocol, runtime_checkable
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class EngineFamily(StrEnum):
@@ -199,6 +201,33 @@ class ProviderCapabilityKind(StrEnum):
     OTHER = "other"
 
 
+class HandoffKind(StrEnum):
+    OPERATOR = "operator_handoff"
+    REPAIR = "repair_handoff"
+    CROSS_PROGRAM = "cross_program_handoff"
+
+
+class ReviewKind(StrEnum):
+    CLAIM = "claim"
+    METHOD = "method"
+    REPAIR = "repair"
+    RELEASE = "release"
+
+
+class NegativeResultKind(StrEnum):
+    NONCONVERGED = "nonconverged"
+    CONTRADICTORY = "contradictory"
+    INCONCLUSIVE = "inconclusive"
+    INSUFFICIENT_EVIDENCE = "insufficient_evidence"
+
+
+class ReportLevel(StrEnum):
+    BLOCKED = "blocked"
+    DRY_RUN = "dry_run"
+    INTERNAL = "internal"
+    EXTERNAL = "external"
+
+
 ELIGIBILITY_RANK: dict[ClaimEligibility, int] = {
     ClaimEligibility.BACKGROUND_ONLY: 0,
     ClaimEligibility.ENGINEERING_VALIDATION: 1,
@@ -242,11 +271,214 @@ class DomainRef(BaseModel):
     ref_type: str
 
 
+class AuthoritativeReference(BaseModel):
+    source_ref: DomainRef
+    target_ref: DomainRef
+
+
+_LEGAL_AUTHORITATIVE_REFERENCE_TARGETS: dict[str, set[str]] = {
+    "mission": {"campaign", "resource_envelope", "decision", "approval_request"},
+    "campaign": {"mission", "task_graph", "hypothesis", "reference_state"},
+    "task_graph": {"campaign", "node", "task_node"},
+    "node": {"task_graph", "capability", "authorization_ticket", "failure_policy"},
+    "task_node": {
+        "task_graph",
+        "capability",
+        "authorization_ticket",
+        "failure_policy",
+    },
+    "execution_attempt": {
+        "node",
+        "task_node",
+        "authorization_ticket",
+        "artifact",
+        "failure_event",
+    },
+    "artifact": {
+        "execution_attempt",
+        "node",
+        "task_node",
+        "run",
+    },
+    "evidence_record": {
+        "artifact",
+        "parsed_result",
+        "analysis_result",
+        "gate_result",
+        "reference_state",
+    },
+    "evidence_package": {
+        "artifact",
+        "parsed_result",
+        "analysis_result",
+        "gate_result",
+        "reference_state",
+    },
+    "claim": {"evidence_record", "evidence_package", "claim_release_policy", "review_decision"},
+    "repair_attempt": {"failure_event", "capability", "reentry_decision"},
+}
+
+
+def _domain_ref_key(ref: DomainRef) -> tuple[str, str]:
+    return (ref.ref_type, ref.ref_id)
+
+
+def _format_domain_ref(ref_key: tuple[str, str]) -> str:
+    ref_type, ref_id = ref_key
+    return f"{ref_type}:{ref_id}"
+
+
+class AuthoritativeReferenceGraph(BaseModel):
+    graph_id: str = Field(min_length=1)
+    object_refs: list[DomainRef] = Field(min_length=1)
+    references: list[AuthoritativeReference] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_authoritative_references(self) -> AuthoritativeReferenceGraph:
+        known_refs = {_domain_ref_key(ref) for ref in self.object_refs}
+        if len(known_refs) != len(self.object_refs):
+            raise ValueError("object_refs must be unique")
+
+        adjacency: dict[tuple[str, str], list[tuple[str, str]]] = {
+            ref_key: [] for ref_key in known_refs
+        }
+        for reference in self.references:
+            source_key = _domain_ref_key(reference.source_ref)
+            target_key = _domain_ref_key(reference.target_ref)
+            if source_key not in known_refs:
+                raise ValueError(f"orphan reference source: {_format_domain_ref(source_key)}")
+            if target_key not in known_refs:
+                raise ValueError(f"orphan reference target: {_format_domain_ref(target_key)}")
+
+            allowed_targets = _LEGAL_AUTHORITATIVE_REFERENCE_TARGETS.get(
+                reference.source_ref.ref_type
+            )
+            if allowed_targets is None:
+                raise ValueError(
+                    f"unknown authoritative source type: {reference.source_ref.ref_type}"
+                )
+            if reference.target_ref.ref_type not in allowed_targets:
+                raise ValueError(
+                    "illegal reference "
+                    f"{reference.source_ref.ref_type} -> {reference.target_ref.ref_type}"
+                )
+            adjacency[source_key].append(target_key)
+
+        self._reject_cycles(adjacency)
+        return self
+
+    def _reject_cycles(self, adjacency: dict[tuple[str, str], list[tuple[str, str]]]) -> None:
+        visiting: set[tuple[str, str]] = set()
+        visited: set[tuple[str, str]] = set()
+
+        def visit(ref_key: tuple[str, str], trail: list[tuple[str, str]]) -> None:
+            if ref_key in visited:
+                return
+            if ref_key in visiting:
+                cycle = " -> ".join(_format_domain_ref(item) for item in [*trail, ref_key])
+                raise ValueError(f"cyclic authoritative reference: {cycle}")
+
+            visiting.add(ref_key)
+            for target_key in adjacency.get(ref_key, []):
+                visit(target_key, [*trail, ref_key])
+            visiting.remove(ref_key)
+            visited.add(ref_key)
+
+        for ref_key in adjacency:
+            visit(ref_key, [])
+
+
 class Quantity(BaseModel):
     kind: QuantityKind
     value: float | int | str
     unit: str
     uncertainty: float | None = None
+
+
+class CoordinateSet(BaseModel):
+    coordinate_set_id: str = Field(min_length=1)
+    coordinate_system: str = Field(min_length=1)
+    unit: str = Field(min_length=1)
+    atom_labels: list[str] = Field(min_length=1)
+    coordinates: list[tuple[float, float, float]] = Field(min_length=1)
+    source_ref: DomainRef
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def enforce_coordinate_shape(self) -> CoordinateSet:
+        if len(self.atom_labels) != len(self.coordinates):
+            raise ValueError("atom_labels must match coordinates")
+        if any(not atom_label.strip() for atom_label in self.atom_labels):
+            raise ValueError("atom_labels must be non-empty")
+        return self
+
+    @property
+    def atom_count(self) -> int:
+        return len(self.coordinates)
+
+    def ref(self) -> DomainRef:
+        return DomainRef(ref_id=self.coordinate_set_id, ref_type="coordinate_set")
+
+
+class AtomIdentityMap(BaseModel):
+    atom_identity_map_id: str = Field(min_length=1)
+    source_object_ref: DomainRef
+    target_object_ref: DomainRef
+    atom_mappings: dict[str, str] = Field(min_length=1)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+    def ref(self) -> DomainRef:
+        return DomainRef(ref_id=self.atom_identity_map_id, ref_type="atom_identity_map")
+
+
+class StructureUnitConversion(BaseModel):
+    unit_conversion_id: str = Field(min_length=1)
+    quantity_kind: QuantityKind
+    input_unit: str = Field(min_length=1)
+    output_unit: str = Field(min_length=1)
+    scale_factor: float = Field(gt=0)
+    offset: float = 0.0
+    source_ref: DomainRef | None = None
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def reject_silent_same_unit_conversion(self) -> StructureUnitConversion:
+        if self.input_unit == self.output_unit and (self.scale_factor != 1.0 or self.offset != 0.0):
+            raise ValueError("same-unit conversion must use scale_factor=1 and offset=0")
+        return self
+
+    def convert_value(self, value: float | int) -> float:
+        return float(value) * self.scale_factor + self.offset
+
+    def ref(self) -> DomainRef:
+        return DomainRef(ref_id=self.unit_conversion_id, ref_type="unit_transformation")
+
+
+class StructureConditionSet(BaseModel):
+    condition_set_id: str = Field(min_length=1)
+    temperature: Quantity | None = None
+    pressure: Quantity | None = None
+    standard_state: str | None = None
+    solvent_model: str | None = None
+    electrochemical_context: dict[str, Any] = Field(default_factory=dict)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+    def ref(self) -> DomainRef:
+        return DomainRef(ref_id=self.condition_set_id, ref_type="condition_set")
+
+
+class TopologyDescriptor(BaseModel):
+    topology_descriptor_id: str = Field(min_length=1)
+    system_ref: DomainRef
+    atom_count: int = Field(ge=1)
+    bond_count: int = Field(ge=0)
+    source_ref: DomainRef | None = None
+    bond_refs: list[DomainRef] = Field(default_factory=list)
+    missing_bond_refs: list[str] = Field(default_factory=list)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+    def ref(self) -> DomainRef:
+        return DomainRef(ref_id=self.topology_descriptor_id, ref_type="topology_descriptor")
 
 
 class SecretRef(BaseModel):
@@ -435,9 +667,17 @@ class ClaimReleasePolicy(BaseModel):
             return True
 
         required = self.minimum_eligibility_by_state[target_state]
+
+        def effective_rank(record: EvidenceRecord) -> int:
+            rank = ELIGIBILITY_RANK[record.claim_eligibility]
+            if record.level in self.background_only_levels:
+                rank = min(rank, ELIGIBILITY_RANK[ClaimEligibility.BACKGROUND_ONLY])
+            if record.level in self.engineering_only_levels:
+                rank = min(rank, ELIGIBILITY_RANK[ClaimEligibility.ENGINEERING_VALIDATION])
+            return rank
+
         return any(
-            ELIGIBILITY_RANK[record.claim_eligibility] >= ELIGIBILITY_RANK[required]
-            for record in evidence_records
+            effective_rank(record) >= ELIGIBILITY_RANK[required] for record in evidence_records
         )
 
     def ref(self) -> DomainRef:
@@ -523,11 +763,196 @@ class ReferenceState(BaseModel):
     evidence_ledger_ref: DomainRef
     claim_release_policy_ref: DomainRef
     method_profile_refs: list[MethodProfileRef] = Field(default_factory=list)
+    source_object_ref: DomainRef | None = None
+    reference_value: Quantity | None = None
+    unit_system: str | None = None
+    condition_refs: list[DomainRef] = Field(default_factory=list)
+    condition_summary: dict[str, Any] = Field(default_factory=dict)
+    consistency_policy_ref: DomainRef | None = None
     captured_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     metadata: dict[str, Any] = Field(default_factory=dict)
 
     def ref(self) -> DomainRef:
         return DomainRef(ref_id=self.reference_state_id, ref_type="reference_state")
+
+
+class KnowledgeBindingPackage(BaseModel):
+    knowledge_binding_package_id: str = Field(min_length=1)
+    source_record_refs: list[DomainRef] = Field(min_length=1)
+    document_artifact_refs: list[DomainRef] = Field(min_length=1)
+    chunk_refs: list[DomainRef] = Field(default_factory=list)
+    normalized_entity_refs: list[DomainRef] = Field(default_factory=list)
+    evidence_candidate_refs: list[DomainRef] = Field(default_factory=list)
+    writeback_scope: str = Field(min_length=1)
+    source_type: str = Field(min_length=1)
+    source_quality_gate_status: GateStatus
+    evidence_level: EvidenceLevel
+    claim_eligibility_ceiling: ClaimEligibility
+    limitations: list[str] = Field(min_length=1)
+    can_support_accepted_claim: bool = False
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def enforce_claim_boundary(self) -> KnowledgeBindingPackage:
+        ceiling = EVIDENCE_LEVEL_CEILING[self.evidence_level]
+        if ELIGIBILITY_RANK[self.claim_eligibility_ceiling] > ELIGIBILITY_RANK[ceiling]:
+            raise ValueError(
+                f"{self.evidence_level} evidence cannot support "
+                f"{self.claim_eligibility_ceiling} claims"
+            )
+        if self.can_support_accepted_claim:
+            if (
+                ELIGIBILITY_RANK[self.claim_eligibility_ceiling]
+                < ELIGIBILITY_RANK[ClaimEligibility.ACCEPTED_CLAIM]
+            ):
+                raise ValueError(
+                    "can_support_accepted_claim requires accepted_claim or stronger eligibility"
+                )
+            if self.source_quality_gate_status != GateStatus.PASS:
+                raise ValueError("can_support_accepted_claim requires a passing source gate")
+        return self
+
+    def ref(self) -> DomainRef:
+        return DomainRef(
+            ref_id=self.knowledge_binding_package_id,
+            ref_type="knowledge_binding_package",
+        )
+
+
+class CanonicalStructure(BaseModel):
+    canonical_object_id: str = Field(min_length=1)
+    source_artifact_ref: DomainRef
+    representation_kind: str = Field(min_length=1)
+    element_symbols: list[str] = Field(min_length=1)
+    coordinate_ref: DomainRef
+    coordinate_units: str | None = None
+    cell_ref: DomainRef | None = None
+    charge: int
+    spin_multiplicity: int = Field(ge=1)
+    provenance_refs: list[DomainRef] = Field(min_length=1)
+    atom_identity_map_ref: DomainRef | None = None
+    topology_ref: DomainRef | None = None
+    condition_set_ref: DomainRef | None = None
+    periodic_boundary_flags: tuple[bool, bool, bool] | None = None
+    source_metadata: dict[str, Any] = Field(default_factory=dict)
+    limitations: list[str] = Field(default_factory=list)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+    def ref(self) -> DomainRef:
+        return DomainRef(ref_id=self.canonical_object_id, ref_type="canonical_structure")
+
+
+class CanonicalMolecule(CanonicalStructure):
+    def ref(self) -> DomainRef:
+        return DomainRef(ref_id=self.canonical_object_id, ref_type="canonical_molecule")
+
+
+class ConversionReceipt(BaseModel):
+    conversion_receipt_id: str = Field(min_length=1)
+    input_object_ref: DomainRef
+    output_object_ref: DomainRef
+    conversion_rule_ref: DomainRef
+    unit_transformation_refs: list[DomainRef] = Field(min_length=1)
+    input_format: str | None = None
+    output_format: str | None = None
+    conversion_tool_ref: DomainRef | None = None
+    conversion_profile_ref: DomainRef | None = None
+    atom_identity_map_ref: DomainRef | None = None
+    topology_changed: bool = False
+    topology_changes: list[str] = Field(default_factory=list)
+    information_loss: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+    provenance_refs: list[DomainRef] = Field(default_factory=list)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def enforce_topology_change_disclosure(self) -> ConversionReceipt:
+        if self.topology_changes and not self.topology_changed:
+            raise ValueError("topology_changes require topology_changed")
+        if self.topology_changed and not self.topology_changes:
+            raise ValueError("topology-changing conversions require topology_changes")
+        if self.topology_changed and not self.warnings:
+            raise ValueError("topology-changing conversions require warnings")
+        return self
+
+    def ref(self) -> DomainRef:
+        return DomainRef(ref_id=self.conversion_receipt_id, ref_type="conversion_receipt")
+
+
+class TopologyReviewPacket(BaseModel):
+    topology_review_packet_id: str = Field(min_length=1)
+    system_ref: DomainRef
+    missing_atoms: list[str] = Field(default_factory=list)
+    missing_bonds: list[str] = Field(default_factory=list)
+    charge_balance_status: GateStatus
+    parameterization_status: GateStatus
+    human_review_required: bool
+    blockers: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def enforce_review_boundary(self) -> TopologyReviewPacket:
+        blocked_statuses = {GateStatus.FAIL, GateStatus.BLOCKED}
+        has_topology_gap = (
+            bool(self.missing_atoms)
+            or bool(self.missing_bonds)
+            or self.charge_balance_status in blocked_statuses
+            or self.parameterization_status in blocked_statuses
+        )
+        if has_topology_gap and not self.human_review_required:
+            raise ValueError("topology gaps require human_review_required")
+        if (
+            self.charge_balance_status in blocked_statuses
+            or self.parameterization_status in blocked_statuses
+        ) and not self.blockers:
+            raise ValueError("blocked topology reviews require blockers")
+        return self
+
+    def ref(self) -> DomainRef:
+        return DomainRef(
+            ref_id=self.topology_review_packet_id,
+            ref_type="topology_review_packet",
+        )
+
+
+class ConsistencyCheck(BaseModel):
+    consistency_check_id: str = Field(min_length=1)
+    input_refs: list[DomainRef] = Field(min_length=1)
+    reference_state_ref: DomainRef
+    unit_conversion_refs: list[DomainRef] = Field(default_factory=list)
+    input_unit: str | None = None
+    reference_unit: str | None = None
+    condition_signature: dict[str, Any] = Field(default_factory=dict)
+    reference_condition_signature: dict[str, Any] = Field(default_factory=dict)
+    status: GateStatus
+    blockers: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def enforce_blocked_status_reason(self) -> ConsistencyCheck:
+        if self.reference_state_ref.ref_type != "reference_state":
+            raise ValueError("reference_state_ref must refer to a reference_state")
+        if any(ref.ref_type != "unit_transformation" for ref in self.unit_conversion_refs):
+            raise ValueError("unit_conversion_refs must refer to unit_transformation records")
+        if not self.unit_conversion_refs:
+            if self.input_unit and self.reference_unit and self.input_unit != self.reference_unit:
+                raise ValueError("incompatible units require unit_conversion_refs")
+            raise ValueError("consistency checks require unit_conversion_refs")
+        if (
+            self.condition_signature
+            and self.reference_condition_signature
+            and self.condition_signature != self.reference_condition_signature
+            and (self.status not in {GateStatus.FAIL, GateStatus.BLOCKED} or not self.blockers)
+        ):
+            raise ValueError("mixed-condition comparisons require blocked status and blockers")
+        if self.status in {GateStatus.FAIL, GateStatus.BLOCKED} and not self.blockers:
+            raise ValueError("blocked consistency checks require blockers")
+        return self
+
+    def ref(self) -> DomainRef:
+        return DomainRef(ref_id=self.consistency_check_id, ref_type="consistency_check")
 
 
 class GateResult(BaseModel):
@@ -574,11 +999,22 @@ class ProbeResult(BaseModel):
     capabilities: list[str] = Field(default_factory=list)
 
 
+class MaterializedInputFile(BaseModel):
+    relative_path: str
+    role: str
+    description: str
+    write_mode: str
+    would_write: bool = False
+    evidence_level: EvidenceLevel = EvidenceLevel.DRY_RUN
+    limitations: list[str] = Field(default_factory=list)
+
+
 class MaterializedInputBundle(BaseModel):
     task_id: str
     workdir: Path
     artifact_refs: list[str] = Field(default_factory=list)
     command_preview: list[str] = Field(default_factory=list)
+    file_manifest: list[MaterializedInputFile] = Field(default_factory=list)
 
 
 class ComputeAuthorization(BaseModel):
@@ -595,9 +1031,121 @@ class ComputeAuthorization(BaseModel):
     max_gpus: int = 0
     max_storage_gb: float = 0.0
     stop_conditions: list[str] = Field(default_factory=list)
+    authorization_ticket_ref: str | None = None
+    approval_decision_ref: str | None = None
+    side_effect_level: str | None = Field(default=None, pattern="^P[0-6]$")
+    allowed_actions: list[str] = Field(default_factory=list)
+    target_environment: str = "local"
 
     def ref(self) -> DomainRef:
         return DomainRef(ref_id=self.authorization_id, ref_type="compute_authorization")
+
+
+REMOTE_EXECUTION_BINDING_CONTRACT_VERSION = "chem_compute_core.remote_execution_binding.v1"
+_IMMUTABLE_REMOTE_STAGING_REF_TYPES = frozenset(
+    {"immutable_execution_staging", "immutable_vasp_staging"}
+)
+
+
+class RemoteExecutionBindingV1(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    contract_version: str = REMOTE_EXECUTION_BINDING_CONTRACT_VERSION
+    binding_id: str = Field(min_length=1)
+    runner_profile_ref: str = Field(min_length=1)
+    transport_target: str = Field(min_length=1)
+    namespace: str = Field(min_length=1)
+    remote_workdir: str = Field(min_length=1)
+    staged_ref: DomainRef
+    staged_manifest_sha256: str = Field(pattern="^[0-9a-f]{64}$")
+    staged_readback_receipt_id: str = Field(min_length=1)
+    authorization_ref: str = Field(min_length=1)
+    service_identity: str = Field(min_length=1)
+    scheduler_identity: str = Field(min_length=1)
+    job_start_verifier_ref: DomainRef
+
+    @classmethod
+    def issue(
+        cls,
+        *,
+        runner_profile_ref: str,
+        transport_target: str,
+        namespace: str,
+        remote_workdir: str,
+        staged_ref: DomainRef,
+        staged_manifest_sha256: str,
+        staged_readback_receipt_id: str,
+        authorization_ref: str,
+        service_identity: str,
+        scheduler_identity: str,
+        job_start_verifier_ref: DomainRef,
+    ) -> RemoteExecutionBindingV1:
+        payload = {
+            "authorization_ref": authorization_ref,
+            "contract_version": REMOTE_EXECUTION_BINDING_CONTRACT_VERSION,
+            "job_start_verifier_ref": job_start_verifier_ref.model_dump(mode="json"),
+            "namespace": namespace,
+            "remote_workdir": remote_workdir,
+            "runner_profile_ref": runner_profile_ref,
+            "scheduler_identity": scheduler_identity,
+            "service_identity": service_identity,
+            "staged_manifest_sha256": staged_manifest_sha256.lower(),
+            "staged_readback_receipt_id": staged_readback_receipt_id,
+            "staged_ref": staged_ref.model_dump(mode="json"),
+            "transport_target": transport_target,
+        }
+        return cls(
+            binding_id="remote-execution." + _canonical_payload_sha256(payload),
+            **payload,
+        )
+
+    @model_validator(mode="after")
+    def validate_binding(self) -> RemoteExecutionBindingV1:
+        if self.contract_version != REMOTE_EXECUTION_BINDING_CONTRACT_VERSION:
+            raise ValueError("remote execution binding contract version mismatch")
+        text_values = (
+            self.runner_profile_ref,
+            self.transport_target,
+            self.namespace,
+            self.remote_workdir,
+            self.staged_readback_receipt_id,
+            self.authorization_ref,
+            self.service_identity,
+            self.scheduler_identity,
+        )
+        if any(value != value.strip() for value in text_values):
+            raise ValueError("remote execution binding text must be normalized")
+        if any(character in value for value in text_values for character in "\r\n\0"):
+            raise ValueError("remote execution binding text contains control characters")
+        namespace = PurePosixPath(self.namespace)
+        remote_workdir = PurePosixPath(self.remote_workdir)
+        if (
+            "\\" in self.namespace
+            or namespace.is_absolute()
+            or namespace.as_posix() != self.namespace
+            or any(part in {"", ".", ".."} for part in namespace.parts)
+        ):
+            raise ValueError("remote execution namespace must be a safe relative POSIX path")
+        if (
+            "\\" in self.remote_workdir
+            or not remote_workdir.is_absolute()
+            or remote_workdir.as_posix() != self.remote_workdir
+            or any(part in {".", ".."} for part in remote_workdir.parts)
+        ):
+            raise ValueError("remote execution workdir must be an absolute normalized POSIX path")
+        if remote_workdir.parts[-len(namespace.parts) :] != namespace.parts:
+            raise ValueError("remote execution workdir must end with the bound namespace")
+        if self.staged_ref.ref_type not in _IMMUTABLE_REMOTE_STAGING_REF_TYPES:
+            raise ValueError("remote execution binding requires immutable execution staging")
+        if self.job_start_verifier_ref.ref_type != "job_start_manifest_verifier":
+            raise ValueError("remote execution binding requires a job-start manifest verifier")
+        if self.service_identity == self.scheduler_identity:
+            raise ValueError("staging service and scheduler identities must be distinct")
+        payload = self.model_dump(mode="json", exclude={"binding_id"})
+        expected_id = "remote-execution." + _canonical_payload_sha256(payload)
+        if self.binding_id != expected_id:
+            raise ValueError("remote execution binding id mismatch")
+        return self
 
 
 class RunHandle(BaseModel):
@@ -605,6 +1153,7 @@ class RunHandle(BaseModel):
     task_id: str
     runner_profile_id: str
     external_id: str | None = None
+    remote_execution_binding: RemoteExecutionBindingV1 | None = None
 
 
 class RunObservation(BaseModel):
@@ -621,12 +1170,447 @@ class ArtifactReceipt(BaseModel):
     byte_size: int
     media_type: str
     role: ArtifactRole | str
+    producer_ref: str | None = None
     producing_run_id: str | None = None
 
 
 class ArtifactBundle(BaseModel):
     run_id: str
     artifacts: list[ArtifactReceipt] = Field(default_factory=list)
+
+
+class ExecutionPackage(BaseModel):
+    execution_package_id: str = Field(min_length=1)
+    mission_ref: DomainRef
+    task_graph_ref: DomainRef
+    node_ref: DomainRef
+    capability_ref: DomainRef
+    engine_or_provider_ref: DomainRef
+    authorization_ticket_ref: DomainRef
+    materialized_input_refs: list[DomainRef] = Field(min_length=1)
+    runner_profile_ref: str = Field(min_length=1)
+    command_or_submission_descriptor: str = Field(min_length=1)
+    expected_artifact_roles: list[ArtifactRole | str] = Field(min_length=1)
+    collect_policy: str = Field(min_length=1)
+    failure_policy: str = Field(min_length=1)
+
+    def ref(self) -> DomainRef:
+        return DomainRef(ref_id=self.execution_package_id, ref_type="execution_package")
+
+
+class CollectionPackage(BaseModel):
+    collection_package_id: str = Field(min_length=1)
+    execution_attempt_ref: DomainRef
+    source_locations: list[str] = Field(min_length=1)
+    artifact_role_plan: dict[str, ArtifactRole | str] = Field(min_length=1)
+    sensitive_scan_required: bool
+    max_transfer_bytes: int = Field(ge=0)
+    expected_required_files: list[str] = Field(min_length=1)
+    missing_file_policy: str = Field(min_length=1)
+
+    def ref(self) -> DomainRef:
+        return DomainRef(ref_id=self.collection_package_id, ref_type="collection_package")
+
+
+class RunnerQueueState(StrEnum):
+    PREPARED = "prepared"
+    SUBMITTED = "submitted"
+    QUEUED = "queued"
+    RUNNING = "running"
+    OBSERVED = "observed"
+    COLLECTING = "collecting"
+    COMPLETED = "completed"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+    BLOCKED = "blocked"
+
+
+class RunnerFailureKind(StrEnum):
+    AUTHORIZATION_EXPIRED = "authorization_expired"
+    AUTHORIZATION_DENIED = "authorization_denied"
+    SUBMISSION_REJECTED = "submission_rejected"
+    RUNNER_UNAVAILABLE = "runner_unavailable"
+    SCHEDULER_UNREACHABLE = "scheduler_unreachable"
+    TIMEOUT = "timeout"
+    COLLECTION_FAILED = "collection_failed"
+    CANCELLATION_FAILED = "cancellation_failed"
+    UNKNOWN = "unknown"
+
+
+class RunnerFailure(BaseModel):
+    failure_id: str = Field(min_length=1)
+    kind: RunnerFailureKind
+    message: str = Field(min_length=1)
+    retryable: bool
+    observed_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    details: dict[str, Any] = Field(default_factory=dict)
+
+
+class RunnerQueueStatus(BaseModel):
+    run_id: str = Field(min_length=1)
+    state: RunnerQueueState
+    observed_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    queue_position: int | None = Field(default=None, ge=0)
+    scheduler_state: str | None = None
+    failure: RunnerFailure | None = None
+    authorization_receipt_ref: DomainRef | None = None
+
+    @property
+    def is_terminal(self) -> bool:
+        return self.state in {
+            RunnerQueueState.COMPLETED,
+            RunnerQueueState.FAILED,
+            RunnerQueueState.CANCELLED,
+        }
+
+    @property
+    def is_scientific_result(self) -> bool:
+        return False
+
+
+class RunnerSubmitRequest(BaseModel):
+    request_id: str = Field(min_length=1)
+    execution_package: ExecutionPackage
+    input_bundle: MaterializedInputBundle
+    authorization: ComputeAuthorization
+    runner_profile_id: str = Field(min_length=1)
+    remote_execution_binding: RemoteExecutionBindingV1 | None = None
+    requested_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+    @model_validator(mode="after")
+    def validate_runner_profile(self) -> RunnerSubmitRequest:
+        if self.runner_profile_id != self.execution_package.runner_profile_ref:
+            raise ValueError("runner_profile_id must match execution_package.runner_profile_ref")
+        binding = self.remote_execution_binding
+        if binding is not None:
+            if binding.runner_profile_ref != self.runner_profile_id:
+                raise ValueError("remote execution binding runner profile mismatch")
+            if binding.authorization_ref != self.authorization.authorization_id:
+                raise ValueError("remote execution binding authorization mismatch")
+            if binding.staged_ref not in self.execution_package.materialized_input_refs:
+                raise ValueError("remote execution binding staged ref mismatch")
+        return self
+
+
+def _canonical_payload_sha256(payload: object) -> str:
+    return sha256(
+        json.dumps(
+            payload,
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=True,
+        ).encode("utf-8")
+    ).hexdigest()
+
+
+class RunnerSubmitResult(BaseModel):
+    request_id: str = Field(min_length=1)
+    queue_status: RunnerQueueStatus
+    run_handle: RunHandle | None = None
+    failure: RunnerFailure | None = None
+    authorization_receipt_ref: DomainRef | None = None
+
+    @model_validator(mode="after")
+    def validate_run_identity(self) -> RunnerSubmitResult:
+        if self.run_handle is not None and self.queue_status.run_id != self.run_handle.run_id:
+            raise ValueError("queue_status.run_id must match run_handle.run_id")
+        return self
+
+
+class RunnerPollRequest(BaseModel):
+    run_handle: RunHandle
+    authorization: ComputeAuthorization
+    requested_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+class RunnerLogStreamKind(StrEnum):
+    STDOUT = "stdout"
+    STDERR = "stderr"
+    COMBINED = "combined"
+
+
+class RunnerLogStreamRequest(BaseModel):
+    run_handle: RunHandle
+    authorization: ComputeAuthorization
+    stream: RunnerLogStreamKind
+    cursor: str | None = None
+    max_bytes: int = Field(default=65536, ge=1)
+
+
+class RunnerLogChunk(BaseModel):
+    run_id: str = Field(min_length=1)
+    stream: RunnerLogStreamKind
+    content: str
+    cursor: str | None = None
+    end_of_stream: bool = False
+    observed_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    authorization_receipt_ref: DomainRef | None = None
+
+
+class RunnerArtifactCollectionRequest(BaseModel):
+    request_id: str = Field(min_length=1)
+    run_handle: RunHandle
+    authorization: ComputeAuthorization
+    collection_package: CollectionPackage
+
+    @model_validator(mode="after")
+    def validate_execution_attempt_ref(self) -> RunnerArtifactCollectionRequest:
+        if self.collection_package.execution_attempt_ref.ref_id != self.run_handle.run_id:
+            raise ValueError("collection_package must reference the requested run_handle")
+        return self
+
+
+class RunnerArtifactCollectionResult(BaseModel):
+    request_id: str = Field(min_length=1)
+    artifact_bundle: ArtifactBundle
+    queue_status: RunnerQueueStatus
+    failure: RunnerFailure | None = None
+    authorization_receipt_ref: DomainRef | None = None
+
+    @model_validator(mode="after")
+    def validate_artifact_run_identity(self) -> RunnerArtifactCollectionResult:
+        if self.artifact_bundle.run_id != self.queue_status.run_id:
+            raise ValueError("artifact_bundle.run_id must match queue_status.run_id")
+        return self
+
+
+class RunnerCancelRequest(BaseModel):
+    request_id: str = Field(min_length=1)
+    run_handle: RunHandle
+    authorization: ComputeAuthorization
+    reason: str = Field(min_length=1)
+    requested_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+class RunnerCancelResult(BaseModel):
+    request_id: str = Field(min_length=1)
+    run_handle: RunHandle
+    queue_status: RunnerQueueStatus
+    cancellation_accepted: bool
+    failure: RunnerFailure | None = None
+    authorization_receipt_ref: DomainRef | None = None
+
+    @model_validator(mode="after")
+    def validate_cancel_run_identity(self) -> RunnerCancelResult:
+        if self.queue_status.run_id != self.run_handle.run_id:
+            raise ValueError("queue_status.run_id must match run_handle.run_id")
+        return self
+
+
+class EvidencePackage(BaseModel):
+    evidence_package_id: str = Field(min_length=1)
+    artifact_refs: list[DomainRef] = Field(min_length=1)
+    parsed_result_refs: list[DomainRef] = Field(default_factory=list)
+    analysis_result_refs: list[DomainRef] = Field(default_factory=list)
+    gate_refs: list[DomainRef] = Field(default_factory=list)
+    reference_state_ref: DomainRef | None = None
+    source_quality_refs: list[DomainRef] = Field(default_factory=list)
+    evidence_level: EvidenceLevel
+    claim_eligibility_ceiling: ClaimEligibility
+    limitations: list[str] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def enforce_claim_eligibility_ceiling(self) -> EvidencePackage:
+        ceiling = EVIDENCE_LEVEL_CEILING[self.evidence_level]
+        if ELIGIBILITY_RANK[self.claim_eligibility_ceiling] > ELIGIBILITY_RANK[ceiling]:
+            raise ValueError(
+                f"{self.evidence_level} evidence cannot support "
+                f"{self.claim_eligibility_ceiling} claims"
+            )
+        return self
+
+    def ref(self) -> DomainRef:
+        return DomainRef(ref_id=self.evidence_package_id, ref_type="evidence_package")
+
+
+class ResultPackage(BaseModel):
+    result_package_id: str = Field(min_length=1)
+    result_state: str = Field(min_length=1)
+    evidence_refs: list[DomainRef] = Field(min_length=1)
+    claim_refs: list[DomainRef] = Field(default_factory=list)
+    limitations: list[str] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def validate_result_references(self) -> ResultPackage:
+        if any(
+            ref.ref_type not in {"evidence_package", "evidence_record"}
+            for ref in self.evidence_refs
+        ):
+            raise ValueError("result package evidence refs must reference evidence")
+        if any(ref.ref_type != "claim" for ref in self.claim_refs):
+            raise ValueError("result package claim refs must reference claims")
+        return self
+
+    def ref(self) -> DomainRef:
+        return DomainRef(ref_id=self.result_package_id, ref_type="result_package")
+
+
+class ReportPackage(BaseModel):
+    report_package_id: str = Field(min_length=1)
+    mission_ref: DomainRef
+    report_level: ReportLevel
+    evidence_package_refs: list[DomainRef] = Field(min_length=1)
+    claim_refs: list[DomainRef] = Field(default_factory=list)
+    qualification_summary: str = Field(min_length=1)
+    blocked_reasons: list[str] = Field(default_factory=list)
+    next_actions: list[str] = Field(default_factory=list)
+    optional_participant_status: dict[str, str] = Field(default_factory=dict)
+
+    def ref(self) -> DomainRef:
+        return DomainRef(ref_id=self.report_package_id, ref_type="report_package")
+
+
+class HandoffPackage(BaseModel):
+    handoff_package_id: str = Field(min_length=1)
+    handoff_kind: HandoffKind
+    source_object_ref: DomainRef
+    target_context_ref: DomainRef
+    state_snapshot_ref: DomainRef
+    artifact_refs: list[DomainRef] = Field(default_factory=list)
+    evidence_refs: list[DomainRef] = Field(default_factory=list)
+    limitations: list[str] = Field(min_length=1)
+    required_next_actions: list[str] = Field(min_length=1)
+
+    def ref(self) -> DomainRef:
+        return DomainRef(ref_id=self.handoff_package_id, ref_type="handoff_package")
+
+
+class ReviewPackage(BaseModel):
+    review_package_id: str = Field(min_length=1)
+    review_kind: ReviewKind
+    subject_ref: DomainRef
+    evidence_refs: list[DomainRef] = Field(min_length=1)
+    gate_refs: list[DomainRef] = Field(default_factory=list)
+    reference_state_ref: DomainRef | None = None
+    open_questions: list[str] = Field(default_factory=list)
+    allowed_decisions: list[str] = Field(min_length=1)
+
+    def ref(self) -> DomainRef:
+        return DomainRef(ref_id=self.review_package_id, ref_type="review_package")
+
+
+class NegativeResultPackage(BaseModel):
+    negative_result_package_id: str = Field(min_length=1)
+    trigger_ref: DomainRef
+    negative_result_kind: NegativeResultKind
+    artifact_refs: list[DomainRef] = Field(default_factory=list)
+    failure_refs: list[DomainRef] = Field(default_factory=list)
+    recovery_proposal_refs: list[DomainRef] = Field(default_factory=list)
+    what_is_still_usable: list[str] = Field(default_factory=list)
+    what_is_forbidden_to_claim: list[str] = Field(min_length=1)
+
+    def ref(self) -> DomainRef:
+        return DomainRef(
+            ref_id=self.negative_result_package_id,
+            ref_type="negative_result_package",
+        )
+
+
+class SchemaCompatibility(StrEnum):
+    CURRENT = "current"
+    COMPATIBLE = "compatible"
+    MIGRATION_REQUIRED = "migration_required"
+    UNSUPPORTED = "unsupported"
+
+
+class SchemaVersionRegistration(BaseModel):
+    schema_id: str = Field(min_length=1)
+    model_name: str = Field(min_length=1)
+    current_version: str = Field(min_length=1)
+    supported_versions: tuple[str, ...] = Field(min_length=1)
+    compatibility: dict[str, SchemaCompatibility] = Field(default_factory=dict)
+    migration_placeholders: dict[str, str] = Field(default_factory=dict)
+    notes: str = ""
+
+    @model_validator(mode="after")
+    def require_current_version_metadata(self) -> SchemaVersionRegistration:
+        if self.current_version not in self.supported_versions:
+            raise ValueError("current_version must be listed in supported_versions")
+        missing_compatibility = [
+            version for version in self.supported_versions if version not in self.compatibility
+        ]
+        if missing_compatibility:
+            raise ValueError("supported_versions require compatibility metadata")
+        if self.compatibility[self.current_version] != SchemaCompatibility.CURRENT:
+            raise ValueError("current_version compatibility must be current")
+        return self
+
+
+def _shared_dto_schema(model_name: str) -> SchemaVersionRegistration:
+    schema_id = f"chem_compute_core.contracts.{model_name}"
+    return SchemaVersionRegistration(
+        schema_id=schema_id,
+        model_name=model_name,
+        current_version="v1",
+        supported_versions=("v1",),
+        compatibility={"v1": SchemaCompatibility.CURRENT},
+        migration_placeholders={
+            "v0": f"Reserved placeholder for future {model_name} v0 to v1 migration.",
+        },
+        notes=(
+            "Initial Chem Compute shared DTO schema. Unknown versions are rejected "
+            "until an explicit migration is implemented."
+        ),
+    )
+
+
+_SCHEMA_VERSION_REGISTRY: dict[str, SchemaVersionRegistration] = {
+    registration.schema_id: registration
+    for registration in (
+        _shared_dto_schema("ExecutionPackage"),
+        _shared_dto_schema("CollectionPackage"),
+        _shared_dto_schema("EvidencePackage"),
+        _shared_dto_schema("ResultPackage"),
+        _shared_dto_schema("ReportPackage"),
+        _shared_dto_schema("HandoffPackage"),
+        _shared_dto_schema("ReviewPackage"),
+        _shared_dto_schema("NegativeResultPackage"),
+    )
+}
+
+
+def registered_schema_versions() -> dict[str, SchemaVersionRegistration]:
+    return {
+        schema_id: registration.model_copy(deep=True)
+        for schema_id, registration in _SCHEMA_VERSION_REGISTRY.items()
+    }
+
+
+def validate_registered_schema_version(
+    schema_id: str,
+    version: str,
+) -> SchemaVersionRegistration:
+    registration = _SCHEMA_VERSION_REGISTRY.get(schema_id)
+    if registration is None:
+        raise ValueError(f"unknown schema id: {schema_id}")
+    if version not in registration.supported_versions:
+        raise ValueError(f"unsupported schema version for {schema_id}: {version}")
+    return registration.model_copy(deep=True)
+
+
+PROJECTION_SAFE_PAYLOAD_SCHEMA_VERSION = "chem_compute_core.projection_safe_payload.v1"
+
+
+def projection_safe_dump(
+    model: BaseModel,
+    *,
+    schema_id: str,
+    schema_version: str = "v1",
+    hidden_fields: set[str] | None = None,
+) -> dict[str, Any]:
+    registration = validate_registered_schema_version(schema_id, schema_version)
+    if model.__class__.__name__ != registration.model_name:
+        raise ValueError(
+            "projection model does not match schema id: "
+            f"{model.__class__.__name__} != {registration.model_name}"
+        )
+    payload = model.model_dump(mode="json", exclude=hidden_fields or set())
+    return {
+        "schema_version": PROJECTION_SAFE_PAYLOAD_SCHEMA_VERSION,
+        "contract_schema_id": registration.schema_id,
+        "contract_schema_version": registration.current_version,
+        "payload": payload,
+    }
 
 
 class ParsedResult(BaseModel):
@@ -787,23 +1771,21 @@ class RepairAttempt(BaseModel):
 
 
 @runtime_checkable
-class Runner(Protocol):
+class RunnerPort(Protocol):
     profile_id: str
 
-    def submit(
+    def submit(self, request: RunnerSubmitRequest) -> RunnerSubmitResult: ...
+
+    def poll(self, request: RunnerPollRequest) -> RunnerQueueStatus: ...
+
+    def stream_logs(self, request: RunnerLogStreamRequest) -> list[RunnerLogChunk]: ...
+
+    def collect_artifacts(
         self,
-        bundle: MaterializedInputBundle,
-        authorization: ComputeAuthorization,
-    ) -> RunHandle: ...
+        request: RunnerArtifactCollectionRequest,
+    ) -> RunnerArtifactCollectionResult: ...
 
-    def observe(self, handle: RunHandle) -> RunObservation: ...
-
-
-@runtime_checkable
-class ArtifactStore(Protocol):
-    def register_file(
-        self, path: Path, role: str, producing_run_id: str | None = None
-    ) -> ArtifactReceipt: ...
+    def cancel(self, request: RunnerCancelRequest) -> RunnerCancelResult: ...
 
 
 @runtime_checkable
@@ -819,14 +1801,17 @@ class CalculationEngine(Protocol):
 
     def submit(
         self,
-        bundle: MaterializedInputBundle,
-        runner: Runner,
-        authorization: ComputeAuthorization,
-    ) -> RunHandle: ...
+        request: RunnerSubmitRequest,
+        runner: RunnerPort,
+    ) -> RunnerSubmitResult: ...
 
-    def observe(self, handle: RunHandle) -> RunObservation: ...
+    def observe(self, request: RunnerPollRequest, runner: RunnerPort) -> RunnerQueueStatus: ...
 
-    def collect(self, handle: RunHandle, artifact_store: ArtifactStore) -> ArtifactBundle: ...
+    def collect(
+        self,
+        request: RunnerArtifactCollectionRequest,
+        runner: RunnerPort,
+    ) -> RunnerArtifactCollectionResult: ...
 
     def parse(self, artifacts: ArtifactBundle) -> ParsedResult: ...
 

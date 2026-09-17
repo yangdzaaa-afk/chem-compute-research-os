@@ -1,0 +1,145 @@
+{
+  "schema_version": "chem_compute.fixture_payload.v1",
+  "payload_kind": "workflow_score_matrix",
+  "expected_behavior": "Scores adsorption workflows across all required dimensions without approving execution.",
+  "evidence_level": "engineering_validation_only",
+  "side_effect_level": "P0",
+  "qualification_ceiling": "engineering_validation_only",
+  "payload": {
+    "workflow_score_matrix_id": "workflow-scores.candidate-workflows.rq.mission.adsorption.co2.ni111",
+    "candidate_workflow_set_ref": "candidate-workflows.rq.mission.adsorption.co2.ni111",
+    "score_records": [
+      {
+        "workflow_ref": "candidate.rq.mission.adsorption.co2.ni111.01.structure_preview_only",
+        "workflow_type": "structure_preview_only",
+        "score_breakdown": {
+          "scientific_fit": 3,
+          "evidence_strength": 3,
+          "compute_cost": 5,
+          "setup_risk": 5,
+          "execution_risk": 5,
+          "recovery_ease": 5,
+          "available_capability": 4,
+          "source_support": 3,
+          "user_constraint_fit": 4
+        },
+        "total_score": 37,
+        "compute_cost_label": "low",
+        "evidence_refs": [
+          "method.structure_preview.surface_adsorbate.v1",
+          "parameter.preview.slab_size",
+          "parameter.preview.adsorption_site_grid",
+          "capability.structure.preview",
+          "capability.research.modeling_decision",
+          "tool-audit:ase",
+          "tool-audit:pymatgen"
+        ],
+        "human_review_required": false,
+        "review_reasons": [],
+        "execution_approved": false,
+        "rationale": "transparent fixture score over scientific fit, evidence, cost, risk, capability, source support, and user constraints"
+      },
+      {
+        "workflow_ref": "candidate.rq.mission.adsorption.co2.ni111.02.vasp_surface_adsorption",
+        "workflow_type": "vasp_surface_adsorption",
+        "score_breakdown": {
+          "scientific_fit": 5,
+          "evidence_strength": 5,
+          "compute_cost": 1,
+          "setup_risk": 3,
+          "execution_risk": 3,
+          "recovery_ease": 3,
+          "available_capability": 4,
+          "source_support": 4,
+          "user_constraint_fit": 4
+        },
+        "total_score": 32,
+        "compute_cost_label": "high",
+        "evidence_refs": [
+          "method.vasp.surface_adsorption.relax_static.v1",
+          "parameter.vasp.exchange_correlation",
+          "parameter.vasp.kpoints",
+          "parameter.vasp.energy_cutoff",
+          "parameter.vasp.slab_vacuum",
+          "capability.vasp.input_rendering",
+          "capability.vasp.output_parsing",
+          "capability.authorization.compute_gate",
+          "tool-audit:vasp",
+          "tool-audit:pymatgen"
+        ],
+        "human_review_required": true,
+        "review_reasons": [
+          "high_compute_cost"
+        ],
+        "execution_approved": false,
+        "rationale": "transparent fixture score over scientific fit, evidence, cost, risk, capability, source support, and user constraints"
+      },
+      {
+        "workflow_ref": "candidate.rq.mission.adsorption.co2.ni111.03.cross_domain_validation",
+        "workflow_type": "cross_domain_validation",
+        "score_breakdown": {
+          "scientific_fit": 4,
+          "evidence_strength": 4,
+          "compute_cost": 1,
+          "setup_risk": 2,
+          "execution_risk": 3,
+          "recovery_ease": 3,
+          "available_capability": 4,
+          "source_support": 4,
+          "user_constraint_fit": 4
+        },
+        "total_score": 29,
+        "compute_cost_label": "high",
+        "evidence_refs": [
+          "method.gaussian.cluster_sp_opt_freq.v1",
+          "parameter.gaussian.functional",
+          "parameter.gaussian.basis_set",
+          "parameter.cluster_model_boundary",
+          "capability.gaussian.input_rendering",
+          "capability.gaussian.output_parsing",
+          "capability.research.evidence_binding",
+          "tool-audit:gaussian",
+          "tool-audit:cclib"
+        ],
+        "human_review_required": true,
+        "review_reasons": [
+          "high_compute_cost"
+        ],
+        "execution_approved": false,
+        "rationale": "transparent fixture score over scientific fit, evidence, cost, risk, capability, source support, and user constraints"
+      }
+    ],
+    "scoring_dimensions": [
+      "scientific_fit",
+      "evidence_strength",
+      "compute_cost",
+      "setup_risk",
+      "execution_risk",
+      "recovery_ease",
+      "available_capability",
+      "source_support",
+      "user_constraint_fit"
+    ],
+    "ranking": [
+      "candidate.rq.mission.adsorption.co2.ni111.01.structure_preview_only",
+      "candidate.rq.mission.adsorption.co2.ni111.02.vasp_surface_adsorption",
+      "candidate.rq.mission.adsorption.co2.ni111.03.cross_domain_validation"
+    ],
+    "no_claim_boundary": true,
+    "forbidden_outputs": [
+      "TaskGraphModel",
+      "final_domain_input",
+      "RunHandle",
+      "remote_submit_receipt",
+      "accepted_claim",
+      "scientific_conclusion",
+      "capability_promoted"
+    ]
+  },
+  "boundaries": {
+    "no_real_compute": true,
+    "no_remote_mutation": true,
+    "no_claim_release": true,
+    "no_capability_promotion": true
+  }
+}

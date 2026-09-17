@@ -4,12 +4,22 @@ import json
 import re
 from pathlib import Path
 
-from chem_mcp_shared import JsonDict, ToolSpec, local_command_path, object_schema, run_process
+from chem_mcp_shared import (
+    B_DRIVE_MAIN_PYTHON,
+    B_DRIVE_MAIN_SCRIPTS,
+    B_DRIVE_PYPROCAR_PYTHON,
+    B_DRIVE_PYPROCAR_SCRIPTS,
+    JsonDict,
+    ToolSpec,
+    local_command_path,
+    object_schema,
+    run_process,
+)
 
-MAIN_PYTHON = r"D:\ProgramData\PyCharm\python\python3.12\python.exe"
-MAIN_SCRIPTS = Path(r"D:\ProgramData\PyCharm\python\python3.12\Scripts")
-PYPROCAR_PYTHON = r"D:\ProgramData\PyCharm\python\envs\pyprocar\Scripts\python.exe"
-PYPROCAR_SCRIPTS = Path(r"D:\ProgramData\PyCharm\python\envs\pyprocar\Scripts")
+MAIN_PYTHON = str(B_DRIVE_MAIN_PYTHON)
+MAIN_SCRIPTS = B_DRIVE_MAIN_SCRIPTS
+PYPROCAR_PYTHON = str(B_DRIVE_PYPROCAR_PYTHON)
+PYPROCAR_SCRIPTS = B_DRIVE_PYPROCAR_SCRIPTS
 
 
 def tools() -> list[ToolSpec]:

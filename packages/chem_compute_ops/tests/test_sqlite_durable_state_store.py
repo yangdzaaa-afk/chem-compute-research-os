@@ -1,0 +1,87 @@
+import json
+import sqlite3
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+import chem_compute_core as core
+import chem_compute_ops as ops
+
+NOW = datetime(2026, 7, 27, 12, 0, tzinfo=UTC)
+
+
+def _key():
+    return core.DurableStateKey(scope="vasp_submission", entity_id="a" * 64)
+
+
+def _write_request(*, expected_revision: int, state: str, seconds: int = 0):
+    return core.DurableStateWriteRequest(
+        key=_key(),
+        schema_ref="chem_compute_vasp.submission_checkpoint.v1",
+        expected_revision=expected_revision,
+        payload={"state": state, "task_key": "task.vasp.fixture"},
+        recorded_at=NOW + timedelta(seconds=seconds),
+    )
+
+
+def test_sqlite_durable_state_store_replays_across_instances_and_rejects_conflict(
+    tmp_path,
+) -> None:
+    store_type = getattr(ops, "SqliteDurableStateStore", None)
+    assert store_type is not None
+    database_path = (tmp_path / "authority" / "submission.sqlite3").absolute()
+    first_store = store_type(database_path=database_path)
+
+    created = first_store.compare_and_set(_write_request(expected_revision=0, state="submitting"))
+
+    assert created.status is core.DurableStateWriteStatus.CREATED
+    assert created.record is not None
+    assert created.record.revision == 1
+
+    reconstructed_store = store_type(database_path=database_path)
+    assert reconstructed_store.read(_key()) == created.record
+
+    replay = reconstructed_store.compare_and_set(
+        _write_request(expected_revision=0, state="submitting")
+    )
+    assert replay.status is core.DurableStateWriteStatus.IDEMPOTENT_REPLAY
+    assert replay.record == created.record
+
+    updated = reconstructed_store.compare_and_set(
+        _write_request(expected_revision=1, state="evidence_recorded", seconds=1)
+    )
+    assert updated.status is core.DurableStateWriteStatus.UPDATED
+    assert updated.record is not None
+    assert updated.record.revision == 2
+
+    conflict = first_store.compare_and_set(
+        _write_request(expected_revision=1, state="different_terminal", seconds=2)
+    )
+    assert conflict.status is core.DurableStateWriteStatus.CONFLICT
+    assert conflict.current_revision == 2
+    assert conflict.record == updated.record
+    assert reconstructed_store.read(_key()) == updated.record
+
+
+def test_sqlite_durable_state_store_rejects_tampered_payload(tmp_path) -> None:
+    store_type = getattr(ops, "SqliteDurableStateStore", None)
+    error_type = getattr(ops, "DurableStateIntegrityError", None)
+    assert store_type is not None
+    assert error_type is not None
+    database_path = (tmp_path / "submission.sqlite3").absolute()
+    store = store_type(database_path=database_path)
+    store.compare_and_set(_write_request(expected_revision=0, state="submitting"))
+
+    with sqlite3.connect(database_path) as connection, connection:
+        connection.execute(
+            "update durable_state_records set payload_json = ?",
+            (json.dumps({"state": "tampered"}),),
+        )
+
+    with pytest.raises(error_type, match="integrity"):
+        store.read(_key())
+
+
+def test_sqlite_durable_state_store_is_exported() -> None:
+    assert ops.SqliteDurableStateStore is not None
+    assert ops.DurableStateIntegrityError is not None

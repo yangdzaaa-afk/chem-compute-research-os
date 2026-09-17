@@ -1,6 +1,12 @@
 """Literature ingestion package."""
 
-from chem_compute_lit.crossref import CrossrefDryRunAdapter, CrossrefDryRunResult, DryRunRequest
+from chem_compute_lit.crossref import (
+    CrossrefDryRunAdapter,
+    CrossrefDryRunResult,
+    CrossrefRecordedFixtureAdapter,
+    CrossrefRecordedFixtureReplayResult,
+    DryRunRequest,
+)
 from chem_compute_lit.source_quality import (
     SourceQualityGate,
     SourceQualityGateRequest,
@@ -15,6 +21,8 @@ from chem_compute_lit.source_route import (
 __all__ = [
     "CrossrefDryRunAdapter",
     "CrossrefDryRunResult",
+    "CrossrefRecordedFixtureAdapter",
+    "CrossrefRecordedFixtureReplayResult",
     "DryRunRequest",
     "SourceQualityGate",
     "SourceQualityGateRequest",

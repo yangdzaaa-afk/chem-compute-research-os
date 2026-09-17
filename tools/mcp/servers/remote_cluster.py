@@ -1,20 +1,50 @@
 from __future__ import annotations
 
+import posixpath
 import re
 from pathlib import Path
 
+from chem_compute_core.transport_observation import (
+    TransportExecutionLocation,
+    TransportKind,
+    TransportMissingPolicy,
+    TransportObservationError,
+    TransportOperation,
+    TransportPathDomain,
+    TransportPathObservation,
+    TransportPathStatus,
+    TransportReceiptStatus,
+)
 from chem_mcp_shared import (
+    PROJECT_ROOT,
     REMOTE_DEFAULT_TARGET,
+    REMOTE_PROFILE_ID,
+    REMOTE_PROJECT_ROOT,
+    REMOTE_TARGET_ALIASES,
     JsonDict,
+    normalize_remote_target,
     optional_string,
+    project_transport_receipt,
     quote_linux,
     quote_linux_args,
+    remote_read_path_blocker,
     run_remote_process,
+    run_remote_snapshot_process,
+)
+
+from servers.remote_monitor_snapshot import (
+    parse_remote_vasp_monitor_frames as parse_remote_vasp_monitor_frames,
+)
+from servers.remote_monitor_snapshot import (
+    remote_vasp_monitor_snapshot as remote_vasp_monitor_snapshot,
 )
 
 
 def remote_slurm_queue(arguments: JsonDict) -> JsonDict:
     project_filter = optional_string(arguments.get("project_filter"))
+    engine = optional_string(arguments.get("engine"))
+    job_name_prefix = optional_string(arguments.get("job_name_prefix"))
+    workdir_prefix = optional_string(arguments.get("workdir_prefix"))
     user = optional_string(arguments.get("user"))
     states = {str(state).upper() for state in arguments.get("states") or []}
     command = "squeue -h -o '%i|%P|%j|%u|%T|%M|%D|%R|%Z'"
@@ -27,6 +57,20 @@ def remote_slurm_queue(arguments: JsonDict) -> JsonDict:
     jobs = parse_squeue_rows(stdout)
     if user:
         jobs = [job for job in jobs if str(job.get("user")) == user]
+    if engine:
+        jobs = [job for job in jobs if queue_job_matches_engine(job, engine)]
+    if job_name_prefix:
+        jobs = [
+            job
+            for job in jobs
+            if str(job.get("name", "")).lower().startswith(job_name_prefix.lower())
+        ]
+    if workdir_prefix:
+        jobs = [
+            job
+            for job in jobs
+            if str(job.get("workdir", "")).lower().startswith(workdir_prefix.lower())
+        ]
     if project_filter:
         needle = project_filter.lower()
         jobs = [
@@ -40,7 +84,14 @@ def remote_slurm_queue(arguments: JsonDict) -> JsonDict:
     return {
         "status": "ok" if execution.get("status") in {"fixture", "completed"} else "failed",
         "target": optional_string(arguments.get("target")) or REMOTE_DEFAULT_TARGET,
-        "filters": {"project_filter": project_filter, "user": user, "states": sorted(states)},
+        "filters": {
+            "project_filter": project_filter,
+            "engine": engine,
+            "job_name_prefix": job_name_prefix,
+            "workdir_prefix": workdir_prefix,
+            "user": user,
+            "states": sorted(states),
+        },
         "jobs": jobs,
         "execution": execution,
         "boundary": "parsed Slurm queue snapshot only",
@@ -50,6 +101,8 @@ def remote_slurm_queue(arguments: JsonDict) -> JsonDict:
 
 def remote_node_status(arguments: JsonDict) -> JsonDict:
     requested_nodes = [str(node) for node in arguments.get("nodes") or []]
+    dedupe = bool(arguments.get("dedupe"))
+    full_node_only = bool(arguments.get("full_node_only"))
     command = "sinfo -h -N -o '%N|%t|%c|%C|%E'"
     stdout, execution = remote_text_or_fixture(
         arguments,
@@ -58,37 +111,156 @@ def remote_node_status(arguments: JsonDict) -> JsonDict:
         side_effect_level="P3_remote_probe",
     )
     nodes = parse_sinfo_rows(stdout)
+    partition_topology = load_partition_topology(arguments)
     if requested_nodes:
         wanted = set(requested_nodes)
         nodes = [node for node in nodes if str(node.get("node")) in wanted]
+    if dedupe:
+        nodes = dedupe_sinfo_nodes(nodes)
+    apply_partition_topology(nodes, partition_topology)
+    if full_node_only:
+        nodes = [node for node in nodes if node_is_full_node_eligible(node)]
     return {
         "status": "ok" if execution.get("status") in {"fixture", "completed"} else "failed",
         "target": optional_string(arguments.get("target")) or REMOTE_DEFAULT_TARGET,
         "nodes": nodes,
+        "groups": group_nodes_by_cpu_count(nodes),
         "execution": execution,
         "boundary": "parsed Slurm node snapshot only",
         "can_promote_to_success": False,
     }
 
 
+def load_partition_topology(arguments: JsonDict) -> dict[str, list[str]]:
+    if arguments.get("fixture_partition_stdout") is not None:
+        return parse_partition_topology(str(arguments.get("fixture_partition_stdout") or ""))
+    if arguments.get("fixture_stdout") is not None:
+        return {}
+    result = run_remote_process(
+        target=normalize_remote_target(optional_string(arguments.get("target"))),
+        remote_command="scontrol show partition -o",
+        timeout_seconds=int(arguments.get("timeout_seconds") or 60),
+        tool_id="scontrol-partitions",
+        side_effect_level="P3_remote_probe",
+    )
+    if result.get("status") != "completed":
+        return {}
+    return parse_partition_topology(str(result.get("stdout") or ""))
+
+
+def parse_partition_topology(stdout: str) -> dict[str, list[str]]:
+    by_node: dict[str, list[str]] = {}
+    for line in stdout.splitlines():
+        partition_match = re.search(r"\bPartitionName=([^\s]+)", line)
+        nodes_match = re.search(r"\bNodes=([^\s]+)", line)
+        if not partition_match or not nodes_match:
+            continue
+        partition = partition_match.group(1)
+        for chunk in split_slurm_nodelist(nodes_match.group(1)):
+            for node in expand_sinfo_nodelist(chunk):
+                by_node.setdefault(node, [])
+                if partition not in by_node[node]:
+                    by_node[node].append(partition)
+    return by_node
+
+
+def split_slurm_nodelist(value: str) -> list[str]:
+    chunks: list[str] = []
+    current: list[str] = []
+    bracket_depth = 0
+    for char in value:
+        if char == "[":
+            bracket_depth += 1
+        elif char == "]" and bracket_depth:
+            bracket_depth -= 1
+        if char == "," and bracket_depth == 0:
+            chunk = "".join(current).strip()
+            if chunk:
+                chunks.append(chunk)
+            current = []
+            continue
+        current.append(char)
+    chunk = "".join(current).strip()
+    if chunk:
+        chunks.append(chunk)
+    return chunks
+
+
+def apply_partition_topology(nodes: list[JsonDict], topology: dict[str, list[str]]) -> None:
+    if not topology:
+        return
+    for node in nodes:
+        name = str(node.get("node") or "")
+        partitions = topology.get(name)
+        if partitions:
+            node["partitions"] = partitions
+            node["eligible_partitions"] = partitions
+
+
 def remote_job_detail(arguments: JsonDict) -> JsonDict:
     job_ids = [str(job_id) for job_id in arguments.get("job_ids") or []]
     if not job_ids:
         raise ValueError("job_ids cannot be empty")
-    command = quote_linux_args(["scontrol", "show", "job", *job_ids, "-o"])
-    stdout, execution = remote_text_or_fixture(
-        arguments,
-        command,
-        tool_id="scontrol",
-        side_effect_level="P3_remote_probe",
-    )
-    jobs = parse_scontrol_jobs(stdout)
+    executions: list[JsonDict] = []
+    jobs: list[JsonDict] = []
+    failed_by_job: dict[str, JsonDict] = {}
+    fallback_used = False
+    for job_id in job_ids:
+        command = quote_linux_args(["scontrol", "show", "job", job_id, "-o"])
+        stdout, execution = remote_text_or_fixture(
+            arguments,
+            command,
+            tool_id="scontrol",
+            side_effect_level="P3_remote_probe",
+        )
+        executions.append(execution)
+        failed_by_job.setdefault(job_id, {})["primary"] = execution
+        parsed_jobs = parse_scontrol_jobs(stdout)
+        if execution.get("status") in {"fixture", "completed"} and parsed_jobs:
+            jobs.extend(enrich_job_detail_paths(parsed_jobs))
+            continue
+        if bool(arguments.get("include_sacct")):
+            sacct_command = quote_linux_args(
+                [
+                    "sacct",
+                    "-j",
+                    job_id,
+                    "--format=JobID,JobName,State,ExitCode,NodeList,WorkDir",
+                    "-P",
+                    "-n",
+                ]
+            )
+            sacct_stdout, sacct_execution = remote_text_or_fixture(
+                arguments,
+                sacct_command,
+                tool_id="sacct",
+                side_effect_level="P3_remote_probe",
+            )
+            executions.append(sacct_execution)
+            failed_by_job.setdefault(job_id, {})["fallback"] = sacct_execution
+            sacct_jobs = parse_sacct_jobs(sacct_stdout)
+            if sacct_jobs:
+                fallback_used = True
+                jobs.extend(enrich_job_detail_paths(sacct_jobs))
+    ok = all(execution.get("status") in {"fixture", "completed"} for execution in executions)
+    found_job_ids = sorted({str(job.get("JobId") or job.get("JobID")) for job in jobs})
+    missing_job_ids = [job_id for job_id in job_ids if job_id not in set(found_job_ids)]
+    all_requested_found = not missing_job_ids
+    if ok and all_requested_found and not fallback_used:
+        status = "ok"
+    elif jobs or missing_job_ids:
+        status = "partial_ok"
+    else:
+        status = "failed"
     return {
-        "status": "ok" if execution.get("status") in {"fixture", "completed"} else "failed",
-        "target": optional_string(arguments.get("target")) or REMOTE_DEFAULT_TARGET,
+        "status": status,
+        "target": normalize_remote_target(optional_string(arguments.get("target"))),
         "job_ids": job_ids,
+        "found_job_ids": found_job_ids,
+        "missing_job_ids": missing_job_ids,
+        "failed_by_job": failed_by_job,
         "jobs": jobs,
-        "execution": execution,
+        "execution": merge_job_detail_executions(executions, status_override=status),
         "boundary": "parsed scheduler job detail snapshot only",
         "can_promote_to_success": False,
     }
@@ -100,7 +272,9 @@ def remote_project_tree(arguments: JsonDict) -> JsonDict:
     max_depth = int(arguments.get("max_depth") or 3)
     max_entries = int(arguments.get("max_entries") or 300)
     if backend == "local":
-        entries = local_project_tree(Path(project_root), max_depth=max_depth, max_entries=max_entries)
+        entries = local_project_tree(
+            Path(project_root), max_depth=max_depth, max_entries=max_entries
+        )
         return {
             "status": "ok",
             "backend": backend,
@@ -148,18 +322,88 @@ def remote_vasp_progress(arguments: JsonDict) -> JsonDict:
             "boundary": "bounded VASP progress snapshot only",
             "can_promote_to_success": False,
         }
+    target = normalize_remote_target(optional_string(arguments.get("target")))
+    blocked_workdirs = (
+        {
+            workdir: blocker
+            for workdir in workdirs
+            if (blocker := remote_read_path_blocker(workdir)) is not None
+        }
+        if arguments.get("fixture_stdout") is None
+        else {}
+    )
+    if blocked_workdirs:
+        tasks = []
+        for workdir in workdirs:
+            blocker = blocked_workdirs.get(workdir)
+            task: JsonDict = {
+                "status": "failed",
+                "workdir": workdir,
+                "resolved_workdir": None,
+                "path_status": "failed",
+                "files": {},
+                "outcar_tail": "",
+                "oszicar_tail": "",
+                "vasp_err_tail": "",
+                "error": {
+                    "failure_class": blocker or "remote_progress_not_executed",
+                    "message": "remote progress request was rejected before transport",
+                },
+            }
+            tasks.append(
+                project_vasp_progress_task(
+                    task,
+                    execution_location=TransportExecutionLocation.REMOTE_TARGET,
+                    transport=TransportKind.SSH_COMMAND,
+                    target=target,
+                    client_workdir=str(PROJECT_ROOT),
+                    path_domain=TransportPathDomain.REMOTE_POSIX,
+                )
+            )
+        return {
+            "status": "BLOCK",
+            "backend": backend,
+            "target": target,
+            "tasks": tasks,
+            "blockers_by_workdir": blocked_workdirs,
+            "boundary": "bounded VASP progress snapshot only",
+            "can_promote_to_success": False,
+        }
     remote_script = build_remote_vasp_progress_script(workdirs, lines)
     stdout, execution = remote_text_or_fixture(
         arguments,
         "bash -lc " + quote_linux(remote_script),
         tool_id="remote-vasp-progress",
         side_effect_level="P3_remote_read",
+        preserve_stdout=True,
     )
+    parsed_tasks = ensure_vasp_progress_task_coverage(workdirs, parse_remote_vasp_progress(stdout))
+    is_fixture = execution.get("status") == "fixture"
+    execution_location = (
+        TransportExecutionLocation.FIXTURE
+        if is_fixture
+        else TransportExecutionLocation.REMOTE_TARGET
+    )
+    transport = TransportKind.FIXTURE if is_fixture else TransportKind.SSH_COMMAND
+    tasks = [
+        project_vasp_progress_task(
+            task,
+            execution_location=execution_location,
+            transport=transport,
+            target=target,
+            client_workdir=str(execution.get("client_workdir") or PROJECT_ROOT),
+            path_domain=TransportPathDomain.REMOTE_POSIX,
+            limitations=("fixture_requested_path_assumed_resolved",)
+            if is_fixture and task.get("path_source") == "legacy_fixture"
+            else (),
+        )
+        for task in parsed_tasks
+    ]
     return {
         "status": "ok" if execution.get("status") in {"fixture", "completed"} else "failed",
         "backend": backend,
-        "target": optional_string(arguments.get("target")) or REMOTE_DEFAULT_TARGET,
-        "tasks": parse_remote_vasp_progress(stdout),
+        "target": target,
+        "tasks": tasks,
         "execution": execution,
         "boundary": "bounded VASP progress snapshot only",
         "can_promote_to_success": False,
@@ -172,6 +416,7 @@ def remote_text_or_fixture(
     *,
     tool_id: str,
     side_effect_level: str,
+    preserve_stdout: bool = False,
 ) -> tuple[str, JsonDict]:
     fixture_stdout = arguments.get("fixture_stdout")
     if fixture_stdout is not None:
@@ -180,14 +425,41 @@ def remote_text_or_fixture(
             "tool_id": tool_id,
             "command_preview": remote_command,
         }
-    result = run_remote_process(
-        target=optional_string(arguments.get("target")),
+    runner = run_remote_snapshot_process if preserve_stdout else run_remote_process
+    result = runner(
+        target=normalize_remote_target(optional_string(arguments.get("target"))),
         remote_command=remote_command,
         timeout_seconds=int(arguments.get("timeout_seconds") or 60),
         tool_id=tool_id,
         side_effect_level=side_effect_level,
     )
     return str(result.get("stdout") or ""), compact_process_result(result)
+
+
+def remote_targets(_arguments: JsonDict) -> JsonDict:
+    return {
+        "status": "ok",
+        "default_target": REMOTE_DEFAULT_TARGET,
+        "targets": [REMOTE_PROFILE_ID],
+        "target_aliases": dict(REMOTE_TARGET_ALIASES),
+        "boundary": "developer SSH target discovery only",
+        "can_promote_to_success": False,
+    }
+
+
+def merge_job_detail_executions(
+    executions: list[JsonDict], *, status_override: str | None = None
+) -> JsonDict:
+    return {
+        "status": status_override
+        or (
+            "completed"
+            if all(execution.get("status") in {"fixture", "completed"} for execution in executions)
+            else "failed"
+        ),
+        "commands": [execution.get("command_preview") for execution in executions],
+        "results": executions,
+    }
 
 
 def compact_process_result(result: JsonDict) -> JsonDict:
@@ -217,6 +489,16 @@ def parse_squeue_rows(stdout: str) -> list[JsonDict]:
     return jobs
 
 
+def queue_job_matches_engine(job: JsonDict, engine: str) -> bool:
+    normalized = engine.strip().lower().replace("-", "_")
+    haystack = " ".join(str(job.get(key, "")) for key in ["name", "partition", "workdir"]).lower()
+    if normalized in {"gaussian", "g16", "gauss"}:
+        return any(token in haystack for token in ["gaussian", "g16", ".gjf", ".com"])
+    if normalized == "vasp":
+        return any(token in haystack for token in ["vasp", "potcar", "incar"])
+    return normalized in haystack
+
+
 def parse_sinfo_rows(stdout: str) -> list[JsonDict]:
     nodes: list[JsonDict] = []
     keys = ["node", "state", "cpus", "cpu_state", "reason"]
@@ -226,12 +508,133 @@ def parse_sinfo_rows(stdout: str) -> list[JsonDict]:
         parts = line.split("|")
         if len(parts) < 4:
             continue
+        node_names = expand_sinfo_nodelist(parts[0].strip())
+        if not node_names:
+            node_names = [parts[0].strip()]
         row = {
             key: parts[index].strip() if index < len(parts) else ""
             for index, key in enumerate(keys)
         }
-        nodes.append(row)
+        for node_name in node_names:
+            expanded = dict(row)
+            expanded["node"] = node_name
+            nodes.append(expanded)
     return nodes
+
+
+def dedupe_sinfo_nodes(nodes: list[JsonDict]) -> list[JsonDict]:
+    merged: dict[str, JsonDict] = {}
+    order: list[str] = []
+    for node in nodes:
+        name = str(node.get("node") or "")
+        if not name:
+            continue
+        partition = str(node.get("reason") or "")
+        if name not in merged:
+            merged[name] = dict(node)
+            merged[name]["partitions"] = [partition] if partition else []
+            order.append(name)
+            continue
+        current = merged[name]
+        if partition and partition not in current.setdefault("partitions", []):
+            current["partitions"].append(partition)
+        if "idle" in str(node.get("state") or "").lower():
+            current["state"] = node.get("state")
+            current["cpu_state"] = node.get("cpu_state")
+        if positive_int(node.get("cpus"), default=0) > positive_int(current.get("cpus"), default=0):
+            current["cpus"] = node.get("cpus")
+        if not current.get("reason") and node.get("reason"):
+            current["reason"] = node.get("reason")
+    for name in order:
+        eligible, reason = node_full_node_eligibility(merged[name])
+        node_class = positive_int(merged[name].get("cpus"), default=0)
+        merged[name]["node_class"] = node_class if node_class else None
+        merged[name]["eligible_partitions"] = eligible_partitions_for_node(merged[name])
+        merged[name]["eligible_for_full_node_submit"] = eligible
+        merged[name]["eligible_reason"] = reason
+        if not eligible:
+            merged[name]["why_not_eligible"] = reason
+    return [merged[name] for name in order]
+
+
+def eligible_partitions_for_node(node: JsonDict) -> list[str]:
+    partitions = [
+        str(partition)
+        for partition in node.get("partitions") or []
+        if str(partition).strip() and str(partition).strip().lower() not in {"none", "(null)"}
+    ]
+    if partitions:
+        return partitions
+    cpus = positive_int(node.get("cpus"), default=0)
+    if cpus == 104:
+        return ["104cores"]
+    if cpus == 64:
+        return ["64cores"]
+    if cpus == 52:
+        return ["52cores1", "52cores2"]
+    if cpus == 48:
+        return ["48cores"]
+    return []
+
+
+def node_is_full_node_eligible(node: JsonDict) -> bool:
+    eligible, _reason = node_full_node_eligibility(node)
+    return eligible
+
+
+def node_full_node_eligibility(node: JsonDict) -> tuple[bool, str]:
+    state = str(node.get("state") or "").strip().lower()
+    if state != "idle":
+        return False, "node_not_idle"
+    cpu_state = str(node.get("cpu_state") or "")
+    cpus = positive_int(node.get("cpus"), default=0)
+    if cpus <= 0:
+        return False, "cpu_count_missing"
+    parts = [positive_int(part, default=-1) for part in cpu_state.split("/")]
+    if len(parts) == 4:
+        allocated, idle, other, total = parts[:4]
+        if allocated == 0 and idle == total == cpus and other == 0:
+            return True, "idle_all_cpus_free"
+        return False, "cpu_state_not_fully_free"
+    return False, "cpu_state_not_fully_free"
+
+
+def expand_sinfo_nodelist(raw: str) -> list[str]:
+    value = raw.strip()
+    if not value:
+        return []
+    match = re.fullmatch(r"([A-Za-z_-]*?)(\[(.+)\])", value)
+    if not match:
+        return [value]
+    prefix = match.group(1)
+    body = match.group(3)
+    expanded: list[str] = []
+    for chunk in body.split(","):
+        chunk = chunk.strip()
+        if not chunk:
+            continue
+        range_match = re.fullmatch(r"(\d+)-(\d+)", chunk)
+        if range_match:
+            start = int(range_match.group(1))
+            end = int(range_match.group(2))
+            width = (
+                max(len(range_match.group(1)), len(range_match.group(2)))
+                if range_match.group(1).startswith("0") or range_match.group(2).startswith("0")
+                else 0
+            )
+            expanded.extend([f"{prefix}{index:0{width}d}" for index in range(start, end + 1)])
+            continue
+        expanded.append(f"{prefix}{chunk}")
+    return expanded or [value]
+
+
+def group_nodes_by_cpu_count(nodes: list[JsonDict]) -> JsonDict:
+    groups: dict[str, list[JsonDict]] = {}
+    for node in nodes:
+        cpus = str(node.get("cpus") or "")
+        if cpus:
+            groups.setdefault(cpus, []).append(node)
+    return groups
 
 
 def parse_scontrol_jobs(stdout: str) -> list[JsonDict]:
@@ -254,6 +657,114 @@ def parse_scontrol_jobs(stdout: str) -> list[JsonDict]:
         if fields:
             jobs.append(fields)
     return jobs
+
+
+def parse_sacct_jobs(stdout: str) -> list[JsonDict]:
+    lines = [line.strip() for line in stdout.splitlines() if line.strip()]
+    if not lines:
+        return []
+    header = [part.strip() for part in lines[0].split("|")]
+    data_lines = lines[1:] if any(name.lower() == "jobid" for name in header) else lines
+    if not any(name.lower() == "jobid" for name in header):
+        header = ["JobID", "JobName", "State", "ExitCode", "NodeList", "WorkDir"]
+    jobs: list[JsonDict] = []
+    for line in data_lines:
+        parts = line.split("|")
+        if len(parts) < 2:
+            continue
+        raw = {
+            header[index]: parts[index].strip() if index < len(parts) else ""
+            for index in range(len(header))
+        }
+        job_id = raw.get("JobID") or raw.get("JobId") or ""
+        if "." in job_id:
+            continue
+        jobs.append(
+            {
+                "JobId": job_id,
+                "JobName": raw.get("JobName", ""),
+                "JobState": raw.get("State", ""),
+                "ExitCode": raw.get("ExitCode", ""),
+                "NodeList": raw.get("NodeList", ""),
+                "WorkDir": raw.get("WorkDir", ""),
+                "SubmitLine": raw.get("SubmitLine", ""),
+                "detail_source": "sacct",
+            }
+        )
+    return jobs
+
+
+def enrich_job_detail_paths(jobs: list[JsonDict]) -> list[JsonDict]:
+    enriched = []
+    for job in jobs:
+        item = dict(job)
+        if item.get("JobID") and not item.get("JobId"):
+            item["JobId"] = item["JobID"]
+        if item.get("StdOut"):
+            item["stdout_path"] = item["StdOut"]
+        if item.get("StdErr"):
+            item["stderr_path"] = item["StdErr"]
+        classify_submission_wrapper_failure(item)
+        enriched.append(item)
+    return enriched
+
+
+def classify_submission_wrapper_failure(job: JsonDict) -> None:
+    command = str(job.get("Command") or "")
+    command_workdir = remote_command_workdir(command)
+    if not command_workdir:
+        return
+    actual_workdir = str(job.get("WorkDir") or "")
+    expected_workdir = command_workdir
+    if normalize_remote_path(command_workdir) == (
+        normalize_remote_path(actual_workdir) + "/submit"
+    ):
+        expected_workdir = actual_workdir
+    blockers: list[str] = []
+    if normalize_remote_path(actual_workdir) != normalize_remote_path(expected_workdir):
+        blockers.append("slurm_workdir_mismatch")
+    stdio_paths = [str(job.get(key) or "") for key in ["StdOut", "StdErr"]]
+    stdio_paths = [path for path in stdio_paths if path]
+    if stdio_paths and any(not remote_path_under(path, expected_workdir) for path in stdio_paths):
+        blockers.append("slurm_stdio_outside_command_workdir")
+    if not blockers:
+        return
+    job["failure_class"] = "submission_wrapper_failure"
+    job["blockers"] = sorted({str(item) for item in [*job.get("blockers", []), *blockers]})
+    job["expected_workdir_from_command"] = expected_workdir
+    job["can_promote_to_success"] = False
+
+
+def remote_command_workdir(command: str) -> str | None:
+    text = command.strip().rstrip("/")
+    if "/" not in text:
+        return None
+    lowered = text.lower()
+    if not lowered.endswith((".sh", ".sbatch", ".slurm")):
+        return None
+    parent = text.rsplit("/", 1)[0]
+    return parent or "/"
+
+
+def normalize_remote_path(path: str) -> str:
+    return path.strip().rstrip("/")
+
+
+def remote_path_under(path: str, parent: str) -> bool:
+    normalized_path = normalize_remote_path(path)
+    normalized_parent = normalize_remote_path(parent)
+    return normalized_path == normalized_parent or normalized_path.startswith(
+        normalized_parent + "/"
+    )
+
+
+def positive_int(value: object, *, default: int = 0) -> int:
+    try:
+        text = str(value).strip()
+        match = re.match(r"(\d+)", text)
+        return int(match.group(1)) if match else default
+    except (TypeError, ValueError):
+        return default
 
 
 def local_project_tree(root: Path, *, max_depth: int, max_entries: int) -> list[JsonDict]:
@@ -302,41 +813,267 @@ def parse_find_rows(stdout: str, root: str) -> list[JsonDict]:
     return entries
 
 
+VASP_PROGRESS_FILENAMES = ("OUTCAR", "OSZICAR", "vasp.err", "CONTCAR", "vasprun.xml")
+VASP_PROGRESS_TAIL_MAX_BYTES = 64 * 1024
+
+
+def project_vasp_progress_task(
+    task: JsonDict,
+    *,
+    execution_location: TransportExecutionLocation,
+    transport: TransportKind,
+    target: str | None,
+    client_workdir: str,
+    path_domain: TransportPathDomain,
+    limitations: tuple[str, ...] = (),
+) -> JsonDict:
+    requested_workdir = str(task.get("workdir") or "")
+    resolved_workdir = optional_string(task.get("resolved_workdir"))
+    raw_path_status = str(task.get("path_status") or "").lower()
+    raw_task_error = task.get("error")
+    task_error: JsonDict = raw_task_error if isinstance(raw_task_error, dict) else {}
+    if not raw_path_status:
+        raw_path_status = (
+            "failed"
+            if task_error.get("failure_class") == "remote_progress_missing_row"
+            else "missing"
+            if task.get("status") == "missing"
+            else "observed"
+        )
+    path_status = TransportPathStatus(raw_path_status)
+    observation_error = (
+        TransportObservationError(
+            failure_class=str(task_error.get("failure_class") or "progress_path_probe_failed"),
+            message="VASP progress workdir observation failed",
+            retryable=False,
+        )
+        if path_status == TransportPathStatus.FAILED
+        else None
+    )
+    workdir_observation = TransportPathObservation(
+        logical_name="vasp_workdir",
+        path_domain=path_domain,
+        requested_path=requested_workdir,
+        resolved_path=resolved_workdir if path_status == TransportPathStatus.OBSERVED else None,
+        missing_policy=TransportMissingPolicy.REPORT,
+        status=path_status,
+        exists=True
+        if path_status == TransportPathStatus.OBSERVED
+        else False
+        if path_status == TransportPathStatus.MISSING
+        else None,
+        error=observation_error,
+    )
+    observations = [workdir_observation]
+    raw_files = task.get("files")
+    files: JsonDict = raw_files if isinstance(raw_files, dict) else {}
+    for name, raw_file in files.items():
+        if not isinstance(raw_file, dict):
+            continue
+        file_status = TransportPathStatus(
+            str(
+                raw_file.get("path_status") or ("observed" if raw_file.get("exists") else "missing")
+            )
+        )
+        requested_path = str(
+            raw_file.get("requested_path")
+            or (
+                posixpath.join(requested_workdir, str(name))
+                if path_domain == TransportPathDomain.REMOTE_POSIX
+                else Path(requested_workdir) / str(name)
+            )
+        )
+        resolved_path = optional_string(raw_file.get("resolved_path"))
+        raw_error_value = raw_file.get("error")
+        raw_error: JsonDict = raw_error_value if isinstance(raw_error_value, dict) else {}
+        file_error = (
+            TransportObservationError(
+                failure_class=str(raw_error.get("failure_class") or "progress_file_probe_failed"),
+                message="VASP progress file observation failed",
+                retryable=False,
+            )
+            if file_status == TransportPathStatus.FAILED
+            else None
+        )
+        file_observation = TransportPathObservation(
+            logical_name=str(name),
+            path_domain=path_domain,
+            requested_path=requested_path,
+            resolved_path=resolved_path if file_status == TransportPathStatus.OBSERVED else None,
+            missing_policy=TransportMissingPolicy.REPORT,
+            status=file_status,
+            exists=True
+            if file_status == TransportPathStatus.OBSERVED
+            else False
+            if file_status == TransportPathStatus.MISSING
+            else None,
+            byte_size=raw_file.get("size") if file_status == TransportPathStatus.OBSERVED else None,
+            error=file_error,
+        )
+        raw_file["requested_path"] = requested_path
+        raw_file["resolved_path"] = file_observation.resolved_path
+        raw_file["missing_policy"] = TransportMissingPolicy.REPORT.value
+        raw_file["path_status"] = file_status.value
+        file_projection = project_transport_receipt(
+            {"status": "failed" if file_status == TransportPathStatus.FAILED else "completed"},
+            operation=TransportOperation.FILE_PROBE,
+            execution_location=execution_location,
+            transport=transport,
+            target=target,
+            client_workdir=client_workdir,
+            observations=(file_observation,),
+            receipt_status=TransportReceiptStatus.FAILED
+            if file_status == TransportPathStatus.FAILED
+            else TransportReceiptStatus.COMPLETED,
+            limitations=limitations,
+        )
+        for key in ("execution_location", "transport", "target", "client_workdir"):
+            raw_file[key] = file_projection[key]
+        raw_file["transport_receipt"] = file_projection["transport_receipt"]
+        observations.append(file_observation)
+    task["resolved_workdir"] = workdir_observation.resolved_path
+    task["path_status"] = path_status.value
+    return project_transport_receipt(
+        task,
+        operation=TransportOperation.FILE_PROBE,
+        execution_location=execution_location,
+        transport=transport,
+        target=target,
+        client_workdir=client_workdir,
+        observations=tuple(observations),
+        receipt_status=TransportReceiptStatus.FAILED
+        if path_status == TransportPathStatus.FAILED
+        else TransportReceiptStatus.COMPLETED,
+        limitations=limitations,
+    )
+
+
 def local_vasp_progress(workdir: Path, *, lines: int) -> JsonDict:
-    workdir = workdir.resolve()
-    files = {}
+    requested_workdir = str(workdir)
+    resolved_workdir = workdir.resolve()
+    if not resolved_workdir.exists():
+        return project_vasp_progress_task(
+            {
+                "status": "missing",
+                "workdir": requested_workdir,
+                "resolved_workdir": None,
+                "path_status": "missing",
+                "files": {},
+                "outcar_tail": "",
+                "oszicar_tail": "",
+                "vasp_err_tail": "",
+                "error": {
+                    "failure_class": "workdir_missing",
+                    "message": "requested VASP workdir does not exist",
+                },
+            },
+            execution_location=TransportExecutionLocation.LOCAL_PROCESS,
+            transport=TransportKind.LOCAL_FILESYSTEM,
+            target=None,
+            client_workdir=str(PROJECT_ROOT),
+            path_domain=TransportPathDomain.LOCAL_FILESYSTEM,
+        )
+    files: JsonDict = {}
     tails: dict[str, str] = {}
-    for name in ["OUTCAR", "OSZICAR", "vasp.err", "CONTCAR", "vasprun.xml"]:
-        path = workdir / name
+    for name in VASP_PROGRESS_FILENAMES:
+        path = resolved_workdir / name
         exists = path.exists()
         files[name] = {
             "exists": exists,
             "size": path.stat().st_size if exists and path.is_file() else None,
+            "requested_path": str(Path(requested_workdir) / name),
+            "resolved_path": str(path.resolve()) if exists else None,
+            "path_status": "observed" if exists else "missing",
         }
         if exists and path.is_file() and name in {"OUTCAR", "OSZICAR", "vasp.err"}:
             tails[name] = "\n".join(
                 path.read_text(encoding="utf-8", errors="replace").splitlines()[-lines:]
             )
-    return {
-        "workdir": str(workdir),
-        "files": files,
-        "outcar_tail": tails.get("OUTCAR", ""),
-        "oszicar_tail": tails.get("OSZICAR", ""),
-        "vasp_err_tail": tails.get("vasp.err", ""),
-    }
+    return project_vasp_progress_task(
+        {
+            "status": "ok",
+            "workdir": requested_workdir,
+            "resolved_workdir": str(resolved_workdir),
+            "path_status": "observed",
+            "files": files,
+            "outcar_tail": tails.get("OUTCAR", ""),
+            "oszicar_tail": tails.get("OSZICAR", ""),
+            "vasp_err_tail": tails.get("vasp.err", ""),
+        },
+        execution_location=TransportExecutionLocation.LOCAL_PROCESS,
+        transport=TransportKind.LOCAL_FILESYSTEM,
+        target=None,
+        client_workdir=str(PROJECT_ROOT),
+        path_domain=TransportPathDomain.LOCAL_FILESYSTEM,
+    )
 
 
 def build_remote_vasp_progress_script(workdirs: list[str], lines: int) -> str:
-    script_lines = ["set -e"]
+    script_lines = [
+        "set -u",
+        'hex_path() { printf "%s" "$1" | od -An -tx1 | tr -d " \\n"; }',
+        f"resolved_root=$(readlink -f -- {quote_linux(REMOTE_PROJECT_ROOT)}) || exit 64",
+    ]
     for workdir in workdirs:
-        quoted_workdir = quote_linux(workdir)
         script_lines.extend(
             [
-                f"echo '__CHEM_TASK__|{workdir}'",
-                "for f in OUTCAR OSZICAR vasp.err CONTCAR vasprun.xml; do",
-                f"  if [ -f {quoted_workdir}/$f ]; then stat -c '__CHEM_FILE__|%n|%s' {quoted_workdir}/$f; else echo \"__CHEM_FILE__|{workdir}/$f|MISSING\"; fi",
+                f"requested={quote_linux(workdir)}",
+                'requested_hex=$(hex_path "$requested")',
+                'if [ -e "$requested" ] || [ -L "$requested" ]; then',
+                '  if ! resolved_workdir=$(readlink -f -- "$requested"); then',
+                "    printf '__CHEM_TASK_META__|%s|failed||remote_path_resolution_failed\\n' \"$requested_hex\"",
+                "    continue",
+                "  fi",
+                "else",
+                '  parent=$(dirname -- "$requested")',
+                '  leaf=$(basename -- "$requested")',
+                '  if ! resolved_parent=$(readlink -f -- "$parent"); then',
+                "    printf '__CHEM_TASK_META__|%s|failed||remote_path_resolution_failed\\n' \"$requested_hex\"",
+                "    continue",
+                "  fi",
+                '  resolved_workdir="$resolved_parent/$leaf"',
+                "fi",
+                'case "$resolved_workdir" in',
+                '  "$resolved_root"|"$resolved_root"/*) ;;',
+                "  *) printf '__CHEM_TASK_META__|%s|failed||remote_path_root_escape\\n' \"$requested_hex\"; continue ;;",
+                "esac",
+                'if [ ! -d "$resolved_workdir" ]; then',
+                "  printf '__CHEM_TASK_META__|%s|missing||remote_workdir_missing\\n' \"$requested_hex\"",
+                "  continue",
+                "fi",
+                'resolved_hex=$(hex_path "$resolved_workdir")',
+                'printf \'__CHEM_TASK_META__|%s|observed|%s|\\n\' "$requested_hex" "$resolved_hex"',
+                f"for f in {' '.join(VASP_PROGRESS_FILENAMES)}; do",
+                '  file_path="$resolved_workdir/$f"',
+                '  if [ -f "$file_path" ]; then',
+                '    if ! resolved_file=$(readlink -f -- "$file_path"); then',
+                "      printf '__CHEM_FILE_META__|%s|failed|||remote_path_resolution_failed\\n' \"$f\"",
+                "      continue",
+                "    fi",
+                '    case "$resolved_file" in',
+                '      "$resolved_root"|"$resolved_root"/*) ;;',
+                "      *) printf '__CHEM_FILE_META__|%s|failed|||remote_path_root_escape\\n' \"$f\"; continue ;;",
+                "    esac",
+                '    size=$(stat -c %s -- "$resolved_file")',
+                '    file_hex=$(hex_path "$resolved_file")',
+                '    printf \'__CHEM_FILE_META__|%s|observed|%s|%s|\\n\' "$f" "$size" "$file_hex"',
+                "  else",
+                "    printf '__CHEM_FILE_META__|%s|missing|||remote_file_missing\\n' \"$f\"",
+                "  fi",
                 "done",
-                f"for f in OUTCAR OSZICAR vasp.err; do if [ -f {quoted_workdir}/$f ]; then echo \"__CHEM_TAIL__|$f\"; tail -n {lines} {quoted_workdir}/$f; echo '__CHEM_ENDTAIL__'; fi; done",
+                "for f in OUTCAR OSZICAR vasp.err; do",
+                '  file_path="$resolved_workdir/$f"',
+                '  if [ -f "$file_path" ]; then',
+                '    resolved_file=$(readlink -f -- "$file_path") || continue',
+                '    case "$resolved_file" in',
+                '      "$resolved_root"|"$resolved_root"/*) ;;',
+                "      *) continue ;;",
+                "    esac",
+                "    printf '__CHEM_TAIL__|%s\\n' \"$f\"",
+                f'    tail -n {lines} -- "$resolved_file" | tail -c {VASP_PROGRESS_TAIL_MAX_BYTES}',
+                "    echo '__CHEM_ENDTAIL__'",
+                "  fi",
+                "done",
             ]
         )
     return "\n".join(script_lines)
@@ -348,12 +1085,74 @@ def parse_remote_vasp_progress(stdout: str) -> list[JsonDict]:
     current_tail: str | None = None
     tail_lines: list[str] = []
     for line in stdout.splitlines():
+        if current is not None and current_tail:
+            if line == "__CHEM_ENDTAIL__":
+                if current_tail == "OUTCAR":
+                    current["outcar_tail"] = "\n".join(tail_lines)
+                elif current_tail == "OSZICAR":
+                    current["oszicar_tail"] = "\n".join(tail_lines)
+                elif current_tail == "vasp.err":
+                    current["vasp_err_tail"] = "\n".join(tail_lines)
+                current_tail = None
+                tail_lines = []
+            else:
+                tail_lines.append(line)
+            continue
+        if line.startswith("__CHEM_TASK_META__|"):
+            if current is not None:
+                tasks.append(current)
+            parts = line.split("|", 4)
+            if len(parts) != 5:
+                current = None
+                continue
+            _tag, requested_hex, path_status, resolved_hex, failure_class = parts
+            try:
+                workdir = bytes.fromhex(requested_hex).decode("utf-8")
+                resolved_workdir = (
+                    bytes.fromhex(resolved_hex).decode("utf-8") if resolved_hex else None
+                )
+                status = TransportPathStatus(path_status)
+            except (UnicodeDecodeError, ValueError):
+                current = None
+                continue
+            current = {
+                "status": "ok"
+                if status == TransportPathStatus.OBSERVED
+                else "missing"
+                if status == TransportPathStatus.MISSING
+                else "failed",
+                "workdir": workdir,
+                "resolved_workdir": resolved_workdir,
+                "path_status": status.value,
+                "path_source": "remote_probe",
+                "files": {},
+                "outcar_tail": "",
+                "oszicar_tail": "",
+                "vasp_err_tail": "",
+            }
+            if status != TransportPathStatus.OBSERVED:
+                current["error"] = {
+                    "failure_class": failure_class
+                    or (
+                        "workdir_missing"
+                        if status == TransportPathStatus.MISSING
+                        else "remote_progress_path_probe_failed"
+                    ),
+                    "message": "remote VASP progress workdir observation did not complete",
+                }
+            current_tail = None
+            tail_lines = []
+            continue
         if line.startswith("__CHEM_TASK__|"):
             if current is not None:
                 tasks.append(current)
             workdir = line.split("|", 1)[1]
             current = {
+                "status": "ok",
                 "workdir": workdir,
+                "resolved_workdir": workdir,
+                "path_status": "observed",
+                "path_source": "legacy_fixture",
                 "files": {},
                 "outcar_tail": "",
                 "oszicar_tail": "",
@@ -364,30 +1163,81 @@ def parse_remote_vasp_progress(stdout: str) -> list[JsonDict]:
             continue
         if current is None:
             continue
+        if line.startswith("__CHEM_FILE_META__|"):
+            parts = line.split("|", 5)
+            if len(parts) != 6:
+                continue
+            _tag, name, path_status, size, resolved_hex, failure_class = parts
+            if name not in VASP_PROGRESS_FILENAMES:
+                continue
+            try:
+                status = TransportPathStatus(path_status)
+                resolved_path = (
+                    bytes.fromhex(resolved_hex).decode("utf-8") if resolved_hex else None
+                )
+            except (UnicodeDecodeError, ValueError):
+                continue
+            file_payload: JsonDict = {
+                "exists": True
+                if status == TransportPathStatus.OBSERVED
+                else False
+                if status == TransportPathStatus.MISSING
+                else None,
+                "size": int(size) if size.isdigit() else None,
+                "requested_path": posixpath.join(str(current["workdir"]), name),
+                "resolved_path": resolved_path,
+                "path_status": status.value,
+            }
+            if status == TransportPathStatus.FAILED:
+                file_payload["error"] = {
+                    "failure_class": failure_class or "remote_progress_file_probe_failed",
+                    "message": "remote VASP progress file observation failed",
+                }
+            current["files"][name] = file_payload
+            continue
         if line.startswith("__CHEM_FILE__|"):
             _, path, size = line.split("|", 2)
-            name = Path(path).name
+            name = path.rsplit("/", 1)[-1]
             current["files"][name] = {
                 "exists": size != "MISSING",
                 "size": int(size) if size.isdigit() else None,
+                "requested_path": path,
+                "resolved_path": path if size != "MISSING" else None,
+                "path_status": "observed" if size != "MISSING" else "missing",
             }
             continue
         if line.startswith("__CHEM_TAIL__|"):
             current_tail = line.split("|", 1)[1]
             tail_lines = []
             continue
-        if line == "__CHEM_ENDTAIL__":
-            if current_tail == "OUTCAR":
-                current["outcar_tail"] = "\n".join(tail_lines)
-            elif current_tail == "OSZICAR":
-                current["oszicar_tail"] = "\n".join(tail_lines)
-            elif current_tail == "vasp.err":
-                current["vasp_err_tail"] = "\n".join(tail_lines)
-            current_tail = None
-            tail_lines = []
-            continue
-        if current_tail:
-            tail_lines.append(line)
     if current is not None:
         tasks.append(current)
     return tasks
+
+
+def ensure_vasp_progress_task_coverage(
+    requested_workdirs: list[str], parsed_tasks: list[JsonDict]
+) -> list[JsonDict]:
+    by_workdir = {str(task.get("workdir")): task for task in parsed_tasks}
+    covered = []
+    for workdir in requested_workdirs:
+        task = by_workdir.get(str(workdir))
+        if task is None:
+            task = {
+                "status": "failed",
+                "workdir": str(workdir),
+                "resolved_workdir": None,
+                "path_status": "failed",
+                "files": {},
+                "outcar_tail": "",
+                "oszicar_tail": "",
+                "vasp_err_tail": "",
+                "error": {
+                    "failure_class": "remote_progress_missing_row",
+                    "message": "remote progress command did not return a row for this workdir",
+                },
+            }
+        else:
+            task.setdefault("status", "ok")
+        covered.append(task)
+    return covered

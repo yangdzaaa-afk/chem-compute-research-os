@@ -55,3 +55,38 @@ Dynamic expansion is allowed, but the expansion event must be recorded as a prov
 ## Campaign planner
 
 `chem_compute_campaign` converts a `CampaignSpec` into a `TaskGraph`. The planner may ask plugins for capabilities, but must not call engine-specific renderers directly. It creates tasks; plugins materialize tasks.
+
+## Research-decision TaskGraph v1
+
+The public research-decision compiler contract is `chem_compute_campaign.research_decision_task_graph.v1`.
+
+The compiler accepts only:
+
+- a freshly revalidated `ResearchDecisionPackageModel` whose evidence binding includes source routes, captured decision sources, evidence packages and records, recovery refs, provenance refs, and a canonical binding digest;
+- a freshly revalidated `CampaignSpecModel` bound to the same package, selected workflow, and qualification ceiling.
+
+It returns a deterministic, serializable `ResearchDecisionTaskGraphModel`. Every node must carry the complete package-level `decision_refs`, `evidence_refs`, `recovery_refs`, and `provenance_refs`. Only the single `engine_task_plan` node is executable; package, preflight, artifact/evidence, and qualification nodes are non-executable planning or gate records. The engine-plan node additionally retains the selected workflow, method, modeling, parameter, approval, preflight, artifact-expectation, and evidence-expectation refs.
+
+Each `ResearchDecisionTaskEdgeModel` records the producer, consumer, artifact-or-evidence role, readiness condition, and invalidation condition. Edge pairs must exactly match node dependencies. The graph records the source-package SHA-256 and a canonical graph SHA-256; copied or serialized content must be revalidated before downstream use.
+
+The typed graph may expose a read-only `graph_id` semantic property to generic TaskCenter readers, but the public compiler must not convert it into a metadata-losing core `WorkflowGraph`. A valid graph is still only a planning contract: `final_input_compilation_approved` and `execution_approved` remain false, and no runner, remote write, claim release, or capability promotion is implied.
+
+## Execution Checklist
+
+- [x] Require an evidence-bound and digest-validated `ResearchDecisionPackageModel`.
+- [x] Require a package-bound `CampaignSpecModel`; reject handwritten domain-node mappings.
+- [x] Preserve decision, evidence, recovery, and provenance refs on every executable node.
+- [x] Reject execution scheduling for non-engine planning and gate nodes.
+- [x] Preserve artifact/evidence role, readiness, and invalidation semantics on every edge.
+- [x] Revalidate copied package, graph, and downstream VASP bridge objects.
+- [x] Keep final-input, execution, claim-release, and promotion boundaries false.
+
+## Acceptance Record
+
+| Requirement | Verification | Status |
+|---|---|---|
+| Evidence-bound package to typed TaskGraph fixture replay | `packages/chem_compute_campaign/tests/test_research_decision.py` validates the adsorption fixture and deterministic JSON round trip. | accepted |
+| Every node retains all four reference classes and only the engine plan is executable | Contract tests iterate every node and reject missing refs or copied execution-role changes. | accepted |
+| Every dependency edge retains role/readiness/invalidation semantics | Contract tests inspect all edges and reject missing readiness metadata. | accepted |
+| No handwritten or metadata-losing mainline bypass | The low-level compiler requires `CampaignSpecModel`; the public compiler returns `ResearchDecisionTaskGraphModel`. | accepted |
+| No execution or promotion claim | Graph, VASP preview, and TaskCenter compatibility tests keep final-input and execution approval false. | accepted |

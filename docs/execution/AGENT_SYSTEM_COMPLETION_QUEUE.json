@@ -1,0 +1,3773 @@
+{
+  "generated_at": "2026-07-12T21:44:09+08:00",
+  "plan_kind": "human_curated_production_completion_queue",
+  "claim_unit": "SYS-T####",
+  "package_count": 20,
+  "task_count": 86,
+  "available_task_ids": [],
+  "blocked_task_ids": [],
+  "packages": [
+    {
+      "package_id": "SYS-P001",
+      "title": "Reality audit and production gap ledger",
+      "status": "completed",
+      "depends_on": [],
+      "parallel_with": [],
+      "owner": "cross_package",
+      "source_anchors": [
+        "01_总系统/01_总系统主骨架.md:15",
+        "08_实施规格/07_ACCEPTANCE_TEST_MATRIX.yaml",
+        "07_附录/18_典型端到端场景详链.md:5"
+      ],
+      "task_ids": [
+        "SYS-T0001",
+        "SYS-T0002",
+        "SYS-T0003",
+        "SYS-T0004"
+      ]
+    },
+    {
+      "package_id": "SYS-P002",
+      "title": "Production authoritative models and schema governance",
+      "status": "completed",
+      "depends_on": [
+        "SYS-P001"
+      ],
+      "parallel_with": [
+        "SYS-P003"
+      ],
+      "owner": "chem_compute_core",
+      "source_anchors": [
+        "01_总系统/04_核心对象字段字典.md:14",
+        "01_总系统/06_核心对象合法引用关系矩阵.md:13",
+        "07_附录/16_核心对象最小字段模板.md:3"
+      ],
+      "task_ids": [
+        "SYS-T0005",
+        "SYS-T0006",
+        "SYS-T0007",
+        "SYS-T0008"
+      ]
+    },
+    {
+      "package_id": "SYS-P003",
+      "title": "Authorization and side-effect gate enforcement",
+      "status": "completed",
+      "depends_on": [
+        "SYS-P001"
+      ],
+      "parallel_with": [
+        "SYS-P002"
+      ],
+      "owner": "chem_compute_core,chem_compute_ops",
+      "source_anchors": [
+        "03_执行与数据/03_审批_门禁_权限_人工接管.md:14",
+        "07_附录/08_授权与副作用票据模板.md:3",
+        "03_执行与数据/06_授权票据_审批记录_副作用字段规范.md:3"
+      ],
+      "task_ids": [
+        "SYS-T0009",
+        "SYS-T0010",
+        "SYS-T0011",
+        "SYS-T0012"
+      ]
+    },
+    {
+      "package_id": "SYS-P004",
+      "title": "Artifact, provenance, and evidence spine",
+      "status": "completed",
+      "depends_on": [
+        "SYS-P002",
+        "SYS-P003"
+      ],
+      "parallel_with": [
+        "SYS-P005"
+      ],
+      "owner": "chem_compute_core,chem_compute_ops",
+      "source_anchors": [
+        "03_执行与数据/02_结果_证据_历史层.md:14",
+        "03_执行与数据/07_执行包_收集包_证据包_报告包字段规范.md:3",
+        "07_附录/09_执行包_回执包_证据包_报告包最小字段表.md:3"
+      ],
+      "task_ids": [
+        "SYS-T0013",
+        "SYS-T0014",
+        "SYS-T0015",
+        "SYS-T0016"
+      ]
+    },
+    {
+      "package_id": "SYS-P005",
+      "title": "Lifecycle event bus, replay, and recovery state machine",
+      "status": "completed",
+      "depends_on": [
+        "SYS-P002",
+        "SYS-P003"
+      ],
+      "parallel_with": [
+        "SYS-P004"
+      ],
+      "owner": "chem_compute_ops",
+      "source_anchors": [
+        "03_执行与数据/10_事件总线_队列主题_重放策略.md:14",
+        "02_控制与编排/07_正式状态机与状态转移规则.md:3",
+        "07_附录/06_状态转移矩阵.md:3"
+      ],
+      "task_ids": [
+        "SYS-T0017",
+        "SYS-T0018",
+        "SYS-T0019",
+        "SYS-T0020"
+      ]
+    },
+    {
+      "package_id": "SYS-P006",
+      "title": "Research decision and TaskGraph compiler",
+      "status": "completed",
+      "depends_on": [
+        "SYS-P004",
+        "SYS-P005"
+      ],
+      "parallel_with": [
+        "SYS-P007"
+      ],
+      "owner": "chem_compute_campaign,chem_compute_knowledge",
+      "source_anchors": [
+        "02_控制与编排/10_科研调研_方案生成_方法参数决策层.md:22",
+        "02_控制与编排/11_候选科研路线生成_评分_选择规则.md:13",
+        "01_总系统/07_科研决策核心对象字段字典.md:3"
+      ],
+      "task_ids": [
+        "SYS-T0021",
+        "SYS-T0022",
+        "SYS-T0023",
+        "SYS-T0024"
+      ]
+    },
+    {
+      "package_id": "SYS-P007",
+      "title": "Knowledge retrieval, source quality, and claim binding",
+      "status": "completed",
+      "depends_on": [
+        "SYS-P004"
+      ],
+      "parallel_with": [
+        "SYS-P006",
+        "SYS-P008"
+      ],
+      "owner": "chem_compute_lit,chem_compute_knowledge",
+      "source_anchors": [
+        "04_共性子程序/01_文献_外部源_知识子程序.md:14",
+        "04_共性子程序/08_文献_外部源_知识完整任务链.md:3",
+        "07_附录/29_SourceRoutePackage_KnowledgeBindingPackage示例.md:3"
+      ],
+      "task_ids": [
+        "SYS-T0025",
+        "SYS-T0026",
+        "SYS-T0027",
+        "SYS-T0028"
+      ]
+    },
+    {
+      "package_id": "SYS-P008",
+      "title": "Structure preparation, conversion, and reference states",
+      "status": "completed",
+      "depends_on": [
+        "SYS-P004"
+      ],
+      "parallel_with": [
+        "SYS-P007"
+      ],
+      "owner": "chem_compute_core",
+      "source_anchors": [
+        "04_共性子程序/02_结构准备与结构转换子程序.md:14",
+        "04_共性子程序/03_跨程序组合与参考态校准.md:13",
+        "04_共性子程序/07_ReferenceState_单位_条件_一致性字段规范.md:3"
+      ],
+      "task_ids": [
+        "SYS-T0029",
+        "SYS-T0030",
+        "SYS-T0031",
+        "SYS-T0032"
+      ]
+    },
+    {
+      "package_id": "SYS-P009",
+      "title": "Production runner and remote execution ports",
+      "status": "completed",
+      "depends_on": [
+        "SYS-P003",
+        "SYS-P004",
+        "SYS-P005"
+      ],
+      "parallel_with": [],
+      "owner": "chem_compute_core,chem_compute_ops",
+      "source_anchors": [
+        "03_执行与数据/01_执行层.md:14",
+        "01_总系统/02_长期运行后台系统总流程.md:21",
+        "03_执行与数据/03_审批_门禁_权限_人工接管.md:14"
+      ],
+      "task_ids": [
+        "SYS-T0033",
+        "SYS-T0034",
+        "SYS-T0035",
+        "SYS-T0036",
+        "SYS-T0037"
+      ]
+    },
+    {
+      "package_id": "SYS-P010",
+      "title": "VASP production chain",
+      "status": "completed",
+      "depends_on": [
+        "SYS-P008",
+        "SYS-P009"
+      ],
+      "parallel_with": [
+        "SYS-P011",
+        "SYS-P012",
+        "SYS-P013"
+      ],
+      "owner": "chem_compute_vasp",
+      "source_anchors": [
+        "05_领域子程序/VASP子程序/00_VASP子程序总设计.md:14",
+        "05_领域子程序/VASP子程序/03_VASP执行_监控_结果流.md:5",
+        "05_领域子程序/VASP子程序/04_VASP后处理_资格边界_失败恢复.md:5",
+        "07_附录/35_VASP吸附能端到端样例包.md:5"
+      ],
+      "task_ids": [
+        "SYS-T0038",
+        "SYS-T0039",
+        "SYS-T0040",
+        "SYS-T0041",
+        "SYS-T0042"
+      ]
+    },
+    {
+      "package_id": "SYS-P011",
+      "title": "Gaussian production chain",
+      "status": "completed",
+      "depends_on": [
+        "SYS-P008",
+        "SYS-P009"
+      ],
+      "parallel_with": [
+        "SYS-P010",
+        "SYS-P012",
+        "SYS-P013"
+      ],
+      "owner": "chem_compute_gaussian",
+      "source_anchors": [
+        "05_领域子程序/Gaussian子程序/00_Gaussian子程序总设计.md:9",
+        "05_领域子程序/Gaussian子程序/03_Gaussian执行_监控_调度适配.md:5",
+        "05_领域子程序/Gaussian子程序/04_Gaussian解析_热化学_结果资格边界.md:5",
+        "07_附录/36_Gaussian机理端到端样例包.md:5"
+      ],
+      "task_ids": [
+        "SYS-T0043",
+        "SYS-T0044",
+        "SYS-T0045",
+        "SYS-T0046",
+        "SYS-T0047"
+      ]
+    },
+    {
+      "package_id": "SYS-P012",
+      "title": "MD production chain",
+      "status": "completed",
+      "depends_on": [
+        "SYS-P008",
+        "SYS-P009"
+      ],
+      "parallel_with": [
+        "SYS-P010",
+        "SYS-P011",
+        "SYS-P013"
+      ],
+      "owner": "chem_compute_md",
+      "source_anchors": [
+        "05_领域子程序/MD子程序/00_MD子程序总设计.md:9",
+        "05_领域子程序/MD子程序/03_MD执行_轨迹分析_结果流.md:5",
+        "05_领域子程序/MD子程序/04_MD结果资格边界_失败恢复.md:3",
+        "07_附录/37_MD扩散系数端到端样例包.md:5"
+      ],
+      "task_ids": [
+        "SYS-T0048",
+        "SYS-T0049",
+        "SYS-T0050",
+        "SYS-T0051",
+        "SYS-T0052"
+      ]
+    },
+    {
+      "package_id": "SYS-P013",
+      "title": "ML production chain",
+      "status": "completed",
+      "depends_on": [
+        "SYS-P006",
+        "SYS-P007",
+        "SYS-P009"
+      ],
+      "parallel_with": [
+        "SYS-P010",
+        "SYS-P011",
+        "SYS-P012"
+      ],
+      "owner": "chem_compute_ml",
+      "source_anchors": [
+        "05_领域子程序/ML子程序/00_ML子程序总设计.md:13",
+        "05_领域子程序/ML子程序/03_ML注册_主动学习_外部评估桥.md:5",
+        "07_附录/38_ML筛选与外部评估端到端样例包.md:13"
+      ],
+      "task_ids": [
+        "SYS-T0053",
+        "SYS-T0054",
+        "SYS-T0055",
+        "SYS-T0056",
+        "SYS-T0057"
+      ]
+    },
+    {
+      "package_id": "SYS-P014",
+      "title": "Cross-engine campaign orchestration",
+      "status": "completed",
+      "depends_on": [
+        "SYS-P006",
+        "SYS-P010",
+        "SYS-P011",
+        "SYS-P012",
+        "SYS-P013"
+      ],
+      "parallel_with": [
+        "SYS-P015"
+      ],
+      "owner": "chem_compute_campaign",
+      "source_anchors": [
+        "01_总系统/01_总系统主骨架.md:15",
+        "02_控制与编排/06_修复与优化中心.md:3",
+        "07_附录/18_典型端到端场景详链.md:5"
+      ],
+      "task_ids": [
+        "SYS-T0058",
+        "SYS-T0059",
+        "SYS-T0060",
+        "SYS-T0061"
+      ]
+    },
+    {
+      "package_id": "SYS-P015",
+      "title": "Durable storage profiles and migrations",
+      "status": "completed",
+      "depends_on": [
+        "SYS-P004",
+        "SYS-P005"
+      ],
+      "parallel_with": [
+        "SYS-P014"
+      ],
+      "owner": "chem_compute_core,chem_compute_ops",
+      "source_anchors": [
+        "03_执行与数据/11_对象存储_元数据库_向量索引落点规则.md:5",
+        "docs/14_REAL_COMPUTE_AUTHORIZATION.md",
+        "03_执行与数据/10_事件总线_队列主题_重放策略.md:14"
+      ],
+      "task_ids": [
+        "SYS-T0062",
+        "SYS-T0063",
+        "SYS-T0064",
+        "SYS-T0065"
+      ]
+    },
+    {
+      "package_id": "SYS-P016",
+      "title": "Operator CLI/API workflows",
+      "status": "completed",
+      "depends_on": [
+        "SYS-P010",
+        "SYS-P011",
+        "SYS-P012",
+        "SYS-P013",
+        "SYS-P015"
+      ],
+      "parallel_with": [
+        "SYS-P017"
+      ],
+      "owner": "chem_compute_cli,cross_package",
+      "source_anchors": [
+        "03_执行与数据/13_chem-compute命令族目标映射.md:14",
+        "03_执行与数据/04_网页与服务接口层.md:3",
+        "03_执行与数据/09_入口动作映射_Web_API_CLI_Chat.md:3"
+      ],
+      "task_ids": [
+        "SYS-T0066",
+        "SYS-T0067",
+        "SYS-T0068",
+        "SYS-T0069"
+      ]
+    },
+    {
+      "package_id": "SYS-P017",
+      "title": "Reports, projections, release decisions, and negative results",
+      "status": "completed",
+      "depends_on": [
+        "SYS-P004",
+        "SYS-P016"
+      ],
+      "parallel_with": [
+        "SYS-P018"
+      ],
+      "owner": "chem_compute_ops,chem_compute_knowledge",
+      "source_anchors": [
+        "03_执行与数据/05_报告_展示_结果资格边界.md:3",
+        "07_附录/39_结果文案等级与禁止措辞模板.md:3",
+        "07_附录/41_negative_result文案与结构模板.md:3"
+      ],
+      "task_ids": [
+        "SYS-T0070",
+        "SYS-T0071",
+        "SYS-T0072",
+        "SYS-T0073"
+      ]
+    },
+    {
+      "package_id": "SYS-P018",
+      "title": "Production acceptance matrix and regression selectors",
+      "status": "completed",
+      "depends_on": [
+        "SYS-P010",
+        "SYS-P011",
+        "SYS-P012",
+        "SYS-P013",
+        "SYS-P017"
+      ],
+      "parallel_with": [
+        "SYS-P019"
+      ],
+      "owner": "cross_package",
+      "source_anchors": [
+        "08_实施规格/07_ACCEPTANCE_TEST_MATRIX.yaml",
+        "07_附录/19_示例payload库索引.md:3",
+        "07_附录/40_合法引用关系示例.md:3"
+      ],
+      "task_ids": [
+        "SYS-T0074",
+        "SYS-T0075",
+        "SYS-T0076",
+        "SYS-T0077"
+      ]
+    },
+    {
+      "package_id": "SYS-P019",
+      "title": "Authorized real-compute validation wave",
+      "status": "completed",
+      "depends_on": [
+        "SYS-P018"
+      ],
+      "parallel_with": [],
+      "owner": "cross_package",
+      "source_anchors": [
+        "docs/14_REAL_COMPUTE_AUTHORIZATION.md",
+        "07_附录/35_VASP吸附能端到端样例包.md:5",
+        "07_附录/36_Gaussian机理端到端样例包.md:5",
+        "07_附录/37_MD扩散系数端到端样例包.md:5",
+        "07_附录/38_ML筛选与外部评估端到端样例包.md:13"
+      ],
+      "task_ids": [
+        "SYS-T0078",
+        "SYS-T0079",
+        "SYS-T0080",
+        "SYS-T0081",
+        "SYS-T0082"
+      ]
+    },
+    {
+      "package_id": "SYS-P020",
+      "title": "Capability promotion and production readiness closeout",
+      "status": "completed",
+      "depends_on": [
+        "SYS-P019"
+      ],
+      "parallel_with": [],
+      "owner": "cross_package",
+      "source_anchors": [
+        "docs/execution/CAPABILITY_REGISTRY.md",
+        "docs/execution/TEST_EVIDENCE.md",
+        "07_附录/03_证据等级_结果等级_发布资格矩阵.md:3"
+      ],
+      "task_ids": [
+        "SYS-T0083",
+        "SYS-T0084",
+        "SYS-T0085",
+        "SYS-T0086"
+      ]
+    }
+  ],
+  "tasks": [
+    {
+      "task_id": "SYS-T0001",
+      "package_id": "SYS-P001",
+      "package_title": "Reality audit and production gap ledger",
+      "sequence_in_package": 1,
+      "status": "completed",
+      "depends_on_tasks": [],
+      "depends_on_packages": [],
+      "parallel_with_packages": [],
+      "owner": "cross_package",
+      "title": "Inventory completed PLAN-B evidence",
+      "deliverable": "Read every completed PLAN-B ledger/test entry and classify its evidence as preview, contract, fixture, local implementation, real validation, or promotion.",
+      "source_anchors": [
+        "01_总系统/01_总系统主骨架.md:15",
+        "08_实施规格/07_ACCEPTANCE_TEST_MATRIX.yaml",
+        "07_附录/18_典型端到端场景详链.md:5"
+      ],
+      "target_files": [
+        "docs/execution/TASK_LOG.md",
+        "docs/execution/TEST_EVIDENCE.md",
+        "docs/execution/PR_LEDGER.md"
+      ],
+      "acceptance": "Every PLAN-B001..PLAN-B016 row has a maturity classification and evidence link.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\verify_repo_contracts.py"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-10T10:48:31.5666695+08:00",
+        "completed_at": "2026-07-10T10:57:25.4173066+08:00",
+        "commit": "INIT-0205"
+      }
+    },
+    {
+      "task_id": "SYS-T0002",
+      "package_id": "SYS-P001",
+      "package_title": "Reality audit and production gap ledger",
+      "sequence_in_package": 2,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0001"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [],
+      "owner": "cross_package",
+      "title": "Create production gap ledger",
+      "deliverable": "Write the remaining production gaps by capability, explicitly separating system completion work from design coverage closure.",
+      "source_anchors": [
+        "01_总系统/01_总系统主骨架.md:15",
+        "08_实施规格/07_ACCEPTANCE_TEST_MATRIX.yaml",
+        "07_附录/18_典型端到端场景详链.md:5"
+      ],
+      "target_files": [
+        "docs/execution/PRODUCTION_GAP_LEDGER.md"
+      ],
+      "acceptance": "Gap ledger lists owner, current maturity, missing production behavior, and next SYS task.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\check_text_files.py docs\\execution\\PRODUCTION_GAP_LEDGER.md"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-10T10:48:31.5666695+08:00",
+        "completed_at": "2026-07-10T10:57:25.4173066+08:00",
+        "commit": "INIT-0205"
+      }
+    },
+    {
+      "task_id": "SYS-T0003",
+      "package_id": "SYS-P001",
+      "package_title": "Reality audit and production gap ledger",
+      "sequence_in_package": 3,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0002"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [],
+      "owner": "cross_package",
+      "title": "Add false-completion guard",
+      "deliverable": "Extend repository checks so completed PLAN-B batches cannot be used as production-complete evidence.",
+      "source_anchors": [
+        "01_总系统/01_总系统主骨架.md:15",
+        "08_实施规格/07_ACCEPTANCE_TEST_MATRIX.yaml",
+        "07_附录/18_典型端到端场景详链.md:5"
+      ],
+      "target_files": [
+        "tools/verify_repo_contracts.py",
+        "docs/execution/README.md"
+      ],
+      "acceptance": "Contract check fails if system completion plan or queue is absent.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\verify_repo_contracts.py"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-10T10:48:31.5666695+08:00",
+        "completed_at": "2026-07-10T10:57:25.4173066+08:00",
+        "commit": "INIT-0205"
+      }
+    },
+    {
+      "task_id": "SYS-T0004",
+      "package_id": "SYS-P001",
+      "package_title": "Reality audit and production gap ledger",
+      "sequence_in_package": 4,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0003"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [],
+      "owner": "cross_package",
+      "title": "Promote first production task window",
+      "deliverable": "Open SYS-P002 and SYS-P003 by marking dependency readiness after the production gap ledger is committed.",
+      "source_anchors": [
+        "01_总系统/01_总系统主骨架.md:15",
+        "08_实施规格/07_ACCEPTANCE_TEST_MATRIX.yaml",
+        "07_附录/18_典型端到端场景详链.md:5"
+      ],
+      "target_files": [
+        "docs/execution/AGENT_SYSTEM_COMPLETION_QUEUE.json",
+        "docs/execution/AGENT_SYSTEM_COMPLETION_QUEUE.md"
+      ],
+      "acceptance": "Queue has SYS-P002 and SYS-P003 first tasks available, with SYS-P001 completed and linked to commit.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\check_structured_files.py docs\\execution\\AGENT_SYSTEM_COMPLETION_QUEUE.json"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-10T10:48:31.5666695+08:00",
+        "completed_at": "2026-07-10T10:57:25.4173066+08:00",
+        "commit": "INIT-0205"
+      }
+    },
+    {
+      "task_id": "SYS-T0005",
+      "package_id": "SYS-P002",
+      "package_title": "Production authoritative models and schema governance",
+      "sequence_in_package": 1,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0004"
+      ],
+      "depends_on_packages": [
+        "SYS-P001"
+      ],
+      "parallel_with_packages": [
+        "SYS-P003"
+      ],
+      "owner": "chem_compute_core",
+      "title": "Audit current model coverage",
+      "deliverable": "Map existing model classes to Mission, Campaign, TaskGraph, TaskNode, ExecutionAttempt, Artifact, EvidencePackage, and ResultPackage requirements.",
+      "source_anchors": [
+        "01_总系统/04_核心对象字段字典.md:14",
+        "01_总系统/06_核心对象合法引用关系矩阵.md:13",
+        "07_附录/16_核心对象最小字段模板.md:3"
+      ],
+      "target_files": [
+        "packages/chem_compute_core/src/chem_compute_core/",
+        "packages/chem_compute_core/tests/"
+      ],
+      "acceptance": "Audit identifies implemented, partial, and missing model fields without changing public behavior.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_core/tests/test_contracts.py -q"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-10T11:16:11.1795382+08:00",
+        "completed_at": "2026-07-10T11:34:33.6293609+08:00",
+        "commit": "INIT-0206"
+      }
+    },
+    {
+      "task_id": "SYS-T0006",
+      "package_id": "SYS-P002",
+      "package_title": "Production authoritative models and schema governance",
+      "sequence_in_package": 2,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0005"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [
+        "SYS-P003"
+      ],
+      "owner": "chem_compute_core",
+      "title": "Implement schema version registry",
+      "deliverable": "Add versioned schema identifiers, compatibility metadata, and migration placeholders for shared DTOs.",
+      "source_anchors": [
+        "01_总系统/04_核心对象字段字典.md:14",
+        "01_总系统/06_核心对象合法引用关系矩阵.md:13",
+        "07_附录/16_核心对象最小字段模板.md:3"
+      ],
+      "target_files": [
+        "packages/chem_compute_core/src/chem_compute_core/contracts.py"
+      ],
+      "acceptance": "Tests reject unknown schema versions and accept current registered versions.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_core/tests/test_contracts.py -q"
+      ],
+      "hard_gate": "public_contract_change",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-10T11:43:55.6300908+08:00",
+        "completed_at": "2026-07-10T11:47:52.6065751+08:00",
+        "commit": "INIT-0207"
+      }
+    },
+    {
+      "task_id": "SYS-T0007",
+      "package_id": "SYS-P002",
+      "package_title": "Production authoritative models and schema governance",
+      "sequence_in_package": 3,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0006"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [
+        "SYS-P003"
+      ],
+      "owner": "chem_compute_core",
+      "title": "Enforce authoritative reference graph",
+      "deliverable": "Validate legal references between core objects and reject orphan or cyclic authoritative refs.",
+      "source_anchors": [
+        "01_总系统/04_核心对象字段字典.md:14",
+        "01_总系统/06_核心对象合法引用关系矩阵.md:13",
+        "07_附录/16_核心对象最小字段模板.md:3"
+      ],
+      "target_files": [
+        "packages/chem_compute_core/src/chem_compute_core/"
+      ],
+      "acceptance": "Invalid reference graph fixtures fail with actionable errors; valid graph round-trips.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_core/tests/test_contracts.py -q"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-10T11:55:24.8798151+08:00",
+        "completed_at": "2026-07-10T11:59:15.7484793+08:00",
+        "commit": "INIT-0208"
+      }
+    },
+    {
+      "task_id": "SYS-T0008",
+      "package_id": "SYS-P002",
+      "package_title": "Production authoritative models and schema governance",
+      "sequence_in_package": 4,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0007"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [
+        "SYS-P003"
+      ],
+      "owner": "chem_compute_core",
+      "title": "Add projection-safe serialization",
+      "deliverable": "Expose stable serialization methods that downstream CLI/API/report surfaces can use without leaking internal objects.",
+      "source_anchors": [
+        "01_总系统/04_核心对象字段字典.md:14",
+        "01_总系统/06_核心对象合法引用关系矩阵.md:13",
+        "07_附录/16_核心对象最小字段模板.md:3"
+      ],
+      "target_files": [
+        "packages/chem_compute_core/src/chem_compute_core/"
+      ],
+      "acceptance": "Serialization tests cover stable fields, hidden internal fields, and backwards-compatible defaults.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_core/tests/test_contracts.py -q"
+      ],
+      "hard_gate": "public_contract_change",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-10T12:06:24.7508153+08:00",
+        "completed_at": "2026-07-10T12:09:37.5000547+08:00",
+        "commit": "INIT-0209"
+      }
+    },
+    {
+      "task_id": "SYS-T0009",
+      "package_id": "SYS-P003",
+      "package_title": "Authorization and side-effect gate enforcement",
+      "sequence_in_package": 1,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0004"
+      ],
+      "depends_on_packages": [
+        "SYS-P001"
+      ],
+      "parallel_with_packages": [
+        "SYS-P002"
+      ],
+      "owner": "chem_compute_core,chem_compute_ops",
+      "title": "Audit side-effect entry points",
+      "deliverable": "Find every CLI, runner, queue, storage, and compute path that can mutate state or consume real resources.",
+      "source_anchors": [
+        "03_执行与数据/03_审批_门禁_权限_人工接管.md:14",
+        "07_附录/08_授权与副作用票据模板.md:3",
+        "03_执行与数据/06_授权票据_审批记录_副作用字段规范.md:3"
+      ],
+      "target_files": [
+        "packages/",
+        "tools/"
+      ],
+      "acceptance": "Audit lists every side-effect path and its current gate status.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\verify_repo_contracts.py"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-10T12:21:29.0379920+08:00",
+        "completed_at": "2026-07-10T12:31:02.0535236+08:00",
+        "commit": "INIT-0210"
+      }
+    },
+    {
+      "task_id": "SYS-T0010",
+      "package_id": "SYS-P003",
+      "package_title": "Authorization and side-effect gate enforcement",
+      "sequence_in_package": 2,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0009"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [
+        "SYS-P002"
+      ],
+      "owner": "chem_compute_core,chem_compute_ops",
+      "title": "Implement authorization ticket validator",
+      "deliverable": "Validate purpose, operator, scope, resource budget, allowed commands, expiry, and stop condition before side effects.",
+      "source_anchors": [
+        "03_执行与数据/03_审批_门禁_权限_人工接管.md:14",
+        "07_附录/08_授权与副作用票据模板.md:3",
+        "03_执行与数据/06_授权票据_审批记录_副作用字段规范.md:3"
+      ],
+      "target_files": [
+        "packages/chem_compute_core/src/chem_compute_core/authorization.py"
+      ],
+      "acceptance": "Negative tests block missing, expired, wrong-scope, and over-budget tickets.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_core/tests/test_authorization_ticket.py -q"
+      ],
+      "hard_gate": "authorization_behavior",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-10T12:39:04.7455805+08:00",
+        "completed_at": "2026-07-10T12:53:14.1818152+08:00",
+        "commit": "INIT-0211"
+      }
+    },
+    {
+      "task_id": "SYS-T0011",
+      "package_id": "SYS-P003",
+      "package_title": "Authorization and side-effect gate enforcement",
+      "sequence_in_package": 3,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0010"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [
+        "SYS-P002"
+      ],
+      "owner": "chem_compute_core,chem_compute_ops",
+      "title": "Wire gates into runner and storage ports",
+      "deliverable": "Require authorization before remote runner, queue consumer, database migration, object-store write, or vector-store write.",
+      "source_anchors": [
+        "03_执行与数据/03_审批_门禁_权限_人工接管.md:14",
+        "07_附录/08_授权与副作用票据模板.md:3",
+        "03_执行与数据/06_授权票据_审批记录_副作用字段规范.md:3"
+      ],
+      "target_files": [
+        "packages/chem_compute_core/src/chem_compute_core/",
+        "packages/chem_compute_ops/src/chem_compute_ops/"
+      ],
+      "acceptance": "Dry-run paths pass; real side-effect paths fail without approved ticket.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_core/tests packages/chem_compute_ops/tests -q"
+      ],
+      "hard_gate": "authorization_behavior",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-10T13:07:04.7798484+08:00",
+        "completed_at": "2026-07-10T14:06:00.6923594+08:00",
+        "commit": "INIT-0212"
+      }
+    },
+    {
+      "task_id": "SYS-T0012",
+      "package_id": "SYS-P003",
+      "package_title": "Authorization and side-effect gate enforcement",
+      "sequence_in_package": 4,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0011"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [
+        "SYS-P002"
+      ],
+      "owner": "chem_compute_core,chem_compute_ops",
+      "title": "Record authorization evidence",
+      "deliverable": "Emit approval receipts and refusal receipts that downstream reports can cite.",
+      "source_anchors": [
+        "03_执行与数据/03_审批_门禁_权限_人工接管.md:14",
+        "07_附录/08_授权与副作用票据模板.md:3",
+        "03_执行与数据/06_授权票据_审批记录_副作用字段规范.md:3"
+      ],
+      "target_files": [
+        "packages/chem_compute_core/src/chem_compute_core/",
+        "docs/execution/COMPUTE_RUN_REGISTRY.md"
+      ],
+      "acceptance": "Tests assert receipts contain ticket id, denied reason, and authoritative refs.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_core/tests/test_authorization_ticket.py -q"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-10T14:14:12.2590598+08:00",
+        "completed_at": "2026-07-10T14:27:18.8430080+08:00",
+        "commit": "INIT-0213"
+      }
+    },
+    {
+      "task_id": "SYS-T0013",
+      "package_id": "SYS-P004",
+      "package_title": "Artifact, provenance, and evidence spine",
+      "sequence_in_package": 1,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0008",
+        "SYS-T0012"
+      ],
+      "depends_on_packages": [
+        "SYS-P002",
+        "SYS-P003"
+      ],
+      "parallel_with_packages": [
+        "SYS-P005"
+      ],
+      "owner": "chem_compute_core,chem_compute_ops",
+      "title": "Audit existing provenance contracts",
+      "deliverable": "Map current artifact/provenance/evidence code to required package fields and lineage semantics.",
+      "source_anchors": [
+        "03_执行与数据/02_结果_证据_历史层.md:14",
+        "03_执行与数据/07_执行包_收集包_证据包_报告包字段规范.md:3",
+        "07_附录/09_执行包_回执包_证据包_报告包最小字段表.md:3"
+      ],
+      "target_files": [
+        "packages/chem_compute_core/src/chem_compute_core/",
+        "packages/chem_compute_core/tests/"
+      ],
+      "acceptance": "Audit identifies missing artifact ids, content hashes, lineage links, and evidence levels.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_core/tests/test_artifact_provenance_receipt.py -q"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-10T14:39:47.1172984+08:00",
+        "completed_at": "2026-07-10T14:50:46.9691811+08:00",
+        "commit": "INIT-0214"
+      }
+    },
+    {
+      "task_id": "SYS-T0014",
+      "package_id": "SYS-P004",
+      "package_title": "Artifact, provenance, and evidence spine",
+      "sequence_in_package": 2,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0013"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [
+        "SYS-P005"
+      ],
+      "owner": "chem_compute_core,chem_compute_ops",
+      "title": "Implement content-addressed artifact references",
+      "deliverable": "Add stable artifact reference objects with hash, media type, logical role, storage location, and producing node.",
+      "source_anchors": [
+        "03_执行与数据/02_结果_证据_历史层.md:14",
+        "03_执行与数据/07_执行包_收集包_证据包_报告包字段规范.md:3",
+        "07_附录/09_执行包_回执包_证据包_报告包最小字段表.md:3"
+      ],
+      "target_files": [
+        "packages/chem_compute_core/src/chem_compute_core/artifact_provenance.py"
+      ],
+      "acceptance": "Artifact reference tests reject tampered content and missing producer links.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_core/tests/test_artifact_provenance_receipt.py -q"
+      ],
+      "hard_gate": "public_contract_change",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-10T15:00:08.9744742+08:00",
+        "completed_at": "2026-07-10T15:06:53.7764597+08:00",
+        "commit": "INIT-0215"
+      }
+    },
+    {
+      "task_id": "SYS-T0015",
+      "package_id": "SYS-P004",
+      "package_title": "Artifact, provenance, and evidence spine",
+      "sequence_in_package": 3,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0014"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [
+        "SYS-P005"
+      ],
+      "owner": "chem_compute_core,chem_compute_ops",
+      "title": "Build evidence package assembler",
+      "deliverable": "Assemble inputs, outputs, logs, validation results, source citations, and authorization receipts into evidence packages.",
+      "source_anchors": [
+        "03_执行与数据/02_结果_证据_历史层.md:14",
+        "03_执行与数据/07_执行包_收集包_证据包_报告包字段规范.md:3",
+        "07_附录/09_执行包_回执包_证据包_报告包最小字段表.md:3"
+      ],
+      "target_files": [
+        "packages/chem_compute_core/src/chem_compute_core/"
+      ],
+      "acceptance": "Evidence package tests prove every result has traceable inputs and validation status.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_core/tests/test_artifact_provenance_receipt.py -q"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-10T15:18:04.1565097+08:00",
+        "completed_at": "2026-07-10T15:28:10.0555425+08:00",
+        "commit": "INIT-0216"
+      }
+    },
+    {
+      "task_id": "SYS-T0016",
+      "package_id": "SYS-P004",
+      "package_title": "Artifact, provenance, and evidence spine",
+      "sequence_in_package": 4,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0015"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [
+        "SYS-P005"
+      ],
+      "owner": "chem_compute_core,chem_compute_ops",
+      "title": "Expose provenance query helpers",
+      "deliverable": "Add read-only helpers for CLI/API/report layers to inspect lineage without mutating stores.",
+      "source_anchors": [
+        "03_执行与数据/02_结果_证据_历史层.md:14",
+        "03_执行与数据/07_执行包_收集包_证据包_报告包字段规范.md:3",
+        "07_附录/09_执行包_回执包_证据包_报告包最小字段表.md:3"
+      ],
+      "target_files": [
+        "packages/chem_compute_core/src/chem_compute_core/",
+        "packages/chem_compute_ops/src/chem_compute_ops/"
+      ],
+      "acceptance": "Query tests return lineage graph, missing evidence warnings, and no write side effects.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_core/tests packages/chem_compute_ops/tests -q"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-10T15:39:06.3084782+08:00",
+        "completed_at": "2026-07-10T15:49:13.5505910+08:00",
+        "commit": "INIT-0217"
+      }
+    },
+    {
+      "task_id": "SYS-T0017",
+      "package_id": "SYS-P005",
+      "package_title": "Lifecycle event bus, replay, and recovery state machine",
+      "sequence_in_package": 1,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0008",
+        "SYS-T0012"
+      ],
+      "depends_on_packages": [
+        "SYS-P002",
+        "SYS-P003"
+      ],
+      "parallel_with_packages": [
+        "SYS-P004"
+      ],
+      "owner": "chem_compute_ops",
+      "title": "Audit lifecycle states and events",
+      "deliverable": "Map existing lifecycle events to official state families, failure classes, retry, cancel, and reentry semantics.",
+      "source_anchors": [
+        "03_执行与数据/10_事件总线_队列主题_重放策略.md:14",
+        "02_控制与编排/07_正式状态机与状态转移规则.md:3",
+        "07_附录/06_状态转移矩阵.md:3"
+      ],
+      "target_files": [
+        "packages/chem_compute_core/src/chem_compute_core/lifecycle_events.py",
+        "packages/chem_compute_ops/src/chem_compute_ops/"
+      ],
+      "acceptance": "Audit identifies state/event gaps and illegal transitions.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_core/tests/test_lifecycle_events.py -q"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-10T16:20:39.8509643+08:00",
+        "completed_at": "2026-07-10T16:27:55.3949365+08:00",
+        "commit": "INIT-0218"
+      }
+    },
+    {
+      "task_id": "SYS-T0018",
+      "package_id": "SYS-P005",
+      "package_title": "Lifecycle event bus, replay, and recovery state machine",
+      "sequence_in_package": 2,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0017"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [
+        "SYS-P004"
+      ],
+      "owner": "chem_compute_ops",
+      "title": "Implement event envelope and topic policy",
+      "deliverable": "Add typed event envelopes, topic names, ordering keys, idempotency keys, and replay metadata.",
+      "source_anchors": [
+        "03_执行与数据/10_事件总线_队列主题_重放策略.md:14",
+        "02_控制与编排/07_正式状态机与状态转移规则.md:3",
+        "07_附录/06_状态转移矩阵.md:3"
+      ],
+      "target_files": [
+        "packages/chem_compute_core/src/chem_compute_core/lifecycle_events.py"
+      ],
+      "acceptance": "Envelope tests reject duplicate, out-of-order, and wrong-topic events.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_core/tests/test_lifecycle_events.py -q"
+      ],
+      "hard_gate": "public_contract_change",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-10T16:33:17.2769315+08:00",
+        "completed_at": "2026-07-10T16:42:23.5463689+08:00",
+        "commit": "INIT-0219"
+      }
+    },
+    {
+      "task_id": "SYS-T0019",
+      "package_id": "SYS-P005",
+      "package_title": "Lifecycle event bus, replay, and recovery state machine",
+      "sequence_in_package": 3,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0018"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [
+        "SYS-P004"
+      ],
+      "owner": "chem_compute_ops",
+      "title": "Implement replay reducer",
+      "deliverable": "Rebuild mission/task/attempt state from event streams and detect divergence.",
+      "source_anchors": [
+        "03_执行与数据/10_事件总线_队列主题_重放策略.md:14",
+        "02_控制与编排/07_正式状态机与状态转移规则.md:3",
+        "07_附录/06_状态转移矩阵.md:3"
+      ],
+      "target_files": [
+        "packages/chem_compute_ops/src/chem_compute_ops/event_replay.py"
+      ],
+      "acceptance": "Replay tests reconstruct successful, failed, retried, cancelled, and reentered lifecycles.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_ops/tests/test_event_replay.py -q"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-10T16:51:42.5690964+08:00",
+        "completed_at": "2026-07-10T16:59:23.7633906+08:00",
+        "commit": "INIT-0220"
+      }
+    },
+    {
+      "task_id": "SYS-T0020",
+      "package_id": "SYS-P005",
+      "package_title": "Lifecycle event bus, replay, and recovery state machine",
+      "sequence_in_package": 4,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0019"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [
+        "SYS-P004"
+      ],
+      "owner": "chem_compute_ops",
+      "title": "Wire recovery admission events",
+      "deliverable": "Connect failure classification to repair admission, sandbox branch creation, verification, and mainline reentry events.",
+      "source_anchors": [
+        "03_执行与数据/10_事件总线_队列主题_重放策略.md:14",
+        "02_控制与编排/07_正式状态机与状态转移规则.md:3",
+        "07_附录/06_状态转移矩阵.md:3"
+      ],
+      "target_files": [
+        "packages/chem_compute_ops/src/chem_compute_ops/",
+        "packages/chem_compute_core/src/chem_compute_core/repair_contracts.py"
+      ],
+      "acceptance": "Recovery tests prove failed branches cannot silently become success.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_ops/tests packages/chem_compute_core/tests -q"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-10T17:08:39.4594080+08:00",
+        "completed_at": "2026-07-10T17:35:13.0388228+08:00",
+        "commit": "INIT-0221"
+      }
+    },
+    {
+      "task_id": "SYS-T0021",
+      "package_id": "SYS-P006",
+      "package_title": "Research decision and TaskGraph compiler",
+      "sequence_in_package": 1,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0016",
+        "SYS-T0020"
+      ],
+      "depends_on_packages": [
+        "SYS-P004",
+        "SYS-P005"
+      ],
+      "parallel_with_packages": [
+        "SYS-P007"
+      ],
+      "owner": "chem_compute_campaign,chem_compute_knowledge",
+      "title": "Audit research decision objects",
+      "deliverable": "Compare current ResearchQuestion, ResearchContextPackage, CandidateWorkflowSet, scoring, method, model, and parameter objects against design.",
+      "source_anchors": [
+        "02_控制与编排/10_科研调研_方案生成_方法参数决策层.md:22",
+        "02_控制与编排/11_候选科研路线生成_评分_选择规则.md:13",
+        "01_总系统/07_科研决策核心对象字段字典.md:3"
+      ],
+      "target_files": [
+        "packages/chem_compute_campaign/src/chem_compute_campaign/"
+      ],
+      "acceptance": "Audit lists missing decision fields, provenance links, and downstream TaskGraph inputs.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_campaign/tests/test_research_decision.py -q"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-10T17:50:44.4090045+08:00",
+        "completed_at": "2026-07-10T18:03:16.3710420+08:00",
+        "commit": "INIT-0222"
+      }
+    },
+    {
+      "task_id": "SYS-T0022",
+      "package_id": "SYS-P006",
+      "package_title": "Research decision and TaskGraph compiler",
+      "sequence_in_package": 2,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0021"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [
+        "SYS-P007"
+      ],
+      "owner": "chem_compute_campaign,chem_compute_knowledge",
+      "title": "Implement candidate workflow scoring",
+      "deliverable": "Produce ranked workflow candidates with explicit scoring factors, evidence references, and rejection reasons.",
+      "source_anchors": [
+        "02_控制与编排/10_科研调研_方案生成_方法参数决策层.md:22",
+        "02_控制与编排/11_候选科研路线生成_评分_选择规则.md:13",
+        "01_总系统/07_科研决策核心对象字段字典.md:3"
+      ],
+      "target_files": [
+        "packages/chem_compute_campaign/src/chem_compute_campaign/research_decision.py"
+      ],
+      "acceptance": "Tests prove ranking is deterministic and cites evidence for accepted and rejected routes.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_campaign/tests/test_research_decision.py -q"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-10T18:09:13.2476605+08:00",
+        "completed_at": "2026-07-10T18:15:12.8347107+08:00",
+        "commit": "INIT-0223"
+      }
+    },
+    {
+      "task_id": "SYS-T0023",
+      "package_id": "SYS-P006",
+      "package_title": "Research decision and TaskGraph compiler",
+      "sequence_in_package": 3,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0022"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [
+        "SYS-P007"
+      ],
+      "owner": "chem_compute_campaign,chem_compute_knowledge",
+      "title": "Compile ResearchDecisionPackage to TaskGraph",
+      "deliverable": "Convert selected decisions into executable TaskGraph nodes without bypassing method/model/parameter decisions.",
+      "source_anchors": [
+        "02_控制与编排/10_科研调研_方案生成_方法参数决策层.md:22",
+        "02_控制与编排/11_候选科研路线生成_评分_选择规则.md:13",
+        "01_总系统/07_科研决策核心对象字段字典.md:3"
+      ],
+      "target_files": [
+        "packages/chem_compute_campaign/src/chem_compute_campaign/task_graph.py"
+      ],
+      "acceptance": "TaskGraph compiler tests reject missing decisions and emit typed engine nodes.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_campaign/tests/test_research_decision.py -q"
+      ],
+      "hard_gate": "public_contract_change",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-10T18:21:26.3981106+08:00",
+        "completed_at": "2026-07-10T18:39:58.8107116+08:00",
+        "commit": "INIT-0224"
+      }
+    },
+    {
+      "task_id": "SYS-T0024",
+      "package_id": "SYS-P006",
+      "package_title": "Research decision and TaskGraph compiler",
+      "sequence_in_package": 4,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0023"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [
+        "SYS-P007"
+      ],
+      "owner": "chem_compute_campaign,chem_compute_knowledge",
+      "title": "Bind research decision evidence",
+      "deliverable": "Attach source routes, evidence packages, and claim qualification to the decision package.",
+      "source_anchors": [
+        "02_控制与编排/10_科研调研_方案生成_方法参数决策层.md:22",
+        "02_控制与编排/11_候选科研路线生成_评分_选择规则.md:13",
+        "01_总系统/07_科研决策核心对象字段字典.md:3"
+      ],
+      "target_files": [
+        "packages/chem_compute_campaign/src/chem_compute_campaign/",
+        "packages/chem_compute_knowledge/src/chem_compute_knowledge/"
+      ],
+      "acceptance": "Evidence binding tests prove decisions cannot cite uncaptured sources.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_campaign/tests packages/chem_compute_knowledge/tests -q"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-10T18:59:49.7906506+08:00",
+        "completed_at": "2026-07-10T19:23:13.9320555+08:00",
+        "commit": "INIT-0225"
+      }
+    },
+    {
+      "task_id": "SYS-T0025",
+      "package_id": "SYS-P007",
+      "package_title": "Knowledge retrieval, source quality, and claim binding",
+      "sequence_in_package": 1,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0016"
+      ],
+      "depends_on_packages": [
+        "SYS-P004"
+      ],
+      "parallel_with_packages": [
+        "SYS-P006",
+        "SYS-P008"
+      ],
+      "owner": "chem_compute_lit,chem_compute_knowledge",
+      "title": "Audit provider and source policies",
+      "deliverable": "Map current literature/source code to primary-source rules, provider auth, source classes, and rejection policy.",
+      "source_anchors": [
+        "04_共性子程序/01_文献_外部源_知识子程序.md:14",
+        "04_共性子程序/08_文献_外部源_知识完整任务链.md:3",
+        "07_附录/29_SourceRoutePackage_KnowledgeBindingPackage示例.md:3"
+      ],
+      "target_files": [
+        "packages/chem_compute_lit/src/chem_compute_lit/",
+        "docs/execution/SOURCE_REGISTRY.md"
+      ],
+      "acceptance": "Audit separates provider gaps from claim-binding gaps.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_lit/tests/test_source_route.py -q"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-10T19:37:57+08:00",
+        "completed_at": "2026-07-10T19:42:18+08:00",
+        "commit": "INIT-0226"
+      }
+    },
+    {
+      "task_id": "SYS-T0026",
+      "package_id": "SYS-P007",
+      "package_title": "Knowledge retrieval, source quality, and claim binding",
+      "sequence_in_package": 2,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0025"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [
+        "SYS-P006",
+        "SYS-P008"
+      ],
+      "owner": "chem_compute_lit,chem_compute_knowledge",
+      "title": "Implement source route package",
+      "deliverable": "Create source route objects with provider, query, source class, access limits, evidence level, and rejection reason.",
+      "source_anchors": [
+        "04_共性子程序/01_文献_外部源_知识子程序.md:14",
+        "04_共性子程序/08_文献_外部源_知识完整任务链.md:3",
+        "07_附录/29_SourceRoutePackage_KnowledgeBindingPackage示例.md:3"
+      ],
+      "target_files": [
+        "packages/chem_compute_lit/src/chem_compute_lit/source_route.py"
+      ],
+      "acceptance": "Tests reject editorials/news as claim evidence unless explicitly scoped as context.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_lit/tests/test_source_route.py -q"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-10T19:49:33+08:00",
+        "completed_at": "2026-07-10T19:53:47+08:00",
+        "commit": "INIT-0227"
+      }
+    },
+    {
+      "task_id": "SYS-T0027",
+      "package_id": "SYS-P007",
+      "package_title": "Knowledge retrieval, source quality, and claim binding",
+      "sequence_in_package": 3,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0026"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [
+        "SYS-P006",
+        "SYS-P008"
+      ],
+      "owner": "chem_compute_lit,chem_compute_knowledge",
+      "title": "Add provider-backed retrieval adapter",
+      "deliverable": "Add a production-ready retrieval adapter or recorded-fixture adapter with auth-safe configuration and stable result contracts.",
+      "source_anchors": [
+        "04_共性子程序/01_文献_外部源_知识子程序.md:14",
+        "04_共性子程序/08_文献_外部源_知识完整任务链.md:3",
+        "07_附录/29_SourceRoutePackage_KnowledgeBindingPackage示例.md:3"
+      ],
+      "target_files": [
+        "packages/chem_compute_lit/src/chem_compute_lit/",
+        "docs/execution/SOURCE_REGISTRY.md"
+      ],
+      "acceptance": "Provider smoke or recorded-fixture replay returns normalized source records and no secrets.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_lit/tests -q"
+      ],
+      "hard_gate": "dependency_or_provider_adoption",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-10T20:04:06+08:00",
+        "completed_at": "2026-07-10T20:11:35+08:00",
+        "commit": "INIT-0228"
+      }
+    },
+    {
+      "task_id": "SYS-T0028",
+      "package_id": "SYS-P007",
+      "package_title": "Knowledge retrieval, source quality, and claim binding",
+      "sequence_in_package": 4,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0027"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [
+        "SYS-P006",
+        "SYS-P008"
+      ],
+      "owner": "chem_compute_lit,chem_compute_knowledge",
+      "title": "Bind claims to evidence",
+      "deliverable": "Persist claim drafts, evidence bindings, release eligibility, and negative evidence without overstating result strength.",
+      "source_anchors": [
+        "04_共性子程序/01_文献_外部源_知识子程序.md:14",
+        "04_共性子程序/08_文献_外部源_知识完整任务链.md:3",
+        "07_附录/29_SourceRoutePackage_KnowledgeBindingPackage示例.md:3"
+      ],
+      "target_files": [
+        "packages/chem_compute_knowledge/src/chem_compute_knowledge/"
+      ],
+      "acceptance": "Claim tests prove weak or rejected sources cannot produce publishable claims.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_knowledge/tests/test_evidence_and_claim_basics.py -q"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-10T20:29:35+08:00",
+        "completed_at": "2026-07-10T20:37:17+08:00",
+        "commit": "INIT-0229"
+      }
+    },
+    {
+      "task_id": "SYS-T0029",
+      "package_id": "SYS-P008",
+      "package_title": "Structure preparation, conversion, and reference states",
+      "sequence_in_package": 1,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0016"
+      ],
+      "depends_on_packages": [
+        "SYS-P004"
+      ],
+      "parallel_with_packages": [
+        "SYS-P007"
+      ],
+      "owner": "chem_compute_core",
+      "title": "Audit structure data flow",
+      "deliverable": "Map structure object, conversion receipt, topology check, reference state, units, and condition fields to current packages.",
+      "source_anchors": [
+        "04_共性子程序/02_结构准备与结构转换子程序.md:14",
+        "04_共性子程序/03_跨程序组合与参考态校准.md:13",
+        "04_共性子程序/07_ReferenceState_单位_条件_一致性字段规范.md:3"
+      ],
+      "target_files": [
+        "packages/chem_compute_core/src/chem_compute_core/",
+        "packages/chem_compute_vasp/src/chem_compute_vasp/structure_ops.py"
+      ],
+      "acceptance": "Audit lists owner package for each common structure capability.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\verify_repo_contracts.py"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-10T20:51:00+08:00",
+        "completed_at": "2026-07-10T20:52:21+08:00",
+        "commit": "INIT-0230"
+      }
+    },
+    {
+      "task_id": "SYS-T0030",
+      "package_id": "SYS-P008",
+      "package_title": "Structure preparation, conversion, and reference states",
+      "sequence_in_package": 2,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0029"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [
+        "SYS-P007"
+      ],
+      "owner": "chem_compute_core",
+      "title": "Implement shared structure model",
+      "deliverable": "Add shared structure, molecule, topology, unit, and condition objects used by all engine packages.",
+      "source_anchors": [
+        "04_共性子程序/02_结构准备与结构转换子程序.md:14",
+        "04_共性子程序/03_跨程序组合与参考态校准.md:13",
+        "04_共性子程序/07_ReferenceState_单位_条件_一致性字段规范.md:3"
+      ],
+      "target_files": [
+        "packages/chem_compute_core/src/chem_compute_core/"
+      ],
+      "acceptance": "Structure tests cover valid structures, missing coordinates, unit conversion, and serialization.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_core/tests -q"
+      ],
+      "hard_gate": "public_contract_change",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-10T21:01:45+08:00",
+        "completed_at": "2026-07-10T21:44:38+08:00",
+        "commit": "INIT-0231"
+      }
+    },
+    {
+      "task_id": "SYS-T0031",
+      "package_id": "SYS-P008",
+      "package_title": "Structure preparation, conversion, and reference states",
+      "sequence_in_package": 3,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0030"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [
+        "SYS-P007"
+      ],
+      "owner": "chem_compute_core",
+      "title": "Implement conversion receipts",
+      "deliverable": "Create conversion receipts that record input format, output format, tool/profile, warnings, and topology changes.",
+      "source_anchors": [
+        "04_共性子程序/02_结构准备与结构转换子程序.md:14",
+        "04_共性子程序/03_跨程序组合与参考态校准.md:13",
+        "04_共性子程序/07_ReferenceState_单位_条件_一致性字段规范.md:3"
+      ],
+      "target_files": [
+        "packages/chem_compute_core/src/chem_compute_core/"
+      ],
+      "acceptance": "Conversion tests prove warnings are preserved and topology-changing conversions are not silent.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_core/tests -q"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-10T22:12:54+08:00",
+        "completed_at": "2026-07-10T22:21:11+08:00",
+        "commit": "INIT-0232"
+      }
+    },
+    {
+      "task_id": "SYS-T0032",
+      "package_id": "SYS-P008",
+      "package_title": "Structure preparation, conversion, and reference states",
+      "sequence_in_package": 4,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0031"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [
+        "SYS-P007"
+      ],
+      "owner": "chem_compute_core",
+      "title": "Implement reference-state consistency checks",
+      "deliverable": "Validate reference states, units, thermodynamic conditions, and cross-engine consistency before result comparison.",
+      "source_anchors": [
+        "04_共性子程序/02_结构准备与结构转换子程序.md:14",
+        "04_共性子程序/03_跨程序组合与参考态校准.md:13",
+        "04_共性子程序/07_ReferenceState_单位_条件_一致性字段规范.md:3"
+      ],
+      "target_files": [
+        "packages/chem_compute_core/src/chem_compute_core/"
+      ],
+      "acceptance": "Consistency tests reject incompatible units, missing reference states, and mixed-condition comparisons.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_core/tests -q"
+      ],
+      "hard_gate": "scientific_default_or_method_profile",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-10T23:09:04+08:00",
+        "completed_at": "2026-07-11T06:31:42+08:00",
+        "commit": "INIT-0233"
+      }
+    },
+    {
+      "task_id": "SYS-T0033",
+      "package_id": "SYS-P009",
+      "package_title": "Production runner and remote execution ports",
+      "sequence_in_package": 1,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0012",
+        "SYS-T0016",
+        "SYS-T0020"
+      ],
+      "depends_on_packages": [
+        "SYS-P003",
+        "SYS-P004",
+        "SYS-P005"
+      ],
+      "parallel_with_packages": [],
+      "owner": "chem_compute_core,chem_compute_ops",
+      "title": "Audit runner gaps",
+      "deliverable": "Compare local preview execution with required runner ports, SSH/SLURM adapter, queue status, logs, cancellation, and recovery.",
+      "source_anchors": [
+        "03_执行与数据/01_执行层.md:14",
+        "01_总系统/02_长期运行后台系统总流程.md:21",
+        "03_执行与数据/03_审批_门禁_权限_人工接管.md:14"
+      ],
+      "target_files": [
+        "packages/chem_compute_core/src/chem_compute_core/",
+        "packages/chem_compute_ops/src/chem_compute_ops/"
+      ],
+      "acceptance": "Audit separates fake/local runner gaps from remote execution gaps.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\verify_repo_contracts.py"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-11T06:35:00+08:00",
+        "completed_at": "2026-07-11T06:46:49+08:00",
+        "commit": "INIT-0234"
+      }
+    },
+    {
+      "task_id": "SYS-T0034",
+      "package_id": "SYS-P009",
+      "package_title": "Production runner and remote execution ports",
+      "sequence_in_package": 2,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0033"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [],
+      "owner": "chem_compute_core,chem_compute_ops",
+      "title": "Define runner port contracts",
+      "deliverable": "Add shared runner request, submit result, queue status, log stream, cancel request, and artifact collection contracts.",
+      "source_anchors": [
+        "03_执行与数据/01_执行层.md:14",
+        "01_总系统/02_长期运行后台系统总流程.md:21",
+        "03_执行与数据/03_审批_门禁_权限_人工接管.md:14"
+      ],
+      "target_files": [
+        "packages/chem_compute_core/src/chem_compute_core/"
+      ],
+      "acceptance": "Runner contract tests cover submit, poll, collect, cancel, timeout, and failure classification.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_core/tests -q"
+      ],
+      "hard_gate": "public_contract_change",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-11T11:19:05+08:00",
+        "completed_at": "2026-07-11T11:36:11+08:00",
+        "commit": "INIT-0236"
+      }
+    },
+    {
+      "task_id": "SYS-T0035",
+      "package_id": "SYS-P009",
+      "package_title": "Production runner and remote execution ports",
+      "sequence_in_package": 3,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0034"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [],
+      "owner": "chem_compute_core,chem_compute_ops",
+      "title": "Implement local fake runner",
+      "deliverable": "Build deterministic local runner adapter for contract tests and no-side-effect workflows.",
+      "source_anchors": [
+        "03_执行与数据/01_执行层.md:14",
+        "01_总系统/02_长期运行后台系统总流程.md:21",
+        "03_执行与数据/03_审批_门禁_权限_人工接管.md:14"
+      ],
+      "target_files": [
+        "packages/chem_compute_ops/src/chem_compute_ops/"
+      ],
+      "acceptance": "Fake runner tests exercise queue status transitions and log/artifact capture.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_ops/tests -q"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-11T11:51:01+08:00",
+        "completed_at": "2026-07-11T12:07:28+08:00",
+        "commit": "INIT-0237"
+      }
+    },
+    {
+      "task_id": "SYS-T0036",
+      "package_id": "SYS-P009",
+      "package_title": "Production runner and remote execution ports",
+      "sequence_in_package": 4,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0035"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [],
+      "owner": "chem_compute_core,chem_compute_ops",
+      "title": "Implement SSH/SLURM adapter skeleton",
+      "deliverable": "Add authorized adapter boundary for SSH/SLURM submit, poll, cancel, log collection, and stop condition enforcement.",
+      "source_anchors": [
+        "03_执行与数据/01_执行层.md:14",
+        "01_总系统/02_长期运行后台系统总流程.md:21",
+        "03_执行与数据/03_审批_门禁_权限_人工接管.md:14"
+      ],
+      "target_files": [
+        "packages/chem_compute_ops/src/chem_compute_ops/"
+      ],
+      "acceptance": "Adapter dry-run tests prove no remote command executes without authorization.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_ops/tests -q"
+      ],
+      "hard_gate": "real_compute_or_remote_mutation",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-11T14:37:07+08:00",
+        "completed_at": "2026-07-11T14:53:17+08:00",
+        "commit": "INIT-0238"
+      }
+    },
+    {
+      "task_id": "SYS-T0037",
+      "package_id": "SYS-P009",
+      "package_title": "Production runner and remote execution ports",
+      "sequence_in_package": 5,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0036"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [],
+      "owner": "chem_compute_core,chem_compute_ops",
+      "title": "Record authorized remote smoke path",
+      "deliverable": "Add compute authorization template and smoke workflow for later real cluster validation without running it unless authorized.",
+      "source_anchors": [
+        "03_执行与数据/01_执行层.md:14",
+        "01_总系统/02_长期运行后台系统总流程.md:21",
+        "03_执行与数据/03_审批_门禁_权限_人工接管.md:14"
+      ],
+      "target_files": [
+        "examples/compute_authorizations/",
+        "docs/execution/COMPUTE_RUN_REGISTRY.md"
+      ],
+      "acceptance": "Smoke plan records purpose, operator, commands, budget, rollback, and expected artifacts.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\check_text_files.py docs\\execution\\COMPUTE_RUN_REGISTRY.md"
+      ],
+      "hard_gate": "real_compute_or_remote_mutation",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-11T15:14:29+08:00",
+        "completed_at": "2026-07-11T15:40:45+08:00",
+        "commit": "INIT-0239"
+      }
+    },
+    {
+      "task_id": "SYS-T0038",
+      "package_id": "SYS-P010",
+      "package_title": "VASP production chain",
+      "sequence_in_package": 1,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0032",
+        "SYS-T0037"
+      ],
+      "depends_on_packages": [
+        "SYS-P008",
+        "SYS-P009"
+      ],
+      "parallel_with_packages": [
+        "SYS-P011",
+        "SYS-P012",
+        "SYS-P013"
+      ],
+      "owner": "chem_compute_vasp",
+      "title": "Audit VASP preview versus production",
+      "deliverable": "Classify existing VASP task families, structure ops, input preview, parser, recovery, and analysis as preview or production-ready.",
+      "source_anchors": [
+        "05_领域子程序/VASP子程序/00_VASP子程序总设计.md:14",
+        "05_领域子程序/VASP子程序/03_VASP执行_监控_结果流.md:5",
+        "05_领域子程序/VASP子程序/04_VASP后处理_资格边界_失败恢复.md:5",
+        "07_附录/35_VASP吸附能端到端样例包.md:5"
+      ],
+      "target_files": [
+        "packages/chem_compute_vasp/src/chem_compute_vasp/",
+        "packages/chem_compute_vasp/tests/"
+      ],
+      "acceptance": "Audit links each VASP gap to a following SYS-T task.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_vasp/tests -q"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-11T15:55:00+08:00",
+        "completed_at": "2026-07-11T16:09:31+08:00",
+        "commit": "INIT-0240"
+      }
+    },
+    {
+      "task_id": "SYS-T0039",
+      "package_id": "SYS-P010",
+      "package_title": "VASP production chain",
+      "sequence_in_package": 2,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0038"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [
+        "SYS-P011",
+        "SYS-P012",
+        "SYS-P013"
+      ],
+      "owner": "chem_compute_vasp",
+      "title": "Implement VASP input renderer",
+      "deliverable": "Render POSCAR/INCAR/KPOINTS/POTCAR manifest from shared structure/reference objects and method profile.",
+      "source_anchors": [
+        "05_领域子程序/VASP子程序/00_VASP子程序总设计.md:14",
+        "05_领域子程序/VASP子程序/03_VASP执行_监控_结果流.md:5",
+        "05_领域子程序/VASP子程序/04_VASP后处理_资格边界_失败恢复.md:5",
+        "07_附录/35_VASP吸附能端到端样例包.md:5"
+      ],
+      "target_files": [
+        "packages/chem_compute_vasp/src/chem_compute_vasp/input_compile.py"
+      ],
+      "acceptance": "Renderer tests cover deterministic files, missing POTCAR policy, and scientific profile traceability.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_vasp/tests/test_input_preview_compile.py -q"
+      ],
+      "hard_gate": "scientific_default_or_method_profile",
+      "claim": {
+        "claimed_by": "codex-gpt-5",
+        "claimed_at": "2026-07-11T20:56:45+08:00",
+        "completed_at": "2026-07-11T21:07:53+08:00",
+        "commit": "INIT-0242"
+      }
+    },
+    {
+      "task_id": "SYS-T0040",
+      "package_id": "SYS-P010",
+      "package_title": "VASP production chain",
+      "sequence_in_package": 3,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0039"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [
+        "SYS-P011",
+        "SYS-P012",
+        "SYS-P013"
+      ],
+      "owner": "chem_compute_vasp",
+      "title": "Implement VASP preflight and submit package",
+      "deliverable": "Create preflight checks and runner submit package with resource profile, expected artifacts, and stop conditions.",
+      "source_anchors": [
+        "05_领域子程序/VASP子程序/00_VASP子程序总设计.md:14",
+        "05_领域子程序/VASP子程序/03_VASP执行_监控_结果流.md:5",
+        "05_领域子程序/VASP子程序/04_VASP后处理_资格边界_失败恢复.md:5",
+        "07_附录/35_VASP吸附能端到端样例包.md:5"
+      ],
+      "target_files": [
+        "packages/chem_compute_vasp/src/chem_compute_vasp/preflight.py",
+        "packages/chem_compute_vasp/src/chem_compute_vasp/execution_preview.py"
+      ],
+      "acceptance": "Preflight rejects incomplete inputs and emits runner-ready package.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_vasp/tests/test_domain_chain_preview.py -q"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex-gpt-5",
+        "claimed_at": "2026-07-11T21:18:21+08:00",
+        "completed_at": "2026-07-11T21:33:21+08:00",
+        "commit": "INIT-0243"
+      }
+    },
+    {
+      "task_id": "SYS-T0041",
+      "package_id": "SYS-P010",
+      "package_title": "VASP production chain",
+      "sequence_in_package": 4,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0040"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [
+        "SYS-P011",
+        "SYS-P012",
+        "SYS-P013"
+      ],
+      "owner": "chem_compute_vasp",
+      "title": "Implement VASP parser and post-processing",
+      "deliverable": "Parse real OUTCAR/vasprun/CONTCAR-like fixtures, energies, forces, convergence, and adsorption-energy evidence.",
+      "source_anchors": [
+        "05_领域子程序/VASP子程序/00_VASP子程序总设计.md:14",
+        "05_领域子程序/VASP子程序/03_VASP执行_监控_结果流.md:5",
+        "05_领域子程序/VASP子程序/04_VASP后处理_资格边界_失败恢复.md:5",
+        "07_附录/35_VASP吸附能端到端样例包.md:5"
+      ],
+      "target_files": [
+        "packages/chem_compute_vasp/src/chem_compute_vasp/parse.py",
+        "packages/chem_compute_vasp/src/chem_compute_vasp/analyze.py"
+      ],
+      "acceptance": "Parser tests use realistic output fixtures and bind parsed values to evidence packages.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_vasp/tests -q"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex-gpt-5",
+        "claimed_at": "2026-07-11T21:44:11+08:00",
+        "completed_at": "2026-07-11T21:51:33+08:00",
+        "commit": "INIT-0244"
+      }
+    },
+    {
+      "task_id": "SYS-T0042",
+      "package_id": "SYS-P010",
+      "package_title": "VASP production chain",
+      "sequence_in_package": 5,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0041"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [
+        "SYS-P011",
+        "SYS-P012",
+        "SYS-P013"
+      ],
+      "owner": "chem_compute_vasp",
+      "title": "Implement VASP recovery policy",
+      "deliverable": "Classify VASP failures and produce safe recovery, restart, static-from-relax, or negative-result decisions.",
+      "source_anchors": [
+        "05_领域子程序/VASP子程序/00_VASP子程序总设计.md:14",
+        "05_领域子程序/VASP子程序/03_VASP执行_监控_结果流.md:5",
+        "05_领域子程序/VASP子程序/04_VASP后处理_资格边界_失败恢复.md:5",
+        "07_附录/35_VASP吸附能端到端样例包.md:5"
+      ],
+      "target_files": [
+        "packages/chem_compute_vasp/src/chem_compute_vasp/recovery.py"
+      ],
+      "acceptance": "Recovery tests cover unconverged, stale static, missing artifact, and queue failure cases.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_vasp/tests -q"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex-gpt-5",
+        "claimed_at": "2026-07-11T21:57:10+08:00",
+        "completed_at": "2026-07-11T22:00:07+08:00",
+        "commit": "INIT-0245"
+      }
+    },
+    {
+      "task_id": "SYS-T0043",
+      "package_id": "SYS-P011",
+      "package_title": "Gaussian production chain",
+      "sequence_in_package": 1,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0032",
+        "SYS-T0037"
+      ],
+      "depends_on_packages": [
+        "SYS-P008",
+        "SYS-P009"
+      ],
+      "parallel_with_packages": [
+        "SYS-P010",
+        "SYS-P012",
+        "SYS-P013"
+      ],
+      "owner": "chem_compute_gaussian",
+      "title": "Audit Gaussian preview versus production",
+      "deliverable": "Classify current molecule ops, route compile, input preview, parsing, thermochemistry, and recovery maturity.",
+      "source_anchors": [
+        "05_领域子程序/Gaussian子程序/00_Gaussian子程序总设计.md:9",
+        "05_领域子程序/Gaussian子程序/03_Gaussian执行_监控_调度适配.md:5",
+        "05_领域子程序/Gaussian子程序/04_Gaussian解析_热化学_结果资格边界.md:5",
+        "07_附录/36_Gaussian机理端到端样例包.md:5"
+      ],
+      "target_files": [
+        "packages/chem_compute_gaussian/src/chem_compute_gaussian/",
+        "packages/chem_compute_gaussian/tests/"
+      ],
+      "acceptance": "Audit links each Gaussian production gap to a following SYS-T task.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_gaussian/tests -q"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-11T16:17:00+08:00",
+        "completed_at": "2026-07-11T16:27:24+08:00",
+        "commit": "INIT-0241"
+      }
+    },
+    {
+      "task_id": "SYS-T0044",
+      "package_id": "SYS-P011",
+      "package_title": "Gaussian production chain",
+      "sequence_in_package": 2,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0043"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [
+        "SYS-P010",
+        "SYS-P012",
+        "SYS-P013"
+      ],
+      "owner": "chem_compute_gaussian",
+      "title": "Implement Gaussian route and input renderer",
+      "deliverable": "Render route section, charge/multiplicity, constraints, solvent/model chemistry, and resource directives from method profile.",
+      "source_anchors": [
+        "05_领域子程序/Gaussian子程序/00_Gaussian子程序总设计.md:9",
+        "05_领域子程序/Gaussian子程序/03_Gaussian执行_监控_调度适配.md:5",
+        "05_领域子程序/Gaussian子程序/04_Gaussian解析_热化学_结果资格边界.md:5",
+        "07_附录/36_Gaussian机理端到端样例包.md:5"
+      ],
+      "target_files": [
+        "packages/chem_compute_gaussian/src/chem_compute_gaussian/route_compile.py",
+        "packages/chem_compute_gaussian/src/chem_compute_gaussian/input_preview.py"
+      ],
+      "acceptance": "Renderer tests cover deterministic input files and explicit method profile traceability.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_gaussian/tests/test_route_preview.py -q"
+      ],
+      "hard_gate": "scientific_default_or_method_profile",
+      "claim": {
+        "claimed_by": "codex-gpt-5",
+        "claimed_at": "2026-07-11T23:17:52+08:00",
+        "completed_at": "2026-07-11T23:20:00+08:00",
+        "commit": "INIT-0246"
+      }
+    },
+    {
+      "task_id": "SYS-T0045",
+      "package_id": "SYS-P011",
+      "package_title": "Gaussian production chain",
+      "sequence_in_package": 3,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0044"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [
+        "SYS-P010",
+        "SYS-P012",
+        "SYS-P013"
+      ],
+      "owner": "chem_compute_gaussian",
+      "title": "Implement Gaussian preflight and submit package",
+      "deliverable": "Create preflight checks and runner package for Gaussian jobs with resources, expected logs, checkpoint files, and stop conditions.",
+      "source_anchors": [
+        "05_领域子程序/Gaussian子程序/00_Gaussian子程序总设计.md:9",
+        "05_领域子程序/Gaussian子程序/03_Gaussian执行_监控_调度适配.md:5",
+        "05_领域子程序/Gaussian子程序/04_Gaussian解析_热化学_结果资格边界.md:5",
+        "07_附录/36_Gaussian机理端到端样例包.md:5"
+      ],
+      "target_files": [
+        "packages/chem_compute_gaussian/src/chem_compute_gaussian/preflight.py",
+        "packages/chem_compute_gaussian/src/chem_compute_gaussian/execution_preview.py"
+      ],
+      "acceptance": "Preflight rejects incomplete molecule/route/resource profiles and emits runner-ready package.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_gaussian/tests/test_domain_chain_preview.py -q"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex-gpt-5",
+        "claimed_at": "2026-07-11T23:49:37+08:00",
+        "completed_at": "2026-07-12T00:09:08+08:00",
+        "commit": "INIT-0247"
+      }
+    },
+    {
+      "task_id": "SYS-T0046",
+      "package_id": "SYS-P011",
+      "package_title": "Gaussian production chain",
+      "sequence_in_package": 4,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0045"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [
+        "SYS-P010",
+        "SYS-P012",
+        "SYS-P013"
+      ],
+      "owner": "chem_compute_gaussian",
+      "title": "Implement Gaussian parser and thermochemistry",
+      "deliverable": "Parse realistic Gaussian logs, normal termination, frequencies, thermochemistry, imaginary modes, and route metadata.",
+      "source_anchors": [
+        "05_领域子程序/Gaussian子程序/00_Gaussian子程序总设计.md:9",
+        "05_领域子程序/Gaussian子程序/03_Gaussian执行_监控_调度适配.md:5",
+        "05_领域子程序/Gaussian子程序/04_Gaussian解析_热化学_结果资格边界.md:5",
+        "07_附录/36_Gaussian机理端到端样例包.md:5"
+      ],
+      "target_files": [
+        "packages/chem_compute_gaussian/src/chem_compute_gaussian/parse.py",
+        "packages/chem_compute_gaussian/src/chem_compute_gaussian/thermochemistry.py"
+      ],
+      "acceptance": "Parser tests bind thermochemistry and failure state to evidence packages.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_gaussian/tests -q"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex-gpt-5",
+        "claimed_at": "2026-07-12T00:18:41+08:00",
+        "completed_at": "2026-07-12T00:23:34+08:00",
+        "commit": "INIT-0248"
+      }
+    },
+    {
+      "task_id": "SYS-T0047",
+      "package_id": "SYS-P011",
+      "package_title": "Gaussian production chain",
+      "sequence_in_package": 5,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0046"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [
+        "SYS-P010",
+        "SYS-P012",
+        "SYS-P013"
+      ],
+      "owner": "chem_compute_gaussian",
+      "title": "Implement Gaussian recovery policy",
+      "deliverable": "Classify SCF, optimization, frequency, memory, walltime, and malformed-output failures into safe recovery or negative-result actions.",
+      "source_anchors": [
+        "05_领域子程序/Gaussian子程序/00_Gaussian子程序总设计.md:9",
+        "05_领域子程序/Gaussian子程序/03_Gaussian执行_监控_调度适配.md:5",
+        "05_领域子程序/Gaussian子程序/04_Gaussian解析_热化学_结果资格边界.md:5",
+        "07_附录/36_Gaussian机理端到端样例包.md:5"
+      ],
+      "target_files": [
+        "packages/chem_compute_gaussian/src/chem_compute_gaussian/recovery.py"
+      ],
+      "acceptance": "Recovery tests cover retryable and non-retryable Gaussian failures.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_gaussian/tests -q"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex-gpt-5",
+        "claimed_at": "2026-07-12T00:31:17+08:00",
+        "completed_at": "2026-07-12T00:57:00+08:00",
+        "commit": "INIT-0249"
+      }
+    },
+    {
+      "task_id": "SYS-T0048",
+      "package_id": "SYS-P012",
+      "package_title": "MD production chain",
+      "sequence_in_package": 1,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0032",
+        "SYS-T0037"
+      ],
+      "depends_on_packages": [
+        "SYS-P008",
+        "SYS-P009"
+      ],
+      "parallel_with_packages": [
+        "SYS-P010",
+        "SYS-P011",
+        "SYS-P013"
+      ],
+      "owner": "chem_compute_md",
+      "title": "Audit MD preview versus production",
+      "deliverable": "Classify current MD task families, system prep, backend selection, protocol compile, trajectory index, analysis, and recovery maturity.",
+      "source_anchors": [
+        "05_领域子程序/MD子程序/00_MD子程序总设计.md:9",
+        "05_领域子程序/MD子程序/03_MD执行_轨迹分析_结果流.md:5",
+        "05_领域子程序/MD子程序/04_MD结果资格边界_失败恢复.md:3",
+        "07_附录/37_MD扩散系数端到端样例包.md:5"
+      ],
+      "target_files": [
+        "packages/chem_compute_md/src/chem_compute_md/",
+        "packages/chem_compute_md/tests/"
+      ],
+      "acceptance": "Audit links each MD production gap to a following SYS-T task.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_md/tests -q"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-11T16:17:00+08:00",
+        "completed_at": "2026-07-11T16:27:24+08:00",
+        "commit": "INIT-0241"
+      }
+    },
+    {
+      "task_id": "SYS-T0049",
+      "package_id": "SYS-P012",
+      "package_title": "MD production chain",
+      "sequence_in_package": 2,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0048"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [
+        "SYS-P010",
+        "SYS-P011",
+        "SYS-P013"
+      ],
+      "owner": "chem_compute_md",
+      "title": "Implement MD system preparation",
+      "deliverable": "Prepare topology, coordinates, force-field references, solvent/box, constraints, and validation receipts.",
+      "source_anchors": [
+        "05_领域子程序/MD子程序/00_MD子程序总设计.md:9",
+        "05_领域子程序/MD子程序/03_MD执行_轨迹分析_结果流.md:5",
+        "05_领域子程序/MD子程序/04_MD结果资格边界_失败恢复.md:3",
+        "07_附录/37_MD扩散系数端到端样例包.md:5"
+      ],
+      "target_files": [
+        "packages/chem_compute_md/src/chem_compute_md/system_prepare.py"
+      ],
+      "acceptance": "System prep tests reject missing topology, incompatible force field, and unsafe defaults.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_md/tests/test_domain_chain_preview.py -q"
+      ],
+      "hard_gate": "scientific_default_or_method_profile",
+      "claim": {
+        "claimed_by": "codex-gpt-5",
+        "claimed_at": "2026-07-12T00:51:35+08:00",
+        "completed_at": "2026-07-12T00:57:48+08:00",
+        "commit": "INIT-0250"
+      }
+    },
+    {
+      "task_id": "SYS-T0050",
+      "package_id": "SYS-P012",
+      "package_title": "MD production chain",
+      "sequence_in_package": 3,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0049"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [
+        "SYS-P010",
+        "SYS-P011",
+        "SYS-P013"
+      ],
+      "owner": "chem_compute_md",
+      "title": "Implement MD protocol and backend package",
+      "deliverable": "Compile backend-specific protocol and runner package with resources, trajectory expectations, and stop conditions.",
+      "source_anchors": [
+        "05_领域子程序/MD子程序/00_MD子程序总设计.md:9",
+        "05_领域子程序/MD子程序/03_MD执行_轨迹分析_结果流.md:5",
+        "05_领域子程序/MD子程序/04_MD结果资格边界_失败恢复.md:3",
+        "07_附录/37_MD扩散系数端到端样例包.md:5"
+      ],
+      "target_files": [
+        "packages/chem_compute_md/src/chem_compute_md/backend_select.py",
+        "packages/chem_compute_md/src/chem_compute_md/protocol_compile.py"
+      ],
+      "acceptance": "Protocol tests emit deterministic backend packages and reject unsupported combinations.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_md/tests/test_backend_preview.py packages/chem_compute_md/tests/test_domain_chain_preview.py -q"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex-gpt-5",
+        "claimed_at": "2026-07-12T01:11:41+08:00",
+        "completed_at": "2026-07-12T01:29:26+08:00",
+        "commit": "INIT-0251"
+      }
+    },
+    {
+      "task_id": "SYS-T0051",
+      "package_id": "SYS-P012",
+      "package_title": "MD production chain",
+      "sequence_in_package": 4,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0050"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [
+        "SYS-P010",
+        "SYS-P011",
+        "SYS-P013"
+      ],
+      "owner": "chem_compute_md",
+      "title": "Implement trajectory ingest and analysis",
+      "deliverable": "Ingest trajectory fixtures, compute diffusion/summary metrics, and bind analysis output to evidence.",
+      "source_anchors": [
+        "05_领域子程序/MD子程序/00_MD子程序总设计.md:9",
+        "05_领域子程序/MD子程序/03_MD执行_轨迹分析_结果流.md:5",
+        "05_领域子程序/MD子程序/04_MD结果资格边界_失败恢复.md:3",
+        "07_附录/37_MD扩散系数端到端样例包.md:5"
+      ],
+      "target_files": [
+        "packages/chem_compute_md/src/chem_compute_md/trajectory_index.py",
+        "packages/chem_compute_md/src/chem_compute_md/analyze.py"
+      ],
+      "acceptance": "Trajectory fixture tests validate metrics, units, and evidence binding.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_md/tests -q"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex-gpt-5",
+        "claimed_at": "2026-07-12T01:36:53+08:00",
+        "completed_at": "2026-07-12T01:43:19+08:00",
+        "commit": "INIT-0252"
+      }
+    },
+    {
+      "task_id": "SYS-T0052",
+      "package_id": "SYS-P012",
+      "package_title": "MD production chain",
+      "sequence_in_package": 5,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0051"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [
+        "SYS-P010",
+        "SYS-P011",
+        "SYS-P013"
+      ],
+      "owner": "chem_compute_md",
+      "title": "Implement MD recovery policy",
+      "deliverable": "Classify unstable simulations, missing trajectory, backend failure, and analysis failure into recovery or negative-result actions.",
+      "source_anchors": [
+        "05_领域子程序/MD子程序/00_MD子程序总设计.md:9",
+        "05_领域子程序/MD子程序/03_MD执行_轨迹分析_结果流.md:5",
+        "05_领域子程序/MD子程序/04_MD结果资格边界_失败恢复.md:3",
+        "07_附录/37_MD扩散系数端到端样例包.md:5"
+      ],
+      "target_files": [
+        "packages/chem_compute_md/src/chem_compute_md/recovery.py"
+      ],
+      "acceptance": "Recovery tests cover retryable and non-retryable MD failures.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_md/tests -q"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex-gpt-5",
+        "claimed_at": "2026-07-12T01:50:36+08:00",
+        "completed_at": "2026-07-12T01:54:32+08:00",
+        "commit": "INIT-0253"
+      }
+    },
+    {
+      "task_id": "SYS-T0053",
+      "package_id": "SYS-P013",
+      "package_title": "ML production chain",
+      "sequence_in_package": 1,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0024",
+        "SYS-T0028",
+        "SYS-T0037"
+      ],
+      "depends_on_packages": [
+        "SYS-P006",
+        "SYS-P007",
+        "SYS-P009"
+      ],
+      "parallel_with_packages": [
+        "SYS-P010",
+        "SYS-P011",
+        "SYS-P012"
+      ],
+      "owner": "chem_compute_ml",
+      "title": "Audit ML preview versus production",
+      "deliverable": "Classify current dataset, input object, training preview, active learning, analysis, and recovery maturity.",
+      "source_anchors": [
+        "05_领域子程序/ML子程序/00_ML子程序总设计.md:13",
+        "05_领域子程序/ML子程序/03_ML注册_主动学习_外部评估桥.md:5",
+        "07_附录/38_ML筛选与外部评估端到端样例包.md:13"
+      ],
+      "target_files": [
+        "packages/chem_compute_ml/src/chem_compute_ml/",
+        "packages/chem_compute_ml/tests/"
+      ],
+      "acceptance": "Audit links each ML production gap to a following SYS-T task.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_ml/tests -q"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-11T16:17:00+08:00",
+        "completed_at": "2026-07-11T16:27:24+08:00",
+        "commit": "INIT-0241"
+      }
+    },
+    {
+      "task_id": "SYS-T0054",
+      "package_id": "SYS-P013",
+      "package_title": "ML production chain",
+      "sequence_in_package": 2,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0053"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [
+        "SYS-P010",
+        "SYS-P011",
+        "SYS-P012"
+      ],
+      "owner": "chem_compute_ml",
+      "title": "Implement dataset and feature freeze",
+      "deliverable": "Freeze datasets with source hashes, split strategy, feature recipe, leakage checks, and reproducibility metadata.",
+      "source_anchors": [
+        "05_领域子程序/ML子程序/00_ML子程序总设计.md:13",
+        "05_领域子程序/ML子程序/03_ML注册_主动学习_外部评估桥.md:5",
+        "07_附录/38_ML筛选与外部评估端到端样例包.md:13"
+      ],
+      "target_files": [
+        "packages/chem_compute_ml/src/chem_compute_ml/dataset_ops.py",
+        "packages/chem_compute_ml/src/chem_compute_ml/input_objects.py"
+      ],
+      "acceptance": "Dataset tests reject leakage, mutable inputs, and missing source evidence.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_ml/tests/test_dataset_freeze.py -q"
+      ],
+      "hard_gate": "scientific_default_or_method_profile",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-12T00:00:00+08:00",
+        "completed_at": "2026-07-12T00:40:00+08:00",
+        "commit": "INIT-0254"
+      }
+    },
+    {
+      "task_id": "SYS-T0055",
+      "package_id": "SYS-P013",
+      "package_title": "ML production chain",
+      "sequence_in_package": 3,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0054"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [
+        "SYS-P010",
+        "SYS-P011",
+        "SYS-P012"
+      ],
+      "owner": "chem_compute_ml",
+      "title": "Implement training and evaluation package",
+      "deliverable": "Compile training job, evaluation metrics, resource profile, model output contract, and stop conditions.",
+      "source_anchors": [
+        "05_领域子程序/ML子程序/00_ML子程序总设计.md:13",
+        "05_领域子程序/ML子程序/03_ML注册_主动学习_外部评估桥.md:5",
+        "07_附录/38_ML筛选与外部评估端到端样例包.md:13"
+      ],
+      "target_files": [
+        "packages/chem_compute_ml/src/chem_compute_ml/training_preview.py",
+        "packages/chem_compute_ml/src/chem_compute_ml/analyze.py"
+      ],
+      "acceptance": "Training package tests produce deterministic small-run contracts and metric evidence.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_ml/tests/test_domain_chain_preview.py -q"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-12T08:39:10+08:00",
+        "completed_at": "2026-07-12T08:49:58+08:00",
+        "commit": "INIT-0255"
+      }
+    },
+    {
+      "task_id": "SYS-T0056",
+      "package_id": "SYS-P013",
+      "package_title": "ML production chain",
+      "sequence_in_package": 4,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0055"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [
+        "SYS-P010",
+        "SYS-P011",
+        "SYS-P012"
+      ],
+      "owner": "chem_compute_ml",
+      "title": "Implement model registry and active learning bridge",
+      "deliverable": "Register model cards, training evidence, uncertainty/selection criteria, and active learning task generation.",
+      "source_anchors": [
+        "05_领域子程序/ML子程序/00_ML子程序总设计.md:13",
+        "05_领域子程序/ML子程序/03_ML注册_主动学习_外部评估桥.md:5",
+        "07_附录/38_ML筛选与外部评估端到端样例包.md:13"
+      ],
+      "target_files": [
+        "packages/chem_compute_ml/src/chem_compute_ml/active_learning.py"
+      ],
+      "acceptance": "Active learning tests emit campaign tasks with evidence-bound selection rationale.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_ml/tests -q"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-12T09:04:24+08:00",
+        "completed_at": "2026-07-12T09:11:14+08:00",
+        "commit": "INIT-0256"
+      }
+    },
+    {
+      "task_id": "SYS-T0057",
+      "package_id": "SYS-P013",
+      "package_title": "ML production chain",
+      "sequence_in_package": 5,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0056"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [
+        "SYS-P010",
+        "SYS-P011",
+        "SYS-P012"
+      ],
+      "owner": "chem_compute_ml",
+      "title": "Implement ML recovery policy",
+      "deliverable": "Classify failed training, bad metrics, external evaluation failure, and dataset drift into recovery or rejection.",
+      "source_anchors": [
+        "05_领域子程序/ML子程序/00_ML子程序总设计.md:13",
+        "05_领域子程序/ML子程序/03_ML注册_主动学习_外部评估桥.md:5",
+        "07_附录/38_ML筛选与外部评估端到端样例包.md:13"
+      ],
+      "target_files": [
+        "packages/chem_compute_ml/src/chem_compute_ml/recovery.py"
+      ],
+      "acceptance": "Recovery tests cover retryable and non-retryable ML failures.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_ml/tests -q"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-12T09:25:22+08:00",
+        "completed_at": "2026-07-12T09:39:24+08:00",
+        "commit": "INIT-0257"
+      }
+    },
+    {
+      "task_id": "SYS-T0058",
+      "package_id": "SYS-P014",
+      "package_title": "Cross-engine campaign orchestration",
+      "sequence_in_package": 1,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0024",
+        "SYS-T0042",
+        "SYS-T0047",
+        "SYS-T0052",
+        "SYS-T0057"
+      ],
+      "depends_on_packages": [
+        "SYS-P006",
+        "SYS-P010",
+        "SYS-P011",
+        "SYS-P012",
+        "SYS-P013"
+      ],
+      "parallel_with_packages": [
+        "SYS-P015"
+      ],
+      "owner": "chem_compute_campaign",
+      "title": "Audit campaign orchestration gaps",
+      "deliverable": "Map current mission service and task graph code to required DAG scheduling, active learning, repair branches, and hypothesis routing.",
+      "source_anchors": [
+        "01_总系统/01_总系统主骨架.md:15",
+        "02_控制与编排/06_修复与优化中心.md:3",
+        "07_附录/18_典型端到端场景详链.md:5"
+      ],
+      "target_files": [
+        "packages/chem_compute_campaign/src/chem_compute_campaign/",
+        "packages/chem_compute_campaign/tests/"
+      ],
+      "acceptance": "Audit links each orchestration gap to a following SYS-T task.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_campaign/tests -q"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-12T09:51:39+08:00",
+        "completed_at": "2026-07-12T10:04:31+08:00",
+        "commit": "INIT-0258"
+      }
+    },
+    {
+      "task_id": "SYS-T0059",
+      "package_id": "SYS-P014",
+      "package_title": "Cross-engine campaign orchestration",
+      "sequence_in_package": 2,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0058"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [
+        "SYS-P015"
+      ],
+      "owner": "chem_compute_campaign",
+      "title": "Implement multi-engine DAG scheduler",
+      "deliverable": "Schedule VASP/Gaussian/MD/ML nodes with dependencies, resource hints, state transitions, and evidence outputs.",
+      "source_anchors": [
+        "01_总系统/01_总系统主骨架.md:15",
+        "02_控制与编排/06_修复与优化中心.md:3",
+        "07_附录/18_典型端到端场景详链.md:5"
+      ],
+      "target_files": [
+        "packages/chem_compute_campaign/src/chem_compute_campaign/task_graph.py"
+      ],
+      "acceptance": "Scheduler tests prove nodes run only after dependencies and propagate failure states.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_campaign/tests -q"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-12T10:26:15+08:00",
+        "completed_at": "2026-07-12T10:40:33+08:00",
+        "commit": "INIT-0259"
+      }
+    },
+    {
+      "task_id": "SYS-T0060",
+      "package_id": "SYS-P014",
+      "package_title": "Cross-engine campaign orchestration",
+      "sequence_in_package": 3,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0059"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [
+        "SYS-P015"
+      ],
+      "owner": "chem_compute_campaign",
+      "title": "Implement repair branch orchestration",
+      "deliverable": "Create repair branch admission, sandbox execution, verification, and mainline reentry orchestration.",
+      "source_anchors": [
+        "01_总系统/01_总系统主骨架.md:15",
+        "02_控制与编排/06_修复与优化中心.md:3",
+        "07_附录/18_典型端到端场景详链.md:5"
+      ],
+      "target_files": [
+        "packages/chem_compute_campaign/src/chem_compute_campaign/",
+        "packages/chem_compute_ops/src/chem_compute_ops/"
+      ],
+      "acceptance": "Repair orchestration tests prevent unverified branch results from replacing mainline state.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_campaign/tests packages/chem_compute_ops/tests -q"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-12T10:46:23+08:00",
+        "completed_at": "2026-07-12T11:33:00+08:00",
+        "commit": "INIT-0260"
+      }
+    },
+    {
+      "task_id": "SYS-T0061",
+      "package_id": "SYS-P014",
+      "package_title": "Cross-engine campaign orchestration",
+      "sequence_in_package": 4,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0060"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [
+        "SYS-P015"
+      ],
+      "owner": "chem_compute_campaign",
+      "title": "Implement campaign dry-run e2e",
+      "deliverable": "Run a multi-engine campaign dry-run from research decision to engine packages to reportable evidence.",
+      "source_anchors": [
+        "01_总系统/01_总系统主骨架.md:15",
+        "02_控制与编排/06_修复与优化中心.md:3",
+        "07_附录/18_典型端到端场景详链.md:5"
+      ],
+      "target_files": [
+        "packages/chem_compute_campaign/tests/",
+        "packages/chem_compute_core/tests/"
+      ],
+      "acceptance": "End-to-end dry-run test traverses at least two engine families and emits evidence refs.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_campaign/tests -q"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-12T11:49:00+08:00",
+        "completed_at": "2026-07-12T12:20:00+08:00",
+        "commit": "INIT-0261"
+      }
+    },
+    {
+      "task_id": "SYS-T0062",
+      "package_id": "SYS-P015",
+      "package_title": "Durable storage profiles and migrations",
+      "sequence_in_package": 1,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0016",
+        "SYS-T0020"
+      ],
+      "depends_on_packages": [
+        "SYS-P004",
+        "SYS-P005"
+      ],
+      "parallel_with_packages": [
+        "SYS-P014"
+      ],
+      "owner": "chem_compute_core,chem_compute_ops",
+      "title": "Audit storage boundaries",
+      "deliverable": "Map metadata DB, object store, vector index, local dev store, migration, rollback, and authorization boundaries.",
+      "source_anchors": [
+        "03_执行与数据/11_对象存储_元数据库_向量索引落点规则.md:5",
+        "docs/14_REAL_COMPUTE_AUTHORIZATION.md",
+        "03_执行与数据/10_事件总线_队列主题_重放策略.md:14"
+      ],
+      "target_files": [
+        "docs/execution/SOURCE_REGISTRY.md",
+        "packages/chem_compute_core/src/chem_compute_core/"
+      ],
+      "acceptance": "Audit records which storage actions are local-only and which need authorization.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\verify_repo_contracts.py"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-11T06:50:00+08:00",
+        "completed_at": "2026-07-11T06:58:26+08:00",
+        "commit": "INIT-0235"
+      }
+    },
+    {
+      "task_id": "SYS-T0063",
+      "package_id": "SYS-P015",
+      "package_title": "Durable storage profiles and migrations",
+      "sequence_in_package": 2,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0062"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [
+        "SYS-P014"
+      ],
+      "owner": "chem_compute_core,chem_compute_ops",
+      "title": "Implement local metadata store profile",
+      "deliverable": "Add local profile for metadata persistence with migrations, rollback, and replay-safe transaction boundaries.",
+      "source_anchors": [
+        "03_执行与数据/11_对象存储_元数据库_向量索引落点规则.md:5",
+        "docs/14_REAL_COMPUTE_AUTHORIZATION.md",
+        "03_执行与数据/10_事件总线_队列主题_重放策略.md:14"
+      ],
+      "target_files": [
+        "packages/chem_compute_core/src/chem_compute_core/",
+        "packages/chem_compute_ops/src/chem_compute_ops/"
+      ],
+      "acceptance": "Local migration/rollback tests pass without touching shared infrastructure.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_core/tests packages/chem_compute_ops/tests -q"
+      ],
+      "hard_gate": "database_or_storage_write",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-12T12:45:00+08:00",
+        "completed_at": "2026-07-12T14:07:00+08:00",
+        "commit": "INIT-0262"
+      }
+    },
+    {
+      "task_id": "SYS-T0064",
+      "package_id": "SYS-P015",
+      "package_title": "Durable storage profiles and migrations",
+      "sequence_in_package": 3,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0063"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [
+        "SYS-P014"
+      ],
+      "owner": "chem_compute_core,chem_compute_ops",
+      "title": "Implement object store abstraction",
+      "deliverable": "Add object store port for artifact bytes with content hashes, namespace policy, and authorization gate.",
+      "source_anchors": [
+        "03_执行与数据/11_对象存储_元数据库_向量索引落点规则.md:5",
+        "docs/14_REAL_COMPUTE_AUTHORIZATION.md",
+        "03_执行与数据/10_事件总线_队列主题_重放策略.md:14"
+      ],
+      "target_files": [
+        "packages/chem_compute_core/src/chem_compute_core/"
+      ],
+      "acceptance": "Object store fake tests prove content hash integrity and denied write behavior.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_core/tests -q"
+      ],
+      "hard_gate": "database_or_storage_write",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-12T12:55:16+08:00",
+        "completed_at": "2026-07-12T13:15:00+08:00",
+        "commit": "INIT-0263"
+      }
+    },
+    {
+      "task_id": "SYS-T0065",
+      "package_id": "SYS-P015",
+      "package_title": "Durable storage profiles and migrations",
+      "sequence_in_package": 4,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0064"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [
+        "SYS-P014"
+      ],
+      "owner": "chem_compute_core,chem_compute_ops",
+      "title": "Implement vector index persistence boundary",
+      "deliverable": "Add vector index write/read boundary for knowledge artifacts with provider registry and no-secret config.",
+      "source_anchors": [
+        "03_执行与数据/11_对象存储_元数据库_向量索引落点规则.md:5",
+        "docs/14_REAL_COMPUTE_AUTHORIZATION.md",
+        "03_执行与数据/10_事件总线_队列主题_重放策略.md:14"
+      ],
+      "target_files": [
+        "packages/chem_compute_knowledge/src/chem_compute_knowledge/",
+        "docs/execution/SOURCE_REGISTRY.md"
+      ],
+      "acceptance": "Vector index fake tests prove writes require configured local profile or authorization.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_knowledge/tests -q"
+      ],
+      "hard_gate": "database_or_storage_write",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-12T13:25:00+08:00",
+        "completed_at": "2026-07-12T13:45:00+08:00",
+        "commit": "INIT-0264"
+      }
+    },
+    {
+      "task_id": "SYS-T0066",
+      "package_id": "SYS-P016",
+      "package_title": "Operator CLI/API workflows",
+      "sequence_in_package": 1,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0042",
+        "SYS-T0047",
+        "SYS-T0052",
+        "SYS-T0057",
+        "SYS-T0065"
+      ],
+      "depends_on_packages": [
+        "SYS-P010",
+        "SYS-P011",
+        "SYS-P012",
+        "SYS-P013",
+        "SYS-P015"
+      ],
+      "parallel_with_packages": [
+        "SYS-P017"
+      ],
+      "owner": "chem_compute_cli,cross_package",
+      "title": "Audit CLI/API workflow gaps",
+      "deliverable": "Map current CLI commands to mission creation, decision review, submit, monitor, evidence inspect, report, and recovery workflows.",
+      "source_anchors": [
+        "03_执行与数据/13_chem-compute命令族目标映射.md:14",
+        "03_执行与数据/04_网页与服务接口层.md:3",
+        "03_执行与数据/09_入口动作映射_Web_API_CLI_Chat.md:3"
+      ],
+      "target_files": [
+        "packages/chem_compute_cli/src/chem_compute_cli/",
+        "packages/chem_compute_cli/tests/"
+      ],
+      "acceptance": "Audit lists missing commands, unsafe shortcuts, and output contract gaps.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_cli/tests -q"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-12T13:56:32+08:00",
+        "completed_at": "2026-07-12T14:06:15+08:00",
+        "commit": "INIT-0265"
+      }
+    },
+    {
+      "task_id": "SYS-T0067",
+      "package_id": "SYS-P016",
+      "package_title": "Operator CLI/API workflows",
+      "sequence_in_package": 2,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0066"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [
+        "SYS-P017"
+      ],
+      "owner": "chem_compute_cli,cross_package",
+      "title": "Implement mission and decision commands",
+      "deliverable": "Add CLI/API surfaces for creating missions, reviewing research decisions, and compiling TaskGraphs.",
+      "source_anchors": [
+        "03_执行与数据/13_chem-compute命令族目标映射.md:14",
+        "03_执行与数据/04_网页与服务接口层.md:3",
+        "03_执行与数据/09_入口动作映射_Web_API_CLI_Chat.md:3"
+      ],
+      "target_files": [
+        "packages/chem_compute_cli/src/chem_compute_cli/main.py"
+      ],
+      "acceptance": "CLI tests cover mission creation and decision review without side effects.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_cli/tests -q"
+      ],
+      "hard_gate": "public_contract_change",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-12T14:16:50+08:00",
+        "completed_at": "2026-07-12T14:25:11+08:00",
+        "commit": "INIT-0266"
+      }
+    },
+    {
+      "task_id": "SYS-T0068",
+      "package_id": "SYS-P016",
+      "package_title": "Operator CLI/API workflows",
+      "sequence_in_package": 3,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0067"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [
+        "SYS-P017"
+      ],
+      "owner": "chem_compute_cli,cross_package",
+      "title": "Implement submit, monitor, and cancel commands",
+      "deliverable": "Expose authorized submit, queue monitor, log inspect, cancel, and artifact collect commands.",
+      "source_anchors": [
+        "03_执行与数据/13_chem-compute命令族目标映射.md:14",
+        "03_执行与数据/04_网页与服务接口层.md:3",
+        "03_执行与数据/09_入口动作映射_Web_API_CLI_Chat.md:3"
+      ],
+      "target_files": [
+        "packages/chem_compute_cli/src/chem_compute_cli/main.py"
+      ],
+      "acceptance": "CLI tests prove submit is denied without authorization and monitor works on fake runner.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_cli/tests -q"
+      ],
+      "hard_gate": "authorization_behavior",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-12T14:34:14+08:00",
+        "completed_at": "2026-07-12T14:49:40+08:00",
+        "commit": "INIT-0267"
+      }
+    },
+    {
+      "task_id": "SYS-T0069",
+      "package_id": "SYS-P016",
+      "package_title": "Operator CLI/API workflows",
+      "sequence_in_package": 4,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0068"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [
+        "SYS-P017"
+      ],
+      "owner": "chem_compute_cli,cross_package",
+      "title": "Implement evidence and recovery commands",
+      "deliverable": "Expose evidence inspect, report preview, repair admission, repair verify, and reentry commands.",
+      "source_anchors": [
+        "03_执行与数据/13_chem-compute命令族目标映射.md:14",
+        "03_执行与数据/04_网页与服务接口层.md:3",
+        "03_执行与数据/09_入口动作映射_Web_API_CLI_Chat.md:3"
+      ],
+      "target_files": [
+        "packages/chem_compute_cli/src/chem_compute_cli/main.py"
+      ],
+      "acceptance": "CLI tests cover evidence refs, negative result, and repair path outputs.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_cli/tests -q"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-12T15:01:14+08:00",
+        "completed_at": "2026-07-12T15:13:17+08:00",
+        "commit": "INIT-0268"
+      }
+    },
+    {
+      "task_id": "SYS-T0070",
+      "package_id": "SYS-P017",
+      "package_title": "Reports, projections, release decisions, and negative results",
+      "sequence_in_package": 1,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0016",
+        "SYS-T0069"
+      ],
+      "depends_on_packages": [
+        "SYS-P004",
+        "SYS-P016"
+      ],
+      "parallel_with_packages": [
+        "SYS-P018"
+      ],
+      "owner": "chem_compute_ops,chem_compute_knowledge",
+      "title": "Audit projection and report gaps",
+      "deliverable": "Map current projection/report code to result levels, evidence levels, release decisions, and negative result structures.",
+      "source_anchors": [
+        "03_执行与数据/05_报告_展示_结果资格边界.md:3",
+        "07_附录/39_结果文案等级与禁止措辞模板.md:3",
+        "07_附录/41_negative_result文案与结构模板.md:3"
+      ],
+      "target_files": [
+        "packages/chem_compute_ops/src/chem_compute_ops/projection_surface.py",
+        "packages/chem_compute_knowledge/src/chem_compute_knowledge/"
+      ],
+      "acceptance": "Audit lists all overclaim risks and missing negative result paths.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_ops/tests/test_ops_projection_cli.py -q"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-12T15:52:26+08:00",
+        "completed_at": "2026-07-12T16:02:28+08:00",
+        "commit": "INIT-0269"
+      }
+    },
+    {
+      "task_id": "SYS-T0071",
+      "package_id": "SYS-P017",
+      "package_title": "Reports, projections, release decisions, and negative results",
+      "sequence_in_package": 2,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0070"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [
+        "SYS-P018"
+      ],
+      "owner": "chem_compute_ops,chem_compute_knowledge",
+      "title": "Implement release decision gate",
+      "deliverable": "Decide whether outputs can be draft, internal, publishable, rejected, or negative based on evidence package level.",
+      "source_anchors": [
+        "03_执行与数据/05_报告_展示_结果资格边界.md:3",
+        "07_附录/39_结果文案等级与禁止措辞模板.md:3",
+        "07_附录/41_negative_result文案与结构模板.md:3"
+      ],
+      "target_files": [
+        "packages/chem_compute_knowledge/src/chem_compute_knowledge/",
+        "packages/chem_compute_ops/src/chem_compute_ops/"
+      ],
+      "acceptance": "Tests prove weak evidence cannot become strong claims.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_knowledge/tests packages/chem_compute_ops/tests -q"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-12T16:12:22+08:00",
+        "completed_at": "2026-07-12T16:19:48+08:00",
+        "commit": "INIT-0270"
+      }
+    },
+    {
+      "task_id": "SYS-T0072",
+      "package_id": "SYS-P017",
+      "package_title": "Reports, projections, release decisions, and negative results",
+      "sequence_in_package": 3,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0071"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [
+        "SYS-P018"
+      ],
+      "owner": "chem_compute_ops,chem_compute_knowledge",
+      "title": "Implement negative result surface",
+      "deliverable": "Represent failed, inconclusive, rejected, and non-promotable results as first-class reportable outputs.",
+      "source_anchors": [
+        "03_执行与数据/05_报告_展示_结果资格边界.md:3",
+        "07_附录/39_结果文案等级与禁止措辞模板.md:3",
+        "07_附录/41_negative_result文案与结构模板.md:3"
+      ],
+      "target_files": [
+        "packages/chem_compute_ops/src/chem_compute_ops/projection_surface.py"
+      ],
+      "acceptance": "Negative result tests preserve reason, evidence, and next action.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_ops/tests/test_ops_projection_cli.py -q"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-12T16:27:19+08:00",
+        "completed_at": "2026-07-12T16:32:15+08:00",
+        "commit": "INIT-0271"
+      }
+    },
+    {
+      "task_id": "SYS-T0073",
+      "package_id": "SYS-P017",
+      "package_title": "Reports, projections, release decisions, and negative results",
+      "sequence_in_package": 4,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0072"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [
+        "SYS-P018"
+      ],
+      "owner": "chem_compute_ops,chem_compute_knowledge",
+      "title": "Implement final report projection",
+      "deliverable": "Generate report/projection objects with authoritative refs, result wording level, source citations, and prohibited-phrase guard.",
+      "source_anchors": [
+        "03_执行与数据/05_报告_展示_结果资格边界.md:3",
+        "07_附录/39_结果文案等级与禁止措辞模板.md:3",
+        "07_附录/41_negative_result文案与结构模板.md:3"
+      ],
+      "target_files": [
+        "packages/chem_compute_ops/src/chem_compute_ops/projection_surface.py"
+      ],
+      "acceptance": "Report tests reject wording that exceeds evidence level.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_ops/tests/test_ops_projection_cli.py -q"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-12T16:44:18+08:00",
+        "completed_at": "2026-07-12T16:50:52+08:00",
+        "commit": "INIT-0272"
+      }
+    },
+    {
+      "task_id": "SYS-T0074",
+      "package_id": "SYS-P018",
+      "package_title": "Production acceptance matrix and regression selectors",
+      "sequence_in_package": 1,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0042",
+        "SYS-T0047",
+        "SYS-T0052",
+        "SYS-T0057",
+        "SYS-T0073"
+      ],
+      "depends_on_packages": [
+        "SYS-P010",
+        "SYS-P011",
+        "SYS-P012",
+        "SYS-P013",
+        "SYS-P017"
+      ],
+      "parallel_with_packages": [
+        "SYS-P019"
+      ],
+      "owner": "cross_package",
+      "title": "Audit acceptance matrix gaps",
+      "deliverable": "Map acceptance matrix rows to existing tests, missing selectors, fixture-only evidence, and production validation evidence.",
+      "source_anchors": [
+        "08_实施规格/07_ACCEPTANCE_TEST_MATRIX.yaml",
+        "07_附录/19_示例payload库索引.md:3",
+        "07_附录/40_合法引用关系示例.md:3"
+      ],
+      "target_files": [
+        "docs/execution/TEST_EVIDENCE.md",
+        "packages/*/tests/"
+      ],
+      "acceptance": "Audit lists every missing production selector and every fixture-only selector.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\verify_repo_contracts.py"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-12T17:03:52+08:00",
+        "completed_at": "2026-07-12T17:10:33+08:00",
+        "commit": "INIT-0273"
+      }
+    },
+    {
+      "task_id": "SYS-T0075",
+      "package_id": "SYS-P018",
+      "package_title": "Production acceptance matrix and regression selectors",
+      "sequence_in_package": 2,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0074"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [
+        "SYS-P019"
+      ],
+      "owner": "cross_package",
+      "title": "Build acceptance selector tool",
+      "deliverable": "Add focused acceptance selector command for core, runner, VASP, Gaussian, MD, ML, campaign, CLI, and report paths.",
+      "source_anchors": [
+        "08_实施规格/07_ACCEPTANCE_TEST_MATRIX.yaml",
+        "07_附录/19_示例payload库索引.md:3",
+        "07_附录/40_合法引用关系示例.md:3"
+      ],
+      "target_files": [
+        "tools/",
+        "docs/execution/TEST_EVIDENCE.md"
+      ],
+      "acceptance": "Selector lists and executes the intended focused checks without full-suite default.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\verify_repo_contracts.py"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-12T17:19:40+08:00",
+        "completed_at": "2026-07-12T17:29:14+08:00",
+        "commit": "INIT-0274"
+      }
+    },
+    {
+      "task_id": "SYS-T0076",
+      "package_id": "SYS-P018",
+      "package_title": "Production acceptance matrix and regression selectors",
+      "sequence_in_package": 3,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0075"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [
+        "SYS-P019"
+      ],
+      "owner": "cross_package",
+      "title": "Complete fixture payload library",
+      "deliverable": "Ensure e2e payloads cover VASP, Gaussian, MD, ML, campaign, report, negative result, and authorization denial cases.",
+      "source_anchors": [
+        "08_实施规格/07_ACCEPTANCE_TEST_MATRIX.yaml",
+        "07_附录/19_示例payload库索引.md:3",
+        "07_附录/40_合法引用关系示例.md:3"
+      ],
+      "target_files": [
+        "packages/chem_compute_core/tests/",
+        "packages/*/tests/fixtures/"
+      ],
+      "acceptance": "Payload index tests prove every fixture has owner, expected behavior, and evidence level.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_core/tests/test_payload_library_index.py -q"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-12T17:45:18+08:00",
+        "completed_at": "2026-07-12T17:53:41+08:00",
+        "commit": "INIT-0275"
+      }
+    },
+    {
+      "task_id": "SYS-T0077",
+      "package_id": "SYS-P018",
+      "package_title": "Production acceptance matrix and regression selectors",
+      "sequence_in_package": 4,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0076"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [
+        "SYS-P019"
+      ],
+      "owner": "cross_package",
+      "title": "Record acceptance evidence policy",
+      "deliverable": "Document which selectors are fixture evidence, local smoke, authorized remote smoke, and production promotion evidence.",
+      "source_anchors": [
+        "08_实施规格/07_ACCEPTANCE_TEST_MATRIX.yaml",
+        "07_附录/19_示例payload库索引.md:3",
+        "07_附录/40_合法引用关系示例.md:3"
+      ],
+      "target_files": [
+        "docs/execution/TEST_EVIDENCE.md",
+        "docs/execution/CAPABILITY_REGISTRY.md"
+      ],
+      "acceptance": "Ledgers distinguish fixture pass from production promotion.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\check_text_files.py docs\\execution\\TEST_EVIDENCE.md docs\\execution\\CAPABILITY_REGISTRY.md"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-12T18:02:10+08:00",
+        "completed_at": "2026-07-12T18:04:30+08:00",
+        "commit": "INIT-0276"
+      }
+    },
+    {
+      "task_id": "SYS-T0078",
+      "package_id": "SYS-P019",
+      "package_title": "Authorized real-compute validation wave",
+      "sequence_in_package": 1,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0077"
+      ],
+      "depends_on_packages": [
+        "SYS-P018"
+      ],
+      "parallel_with_packages": [],
+      "owner": "cross_package",
+      "title": "Prepare real-compute authorization packets",
+      "deliverable": "Write separate authorization records for VASP, Gaussian, MD, and ML validation with budgets, commands, artifacts, and stop conditions.",
+      "source_anchors": [
+        "docs/14_REAL_COMPUTE_AUTHORIZATION.md",
+        "07_附录/35_VASP吸附能端到端样例包.md:5",
+        "07_附录/36_Gaussian机理端到端样例包.md:5",
+        "07_附录/37_MD扩散系数端到端样例包.md:5",
+        "07_附录/38_ML筛选与外部评估端到端样例包.md:13"
+      ],
+      "target_files": [
+        "examples/compute_authorizations/",
+        "docs/execution/COMPUTE_RUN_REGISTRY.md"
+      ],
+      "acceptance": "Authorization packets are complete and do not execute jobs.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\check_text_files.py docs\\execution\\COMPUTE_RUN_REGISTRY.md"
+      ],
+      "hard_gate": "real_compute_or_remote_mutation",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-12T18:13:08+08:00",
+        "completed_at": "2026-07-12T18:20:04+08:00",
+        "commit": "INIT-0277"
+      }
+    },
+    {
+      "task_id": "SYS-T0079",
+      "package_id": "SYS-P019",
+      "package_title": "Authorized real-compute validation wave",
+      "sequence_in_package": 2,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0078"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [],
+      "owner": "cross_package",
+      "title": "Run authorized VASP validation",
+      "deliverable": "Submit or dry-run authorized VASP validation according to the authorization record and capture scheduler/artifact evidence.",
+      "source_anchors": [
+        "docs/14_REAL_COMPUTE_AUTHORIZATION.md",
+        "07_附录/35_VASP吸附能端到端样例包.md:5",
+        "07_附录/36_Gaussian机理端到端样例包.md:5",
+        "07_附录/37_MD扩散系数端到端样例包.md:5",
+        "07_附录/38_ML筛选与外部评估端到端样例包.md:13"
+      ],
+      "target_files": [
+        "docs/execution/COMPUTE_RUN_REGISTRY.md",
+        "packages/chem_compute_vasp/"
+      ],
+      "acceptance": "Registry records job id, commands, artifacts, outcome, resource usage, and stop condition.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\verify_repo_contracts.py"
+      ],
+      "hard_gate": "real_compute_or_remote_mutation",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-12T18:31:02+08:00",
+        "completed_at": "2026-07-12T18:56:45+08:00",
+        "commit": "INIT-0278"
+      }
+    },
+    {
+      "task_id": "SYS-T0080",
+      "package_id": "SYS-P019",
+      "package_title": "Authorized real-compute validation wave",
+      "sequence_in_package": 3,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0079"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [],
+      "owner": "cross_package",
+      "title": "Run authorized Gaussian validation",
+      "deliverable": "Submit or dry-run authorized Gaussian validation according to the authorization record and capture scheduler/artifact evidence.",
+      "source_anchors": [
+        "docs/14_REAL_COMPUTE_AUTHORIZATION.md",
+        "07_附录/35_VASP吸附能端到端样例包.md:5",
+        "07_附录/36_Gaussian机理端到端样例包.md:5",
+        "07_附录/37_MD扩散系数端到端样例包.md:5",
+        "07_附录/38_ML筛选与外部评估端到端样例包.md:13"
+      ],
+      "target_files": [
+        "docs/execution/COMPUTE_RUN_REGISTRY.md",
+        "packages/chem_compute_gaussian/"
+      ],
+      "acceptance": "Registry records job id, commands, artifacts, outcome, resource usage, and stop condition.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\verify_repo_contracts.py"
+      ],
+      "hard_gate": "real_compute_or_remote_mutation",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-12T19:10:33+08:00",
+        "completed_at": "2026-07-12T19:43:30+08:00",
+        "commit": "INIT-0279"
+      }
+    },
+    {
+      "task_id": "SYS-T0081",
+      "package_id": "SYS-P019",
+      "package_title": "Authorized real-compute validation wave",
+      "sequence_in_package": 4,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0080"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [],
+      "owner": "cross_package",
+      "title": "Run authorized MD validation",
+      "deliverable": "Submit or dry-run authorized MD validation according to the authorization record and capture scheduler/artifact evidence.",
+      "source_anchors": [
+        "docs/14_REAL_COMPUTE_AUTHORIZATION.md",
+        "07_附录/35_VASP吸附能端到端样例包.md:5",
+        "07_附录/36_Gaussian机理端到端样例包.md:5",
+        "07_附录/37_MD扩散系数端到端样例包.md:5",
+        "07_附录/38_ML筛选与外部评估端到端样例包.md:13"
+      ],
+      "target_files": [
+        "docs/execution/COMPUTE_RUN_REGISTRY.md",
+        "packages/chem_compute_md/"
+      ],
+      "acceptance": "Registry records job id, commands, artifacts, outcome, resource usage, and stop condition.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\verify_repo_contracts.py"
+      ],
+      "hard_gate": "real_compute_or_remote_mutation",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-12T19:57:11+08:00",
+        "completed_at": "2026-07-12T20:21:50+08:00",
+        "commit": "INIT-0280"
+      }
+    },
+    {
+      "task_id": "SYS-T0082",
+      "package_id": "SYS-P019",
+      "package_title": "Authorized real-compute validation wave",
+      "sequence_in_package": 5,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0081"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [],
+      "owner": "cross_package",
+      "title": "Run authorized ML validation",
+      "deliverable": "Run authorized local or remote ML training/evaluation validation and capture model/evidence artifacts.",
+      "source_anchors": [
+        "docs/14_REAL_COMPUTE_AUTHORIZATION.md",
+        "07_附录/35_VASP吸附能端到端样例包.md:5",
+        "07_附录/36_Gaussian机理端到端样例包.md:5",
+        "07_附录/37_MD扩散系数端到端样例包.md:5",
+        "07_附录/38_ML筛选与外部评估端到端样例包.md:13"
+      ],
+      "target_files": [
+        "docs/execution/COMPUTE_RUN_REGISTRY.md",
+        "packages/chem_compute_ml/"
+      ],
+      "acceptance": "Registry records run id, commands, artifacts, outcome, resource usage, and stop condition.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\verify_repo_contracts.py"
+      ],
+      "hard_gate": "real_compute_or_remote_mutation",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-12T20:40:29+08:00",
+        "completed_at": "2026-07-12T20:46:14+08:00",
+        "commit": "INIT-0281"
+      }
+    },
+    {
+      "task_id": "SYS-T0083",
+      "package_id": "SYS-P020",
+      "package_title": "Capability promotion and production readiness closeout",
+      "sequence_in_package": 1,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0082"
+      ],
+      "depends_on_packages": [
+        "SYS-P019"
+      ],
+      "parallel_with_packages": [],
+      "owner": "cross_package",
+      "title": "Audit promotion readiness",
+      "deliverable": "Compare production validation evidence against capability registry promotion requirements and downstream usability claims.",
+      "source_anchors": [
+        "docs/execution/CAPABILITY_REGISTRY.md",
+        "docs/execution/TEST_EVIDENCE.md",
+        "07_附录/03_证据等级_结果等级_发布资格矩阵.md:3"
+      ],
+      "target_files": [
+        "docs/execution/CAPABILITY_REGISTRY.md",
+        "docs/execution/TEST_EVIDENCE.md"
+      ],
+      "acceptance": "Audit identifies promotable, blocked, and fixture-only capabilities.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\verify_repo_contracts.py"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-12T21:03:45+08:00",
+        "completed_at": "2026-07-12T21:11:26+08:00",
+        "commit": "INIT-0282"
+      }
+    },
+    {
+      "task_id": "SYS-T0084",
+      "package_id": "SYS-P020",
+      "package_title": "Capability promotion and production readiness closeout",
+      "sequence_in_package": 2,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0083"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [],
+      "owner": "cross_package",
+      "title": "Promote eligible capabilities",
+      "deliverable": "Update capability registry, interface/component registries, and ledgers only for capabilities with real evidence.",
+      "source_anchors": [
+        "docs/execution/CAPABILITY_REGISTRY.md",
+        "docs/execution/TEST_EVIDENCE.md",
+        "07_附录/03_证据等级_结果等级_发布资格矩阵.md:3"
+      ],
+      "target_files": [
+        "docs/execution/CAPABILITY_REGISTRY.md",
+        "docs/execution/INTERFACE_REGISTRY.md",
+        "docs/execution/COMPONENT_REGISTRY.md"
+      ],
+      "acceptance": "No capability is marked dependable upstream without evidence link.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\verify_repo_contracts.py"
+      ],
+      "hard_gate": "capability_promotion",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-12T21:19:06+08:00",
+        "completed_at": "2026-07-12T21:21:28+08:00",
+        "commit": "INIT-0283"
+      }
+    },
+    {
+      "task_id": "SYS-T0085",
+      "package_id": "SYS-P020",
+      "package_title": "Capability promotion and production readiness closeout",
+      "sequence_in_package": 3,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0084"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [],
+      "owner": "cross_package",
+      "title": "Write production runbook",
+      "deliverable": "Document operator workflow for mission creation, authorization, submit, monitor, recovery, report, and shutdown.",
+      "source_anchors": [
+        "docs/execution/CAPABILITY_REGISTRY.md",
+        "docs/execution/TEST_EVIDENCE.md",
+        "07_附录/03_证据等级_结果等级_发布资格矩阵.md:3"
+      ],
+      "target_files": [
+        "docs/execution/PRODUCTION_RUNBOOK.md"
+      ],
+      "acceptance": "Runbook has commands, expected evidence, stop conditions, and rollback notes.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\check_text_files.py docs\\execution\\PRODUCTION_RUNBOOK.md"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-12T21:32:21+08:00",
+        "completed_at": "2026-07-12T21:35:14+08:00",
+        "commit": "INIT-0284"
+      }
+    },
+    {
+      "task_id": "SYS-T0086",
+      "package_id": "SYS-P020",
+      "package_title": "Capability promotion and production readiness closeout",
+      "sequence_in_package": 4,
+      "status": "completed",
+      "depends_on_tasks": [
+        "SYS-T0085"
+      ],
+      "depends_on_packages": [],
+      "parallel_with_packages": [],
+      "owner": "cross_package",
+      "title": "Close system completion plan",
+      "deliverable": "Mark all SYS-P/SYS-T work complete only after evidence is recorded and repository contracts pass.",
+      "source_anchors": [
+        "docs/execution/CAPABILITY_REGISTRY.md",
+        "docs/execution/TEST_EVIDENCE.md",
+        "07_附录/03_证据等级_结果等级_发布资格矩阵.md:3"
+      ],
+      "target_files": [
+        "docs/execution/AGENT_SYSTEM_COMPLETION_PLAN.md",
+        "docs/execution/AGENT_SYSTEM_COMPLETION_QUEUE.md"
+      ],
+      "acceptance": "Final plan shows no open production tasks and cites commit/evidence for every batch.",
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\verify_repo_contracts.py"
+      ],
+      "hard_gate": "none",
+      "claim": {
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-12T21:44:09+08:00",
+        "completed_at": "2026-07-12T21:44:09+08:00",
+        "commit": "INIT-0285"
+      }
+    }
+  ]
+}

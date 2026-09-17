@@ -5,6 +5,12 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from chem_compute_core.authorization import (
+    AuthorizationTicketIssueRequest,
+    AuthorizationTicketModel,
+    build_compute_authorization_from_ticket,
+    issue_authorization_ticket_from_decision,
+)
 from chem_compute_core.contracts import (
     ArtifactReceipt,
     CalculationTask,
@@ -45,6 +51,14 @@ def build_campaign_dry_run_cli_payload(
     task_id: str,
     requested_properties: list[str] | None = None,
     workdir: Path,
+    task_center_readiness: Any | None = None,
+    vasp_input_preview: Any | None = None,
+    vasp_materialization_authorization_preview: Any | None = None,
+    vasp_materialization_authorization: ComputeAuthorization | None = None,
+    vasp_preview_readiness_gate: Any | None = None,
+    runner_authorization_ticket: AuthorizationTicketModel | None = None,
+    runner_authorization_operator: str | None = None,
+    runner_authorization_purpose: str | None = None,
 ) -> dict[str, Any]:
     literature = CrossrefDryRunAdapter().search_works(query=literature_query, rows=literature_rows)
     task_requested_properties = (
@@ -70,12 +84,26 @@ def build_campaign_dry_run_cli_payload(
             task=task,
             engine_id=engine.engine_id,
             claim_text=claim_text,
+            task_center_readiness=task_center_readiness,
+            vasp_input_preview=vasp_input_preview,
+            vasp_materialization_authorization_preview=(
+                vasp_materialization_authorization_preview
+            ),
+            vasp_materialization_authorization=vasp_materialization_authorization,
+            vasp_preview_readiness_gate=vasp_preview_readiness_gate,
+            runner_authorization_ticket=runner_authorization_ticket,
+            runner_authorization_operator=runner_authorization_operator,
+            runner_authorization_purpose=runner_authorization_purpose,
         ),
         plugin_registry=registry,
         runner=runner,
-        authorization=_dry_run_authorization(
-            campaign_id=campaign_id,
-            engine_id=engine.engine_id,
+        authorization=(
+            None
+            if runner_authorization_ticket is not None
+            else _dry_run_authorization(
+                campaign_id=campaign_id,
+                engine_id=engine.engine_id,
+            )
         ),
         workdir=workdir,
     )
@@ -85,7 +113,7 @@ def build_campaign_dry_run_cli_payload(
         claim=receipt.draft_claim,
         policy=receipt.claim_release_policy,
     )
-    return {
+    payload = {
         "schema_version": "chem_compute.cli.campaign_dry_run.v1",
         "campaign_id": receipt.campaign_id,
         "hypothesis": {
@@ -144,6 +172,9 @@ def build_campaign_dry_run_cli_payload(
             "task_id": receipt.input_bundle.task_id,
             "workdir": str(receipt.input_bundle.workdir),
             "command_preview": list(receipt.input_bundle.command_preview),
+            "file_manifest": [
+                file.model_dump(mode="json") for file in receipt.input_bundle.file_manifest
+            ],
             "artifact_count": len(receipt.input_bundle.artifact_refs),
         },
         "validation_gate": _gate_result_payload(receipt.validation_gate),
@@ -151,10 +182,19 @@ def build_campaign_dry_run_cli_payload(
             "authorization": _gate_result_payload(receipt.run_receipt.authorization_gate),
             "resource_budget": _gate_result_payload(receipt.run_receipt.resource_budget_gate),
         },
+        "runner_admission": _runner_admission_preview_payload(
+            receipt.run_receipt.admission_preview
+        ),
         "run": {
             "run_id": receipt.run_receipt.handle.run_id,
             "runner_profile": receipt.run_receipt.handle.runner_profile_id,
             "status": _string_value(receipt.run_receipt.completed_observation.status),
+            "authorization_receipt": receipt.run_receipt.authorization_receipt.model_dump(
+                mode="json"
+            ),
+            "authorization_receipt_ref": _domain_ref_payload(
+                receipt.run_receipt.authorization_receipt.ref()
+            ),
             "observations": {
                 "submitted": _run_observation_payload(receipt.run_receipt.submitted_observation),
                 "completed": _run_observation_payload(receipt.run_receipt.completed_observation),
@@ -214,6 +254,9 @@ def build_campaign_dry_run_cli_payload(
             "claim_support_gate": _gate_result_payload(projection.claim_support_gate),
             "limitations": list(projection.limitations),
         },
+        "local_evidence_package": _local_evidence_package_payload(
+            receipt.local_evidence_package
+        ),
         "safety": {
             "external_compute": False,
             "network_provider_call": False,
@@ -221,6 +264,35 @@ def build_campaign_dry_run_cli_payload(
             "claim_release": "draft_only",
         },
     }
+    if receipt.task_center_readiness is not None:
+        payload["task_center_readiness"] = _task_center_readiness_payload(
+            receipt.task_center_readiness
+        )
+    if receipt.vasp_input_preview is not None:
+        payload["vasp_input_preview"] = _vasp_input_preview_payload(
+            receipt.vasp_input_preview
+        )
+    if receipt.vasp_input_bundle_preview is not None:
+        payload["vasp_input_bundle_preview"] = dict(
+            receipt.evidence_record.metadata["vasp_input_bundle_preview"]
+        )
+    if receipt.vasp_materialization_authorization_preview is not None:
+        payload["vasp_materialization_authorization_preview"] = dict(
+            receipt.evidence_record.metadata[
+                "vasp_materialization_authorization_preview"
+            ]
+        )
+    if receipt.vasp_final_input_materialization_preflight is not None:
+        payload["vasp_final_input_materialization_preflight"] = dict(
+            receipt.evidence_record.metadata[
+                "vasp_final_input_materialization_preflight"
+            ]
+        )
+    if "vasp_preflight_runner_admission_gate" in receipt.evidence_record.metadata:
+        payload["vasp_preflight_runner_admission_gate"] = dict(
+            receipt.evidence_record.metadata["vasp_preflight_runner_admission_gate"]
+        )
+    return payload
 
 
 def build_campaign_dry_run_cli_payload_from_spec(
@@ -255,20 +327,38 @@ def build_campaign_dry_run_cli_payload_from_spec(
 
 
 def _dry_run_authorization(*, campaign_id: str, engine_id: str) -> ComputeAuthorization:
-    return ComputeAuthorization(
-        authorization_id=f"auth.cli.{_slug(campaign_id)}.dry_run",
-        operator="chem-compute-cli",
-        purpose="Emit a CLI campaign dry-run receipt without external compute.",
-        allowed_plugins=[engine_id],
-        allowed_runner_profiles=["local.noop"],
-        allowed_commands=_vasp_dry_run_command_preview(),
-        max_walltime_minutes=5,
-        expires_at=datetime.now(UTC) + timedelta(hours=1),
-        stop_conditions=[
-            "any external command requested",
-            "any network provider call requested",
-            "any persistent store write requested",
-        ],
+    operator = "chem-compute-cli"
+    purpose = "Emit a CLI campaign dry-run receipt without external compute."
+    stop_conditions = [
+        "any external command requested",
+        "any network provider call requested",
+        "any persistent store write requested",
+    ]
+    ticket = issue_authorization_ticket_from_decision(
+        AuthorizationTicketIssueRequest(
+            authorization_ticket_id=f"auth.ticket.cli.{_slug(campaign_id)}.dry_run",
+            approval_decision_ref=f"approval.decision.cli.{_slug(campaign_id)}.dry_run",
+            side_effect_level="P4",
+            allowed_actions=["noop_runner_admission"],
+            runner_profile_refs=["local.noop"],
+            allowed_commands=_vasp_dry_run_command_preview(),
+            resource_limits={
+                "plugins": [engine_id],
+                "max_walltime_minutes": 5,
+                "max_nodes": 0,
+                "max_cpus": 0,
+                "max_gpus": 0,
+                "max_storage_gb": 0.0,
+            },
+            target_environment="local",
+            stop_conditions=stop_conditions,
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
+        )
+    )
+    return build_compute_authorization_from_ticket(
+        ticket,
+        operator=operator,
+        purpose=purpose,
     )
 
 
@@ -279,7 +369,7 @@ def _vasp_dry_run_command_preview() -> list[str]:
     return [
         f"dry-run: render VASP input skeleton for profile {VASP_DRY_RUN_METHOD_PROFILE.profile_id}",
         *[f"required-input: {name}" for name in required_inputs],
-        "no-real-compute: VASP execution is delegated to an authorized Runner",
+        "no-real-compute: VASP execution is delegated to an authorized RunnerPort",
     ]
 
 
@@ -415,9 +505,79 @@ def _compute_run_registry_entry_payload(entry: ComputeRunRegistryEntry) -> dict[
         "finished": entry.finished.isoformat(),
         "status": _string_value(entry.status),
         "artifact_ids": list(entry.artifact_ids),
+        "authorization_receipt_ref": entry.authorization_receipt_ref,
         "notes": entry.notes,
         "markdown_row": entry.to_markdown_row(),
     }
+
+
+def _local_evidence_package_payload(packet: Any) -> dict[str, object]:
+    payload = {
+        "packet_id": packet.packet_id,
+        "evidence_ref": _domain_ref_payload(packet.evidence_record.ref()),
+        "artifact_refs": [
+            _domain_ref_payload(ref) for ref in packet.evidence_record.artifact_refs
+        ],
+        "provenance_event_refs": [
+            _domain_ref_payload(ref)
+            for ref in packet.evidence_record.provenance_event_refs
+        ],
+        "context_refs": [_domain_ref_payload(ref) for ref in packet.context_refs],
+        "boundary_flags": dict(packet.context_metadata.get("boundary_flags", {})),
+        "limitations": list(packet.evidence_record.limitations),
+    }
+    context_metadata = {}
+    for key in (
+        "vasp_input_bundle_preview",
+        "vasp_materialization_authorization_preview",
+        "vasp_final_input_materialization_preflight",
+        "vasp_preflight_runner_admission_gate",
+    ):
+        if key in packet.context_metadata:
+            context_metadata[key] = packet.context_metadata[key]
+    if context_metadata:
+        payload["context_metadata"] = context_metadata
+    return payload
+
+
+def _runner_admission_preview_payload(preview: Any) -> dict[str, object]:
+    return {
+        "admission_id": preview.admission_id,
+        "task_id": preview.task_id,
+        "authorization_id": preview.authorization_id,
+        "runner_profile_id": preview.runner_profile_id,
+        "plugin_id": preview.plugin_id,
+        "command_preview": list(preview.command_preview),
+        "authorization_gate": _gate_result_payload(preview.authorization_gate),
+        "authorization_receipt_ref": _domain_ref_payload(
+            preview.authorization_receipt_ref
+        ),
+        "resource_budget_gate": _gate_result_payload(preview.resource_budget_gate),
+        "admission_state": preview.admission_state,
+        "dispatch_permitted": preview.dispatch_permitted,
+        "external_compute": preview.external_compute,
+        "runner_submit_performed": preview.runner_submit_performed,
+        "qualification_ceiling": preview.qualification_ceiling,
+        "blockers": list(preview.blockers),
+        "next_actions": list(preview.next_actions),
+        "forbidden_outputs": list(preview.forbidden_outputs),
+    }
+
+
+def _task_center_readiness_payload(readiness: Any) -> dict[str, object]:
+    if hasattr(readiness, "model_dump"):
+        return readiness.model_dump(mode="json")
+    if isinstance(readiness, Mapping):
+        return dict(readiness)
+    return dict(getattr(readiness, "__dict__", {}))
+
+
+def _vasp_input_preview_payload(preview: Any) -> dict[str, object]:
+    if hasattr(preview, "model_dump"):
+        return preview.model_dump(mode="json")
+    if isinstance(preview, Mapping):
+        return dict(preview)
+    return dict(getattr(preview, "__dict__", {}))
 
 
 def _claim_release_policy_payload(policy: ClaimReleasePolicy) -> dict[str, object]:

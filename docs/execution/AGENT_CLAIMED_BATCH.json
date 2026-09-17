@@ -1,0 +1,665 @@
+{
+  "batch_id": "PLAN-B016",
+  "title": "Audit artifacts, raw inventories, indexed-missing reconciliation, and maintenance",
+  "phase": "P16_maintenance_reconciliation",
+  "status": "completed",
+  "claim_status": "completed",
+  "claimed_by": "",
+  "claimed_at": "2026-07-09T19:46:43+00:00",
+  "completed_by": "",
+  "completed_at": "2026-07-09T19:55:38+00:00",
+  "depends_on": [
+    "PLAN-B001",
+    "PLAN-B014"
+  ],
+  "parallel_with": [],
+  "owner": "cross_package",
+  "goal": "Reconcile raw audits and stale index entries after implementation paths are stable.",
+  "source_precision_tasks": [
+    "TASK-001-core-001",
+    "TASK-002-core-002",
+    "TASK-003-core-003",
+    "TASK-004-campaign-001",
+    "TASK-005-lit-001",
+    "TASK-006-ops-001",
+    "TASK-007-know-001",
+    "TASK-011-ml-001",
+    "TASK-008-vasp-001",
+    "TASK-009-gaussian-001",
+    "TASK-010-md-001",
+    "TASK-012-vasp-002"
+  ],
+  "source_document_tasks": [
+    "DESIGN-DOC-0121",
+    "DESIGN-DOC-0122",
+    "DESIGN-DOC-0123",
+    "DESIGN-DOC-0124",
+    "DESIGN-DOC-0125",
+    "DESIGN-DOC-0126",
+    "DESIGN-DOC-0127",
+    "DESIGN-DOC-0128",
+    "DESIGN-DOC-0129",
+    "DESIGN-DOC-0130",
+    "DESIGN-DOC-0131",
+    "DESIGN-DOC-0132",
+    "DESIGN-DOC-0133",
+    "DESIGN-DOC-0134",
+    "DESIGN-DOC-0135",
+    "DESIGN-DOC-0136",
+    "DESIGN-DOC-0137",
+    "DESIGN-DOC-0138",
+    "DESIGN-DOC-0139",
+    "DESIGN-DOC-0140",
+    "DESIGN-DOC-0141",
+    "DESIGN-DOC-0142",
+    "DESIGN-DOC-0143",
+    "DESIGN-DOC-0144",
+    "DESIGN-DOC-0145",
+    "DESIGN-DOC-0146",
+    "DESIGN-DOC-0147",
+    "DESIGN-DOC-0148",
+    "DESIGN-DOC-0149",
+    "DESIGN-DOC-0150",
+    "DESIGN-DOC-0185",
+    "DESIGN-DOC-0218",
+    "DESIGN-DOC-0219",
+    "DESIGN-DOC-0221"
+  ],
+  "source_section_tasks": [
+    "DESIGN-SEC-03013",
+    "DESIGN-SEC-03014",
+    "DESIGN-SEC-03015",
+    "DESIGN-SEC-03016",
+    "DESIGN-SEC-03017",
+    "DESIGN-SEC-03018",
+    "DESIGN-SEC-03019",
+    "DESIGN-SEC-03020",
+    "DESIGN-SEC-03021",
+    "DESIGN-SEC-03022",
+    "DESIGN-SEC-03023",
+    "DESIGN-SEC-03024",
+    "DESIGN-SEC-03025",
+    "DESIGN-SEC-03026",
+    "DESIGN-SEC-03027",
+    "DESIGN-SEC-03028",
+    "DESIGN-SEC-03029",
+    "DESIGN-SEC-03030",
+    "DESIGN-SEC-03031",
+    "DESIGN-SEC-03032",
+    "DESIGN-SEC-03033",
+    "DESIGN-SEC-03034",
+    "DESIGN-SEC-04345",
+    "DESIGN-SEC-04346",
+    "DESIGN-SEC-04347",
+    "DESIGN-SEC-04348",
+    "DESIGN-SEC-04349",
+    "DESIGN-SEC-04350",
+    "DESIGN-SEC-04363",
+    "DESIGN-SEC-04364",
+    "DESIGN-SEC-04365",
+    "DESIGN-SEC-04366",
+    "DESIGN-SEC-04367",
+    "DESIGN-SEC-04368",
+    "DESIGN-SEC-04369",
+    "DESIGN-SEC-04370",
+    "DESIGN-SEC-04371",
+    "DESIGN-SEC-04372"
+  ],
+  "source_paths": [
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/MCP_DEPENDENCY_DELTA_2026-06-23.json",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/MCP_DEPENDENCY_DELTA_2026-06-23.md",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/MCP_DEPENDENCY_DELTA_2026-06-27.json",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/MCP_DEPENDENCY_DELTA_2026-06-27.md",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/TOOL_AUDIT.md",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/chem-tools-bin.json",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/chem-tools-inventory.json",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/cluster-yzw-audit.txt",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/codex-config-files.json",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/codex-plugin-cache.json",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/codex-roots.json",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/codex-skills.json",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/language-runtime-versions.json",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/python-envs-summary.json",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/python-envs-summary.txt",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/python-freeze-main-python.txt",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/python-packages-main-python.json",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/windows-app-paths.json",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/windows-application-entrypoints-focused.json",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/windows-application-entrypoints-summary.json",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/windows-application-entrypoints.json",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/windows-commands.json",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/windows-commands.txt",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/windows-directories.json",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/windows-filesystem-app-candidates.json",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/windows-filesystem-focused-apps.json",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/windows-installed-apps.json",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/windows-shortcuts-resolved.json",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/wsl-audit.json",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/wsl-audit.txt",
+    "08_实施规格/00_SPEC_INDEX.yaml",
+    "08_实施规格/09_ENHANCEMENT_RANKING.md",
+    "08_实施规格/IMPLEMENTATION_QUEUE.yaml",
+    "08_实施规格/VERSION_DRIFT_MAINTENANCE.md"
+  ],
+  "evidence_refs": [
+    {
+      "document_task_id": "DESIGN-DOC-0121",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/MCP_DEPENDENCY_DELTA_2026-06-23.json",
+      "source_state": "indexed_missing",
+      "title": "DEPENDENCY DELTA 2026-06-23",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0122",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/MCP_DEPENDENCY_DELTA_2026-06-23.md",
+      "source_state": "indexed_present",
+      "title": "DEPENDENCY DELTA 2026-06-23",
+      "section_task_count": 1,
+      "read_sections_first": [
+        {
+          "section_task_id": "DESIGN-SEC-03013",
+          "line": 5,
+          "level": 2,
+          "title": "lmdb 2.2.1"
+        }
+      ]
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0123",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/MCP_DEPENDENCY_DELTA_2026-06-27.json",
+      "source_state": "indexed_missing",
+      "title": "DEPENDENCY DELTA 2026-06-27",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0124",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/MCP_DEPENDENCY_DELTA_2026-06-27.md",
+      "source_state": "indexed_present",
+      "title": "DEPENDENCY DELTA 2026-06-27",
+      "section_task_count": 8,
+      "read_sections_first": [
+        {
+          "section_task_id": "DESIGN-SEC-03014",
+          "line": 5,
+          "level": 2,
+          "title": "pyprocar dedicated env"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-03015",
+          "line": 13,
+          "level": 2,
+          "title": "main-python note"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-03016",
+          "line": 21,
+          "level": 2,
+          "title": "MiKTeX"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-03017",
+          "line": 27,
+          "level": 2,
+          "title": "main-python cclib"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-03018",
+          "line": 35,
+          "level": 2,
+          "title": "main-python Open Babel Python binding"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-03019",
+          "line": 44,
+          "level": 2,
+          "title": "yzw-cluster Gaussian utility smoke"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-03020",
+          "line": 52,
+          "level": 2,
+          "title": "main-python Gaussian/QC light helpers"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-03021",
+          "line": 60,
+          "level": 2,
+          "title": "optking dedicated QC env"
+        }
+      ]
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0125",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/TOOL_AUDIT.md",
+      "source_state": "indexed_present",
+      "title": "tool audit raw: TOOL_AUDIT.md",
+      "section_task_count": 13,
+      "read_sections_first": [
+        {
+          "section_task_id": "DESIGN-SEC-03022",
+          "line": 8,
+          "level": 2,
+          "title": "How To Use This Document"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-03023",
+          "line": 12,
+          "level": 2,
+          "title": "High-Level Summary"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-03024",
+          "line": 25,
+          "level": 2,
+          "title": "Command Entry Points"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-03025",
+          "line": 70,
+          "level": 2,
+          "title": "D Drive Chemistry Tools"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-03026",
+          "line": 105,
+          "level": 2,
+          "title": "Python Environments"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-03027",
+          "line": 132,
+          "level": 2,
+          "title": "Language Runtimes"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-03028",
+          "line": 148,
+          "level": 2,
+          "title": "WSL Ubuntu"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-03029",
+          "line": 171,
+          "level": 2,
+          "title": "Codex Skills, Plugins, MCP, Apps"
+        }
+      ]
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0126",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/chem-tools-bin.json",
+      "source_state": "indexed_missing",
+      "title": "tool audit raw: chem-tools-bin.json",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0127",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/chem-tools-inventory.json",
+      "source_state": "indexed_missing",
+      "title": "tool audit raw: chem-tools-inventory.json",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0128",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/cluster-yzw-audit.txt",
+      "source_state": "indexed_missing",
+      "title": "tool audit raw: cluster-yzw-audit.txt",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0129",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/codex-config-files.json",
+      "source_state": "indexed_missing",
+      "title": "tool audit raw: codex-config-files.json",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0130",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/codex-plugin-cache.json",
+      "source_state": "indexed_missing",
+      "title": "tool audit raw: codex-plugin-cache.json",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0131",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/codex-roots.json",
+      "source_state": "indexed_missing",
+      "title": "tool audit raw: codex-roots.json",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0132",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/codex-skills.json",
+      "source_state": "indexed_missing",
+      "title": "tool audit raw: codex-skills.json",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0133",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/language-runtime-versions.json",
+      "source_state": "indexed_missing",
+      "title": "tool audit raw: language-runtime-versions.json",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0134",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/python-envs-summary.json",
+      "source_state": "indexed_missing",
+      "title": "tool audit raw: python-envs-summary.json",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0135",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/python-envs-summary.txt",
+      "source_state": "indexed_missing",
+      "title": "tool audit raw: python-envs-summary.txt",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0136",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/python-freeze-main-python.txt",
+      "source_state": "indexed_missing",
+      "title": "tool audit raw: python-freeze-main-python.txt",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0137",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/python-packages-main-python.json",
+      "source_state": "indexed_missing",
+      "title": "tool audit raw: python-packages-main-python.json",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0138",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/windows-app-paths.json",
+      "source_state": "indexed_missing",
+      "title": "tool audit raw: windows-app-paths.json",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0139",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/windows-application-entrypoints-focused.json",
+      "source_state": "indexed_missing",
+      "title": "tool audit raw: windows-application-entrypoints-focused.json",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0140",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/windows-application-entrypoints-summary.json",
+      "source_state": "indexed_missing",
+      "title": "tool audit raw: windows-application-entrypoints-summary.json",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0141",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/windows-application-entrypoints.json",
+      "source_state": "indexed_missing",
+      "title": "tool audit raw: windows-application-entrypoints.json",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0142",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/windows-commands.json",
+      "source_state": "indexed_missing",
+      "title": "tool audit raw: windows-commands.json",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0143",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/windows-commands.txt",
+      "source_state": "indexed_missing",
+      "title": "tool audit raw: windows-commands.txt",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0144",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/windows-directories.json",
+      "source_state": "indexed_missing",
+      "title": "tool audit raw: windows-directories.json",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0145",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/windows-filesystem-app-candidates.json",
+      "source_state": "indexed_missing",
+      "title": "tool audit raw: windows-filesystem-app-candidates.json",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0146",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/windows-filesystem-focused-apps.json",
+      "source_state": "indexed_missing",
+      "title": "tool audit raw: windows-filesystem-focused-apps.json",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0147",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/windows-installed-apps.json",
+      "source_state": "indexed_missing",
+      "title": "tool audit raw: windows-installed-apps.json",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0148",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/windows-shortcuts-resolved.json",
+      "source_state": "indexed_missing",
+      "title": "tool audit raw: windows-shortcuts-resolved.json",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0149",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/wsl-audit.json",
+      "source_state": "indexed_missing",
+      "title": "tool audit raw: wsl-audit.json",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0150",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/wsl-audit.txt",
+      "source_state": "indexed_missing",
+      "title": "tool audit raw: wsl-audit.txt",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0185",
+      "source_path": "08_实施规格/00_SPEC_INDEX.yaml",
+      "source_state": "indexed_present",
+      "title": "00_SPEC_INDEX",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0218",
+      "source_path": "08_实施规格/09_ENHANCEMENT_RANKING.md",
+      "source_state": "indexed_present",
+      "title": "Enhancement Ranking and Added Entrypoints",
+      "section_task_count": 6,
+      "read_sections_first": [
+        {
+          "section_task_id": "DESIGN-SEC-04345",
+          "line": 3,
+          "level": 2,
+          "title": "设计"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-04346",
+          "line": 5,
+          "level": 3,
+          "title": "1. 收益排序"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-04347",
+          "line": 12,
+          "level": 3,
+          "title": "2. 新增文件"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-04348",
+          "line": 19,
+          "level": 3,
+          "title": "3. 使用顺序"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-04349",
+          "line": 30,
+          "level": 2,
+          "title": "执行清单"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-04350",
+          "line": 38,
+          "level": 2,
+          "title": "验收记录"
+        }
+      ]
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0219",
+      "source_path": "08_实施规格/IMPLEMENTATION_QUEUE.yaml",
+      "source_state": "indexed_present",
+      "title": "IMPLEMENTATION_QUEUE",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0221",
+      "source_path": "08_实施规格/VERSION_DRIFT_MAINTENANCE.md",
+      "source_state": "indexed_present",
+      "title": "Version Drift Maintenance Rules",
+      "section_task_count": 10,
+      "read_sections_first": [
+        {
+          "section_task_id": "DESIGN-SEC-04363",
+          "line": 3,
+          "level": 2,
+          "title": "设计"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-04364",
+          "line": 5,
+          "level": 3,
+          "title": "1. 是什么"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-04365",
+          "line": 9,
+          "level": 3,
+          "title": "2. 为什么存在"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-04366",
+          "line": 13,
+          "level": 3,
+          "title": "3. 同步分级"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-04367",
+          "line": 21,
+          "level": 3,
+          "title": "3A. 触发式维护文件"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-04368",
+          "line": 59,
+          "level": 3,
+          "title": "4. 最小提交检查"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-04369",
+          "line": 89,
+          "level": 3,
+          "title": "5. 更新顺序"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-04370",
+          "line": 103,
+          "level": 3,
+          "title": "6. 禁止的维护写法"
+        }
+      ]
+    }
+  ],
+  "target_files": [
+    "packages/chem_compute_core/src/chem_compute_core/models_state.py",
+    "packages/chem_compute_campaign/src/chem_compute_campaign/models.py",
+    "packages/chem_compute_campaign/src/chem_compute_campaign/task_graph.py",
+    "packages/chem_compute_core/src/chem_compute_core/authorization.py",
+    "packages/chem_compute_core/src/chem_compute_core/artifact_provenance.py",
+    "packages/chem_compute_core/src/chem_compute_core/provenance_events.py",
+    "packages/chem_compute_campaign/src/chem_compute_campaign/mission_service.py",
+    "packages/chem_compute_lit/src/chem_compute_lit/source_route.py",
+    "packages/chem_compute_lit/src/chem_compute_lit/source_quality.py",
+    "packages/chem_compute_ops/src/chem_compute_ops/repair_ops.py",
+    "packages/chem_compute_core/src/chem_compute_core/repair_contracts.py",
+    "packages/chem_compute_knowledge/src/chem_compute_knowledge/evidence_service.py",
+    "packages/chem_compute_knowledge/src/chem_compute_knowledge/claim_service.py",
+    "packages/chem_compute_ml/src/chem_compute_ml/dataset_ops.py",
+    "packages/chem_compute_vasp/src/chem_compute_vasp/task_families.py",
+    "packages/chem_compute_gaussian/src/chem_compute_gaussian/route_compile.py",
+    "packages/chem_compute_md/src/chem_compute_md/backend_select.py",
+    "packages/chem_compute_md/src/chem_compute_md/protocol_compile.py",
+    "packages/chem_compute_vasp/src/chem_compute_vasp/input_compile.py",
+    "docs/execution/",
+    "packages/"
+  ],
+  "validation_commands": [
+    "uv run pytest packages/chem_compute_core/tests/test_authoritative_state_models.py -q",
+    "uv run pytest packages/chem_compute_core/tests/test_authorization_ticket.py -q",
+    "uv run pytest packages/chem_compute_core/tests/test_artifact_provenance_receipt.py -q",
+    "uv run pytest packages/chem_compute_campaign/tests/test_mission_service.py -q",
+    "uv run pytest packages/chem_compute_lit/tests/test_source_route.py -q",
+    "uv run pytest packages/chem_compute_ops/tests/test_repair_admission.py -q",
+    "uv run pytest packages/chem_compute_knowledge/tests/test_evidence_and_claim_basics.py -q",
+    "uv run pytest packages/chem_compute_ml/tests/test_dataset_freeze.py -q",
+    "uv run pytest packages/chem_compute_vasp/tests/test_task_family_intake.py -q",
+    "uv run pytest packages/chem_compute_gaussian/tests/test_route_preview.py -q",
+    "uv run pytest packages/chem_compute_md/tests/test_backend_preview.py -q",
+    "uv run pytest packages/chem_compute_vasp/tests/test_input_preview_compile.py -q"
+  ],
+  "acceptance": "finish batch goal, update exact batch status, and pass listed validation commands",
+  "stop_conditions": [
+    "acceptance matrix entry missing",
+    "slice function signature missing",
+    "legacy anchor unresolved",
+    "OSS version/license verification required for dependency use",
+    "implementation attempts promotion or final success wording",
+    "implementation turns dataset freeze or model prediction into route selection, validation, or scientific claim without ResearchDecisionPackage",
+    "implementation accepts raw Mission, CLI JSON, web form, MCP output, or fixed VASP template without ResearchDecisionPackage refs",
+    "implementation accepts raw Mission, CLI JSON, web form, MCP output, or fixed Gaussian template without ResearchDecisionPackage refs",
+    "implementation accepts raw Mission, CLI JSON, web form, MCP output, or fixed MD template without ResearchDecisionPackage refs",
+    "implementation compiles final INCAR/KPOINTS/POSCAR/POTCAR roles without MethodDecision, ModelingDecision, and ParameterDecisionSet refs",
+    "public_contract_change_without_registry_update",
+    "scientific_default_change_without_method_profile",
+    "authorization_or_real_compute_without_compute_record",
+    "legacy_or_oss_reuse_without_decision_record"
+  ],
+  "claim_command": "python tools/agent_task_queue.py claim --batch-id PLAN-B016 --write",
+  "complete_command": "python tools/agent_task_queue.py complete --batch-id PLAN-B016 --write"
+}

@@ -1,0 +1,2594 @@
+from __future__ import annotations
+
+import importlib.util
+import json
+import sys
+from pathlib import Path
+
+from _mcp_test_helpers import (
+    call_mcp_tool,
+    initialize_mcp,
+    mcp_request,
+    start_mcp_server,
+    write_adsorption_vasp_input_set,
+    write_completed_vasp_task,
+)
+
+_CHEM_MCP_SERVER = None
+
+
+def load_chem_mcp_server():
+    global _CHEM_MCP_SERVER
+    if _CHEM_MCP_SERVER is not None:
+        return _CHEM_MCP_SERVER
+    tools_mcp_root = Path(__file__).resolve().parents[3] / "tools" / "mcp"
+    sys.path.insert(0, str(tools_mcp_root))
+    spec = importlib.util.spec_from_file_location(
+        "test_chem_mcp_server", tools_mcp_root / "chem_mcp_server.py"
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    _CHEM_MCP_SERVER = module
+    return module
+
+
+def router_stub_result(mcp_server, arguments, result):
+    tool = str(arguments.get("tool") or "")
+    server = str(arguments.get("server") or "")
+    outcome = {
+        "requested_tool": tool,
+        "canonical_tool": tool,
+        "compatibility_alias_used": False,
+        "handler_executed": True,
+        "call_status": "ok",
+        "result_status": mcp_server.mcp_business_result_status(result),
+        "payload": result,
+        "error": None,
+    }
+    return mcp_server.mcp_invocation_envelope(
+        outcome,
+        server=server,
+        requested_server=server,
+        server_alias_used=None,
+    )
+
+
+def router_stub_error(mcp_server, arguments, *, exception_type):
+    tool = str(arguments.get("tool") or "")
+    server = str(arguments.get("server") or "")
+    outcome = {
+        "requested_tool": tool,
+        "canonical_tool": tool,
+        "compatibility_alias_used": False,
+        "handler_executed": True,
+        "call_status": "error",
+        "result_status": "failed",
+        "payload": None,
+        "error": mcp_server.canonical_mcp_error(
+            code="handler_exception",
+            message="The MCP tool handler raised an exception.",
+            details={"exception_type": exception_type},
+        ),
+    }
+    return mcp_server.mcp_invocation_envelope(
+        outcome,
+        server=server,
+        requested_server=server,
+        server_alias_used=None,
+    )
+
+
+def router_monitor_frame(
+    *,
+    source: str,
+    key: str = "",
+    payload: str = "",
+) -> str:
+    started = b"2026-07-20T06:00:00Z".hex()
+    completed = b"2026-07-20T06:00:01Z".hex()
+    return (
+        "|".join(
+            [
+                "__CHEM_MONITOR_FRAME__",
+                "v1",
+                source,
+                key.encode("utf-8").hex(),
+                "observed",
+                started,
+                completed,
+                "",
+                str(len(payload.encode("utf-8"))),
+            ]
+        )
+        + "\n"
+        + payload
+        + "\n"
+    )
+
+
+def router_vasp_snapshot_fixture(*, job_id: str, workdir: str, state: str) -> str:
+    progress = "\n".join(
+        [
+            f"__CHEM_TASK__|{workdir}",
+            f"__CHEM_FILE__|{workdir}/OUTCAR|42",
+            f"__CHEM_FILE__|{workdir}/OSZICAR|12",
+            "__CHEM_TAIL__|OSZICAR",
+            "1 F= -.10 E0= -.10 d E =-.01",
+            "__CHEM_ENDTAIL__",
+        ]
+    )
+    return "".join(
+        [
+            router_monitor_frame(
+                source="queue",
+                payload=f"{job_id}|debug|vasp-neb|yangz|{state}|00:02|1|node001|{workdir}",
+            ),
+            router_monitor_frame(
+                source="nodes",
+                payload="node001|idle|52|0/52/0/52|debug",
+            ),
+            router_monitor_frame(
+                source="partitions",
+                payload="PartitionName=debug Nodes=node001 State=UP",
+            ),
+            router_monitor_frame(
+                source="scontrol",
+                key=job_id,
+                payload=(
+                    f"JobId={job_id} JobName=vasp-neb JobState={state} "
+                    f"WorkDir={workdir} NodeList=node001"
+                ),
+            ),
+            router_monitor_frame(
+                source="sacct",
+                key=job_id,
+                payload=(
+                    "JobID|JobName|State|ExitCode|NodeList|WorkDir\n"
+                    f"{job_id}|vasp-neb|{state}|0:0|node001|{workdir}"
+                ),
+            ),
+            router_monitor_frame(source="progress", key=workdir, payload=progress),
+            router_monitor_frame(source="images", key=workdir, payload=""),
+        ]
+    )
+
+
+def write_router_authorization_ticket(
+    path: Path,
+    *,
+    authorization_id: str,
+    allowed_command: str,
+    remote_scope: str,
+) -> Path:
+    path.write_text(
+        "\n".join(
+            [
+                f"authorization_id: {authorization_id}",
+                "purpose: fixture-only router authorization",
+                "operator: assistant",
+                "target: yzw-cluster",
+                "resource_budget: max_nodes=1 max_ntasks=52 max_walltime=00:10:00",
+                "walltime_budget: max_walltime=00:10:00",
+                "allowed_commands:",
+                f"- {allowed_command}",
+                "expected_artifacts:",
+                "- OUTCAR",
+                "- OSZICAR",
+                f"stop_condition: stop if path outside {remote_scope}",
+                "created_at: '2026-07-20T00:00:00Z'",
+                "expires_at: '2099-01-01T00:00:00Z'",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    return path
+
+
+def test_compute_router_mcp_lists_and_calls_all_domain_servers() -> None:
+    process = start_mcp_server("compute")
+    try:
+        initialize_mcp(process)
+        listed = mcp_request(
+            process,
+            {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}},
+        )
+        listed_tools = {tool["name"]: tool for tool in listed["result"]["tools"]}
+        names = set(listed_tools)
+        assert {
+            "chem_compute_list_servers",
+            "chem_compute_list_tools",
+            "chem_compute_call_tool",
+        }.issubset(names)
+        list_tools_spec = listed_tools["chem_compute_list_tools"]
+        assert list_tools_spec["annotations"]["readOnlyHint"] is True
+        assert list_tools_spec["examples"] == [{"server": "remote-cluster"}]
+        call_tool_spec = listed_tools["chem_compute_call_tool"]
+        assert call_tool_spec["outputSchema"]["properties"]["contract_version"]["const"] == (
+            "chem.mcp.invocation.v1"
+        )
+        assert call_tool_spec["_meta"]["chem.compute/canonicalName"] == "chem_compute_call_tool"
+
+        servers = call_mcp_tool(process, "chem_compute_list_servers", {}, 2)
+        assert "remote-cluster" in servers["servers"]
+        assert "vasp" in servers["servers"]
+        assert "gaussian" in servers["servers"]
+        assert servers["server_count"] >= 28
+
+        remote_tools = call_mcp_tool(
+            process,
+            "chem_compute_list_tools",
+            {"server": "remote-cluster"},
+            3,
+        )
+        assert "remote_slurm_queue" in {tool["name"] for tool in remote_tools["tools"]}
+        remote_run_command = next(
+            tool for tool in remote_tools["tools"] if tool["name"] == "remote_run_command"
+        )
+        assert remote_run_command["inputSchema"]["additionalProperties"] is False
+        assert "workdir" in remote_run_command["inputSchema"]["required"]
+        assert "input_schema" not in remote_run_command
+        assert remote_run_command["examples"]
+        remote_alias_tools = call_mcp_tool(
+            process,
+            "chem_compute_list_tools",
+            {"server": "remote"},
+            31,
+        )
+        assert remote_alias_tools["server"] == "remote-cluster"
+        assert remote_alias_tools["server_alias_used"] == "remote"
+
+        remote_targets = call_mcp_tool(
+            process,
+            "chem_compute_call_tool",
+            {"server": "remote", "tool": "remote_targets", "arguments": {}},
+            4,
+        )
+        assert remote_targets["status"] == "ok"
+        assert remote_targets["contract_version"] == "chem.mcp.invocation.v1"
+        assert remote_targets["call_status"] == "ok"
+        assert remote_targets["result_status"] == "ok"
+        assert remote_targets["server"] == "remote-cluster"
+        assert remote_targets["server_alias_used"] == "remote"
+        assert remote_targets["requested_tool"] == "remote_targets"
+        assert remote_targets["canonical_tool"] == "remote_targets"
+        assert remote_targets["compatibility_alias_used"] is False
+        assert remote_targets["handler_executed"] is True
+        assert remote_targets["error"] is None
+        assert remote_targets["result"]["default_target"] == "yzw-cluster"
+
+        vasp_profile = call_mcp_tool(
+            process,
+            "chem_compute_call_tool",
+            {"server": "vasp", "tool": "vasp_profile", "arguments": {}},
+            5,
+        )
+        assert vasp_profile["status"] == "ok"
+        assert vasp_profile["result"]["status"] == "ok"
+        assert vasp_profile["result"]["remote"]["target"] == "yzw-cluster"
+    finally:
+        process.kill()
+
+
+def test_compute_router_validates_target_schema_before_handler(monkeypatch) -> None:
+    mcp_server = load_chem_mcp_server()
+    calls: list[dict[str, object]] = []
+
+    def handler(arguments):
+        calls.append(arguments)
+        return {"status": "ok"}
+
+    tool = mcp_server.ToolSpec(
+        name="demo_tool",
+        description="demo",
+        input_schema=mcp_server.object_schema(
+            properties={"value": {"type": "string"}},
+            required=["value"],
+        ),
+        handler=handler,
+    )
+    monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
+
+    payload = mcp_server.chem_compute_call_tool(
+        {"server": "vasp", "tool": "demo_tool", "arguments": {"extra": True}}
+    )
+
+    assert calls == []
+    assert payload["contract_version"] == "chem.mcp.invocation.v1"
+    assert payload["status"] == "error"
+    assert payload["call_status"] == "error"
+    assert payload["result_status"] == "failed"
+    assert payload["handler_executed"] is False
+    assert payload["result"] is None
+    assert payload["error"]["code"] == "schema_validation_failed"
+    assert payload["error"]["expected_fields"] == ["value"]
+    assert "arguments.extra is not allowed" in payload["error"]["details"]["schema_errors"]
+
+
+def test_compute_router_preserves_full_json_schema_validation(monkeypatch) -> None:
+    mcp_server = load_chem_mcp_server()
+    calls = []
+
+    def handler(arguments):
+        calls.append(arguments)
+        return {"status": "ok"}
+
+    tool = mcp_server.ToolSpec(
+        name="schema_tool",
+        description="schema coverage",
+        input_schema=mcp_server.object_schema(
+            properties={
+                "code": {"type": "string", "pattern": "^A+$"},
+                "values": {
+                    "type": "array",
+                    "items": {"type": "integer"},
+                    "minItems": 2,
+                },
+            },
+            required=["code", "values"],
+        ),
+        handler=handler,
+    )
+    monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
+
+    payload = mcp_server.chem_compute_call_tool(
+        {
+            "server": "vasp",
+            "tool": "schema_tool",
+            "arguments": {"code": "B", "values": [1]},
+        }
+    )
+
+    assert calls == []
+    assert payload["status"] == "error"
+    errors = payload["error"]["details"]["schema_errors"]
+    assert any("does not match" in error for error in errors)
+    assert any("is too short" in error for error in errors)
+
+
+def test_compute_router_sanitizes_handler_exception(monkeypatch) -> None:
+    mcp_server = load_chem_mcp_server()
+
+    def handler(arguments):
+        del arguments
+        raise ValueError("secret-token=must-not-leak")
+
+    tool = mcp_server.ToolSpec(
+        name="demo_tool",
+        description="demo",
+        input_schema=mcp_server.object_schema(properties={}),
+        handler=handler,
+    )
+    monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
+
+    payload = mcp_server.chem_compute_call_tool(
+        {"server": "vasp", "tool": "demo_tool", "arguments": {}}
+    )
+
+    assert payload["status"] == "error"
+    assert payload["call_status"] == "error"
+    assert payload["handler_executed"] is True
+    assert payload["error"]["code"] == "handler_exception"
+    assert payload["error"]["details"] == {"exception_type": "ValueError"}
+    assert "secret-token" not in json.dumps(payload, sort_keys=True)
+    assert "Traceback" not in json.dumps(payload, sort_keys=True)
+
+
+def test_compute_router_propagates_domain_block_without_invocation_error(monkeypatch) -> None:
+    mcp_server = load_chem_mcp_server()
+    tool = mcp_server.ToolSpec(
+        name="demo_tool",
+        description="demo",
+        input_schema=mcp_server.object_schema(properties={}),
+        handler=lambda arguments: {"status": "BLOCK", "blockers": ["review_required"]},
+    )
+    monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
+
+    payload = mcp_server.chem_compute_call_tool(
+        {"server": "vasp", "tool": "demo_tool", "arguments": {}}
+    )
+
+    assert payload["status"] == "blocked"
+    assert payload["call_status"] == "ok"
+    assert payload["result_status"] == "blocked"
+    assert payload["handler_executed"] is True
+    assert payload["error"] is None
+    assert payload["result"] == {"status": "BLOCK", "blockers": ["review_required"]}
+
+
+def test_compute_router_propagates_nested_gate_block(monkeypatch) -> None:
+    mcp_server = load_chem_mcp_server()
+    tool = mcp_server.ToolSpec(
+        name="demo_tool",
+        description="demo",
+        input_schema=mcp_server.object_schema(properties={}),
+        handler=lambda arguments: {"gate": {"status": "blocked", "blockers": ["evidence_drift"]}},
+    )
+    monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
+
+    payload = mcp_server.chem_compute_call_tool(
+        {"server": "vasp", "tool": "demo_tool", "arguments": {}}
+    )
+
+    assert payload["status"] == "blocked"
+    assert payload["call_status"] == "ok"
+    assert payload["result_status"] == "blocked"
+    assert payload["result"]["gate"]["blockers"] == ["evidence_drift"]
+
+
+def test_compute_router_reports_canonical_tool_for_compatibility_alias(monkeypatch) -> None:
+    mcp_server = load_chem_mcp_server()
+    tool = mcp_server.ToolSpec(
+        name="demo_tool",
+        description="demo",
+        input_schema=mcp_server.object_schema(properties={}),
+        handler=lambda arguments: {"status": "ok"},
+    )
+    monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
+
+    payload = mcp_server.chem_compute_call_tool(
+        {
+            "server": "vasp",
+            "tool": "mcp__chem_vasp__demo_tool",
+            "arguments": {},
+        }
+    )
+
+    assert payload["status"] == "ok"
+    assert payload["requested_tool"] == "mcp__chem_vasp__demo_tool"
+    assert payload["canonical_tool"] == "demo_tool"
+    assert payload["compatibility_alias_used"] is True
+
+
+def test_compatibility_alias_metadata_declares_every_accepted_alias() -> None:
+    mcp_server = load_chem_mcp_server()
+    canonical_name = "demo_tool"
+    tool = mcp_server.ToolSpec(
+        name=canonical_name,
+        description="demo",
+        input_schema=mcp_server.object_schema(properties={}),
+        handler=lambda arguments: {"status": "ok"},
+    )
+    tools = {canonical_name: tool}
+    expected_aliases = {
+        f"mcp__chem_remote_cluster.{canonical_name}",
+        f"mcp__chem_remote_cluster__{canonical_name}",
+        f"mcp__chem_remote_cluster_{canonical_name}",
+        f"mcp__chem_remote_cluster{canonical_name}",
+        f"mcp__chem-remote-cluster.{canonical_name}",
+        f"mcp__chem-remote-cluster__{canonical_name}",
+        f"mcp__chem-remote-cluster-{canonical_name}",
+        f"mcp__chem-remote-cluster{canonical_name}",
+    }
+
+    aliases = set(mcp_server.mcp_tool_compatibility_aliases("remote-cluster", canonical_name))
+
+    assert aliases == expected_aliases
+    assert all(
+        mcp_server.normalize_tool_call_name("remote-cluster", alias, tools) == canonical_name
+        for alias in aliases
+    )
+
+
+def test_compute_router_unknown_tool_uses_canonical_error_contract() -> None:
+    mcp_server = load_chem_mcp_server()
+
+    payload = mcp_server.chem_compute_call_tool(
+        {"server": "vasp", "tool": "missing_tool", "arguments": {}}
+    )
+
+    assert payload["contract_version"] == "chem.mcp.invocation.v1"
+    assert payload["status"] == "error"
+    assert payload["requested_tool"] == "missing_tool"
+    assert payload["canonical_tool"] is None
+    assert payload["handler_executed"] is False
+    assert payload["error"]["code"] == "unknown_tool"
+    assert "vasp_profile" in payload["error"]["details"]["available_tools"]
+
+
+def test_compute_router_unknown_server_uses_canonical_discovery_and_call_errors() -> None:
+    mcp_server = load_chem_mcp_server()
+
+    discovery = mcp_server.chem_compute_list_tools({"server": "vaspp"})
+    assert discovery["contract_version"] == "chem.mcp.discovery.v1"
+    assert discovery["status"] == "error"
+    assert discovery["tool_count"] == 0
+    assert discovery["tools"] == []
+    assert discovery["error"]["code"] == "unknown_server"
+    assert discovery["error"]["details"]["suggested_server"] == "vasp"
+
+    invocation = mcp_server.chem_compute_call_tool(
+        {"server": "vaspp", "tool": "vasp_profile", "arguments": {}}
+    )
+    assert invocation["contract_version"] == "chem.mcp.invocation.v1"
+    assert invocation["status"] == "error"
+    assert invocation["handler_executed"] is False
+    assert invocation["error"]["code"] == "unknown_server"
+    assert invocation["error"]["details"]["suggested_server"] == "vasp"
+
+
+def test_compute_router_exposes_generic_campaign_tools() -> None:
+    process = start_mcp_server("compute")
+    try:
+        initialize_mcp(process)
+        names = {
+            tool["name"]
+            for tool in mcp_request(
+                process,
+                {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}},
+            )["result"]["tools"]
+        }
+    finally:
+        process.kill()
+
+    assert "chem_compute_campaign_validate_ledger" in names
+    assert "chem_compute_campaign_evaluate_resource_policy" in names
+    assert "chem_compute_campaign_idempotency_check" in names
+    assert "chem_compute_campaign_discover_artifacts" in names
+    assert "chem_compute_campaign_plan_followups" in names
+    assert "chem_compute_campaign_record_recovery_lineage" in names
+    assert "chem_compute_campaign_plan_dag" in names
+    assert "chem_compute_campaign_evaluate_triggers" in names
+    assert "chem_compute_campaign_evidence_matrix" in names
+    assert "chem_compute_campaign_hash_manifest" in names
+    assert "chem_compute_campaign_plan_candidate_structures" in names
+    assert "chem_compute_text_input_hygiene" in names
+    assert "chem_compute_side_effect_policy" in names
+
+
+def test_compute_campaign_validate_ledger_finds_ready_and_blocked_tasks() -> None:
+    process = start_mcp_server("compute")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "chem_compute_campaign_validate_ledger",
+            {
+                "ledger": {
+                    "campaign_id": "generic-campaign",
+                    "tasks": [
+                        {
+                            "task_id": "parent",
+                            "engine": "gaussian",
+                            "workdir": "/remote/parent",
+                            "job_id": "41001",
+                            "state": "COMPLETED",
+                            "gate": {"status": "PASS"},
+                            "evidence": [{"kind": "log", "path": "/remote/parent/a.log"}],
+                        },
+                        {
+                            "task_id": "child",
+                            "engine": "vasp",
+                            "deps": ["parent"],
+                            "workdir": "/remote/child",
+                            "state": "STAGED",
+                            "gate": {"status": "PENDING"},
+                        },
+                        {
+                            "task_id": "blocked",
+                            "engine": "gaussian",
+                            "deps": ["missing"],
+                            "workdir": "/remote/blocked",
+                            "state": "STAGED",
+                        },
+                    ],
+                }
+            },
+            1,
+        )
+    finally:
+        process.kill()
+
+    assert payload["status"] == "ok"
+    assert payload["ready_task_ids"] == ["child"]
+    assert payload["blocked_tasks"][0]["task_id"] == "blocked"
+    assert payload["blocked_tasks"][0]["missing_deps"] == ["missing"]
+    assert payload["schema"]["required_task_fields"] == [
+        "task_id",
+        "engine",
+        "workdir",
+        "state",
+    ]
+
+
+def test_compute_campaign_resource_policy_evaluator_explains_rejections() -> None:
+    process = start_mcp_server("compute")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "chem_compute_campaign_evaluate_resource_policy",
+            {
+                "nodes": [
+                    {
+                        "node": "cn2",
+                        "state": "idle",
+                        "node_class": 52,
+                        "eligible_partitions": ["52cores2"],
+                        "eligible_for_full_node_submit": True,
+                    },
+                    {
+                        "node": "cn5",
+                        "state": "alloc",
+                        "node_class": 64,
+                        "eligible_partitions": ["64cores"],
+                        "eligible_for_full_node_submit": False,
+                    },
+                    {
+                        "node": "cn10",
+                        "state": "idle",
+                        "node_class": 104,
+                        "eligible_partitions": ["104cores"],
+                        "eligible_for_full_node_submit": True,
+                    },
+                ],
+                "active_jobs": [
+                    {
+                        "job_id": "40655",
+                        "name": "parent_dual_relax",
+                        "state": "RUNNING",
+                        "reason": "cn10",
+                    }
+                ],
+                "policy": {
+                    "allowed_node_classes": [52, 104],
+                    "only_idle_nodes": True,
+                    "avoid_nodes_with_running_jobs": True,
+                    "avoid_job_name_regex": "vasp|relax",
+                },
+            },
+            1,
+        )
+    finally:
+        process.kill()
+
+    assert payload["status"] == "ok"
+    assert [node["node"] for node in payload["eligible_nodes"]] == ["cn2"]
+    rejected = {node["node"]: node["reasons"] for node in payload["rejected_nodes"]}
+    assert "node_has_avoided_running_job" in rejected["cn10"]
+    assert "node_class_not_allowed" in rejected["cn5"]
+
+
+def test_compute_campaign_idempotency_check_detects_existing_active_job() -> None:
+    process = start_mcp_server("compute")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "chem_compute_campaign_idempotency_check",
+            {
+                "task": {
+                    "task_id": "task-a",
+                    "workdir": "/remote/task-a",
+                    "input_hash": "abc123",
+                    "job_name": "task-a",
+                },
+                "active_jobs": [
+                    {
+                        "job_id": "41002",
+                        "name": "task-a",
+                        "state": "RUNNING",
+                        "workdir": "/remote/task-a",
+                        "input_hash": "abc123",
+                    }
+                ],
+            },
+            1,
+        )
+    finally:
+        process.kill()
+
+    assert payload["status"] == "existing_active_job"
+    assert payload["can_submit"] is False
+    assert payload["existing_job"]["job_id"] == "41002"
+
+
+def test_compute_campaign_artifact_followup_recovery_and_evidence_tools(
+    tmp_path: Path,
+) -> None:
+    workdir = tmp_path / "task"
+    workdir.mkdir()
+    log = workdir / "task.log"
+    chk = workdir / "task.chk"
+    log.write_text(
+        "Step number 1\n Error termination via Lnk1e in l9999.exe\n"
+        "Normal termination of Gaussian 16\n",
+        encoding="utf-8",
+    )
+    chk.write_bytes(b"chk")
+    process = start_mcp_server("compute")
+    try:
+        initialize_mcp(process)
+        artifacts = call_mcp_tool(
+            process,
+            "chem_compute_campaign_discover_artifacts",
+            {"workdir": str(workdir), "engine": "gaussian"},
+            1,
+        )
+        followups = call_mcp_tool(
+            process,
+            "chem_compute_campaign_plan_followups",
+            {
+                "task": {
+                    "task_id": "ts1",
+                    "task_family": "ts",
+                    "engine": "gaussian",
+                    "gate": {"status": "PASS"},
+                }
+            },
+            2,
+        )
+        lineage = call_mcp_tool(
+            process,
+            "chem_compute_campaign_record_recovery_lineage",
+            {
+                "parent_task": {"task_id": "irc1", "route": "# irc"},
+                "recovery_task": {"task_id": "irc1_recovery", "route": "# irc"},
+                "failure_class": "irc_stepsize",
+                "changed_parameters": {"StepSize": 5},
+            },
+            3,
+        )
+        evidence = call_mcp_tool(
+            process,
+            "chem_compute_campaign_evidence_matrix",
+            {
+                "tasks": [
+                    {
+                        "task_id": "ts1",
+                        "claim": "TS validated",
+                        "gate": {"status": "PASS_WITH_CAVEAT", "warnings": ["irc_required"]},
+                        "evidence": [{"kind": "log", "path": str(log)}],
+                    }
+                ]
+            },
+            4,
+        )
+        hashes = call_mcp_tool(
+            process,
+            "chem_compute_campaign_hash_manifest",
+            {"paths": [str(log), str(chk)], "source_root": str(workdir)},
+            5,
+        )
+    finally:
+        process.kill()
+
+    assert artifacts["status"] == "ok"
+    assert artifacts["artifacts"]["log"]["path"].endswith("task.log")
+    assert artifacts["artifacts"]["chk"]["confidence"] == "high"
+    assert followups["gate_status"] == "PASS_WITH_CAVEAT"
+    assert {item["type"] for item in followups["required_followups"]} == {"irc", "endpoint"}
+    assert lineage["status"] == "ok"
+    assert lineage["scientific_system_changed"] is False
+    assert evidence["rows"][0]["gate_status"] == "PASS_WITH_CAVEAT"
+    assert hashes["files"][0]["sha256"]
+    assert hashes["files"][0]["relative_path"] == "task.log"
+
+
+def test_compute_campaign_dag_triggers_and_side_effect_policy() -> None:
+    process = start_mcp_server("compute")
+    try:
+        initialize_mcp(process)
+        dag = call_mcp_tool(
+            process,
+            "chem_compute_campaign_plan_dag",
+            {
+                "tasks": [
+                    {"task_id": "scan", "state": "COMPLETED", "gate": {"status": "PASS"}},
+                    {"task_id": "ts", "deps": ["scan"], "state": "STAGED"},
+                    {"task_id": "irc", "deps": ["ts"], "state": "STAGED"},
+                ]
+            },
+            1,
+        )
+        triggers = call_mcp_tool(
+            process,
+            "chem_compute_campaign_evaluate_triggers",
+            {
+                "metrics": {"barrier_ev": 0.82, "model_conflict": True},
+                "triggers": [
+                    {"name": "high_barrier", "metric": "barrier_ev", "op": ">=", "threshold": 0.8},
+                    {
+                        "name": "model_conflict",
+                        "metric": "model_conflict",
+                        "op": "==",
+                        "value": True,
+                    },
+                ],
+            },
+            2,
+        )
+        policy = call_mcp_tool(process, "chem_compute_side_effect_policy", {}, 3)
+    finally:
+        process.kill()
+
+    assert dag["ready_task_ids"] == ["ts"]
+    assert dag["blocked_task_ids"] == ["irc"]
+    assert {trigger["name"] for trigger in triggers["triggered"]} == {
+        "high_barrier",
+        "model_conflict",
+    }
+    assert policy["levels"]["P0_readonly"]["writes"] is False
+    assert policy["levels"]["P5_remote_scheduler_write"]["requires_authorization"] is True
+
+
+def test_compute_campaign_plan_candidate_structures_builds_engine_neutral_manifest() -> None:
+    process = start_mcp_server("compute")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "chem_compute_campaign_plan_candidate_structures",
+            {
+                "campaign_id": "generic-candidates",
+                "remote_root": "/remote/campaign",
+                "seeds": [
+                    {
+                        "seed_id": "slab-a",
+                        "engine": "vasp",
+                        "task_family": "adsorption",
+                        "parent_task_id": "clean-slab",
+                        "structure_source": "clean_slab.vasp",
+                        "adsorbates": ["CO", "benzaldehyde"],
+                        "sites": ["top", "bridge"],
+                        "selection_rationale": "cover symmetry-distinct sites",
+                    },
+                    {
+                        "seed_id": "frag-a",
+                        "engine": "gaussian",
+                        "task_family": "fragment",
+                        "fragments": ["radical_pair", "closed_shell_product"],
+                    },
+                    {
+                        "seed_id": "scan-a",
+                        "engine": "gaussian",
+                        "task_family": "scan",
+                        "scan_coordinate": "B",
+                        "atoms": [1, 18],
+                        "scan_values": [5.8, 5.7],
+                    },
+                ],
+            },
+            1,
+        )
+    finally:
+        process.kill()
+
+    assert payload["status"] == "ok"
+    assert payload["campaign_id"] == "generic-candidates"
+    assert payload["candidate_count"] == 8
+    assert payload["candidate_manifest"][0]["task_id"] == "slab-a__CO__top"
+    assert payload["candidate_manifest"][0]["engine"] == "vasp"
+    assert payload["candidate_manifest"][0]["workdir"] == "/remote/campaign/slab-a__CO__top"
+    assert payload["candidate_manifest"][0]["selection_rationale"] == [
+        "cover symmetry-distinct sites"
+    ]
+    scan_candidates = [
+        item for item in payload["candidate_manifest"] if item["task_family"] == "scan"
+    ]
+    assert scan_candidates[0]["scan"]["coordinate"] == "B"
+    assert scan_candidates[0]["scan"]["value"] == 5.8
+    assert payload["can_promote_to_success"] is False
+
+
+def test_compute_text_input_hygiene_scans_and_normalizes_current_workdir(
+    tmp_path: Path,
+) -> None:
+    workdir = tmp_path / "task"
+    workdir.mkdir()
+    (workdir / "INCAR").write_bytes(b"ENCUT=450\r\n")
+    (workdir / "input.gjf").write_bytes(b"\xef\xbb\xbf#p wb97xd/def2svp\r\n")
+    (workdir / "submit.sbatch").write_bytes(b"#!/bin/bash\r\n#SBATCH --nodes=1\r\n")
+    (workdir / "WAVECAR").write_bytes(b"\x00binary\r\n")
+
+    process = start_mcp_server("compute")
+    try:
+        initialize_mcp(process)
+        audit = call_mcp_tool(
+            process,
+            "chem_compute_text_input_hygiene",
+            {"workdir": str(workdir), "mode": "preflight"},
+            1,
+        )
+        fixed = call_mcp_tool(
+            process,
+            "chem_compute_text_input_hygiene",
+            {"workdir": str(workdir), "mode": "submit"},
+            2,
+        )
+    finally:
+        process.kill()
+
+    assert audit["status"] == "BLOCK"
+    assert {finding["issue"] for finding in audit["findings"]} == {"crlf", "utf8_bom"}
+    assert fixed["status"] == "ok"
+    assert {record["action"] for record in fixed["provenance"]} == {
+        "normalized_lf",
+        "removed_utf8_bom",
+    }
+    assert b"\r\n" not in (workdir / "INCAR").read_bytes()
+    assert not (workdir / "input.gjf").read_bytes().startswith(b"\xef\xbb\xbf")
+    assert (workdir / "WAVECAR").read_bytes() == b"\x00binary\r\n"
+
+
+def test_compute_text_input_hygiene_covers_generic_engine_text_roles(
+    tmp_path: Path,
+) -> None:
+    workdir = tmp_path / "task"
+    workdir.mkdir()
+    (workdir / "control").write_bytes(b"$chrg 0\r\n")
+    (workdir / "input").write_bytes(b"coord=geom.xyz\r\n")
+    (workdir / "structure.data").write_bytes(b"LAMMPS data file\r\n")
+
+    process = start_mcp_server("compute")
+    try:
+        initialize_mcp(process)
+        fixed = call_mcp_tool(
+            process,
+            "chem_compute_text_input_hygiene",
+            {
+                "workdir": str(workdir),
+                "mode": "submit",
+                "preflight_issue_status": "WARN",
+            },
+            1,
+        )
+    finally:
+        process.kill()
+
+    assert fixed["status"] == "ok"
+    assert {(record["file_name"], record["role"]) for record in fixed["provenance"]} == {
+        ("control", "xtb_crest:text_input"),
+        ("input", "xtb_crest:text_input"),
+        ("structure.data", "lammps:data"),
+    }
+    assert b"\r\n" not in (workdir / "control").read_bytes()
+    assert b"\r\n" not in (workdir / "input").read_bytes()
+    assert b"\r\n" not in (workdir / "structure.data").read_bytes()
+
+
+def test_compute_text_input_hygiene_remote_dry_run_is_current_workdir_scoped() -> None:
+    process = start_mcp_server("compute")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "chem_compute_text_input_hygiene",
+            {
+                "backend": "remote",
+                "target": "default",
+                "workdir": "/home/example/current-task",
+                "mode": "submit",
+                "dry_run": True,
+            },
+            1,
+        )
+    finally:
+        process.kill()
+
+    assert payload["status"] == "dry_run"
+    assert payload["target"] == "yzw-cluster"
+    assert payload["side_effect_level"] == "P4_remote_file_write"
+    assert payload["command_preview"][2].count("/home/example/current-task") == 1
+    assert "os.listdir(workdir)" in payload["command_preview"][2]
+    assert "os.walk" not in payload["command_preview"][2]
+
+
+def test_compute_router_exposes_vasp_recommend_task_settings(tmp_path: Path) -> None:
+    write_adsorption_vasp_input_set(tmp_path)
+    process = start_mcp_server("compute")
+    try:
+        initialize_mcp(process)
+        tools_payload = call_mcp_tool(process, "chem_compute_list_tools", {"server": "vasp"}, 1)
+        assert "vasp_recommend_task_settings" in {tool["name"] for tool in tools_payload["tools"]}
+
+        routed = call_mcp_tool(
+            process,
+            "chem_compute_call_tool",
+            {
+                "server": "vasp",
+                "tool": "vasp_recommend_task_settings",
+                "arguments": {
+                    "workdir": str(tmp_path),
+                    "task_family": "adsorption_relax",
+                    "system_type": "slab_adsorbate",
+                    "adsorbate_indices": [3],
+                },
+            },
+            2,
+        )
+        assert routed["status"] == "ok"
+        assert routed["result"]["tool"] == "vasp_recommend_task_settings"
+        assert routed["result"]["recommendation"]["selective_dynamics"]["strategy"]
+    finally:
+        process.kill()
+
+
+def test_compute_router_real_run_plan_lists_required_vasp_sequence() -> None:
+    process = start_mcp_server("compute")
+    try:
+        initialize_mcp(process)
+        listed = mcp_request(
+            process,
+            {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}},
+        )
+        names = {tool["name"] for tool in listed["result"]["tools"]}
+        assert "chem_compute_real_run_plan" in names
+        assert "chem_compute_real_run_preflight" in names
+        assert "chem_compute_real_run_submit" in names
+        assert "chem_compute_real_run_status" in names
+        assert "chem_compute_real_run_preview" in names
+        assert "chem_compute_real_run_collect" in names
+        assert "chem_compute_real_run_parse" in names
+        assert "chem_compute_real_run_qualify" in names
+        assert "chem_compute_real_run_record" in names
+        assert "chem_compute_real_run_cancel" in names
+
+        payload = call_mcp_tool(
+            process,
+            "chem_compute_real_run_plan",
+            {"engine": "vasp", "task_family": "neb"},
+            2,
+        )
+
+        assert payload["status"] == "ok"
+        assert payload["engine"] == "vasp"
+        assert payload["task_family"] == "neb"
+        step_names = [step["step"] for step in payload["steps"]]
+        assert step_names[:5] == [
+            "decision_source",
+            "structure_package",
+            "input_bundle",
+            "parameter_reasons",
+            "authorization",
+        ]
+        assert "submit" in step_names
+        assert "result_qualification" in step_names
+        assert "execution_record" in step_names
+        assert "cancel_if_needed" in step_names
+        assert payload["side_effects_executed"] is False
+        assert payload["can_promote_to_success"] is False
+        assert payload["publication_ready"] is False
+    finally:
+        process.kill()
+
+
+def test_compute_router_real_run_plan_lists_required_gaussian_sequence() -> None:
+    process = start_mcp_server("compute")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "chem_compute_real_run_plan",
+            {"engine": "gaussian", "task_family": "opt_freq"},
+            1,
+        )
+
+        assert payload["status"] == "ok"
+        assert payload["engine"] == "gaussian"
+        step_names = [step["step"] for step in payload["steps"]]
+        assert step_names[:4] == [
+            "molecule_readiness",
+            "route_and_parameter_reasons",
+            "authorization",
+            "remote_environment",
+        ]
+        assert "submit" in step_names
+        assert "parse" in step_names
+        assert "result_qualification" in step_names
+        assert "execution_record" in step_names
+        assert step_names.index("parse") < step_names.index("result_qualification")
+        assert step_names.index("result_qualification") < step_names.index("execution_record")
+        assert "cancel_if_needed" in step_names
+        assert payload["side_effects_executed"] is False
+        assert payload["scheduler_completed_is_scientific_success"] is False
+    finally:
+        process.kill()
+
+
+def test_compute_router_real_run_preflight_and_submit_facades_preserve_boundaries(
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    vasp_workdir = tmp_path / "vasp_static"
+    write_adsorption_vasp_input_set(vasp_workdir)
+    (vasp_workdir / "INCAR").write_text("ENCUT=400\nEDIFF=1E-5\nNSW=0\n", encoding="utf-8")
+
+    preflight_plan = mcp_server.chem_compute_real_run_preflight(
+        {
+            "engine": "vasp",
+            "workdir": str(vasp_workdir),
+            "task_family": "static",
+            "execute": False,
+        }
+    )
+    assert preflight_plan["status"] == "planned"
+    assert preflight_plan["target_tool"]["server"] == "vasp"
+    assert preflight_plan["target_tool"]["tool"] == "preflight_vasp_submission_strategy"
+    assert preflight_plan["submit_target_tool"]["tool"] == "submit_canonical_vasp_task"
+    assert preflight_plan["side_effects_executed"] is False
+    assert preflight_plan["can_promote_to_success"] is False
+
+    preflight = mcp_server.chem_compute_real_run_preflight(
+        {
+            "engine": "vasp",
+            "workdir": str(vasp_workdir),
+            "campaign_root": str(vasp_workdir.parent),
+            "logical_task_id": "vasp_static",
+            "task_family": "static",
+            "authorized_nodes": ["cn7"],
+            "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+            "execute": True,
+        }
+    )
+    assert preflight["status"] == "ok"
+    assert preflight["target_result_status"] == "ok"
+    assert preflight["preflight_is_submit_authorization"] is False
+    assert preflight["mutating_side_effects_executed"] is False
+
+    submission_ref = {
+        "ref_id": "sha256:" + "a" * 64,
+        "ref_type": "vasp_submission_request",
+    }
+    submit_plan = mcp_server.chem_compute_real_run_submit(
+        {
+            "engine": "vasp",
+            "request_id": "submit-plan-router-193",
+            "submission_locator": str(vasp_workdir),
+            "submission_ref": submission_ref,
+            "execute": False,
+        }
+    )
+    assert submit_plan["status"] == "planned"
+    assert submit_plan["target_tool"]["server"] == "vasp"
+    assert submit_plan["target_tool"]["tool"] == "submit_canonical_vasp_task"
+    assert submit_plan["submit_execution_required"] is True
+    assert submit_plan["authorization_required"] is True
+    assert submit_plan["side_effects_executed"] is False
+
+    submit_without_service = mcp_server.chem_compute_real_run_submit(
+        {
+            "engine": "vasp",
+            "request_id": "submit-execute-router-193",
+            "submission_locator": str(vasp_workdir),
+            "submission_ref": submission_ref,
+            "execute": True,
+        }
+    )
+    assert submit_without_service["status"] == "BLOCK"
+    assert submit_without_service["target_result_status"] == "BLOCK"
+    assert submit_without_service["result"]["blockers"] == ["engine_specific_submit_required"]
+    assert submit_without_service["side_effects_executed"] is False
+    assert submit_without_service["scheduler_submit_executed"] is False
+    assert submit_without_service["can_promote_to_success"] is False
+
+    gaussian_plan = mcp_server.chem_compute_real_run_preflight(
+        {
+            "engine": "gaussian",
+            "manifest_path": str(tmp_path / "gaussian_manifest.json"),
+            "execute": False,
+        }
+    )
+    assert gaussian_plan["status"] == "planned"
+    assert gaussian_plan["target_tool"]["server"] == "gaussian"
+    assert gaussian_plan["target_tool"]["tool"] == "gaussian_submit_ready_task"
+    assert gaussian_plan["target_tool"]["arguments"]["dry_run"] is True
+
+    gaussian_workdir = tmp_path / "gaussian_task"
+    gaussian_workdir.mkdir()
+    gaussian_submit_without_auth = mcp_server.chem_compute_real_run_submit(
+        {
+            "engine": "gaussian",
+            "backend": "local",
+            "workdir": str(gaussian_workdir),
+            "execute": True,
+        }
+    )
+    assert gaussian_submit_without_auth["status"] == "BLOCK"
+    assert gaussian_submit_without_auth["target_tool"]["server"] == "remote-cluster"
+    assert (
+        gaussian_submit_without_auth["target_tool"]["tool"]
+        == "remote_submit_canonical_gaussian_task"
+    )
+    assert gaussian_submit_without_auth["side_effects_executed"] is False
+    assert gaussian_submit_without_auth["scheduler_submit_executed"] is False
+    assert gaussian_submit_without_auth["can_promote_to_success"] is False
+
+    gaussian_submit_missing_ticket_path = mcp_server.chem_compute_real_run_submit(
+        {
+            "engine": "gaussian",
+            "backend": "local",
+            "workdir": str(gaussian_workdir),
+            "authorization_ticket_path": str(tmp_path / "missing-gaussian-submit-auth.yaml"),
+            "execute": True,
+        }
+    )
+    assert gaussian_submit_missing_ticket_path["status"] == "BLOCK"
+    assert "authorization_ticket_path_missing" in gaussian_submit_missing_ticket_path["blockers"]
+    assert gaussian_submit_missing_ticket_path["side_effects_executed"] is False
+    assert gaussian_submit_missing_ticket_path["mutating_side_effects_executed"] is False
+    assert gaussian_submit_missing_ticket_path["scheduler_submit_executed"] is False
+    assert gaussian_submit_missing_ticket_path["can_promote_to_success"] is False
+
+
+def test_compute_router_vasp_submit_exposes_and_delegates_locator_ref_only(
+    monkeypatch,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    submit_spec = next(
+        spec
+        for spec in mcp_server.compute_router_tools()
+        if spec.name == "chem_compute_real_run_submit"
+    )
+    expected_fields = {"request_id", "submission_locator", "submission_ref"}
+    assert expected_fields.issubset(submit_spec.input_schema["properties"])
+
+    delegated: list[dict[str, object]] = []
+
+    def fake_submit(arguments):
+        delegated.append(arguments)
+        return router_stub_result(
+            mcp_server,
+            arguments,
+            {
+                "status": "evidence_recorded",
+                "submission_attempted": True,
+                "submission_performed": True,
+                "resubmission_permitted": False,
+                "can_promote_to_success": False,
+                "can_release_claim": False,
+            },
+        )
+
+    monkeypatch.setattr(mcp_server, "chem_compute_call_tool", fake_submit)
+    submission_ref = {
+        "ref_id": "sha256:" + "a" * 64,
+        "ref_type": "vasp_submission_request",
+    }
+    result = mcp_server.chem_compute_real_run_submit(
+        {
+            "engine": "vasp",
+            "request_id": "submit-request-router-193",
+            "submission_locator": "C:/sealed/vasp/request-193",
+            "submission_ref": submission_ref,
+            "workdir": "C:/legacy-mutable-inputs",
+            "authorization_ticket_path": "C:/legacy-ticket.yaml",
+            "execute": True,
+        }
+    )
+
+    assert len(delegated) == 1
+    assert delegated[0]["server"] == "vasp"
+    assert delegated[0]["tool"] == "submit_canonical_vasp_task"
+    assert delegated[0]["arguments"] == {
+        "request_id": "submit-request-router-193",
+        "submission_locator": "C:/sealed/vasp/request-193",
+        "submission_ref": submission_ref,
+    }
+    assert result["status"] == "submitted"
+    assert result["scheduler_submit_executed"] is True
+    assert result["side_effects_executed"] is True
+    assert result["can_promote_to_success"] is False
+
+
+def test_compute_router_real_run_preflight_and_submit_block_failed_target_results(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    vasp_workdir = tmp_path / "vasp_static"
+    write_adsorption_vasp_input_set(vasp_workdir)
+    (vasp_workdir / "INCAR").write_text("ENCUT=400\nEDIFF=1E-5\nNSW=0\n", encoding="utf-8")
+
+    original_call_tool = mcp_server.chem_compute_call_tool
+    ticket_path = tmp_path / "vasp-submit-auth.yaml"
+    workdir_scope = vasp_workdir.as_posix()
+    ticket_path.write_text(
+        "\n".join(
+            [
+                "authorization_id: auth.router-failed-submit",
+                "purpose: fixture-only router submit failure projection",
+                "operator: assistant",
+                "target: yzw-cluster",
+                "resource_budget: max_nodes=1 max_ntasks=52 max_walltime=00:10:00 authorized nodes cn7",
+                "walltime_budget: max_walltime=00:10:00",
+                "allowed_commands:",
+                "- vasp_submit",
+                "- vasp_preflight_read",
+                "- remote_scheduler:sbatch",
+                "- sbatch",
+                "expected_artifacts:",
+                "- OUTCAR",
+                "- OSZICAR",
+                f"stop_condition: stop if path outside {workdir_scope}",
+                "created_at: '2026-07-20T00:00:00Z'",
+                "expires_at: '2099-01-01T00:00:00Z'",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    def fail_preflight_and_submit(arguments):
+        tool = arguments.get("tool")
+        if tool in {"preflight_vasp_submission_strategy", "submit_canonical_vasp_task"}:
+            return router_stub_result(
+                mcp_server,
+                arguments,
+                {
+                    "status": "ERROR",
+                    "blockers": [f"{tool}_failed"],
+                    "publication_ready": False,
+                    "can_promote_to_success": False,
+                },
+            )
+        return original_call_tool(arguments)
+
+    monkeypatch.setattr(mcp_server, "chem_compute_call_tool", fail_preflight_and_submit)
+
+    preflight_arguments = {
+        "engine": "vasp",
+        "workdir": str(vasp_workdir),
+        "campaign_root": str(vasp_workdir.parent),
+        "logical_task_id": "vasp_static",
+        "task_family": "static",
+        "authorized_nodes": ["cn7"],
+        "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+        "authorization_ticket_path": str(ticket_path),
+        "execute": True,
+    }
+    preflight = mcp_server.chem_compute_real_run_preflight(preflight_arguments)
+    assert preflight["status"] == "BLOCK"
+    assert preflight["target_result_status"] == "ERROR"
+    assert preflight["side_effects_executed"] is False
+    assert preflight["mutating_side_effects_executed"] is False
+    assert preflight["preflight_is_submit_authorization"] is False
+    assert preflight["can_promote_to_success"] is False
+
+    submit = mcp_server.chem_compute_real_run_submit(
+        {
+            "engine": "vasp",
+            "request_id": "failed-submit-router-193",
+            "submission_locator": str(vasp_workdir),
+            "submission_ref": {
+                "ref_id": "sha256:" + "b" * 64,
+                "ref_type": "vasp_submission_request",
+            },
+            "execute": True,
+        }
+    )
+    assert submit["status"] == "BLOCK"
+    assert "target_result_status" in submit, json.dumps(submit, sort_keys=True)
+    assert submit["target_result_status"] == "ERROR"
+    assert submit["side_effects_executed"] is False
+    assert submit["scheduler_submit_executed"] is False
+    assert submit["can_promote_to_success"] is False
+
+
+def test_compute_router_real_run_preflight_without_ticket_does_not_delegate_remote_probe(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    delegated_tools = []
+    original_call_tool = mcp_server.chem_compute_call_tool
+
+    def track_preflight_delegation(arguments):
+        delegated_tools.append(arguments.get("tool"))
+        return original_call_tool(arguments)
+
+    monkeypatch.setattr(mcp_server, "chem_compute_call_tool", track_preflight_delegation)
+
+    vasp_workdir = tmp_path / "vasp_static"
+    write_adsorption_vasp_input_set(vasp_workdir)
+    (vasp_workdir / "INCAR").write_text("ENCUT=400\nEDIFF=1E-5\nNSW=0\n", encoding="utf-8")
+
+    preflight = mcp_server.chem_compute_real_run_preflight(
+        {
+            "engine": "vasp",
+            "workdir": str(vasp_workdir),
+            "campaign_root": str(vasp_workdir.parent),
+            "logical_task_id": "vasp_static",
+            "task_family": "static",
+            "authorized_nodes": ["cn7"],
+            "execute": True,
+        }
+    )
+
+    assert preflight["status"] == "BLOCK"
+    assert "authorization_ticket_required" in preflight["blockers"]
+    assert preflight["side_effects_executed"] is False
+    assert preflight["mutating_side_effects_executed"] is False
+    assert preflight["remote_preflight_read_executed"] is False
+    assert preflight["can_promote_to_success"] is False
+    assert delegated_tools == []
+
+
+def test_compute_router_real_run_gaussian_preflight_requires_authorized_remote_environment(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    delegated_tools = []
+
+    def fake_gaussian_preflight(arguments):
+        tool = arguments.get("tool")
+        delegated_tools.append(tool)
+        if tool == "gaussian_submit_ready_task":
+            return router_stub_result(
+                mcp_server,
+                arguments,
+                {"status": "ok", "publication_ready": False},
+            )
+        if tool in {"remote_gaussian_module_probe", "remote_gaussian_scratch_check"}:
+            return router_stub_result(
+                mcp_server,
+                arguments,
+                {
+                    "status": "ok",
+                    "execution": {"status": "completed"},
+                    "publication_ready": False,
+                },
+            )
+        raise AssertionError(f"unexpected delegated tool: {tool}")
+
+    monkeypatch.setattr(mcp_server, "chem_compute_call_tool", fake_gaussian_preflight)
+
+    without_ticket = mcp_server.chem_compute_real_run_preflight(
+        {
+            "engine": "gaussian",
+            "backend": "remote",
+            "manifest_path": "gaussian-manifest.json",
+            "execute": True,
+        }
+    )
+
+    assert without_ticket["status"] == "BLOCK"
+    assert "authorization_ticket_required" in without_ticket["blockers"]
+    assert without_ticket["remote_preflight_read_executed"] is False
+    assert without_ticket["side_effects_executed"] is False
+    assert delegated_tools == []
+
+    ticket_path = tmp_path / "gaussian-preflight-auth.yaml"
+    ticket_path.write_text(
+        "\n".join(
+            [
+                "authorization_id: auth.gaussian-preflight",
+                "purpose: fixture-only Gaussian preflight",
+                "operator: assistant",
+                "target: yzw-cluster",
+                "resource_budget: max_nodes=1 max_ntasks=1 max_walltime=00:10:00",
+                "walltime_budget: max_walltime=00:10:00",
+                "allowed_commands:",
+                "- gaussian_preflight_read",
+                "expected_artifacts: []",
+                "stop_condition: stop if path outside /scratch/yangz/gaussian",
+                "created_at: '2026-07-20T00:00:00Z'",
+                "expires_at: '2099-01-01T00:00:00Z'",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    with_ticket = mcp_server.chem_compute_real_run_preflight(
+        {
+            "engine": "gaussian",
+            "backend": "remote",
+            "manifest_path": "gaussian-manifest.json",
+            "target": "yzw-cluster",
+            "scratch_path": "/scratch/yangz/gaussian",
+            "authorization_ticket_path": str(ticket_path),
+            "execute": True,
+        }
+    )
+
+    assert with_ticket["status"] == "ok"
+    assert delegated_tools == [
+        "gaussian_submit_ready_task",
+        "remote_gaussian_module_probe",
+        "remote_gaussian_scratch_check",
+    ]
+    assert with_ticket["remote_environment_status"] == "PASS"
+    assert with_ticket["remote_preflight_read_executed"] is True
+    assert with_ticket["side_effects_executed"] is False
+    assert with_ticket["mutating_side_effects_executed"] is False
+    assert with_ticket["preflight_is_submit_authorization"] is False
+    assert with_ticket["can_promote_to_success"] is False
+
+
+def test_compute_router_vasp_submit_delegates_to_service_without_outer_ticket(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    delegated_tools = []
+    original_call_tool = mcp_server.chem_compute_call_tool
+
+    def track_submit_delegation(arguments):
+        delegated_tools.append(arguments.get("tool"))
+        return original_call_tool(arguments)
+
+    monkeypatch.setattr(mcp_server, "chem_compute_call_tool", track_submit_delegation)
+
+    vasp_workdir = tmp_path / "vasp_static"
+    write_adsorption_vasp_input_set(vasp_workdir)
+    (vasp_workdir / "INCAR").write_text("ENCUT=400\nEDIFF=1E-5\nNSW=0\n", encoding="utf-8")
+
+    vasp_submit = mcp_server.chem_compute_real_run_submit(
+        {
+            "engine": "vasp",
+            "request_id": "unconfigured-submit-router-193",
+            "submission_locator": str(vasp_workdir),
+            "submission_ref": {
+                "ref_id": "sha256:" + "c" * 64,
+                "ref_type": "vasp_submission_request",
+            },
+            "execute": True,
+        }
+    )
+
+    gaussian_submit = mcp_server.chem_compute_real_run_submit(
+        {
+            "engine": "gaussian",
+            "backend": "local",
+            "workdir": str(tmp_path / "gaussian_task"),
+            "execute": True,
+        }
+    )
+
+    assert vasp_submit["status"] == "BLOCK"
+    assert vasp_submit["result"]["blockers"] == ["engine_specific_submit_required"]
+    assert vasp_submit["side_effects_executed"] is False
+    assert vasp_submit["scheduler_submit_executed"] is False
+
+    assert gaussian_submit["status"] == "BLOCK"
+    assert "authorization_ticket_required" in gaussian_submit["blockers"]
+    assert gaussian_submit["side_effects_executed"] is False
+    assert gaussian_submit["mutating_side_effects_executed"] is False
+    assert gaussian_submit["scheduler_submit_executed"] is False
+    assert gaussian_submit["can_promote_to_success"] is False
+    assert delegated_tools == ["submit_canonical_vasp_task"]
+
+
+def test_compute_router_vasp_status_delegates_once_to_atomic_snapshot(monkeypatch) -> None:
+    mcp_server = load_chem_mcp_server()
+    delegated_tools = []
+
+    def snapshot_result(arguments):
+        delegated_tools.append(arguments.get("tool"))
+        return router_stub_result(
+            mcp_server,
+            arguments,
+            {
+                "contract_version": "chem_compute_core.monitor_snapshot.v1",
+                "snapshot_id": "monitor-snapshot:fixture-router",
+                "status": "completed",
+                "target": "yzw-cluster",
+                "queue": {
+                    "jobs": [
+                        {
+                            "job_id": "12345",
+                            "name": "vasp-neb",
+                            "state": "RUNNING",
+                            "workdir": "/scratch/vasp/run-1",
+                        }
+                    ]
+                },
+                "jobs": {
+                    "requested_job_ids": ["12345"],
+                    "lookup_by_job": {
+                        "12345": {
+                            "JobId": "12345",
+                            "JobState": "RUNNING",
+                            "WorkDir": "/scratch/vasp/run-1",
+                        }
+                    },
+                    "errors_by_job": {},
+                    "accounting_by_job": {"12345": None},
+                },
+                "progress": [
+                    {
+                        "status": "ok",
+                        "workdir": "/scratch/vasp/run-1",
+                        "files": {},
+                    }
+                ],
+                "transport_receipt": {"status": "completed"},
+                "can_promote_to_success": False,
+            },
+        )
+
+    monkeypatch.setattr(mcp_server, "chem_compute_call_tool", snapshot_result)
+
+    payload = mcp_server.chem_compute_real_run_status(
+        {
+            "engine": "vasp",
+            "job_ids": ["12345"],
+            "workdirs": ["/scratch/vasp/run-1"],
+            "execute": True,
+            "snapshot_arguments": {"fixture_stdout": "framed-fixture"},
+        }
+    )
+
+    assert delegated_tools == ["remote_vasp_monitor_snapshot"]
+    assert payload["monitor_snapshot"]["tool"] == "remote_vasp_monitor_snapshot"
+    assert payload["monitor_snapshot"]["result"]["snapshot_id"] == (
+        "monitor-snapshot:fixture-router"
+    )
+    assert payload["scheduler"]["tool"] == "remote_job_detail"
+    assert payload["progress"]["tool"] == "remote_vasp_progress"
+    assert payload["scheduler"]["result"]["snapshot_id"] == ("monitor-snapshot:fixture-router")
+    assert payload["progress"]["result"]["snapshot_id"] == ("monitor-snapshot:fixture-router")
+    assert payload["scheduler"]["result"]["jobs"][0]["JobId"] == "12345"
+    assert payload["progress"]["result"]["tasks"][0]["workdir"] == ("/scratch/vasp/run-1")
+    assert payload["status"] == "ok"
+    assert payload["status_evidence_complete"] is True
+    assert payload["monitoring_evidence_status"] == "PASS"
+    assert payload["can_promote_to_success"] is False
+
+
+def test_compute_router_vasp_status_blocks_legacy_fixture_without_snapshot_fixture(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    ticket_path = write_router_authorization_ticket(
+        tmp_path / "vasp-status-legacy-fixture-auth.yaml",
+        authorization_id="auth.router-status-legacy-fixture",
+        allowed_command="vasp_status_read",
+        remote_scope="/scratch/vasp/run-1",
+    )
+    delegated_tools = []
+
+    def record_delegation(arguments):
+        delegated_tools.append(arguments.get("tool"))
+        return router_stub_result(
+            mcp_server,
+            arguments,
+            {
+                "status": "completed",
+                "snapshot_id": "monitor-snapshot:unreachable",
+                "target": "yzw-cluster",
+                "jobs": {
+                    "requested_job_ids": ["12345"],
+                    "lookup_by_job": {"12345": {"JobId": "12345"}},
+                    "errors_by_job": {},
+                    "accounting_by_job": {"12345": None},
+                },
+                "progress": [{"status": "ok", "workdir": "/scratch/vasp/run-1"}],
+                "transport_receipt": {"status": "completed"},
+                "can_promote_to_success": False,
+            },
+        )
+
+    monkeypatch.setattr(mcp_server, "chem_compute_call_tool", record_delegation)
+
+    for legacy_arguments in [
+        {
+            "scheduler_arguments": {
+                "fixture_stdout": "JobId=12345 JobState=RUNNING WorkDir=/scratch/vasp/run-1"
+            }
+        },
+        {"progress_arguments": {"fixture_stdout": "__CHEM_TASK__|/scratch/vasp/run-1"}},
+    ]:
+        delegated_tools.clear()
+        payload = mcp_server.chem_compute_real_run_status(
+            {
+                "engine": "vasp",
+                "job_ids": ["12345"],
+                "workdirs": ["/scratch/vasp/run-1"],
+                "execute": True,
+                "authorization_ticket_path": str(ticket_path),
+                "snapshot_arguments": {"lines": 40},
+                **legacy_arguments,
+            }
+        )
+
+        assert payload["status"] == "BLOCK"
+        assert payload["blockers"] == ["legacy_vasp_fixture_requires_framed_snapshot_fixture"]
+        assert payload["remote_status_read_executed"] is False
+        assert payload["can_promote_to_success"] is False
+        assert delegated_tools == []
+
+
+def test_compute_router_vasp_status_excludes_disabled_snapshot_dimension(monkeypatch) -> None:
+    mcp_server = load_chem_mcp_server()
+    delegated_arguments = []
+
+    def snapshot_result(arguments):
+        delegated_arguments.append(arguments)
+        return router_stub_result(
+            mcp_server,
+            arguments,
+            {
+                "status": "completed",
+                "snapshot_id": "monitor-snapshot:dimension-filter",
+                "target": "yzw-cluster",
+                "jobs": {
+                    "requested_job_ids": ["top-job"],
+                    "lookup_by_job": {"top-job": {"JobId": "top-job"}},
+                    "errors_by_job": {},
+                    "accounting_by_job": {"top-job": None},
+                },
+                "progress": [{"status": "ok", "workdir": "/scratch/vasp/run-1"}],
+                "transport_receipt": {"status": "completed"},
+                "can_promote_to_success": False,
+            },
+        )
+
+    monkeypatch.setattr(mcp_server, "chem_compute_call_tool", snapshot_result)
+
+    scheduler_disabled = mcp_server.chem_compute_real_run_status(
+        {
+            "engine": "vasp",
+            "include_scheduler": False,
+            "job_ids": ["top-job"],
+            "workdirs": ["/scratch/vasp/run-1"],
+            "execute": True,
+            "scheduler_arguments": {"job_ids": ["scheduler-job"]},
+            "snapshot_arguments": {
+                "job_ids": ["snapshot-job"],
+                "fixture_stdout": "framed-fixture",
+            },
+        }
+    )
+
+    assert delegated_arguments[-1]["arguments"]["job_ids"] == []
+    assert delegated_arguments[-1]["arguments"]["workdirs"] == ["/scratch/vasp/run-1"]
+    assert scheduler_disabled["scheduler"]["status"] == "SKIP"
+
+    progress_disabled = mcp_server.chem_compute_real_run_status(
+        {
+            "engine": "vasp",
+            "include_progress": False,
+            "job_ids": ["top-job"],
+            "workdirs": ["/scratch/vasp/run-1"],
+            "execute": True,
+            "progress_arguments": {"workdirs": ["/scratch/vasp/other"]},
+            "snapshot_arguments": {
+                "workdirs": ["/scratch/vasp/snapshot"],
+                "fixture_stdout": "framed-fixture",
+            },
+        }
+    )
+
+    assert delegated_arguments[-1]["arguments"]["job_ids"] == ["top-job"]
+    assert delegated_arguments[-1]["arguments"]["workdirs"] == []
+    assert progress_disabled["progress"]["status"] == "SKIP"
+
+
+def test_compute_router_real_run_status_combines_vasp_scheduler_and_progress() -> None:
+    mcp_server = load_chem_mcp_server()
+    payload = mcp_server.chem_compute_real_run_status(
+        {
+            "engine": "vasp",
+            "job_ids": ["12345"],
+            "workdirs": ["/scratch/vasp/run-1"],
+            "execute": True,
+            "snapshot_arguments": {
+                "fixture_stdout": router_vasp_snapshot_fixture(
+                    job_id="12345",
+                    workdir="/scratch/vasp/run-1",
+                    state="RUNNING",
+                ),
+            },
+        }
+    )
+
+    assert payload["status"] == "ok"
+    assert payload["engine"] == "vasp"
+    assert payload["scheduler"]["tool"] == "remote_job_detail"
+    assert payload["progress"]["tool"] == "remote_vasp_progress"
+    assert payload["scheduler"]["result"]["status"] in {"ok", "partial_ok"}
+    assert payload["progress"]["result"]["tasks"][0]["workdir"] == "/scratch/vasp/run-1"
+    assert payload["scheduler_completed_is_scientific_success"] is False
+    assert payload["parser_success_is_scientific_success"] is False
+    assert payload["mutating_side_effects_executed"] is False
+    assert payload["can_promote_to_success"] is False
+    assert payload["status_evidence_complete"] is True
+    assert payload["monitoring_evidence_status"] == "PASS"
+
+    scheduler_only = mcp_server.chem_compute_real_run_status(
+        {
+            "engine": "vasp",
+            "job_ids": ["12345"],
+            "execute": True,
+            "snapshot_arguments": {
+                "fixture_stdout": router_vasp_snapshot_fixture(
+                    job_id="12345",
+                    workdir="/scratch/vasp/run-1",
+                    state="COMPLETED",
+                ),
+            },
+        }
+    )
+    assert scheduler_only["status"] == "REVIEW"
+    assert scheduler_only["status_evidence_complete"] is False
+    assert "engine_progress_evidence_missing" in scheduler_only["status_evidence_blockers"]
+    assert scheduler_only["scheduler_completed_is_scientific_success"] is False
+    assert scheduler_only["can_promote_to_success"] is False
+
+    gaussian_payload = mcp_server.chem_compute_real_run_status(
+        {
+            "engine": "gaussian",
+            "job_ids": ["23456"],
+            "execute": False,
+        }
+    )
+
+    assert gaussian_payload["status"] == "planned"
+    assert gaussian_payload["engine"] == "gaussian"
+    assert gaussian_payload["target_tool"]["tool"] == "remote_gaussian_status"
+    assert gaussian_payload["progress_target_tool"]["tool"] == "remote_gaussian_progress"
+    assert gaussian_payload["status_execution_required"] is True
+    assert gaussian_payload["side_effects_executed"] is False
+    assert gaussian_payload["scheduler_completed_is_scientific_success"] is False
+    assert gaussian_payload["can_promote_to_success"] is False
+
+    gaussian_scheduler_only = mcp_server.chem_compute_real_run_status(
+        {
+            "engine": "gaussian",
+            "job_ids": ["23456"],
+            "execute": True,
+            "scheduler_arguments": {
+                "fixture_stdout": "23456 user gaussian debug COMPLETED 0:00 1 node001"
+            },
+            "progress_arguments": {"job_ids": []},
+        }
+    )
+    assert gaussian_scheduler_only["status"] == "REVIEW"
+    assert gaussian_scheduler_only["status_evidence_complete"] is False
+    assert "engine_progress_evidence_missing" in gaussian_scheduler_only["status_evidence_blockers"]
+    assert gaussian_scheduler_only["scheduler_completed_is_scientific_success"] is False
+    assert gaussian_scheduler_only["publication_ready"] is False
+
+
+def test_compute_router_real_run_status_blocks_target_tool_exceptions(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    original_call_tool = mcp_server.chem_compute_call_tool
+    ticket_path = write_router_authorization_ticket(
+        tmp_path / "vasp-status-auth.yaml",
+        authorization_id="auth.router-status-exception",
+        allowed_command="vasp_status_read",
+        remote_scope="/scratch/vasp/run-1",
+    )
+
+    def fail_vasp_snapshot(arguments):
+        if arguments.get("tool") == "remote_vasp_monitor_snapshot":
+            return router_stub_error(mcp_server, arguments, exception_type="RuntimeError")
+        return original_call_tool(arguments)
+
+    monkeypatch.setattr(mcp_server, "chem_compute_call_tool", fail_vasp_snapshot)
+
+    payload = mcp_server.chem_compute_real_run_status(
+        {
+            "engine": "vasp",
+            "job_ids": ["12345"],
+            "workdirs": ["/scratch/vasp/run-1"],
+            "execute": True,
+            "authorization_ticket_path": str(ticket_path),
+        }
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert payload["monitoring_evidence_status"] == "BLOCK"
+    assert "engine_progress_tool_failed" in payload["status_evidence_blockers"]
+    assert "target_tool_exception" in payload["status_evidence_blockers"]
+    assert payload["progress"]["call_status"] == "error"
+    assert payload["progress"]["result"] is None
+    assert payload["progress"]["error"]["details"]["exception_type"] == "RuntimeError"
+    assert payload["scheduler_completed_is_scientific_success"] is False
+    assert payload["can_promote_to_success"] is False
+
+
+def test_compute_router_real_run_status_without_ticket_does_not_delegate(monkeypatch) -> None:
+    mcp_server = load_chem_mcp_server()
+    delegated_tools = []
+    original_call_tool = mcp_server.chem_compute_call_tool
+
+    def track_status_delegation(arguments):
+        delegated_tools.append(arguments.get("tool"))
+        return original_call_tool(arguments)
+
+    monkeypatch.setattr(mcp_server, "chem_compute_call_tool", track_status_delegation)
+
+    payload = mcp_server.chem_compute_real_run_status(
+        {
+            "engine": "vasp",
+            "job_ids": ["12345"],
+            "workdirs": ["/scratch/vasp/run-1"],
+            "execute": True,
+        }
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert "authorization_ticket_required" in payload["blockers"]
+    assert payload["side_effects_executed"] is False
+    assert payload["mutating_side_effects_executed"] is False
+    assert payload["remote_status_read_executed"] is False
+    assert payload["can_promote_to_success"] is False
+    assert delegated_tools == []
+
+
+def test_compute_router_real_run_collect_failed_target_does_not_mark_transfer(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    original_call_tool = mcp_server.chem_compute_call_tool
+    ticket_path = write_router_authorization_ticket(
+        tmp_path / "vasp-collect-auth.yaml",
+        authorization_id="auth.router-collect-failure",
+        allowed_command="vasp_collect_outputs",
+        remote_scope="/home/gengzi/yzw/vasp/run-1",
+    )
+
+    def fail_vasp_collect(arguments):
+        if arguments.get("tool") == "remote_collect_vasp_artifacts":
+            return router_stub_result(
+                mcp_server,
+                arguments,
+                {
+                    "status": "ERROR",
+                    "blockers": ["transfer_failed"],
+                    "remote_artifact_transfer_executed": False,
+                    "artifact_promotion_performed": False,
+                    "publication_ready": False,
+                    "can_promote_to_success": False,
+                },
+            )
+        return original_call_tool(arguments)
+
+    monkeypatch.setattr(mcp_server, "chem_compute_call_tool", fail_vasp_collect)
+
+    collect = mcp_server.chem_compute_real_run_collect(
+        {
+            "engine": "vasp",
+            "remote_workdir": "/home/gengzi/yzw/vasp/run-1",
+            "local_dir": str(tmp_path / "vasp_failed_collect"),
+            "dry_run": False,
+            "authorization_ticket_path": str(ticket_path),
+            "execute": True,
+        }
+    )
+
+    assert collect["status"] == "BLOCK"
+    assert collect["target_result_status"] == "ERROR"
+    assert collect["remote_artifact_transfer_executed"] is False
+    assert collect["artifact_promotion_performed"] is False
+    assert collect["side_effects_executed"] is False
+    assert collect["can_promote_to_success"] is False
+
+
+def test_compute_router_real_run_preview_failed_target_does_not_mark_preview(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    original_call_tool = mcp_server.chem_compute_call_tool
+
+    def fail_gaussian_preview(arguments):
+        if arguments.get("tool") == "remote_gaussian_tail_log":
+            return router_stub_result(
+                mcp_server,
+                arguments,
+                {
+                    "status": "ERROR",
+                    "blockers": ["preview_failed"],
+                    "publication_ready": False,
+                    "can_promote_to_success": False,
+                },
+            )
+        return original_call_tool(arguments)
+
+    monkeypatch.setattr(mcp_server, "chem_compute_call_tool", fail_gaussian_preview)
+
+    log_path = tmp_path / "gaussian.log"
+    log_path.write_text("partial gaussian log\n", encoding="utf-8")
+    preview = mcp_server.chem_compute_real_run_preview(
+        {
+            "engine": "gaussian",
+            "path": str(log_path),
+            "authorization_ticket": "auth-preview-smoke",
+            "execute": True,
+        }
+    )
+
+    assert preview["status"] == "BLOCK"
+    assert preview["target_result_status"] == "ERROR"
+    assert preview["read_only_preview_executed"] is False
+    assert preview["content_is_claim_evidence"] is False
+    assert preview["can_promote_to_success"] is False
+
+
+def test_compute_router_real_run_preview_without_ticket_does_not_delegate(
+    monkeypatch,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    delegated_tools = []
+    original_call_tool = mcp_server.chem_compute_call_tool
+
+    def track_preview_delegation(arguments):
+        delegated_tools.append(arguments.get("tool"))
+        return original_call_tool(arguments)
+
+    monkeypatch.setattr(mcp_server, "chem_compute_call_tool", track_preview_delegation)
+
+    preview = mcp_server.chem_compute_real_run_preview(
+        {"engine": "gaussian", "path": "/scratch/gaussian/run-1/job.log", "execute": True}
+    )
+
+    assert preview["status"] == "BLOCK"
+    assert "authorization_ticket_required" in preview["blockers"]
+    assert preview["side_effects_executed"] is False
+    assert preview["mutating_side_effects_executed"] is False
+    assert preview["read_only_preview_executed"] is False
+    assert preview["remote_read_executed"] is False
+    assert preview["can_promote_to_success"] is False
+    assert delegated_tools == []
+
+
+def test_compute_router_real_run_cancel_without_ticket_does_not_delegate(
+    monkeypatch,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    delegated_tools = []
+    original_call_tool = mcp_server.chem_compute_call_tool
+
+    def track_cancel_delegation(arguments):
+        delegated_tools.append(arguments.get("tool"))
+        return original_call_tool(arguments)
+
+    monkeypatch.setattr(mcp_server, "chem_compute_call_tool", track_cancel_delegation)
+
+    cancel = mcp_server.chem_compute_real_run_cancel(
+        {"engine": "gaussian", "job_id": "12345", "execute": True}
+    )
+
+    assert cancel["status"] == "BLOCK"
+    assert "authorization_ticket_required" in cancel["blockers"]
+    assert cancel["side_effects_executed"] is False
+    assert cancel["mutating_side_effects_executed"] is False
+    assert cancel["remote_scheduler_mutation_executed"] is False
+    assert cancel["can_promote_to_success"] is False
+    assert delegated_tools == []
+
+
+def test_compute_router_real_run_qualify_without_result_evidence_does_not_delegate(
+    monkeypatch,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    delegated_tools = []
+    original_call_tool = mcp_server.chem_compute_call_tool
+
+    def track_qualify_delegation(arguments):
+        delegated_tools.append(arguments.get("tool"))
+        return original_call_tool(arguments)
+
+    monkeypatch.setattr(mcp_server, "chem_compute_call_tool", track_qualify_delegation)
+
+    qualify = mcp_server.chem_compute_real_run_qualify(
+        {"engine": "gaussian", "task_family": "opt", "execute": True}
+    )
+
+    assert qualify["status"] == "BLOCK"
+    assert "qualification_required_input_missing" in qualify["blockers"]
+    assert set(qualify["missing_input_options"]) == {
+        "path",
+        "log_text",
+        "parsed_result_ref",
+        "collected_manifest_ref",
+        "gate_arguments",
+    }
+    assert qualify["qualification_input_evidence_required"] is True
+    assert qualify["result_qualification_is_scientific_success"] is False
+    assert qualify["claim_release_performed"] is False
+    assert qualify["can_promote_to_success"] is False
+    assert delegated_tools == []
+
+
+def test_compute_router_lifecycle_facades_route_without_promotion(tmp_path: Path) -> None:
+    mcp_server = load_chem_mcp_server()
+    log_path = tmp_path / "gaussian.log"
+    log_path.write_text("SCF Done: E(RB3LYP) = -40.0 A.U.\nNormal termination\n", encoding="utf-8")
+    collect_dir = tmp_path / "collected"
+
+    preview = mcp_server.chem_compute_real_run_preview(
+        {
+            "engine": "gaussian",
+            "path": str(log_path),
+            "lines": 10,
+            "execute": False,
+        }
+    )
+    assert preview["status"] == "planned"
+    assert preview["target_tool"]["server"] == "remote-cluster"
+    assert preview["target_tool"]["tool"] == "remote_gaussian_tail_log"
+    assert preview["content_is_claim_evidence"] is False
+
+    collect = mcp_server.chem_compute_real_run_collect(
+        {
+            "engine": "vasp",
+            "remote_workdir": "/home/gengzi/yzw/vasp/run-1",
+            "local_dir": str(collect_dir),
+            "dry_run": True,
+        }
+    )
+    assert collect["status"] == "ok"
+    assert collect["target_tool"]["server"] == "remote-transfer"
+    assert collect["target_tool"]["tool"] == "remote_collect_vasp_artifacts"
+    assert collect["result"]["status"] == "dry_run"
+    assert collect["can_promote_to_success"] is False
+
+    vasp_remote_without_auth = mcp_server.chem_compute_real_run_collect(
+        {
+            "engine": "vasp",
+            "remote_workdir": "/home/gengzi/yzw/vasp/run-1",
+            "local_dir": str(tmp_path / "vasp_remote"),
+            "dry_run": False,
+            "execute": True,
+        }
+    )
+    assert vasp_remote_without_auth["status"] == "BLOCK"
+    assert "authorization_ticket_required" in vasp_remote_without_auth["blockers"]
+    assert vasp_remote_without_auth["remote_artifact_transfer_executed"] is False
+    assert vasp_remote_without_auth["can_promote_to_success"] is False
+
+    vasp_remote_missing_ticket_path = mcp_server.chem_compute_real_run_collect(
+        {
+            "engine": "vasp",
+            "remote_workdir": "/home/gengzi/yzw/vasp/run-1",
+            "local_dir": str(tmp_path / "vasp_remote_missing_ticket"),
+            "dry_run": False,
+            "authorization_ticket_path": str(tmp_path / "missing-vasp-collect-auth.yaml"),
+            "execute": True,
+        }
+    )
+    assert vasp_remote_missing_ticket_path["status"] == "BLOCK"
+    assert "authorization_ticket_path_missing" in vasp_remote_missing_ticket_path["blockers"]
+    assert vasp_remote_missing_ticket_path["remote_artifact_transfer_executed"] is False
+    assert vasp_remote_missing_ticket_path["artifact_promotion_performed"] is False
+    assert vasp_remote_missing_ticket_path["can_promote_to_success"] is False
+
+    parse = mcp_server.chem_compute_real_run_parse(
+        {
+            "engine": "gaussian",
+            "log_text": "SCF Done: E(RB3LYP) = -40.0 A.U.\nNormal termination\n",
+        }
+    )
+    assert parse["status"] == "ok"
+    assert parse["target_tool"]["server"] == "gaussian"
+    assert parse["target_tool"]["tool"] == "gaussian_parse_log_summary"
+    assert parse["parser_success_is_scientific_success"] is False
+    assert parse["parser_backend_receipt"]["backend"] == "text_summary"
+    assert parse["parser_backend_receipt"]["parser_success_is_scientific_success"] is False
+
+    gaussian_cclib_plan = mcp_server.chem_compute_real_run_parse(
+        {
+            "engine": "gaussian",
+            "parser": "cclib_fchk",
+            "path": str(log_path),
+            "execute": False,
+        }
+    )
+    assert gaussian_cclib_plan["status"] == "planned"
+    assert gaussian_cclib_plan["target_tool"]["tool"] == "gaussian_parse_fchk_with_cclib"
+    assert gaussian_cclib_plan["parser_backend_receipt"]["backend"] == "cclib"
+    assert gaussian_cclib_plan["parser_backend_receipt"]["publication_ready"] is False
+
+    gaussian_unknown_parser = mcp_server.chem_compute_real_run_parse(
+        {"engine": "gaussian", "parser": "spreadsheet"}
+    )
+    assert gaussian_unknown_parser["status"] == "BLOCK"
+    assert "unsupported_gaussian_parser" in gaussian_unknown_parser["blockers"]
+    assert gaussian_unknown_parser["gap"]["gap_type"] == "mcp_acceptance_gap"
+    assert gaussian_unknown_parser["can_promote_to_success"] is False
+
+    gaussian_missing_parse_input = mcp_server.chem_compute_real_run_parse({"engine": "gaussian"})
+    assert gaussian_missing_parse_input["status"] == "BLOCK"
+    assert "parse_required_input_missing" in gaussian_missing_parse_input["blockers"]
+    assert set(gaussian_missing_parse_input["missing_input_options"]) == {"path", "log_text"}
+    assert gaussian_missing_parse_input["gap"]["gap_type"] == "mcp_acceptance_gap"
+    assert gaussian_missing_parse_input["parser_success_is_scientific_success"] is False
+    assert gaussian_missing_parse_input["can_promote_to_success"] is False
+
+    vasp_missing_parse_input = mcp_server.chem_compute_real_run_parse(
+        {"engine": "vasp", "parser": "vasprun"}
+    )
+    assert vasp_missing_parse_input["status"] == "BLOCK"
+    assert "parse_required_input_missing" in vasp_missing_parse_input["blockers"]
+    assert vasp_missing_parse_input["missing_input_options"] == ["path"]
+    assert vasp_missing_parse_input["gap"]["gap_type"] == "mcp_acceptance_gap"
+    assert vasp_missing_parse_input["parser_success_is_scientific_success"] is False
+    assert vasp_missing_parse_input["can_promote_to_success"] is False
+
+    vasp_missing_parse_file = mcp_server.chem_compute_real_run_parse(
+        {"engine": "vasp", "parser": "vasprun", "path": str(tmp_path / "missing.xml")}
+    )
+    assert vasp_missing_parse_file["status"] == "BLOCK"
+    assert vasp_missing_parse_file["target_call_status"] == "error"
+    assert vasp_missing_parse_file["target_result_status"] == "failed"
+    assert vasp_missing_parse_file["target_error"]["code"] == "handler_exception"
+    assert (
+        vasp_missing_parse_file["target_error"]["details"]["exception_type"] == "FileNotFoundError"
+    )
+    assert vasp_missing_parse_file["result"] is None
+    assert vasp_missing_parse_file["parser_success_is_scientific_success"] is False
+    assert vasp_missing_parse_file["can_promote_to_success"] is False
+
+    qualify = mcp_server.chem_compute_real_run_qualify(
+        {
+            "engine": "vasp",
+            "workdir": str(tmp_path),
+            "task_family": "static",
+            "execute": False,
+        }
+    )
+    assert qualify["status"] == "planned"
+    assert qualify["target_tool"]["server"] == "vasp"
+    assert qualify["target_tool"]["tool"] == "vasp_acceptance_by_family"
+    assert qualify["result_qualification_is_scientific_success"] is False
+
+    rejected_vasp = tmp_path / "rejected_vasp"
+    write_completed_vasp_task(rejected_vasp, task_family="static", logical_task_id="static-clean")
+    rejected_qualify = mcp_server.chem_compute_real_run_qualify(
+        {
+            "engine": "vasp",
+            "workdir": str(rejected_vasp),
+            "task_family": "static",
+            "execute": True,
+        }
+    )
+    assert rejected_qualify["status"] == "BLOCK"
+    assert rejected_qualify["target_call_status"] == "ok"
+    assert rejected_qualify["target_result_status"] == "rejected"
+    assert rejected_qualify["qualification_status"] == "rejected"
+    assert "result_qualification_refs_missing" in rejected_qualify["qualification_blockers"]
+    assert rejected_qualify["result_qualification_is_scientific_success"] is False
+    assert rejected_qualify["publication_ready"] is False
+    assert rejected_qualify["can_promote_to_success"] is False
+
+    gaussian_collect = mcp_server.chem_compute_real_run_collect(
+        {
+            "engine": "gaussian",
+            "remote_workdir": "/scratch/gaussian/run-1",
+            "local_dir": str(tmp_path / "gaussian_collected"),
+        }
+    )
+    assert gaussian_collect["status"] == "planned"
+    assert gaussian_collect["target_tool"]["server"] == "remote-transfer"
+    assert gaussian_collect["target_tool"]["tool"] == "remote_collect_gaussian_outputs"
+    assert gaussian_collect["side_effects_executed"] is False
+
+    gaussian_source = tmp_path / "gaussian_source"
+    gaussian_source.mkdir()
+    (gaussian_source / "job.log").write_text(
+        "SCF Done: E(RB3LYP) = -40.0 A.U.\nNormal termination\n",
+        encoding="utf-8",
+    )
+    (gaussian_source / "job.chk").write_bytes(b"checkpoint")
+    gaussian_collected = tmp_path / "gaussian_collected_local"
+    gaussian_local_collect = mcp_server.chem_compute_real_run_collect(
+        {
+            "engine": "gaussian",
+            "backend": "local",
+            "remote_workdir": str(gaussian_source),
+            "local_dir": str(gaussian_collected),
+            "execute": True,
+        }
+    )
+    assert gaussian_local_collect["status"] == "ok"
+    assert gaussian_local_collect["target_tool"]["tool"] == "remote_collect_gaussian_outputs"
+    assert gaussian_local_collect["result"]["status"] == "ok"
+    assert Path(gaussian_local_collect["result"]["manifest_path"]).exists()
+    assert gaussian_local_collect["remote_artifact_transfer_executed"] is False
+    assert gaussian_local_collect["artifact_promotion_performed"] is False
+    assert gaussian_local_collect["can_promote_to_success"] is False
+
+    gaussian_missing_local_collect = mcp_server.chem_compute_real_run_collect(
+        {
+            "engine": "gaussian",
+            "backend": "local",
+            "remote_workdir": str(tmp_path / "missing_gaussian_source"),
+            "local_dir": str(tmp_path / "gaussian_missing_collect"),
+            "execute": True,
+        }
+    )
+    assert gaussian_missing_local_collect["status"] == "BLOCK"
+    assert gaussian_missing_local_collect["target_call_status"] == "ok"
+    assert gaussian_missing_local_collect["target_result_status"] == "BLOCK"
+    assert "source_dir_missing" in gaussian_missing_local_collect["result"]["blockers"]
+    assert gaussian_missing_local_collect["remote_artifact_transfer_executed"] is False
+    assert gaussian_missing_local_collect["artifact_promotion_performed"] is False
+    assert gaussian_missing_local_collect["can_promote_to_success"] is False
+
+    gaussian_remote_without_auth = mcp_server.chem_compute_real_run_collect(
+        {
+            "engine": "gaussian",
+            "remote_workdir": "/scratch/gaussian/run-1",
+            "local_dir": str(tmp_path / "gaussian_remote"),
+            "execute": True,
+        }
+    )
+    assert gaussian_remote_without_auth["status"] == "BLOCK"
+    assert "authorization_ticket_required" in gaussian_remote_without_auth["blockers"]
+    assert gaussian_remote_without_auth["remote_artifact_transfer_executed"] is False
+    assert gaussian_remote_without_auth["can_promote_to_success"] is False
+
+    gaussian_remote_missing_ticket_path = mcp_server.chem_compute_real_run_collect(
+        {
+            "engine": "gaussian",
+            "remote_workdir": "/scratch/gaussian/run-1",
+            "local_dir": str(tmp_path / "gaussian_remote_missing_ticket"),
+            "authorization_ticket_path": str(tmp_path / "missing-gaussian-collect-auth.yaml"),
+            "execute": True,
+        }
+    )
+    assert gaussian_remote_missing_ticket_path["status"] == "BLOCK"
+    assert "authorization_ticket_path_missing" in gaussian_remote_missing_ticket_path["blockers"]
+    assert gaussian_remote_missing_ticket_path["remote_artifact_transfer_executed"] is False
+    assert gaussian_remote_missing_ticket_path["artifact_promotion_performed"] is False
+    assert gaussian_remote_missing_ticket_path["can_promote_to_success"] is False
+
+
+def test_compute_router_record_and_cancel_facades_preserve_boundaries(
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    ticket_path = tmp_path / "auth.test.yaml"
+    ticket_path.write_text("authorization_id: auth.test\n", encoding="utf-8")
+
+    record_args = {
+        "engine": "vasp",
+        "ticket_path": str(ticket_path),
+        "run_id": "run-1",
+        "command": "sbatch vasp.slurm",
+        "status": "completed",
+        "job_id": "12345",
+        "return_code": 0,
+        "artifact_ids": ["outcar.sha256:test"],
+        "outcome_summary": "scheduler completed and artifacts collected",
+        "resource_usage_summary": "elapsed=00:05:00 nodes=1",
+    }
+    record_plan = mcp_server.chem_compute_real_run_record(record_args)
+    assert record_plan["status"] == "planned"
+    assert record_plan["target_tool"]["server"] == "authorization"
+    assert record_plan["target_tool"]["tool"] == "authorization_record_execution"
+    assert record_plan["side_effects_executed"] is False
+    assert record_plan["record_execution_required"] is True
+    assert record_plan["can_promote_to_success"] is False
+
+    record = mcp_server.chem_compute_real_run_record(record_args | {"execute": True})
+    assert record["status"] == "ok"
+    assert record["side_effects_executed"] is True
+    assert record["record_side_effect_executed"] is True
+    assert record["remote_or_scheduler_side_effects_executed"] is False
+    assert record["record_is_claim_evidence"] is False
+    assert record["can_promote_to_success"] is False
+    record_path = Path(record["result"]["record_path"])
+    assert record_path.exists()
+    lines = record_path.read_text(encoding="utf-8").splitlines()
+    record_line = json.loads(lines[-1])
+    assert record_line["run_id"] == "run-1"
+    assert record_line["job_id"] == "12345"
+    assert record_line["artifact_ids"] == ["outcar.sha256:test"]
+    assert record_line["outcome_summary"] == "scheduler completed and artifacts collected"
+
+    missing_ticket_record = mcp_server.chem_compute_real_run_record(
+        record_args | {"ticket_path": str(tmp_path / "missing-auth.yaml"), "execute": True}
+    )
+    assert missing_ticket_record["status"] == "BLOCK"
+    assert missing_ticket_record["side_effects_executed"] is False
+    assert missing_ticket_record["record_side_effect_executed"] is False
+    assert "authorization_ticket_path_missing" in missing_ticket_record["blockers"]
+    assert missing_ticket_record["record_is_claim_evidence"] is False
+    assert missing_ticket_record["can_promote_to_success"] is False
+
+    cancel_plan = mcp_server.chem_compute_real_run_cancel(
+        {"engine": "gaussian", "job_id": "12345", "execute": False}
+    )
+    assert cancel_plan["status"] == "planned"
+    assert cancel_plan["target_tool"]["server"] == "remote-cluster"
+    assert cancel_plan["target_tool"]["tool"] == "remote_cancel_own_gaussian_job"
+    assert cancel_plan["authorization_required"] is True
+    assert cancel_plan["side_effects_executed"] is False
+
+    vasp_cancel = mcp_server.chem_compute_real_run_cancel(
+        {"engine": "vasp", "job_id": "12345", "execute": True}
+    )
+    assert vasp_cancel["status"] == "BLOCK"
+    assert "no_registered_cancel_tool_for_engine" in vasp_cancel["blockers"]
+    assert vasp_cancel["gap"]["gap_type"] == "mcp_acceptance_gap"
+    assert vasp_cancel["gap"]["engine"] == "vasp"
+    assert vasp_cancel["gap"]["lifecycle_stage"] == "cancelled"
+    assert vasp_cancel["side_effects_executed"] is False
+
+    gaussian_cancel_without_ticket = mcp_server.chem_compute_real_run_cancel(
+        {"engine": "gaussian", "job_id": "12345", "execute": True}
+    )
+    assert gaussian_cancel_without_ticket["status"] == "BLOCK"
+    assert gaussian_cancel_without_ticket["side_effects_executed"] is False
+    assert gaussian_cancel_without_ticket["remote_scheduler_mutation_executed"] is False
+    assert "authorization_ticket_required" in gaussian_cancel_without_ticket["blockers"]
+    assert gaussian_cancel_without_ticket["can_promote_to_success"] is False
+
+    gaussian_cancel_missing_ticket_path = mcp_server.chem_compute_real_run_cancel(
+        {
+            "engine": "gaussian",
+            "job_id": "12345",
+            "authorization_ticket_path": str(tmp_path / "missing-cancel-auth.yaml"),
+            "execute": True,
+        }
+    )
+    assert gaussian_cancel_missing_ticket_path["status"] == "BLOCK"
+    assert "authorization_ticket_path_missing" in gaussian_cancel_missing_ticket_path["blockers"]
+    assert gaussian_cancel_missing_ticket_path["side_effects_executed"] is False
+    assert gaussian_cancel_missing_ticket_path["mutating_side_effects_executed"] is False
+    assert gaussian_cancel_missing_ticket_path["remote_scheduler_mutation_executed"] is False
+    assert gaussian_cancel_missing_ticket_path["can_promote_to_success"] is False
+
+
+def test_compute_router_real_run_record_requires_job_artifact_and_outcome_before_write(
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    ticket_path = tmp_path / "auth.test.yaml"
+    ticket_path.write_text("authorization_id: auth.test\n", encoding="utf-8")
+
+    incomplete_record = mcp_server.chem_compute_real_run_record(
+        {
+            "engine": "vasp",
+            "ticket_path": str(ticket_path),
+            "run_id": "run-without-job-artifacts",
+            "command": "sbatch vasp.slurm",
+            "status": "completed",
+            "execute": True,
+        }
+    )
+
+    assert incomplete_record["status"] == "BLOCK"
+    assert "record_required_evidence_missing" in incomplete_record["blockers"]
+    assert set(incomplete_record["missing_evidence"]) == {
+        "job_id_or_job_ids",
+        "artifact_ids",
+        "outcome_summary_or_return_code",
+    }
+    assert incomplete_record["record_side_effect_executed"] is False
+    assert incomplete_record["record_is_claim_evidence"] is False
+    assert incomplete_record["can_promote_to_success"] is False
+    assert not ticket_path.with_suffix(".execution.jsonl").exists()
+
+
+def test_compute_router_recommends_engine_settings_with_search_plan(
+    tmp_path: Path,
+) -> None:
+    write_adsorption_vasp_input_set(tmp_path)
+    process = start_mcp_server("compute")
+    try:
+        initialize_mcp(process)
+        listed = mcp_request(
+            process,
+            {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}},
+        )
+        names = {tool["name"] for tool in listed["result"]["tools"]}
+        assert "chem_compute_recommend_engine_settings" in names
+
+        payload = call_mcp_tool(
+            process,
+            "chem_compute_recommend_engine_settings",
+            {
+                "engine": "vasp",
+                "workdir": str(tmp_path),
+                "task_family": "adsorption_relax",
+                "system_type": "slab_adsorbate",
+                "adsorbate_indices": [3],
+                "evidence_mode": "hybrid_live_search_ready",
+            },
+            2,
+        )
+
+        assert payload["status"] == "REVIEW"
+        assert payload["engine"] == "vasp"
+        assert payload["tool"] == "chem_compute_recommend_engine_settings"
+        assert payload["delegate_tool"] == "vasp_recommend_task_settings"
+        assert payload["side_effect_level"] == "P0_readonly"
+        assert payload["can_apply_automatically"] is False
+        assert payload["can_promote_to_success"] is False
+        providers = set(payload["evidence_search_plan"]["provider_candidates"])
+        assert {
+            "codex_web_search",
+            "firecrawl_page_extraction",
+            "crossref_metadata",
+            "openalex_metadata",
+            "semantic_scholar_metadata",
+        }.issubset(providers)
+        assert payload["evidence_search_plan"]["requires_external_evidence_results"] is True
+        assert payload["recommendation_result"]["tool"] == "vasp_recommend_task_settings"
+        assert payload["recommendation_result"]["recommendation"]["selective_dynamics"]["strategy"]
+        assert payload["boundary"]["mcp_invokes_host_web_search"] is False
+        assert "ResearchDecisionPackage" in payload["boundary"]["forbidden_outputs"]
+    finally:
+        process.kill()
+
+
+def test_compute_router_gates_external_recommendation_evidence(tmp_path: Path) -> None:
+    write_adsorption_vasp_input_set(tmp_path)
+    process = start_mcp_server("compute")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "chem_compute_recommend_engine_settings",
+            {
+                "engine": "vasp",
+                "workdir": str(tmp_path),
+                "task_family": "adsorption_relax",
+                "system_type": "slab_adsorbate",
+                "adsorbate_indices": [3],
+                "external_evidence_results": [
+                    {
+                        "source_ref": "vasp-wiki-poscar",
+                        "source_type": "official-documentation",
+                        "title": "VASP Wiki POSCAR",
+                        "url": "https://www.vasp.at/wiki/index.php/POSCAR",
+                        "evidence_role": "parameter",
+                        "supports": ["selective_dynamics"],
+                    },
+                    {
+                        "source_ref": "background-review",
+                        "source_type": "review",
+                        "title": "Slab adsorption review",
+                        "url": "https://example.invalid/review",
+                        "evidence_role": "parameter",
+                    },
+                ],
+            },
+            2,
+        )
+
+        assert payload["source_quality"]["status"] == "WARN"
+        assert "vasp-wiki-poscar" in payload["source_quality"]["accepted_source_refs"]
+        assert "vasp-wiki-poscar" in payload["source_quality"]["parameter_evidence_source_refs"]
+        assert "background-review" in payload["source_quality"]["rejected_source_refs"]
+        assert "background-review" in payload["source_quality"]["background_only_source_refs"]
+        assert (
+            "background_only_parameter_source_rejected"
+            in payload["source_quality"]["quality_flags"]
+        )
+        assert "parameter_evidence_available" in payload["source_quality"]["quality_flags"]
+        assert payload["evidence_fusion"]["accepted_external_parameter_evidence_count"] == 1
+        assert payload["evidence_fusion"]["rejected_external_evidence_count"] == 1
+    finally:
+        process.kill()
+
+
+def test_compute_router_blocks_unsupported_engine_recommendation(tmp_path: Path) -> None:
+    process = start_mcp_server("compute")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "chem_compute_recommend_engine_settings",
+            {
+                "engine": "orca",
+                "workdir": str(tmp_path),
+                "task_family": "single_point",
+                "system_type": "molecule",
+            },
+            2,
+        )
+
+        assert payload["status"] == "BLOCK"
+        assert payload["engine"] == "orca"
+        assert payload["blockers"] == ["unsupported_engine_recommendation:orca"]
+        assert payload["delegate_tool"] is None
+        assert payload["can_apply_automatically"] is False
+        assert payload["evidence_search_plan"]["query_intent"] == "parameter_and_method_evidence"
+    finally:
+        process.kill()

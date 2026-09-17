@@ -18,3 +18,17 @@ artifacts/
 *.log
 .DS_Store
 .code-review-graph/
+
+# 排除真实计算授权文件 - 这些不应该在开发目录中
+# Real compute authorization files should not be in dev workspace
+# All real authorization, execution records, and precheck hashes must go to
+# external CHEM_COMPUTE_EVIDENCE_ROOT, never to the source repository.
+examples/compute_authorizations/auth.*.yaml
+examples/compute_authorizations/auth.*.jsonl
+examples/compute_authorizations/task-*.json
+examples/compute_authorizations/*.execution.jsonl
+examples/compute_authorizations/*.precheck.json
+examples/compute_authorizations/*.readback.json
+# Keep only templates and test fixtures
+!examples/compute_authorizations/TEST-AUTH-*.yaml
+!examples/compute_authorizations/*_template.yaml

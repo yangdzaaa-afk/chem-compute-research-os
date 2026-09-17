@@ -168,7 +168,7 @@ superseded
 needs_more_evidence
 ```
 
-`ClaimReleasePolicy` maps each claim state to the minimum evidence eligibility required. `ClaimReleaseDecision` applies that policy to concrete evidence records. Background-only evidence cannot support `accepted` or `external_release`.
+`ClaimReleasePolicy` maps each claim state to the minimum evidence eligibility required. `ClaimReleaseDecision` applies that policy to concrete evidence records. `background_only_levels` and `engineering_only_levels` are enforced as policy-specific ceilings even if an input record declares a higher `claim_eligibility`; changing those sets changes release behavior and requires contract tests plus an interface-version record. Background-only or engineering-only evidence cannot support a stronger claim state than its effective ceiling.
 
 ## ScientificRuleKernel And ReferenceState
 

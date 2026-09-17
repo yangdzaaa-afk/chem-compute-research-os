@@ -1,0 +1,4 @@
+sample_id,feature,target,split,source_ref
+sample-001,1.20,0.50,train,source.ml.fixture
+sample-002,1.80,0.70,validation,source.ml.fixture
+sample-003,2.40,0.90,test,source.ml.fixture

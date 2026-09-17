@@ -70,3 +70,7 @@ packages = [
   "chem_compute_lit",
   "chem_compute_ops",
 ]
+
+[[tool.mypy.overrides]]
+module = ["qdrant_client", "qdrant_client.*"]
+follow_imports = "skip"

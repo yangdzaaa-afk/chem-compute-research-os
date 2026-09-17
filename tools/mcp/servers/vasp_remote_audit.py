@@ -1,16 +1,42 @@
 from __future__ import annotations
 
-import base64
+import hashlib
 import json
-import os
+import re
 import shutil
-import subprocess
 import tempfile
-import time
 from collections.abc import Callable
 from pathlib import Path
 
-from chem_mcp_shared import PROJECT_ROOT, JsonDict, local_command_path, optional_string, quote_linux
+from chem_compute_core.transport_observation import (
+    TransportExecutionLocation,
+    TransportKind,
+    TransportMissingPolicy,
+    TransportOperation,
+    TransportPathDomain,
+    TransportPathObservation,
+    TransportPathStatus,
+)
+from chem_mcp_shared import (
+    MAX_REMOTE_SNAPSHOT_DECODE_BYTES,
+    MAX_REMOTE_SNAPSHOT_FILE_BYTES,
+    PROJECT_ROOT,
+    REMOTE_PROJECT_ROOT,
+    JsonDict,
+    RemotePathProbeMarker,
+    RemoteSnapshotDecodeError,
+    decode_remote_snapshot_stdout,
+    extract_remote_path_probe_marker,
+    is_remote_sensitive_content_name,
+    normalize_remote_target,
+    optional_string,
+    project_remote_snapshot_transport,
+    project_transport_receipt,
+    quote_linux,
+    quote_linux_args,
+    remote_read_path_blocker,
+)
+from chem_mcp_shared import run_remote_snapshot_process as shared_run_remote_snapshot_process
 
 REMOTE_VASP_AUDIT_FILES = [
     "INCAR",
@@ -20,7 +46,14 @@ REMOTE_VASP_AUDIT_FILES = [
     "OUTCAR",
     "OSZICAR",
     "CONTCAR",
+    "WAVECAR",
+    "CHGCAR",
+    "AECCAR0",
+    "AECCAR1",
+    "AECCAR2",
+    "LOCPOT",
     "vasp.err",
+    "sub.vasp",
     "vasprun.xml",
     "metadata.json",
     "run_metadata.json",
@@ -43,20 +76,27 @@ def run_remote_compute_task_audit(
     slugify: Slugify,
 ) -> JsonDict:
     source_workdir = str(arguments["workdir"])
+    target = normalize_remote_target(optional_string(arguments.get("target")))
     with tempfile.TemporaryDirectory(prefix="chem_compute_vasp_remote_audit_") as temp_dir:
-        snapshot_root = Path(temp_dir) / slugify(Path(source_workdir).name or "task")
+        snapshot_root = Path(temp_dir) / safe_snapshot_dir_name(remote_path_name(source_workdir))
         snapshot = snapshot_remote_vasp_workdir(
             source_workdir=source_workdir,
             snapshot_root=snapshot_root,
-            target=optional_string(arguments.get("target")),
+            target=target,
             fixture_mode=optional_string(arguments.get("remote_fixture_mode")),
             max_file_bytes=int(arguments.get("remote_max_file_bytes") or 2_000_000),
+            arguments=arguments,
             read_metadata=read_metadata,
             collect_dependencies=collect_dependencies,
         )
         local_arguments = dict(arguments)
         local_arguments["backend"] = "local"
         local_arguments["workdir"] = str(snapshot["local_workdir"])
+        local_arguments["remote_file_metadata"] = {
+            str(item.get("name")): dict(item)
+            for item in snapshot.get("files", [])
+            if isinstance(item, dict) and item.get("name")
+        }
         if arguments.get("campaign_root"):
             local_arguments["campaign_root"] = str(snapshot["local_campaign_root"])
         if local_arguments.get("metadata_path"):
@@ -69,13 +109,25 @@ def run_remote_compute_task_audit(
         result["remote_audit_section"] = result["remote"]
         result["remote"] = {
             "status": snapshot["status"],
-            "target": optional_string(arguments.get("target")) or "yzw-cluster",
+            "target": target,
             "source_workdir": source_workdir,
             "snapshot_workdir": str(snapshot["local_workdir"]),
             "files": snapshot["files"],
             "execution": snapshot["execution"],
         }
         return result
+
+
+def remote_path_name(path: str) -> str:
+    normalized = path.rstrip("/\\")
+    if not normalized:
+        return "task"
+    return re.split(r"[\\/]", normalized)[-1] or "task"
+
+
+def safe_snapshot_dir_name(name: str) -> str:
+    safe = re.sub(r"[^A-Za-z0-9._-]+", "_", name).strip("._-")
+    return safe or "task"
 
 
 def snapshot_remote_vasp_workdir(
@@ -87,20 +139,56 @@ def snapshot_remote_vasp_workdir(
     max_file_bytes: int,
     read_metadata: ReadMetadata,
     collect_dependencies: CollectDependencies,
+    arguments: JsonDict | None = None,
 ) -> JsonDict:
     local_workdir = snapshot_root
     local_workdir.mkdir(parents=True, exist_ok=True)
     execution: JsonDict
     if fixture_mode == "local_snapshot":
         source = Path(source_workdir).resolve()
-        copy_vasp_snapshot_tree(
-            source,
-            local_workdir,
+        dependency_fetches = local_fixture_dependency_fetches(
+            source=source,
+            destination_parent=local_workdir.parent,
+            arguments=arguments or {},
             read_metadata=read_metadata,
             collect_dependencies=collect_dependencies,
         )
+        file_metadata = copy_vasp_snapshot_tree(
+            source,
+            local_workdir,
+            arguments=arguments or {},
+            read_metadata=read_metadata,
+            collect_dependencies=collect_dependencies,
+            max_file_bytes=max_file_bytes,
+        )
+        write_snapshot_sidecar(local_workdir, file_metadata)
         local_campaign_root = local_workdir.parent
-        execution = {"status": "fixture", "mode": fixture_mode}
+        execution = {
+            "status": "fixture",
+            "mode": fixture_mode,
+            "dependency_fetches": dependency_fetches,
+            "file_metadata": file_metadata,
+        }
+        execution = project_transport_receipt(
+            execution,
+            operation=TransportOperation.SNAPSHOT,
+            execution_location=TransportExecutionLocation.LOCAL_SNAPSHOT,
+            transport=TransportKind.SNAPSHOT_REPLAY,
+            target=None,
+            client_workdir=str(PROJECT_ROOT),
+            observations=(
+                TransportPathObservation(
+                    logical_name="vasp_snapshot_workdir",
+                    path_domain=TransportPathDomain.LOCAL_FILESYSTEM,
+                    requested_path=source_workdir,
+                    resolved_path=str(source),
+                    local_materialization_path=str(local_workdir.resolve()),
+                    missing_policy=TransportMissingPolicy.REQUIRED,
+                    status=TransportPathStatus.OBSERVED,
+                    exists=True,
+                ),
+            ),
+        )
     else:
         execution = fetch_remote_vasp_files(
             source_workdir=source_workdir,
@@ -115,40 +203,120 @@ def snapshot_remote_vasp_workdir(
             target=target,
             max_file_bytes=max_file_bytes,
             read_metadata=read_metadata,
+            arguments=arguments or {},
         )
     rewrite_snapshot_metadata(local_workdir, source_workdir)
-    return {
+    result: JsonDict = {
         "status": "ok" if execution.get("status") in {"fixture", "completed"} else "failed",
         "source_workdir": source_workdir,
         "local_workdir": local_workdir,
         "local_campaign_root": local_campaign_root,
-        "files": snapshot_file_manifest(local_workdir),
+        "files": snapshot_file_manifest(local_workdir, execution.get("file_metadata", {})),
         "execution": execution,
     }
+    if isinstance(execution.get("transport_receipt"), dict):
+        for key in ("execution_location", "transport", "target", "client_workdir"):
+            result[key] = execution.get(key)
+        result["transport_receipt"] = execution["transport_receipt"]
+    return result
 
 
 def copy_vasp_snapshot_tree(
     source: Path,
     destination: Path,
     *,
+    arguments: JsonDict,
     read_metadata: ReadMetadata,
     collect_dependencies: CollectDependencies,
-) -> None:
+    max_file_bytes: int = 2_000_000,
+) -> JsonDict:
     destination_parent = destination.parent
+    primary_metadata: JsonDict = {}
     for task_dir in [
         source,
         *local_parent_dependency_dirs(
             source,
             read_metadata=read_metadata,
             collect_dependencies=collect_dependencies,
+            arguments=arguments,
         ),
     ]:
         target_dir = destination_parent / task_dir.name
         target_dir.mkdir(parents=True, exist_ok=True)
+        file_metadata: JsonDict = {}
         for name in REMOTE_VASP_AUDIT_FILES:
             src = task_dir / name
             if src.exists() and src.is_file():
-                shutil.copy2(src, target_dir / name)
+                size = src.stat().st_size
+                sha256 = hashlib.sha256(src.read_bytes()).hexdigest()
+                if is_remote_sensitive_content_name(name):
+                    file_metadata[name] = {
+                        "exists": True,
+                        "size": size,
+                        "sha256": sha256,
+                        "fetched": False,
+                        "reason": "metadata_only",
+                    }
+                    if name == "POTCAR":
+                        file_metadata[name]["summary"] = [
+                            line
+                            for line in src.read_text(
+                                encoding="utf-8", errors="replace"
+                            ).splitlines()
+                            if re.match(r"^\s*(?:VRHFIN|TITEL)\s*=", line)
+                        ]
+                    continue
+                if size > max_file_bytes:
+                    file_metadata[name] = {"exists": True, "size": size, "sha256": sha256}
+                    if name in {"POSCAR", "CONTCAR", "KPOINTS", "INCAR"}:
+                        shutil.copy2(src, target_dir / name)
+                        file_metadata[name]["fetched"] = True
+                        file_metadata[name]["reason"] = "fetched"
+                    else:
+                        tail_bytes = src.read_bytes()[-max_file_bytes:]
+                        file_metadata[name]["fetched"] = False
+                        file_metadata[name]["reason"] = "oversized"
+                        file_metadata[name]["tail"] = tail_bytes.decode("utf-8", errors="replace")
+                else:
+                    shutil.copy2(src, target_dir / name)
+                    file_metadata[name] = {
+                        "exists": True,
+                        "size": size,
+                        "sha256": sha256,
+                        "fetched": True,
+                    }
+            else:
+                file_metadata[name] = {"exists": False, "size": None, "fetched": False}
+        write_snapshot_sidecar(target_dir, file_metadata)
+        if task_dir.resolve() == source.resolve():
+            primary_metadata = file_metadata
+    return primary_metadata
+
+
+def local_fixture_dependency_fetches(
+    *,
+    source: Path,
+    destination_parent: Path,
+    arguments: JsonDict,
+    read_metadata: ReadMetadata,
+    collect_dependencies: CollectDependencies,
+) -> list[JsonDict]:
+    fetches = []
+    for dependency_dir in local_parent_dependency_dirs(
+        source,
+        read_metadata=read_metadata,
+        collect_dependencies=collect_dependencies,
+        arguments=arguments,
+    ):
+        fetches.append(
+            {
+                "source_workdir": str(dependency_dir),
+                "snapshot_workdir": str(destination_parent / dependency_dir.name),
+                "status": "fixture",
+                "failure_class": None,
+            }
+        )
+    return fetches
 
 
 def local_parent_dependency_dirs(
@@ -156,10 +324,11 @@ def local_parent_dependency_dirs(
     *,
     read_metadata: ReadMetadata,
     collect_dependencies: CollectDependencies,
+    arguments: JsonDict | None = None,
 ) -> list[Path]:
     metadata = read_metadata(workdir, None)
     parent_dirs: list[Path] = []
-    for dependency in collect_dependencies({}, metadata):
+    for dependency in collect_dependencies(arguments or {}, metadata):
         raw_workdir = dependency.get("workdir")
         if raw_workdir:
             path = Path(str(raw_workdir))
@@ -175,11 +344,12 @@ def fetch_remote_declared_dependency_dirs(
     target: str | None,
     max_file_bytes: int,
     read_metadata: ReadMetadata,
+    arguments: JsonDict,
 ) -> list[JsonDict]:
     metadata = read_metadata(local_workdir, None)
     fetches: list[JsonDict] = []
     seen: set[str] = {source_workdir}
-    for remote_dependency in declared_remote_dependency_workdirs(metadata):
+    for remote_dependency in declared_remote_dependency_workdirs(metadata, arguments):
         if remote_dependency in seen:
             continue
         seen.add(remote_dependency)
@@ -201,12 +371,23 @@ def fetch_remote_declared_dependency_dirs(
     return fetches
 
 
-def declared_remote_dependency_workdirs(metadata: JsonDict) -> list[str]:
+def declared_remote_dependency_workdirs(
+    metadata: JsonDict, arguments: JsonDict | None = None
+) -> list[str]:
     workdirs: list[str] = []
+    arguments = arguments or {}
+    argument_parent = optional_string(arguments.get("parent_workdir"))
+    if argument_parent:
+        workdirs.append(argument_parent)
     parent_workdir = optional_string(metadata.get("parent_workdir"))
     if parent_workdir:
         workdirs.append(parent_workdir)
-    raw_dependencies = metadata.get("dependencies") or []
+    raw_dependencies = list(argument_dependency_workdirs(arguments))
+    metadata_dependencies = metadata.get("dependencies") or []
+    if isinstance(metadata_dependencies, dict):
+        metadata_dependencies = list(metadata_dependencies.values())
+    if isinstance(metadata_dependencies, list):
+        raw_dependencies.extend(metadata_dependencies)
     if isinstance(raw_dependencies, dict):
         raw_dependencies = list(raw_dependencies.values())
     if isinstance(raw_dependencies, list):
@@ -219,35 +400,186 @@ def declared_remote_dependency_workdirs(metadata: JsonDict) -> list[str]:
     return list(dict.fromkeys(workdirs))
 
 
+def argument_dependency_workdirs(arguments: JsonDict) -> list[JsonDict]:
+    raw_dependencies = arguments.get("dependencies") or []
+    if isinstance(raw_dependencies, dict):
+        raw_dependencies = list(raw_dependencies.values())
+    if not isinstance(raw_dependencies, list):
+        return []
+    return [dependency for dependency in raw_dependencies if isinstance(dependency, dict)]
+
+
 def fetch_remote_vasp_files(
     *,
     source_workdir: str,
     target: str | None,
     destination: Path,
     max_file_bytes: int,
+    decode_total_limit_bytes: int = MAX_REMOTE_SNAPSHOT_DECODE_BYTES,
+    decode_file_limit_bytes: int = MAX_REMOTE_SNAPSHOT_FILE_BYTES,
 ) -> JsonDict:
+    blocker = remote_read_path_blocker(source_workdir)
+    if blocker:
+        return project_remote_snapshot_transport(
+            {
+                "status": "BLOCK",
+                "failure_class": "remote_read_policy",
+                "blockers": [blocker],
+                "source_workdir": source_workdir,
+            },
+            source_workdir=source_workdir,
+            target=target,
+            destination=destination,
+            marker=RemotePathProbeMarker(
+                status=TransportPathStatus.FAILED,
+                resolved_path=None,
+                failure_class=blocker,
+            ),
+            materialized=False,
+            logical_name="vasp_snapshot_workdir",
+            limitations=("transport_not_invoked_local_policy_block",),
+        )
     script = build_remote_vasp_snapshot_script(source_workdir, max_file_bytes)
     result = run_remote_snapshot_process(
-        target=target or "yzw-cluster",
-        remote_command="bash -lc " + quote_linux(script),
+        target=target,
+        remote_command="bash -lc "
+        + quote_linux(script)
+        + " -- "
+        + quote_linux_args([REMOTE_PROJECT_ROOT, source_workdir]),
         timeout_seconds=120,
         tool_id="remote-vasp-audit-snapshot",
         side_effect_level="P3_remote_read",
     )
+    marker, cleaned_stderr = extract_remote_path_probe_marker(str(result.get("stderr") or ""))
+    result = {**result, "stderr": cleaned_stderr}
     if result.get("status") != "completed":
-        return {
+        payload: JsonDict = {
             "status": result.get("status"),
             "failure_class": result.get("failure_class"),
-            "stderr": result.get("stderr"),
+            "stderr": cleaned_stderr,
             "exit_code": result.get("exit_code"),
         }
-    decode_remote_snapshot_stdout(str(result.get("stdout") or ""), destination)
-    return {
-        "status": "completed",
-        "tool_id": result.get("tool_id"),
-        "env_id": result.get("env_id"),
-        "duration_seconds": result.get("duration_seconds"),
-    }
+        if marker is not None and marker.status == TransportPathStatus.MISSING:
+            payload["status"] = "BLOCK"
+            payload["failure_class"] = "remote_required_workdir_missing"
+            payload["blockers"] = ["remote_required_workdir_missing"]
+        elif marker is not None and marker.failure_class == "remote_path_root_escape":
+            payload["status"] = "BLOCK"
+            payload["failure_class"] = "remote_read_policy"
+            payload["blockers"] = ["remote_path_root_escape"]
+        return project_remote_snapshot_transport(
+            payload,
+            source_workdir=source_workdir,
+            target=target,
+            destination=destination,
+            marker=marker,
+            materialized=False,
+            logical_name="vasp_snapshot_workdir",
+        )
+    if marker is None or marker.status != TransportPathStatus.OBSERVED:
+        payload = {
+            "status": "BLOCK"
+            if marker is not None and marker.status == TransportPathStatus.MISSING
+            else "failed",
+            "failure_class": "remote_required_workdir_missing"
+            if marker is not None and marker.status == TransportPathStatus.MISSING
+            else marker.failure_class
+            if marker is not None and marker.failure_class
+            else "remote_path_probe_protocol_error",
+            "stderr": cleaned_stderr,
+            "exit_code": result.get("exit_code"),
+        }
+        if payload["status"] == "BLOCK":
+            payload["blockers"] = [payload["failure_class"]]
+        return project_remote_snapshot_transport(
+            payload,
+            source_workdir=source_workdir,
+            target=target,
+            destination=destination,
+            marker=marker,
+            materialized=False,
+            logical_name="vasp_snapshot_workdir",
+        )
+    try:
+        file_metadata = decode_remote_snapshot_stdout(
+            str(result.get("stdout") or ""),
+            destination,
+            max_total_bytes=decode_total_limit_bytes,
+            max_file_bytes=decode_file_limit_bytes,
+        )
+    except RemoteSnapshotDecodeError as exc:
+        return project_remote_snapshot_transport(
+            {
+                "status": "BLOCK",
+                "failure_class": "remote_snapshot_protocol",
+                "blockers": [exc.blocker],
+                "stderr": cleaned_stderr,
+            },
+            source_workdir=source_workdir,
+            target=target,
+            destination=destination,
+            marker=marker,
+            materialized=False,
+            logical_name="vasp_snapshot_workdir",
+        )
+    write_snapshot_sidecar(destination, file_metadata)
+    return project_remote_snapshot_transport(
+        {
+            "status": "completed",
+            "tool_id": result.get("tool_id"),
+            "env_id": result.get("env_id"),
+            "duration_seconds": result.get("duration_seconds"),
+            "file_metadata": file_metadata,
+            "stderr": cleaned_stderr,
+            "client_workdir": result.get("client_workdir"),
+        },
+        source_workdir=source_workdir,
+        target=target,
+        destination=destination,
+        marker=marker,
+        materialized=True,
+        logical_name="vasp_snapshot_workdir",
+    )
+
+
+def write_snapshot_sidecar(destination: Path, file_metadata: JsonDict) -> None:
+    if not file_metadata:
+        return
+    destination.mkdir(parents=True, exist_ok=True)
+    write_remote_tail_proxy_files(destination, file_metadata)
+    write_potcar_symbol_proxy_file(destination, file_metadata)
+    (destination / ".chem_remote_snapshot_manifest.json").write_text(
+        json.dumps({"files": file_metadata}, ensure_ascii=False, sort_keys=True),
+        encoding="utf-8",
+    )
+
+
+def write_remote_tail_proxy_files(destination: Path, file_metadata: JsonDict) -> None:
+    for name, metadata in file_metadata.items():
+        if not isinstance(metadata, dict):
+            continue
+        if not metadata.get("exists") or metadata.get("fetched"):
+            continue
+        tail_text = metadata.get("tail")
+        if not isinstance(tail_text, str) or not tail_text:
+            continue
+        (destination / f"{name}.tail").write_text(tail_text, encoding="utf-8", errors="replace")
+
+
+def write_potcar_symbol_proxy_file(destination: Path, file_metadata: JsonDict) -> None:
+    metadata = file_metadata.get("POTCAR")
+    if not isinstance(metadata, dict):
+        return
+    summary = metadata.get("summary")
+    if not isinstance(summary, list):
+        return
+    safe_lines = [
+        line
+        for line in summary
+        if isinstance(line, str) and re.fullmatch(r"\s*(?:VRHFIN|TITEL)\s*=\s*[^\r\n]*", line)
+    ]
+    if safe_lines:
+        (destination / "POTCAR.symbols").write_text("\n".join(safe_lines) + "\n", encoding="utf-8")
 
 
 def run_remote_snapshot_process(
@@ -258,119 +590,42 @@ def run_remote_snapshot_process(
     tool_id: str,
     side_effect_level: str,
 ) -> JsonDict:
-    ssh_target = target or "yzw-cluster"
-    command = [local_command_path("ssh"), ssh_target, remote_command]
-    started = time.time()
-    run_kwargs = {
-        "cwd": str(PROJECT_ROOT),
-        "stdin": subprocess.DEVNULL,
-        "stdout": subprocess.PIPE,
-        "stderr": subprocess.PIPE,
-        "timeout": timeout_seconds,
-        "check": False,
-    }
-    if os.name == "nt":
-        run_kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
-    try:
-        completed = subprocess.run(command, **run_kwargs)
-    except subprocess.TimeoutExpired as exc:
-        return {
-            "status": "failed",
-            "failure_class": "timeout",
-            "exit_code": None,
-            "tool_id": tool_id,
-            "env_id": f"remote:{ssh_target}",
-            "command_preview": command,
-            "side_effect_level": side_effect_level,
-            "stdout": decode_process_text(exc.stdout),
-            "stderr": decode_process_text(exc.stderr)[-20000:],
-            "duration_seconds": round(time.time() - started, 3),
-        }
-    except OSError as exc:
-        return {
-            "status": "failed",
-            "failure_class": "launch_error",
-            "exit_code": None,
-            "tool_id": tool_id,
-            "env_id": f"remote:{ssh_target}",
-            "command_preview": command,
-            "side_effect_level": side_effect_level,
-            "stdout": "",
-            "stderr": f"{type(exc).__name__}: {exc}",
-            "duration_seconds": round(time.time() - started, 3),
-        }
-    return {
-        "status": "completed" if completed.returncode == 0 else "failed",
-        "failure_class": None if completed.returncode == 0 else "nonzero_exit",
-        "exit_code": completed.returncode,
-        "tool_id": tool_id,
-        "env_id": f"remote:{ssh_target}",
-        "command_preview": command,
-        "side_effect_level": side_effect_level,
-        "stdout": decode_process_text(completed.stdout),
-        "stderr": decode_process_text(completed.stderr)[-20000:],
-        "duration_seconds": round(time.time() - started, 3),
-    }
-
-
-def decode_process_text(value: str | bytes | None) -> str:
-    if value is None:
-        return ""
-    if isinstance(value, bytes):
-        return value.decode("utf-8", errors="replace")
-    return value
-
-
-def build_remote_vasp_snapshot_script(source_workdir: str, max_file_bytes: int) -> str:
-    quoted_workdir = quote_linux(source_workdir)
-    files = " ".join(quote_linux(name) for name in REMOTE_VASP_AUDIT_FILES)
-    return "\n".join(
-        [
-            "set -e",
-            f"cd {quoted_workdir}",
-            f"for f in {files}; do",
-            "  if [ -f \"$f\" ]; then",
-            "    size=$(stat -c %s \"$f\" 2>/dev/null || wc -c < \"$f\")",
-            f"    if [ \"$size\" -le {max_file_bytes} ]; then",
-            "      echo \"__CHEM_FILE__|$f|$size\"",
-            "      base64 \"$f\"",
-            "      echo '__CHEM_ENDFILE__'",
-            "    fi",
-            "  fi",
-            "done",
-        ]
+    return shared_run_remote_snapshot_process(
+        target=target,
+        remote_command=remote_command,
+        timeout_seconds=timeout_seconds,
+        tool_id=tool_id,
+        side_effect_level=side_effect_level,
     )
 
 
-def decode_remote_snapshot_stdout(stdout: str, destination: Path) -> None:
-    destination.mkdir(parents=True, exist_ok=True)
-    current_name: str | None = None
-    current_lines: list[str] = []
-    for line in stdout.splitlines():
-        if line.startswith("__CHEM_FILE__|"):
-            current_name = line.split("|", 2)[1]
-            current_lines = []
-            continue
-        if line == "__CHEM_ENDFILE__":
-            if current_name:
-                data = base64.b64decode("".join(current_lines))
-                (destination / current_name).write_bytes(data)
-            current_name = None
-            current_lines = []
-            continue
-        if current_name:
-            current_lines.append(line.strip())
+def build_remote_vasp_snapshot_script(source_workdir: str, max_file_bytes: int) -> str:
+    from chem_mcp_shared import build_remote_file_snapshot_script
+
+    return build_remote_file_snapshot_script(
+        source_workdir, REMOTE_VASP_AUDIT_FILES, max_file_bytes
+    )
 
 
-def snapshot_file_manifest(workdir: Path) -> list[JsonDict]:
+def snapshot_file_manifest(workdir: Path, file_metadata: JsonDict | None = None) -> list[JsonDict]:
+    file_metadata = file_metadata or {}
     files: list[JsonDict] = []
     for name in REMOTE_VASP_AUDIT_FILES:
         path = workdir / name
+        raw_metadata = file_metadata.get(name)
+        metadata: JsonDict = raw_metadata if isinstance(raw_metadata, dict) else {}
+        exists = path.exists() or bool(metadata.get("exists"))
         files.append(
             {
                 "name": name,
-                "exists": path.exists(),
-                "size": path.stat().st_size if path.exists() and path.is_file() else None,
+                "exists": exists,
+                "size": path.stat().st_size
+                if path.exists() and path.is_file()
+                else metadata.get("size"),
+                "fetched": path.exists() if exists else False,
+                "remote_reason": metadata.get("reason"),
+                "sha256": metadata.get("sha256"),
+                "summary": metadata.get("summary"),
             }
         )
     return files

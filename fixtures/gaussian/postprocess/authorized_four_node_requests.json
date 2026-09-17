@@ -1,0 +1,38 @@
+{
+  "contract_version": "chem_compute_gaussian.checkpoint_postprocess.v1",
+  "cases": [
+    {
+      "operation": "checkpoint_validate",
+      "utility": "chkchk",
+      "input_role": "checkpoint",
+      "input_relative_path": "water.chk",
+      "output_role": "checkpoint_validation_receipt",
+      "output_relative_path": "water.chkchk.txt"
+    },
+    {
+      "operation": "formatted_checkpoint",
+      "utility": "formchk",
+      "input_role": "checkpoint",
+      "input_relative_path": "water.chk",
+      "output_role": "formatted_checkpoint",
+      "output_relative_path": "water.fchk"
+    },
+    {
+      "operation": "geometry_extract",
+      "utility": "newzmat",
+      "input_role": "checkpoint",
+      "input_relative_path": "water.chk",
+      "output_role": "extracted_geometry",
+      "output_relative_path": "water.xyz"
+    },
+    {
+      "operation": "cube_generate",
+      "utility": "cubegen",
+      "input_role": "formatted_checkpoint",
+      "input_relative_path": "water.fchk",
+      "output_role": "gaussian_cube",
+      "output_relative_path": "water-density.cube",
+      "cube_property": "density"
+    }
+  ]
+}

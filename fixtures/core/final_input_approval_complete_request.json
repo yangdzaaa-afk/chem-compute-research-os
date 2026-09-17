@@ -1,0 +1,143 @@
+{
+  "request_id": "final-input-approval-request.fixture",
+  "engine_family": "gaussian",
+  "input_candidate_ref": {
+    "ref_id": "input.gaussian.fixture",
+    "ref_type": "gaussian_input_preview"
+  },
+  "input_candidate_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "canonical_object_ref": {
+    "ref_id": "canonical-molecule.water.fixture",
+    "ref_type": "canonical_molecule"
+  },
+  "coordinate_set_ref": {
+    "ref_id": "coordinates.water.fixture",
+    "ref_type": "coordinate_set"
+  },
+  "conversion_receipt_refs": [
+    {
+      "ref_id": "conversion.water.sdf-to-canonical.001",
+      "ref_type": "conversion_receipt"
+    }
+  ],
+  "unit_conversion_refs": [
+    {
+      "ref_id": "unit.water.angstrom-to-nm.001",
+      "ref_type": "unit_transformation"
+    }
+  ],
+  "topology_descriptor_ref": {
+    "ref_id": "topology.water.001",
+    "ref_type": "topology_descriptor"
+  },
+  "topology_review_packet_ref": {
+    "ref_id": "topology.review.water.001",
+    "ref_type": "topology_review_packet"
+  },
+  "condition_set_ref": {
+    "ref_id": "condition.water.001",
+    "ref_type": "condition_set"
+  },
+  "reference_state_ref": {
+    "ref_id": "reference.water.energy.001",
+    "ref_type": "reference_state"
+  },
+  "consistency_check_refs": [
+    {
+      "ref_id": "consistency.water.reference.001",
+      "ref_type": "consistency_check"
+    }
+  ],
+  "method_profile_ref": {
+    "ref_id": "gaussian.fixture.b3lyp-6-31g-star.opt-freq.v1@1.0.0",
+    "ref_type": "method_profile"
+  },
+  "method_profile_engine_family": "gaussian",
+  "method_profile_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "calibrated_reference_evidence_ref": {
+    "ref_id": "calibration.gaussian.h2.41472.v1",
+    "ref_type": "reference_state_calibration"
+  },
+  "research_decision_package_ref": {
+    "ref_id": "research-decision.water.001",
+    "ref_type": "research_decision_package"
+  },
+  "method_decision_ref": {
+    "ref_id": "method-decision.gaussian.opt-freq.fixture",
+    "ref_type": "method_decision"
+  },
+  "modeling_decision_ref": {
+    "ref_id": "modeling-decision.water.001",
+    "ref_type": "modeling_decision"
+  },
+  "parameter_decision_set_refs": [
+    {
+      "ref_id": "parameter-decision-set.water.001",
+      "ref_type": "parameter_decision_set"
+    }
+  ],
+  "structure_gates": [
+    {
+      "gate_id": "core.structure.topology.v1",
+      "status": "pass",
+      "severity": "info",
+      "message": "Structure topology validation passed.",
+      "evidence_refs": [
+        "canonical-molecule.water.fixture",
+        "coordinates.water.fixture",
+        "topology.water.001",
+        "topology.review.water.001"
+      ],
+      "blockers": [],
+      "recommendations": [],
+      "metrics": {}
+    },
+    {
+      "gate_id": "core.structure.units.v1",
+      "status": "pass",
+      "severity": "info",
+      "message": "Structure coordinate units validation passed.",
+      "evidence_refs": [
+        "canonical-molecule.water.fixture",
+        "coordinates.water.fixture",
+        "unit.water.angstrom-to-nm.001"
+      ],
+      "blockers": [],
+      "recommendations": [],
+      "metrics": {}
+    },
+    {
+      "gate_id": "core.structure.reference_state.v1",
+      "status": "pass",
+      "severity": "info",
+      "message": "Reference state validation passed.",
+      "evidence_refs": [
+        "canonical-molecule.water.fixture",
+        "reference.water.energy.001",
+        "condition.water.001"
+      ],
+      "blockers": [],
+      "recommendations": [],
+      "metrics": {}
+    },
+    {
+      "gate_id": "core.structure.method_profile.v1",
+      "status": "pass",
+      "severity": "info",
+      "message": "Method profile integrity validation passed.",
+      "evidence_refs": [
+        "method_profile:gaussian.fixture.b3lyp-6-31g-star.opt-freq.v1@1.0.0",
+        "method_profile_engine_family:gaussian",
+        "method_profile_sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ],
+      "blockers": [],
+      "recommendations": [],
+      "metrics": {}
+    }
+  ],
+  "source_refs": [
+    "PROM-T0018",
+    "PROM-T0019",
+    "PROM-T0016"
+  ]
+}

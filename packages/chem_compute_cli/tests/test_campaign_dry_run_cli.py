@@ -334,7 +334,7 @@ def _assert_run_registry_entry(
     command_job = (
         "dry-run: render VASP input skeleton for profile vasp.dry_run.skeleton.v1; "
         "required-input: POSCAR; required-input: INCAR; required-input: KPOINTS; "
-        "no-real-compute: VASP execution is delegated to an authorized Runner"
+        "no-real-compute: VASP execution is delegated to an authorized RunnerPort"
     )
     notes = "No external compute; local no-op runner receipt only."
     markdown_row = registry_entry["markdown_row"]
@@ -476,27 +476,32 @@ def test_campaign_dry_run_cli_emits_machine_readable_dry_run_receipt(tmp_path: P
         payload,
         "run.noop.task.cli.vasp.alpha.local.noop",
         "task.cli.vasp.alpha",
-        "auth.cli.campaign.cli.alpha.dry_run",
+        "auth.ticket.cli.campaign.cli.alpha.dry_run",
     )
     _assert_run_registry_entry(
         payload,
         "run.noop.task.cli.vasp.alpha.local.noop",
         "task.cli.vasp.alpha",
-        "auth.cli.campaign.cli.alpha.dry_run",
+        "auth.ticket.cli.campaign.cli.alpha.dry_run",
     )
     assert payload["task"]["method_profile_id"] == "vasp.dry_run.skeleton.v1"
-    assert payload["input_bundle"] == {
-        "task_id": "task.cli.vasp.alpha",
-        "workdir": str(tmp_path.resolve()),
-        "command_preview": [
-            "dry-run: render VASP input skeleton for profile vasp.dry_run.skeleton.v1",
-            "required-input: POSCAR",
-            "required-input: INCAR",
-            "required-input: KPOINTS",
-            "no-real-compute: VASP execution is delegated to an authorized Runner",
-        ],
-        "artifact_count": 0,
-    }
+    assert payload["input_bundle"]["task_id"] == "task.cli.vasp.alpha"
+    assert payload["input_bundle"]["workdir"] == str(tmp_path.resolve())
+    assert payload["input_bundle"]["command_preview"] == [
+        "dry-run: render VASP input skeleton for profile vasp.dry_run.skeleton.v1",
+        "required-input: POSCAR",
+        "required-input: INCAR",
+        "required-input: KPOINTS",
+        "no-real-compute: VASP execution is delegated to an authorized RunnerPort",
+    ]
+    assert payload["input_bundle"]["artifact_count"] == 0
+    assert [
+        file["relative_path"] for file in payload["input_bundle"]["file_manifest"]
+    ] == ["POSCAR", "INCAR", "KPOINTS", "POTCAR"]
+    assert all(
+        file["would_write"] is False
+        for file in payload["input_bundle"]["file_manifest"]
+    )
     assert payload["validation_gate"] == _empty_metrics_gate(
         gate_id="vasp.default.validate",
         status="pass",
@@ -510,16 +515,25 @@ def test_campaign_dry_run_cli_emits_machine_readable_dry_run_receipt(tmp_path: P
             status="pass",
             severity="info",
             message="No-op runner authorization passed.",
-            evidence_refs=["auth.cli.campaign.cli.alpha.dry_run"],
+            evidence_refs=["auth.ticket.cli.campaign.cli.alpha.dry_run"],
         ),
         "resource_budget": _empty_metrics_gate(
             gate_id="core.noop_runner.resource_budget",
             status="pass",
             severity="info",
             message="No-op runner resource budget passed with zero external resource request.",
-            evidence_refs=["auth.cli.campaign.cli.alpha.dry_run"],
+            evidence_refs=["auth.ticket.cli.campaign.cli.alpha.dry_run"],
         ),
     }
+    assert payload["runner_admission"]["admission_id"] == (
+        "runner.admission_preview.task.cli.vasp.alpha.local.noop"
+    )
+    assert payload["runner_admission"]["admission_state"] == (
+        "admitted_for_noop_receipt_only"
+    )
+    assert payload["runner_admission"]["dispatch_permitted"] is False
+    assert payload["runner_admission"]["external_compute"] is False
+    assert payload["runner_admission"]["runner_submit_performed"] is False
     assert payload["evidence"]["level"] == "dry_run"
     assert payload["evidence"]["summary"] == (
         "Campaign campaign.cli.alpha dry-run orchestrated task task.cli.vasp.alpha "
@@ -647,13 +661,13 @@ def test_campaign_dry_run_cli_emits_receipt_from_spec_file(tmp_path: Path) -> No
         payload,
         "run.noop.task.example.plan.vasp.alpha.local.noop",
         "task.example.plan.vasp.alpha",
-        "auth.cli.campaign.example.plan.alpha.dry_run",
+        "auth.ticket.cli.campaign.example.plan.alpha.dry_run",
     )
     _assert_run_registry_entry(
         payload,
         "run.noop.task.example.plan.vasp.alpha.local.noop",
         "task.example.plan.vasp.alpha",
-        "auth.cli.campaign.example.plan.alpha.dry_run",
+        "auth.ticket.cli.campaign.example.plan.alpha.dry_run",
     )
     assert payload["task"]["method_profile_id"] == "vasp.dry_run.skeleton.v1"
     assert payload["input_bundle"]["task_id"] == "task.example.plan.vasp.alpha"
@@ -665,7 +679,7 @@ def test_campaign_dry_run_cli_emits_receipt_from_spec_file(tmp_path: Path) -> No
     assert payload["validation_gate"]["metrics"] == {}
     assert payload["runner_gates"]["authorization"]["status"] == "pass"
     assert payload["runner_gates"]["authorization"]["evidence_refs"] == [
-        "auth.cli.campaign.example.plan.alpha.dry_run"
+        "auth.ticket.cli.campaign.example.plan.alpha.dry_run"
     ]
     assert payload["runner_gates"]["authorization"]["metrics"] == {}
     assert payload["runner_gates"]["resource_budget"]["gate_id"] == (
@@ -786,13 +800,13 @@ def test_campaign_dry_run_cli_emits_receipt_from_inline_spec(tmp_path: Path) -> 
         payload,
         "run.noop.task.cli.inline.vasp.alpha.local.noop",
         "task.cli.inline.vasp.alpha",
-        "auth.cli.campaign.cli.inline.alpha.dry_run",
+        "auth.ticket.cli.campaign.cli.inline.alpha.dry_run",
     )
     _assert_run_registry_entry(
         payload,
         "run.noop.task.cli.inline.vasp.alpha.local.noop",
         "task.cli.inline.vasp.alpha",
-        "auth.cli.campaign.cli.inline.alpha.dry_run",
+        "auth.ticket.cli.campaign.cli.inline.alpha.dry_run",
     )
     assert payload["task"]["method_profile_id"] == "vasp.dry_run.skeleton.v1"
     assert payload["input_bundle"]["task_id"] == "task.cli.inline.vasp.alpha"

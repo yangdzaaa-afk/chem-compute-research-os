@@ -1,0 +1,269 @@
+{
+  "schema_version": "chem_compute_core.reference_state_calibration_fixture.v1",
+  "calibration_id": "calibration.gaussian.h2.41300.incomplete.v1",
+  "source": {
+    "task_id": "SYS-T0080",
+    "run_id": "run.sys-t0080-gaussian-h2-sp-41300",
+    "job_id": "41300",
+    "authorization_id": "auth.sys-t0078-gaussian-validation-20260712",
+    "scheduler_state": "COMPLETED",
+    "normal_termination": true
+  },
+  "source_artifacts": [
+    {
+      "artifact_id": "artifact.gaussian.h2.41300.input",
+      "role": "input",
+      "source_path": "D:\\SYSTEM\\Desktop\\chem_compute_codex_workspace\\packages\\chem_compute_core\\tests\\fixtures\\reference_state_calibration\\h2_sp_41300.gjf",
+      "size": 177,
+      "sha256": "9d853137177bd4bd06723cd7ad7545e493a181547c6d802e25fe5035109a72f2",
+      "fixture_path": "h2_sp_41300.gjf"
+    },
+    {
+      "artifact_id": "artifact.gaussian.h2.41300.log",
+      "role": "log",
+      "source_path": "B:\\Chem_Compute\\work\\SYS-P019\\gaussian\\sys_t0080_h2_sp_smoke\\collected_41300\\h2_sp.log",
+      "size": 15910,
+      "sha256": "1a74debb2d42faa593e3237f9ffa5dc93a334e4bb3c22fa8b56fe4e7efb96f8c"
+    },
+    {
+      "artifact_id": "artifact.gaussian.h2.41300.chk",
+      "role": "checkpoint",
+      "source_path": "B:\\Chem_Compute\\work\\SYS-P019\\gaussian\\sys_t0080_h2_sp_smoke\\collected_41300\\h2_sp.chk",
+      "size": 2097152,
+      "sha256": "7781dba3bf52c1b8abe6b21dd0db587287b613a157b78158f0013fde38ea26e5"
+    },
+    {
+      "artifact_id": "artifact.authorization.sys-t0078",
+      "role": "authorization",
+      "source_path": "D:\\SYSTEM\\Desktop\\chem_compute_codex_workspace\\examples\\compute_authorizations\\auth.sys-t0078-gaussian-validation-20260712.yaml",
+      "size": 4710,
+      "sha256": "744e7724a2531c69bb3980bf56790d8514b646aa1587afa7d9d1f9d705745e72",
+      "tracked_path": "examples/compute_authorizations/auth.sys-t0078-gaussian-validation-20260712.yaml"
+    },
+    {
+      "artifact_id": "artifact.authorization-execution.sys-t0080.41300",
+      "role": "authorization_execution",
+      "source_path": "D:\\SYSTEM\\Desktop\\chem_compute_codex_workspace\\examples\\compute_authorizations\\auth.sys-t0078-gaussian-validation-20260712.execution.jsonl",
+      "size": 2993,
+      "sha256": "9563cddbc4055933d5f04b27b409f11fd241acffc46eae595d6c842e1bbbd15a",
+      "tracked_path": "examples/compute_authorizations/auth.sys-t0078-gaussian-validation-20260712.execution.jsonl"
+    }
+  ],
+  "canonical_molecule": {
+    "canonical_object_id": "canonical.molecule.h2.41300",
+    "source_artifact_ref": {
+      "ref_id": "artifact.gaussian.h2.41300.input",
+      "ref_type": "artifact"
+    },
+    "representation_kind": "molecule",
+    "element_symbols": [
+      "H",
+      "H"
+    ],
+    "coordinate_ref": {
+      "ref_id": "coordinates.gaussian.h2.41300.input",
+      "ref_type": "coordinate_set"
+    },
+    "coordinate_units": "angstrom",
+    "cell_ref": null,
+    "charge": 0,
+    "spin_multiplicity": 1,
+    "provenance_refs": [
+      {
+        "ref_id": "run.sys-t0080-gaussian-h2-sp-41300",
+        "ref_type": "compute_run"
+      }
+    ],
+    "atom_identity_map_ref": null,
+    "topology_ref": null,
+    "condition_set_ref": {
+      "ref_id": "condition.gaussian.h2.41300.undeclared",
+      "ref_type": "condition_set"
+    },
+    "periodic_boundary_flags": null,
+    "source_metadata": {},
+    "limitations": [],
+    "metadata": {}
+  },
+  "method_profile": {
+    "profile_id": "gaussian.h2.hf-sto3g.sp.recorded.v1",
+    "version": "1.0.0",
+    "engine_family": "gaussian",
+    "software_versions": [
+      "Gaussian 16.A03"
+    ],
+    "parameters": {
+      "method": "HF",
+      "basis": "STO-3G",
+      "job_type": "sp",
+      "charge": 0,
+      "multiplicity": 1,
+      "h_h_distance_angstrom": 0.74
+    },
+    "convergence": {
+      "scf_energy_hartree": 1e-08
+    },
+    "validator_gate_ids": [
+      "core.structure.reference_state.v1"
+    ],
+    "citation_refs": [
+      "run.sys-t0080-gaussian-h2-sp-41300"
+    ],
+    "known_limitations": [
+      "The input does not declare temperature or pressure.",
+      "The single-point electronic energy is not a thermochemical reference state.",
+      "The evidence is limited to engineering validation."
+    ]
+  },
+  "condition_set": {
+    "condition_set_id": "condition.gaussian.h2.41300.undeclared",
+    "temperature": null,
+    "pressure": null,
+    "standard_state": null,
+    "solvent_model": null,
+    "electrochemical_context": {},
+    "metadata": {
+      "temperature_declared_in_input": false,
+      "pressure_declared_in_input": false,
+      "defaults_invented": false
+    }
+  },
+  "reference_state": {
+    "reference_state_id": "reference.gaussian.h2.41300.electronic-energy-incomplete",
+    "rule_kernel_ref": {
+      "ref_id": "rule-kernel.reference-calibration.incomplete.v1",
+      "ref_type": "scientific_rule_kernel"
+    },
+    "evidence_ledger_ref": {
+      "ref_id": "ledger.gaussian.h2.41300.incomplete-reference",
+      "ref_type": "evidence_ledger"
+    },
+    "claim_release_policy_ref": {
+      "ref_id": "policy.reference-calibration.incomplete.v1",
+      "ref_type": "claim_release_policy"
+    },
+    "method_profile_refs": [
+      {
+        "profile_id": "gaussian.h2.hf-sto3g.sp.recorded.v1",
+        "version": "1.0.0"
+      }
+    ],
+    "source_object_ref": {
+      "ref_id": "analysis.gaussian.h2.41300.scf",
+      "ref_type": "analysis_result"
+    },
+    "reference_value": {
+      "kind": "energy",
+      "value": -1.11675930751,
+      "unit": "hartree",
+      "uncertainty": null
+    },
+    "unit_system": "hartree",
+    "condition_refs": [
+      {
+        "ref_id": "condition.gaussian.h2.41300.undeclared",
+        "ref_type": "condition_set"
+      }
+    ],
+    "condition_summary": {
+      "temperature": null,
+      "pressure": null,
+      "standard_state": null,
+      "solvent_model": null,
+      "electronic_energy_only": true,
+      "defaults_invented": false
+    },
+    "consistency_policy_ref": {
+      "ref_id": "policy.reference-state-consistency.explicit.v1",
+      "ref_type": "consistency_policy"
+    },
+    "captured_at": "2026-07-12T11:46:04.036015Z",
+    "metadata": {}
+  },
+  "claim_release_policy": {
+    "policy_id": "policy.reference-calibration.incomplete.v1",
+    "version": "1.0.0",
+    "minimum_eligibility_by_state": {
+      "draft": "background_only",
+      "internal_review": "internal_review",
+      "accepted": "accepted_claim",
+      "external_release": "external_release",
+      "rejected": "background_only",
+      "superseded": "background_only",
+      "needs_more_evidence": "background_only"
+    },
+    "background_only_levels": [
+      "literature_background"
+    ],
+    "engineering_only_levels": [
+      "parser_replay",
+      "dry_run",
+      "remote_receipt",
+      "fixture",
+      "authorized_real_compute"
+    ]
+  },
+  "evidence_record": {
+    "evidence_id": "evidence.gaussian.h2.41300.incomplete-reference",
+    "level": "authorized_real_compute",
+    "claim_eligibility": "engineering_validation",
+    "artifact_refs": [
+      {
+        "ref_id": "artifact.gaussian.h2.41300.input",
+        "ref_type": "artifact"
+      },
+      {
+        "ref_id": "artifact.gaussian.h2.41300.log",
+        "ref_type": "artifact"
+      },
+      {
+        "ref_id": "artifact.gaussian.h2.41300.chk",
+        "ref_type": "artifact"
+      },
+      {
+        "ref_id": "artifact.authorization.sys-t0078",
+        "ref_type": "artifact"
+      },
+      {
+        "ref_id": "artifact.authorization-execution.sys-t0080.41300",
+        "ref_type": "artifact"
+      }
+    ],
+    "artifact_roles": [
+      "input",
+      "log",
+      "other",
+      "evidence_packet",
+      "evidence_packet"
+    ],
+    "gate_refs": [],
+    "gate_statuses": [],
+    "provenance_event_refs": [],
+    "extraction_method": null,
+    "confidence": null,
+    "summary": "Authorized fixed-geometry H2 single-point run with incomplete reference conditions.",
+    "limitations": [
+      "The input does not declare temperature or pressure.",
+      "The single-point electronic energy is not a thermochemical reference state.",
+      "The evidence is limited to engineering validation."
+    ],
+    "metadata": {
+      "job_id": "41300",
+      "reference_state_complete": false
+    }
+  },
+  "reference_state_complete": false,
+  "expected_gate_status": "FAIL",
+  "expected_blockers": [
+    "missing_reference_temperature",
+    "missing_reference_pressure",
+    "missing_reference_standard_state",
+    "missing_reference_solvent_model",
+    "missing_reference_electrochemical_context"
+  ],
+  "qualification_ceiling": "engineering_validation",
+  "final_input_approved": false,
+  "publication_ready": false,
+  "claim_release_performed": false,
+  "capability_promotion_performed": false
+}

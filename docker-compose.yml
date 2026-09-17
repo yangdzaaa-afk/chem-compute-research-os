@@ -32,14 +32,26 @@ services:
       - qdrant_data:/qdrant/storage
 
   nats:
-    image: ${NATS_IMAGE:-nats:2-alpine}
+    image: ${NATS_IMAGE:-nats:2.14.3-alpine}
     command: ["-js", "-c", "/etc/nats/nats.conf"]
     ports:
-      - "4222:4222"
-      - "8222:8222"
+      - "127.0.0.1:4222:4222"
+      - "127.0.0.1:8222:8222"
     volumes:
       - ./deploy/nats/nats.conf:/etc/nats/nats.conf:ro
       - nats_data:/data
+    environment:
+      NATS_PROVISIONER_USER: ${CHEM_COMPUTE_NATS_PROVISIONER_USER:?set CHEM_COMPUTE_NATS_PROVISIONER_USER}
+      NATS_PROVISIONER_PASSWORD: ${CHEM_COMPUTE_NATS_PROVISIONER_PASSWORD:?set CHEM_COMPUTE_NATS_PROVISIONER_PASSWORD}
+      NATS_PUBLISHER_USER: ${CHEM_COMPUTE_NATS_PUBLISHER_USER:?set CHEM_COMPUTE_NATS_PUBLISHER_USER}
+      NATS_PUBLISHER_PASSWORD: ${CHEM_COMPUTE_NATS_PUBLISHER_PASSWORD:?set CHEM_COMPUTE_NATS_PUBLISHER_PASSWORD}
+      NATS_REPLAY_READER_USER: ${CHEM_COMPUTE_NATS_REPLAY_READER_USER:?set CHEM_COMPUTE_NATS_REPLAY_READER_USER}
+      NATS_REPLAY_READER_PASSWORD: ${CHEM_COMPUTE_NATS_REPLAY_READER_PASSWORD:?set CHEM_COMPUTE_NATS_REPLAY_READER_PASSWORD}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:8222/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
 
   redis:
     image: ${REDIS_IMAGE:-redis:8-alpine}

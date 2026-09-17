@@ -2,9 +2,16 @@ from __future__ import annotations
 
 import json
 
-from chem_mcp_shared import JsonDict, ToolSpec, local_command_path, object_schema, run_process
+from chem_mcp_shared import (
+    B_DRIVE_DEFECTS_PYTHON,
+    JsonDict,
+    ToolSpec,
+    local_command_path,
+    object_schema,
+    run_process,
+)
 
-DEFECTS_PYTHON = r"D:\ProgramData\PyCharm\python\envs\defects\Scripts\python.exe"
+DEFECTS_PYTHON = str(B_DRIVE_DEFECTS_PYTHON)
 
 
 def tools() -> list[ToolSpec]:

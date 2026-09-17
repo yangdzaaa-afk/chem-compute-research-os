@@ -73,6 +73,39 @@
         "type": "string"
       },
       "default": []
+    },
+    "authorization_ticket_ref": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
+    },
+    "approval_decision_ref": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
+    },
+    "side_effect_level": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^P[0-6]$",
+      "default": null
+    },
+    "allowed_actions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": []
+    },
+    "target_environment": {
+      "type": "string",
+      "default": "local"
     }
   },
   "additionalProperties": false

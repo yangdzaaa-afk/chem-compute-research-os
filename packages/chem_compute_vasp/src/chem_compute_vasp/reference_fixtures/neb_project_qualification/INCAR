@@ -1,0 +1,10 @@
+SYSTEM = pymatgen official NEB fixture derivative
+IMAGES = 1
+ISIF = 2
+IBRION = 3
+IOPT = 3
+LCLIMB = .TRUE.
+SPRING = -5
+POTIM = 0
+LWAVE = .FALSE.
+LCHARG = .FALSE.

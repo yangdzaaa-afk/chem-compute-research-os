@@ -1,12 +1,18 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 from chem_compute_core.contracts import (
     ClaimEligibility,
     EvidenceLevel,
     ProviderCapabilityKind,
 )
 
-from chem_compute_lit import CrossrefDryRunAdapter
+from chem_compute_lit import CrossrefDryRunAdapter, CrossrefRecordedFixtureAdapter
+
+_FIXTURE_PATH = (
+    Path(__file__).resolve().parents[3] / "fixtures" / "lit" / "crossref_works_recorded.json"
+)
 
 
 def test_crossref_dry_run_adapter_emits_provider_metadata_and_non_claim_evidence() -> None:
@@ -85,3 +91,40 @@ def test_crossref_dry_run_adapter_does_not_require_or_store_secret_values() -> N
     assert result.provider.secret_refs[0].secret_value is None
     assert "${CHEM_COMPUTE_CROSSREF_MAILTO}" in result.request.params.values()
     assert all("@" not in value for value in result.request.params.values())
+
+
+def test_crossref_recorded_fixture_replay_returns_records_without_secrets() -> None:
+    adapter = CrossrefRecordedFixtureAdapter(mailto_env_var="CHEM_COMPUTE_CROSSREF_MAILTO")
+
+    result = adapter.replay_works_fixture(
+        fixture_path=_FIXTURE_PATH,
+        query="CO2 reduction catalyst",
+        rows=2,
+    )
+
+    assert result.provider.provider_id == "provider.crossref"
+    assert result.request.url == "https://api.crossref.org/works"
+    assert result.request.params == {
+        "query": "CO2 reduction catalyst",
+        "rows": "2",
+        "mailto": "${CHEM_COMPUTE_CROSSREF_MAILTO}",
+    }
+    assert result.fixture_ref == "fixtures/lit/crossref_works_recorded.json"
+    assert result.fixture_sha256.startswith("sha256:")
+    assert result.network_accessed is False
+    assert result.secret_values_exposed is False
+    assert result.evidence.level == EvidenceLevel.FIXTURE
+    assert result.evidence.claim_eligibility == ClaimEligibility.ENGINEERING_VALIDATION
+    assert result.evidence.metadata["fixture_ref"] == result.fixture_ref
+    assert result.evidence.metadata["fixture_sha256"] == result.fixture_sha256
+    assert result.record_count == 2
+    assert result.record_summary == {
+        "record_count": 2,
+        "primary_evidence_candidate_count": 1,
+        "background_only_record_count": 1,
+    }
+    assert result.records[0]["record_id"] == "crossref:10.1038/s41929-023-01008-0"
+    assert result.records[0]["primary_evidence_candidate"] is True
+    assert result.records[1]["record_id"] == "crossref:10.1021/example-editorial"
+    assert result.records[1]["primary_evidence_candidate"] is False
+    assert all("@" not in str(record) for record in result.records)

@@ -1,0 +1,146 @@
+{
+  "schema_version": "chem_compute.fixture_payload.v1",
+  "payload_kind": "workflow_score_matrix",
+  "expected_behavior": "Marks scope-conflicted workflow scoring records for human review instead of auto-execution.",
+  "evidence_level": "engineering_validation_only",
+  "side_effect_level": "P0",
+  "qualification_ceiling": "engineering_validation_only",
+  "payload": {
+    "workflow_score_matrix_id": "workflow-scores.candidate-workflows.rq.mission.thermochemistry.scope",
+    "candidate_workflow_set_ref": "candidate-workflows.rq.mission.thermochemistry.scope",
+    "score_records": [
+      {
+        "workflow_ref": "candidate.rq.mission.thermochemistry.scope.01.literature_only_review",
+        "workflow_type": "literature_only_review",
+        "score_breakdown": {
+          "scientific_fit": 2,
+          "evidence_strength": 2,
+          "compute_cost": 5,
+          "setup_risk": 5,
+          "execution_risk": 5,
+          "recovery_ease": 5,
+          "available_capability": 4,
+          "source_support": 3,
+          "user_constraint_fit": 4
+        },
+        "total_score": 35,
+        "compute_cost_label": "low",
+        "evidence_refs": [
+          "method.literature.review.thermochemistry.v1",
+          "parameter.source_scope.primary_methods",
+          "parameter.source_scope.official_docs",
+          "capability.lit.source_route_and_quality",
+          "capability.research.context_package",
+          "tool-audit:crossref",
+          "tool-audit:openalex"
+        ],
+        "human_review_required": false,
+        "review_reasons": [],
+        "execution_approved": false,
+        "rationale": "transparent fixture score over scientific fit, evidence, cost, risk, capability, source support, and user constraints"
+      },
+      {
+        "workflow_ref": "candidate.rq.mission.thermochemistry.scope.02.gaussian_sp_opt_freq",
+        "workflow_type": "gaussian_sp_opt_freq",
+        "score_breakdown": {
+          "scientific_fit": 5,
+          "evidence_strength": 5,
+          "compute_cost": 1,
+          "setup_risk": 3,
+          "execution_risk": 3,
+          "recovery_ease": 3,
+          "available_capability": 4,
+          "source_support": 4,
+          "user_constraint_fit": 4
+        },
+        "total_score": 32,
+        "compute_cost_label": "high",
+        "evidence_refs": [
+          "method.gaussian.opt_freq.thermochemistry.v1",
+          "parameter.gaussian.functional",
+          "parameter.gaussian.basis_set",
+          "parameter.gaussian.charge_spin",
+          "parameter.gaussian.frequency_scaling",
+          "capability.gaussian.input_rendering",
+          "capability.gaussian.output_parsing",
+          "capability.authorization.compute_gate",
+          "tool-audit:gaussian",
+          "tool-audit:cclib"
+        ],
+        "human_review_required": true,
+        "review_reasons": [
+          "high_compute_cost"
+        ],
+        "execution_approved": false,
+        "rationale": "transparent fixture score over scientific fit, evidence, cost, risk, capability, source support, and user constraints"
+      },
+      {
+        "workflow_ref": "candidate.rq.mission.thermochemistry.scope.03.cross_domain_validation",
+        "workflow_type": "cross_domain_validation",
+        "score_breakdown": {
+          "scientific_fit": 4,
+          "evidence_strength": 4,
+          "compute_cost": 1,
+          "setup_risk": 2,
+          "execution_risk": 3,
+          "recovery_ease": 3,
+          "available_capability": 4,
+          "source_support": 4,
+          "user_constraint_fit": 4
+        },
+        "total_score": 29,
+        "compute_cost_label": "high",
+        "evidence_refs": [
+          "method.vasp.static_reference.v1",
+          "method.gaussian.reaction_profile.v1",
+          "parameter.vasp.reference_state",
+          "parameter.gaussian.reaction_coordinate",
+          "capability.vasp.input_rendering",
+          "capability.gaussian.reaction_profile",
+          "capability.research.evidence_binding",
+          "tool-audit:vasp",
+          "tool-audit:gaussian"
+        ],
+        "human_review_required": true,
+        "review_reasons": [
+          "high_compute_cost",
+          "scientific_scope_conflict"
+        ],
+        "execution_approved": false,
+        "rationale": "transparent fixture score over scientific fit, evidence, cost, risk, capability, source support, and user constraints"
+      }
+    ],
+    "scoring_dimensions": [
+      "scientific_fit",
+      "evidence_strength",
+      "compute_cost",
+      "setup_risk",
+      "execution_risk",
+      "recovery_ease",
+      "available_capability",
+      "source_support",
+      "user_constraint_fit"
+    ],
+    "ranking": [
+      "candidate.rq.mission.thermochemistry.scope.01.literature_only_review",
+      "candidate.rq.mission.thermochemistry.scope.02.gaussian_sp_opt_freq",
+      "candidate.rq.mission.thermochemistry.scope.03.cross_domain_validation"
+    ],
+    "no_claim_boundary": true,
+    "forbidden_outputs": [
+      "TaskGraphModel",
+      "final_domain_input",
+      "RunHandle",
+      "remote_submit_receipt",
+      "accepted_claim",
+      "scientific_conclusion",
+      "capability_promoted"
+    ]
+  },
+  "boundaries": {
+    "no_real_compute": true,
+    "no_remote_mutation": true,
+    "no_claim_release": true,
+    "no_capability_promotion": true
+  }
+}

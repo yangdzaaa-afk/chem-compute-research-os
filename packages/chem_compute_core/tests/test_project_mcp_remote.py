@@ -1,0 +1,3385 @@
+from __future__ import annotations
+
+import importlib
+import io
+import json
+import sys
+import tarfile
+import warnings
+from pathlib import Path
+from typing import Any
+
+import pytest
+from _mcp_test_helpers import (
+    ROOT,
+    call_mcp_tool,
+    initialize_mcp,
+    mcp_request,
+    start_mcp_server,
+    write_completed_vasp_task,
+    write_minimal_vasp_input_set,
+)
+
+
+def write_remote_scope_ticket(
+    path: Path,
+    *,
+    target: str = "yzw-cluster",
+    allowed_commands: list[str] | None = None,
+    remote_scope: str = "/home/gengzi/yzw/vasp/projects/semantic-auth/allowed",
+    expected_artifacts: list[str] | None = None,
+    expires_at: str = "2099-01-01T00:00:00Z",
+) -> Path:
+    commands = allowed_commands or [
+        f"stage_vasp_input_bundle remote_workdir={remote_scope}*",
+    ]
+    artifacts = expected_artifacts or ["INCAR", "KPOINTS", "POSCAR", "POTCAR", "OUTCAR"]
+    path.write_text(
+        "\n".join(
+            [
+                "authorization_id: auth.test-semantic-scope",
+                "purpose: fixture-only authorization semantic scope test",
+                "operator: assistant",
+                f"target: {target}",
+                "resource_budget: max_nodes=1 max_ntasks=52 max_walltime=00:10:00",
+                "walltime_budget: max_walltime=00:10:00",
+                "allowed_commands:",
+                *[f"- {command}" for command in commands],
+                "expected_artifacts:",
+                *[f"- {artifact}" for artifact in artifacts],
+                f"stop_condition: stop if path outside {remote_scope}",
+                "created_at: '2026-07-09T00:00:00Z'",
+                f"expires_at: '{expires_at}'",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    return path
+
+
+def assert_guarded_remote_probe_command(command: str, workdir: str) -> None:
+    assert command.startswith("/bin/bash -lc ")
+    assert 'resolved_root=$(readlink -f -- "$1")' in command
+    assert 'resolved_workdir=$(readlink -f -- "$2")' in command
+    assert 'case "$resolved_workdir" in' in command
+    assert 'executable_candidate=$(command -v "$requested_executable"' in command
+    assert 'resolved_executable=$(readlink -f -- "$executable_candidate")' in command
+    assert "/usr/bin/*|/bin/*|/usr/sbin/*|/sbin/*" in command
+    assert "__CHEM_REMOTE_PROBE_BLOCK__|%s" in command
+    assert 'case "$requested_executable" in' in command
+    assert "argument_policy_mismatch" in command
+    assert 'cd -- "$resolved_workdir"' in command
+    assert 'exec "$resolved_executable" "$@"' in command
+    assert "'/home/gengzi/yzw'" in command
+    assert f"'{workdir}'" in command
+    assert command.endswith("'hostname'")
+
+
+def test_remote_node_status_marks_fixture_idle_all_cpus_free_as_full_node_eligible() -> None:
+    process = start_mcp_server("remote-cluster")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "remote_node_status",
+            {
+                "fixture_stdout": (
+                    "cn2|idle|52|0/52/0/52|none\n"
+                    "cn7|idle|52|0/52/0/52|none\n"
+                    "cn8|idle|64|0/64/0/64|none\n"
+                    "cn9|idle|64|0/64/0/64|none\n"
+                    "cn10|idle|104|0/104/0/104|none\n"
+                    "master|idle|52|0/52/0/52|none\n"
+                ),
+                "dedupe": True,
+                "full_node_only": True,
+            },
+            1,
+        )
+        assert [node["node"] for node in payload["nodes"]] == [
+            "cn2",
+            "cn7",
+            "cn8",
+            "cn9",
+            "cn10",
+            "master",
+        ]
+        assert all(node["eligible_for_full_node_submit"] is True for node in payload["nodes"])
+    finally:
+        process.kill()
+
+
+def test_remote_cluster_mcp_returns_audited_profile_without_ssh(tmp_path: Path) -> None:
+    design_root = tmp_path / "design"
+    audit_root = design_root / "07_附录" / "08_本机_远端_Codex工具能力审计_2026-06-22"
+    audit_root.mkdir(parents=True)
+    (audit_root / "cluster-yzw-audit.txt").write_text(
+        "sbatch\nVASPKIT/1.4.0\n",
+        encoding="utf-8",
+    )
+    process = start_mcp_server(
+        "remote-cluster",
+        env_overrides={"CHEM_COMPUTE_DESIGN_ROOT": str(design_root)},
+    )
+    try:
+        initialize_mcp(process)
+        response = mcp_request(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": "remote_cluster_profile", "arguments": {}},
+            },
+        )
+        payload = json.loads(response["result"]["content"][0]["text"])
+
+        assert payload["status"] == "ok"
+        assert payload["profile_id"] == "yzw-cluster"
+        assert "sbatch" in payload["scheduler_commands"]
+        assert "VASPKIT/1.4.0" in payload["module_hints"]
+        runner_profile = payload["runner_transport_profile"]
+        assert runner_profile["contract_version"] == (
+            "chem_compute_ops.ssh_slurm_transport_profile.v1"
+        )
+        assert runner_profile["profile_id"] == "yzw-cluster.slurm"
+        assert runner_profile["ssh_target"] == "yzw-cluster"
+        assert runner_profile["remote_root"] == "/home/gengzi/yzw"
+        assert set(runner_profile["allowed_commands"]) == {
+            "sbatch",
+            "squeue",
+            "sacct",
+            "tail",
+            "sha256sum",
+            "scancel",
+        }
+        assert Path(runner_profile["ssh_executable"]).stem.lower() == "ssh"
+    finally:
+        process.kill()
+
+
+def test_remote_cluster_mcp_accepts_client_prefixed_profile_tool_name() -> None:
+    process = start_mcp_server("remote-cluster")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(process, "mcp__chem_remote_cluster.remote_cluster_profile", {})
+
+        assert payload["status"] == "ok"
+        assert payload["profile_id"] == "yzw-cluster"
+        assert payload["default_target"] == "yzw-cluster"
+        assert "yzw-cluster" in payload["targets"]
+        assert payload["target_aliases"]["default"] == "yzw-cluster"
+
+        payload = call_mcp_tool(
+            process,
+            "mcp__chem_remote_clusterremote_cluster_profile",
+            {},
+            2,
+        )
+
+        assert payload["status"] == "ok"
+        assert payload["profile_id"] == "yzw-cluster"
+    finally:
+        process.kill()
+
+
+def test_remote_run_command_requires_exact_file_ticket_before_transport(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    workdir = "/home/gengzi/yzw/generic/run-1"
+    canonical = (
+        "remote_run_command executable=hostname args=[] "
+        f"workdir={workdir} side_effect=P3_remote_probe"
+    )
+    ticket = write_remote_scope_ticket(
+        tmp_path / "generic.yaml",
+        allowed_commands=[canonical],
+        remote_scope=workdir,
+    )
+    wildcard_ticket = write_remote_scope_ticket(
+        tmp_path / "generic-wildcard.yaml",
+        allowed_commands=["remote_run_command*"],
+        remote_scope=workdir,
+    )
+    expired_ticket = write_remote_scope_ticket(
+        tmp_path / "generic-expired.yaml",
+        allowed_commands=[canonical],
+        remote_scope=workdir,
+        expires_at="2020-01-01T00:00:00Z",
+    )
+    target_mismatch_ticket = write_remote_scope_ticket(
+        tmp_path / "generic-target-mismatch.yaml",
+        target="other-cluster",
+        allowed_commands=[canonical],
+        remote_scope=workdir,
+    )
+    out_of_scope_ticket = write_remote_scope_ticket(
+        tmp_path / "generic-out-of-scope.yaml",
+        allowed_commands=[canonical],
+        remote_scope="/home/gengzi/yzw/generic/other",
+    )
+    whitespace_ticket = write_remote_scope_ticket(
+        tmp_path / "generic-whitespace.yaml",
+        allowed_commands=[
+            'remote_run_command executable=echo args=["hello world"] '
+            f"workdir={workdir} side_effect=P3_remote_probe"
+        ],
+        remote_scope=workdir,
+    )
+    forbidden_ticket = write_remote_scope_ticket(
+        tmp_path / "generic-forbidden.yaml",
+        allowed_commands=[
+            f'remote_run_command executable=cat args=["{path}"] '
+            f"workdir={workdir} side_effect=P3_remote_probe"
+            for path in ["/etc/passwd", "POTCAR"]
+        ]
+        + [
+            'remote_run_command executable=sbatch args=["job.sh"] '
+            f"workdir={workdir} side_effect=P3_remote_probe",
+            'remote_run_command executable=hostname args=["changed-host"] '
+            f"workdir={workdir} side_effect=P3_remote_probe",
+            'remote_run_command executable=date args=["-s","2026-01-01"] '
+            f"workdir={workdir} side_effect=P3_remote_probe",
+            'remote_run_command executable=nvidia-smi args=["--gpu-reset"] '
+            f"workdir={workdir} side_effect=P3_remote_probe",
+            'remote_run_command executable=/home/gengzi/yzw/bin/echo args=["hello"] '
+            f"workdir={workdir} side_effect=P3_remote_probe",
+            "remote_run_command executable=./hostname args=[] "
+            f"workdir={workdir} side_effect=P3_remote_probe",
+        ],
+        remote_scope=workdir,
+    )
+    outside_root_ticket = write_remote_scope_ticket(
+        tmp_path / "generic-outside-root.yaml",
+        allowed_commands=[
+            "remote_run_command executable=hostname args=[] "
+            "workdir=/etc side_effect=P3_remote_probe"
+        ],
+        remote_scope="/etc",
+    )
+    calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        chem_mcp_server,
+        "run_remote_process",
+        lambda **kwargs: calls.append(kwargs) or {"status": "completed"},
+    )
+    base = {
+        "target": "default",
+        "executable": "hostname",
+        "args": [],
+        "workdir": workdir,
+        "timeout_seconds": 60,
+    }
+
+    for arguments, blocker in [
+        (base, "authorization_ticket_required"),
+        ({**base, "authorization_ticket": "inline-secret"}, "authorization_ticket_path_required"),
+        (
+            {**base, "authorization_ticket_path": str(wildcard_ticket)},
+            "authorization_command_not_allowed",
+        ),
+        (
+            {**base, "authorization_ticket_path": str(expired_ticket)},
+            "authorization_ticket_expired",
+        ),
+        (
+            {**base, "authorization_ticket_path": str(target_mismatch_ticket)},
+            "authorization_target_mismatch",
+        ),
+        (
+            {
+                **base,
+                "workdir": "/home/gengzi/yzw/generic/other",
+                "authorization_ticket_path": str(out_of_scope_ticket),
+            },
+            "authorization_command_not_allowed",
+        ),
+        (
+            {
+                **base,
+                "executable": "echo",
+                "args": ["hello  world"],
+                "authorization_ticket_path": str(whitespace_ticket),
+            },
+            "authorization_command_not_allowed",
+        ),
+        (
+            {
+                **base,
+                "resources": {"nodes": 2},
+                "authorization_ticket_path": str(ticket),
+            },
+            "authorization_resource_budget_exceeded",
+        ),
+        (
+            {
+                **base,
+                "timeout_seconds": 601,
+                "resources": {"walltime": "00:00:01"},
+                "authorization_ticket_path": str(ticket),
+            },
+            "authorization_walltime_budget_exceeded",
+        ),
+    ]:
+        payload = chem_mcp_server.remote_run_command(arguments)
+        assert payload["status"] == "BLOCK"
+        assert blocker in payload["blockers"]
+    for executable, args in [
+        ("cat", ["/etc/passwd"]),
+        ("cat", ["POTCAR"]),
+        ("sbatch", ["job.sh"]),
+        ("hostname", ["changed-host"]),
+        ("date", ["-s", "2026-01-01"]),
+        ("nvidia-smi", ["--gpu-reset"]),
+        ("/home/gengzi/yzw/bin/echo", ["hello"]),
+        ("./hostname", []),
+    ]:
+        payload = chem_mcp_server.remote_run_command(
+            {
+                **base,
+                "executable": executable,
+                "args": args,
+                "authorization_ticket_path": str(forbidden_ticket),
+            }
+        )
+        assert payload["status"] == "BLOCK"
+        assert payload["failure_class"] == "remote_command_policy"
+        assert payload["blockers"] == ["dedicated_remote_tool_required"]
+    payload = chem_mcp_server.remote_run_command(
+        {
+            **base,
+            "workdir": "/etc",
+            "authorization_ticket_path": str(outside_root_ticket),
+        }
+    )
+    assert payload["status"] == "BLOCK"
+    assert payload["failure_class"] == "remote_command_policy"
+    assert payload["blockers"] == ["remote_path_outside_configured_root"]
+    assert calls == []
+
+    payload = chem_mcp_server.remote_run_command({**base, "authorization_ticket_path": str(ticket)})
+    assert payload["status"] == "completed"
+    assert len(calls) == 1
+    assert calls[0]["target"] == "yzw-cluster"
+    assert_guarded_remote_probe_command(calls[0]["remote_command"], workdir)
+
+
+def test_remote_short_smoke_requires_exact_file_ticket_before_remote_transport(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    workdir = "/home/gengzi/yzw/smoke/run-1"
+    canonical = (
+        'remote_submit_short_smoke_job backend=remote command="hostname" '
+        f"workdir={workdir} side_effect=P3_remote_probe"
+    )
+    ticket = write_remote_scope_ticket(
+        tmp_path / "smoke.yaml",
+        allowed_commands=[canonical],
+        remote_scope=workdir,
+    )
+    wrong_ticket = write_remote_scope_ticket(
+        tmp_path / "smoke-wrong.yaml",
+        allowed_commands=[canonical.replace("hostname", "date")],
+        remote_scope=workdir,
+    )
+    target_mismatch_ticket = write_remote_scope_ticket(
+        tmp_path / "smoke-target-mismatch.yaml",
+        target="other-cluster",
+        allowed_commands=[canonical],
+        remote_scope=workdir,
+    )
+    out_of_scope_ticket = write_remote_scope_ticket(
+        tmp_path / "smoke-out-of-scope.yaml",
+        allowed_commands=[canonical],
+        remote_scope="/home/gengzi/yzw/smoke/other",
+    )
+    forbidden_ticket = write_remote_scope_ticket(
+        tmp_path / "smoke-forbidden.yaml",
+        allowed_commands=[
+            f"remote_submit_short_smoke_job backend=remote command={json.dumps(command)} "
+            f"workdir={workdir} side_effect=P3_remote_probe"
+            for command in [
+                "cat /etc/passwd",
+                "cat POTCAR",
+                "sbatch job.sh",
+                "echo ok > result",
+                "hostname changed-host",
+                "date -s 2026-01-01",
+                "nvidia-smi --gpu-reset",
+            ]
+        ],
+        remote_scope=workdir,
+    )
+    outside_root_ticket = write_remote_scope_ticket(
+        tmp_path / "smoke-outside-root.yaml",
+        allowed_commands=[
+            'remote_submit_short_smoke_job backend=remote command="hostname" '
+            "workdir=/etc side_effect=P3_remote_probe"
+        ],
+        remote_scope="/etc",
+    )
+    calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        chem_mcp_server,
+        "run_remote_process",
+        lambda **kwargs: calls.append(kwargs) or {"status": "completed"},
+    )
+    base = {
+        "backend": "remote",
+        "target": "default",
+        "workdir": workdir,
+        "command": "hostname",
+        "timeout_seconds": 60,
+    }
+
+    for arguments, blocker in [
+        (base, "authorization_ticket_required"),
+        ({**base, "authorization_ticket": "inline-secret"}, "authorization_ticket_path_required"),
+        (
+            {**base, "authorization_ticket_path": str(wrong_ticket)},
+            "authorization_command_not_allowed",
+        ),
+        (
+            {**base, "authorization_ticket_path": str(target_mismatch_ticket)},
+            "authorization_target_mismatch",
+        ),
+        (
+            {
+                **base,
+                "workdir": "/home/gengzi/yzw/smoke/other",
+                "authorization_ticket_path": str(out_of_scope_ticket),
+            },
+            "authorization_command_not_allowed",
+        ),
+        (
+            {
+                **base,
+                "resources": {"nodes": 2},
+                "authorization_ticket_path": str(ticket),
+            },
+            "authorization_resource_budget_exceeded",
+        ),
+    ]:
+        payload = chem_mcp_server.remote_submit_short_smoke_job(arguments)
+        assert payload["status"] == "BLOCK"
+        assert blocker in payload["blockers"]
+    for command in [
+        "cat /etc/passwd",
+        "cat POTCAR",
+        "sbatch job.sh",
+        "echo ok > result",
+        "hostname changed-host",
+        "date -s 2026-01-01",
+        "nvidia-smi --gpu-reset",
+    ]:
+        payload = chem_mcp_server.remote_submit_short_smoke_job(
+            {
+                **base,
+                "command": command,
+                "authorization_ticket_path": str(forbidden_ticket),
+            }
+        )
+        assert payload["status"] == "BLOCK"
+        assert payload["failure_class"] == "remote_command_policy"
+        assert payload["blockers"] == ["short_smoke_probe_not_allowed"]
+    payload = chem_mcp_server.remote_submit_short_smoke_job(
+        {
+            **base,
+            "workdir": "/etc",
+            "authorization_ticket_path": str(outside_root_ticket),
+        }
+    )
+    assert payload["status"] == "BLOCK"
+    assert payload["failure_class"] == "remote_command_policy"
+    assert payload["blockers"] == ["remote_path_outside_configured_root"]
+    assert calls == []
+
+    payload = chem_mcp_server.remote_submit_short_smoke_job(
+        {**base, "authorization_ticket_path": str(ticket)}
+    )
+    assert payload["status"] == "completed"
+    assert len(calls) == 1
+    assert calls[0]["target"] == "yzw-cluster"
+    assert_guarded_remote_probe_command(calls[0]["remote_command"], workdir)
+
+
+def test_remote_cluster_exposes_vasp_safety_chain_proxy_tools(tmp_path: Path) -> None:
+    write_minimal_vasp_input_set(tmp_path)
+    process = start_mcp_server("remote-cluster")
+    try:
+        initialize_mcp(process)
+        listed = mcp_request(
+            process,
+            {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}},
+        )
+        names = {tool["name"] for tool in listed["result"]["tools"]}
+        expected = {
+            "classify_vasp_campaign",
+            "classify_vasp_campaign_dag",
+            "monitor_vasp_campaign_readonly",
+            "preflight_vasp_submission_strategy",
+            "submit_canonical_vasp_task",
+            "remote_submit_canonical_vasp_task",
+            "vasp_compute_task_audit",
+            "vasp_task_family_check",
+            "vasp_task_readiness_audit",
+            "vasp_validate_input_set",
+        }
+        assert expected.issubset(names)
+
+        payload = call_mcp_tool(
+            process,
+            "vasp_task_readiness_audit",
+            {
+                "backend": "local",
+                "workdir": str(tmp_path),
+                "task_family": "static",
+                "stage": "preflight",
+            },
+            2,
+        )
+
+        assert payload["coverage"]["section_count"] == 26
+        assert payload["workdir"] == str(tmp_path)
+    finally:
+        process.kill()
+
+
+def test_remote_cluster_job_detail_splits_multiple_job_commands() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    from servers import remote_cluster
+
+    commands: list[str] = []
+
+    def fake_remote_text_or_fixture(
+        arguments: dict[str, Any],
+        remote_command: str,
+        *,
+        tool_id: str,
+        side_effect_level: str,
+    ) -> tuple[str, dict[str, Any]]:
+        commands.append(remote_command)
+        job_id = "40655" if "40655" in remote_command else "40689"
+        return (
+            f"JobId={job_id} JobName=vasp JobState=RUNNING WorkDir=/remote/{job_id}\n",
+            {"status": "completed", "tool_id": tool_id},
+        )
+
+    original = remote_cluster.remote_text_or_fixture
+    remote_cluster.remote_text_or_fixture = fake_remote_text_or_fixture
+    try:
+        payload = remote_cluster.remote_job_detail(
+            {"target": "default", "job_ids": ["40655", "40689"]}
+        )
+    finally:
+        remote_cluster.remote_text_or_fixture = original
+
+    assert commands == [
+        "'scontrol' 'show' 'job' '40655' '-o'",
+        "'scontrol' 'show' 'job' '40689' '-o'",
+    ]
+    assert payload["target"] == "yzw-cluster"
+    assert [job["JobId"] for job in payload["jobs"]] == ["40655", "40689"]
+
+
+def test_remote_run_shell_maps_default_target(monkeypatch: Any) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    calls: list[dict[str, Any]] = []
+
+    def fake_run_process(**kwargs: Any) -> dict[str, Any]:
+        calls.append(kwargs)
+        return {
+            "status": "completed",
+            "env_id": "remote:yzw-cluster",
+            "command_preview": kwargs["command"],
+            "stdout": "ok\n",
+            "stderr": "",
+            "exit_code": 0,
+        }
+
+    monkeypatch.setattr(chem_mcp_server, "run_process", fake_run_process)
+    monkeypatch.setattr(
+        chem_mcp_server,
+        "admit_remote_mutation",
+        lambda *args, **kwargs: (None, {"status": "authorized"}),
+    )
+
+    payload = chem_mcp_server.remote_run_shell(
+        {
+            "target": "default",
+            "command": "hostname",
+            "workdir": "/home/gengzi/yzw/security/shell-map",
+            "timeout_seconds": 5,
+        }
+    )
+
+    assert calls[0]["command"][1] == "yzw-cluster"
+    assert payload["command_preview"][1] == "yzw-cluster"
+    assert "workdir" not in payload
+    assert payload["execution_location"] == "remote_target"
+    assert payload["transport"] == "ssh_command"
+    assert payload["target"] == "yzw-cluster"
+    assert payload["transport_receipt"]["status"] == "completed"
+
+
+def test_remote_run_shell_blocks_scheduler_submit_before_authorization(
+    monkeypatch: Any,
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    calls: list[dict[str, Any]] = []
+
+    def fake_run_process(**kwargs: Any) -> dict[str, Any]:
+        calls.append(kwargs)
+        return {
+            "status": "completed",
+            "env_id": "remote:yzw-cluster",
+            "command_preview": kwargs["command"],
+            "stdout": "Submitted batch job 40870\n",
+            "stderr": "",
+            "exit_code": 0,
+            "side_effect_level": kwargs["side_effect_level"],
+        }
+
+    monkeypatch.setattr(chem_mcp_server, "run_process", fake_run_process)
+    monkeypatch.setattr(
+        chem_mcp_server,
+        "admit_remote_mutation",
+        lambda *args, **kwargs: (None, {"status": "authorized"}),
+    )
+    workdir = "/home/gengzi/yzw/security/shell-sbatch"
+
+    payload = chem_mcp_server.remote_run_shell(
+        {
+            "target": "yzw-cluster",
+            "command": f"sbatch --chdir={workdir} --nodelist=cn10 submit.sbatch",
+            "workdir": workdir,
+            "timeout_seconds": 5,
+        }
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert payload["failure_class"] == "engine_specific_submit_required"
+    assert payload["blockers"] == ["engine_specific_submit_required"]
+    assert calls == []
+
+
+def test_remote_run_with_modules_blocks_scheduler_submit_before_authorization(
+    monkeypatch: Any,
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    calls: list[dict[str, Any]] = []
+    authorization_calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        chem_mcp_server,
+        "admit_remote_mutation",
+        lambda *args, **kwargs: (
+            authorization_calls.append(kwargs) or (None, {"status": "authorized"})
+        ),
+    )
+    monkeypatch.setattr(
+        chem_mcp_server,
+        "run_remote_process",
+        lambda **kwargs: calls.append(kwargs) or {"status": "completed"},
+    )
+
+    payload = chem_mcp_server.remote_run_with_modules(
+        {
+            "target": "yzw-cluster",
+            "modules": ["VASP/6.2.1"],
+            "executable": "bash",
+            "args": ["-lc", "sbatch --chdir=/home/gengzi/yzw/run submit.sbatch"],
+            "workdir": "/home/gengzi/yzw/run",
+            "authorization_ticket": "fixture-ok",
+        }
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert payload["failure_class"] == "engine_specific_submit_required"
+    assert payload["blockers"] == ["engine_specific_submit_required"]
+    assert authorization_calls == []
+    assert calls == []
+
+
+@pytest.mark.parametrize(
+    ("command_text", "scheduler_command"),
+    [
+        ('"sbatch" submit.sbatch', "sbatch"),
+        ("'qsub' submit.pbs", "qsub"),
+    ],
+)
+def test_generic_scheduler_submit_block_rejects_quoted_executable(
+    command_text: str, scheduler_command: str
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    payload = chem_mcp_server.generic_scheduler_submit_block(command_text, entrypoint="fixture")
+
+    assert payload is not None
+    assert payload["status"] == "BLOCK"
+    assert payload["scheduler_command"] == scheduler_command
+    assert payload["remote_scheduler_mutation_executed"] is False
+
+
+def test_remote_run_shell_blocks_unsafe_bare_sbatch(monkeypatch: Any) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    calls: list[dict[str, Any]] = []
+    workdir = "/home/gengzi/yzw/vasp/projects/a4_c_br_coarse_neb"
+    script = f"{workdir}/submit.sh"
+
+    def fake_run_process(**kwargs: Any) -> dict[str, Any]:
+        calls.append(kwargs)
+        return {"status": "completed"}
+
+    monkeypatch.setattr(chem_mcp_server, "run_process", fake_run_process)
+    monkeypatch.setattr(chem_mcp_server, "remote_authorization_block", lambda *a, **k: None)
+
+    payload = chem_mcp_server.remote_run_shell(
+        {
+            "target": "yzw-cluster",
+            "command": f"sbatch {script}",
+            "authorization_ticket": "fixture-ok",
+            "timeout_seconds": 5,
+        }
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert payload["failure_class"] == "engine_specific_submit_required"
+    assert payload["blockers"] == ["engine_specific_submit_required"]
+    assert calls == []
+
+
+def test_remote_run_shell_blocks_sbatch_after_semicolon_cd(monkeypatch: Any) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    calls: list[dict[str, Any]] = []
+    workdir = "/home/gengzi/yzw/vasp/projects/a4_c_br_coarse_neb"
+    script = f"{workdir}/submit.sh"
+
+    def fake_run_process(**kwargs: Any) -> dict[str, Any]:
+        calls.append(kwargs)
+        return {"status": "completed"}
+
+    monkeypatch.setattr(chem_mcp_server, "run_process", fake_run_process)
+    monkeypatch.setattr(chem_mcp_server, "remote_authorization_block", lambda *a, **k: None)
+
+    payload = chem_mcp_server.remote_run_shell(
+        {
+            "target": "yzw-cluster",
+            "command": f"cd {workdir}; sbatch {script}",
+            "authorization_ticket": "fixture-ok",
+            "timeout_seconds": 5,
+        }
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert payload["failure_class"] == "engine_specific_submit_required"
+    assert payload["blockers"] == ["engine_specific_submit_required"]
+    assert calls == []
+
+
+@pytest.mark.parametrize("scheduler_command", ["sbatch", "qsub"])
+def test_remote_scheduler_requires_engine_specific_submit_for_new_jobs(
+    monkeypatch: Any, scheduler_command: str
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        chem_mcp_server,
+        "admit_remote_mutation",
+        lambda *args, **kwargs: (None, {"status": "authorized"}),
+    )
+    monkeypatch.setattr(
+        chem_mcp_server,
+        "run_remote_process",
+        lambda **kwargs: calls.append(kwargs) or {"status": "completed"},
+    )
+
+    payload = chem_mcp_server.remote_scheduler(
+        {
+            "target": "yzw-cluster",
+            "scheduler_command": scheduler_command,
+            "args": ["submit.sh"],
+            "workdir": "/home/gengzi/yzw/vasp/projects/unsafe-generic-submit",
+            "authorization_ticket": "fixture-ok",
+        }
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert payload["failure_class"] == "engine_specific_submit_required"
+    assert payload["blockers"] == ["engine_specific_submit_required"]
+    assert payload["scheduler_command"] == scheduler_command
+    assert calls == []
+
+
+def test_remote_scheduler_blocks_sbatch_before_authorization_or_transport(
+    monkeypatch: Any,
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    calls: list[dict[str, Any]] = []
+    authorization_calls: list[dict[str, Any]] = []
+    workdir = "/home/gengzi/yzw/vasp/projects/a4_c_br_coarse_neb"
+    script = f"{workdir}/submit.sh"
+
+    def fake_run_remote_process(**kwargs: Any) -> dict[str, Any]:
+        calls.append(kwargs)
+        command = kwargs["remote_command"]
+        if "'scontrol'" in command:
+            return {
+                "status": "completed",
+                "command_preview": command,
+                "stdout": (
+                    "JobId=41243 JobState=PENDING "
+                    f"WorkDir={workdir} Command={script} "
+                    f"StdOut={workdir}/slurm-41243.out "
+                    f"StdErr={workdir}/slurm-41243.err\n"
+                ),
+                "stderr": "",
+                "exit_code": 0,
+            }
+        return {
+            "status": "completed",
+            "command_preview": command,
+            "stdout": "Submitted batch job 41243\n",
+            "stderr": "",
+            "exit_code": 0,
+        }
+
+    def fake_admit_remote_mutation(
+        arguments: dict[str, Any], **_kwargs: Any
+    ) -> tuple[None, dict[str, str]]:
+        authorization_calls.append(dict(arguments))
+        return None, {"status": "authorized"}
+
+    monkeypatch.setattr(
+        chem_mcp_server,
+        "admit_remote_mutation",
+        fake_admit_remote_mutation,
+    )
+    monkeypatch.setattr(chem_mcp_server, "run_remote_process", fake_run_remote_process)
+
+    payload = chem_mcp_server.remote_scheduler(
+        {
+            "target": "yzw-cluster",
+            "scheduler_command": "sbatch",
+            "args": [script],
+            "authorization_ticket": "fixture-ok",
+            "timeout_seconds": 5,
+        }
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert payload["failure_class"] == "engine_specific_submit_required"
+    assert authorization_calls == []
+    assert calls == []
+
+
+def test_remote_scheduler_blocks_sbatch_with_explicit_workdir_before_transport(
+    monkeypatch: Any,
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    calls: list[dict[str, Any]] = []
+    workdir = "/home/gengzi/yzw/chem_compute_mcp_wrapper_smoke/20260709/gaussian"
+    script = "submit.sh"
+    command_path = f"{workdir}/{script}"
+
+    def fake_run_remote_process(**kwargs: Any) -> dict[str, Any]:
+        calls.append(kwargs)
+        command = kwargs["remote_command"]
+        if "'scontrol'" in command:
+            return {
+                "status": "completed",
+                "command_preview": command,
+                "stdout": (
+                    "JobId=41255 JobState=PENDING "
+                    f"WorkDir={workdir} Command={command_path} "
+                    f"StdOut={workdir}/slurm-41255.out "
+                    f"StdErr={workdir}/slurm-41255.err\n"
+                ),
+                "stderr": "",
+                "exit_code": 0,
+            }
+        return {
+            "status": "completed",
+            "command_preview": command,
+            "stdout": "Submitted batch job 41255\n",
+            "stderr": "",
+            "exit_code": 0,
+        }
+
+    monkeypatch.setattr(
+        chem_mcp_server,
+        "admit_remote_mutation",
+        lambda *args, **kwargs: (None, {"status": "authorized"}),
+    )
+    monkeypatch.setattr(chem_mcp_server, "run_remote_process", fake_run_remote_process)
+
+    payload = chem_mcp_server.remote_scheduler(
+        {
+            "target": "yzw-cluster",
+            "scheduler_command": "sbatch",
+            "args": [script],
+            "workdir": workdir,
+            "authorization_ticket": "fixture-ok",
+            "timeout_seconds": 5,
+        }
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert payload["failure_class"] == "engine_specific_submit_required"
+    assert calls == []
+
+
+def test_remote_job_detail_marks_workdir_mismatch_as_submission_wrapper_failure() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    from servers import remote_cluster
+
+    workdir = "/home/gengzi/yzw/vasp/projects/a4_c_br_coarse_neb"
+    script = f"{workdir}/submit.sh"
+
+    def fake_remote_text_or_fixture(
+        arguments: dict[str, Any],
+        remote_command: str,
+        *,
+        tool_id: str,
+        side_effect_level: str,
+    ) -> tuple[str, dict[str, Any]]:
+        return (
+            "JobId=41243 JobState=FAILED WorkDir=/home/gengzi "
+            f"Command={script} StdOut=/home/gengzi/slurm-41243.out "
+            "StdErr=/home/gengzi/slurm-41243.err\n",
+            {"status": "completed", "tool_id": tool_id},
+        )
+
+    original = remote_cluster.remote_text_or_fixture
+    remote_cluster.remote_text_or_fixture = fake_remote_text_or_fixture
+    try:
+        payload = remote_cluster.remote_job_detail({"target": "default", "job_ids": ["41243"]})
+    finally:
+        remote_cluster.remote_text_or_fixture = original
+
+    job = payload["jobs"][0]
+    assert job["JobId"] == "41243"
+    assert job["failure_class"] == "submission_wrapper_failure"
+    assert "slurm_workdir_mismatch" in job["blockers"]
+    assert job["expected_workdir_from_command"] == workdir
+
+
+def test_remote_job_detail_accepts_role_layout_script_below_workdir() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    from servers import remote_cluster
+
+    workdir = "/home/gengzi/yzw/gaussian/projects/campaign/task/baseline/run_001"
+    job = remote_cluster.enrich_job_detail_paths(
+        [
+            {
+                "JobId": "41802",
+                "JobState": "PENDING",
+                "WorkDir": workdir,
+                "Command": f"{workdir}/submit/chem_compute_gaussian_submit.sbatch",
+                "StdOut": f"{workdir}/logs/gaussian.41802.out",
+                "StdErr": f"{workdir}/logs/gaussian.41802.err",
+            }
+        ]
+    )[0]
+
+    assert "failure_class" not in job
+    assert "blockers" not in job
+    assert "expected_workdir_from_command" not in job
+
+
+def test_remote_tail_file_rejects_paths_with_structured_error() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    payload = chem_mcp_server.remote_tail_file(
+        {"target": "yzw-cluster", "paths": ["/tmp/a.err", "/tmp/b.err"], "lines": 10}
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert payload["failure_class"] == "schema_error"
+    assert payload["blockers"] == ["remote_tail_file_requires_path_not_paths"]
+
+
+def remote_tail_probe_marker(
+    *, status: str, resolved_path: str | None = None, failure_class: str | None = None
+) -> str:
+    encoded_path = resolved_path.encode("utf-8").hex() if resolved_path is not None else ""
+    return f"__CHEM_TRANSPORT_PATH_V1__|{status}|{encoded_path}|{failure_class or ''}\n"
+
+
+def test_remote_tail_file_publishes_missing_policy_schema() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    spec = next(
+        item for item in chem_mcp_server.remote_cluster_tools() if item.name == "remote_tail_file"
+    )
+    missing_policy = spec.input_schema["properties"]["missing_policy"]
+
+    assert missing_policy == {
+        "type": "string",
+        "enum": ["required", "report", "not_applicable"],
+        "default": "required",
+    }
+
+
+@pytest.mark.parametrize(
+    ("path", "blocker"),
+    [
+        ("/home/gengzi/yzw/vasp/projects/run/POTCAR", "remote_sensitive_content_forbidden"),
+        ("/home/gengzi/yzw/vasp/projects/run/wavecar", "remote_sensitive_content_forbidden"),
+        ("/home/gengzi/yzw/vasp/projects/run/AECCAR2", "remote_sensitive_content_forbidden"),
+        ("/home/gengzi/yzw/vasp/projects/run/LOCPOT", "remote_sensitive_content_forbidden"),
+        ("/etc/passwd", "remote_path_outside_configured_root"),
+        (
+            "/home/gengzi/yzw/vasp/projects/run/../../../../etc/passwd",
+            "remote_path_traversal_forbidden",
+        ),
+    ],
+)
+def test_remote_tail_file_rejects_sensitive_and_out_of_root_paths_before_transport(
+    monkeypatch: Any, path: str, blocker: str
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        chem_mcp_server,
+        "run_remote_process",
+        lambda **kwargs: calls.append(kwargs) or {"status": "completed"},
+    )
+
+    payload = chem_mcp_server.remote_tail_file({"target": "yzw-cluster", "path": path, "lines": 10})
+
+    assert payload["status"] == "BLOCK"
+    assert payload["failure_class"] == "remote_read_policy"
+    assert payload["blockers"] == [blocker]
+    assert calls == []
+
+
+def test_remote_tail_file_uses_fixed_readlink_root_guard(monkeypatch: Any) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    calls: list[dict[str, Any]] = []
+
+    def fake_run_remote_process(**kwargs: Any) -> dict[str, Any]:
+        calls.append(kwargs)
+        return {
+            "status": "completed",
+            "failure_class": None,
+            "stdout": "tail line\n",
+            "stderr": remote_tail_probe_marker(status="observed", resolved_path=path),
+        }
+
+    monkeypatch.setattr(chem_mcp_server, "run_remote_process", fake_run_remote_process)
+
+    path = "/home/gengzi/yzw/vasp/projects/run/OUTCAR"
+    payload = chem_mcp_server.remote_tail_file({"target": "yzw-cluster", "path": path, "lines": 10})
+
+    assert payload["status"] == "completed"
+    assert payload["stdout"] == "tail line\n"
+    assert payload["stderr"] == ""
+    assert payload["path"] == path
+    assert payload["resolved_path"] == path
+    assert payload["exists"] is True
+    assert payload["missing_policy"] == "required"
+    receipt = payload["transport_receipt"]
+    assert receipt["operation"] == "tail_read"
+    assert receipt["execution_location"] == "remote_target"
+    assert receipt["transport"] == "ssh_command"
+    assert receipt["target"] == "yzw-cluster"
+    assert receipt["status"] == "completed"
+    assert receipt["observations"] == [
+        {
+            "logical_name": "remote_tail_file",
+            "path_domain": "remote_posix",
+            "requested_path": path,
+            "resolved_path": path,
+            "local_materialization_path": None,
+            "missing_policy": "required",
+            "status": "observed",
+            "exists": True,
+            "byte_size": None,
+            "content_sha256": None,
+            "error": None,
+        }
+    ]
+    assert len(calls) == 1
+    assert receipt["observed_at"]
+    command = calls[0]["remote_command"]
+    assert 'readlink -f -- "$1"' in command
+    assert 'readlink -f -- "$2"' in command
+    assert "remote_path_root_escape" in command
+    assert "__CHEM_TRANSPORT_PATH_V1__" in command
+    assert 'tail -n "$3" -- "$resolved_path"' in command
+    assert "'/home/gengzi/yzw'" in command
+    assert f"'{path}'" in command
+
+
+@pytest.mark.parametrize(
+    ("missing_policy", "expected_status", "expected_failure", "expected_receipt_status"),
+    [
+        ("required", "BLOCK", "remote_required_file_missing", "blocked"),
+        ("report", "completed", None, "completed"),
+    ],
+)
+def test_remote_tail_file_distinguishes_required_and_report_missing(
+    monkeypatch: Any,
+    missing_policy: str,
+    expected_status: str,
+    expected_failure: str | None,
+    expected_receipt_status: str,
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    monkeypatch.setattr(
+        chem_mcp_server,
+        "run_remote_process",
+        lambda **_kwargs: {
+            "status": "completed",
+            "failure_class": None,
+            "exit_code": 0,
+            "stdout": "",
+            "stderr": remote_tail_probe_marker(
+                status="missing", failure_class="remote_path_missing"
+            ),
+        },
+    )
+
+    path = "/home/gengzi/yzw/vasp/projects/run/neb.dat"
+    payload = chem_mcp_server.remote_tail_file(
+        {
+            "target": "yzw-cluster",
+            "path": path,
+            "lines": 10,
+            "missing_policy": missing_policy,
+        }
+    )
+
+    assert payload["status"] == expected_status
+    assert payload["failure_class"] == expected_failure
+    assert payload["stdout"] == ""
+    assert payload["stderr"] == ""
+    assert payload["exists"] is False
+    assert payload["resolved_path"] is None
+    receipt = payload["transport_receipt"]
+    assert receipt["status"] == expected_receipt_status
+    assert receipt["observations"][0]["status"] == "missing"
+    assert receipt["observations"][0]["missing_policy"] == missing_policy
+    assert receipt["observations"][0]["error"] is None
+    if missing_policy == "required":
+        assert payload["blockers"] == ["remote_required_file_missing"]
+    else:
+        assert "blockers" not in payload
+
+
+def test_remote_tail_file_not_applicable_does_not_start_transport(monkeypatch: Any) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        chem_mcp_server,
+        "run_remote_process",
+        lambda **kwargs: calls.append(kwargs) or {"status": "completed"},
+    )
+
+    payload = chem_mcp_server.remote_tail_file(
+        {
+            "target": "yzw-cluster",
+            "path": "/home/gengzi/yzw/vasp/projects/run/OUTCAR",
+            "missing_policy": "not_applicable",
+        }
+    )
+
+    assert calls == []
+    assert payload["status"] == "not_applicable"
+    assert payload["exists"] is None
+    assert payload["transport_receipt"]["status"] == "not_applicable"
+    assert payload["transport_receipt"]["observations"][0]["status"] == "not_applicable"
+
+
+def test_remote_tail_file_keeps_root_escape_distinct_from_missing(monkeypatch: Any) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    monkeypatch.setattr(
+        chem_mcp_server,
+        "run_remote_process",
+        lambda **_kwargs: {
+            "status": "failed",
+            "failure_class": "nonzero_exit",
+            "exit_code": 65,
+            "stdout": "",
+            "stderr": remote_tail_probe_marker(
+                status="failed", failure_class="remote_path_root_escape"
+            ),
+        },
+    )
+
+    payload = chem_mcp_server.remote_tail_file(
+        {
+            "target": "yzw-cluster",
+            "path": "/home/gengzi/yzw/vasp/projects/run/link/OUTCAR",
+            "missing_policy": "report",
+        }
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert payload["failure_class"] == "remote_read_policy"
+    assert payload["blockers"] == ["remote_path_root_escape"]
+    assert payload["exists"] is None
+    assert payload["stderr"] == ""
+    observation = payload["transport_receipt"]["observations"][0]
+    assert observation["status"] == "failed"
+    assert observation["error"]["failure_class"] == "remote_path_root_escape"
+
+
+def test_remote_tail_file_keeps_transport_failure_distinct_from_missing(monkeypatch: Any) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    monkeypatch.setattr(
+        chem_mcp_server,
+        "run_remote_process",
+        lambda **_kwargs: {
+            "status": "failed",
+            "failure_class": "timeout",
+            "exit_code": None,
+            "stdout": "",
+            "stderr": "ssh transport timed out",
+        },
+    )
+
+    payload = chem_mcp_server.remote_tail_file(
+        {
+            "target": "yzw-cluster",
+            "path": "/home/gengzi/yzw/vasp/projects/run/OUTCAR",
+            "missing_policy": "report",
+        }
+    )
+
+    assert payload["status"] == "failed"
+    assert payload["failure_class"] == "timeout"
+    assert payload["exists"] is None
+    observation = payload["transport_receipt"]["observations"][0]
+    assert observation["status"] == "failed"
+    assert observation["exists"] is None
+    assert observation["error"]["failure_class"] == "timeout"
+
+
+def test_remote_cluster_stable_interfaces_parse_fixture_outputs(tmp_path: Path) -> None:
+    workdir = tmp_path / "campaign" / "static-h2"
+    write_completed_vasp_task(workdir, task_family="static", logical_task_id="static h2")
+    sibling = tmp_path / "campaign" / "relax-h2"
+    sibling.mkdir(parents=True)
+    (sibling / "OUTCAR").write_text("relax fixture\n", encoding="utf-8")
+
+    process = start_mcp_server("remote-cluster")
+    try:
+        initialize_mcp(process)
+        queue = call_mcp_tool(
+            process,
+            "remote_slurm_queue",
+            {
+                "fixture_stdout": (
+                    "123|debug|static-h2|yangz|RUNNING|00:02|1|node01|"
+                    "/home/gengzi/yzw/projects/static-h2\n"
+                    "124|debug|other|other|PENDING|00:00|1|(Priority)|/tmp/other\n"
+                ),
+                "project_filter": "static",
+                "user": "yangz",
+            },
+            1,
+        )
+        assert queue["status"] == "ok"
+        assert [job["job_id"] for job in queue["jobs"]] == ["123"]
+
+        nodes = call_mcp_tool(
+            process,
+            "remote_node_status",
+            {"fixture_stdout": "node01|idle|64|0/0/64|idle\nnode02|alloc|64|64/0/0|busy\n"},
+            2,
+        )
+        assert nodes["status"] == "ok"
+        assert nodes["nodes"][0]["node"] == "node01"
+        assert nodes["nodes"][0]["state"] == "idle"
+
+        detail = call_mcp_tool(
+            process,
+            "remote_job_detail",
+            {
+                "job_ids": ["123"],
+                "fixture_stdout": (
+                    "JobId=123 JobName=static-h2 UserId=yangz(1000) "
+                    "JobState=RUNNING WorkDir=/home/gengzi/yzw/projects/static-h2\n"
+                    "   RunTime=00:02:00 NumNodes=1\n"
+                ),
+            },
+            3,
+        )
+        assert detail["status"] == "ok"
+        assert detail["jobs"][0]["JobId"] == "123"
+        assert detail["jobs"][0]["JobState"] == "RUNNING"
+
+        tree = call_mcp_tool(
+            process,
+            "remote_project_tree",
+            {
+                "backend": "local",
+                "project_root": str(tmp_path / "campaign"),
+                "max_depth": 2,
+                "max_entries": 20,
+            },
+            4,
+        )
+        assert tree["status"] == "ok"
+        assert any(entry["path"].endswith("static-h2") for entry in tree["entries"])
+
+        progress = call_mcp_tool(
+            process,
+            "remote_vasp_progress",
+            {"backend": "local", "workdirs": [str(workdir)], "lines": 5},
+            5,
+        )
+        assert progress["status"] == "ok"
+        assert progress["tasks"][0]["files"]["OUTCAR"]["exists"] is True
+        assert "TOTEN" in progress["tasks"][0]["outcar_tail"]
+
+        missing = tmp_path / "campaign" / "missing-task"
+        progress = call_mcp_tool(
+            process,
+            "remote_vasp_progress",
+            {"backend": "local", "workdirs": [str(workdir), str(missing)], "lines": 5},
+            6,
+        )
+        assert [task["workdir"] for task in progress["tasks"]] == [str(workdir), str(missing)]
+        assert progress["tasks"][1]["status"] == "missing"
+        assert progress["tasks"][1]["error"]["failure_class"] == "workdir_missing"
+    finally:
+        process.kill()
+
+
+def test_remote_cluster_queue_filters_gaussian_campaign_and_nodes_are_deduped() -> None:
+    process = start_mcp_server("remote-cluster")
+    try:
+        initialize_mcp(process)
+        queue = call_mcp_tool(
+            process,
+            "remote_slurm_queue",
+            {
+                "fixture_stdout": (
+                    "40752|52cores2|ni_zn_alpha|gengzi|RUNNING|00:02|1|cn7|"
+                    "/home/gengzi/yzw/gaussian/projects/ni_zn/alpha/attempt_0001/run\n"
+                    "40753|64cores|vasp-job|gengzi|RUNNING|00:02|1|cn8|"
+                    "/home/gengzi/zzh/3-AgCu/site/static\n"
+                    "40754|52cores2|other|gengzi|PENDING|00:00|1|(Priority)|"
+                    "/home/gengzi/yzw/gaussian/projects/other\n"
+                ),
+                "engine": "gaussian",
+                "project_filter": "/home/gengzi/yzw/gaussian/projects/ni_zn",
+                "job_name_prefix": "ni_zn",
+                "user": "gengzi",
+            },
+            1,
+        )
+
+        assert [job["job_id"] for job in queue["jobs"]] == ["40752"]
+        assert queue["filters"]["engine"] == "gaussian"
+        assert queue["filters"]["job_name_prefix"] == "ni_zn"
+
+        nodes = call_mcp_tool(
+            process,
+            "remote_node_status",
+            {
+                "fixture_stdout": (
+                    "cn7|idle|52|0/52/0/52|52cores2\n"
+                    "cn7|idle|52|0/52/0/52|debug\n"
+                    "master|mix|104|1/0/103/104|login\n"
+                    "cn10|idle|104|0/104/0/104|104cores\n"
+                ),
+                "dedupe": True,
+                "full_node_only": True,
+            },
+            2,
+        )
+
+        assert [node["node"] for node in nodes["nodes"]] == ["cn7", "cn10"]
+        assert nodes["nodes"][0]["partitions"] == ["52cores2", "debug"]
+        assert nodes["nodes"][0]["eligible_for_full_node_submit"] is True
+        assert nodes["groups"]["52"][0]["node"] == "cn7"
+        assert nodes["groups"]["104"][0]["node"] == "cn10"
+    finally:
+        process.kill()
+
+
+def test_remote_node_status_marks_slurm_idle_all_cpus_free_as_full_node_eligible() -> None:
+    process = start_mcp_server("remote-cluster")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "remote_node_status",
+            {
+                "fixture_stdout": (
+                    "cn2|idle|52|0/52/0/52|none\n"
+                    "cn7|idle|52|0/52/0/52|none\n"
+                    "cn8|idle|64|0/64/0/64|none\n"
+                    "cn9|idle|64|0/64/0/64|none\n"
+                    "cn10|idle|104|0/104/0/104|none\n"
+                    "cn11|alloc|104|104/0/0/104|104cores\n"
+                ),
+                "nodes": ["cn2", "cn7", "cn8", "cn9", "cn10", "cn11"],
+                "dedupe": True,
+                "full_node_only": True,
+            },
+            1,
+        )
+
+        assert [node["node"] for node in payload["nodes"]] == [
+            "cn2",
+            "cn7",
+            "cn8",
+            "cn9",
+            "cn10",
+        ]
+        assert all(node["eligible_for_full_node_submit"] is True for node in payload["nodes"])
+        assert all(node["eligible_reason"] == "idle_all_cpus_free" for node in payload["nodes"])
+        assert payload["nodes"][0]["node_class"] == 52
+        assert payload["nodes"][0]["eligible_partitions"]
+        assert payload["nodes"][0]["eligible_partitions"] != ["none"]
+        assert payload["nodes"][-1]["node_class"] == 104
+        assert payload["nodes"][-1]["eligible_partitions"] == ["104cores"]
+        assert "52" in payload["groups"]
+        assert "64" in payload["groups"]
+        assert "104" in payload["groups"]
+    finally:
+        process.kill()
+
+
+def test_remote_node_status_requires_exact_slurm_idle_cpu_tuple() -> None:
+    process = start_mcp_server("remote-cluster")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "remote_node_status",
+            {
+                "fixture_stdout": (
+                    "cn2|idle|52|0/52/0/52|52cores1\ncn7|idle|52|0/0/52/52|52cores2\n"
+                ),
+                "dedupe": True,
+                "full_node_only": False,
+            },
+            1,
+        )
+
+        by_node = {node["node"]: node for node in payload["nodes"]}
+        assert by_node["cn2"]["eligible_for_full_node_submit"] is True
+        assert by_node["cn2"]["eligible_reason"] == "idle_all_cpus_free"
+        assert by_node["cn7"]["eligible_for_full_node_submit"] is False
+        assert by_node["cn7"]["eligible_reason"] == "cpu_state_not_fully_free"
+    finally:
+        process.kill()
+
+
+def test_remote_node_status_expands_compressed_sinfo_nodelists_before_filtering() -> None:
+    process = start_mcp_server("remote-cluster")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "remote_node_status",
+            {
+                "fixture_stdout": "cn[5-6,8-11]|idle|64|0/64/0/64|64cores\n",
+                "nodes": ["cn5", "cn6", "cn8", "cn9", "cn10", "cn11"],
+                "dedupe": True,
+                "full_node_only": True,
+            },
+            1,
+        )
+
+        assert [node["node"] for node in payload["nodes"]] == [
+            "cn5",
+            "cn6",
+            "cn8",
+            "cn9",
+            "cn10",
+            "cn11",
+        ]
+        assert all(node["eligible_for_full_node_submit"] is True for node in payload["nodes"])
+    finally:
+        process.kill()
+
+
+def test_remote_node_status_uses_partition_topology_for_eligible_partitions() -> None:
+    process = start_mcp_server("remote-cluster")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "remote_node_status",
+            {
+                "fixture_stdout": (
+                    "master|idle|52|0/52/0/52|none\n"
+                    "cn2|idle|52|0/52/0/52|none\n"
+                    "cn7|idle|52|0/52/0/52|none\n"
+                ),
+                "fixture_partition_stdout": (
+                    "PartitionName=52cores1 Nodes=master,cn1 State=UP\n"
+                    "PartitionName=52cores2 Nodes=cn[2,7] State=UP\n"
+                ),
+                "nodes": ["master", "cn2", "cn7"],
+                "dedupe": True,
+            },
+            1,
+        )
+
+        by_name = {node["node"]: node for node in payload["nodes"]}
+        assert by_name["master"]["eligible_partitions"] == ["52cores1"]
+        assert by_name["cn2"]["eligible_partitions"] == ["52cores2"]
+        assert by_name["cn7"]["eligible_partitions"] == ["52cores2"]
+    finally:
+        process.kill()
+
+
+def test_remote_job_detail_falls_back_to_sacct_and_allows_partial_success() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    from servers import remote_cluster
+
+    commands: list[str] = []
+
+    def fake_remote_text_or_fixture(
+        arguments: dict[str, Any],
+        remote_command: str,
+        *,
+        tool_id: str,
+        side_effect_level: str,
+        preserve_stdout: bool = False,
+    ) -> tuple[str, dict[str, Any]]:
+        del arguments, side_effect_level, preserve_stdout
+        commands.append(remote_command)
+        if "scontrol" in remote_command and "40761" in remote_command:
+            return ("", {"status": "failed", "tool_id": tool_id, "stderr": "Invalid job id"})
+        if "scontrol" in remote_command:
+            return (
+                "JobId=40764 JobName=ni_zn JobState=RUNNING WorkDir=/remote/run "
+                "StdOut=/remote/run/slurm.out StdErr=/remote/run/slurm.err\n",
+                {"status": "completed", "tool_id": tool_id},
+            )
+        if "sacct" in remote_command:
+            return (
+                "JobID|JobName|State|ExitCode|NodeList|WorkDir\n"
+                "40761|ni_zn_done|COMPLETED|0:0|cn7|/remote/done\n",
+                {"status": "completed", "tool_id": tool_id},
+            )
+        raise AssertionError(remote_command)
+
+    original = remote_cluster.remote_text_or_fixture
+    remote_cluster.remote_text_or_fixture = fake_remote_text_or_fixture
+    try:
+        payload = remote_cluster.remote_job_detail(
+            {"target": "default", "job_ids": ["40761", "40764"], "include_sacct": True}
+        )
+    finally:
+        remote_cluster.remote_text_or_fixture = original
+
+    assert payload["status"] == "partial_ok"
+    assert payload["found_job_ids"] == ["40761", "40764"]
+    assert payload["missing_job_ids"] == []
+    assert payload["failed_by_job"]["40761"]["primary"]["status"] == "failed"
+    assert payload["failed_by_job"]["40761"]["fallback"]["status"] == "completed"
+    assert any("sacct" in command for command in commands)
+    assert not any("SubmitLine" in command for command in commands)
+    assert {job["JobId"] for job in payload["jobs"]} == {"40761", "40764"}
+    completed = next(job for job in payload["jobs"] if job["JobId"] == "40761")
+    assert completed["JobState"] == "COMPLETED"
+    assert completed["WorkDir"] == "/remote/done"
+    running = next(job for job in payload["jobs"] if job["JobId"] == "40764")
+    assert running["stdout_path"] == "/remote/run/slurm.out"
+    assert running["stderr_path"] == "/remote/run/slurm.err"
+
+
+def test_remote_job_detail_reports_missing_jobs_without_batch_failure() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    from servers import remote_cluster
+
+    def fake_remote_text_or_fixture(
+        arguments: dict[str, Any],
+        remote_command: str,
+        *,
+        tool_id: str,
+        side_effect_level: str,
+        preserve_stdout: bool = False,
+    ) -> tuple[str, dict[str, Any]]:
+        del arguments, remote_command, side_effect_level, preserve_stdout
+        return ("", {"status": "failed", "tool_id": tool_id, "stderr": "Invalid job id"})
+
+    original = remote_cluster.remote_text_or_fixture
+    remote_cluster.remote_text_or_fixture = fake_remote_text_or_fixture
+    try:
+        payload = remote_cluster.remote_job_detail(
+            {"target": "default", "job_ids": ["40948", "40955"], "include_sacct": False}
+        )
+    finally:
+        remote_cluster.remote_text_or_fixture = original
+
+    assert payload["status"] == "partial_ok"
+    assert payload["jobs"] == []
+    assert payload["found_job_ids"] == []
+    assert payload["missing_job_ids"] == ["40948", "40955"]
+    assert set(payload["failed_by_job"]) == {"40948", "40955"}
+    assert payload["execution"]["status"] == "partial_ok"
+
+
+def monitor_snapshot_frame(
+    *,
+    source: str,
+    key: str = "",
+    status: str = "observed",
+    payload: str = "",
+    failure_class: str = "",
+    started_at: str = "2026-07-20T06:00:00Z",
+    completed_at: str = "2026-07-20T06:00:01Z",
+) -> str:
+    payload_size = len(payload.encode("utf-8"))
+    fields = [
+        "__CHEM_MONITOR_FRAME__",
+        "v1",
+        source,
+        key.encode("utf-8").hex(),
+        status,
+        started_at.encode("utf-8").hex(),
+        completed_at.encode("utf-8").hex(),
+        failure_class.encode("utf-8").hex(),
+        str(payload_size),
+    ]
+    return "|".join(fields) + "\n" + payload + "\n"
+
+
+def monitor_snapshot_frame_bytes(
+    *,
+    source: str,
+    key: str = "",
+    payload: bytes = b"",
+) -> bytes:
+    fields = [
+        "__CHEM_MONITOR_FRAME__",
+        "v1",
+        source,
+        key.encode("utf-8").hex(),
+        "observed",
+        b"2026-07-20T06:00:00Z".hex(),
+        b"2026-07-20T06:00:01Z".hex(),
+        "",
+        str(len(payload)),
+    ]
+    return "|".join(fields).encode("ascii") + b"\n" + payload + b"\n"
+
+
+def monitor_parser_file_frame(
+    *,
+    source: str,
+    requested_path: str,
+    resolved_path: str,
+    payload: str,
+    full_size_bytes: int | None = None,
+    truncated: bool = False,
+    status: str = "observed",
+) -> str:
+    key = "|".join(
+        [
+            "v1",
+            requested_path.encode("utf-8").hex(),
+            resolved_path.encode("utf-8").hex(),
+            str(full_size_bytes if full_size_bytes is not None else len(payload.encode("utf-8"))),
+            "1" if truncated else "0",
+        ]
+    )
+    return monitor_snapshot_frame(
+        source=source,
+        key=key,
+        status=status,
+        payload=payload + "__CHEM_MONITOR_FILE_END__" if status == "observed" else "",
+    )
+
+
+def test_remote_vasp_monitor_frame_decoder_keeps_marker_like_payload_opaque() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+
+    marker_like_log = "before\n__CHEM_MONITOR_FRAME__|v1|queue||observed|||0\nafter"
+    stdout = "".join(
+        [
+            monitor_snapshot_frame(
+                source="queue",
+                payload="41544|52cores|vasp-neb|gengzi|RUNNING|01:00|1|cn5|/remote/run",
+            ),
+            monitor_snapshot_frame(
+                source="log",
+                key="/remote/run:vasp.err",
+                payload=marker_like_log,
+            ),
+        ]
+    )
+
+    frames = remote_cluster.parse_remote_vasp_monitor_frames(stdout)
+
+    assert [frame["source"] for frame in frames] == ["queue", "log"]
+    assert frames[1]["key"] == "/remote/run:vasp.err"
+    assert frames[1]["payload"] == marker_like_log
+
+
+def test_remote_vasp_monitor_snapshot_uses_raw_bytes_for_frame_offsets(
+    monkeypatch: Any,
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+    workdir = "/home/gengzi/yzw/vasp/projects/utf8-tail"
+    raw_stdout = b"".join(
+        [
+            monitor_snapshot_frame_bytes(
+                source="log",
+                key=f"{workdir}/vasp.err",
+                payload=b"\x95\x8cKMP: Warning #42: runtime setting ignored",
+            ),
+            monitor_snapshot_frame_bytes(
+                source="queue",
+                payload=(f"41544|52cores|vasp-neb|gengzi|RUNNING|01:00|1|cn5|{workdir}").encode(),
+            ),
+        ]
+    )
+    calls: list[dict[str, Any]] = []
+
+    def fake_snapshot_process(**kwargs: Any) -> dict[str, Any]:
+        calls.append(kwargs)
+        return {
+            "status": "completed",
+            "stdout": raw_stdout.decode("utf-8", errors="replace"),
+            "_stdout_bytes": raw_stdout,
+            "stderr": "",
+            "client_workdir": str(ROOT),
+            "stdout_truncated": False,
+            "stderr_truncated": False,
+        }
+
+    monkeypatch.setattr(remote_cluster, "run_remote_snapshot_process", fake_snapshot_process)
+
+    payload = remote_cluster.remote_vasp_monitor_snapshot({"target": "default"})
+
+    assert calls[0]["preserve_stdout_bytes"] is True
+    assert payload["queue"]["jobs"][0]["job_id"] == "41544"
+    assert "\ufffd" in payload["logs"][0]["tail"]
+    assert all(source["source_id"] != "monitor_frame_decoder" for source in payload["sources"])
+
+
+def test_remote_vasp_monitor_snapshot_keeps_observed_frames_when_batch_fails(
+    monkeypatch: Any,
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+    workdir = "/home/gengzi/yzw/vasp/projects/partial-batch"
+    raw_stdout = monitor_snapshot_frame(
+        source="queue",
+        payload=(f"41544|52cores|vasp-neb|gengzi|RUNNING|01:00|1|cn5|{workdir}"),
+    ).encode("utf-8")
+
+    def failed_snapshot_process(**_kwargs: Any) -> dict[str, Any]:
+        return {
+            "status": "failed",
+            "stdout": raw_stdout.decode("utf-8"),
+            "_stdout_bytes": raw_stdout,
+            "stderr": "sacct unavailable",
+            "client_workdir": str(ROOT),
+            "stdout_truncated": False,
+            "stderr_truncated": False,
+        }
+
+    monkeypatch.setattr(remote_cluster, "run_remote_snapshot_process", failed_snapshot_process)
+
+    payload = remote_cluster.remote_vasp_monitor_snapshot(
+        {"job_ids": ["41544"], "workdirs": [workdir]}
+    )
+
+    assert payload["status"] == "partial"
+    assert payload["transport_receipt"]["status"] == "partial"
+    assert payload["queue"]["jobs"][0]["job_id"] == "41544"
+    queue_source = next(source for source in payload["sources"] if source["source_id"] == "queue")
+    assert queue_source["status"] == "observed"
+    transport_source = next(
+        source for source in payload["sources"] if source["source_id"] == "monitor_transport"
+    )
+    assert transport_source["status"] == "failed"
+    assert transport_source["error"]["failure_class"] == "remote_monitor_transport_failed"
+    assert any(
+        source["status"] == "failed"
+        and source["error"]["failure_class"] == "monitor_source_missing"
+        for source in payload["sources"]
+    )
+
+
+def test_remote_vasp_monitor_snapshot_projects_malformed_nodes_as_partial() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+    queue = monitor_snapshot_frame(
+        source="queue",
+        payload="41544|52cores|vasp-neb|gengzi|RUNNING|01:00|1|cn5|/remote/run",
+    )
+    malformed_nodes = monitor_snapshot_frame(
+        source="nodes",
+        payload="cn5|idle|52|malformed-cpu-state|",
+    )
+
+    payload = remote_cluster.remote_vasp_monitor_snapshot(
+        {"fixture_stdout": queue + malformed_nodes}
+    )
+
+    assert payload["status"] == "partial"
+    assert payload["queue"]["jobs"][0]["job_id"] == "41544"
+    nodes = next(source for source in payload["sources"] if source["source_id"] == "nodes")
+    assert nodes["status"] == "failed"
+    assert nodes["error"]["failure_class"] == "monitor_nodes_projection_failed"
+
+
+def test_remote_vasp_monitor_frame_decoder_rejects_truncated_payload() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+
+    malformed = "__CHEM_MONITOR_FRAME__|v1|queue||observed||||20\nshort\n"
+
+    with pytest.raises(ValueError, match="monitor frame"):
+        remote_cluster.parse_remote_vasp_monitor_frames(malformed)
+
+
+def test_remote_vasp_monitor_snapshot_reports_malformed_frame_and_keeps_closed_sources() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+    valid_queue = monitor_snapshot_frame(
+        source="queue",
+        payload=(
+            "41544|52cores|vasp-neb|gengzi|RUNNING|01:00|1|cn5|/home/gengzi/yzw/vasp/projects/run"
+        ),
+    )
+    malformed = "__CHEM_MONITOR_FRAME__|v1|nodes||observed||||20\nshort\n"
+
+    payload = remote_cluster.remote_vasp_monitor_snapshot(
+        {"fixture_stdout": valid_queue + malformed}
+    )
+
+    assert payload["status"] == "partial"
+    assert payload["queue"]["jobs"][0]["job_id"] == "41544"
+    decoder = next(
+        source for source in payload["sources"] if source["source_id"] == "monitor_frame_decoder"
+    )
+    assert decoder["status"] == "failed"
+    assert decoder["error"]["failure_class"] == "monitor_frame_protocol_error"
+
+
+def monitor_snapshot_fixture(
+    *,
+    workdir: str,
+    scontrol_status: str = "observed",
+    scontrol_failure_class: str = "",
+    progress_path_status: str = "observed",
+    include_missing_optional_log: bool = False,
+    progress_tail: str | None = None,
+    log_tail: str | None = None,
+) -> str:
+    outcar = workdir + "/OUTCAR"
+    oszicar = workdir + "/OSZICAR"
+    vasp_err = workdir + "/vasp.err"
+    progress_rows = [
+        vasp_progress_meta_frame(
+            requested=workdir,
+            status=progress_path_status,
+            resolved=workdir if progress_path_status == "observed" else None,
+            failure_class="workdir_missing" if progress_path_status == "missing" else "",
+        )
+    ]
+    if progress_path_status == "observed":
+        progress_rows.extend(
+            [
+                vasp_progress_file_frame(
+                    name="OUTCAR",
+                    status="observed",
+                    size=200,
+                    resolved=outcar,
+                ),
+                vasp_progress_file_frame(
+                    name="OSZICAR",
+                    status="observed",
+                    size=100,
+                    resolved=oszicar,
+                ),
+                vasp_progress_file_frame(
+                    name="vasp.err",
+                    status="observed",
+                    size=80,
+                    resolved=vasp_err,
+                ),
+                "__CHEM_TAIL__|OUTCAR",
+                progress_tail
+                or "reached required accuracy - stopping structural energy minimisation",
+                "__CHEM_ENDTAIL__",
+            ]
+        )
+    progress = "\n".join(progress_rows)
+    scontrol_payload = (
+        "JobId=41544 JobName=vasp-neb JobState=RUNNING WorkDir="
+        f"{workdir} StdOut={workdir}/slurm.out StdErr={workdir}/slurm.err"
+        if scontrol_status == "observed"
+        else "Invalid job id specified"
+    )
+    frames = [
+        monitor_snapshot_frame(
+            source="queue",
+            payload=(f"41544|52cores1|vasp-neb|gengzi|RUNNING|01:00|1|cn5|{workdir}"),
+        ),
+        monitor_snapshot_frame(
+            source="nodes",
+            payload=("cn5|idle|52|0/52/0/52|52cores1\ncn5|idle|52|0/52/0/52|52cores2"),
+        ),
+        monitor_snapshot_frame(
+            source="partitions",
+            payload=(
+                "PartitionName=52cores1 Nodes=cn5 State=UP\n"
+                "PartitionName=52cores2 Nodes=cn5 State=UP"
+            ),
+        ),
+        monitor_snapshot_frame(
+            source="scontrol",
+            key="41544",
+            status=scontrol_status,
+            payload=scontrol_payload,
+            failure_class=scontrol_failure_class,
+        ),
+        monitor_snapshot_frame(
+            source="sacct",
+            key="41544",
+            payload=(
+                "JobID|JobName|State|ExitCode|NodeList|WorkDir\n"
+                f"41544|vasp-neb|RUNNING|0:0|cn5|{workdir}"
+            ),
+        ),
+        monitor_snapshot_frame(
+            source="progress",
+            key=workdir,
+            payload=progress,
+        ),
+        monitor_snapshot_frame(
+            source="log",
+            key=vasp_err,
+            payload=log_tail
+            or (
+                "OMP: Warning #181: OMP_STACKSIZE environment variable ignored\n"
+                "OMP: Warning #181: OMP_STACKSIZE environment variable ignored\n"
+                "OMP: Warning #181: OMP_STACKSIZE environment variable ignored\n"
+                "ZBRENT: fatal error in bracketing"
+            ),
+        ),
+        monitor_snapshot_frame(
+            source="images",
+            key=workdir,
+            payload="00\n01\n02\n05",
+        ),
+    ]
+    if include_missing_optional_log:
+        frames.append(
+            monitor_snapshot_frame(
+                source="log",
+                key=workdir + "/neb.dat",
+                status="missing",
+            )
+        )
+    return "".join(frames)
+
+
+def test_remote_vasp_monitor_snapshot_decodes_one_complete_fixture_batch() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+    workdir = "/home/gengzi/yzw/vasp/projects/neb-run"
+
+    payload = remote_cluster.remote_vasp_monitor_snapshot(
+        {
+            "target": "default",
+            "job_ids": ["41544"],
+            "workdirs": [workdir],
+            "lines": 80,
+            "fixture_stdout": monitor_snapshot_fixture(workdir=workdir),
+        }
+    )
+
+    assert payload["contract_version"] == "chem_compute_core.monitor_snapshot.v1"
+    assert payload["status"] == "completed"
+    assert payload["transport_receipt"]["status"] == "completed"
+    assert payload["transport_receipt"]["observed_at"] == payload["observed_at"]
+    assert payload["queue"]["jobs"][0]["job_id"] == "41544"
+    assert "failed_by_job" not in payload
+    assert payload["jobs"]["lookup_by_job"]["41544"]["JobId"] == "41544"
+    assert payload["jobs"]["accounting_by_job"]["41544"]["JobState"] == "RUNNING"
+    node = payload["nodes"][0]
+    assert node["physical_node_id"] == "cn5"
+    assert node["partitions"] == ["52cores1", "52cores2"]
+    assert node["allocated_cpus"] == 0
+    assert node["idle_cpus"] == 52
+    assert node["other_cpus"] == 0
+    assert node["total_cpus"] == 52
+    assert node["is_full_node_idle"] is True
+    assert payload["progress"][0]["workdir"] == workdir
+    assert payload["logs"][0]["tail"].endswith("ZBRENT: fatal error in bracketing")
+    assert payload["warning_classes"] == [
+        {
+            "warning_class": "OMP_STACKSIZE_OVERRIDDEN",
+            "count": 3,
+            "samples": ["OMP: Warning #181: OMP_STACKSIZE environment variable ignored"],
+            "source_refs": [f"log:{workdir}/vasp.err"],
+            "fatal": False,
+        }
+    ]
+    assert payload["fatal_markers"][0]["marker"] == "zbrent_fatal_error"
+    assert [image["image_id"] for image in payload["images"]] == ["00", "01", "02", "05"]
+    assert [image["role"] for image in payload["images"]] == [
+        "initial",
+        "internal",
+        "internal",
+        "final",
+    ]
+    assert payload["can_promote_to_success"] is False
+
+
+def test_remote_vasp_monitor_snapshot_attaches_opt_in_parser_files_to_images() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+    workdir = "/home/gengzi/yzw/vasp/projects/example/neb"
+    fixture = monitor_snapshot_fixture(workdir=workdir)
+    fixture += monitor_parser_file_frame(
+        source="parser_file",
+        requested_path=f"{workdir}/INCAR",
+        resolved_path=f"{workdir}/INCAR",
+        payload="IMAGES = 2\nLCLIMB = .TRUE.\n",
+    )
+    fixture += monitor_parser_file_frame(
+        source="image_file",
+        requested_path=f"{workdir}/01/POSCAR",
+        resolved_path=f"{workdir}/01/POSCAR",
+        payload="image structure\n",
+    )
+    fixture += monitor_parser_file_frame(
+        source="image_file",
+        requested_path=f"{workdir}/01/OUTCAR",
+        resolved_path=f"{workdir}/01/OUTCAR",
+        payload="last bounded OUTCAR tail\n",
+        full_size_bytes=500_000,
+        truncated=True,
+    )
+    fixture += monitor_parser_file_frame(
+        source="image_file",
+        requested_path=f"{workdir}/99/OUTCAR",
+        resolved_path=f"{workdir}/99/OUTCAR",
+        payload="orphan parser frame\n",
+    )
+
+    payload = remote_cluster.remote_vasp_monitor_snapshot(
+        {
+            "target": "yzw-cluster",
+            "workdirs": [workdir],
+            "include_parser_files": True,
+            "fixture_stdout": fixture,
+        }
+    )
+
+    parser_log = next(item for item in payload["logs"] if item["logical_name"] == "INCAR")
+    assert parser_log["source_ref"] == f"parser_file:{workdir}/INCAR"
+    assert parser_log["path_observation"]["requested_path"] == f"{workdir}/INCAR"
+    assert parser_log["path_observation"]["resolved_path"] == f"{workdir}/INCAR"
+    image = next(item for item in payload["images"] if item["image_id"] == "01")
+    image_logs = {item["logical_name"]: item for item in image["logs"]}
+    assert set(image_logs) == {"OUTCAR", "POSCAR"}
+    assert image_logs["OUTCAR"]["truncated"] is True
+    assert image_logs["OUTCAR"]["path_observation"]["byte_size"] == 500_000
+    assert any(
+        item["requested_path"] == f"{workdir}/01/OUTCAR"
+        for item in payload["transport_receipt"]["observations"]
+    )
+    assert any(
+        item["requested_path"] == f"{workdir}/99/OUTCAR"
+        for item in payload["transport_receipt"]["observations"]
+    )
+
+
+def test_remote_vasp_monitor_snapshot_keeps_failed_parser_path_audit_evidence() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_monitor = importlib.import_module("servers.remote_monitor_snapshot")
+    workdir = "/home/gengzi/yzw/vasp/projects/example/neb"
+    failed = remote_monitor._path(
+        f"{workdir}/01/OUTCAR",
+        "OUTCAR",
+        resolved_path=f"{workdir}/01/POTCAR",
+        status=remote_monitor.TransportPathStatus.FAILED,
+    )
+    failed_without_resolved_path = remote_monitor._path(
+        f"{workdir}/01/OSZICAR",
+        "OSZICAR",
+        status=remote_monitor.TransportPathStatus.FAILED,
+    )
+    missing = remote_monitor._path(
+        f"{workdir}/01/POSCAR",
+        "POSCAR",
+        resolved_path=f"{workdir}/01/POSCAR",
+        status=remote_monitor.TransportPathStatus.MISSING,
+    )
+
+    assert failed.status == remote_monitor.TransportPathStatus.FAILED
+    assert failed.resolved_path == f"{workdir}/01/POTCAR"
+    assert failed.error and failed.error.message == "monitor path observation failed"
+    assert failed_without_resolved_path.resolved_path is None
+    assert missing.resolved_path is None
+
+
+def test_remote_vasp_monitor_snapshot_rejects_ambiguous_parser_file_metadata() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+    malformed = monitor_snapshot_frame(
+        source="image_file",
+        key="not-a-parser-file-key",
+        payload="OUTCAR tail",
+    )
+
+    payload = remote_cluster.remote_vasp_monitor_snapshot(
+        {"target": "yzw-cluster", "fixture_stdout": malformed}
+    )
+
+    assert payload["status"] == "failed"
+    assert any(
+        source["error"] and source["error"]["failure_class"] == "monitor_frame_protocol_error"
+        for source in payload["sources"]
+    )
+
+
+def test_remote_vasp_monitor_snapshot_keeps_partial_sources_and_sacct_fallback() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+    workdir = "/home/gengzi/yzw/vasp/projects/neb-run"
+
+    payload = remote_cluster.remote_vasp_monitor_snapshot(
+        {
+            "target": "default",
+            "job_ids": ["41544"],
+            "workdirs": [workdir],
+            "fixture_stdout": monitor_snapshot_fixture(
+                workdir=workdir,
+                scontrol_status="failed",
+                scontrol_failure_class="scheduler_job_not_found",
+            ),
+        }
+    )
+
+    assert payload["status"] == "partial"
+    assert payload["queue"]["jobs"][0]["job_id"] == "41544"
+    assert payload["jobs"]["lookup_by_job"]["41544"]["detail_source"] == "sacct"
+    assert payload["jobs"]["errors_by_job"] == {}
+    failed = next(
+        source for source in payload["sources"] if source["source_id"] == "scontrol:41544"
+    )
+    assert failed["status"] == "failed"
+    assert failed["error"]["failure_class"] == "scheduler_job_not_found"
+    assert payload["progress"][0]["workdir"] == workdir
+
+
+def test_remote_vasp_monitor_snapshot_reports_optional_missing_log_without_degrading() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+    workdir = "/home/gengzi/yzw/vasp/projects/neb-run"
+
+    payload = remote_cluster.remote_vasp_monitor_snapshot(
+        {
+            "target": "default",
+            "job_ids": ["41544"],
+            "workdirs": [workdir],
+            "fixture_stdout": monitor_snapshot_fixture(
+                workdir=workdir,
+                include_missing_optional_log=True,
+            ),
+        }
+    )
+
+    assert payload["status"] == "completed"
+    missing = next(log for log in payload["logs"] if log["logical_name"] == "neb.dat")
+    assert missing["path_observation"]["status"] == "missing"
+    assert missing["path_observation"]["exists"] is False
+    assert missing["path_observation"]["missing_policy"] == "report"
+
+
+def test_remote_vasp_monitor_snapshot_marks_missing_required_workdir_partial() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+    workdir = "/home/gengzi/yzw/vasp/projects/missing-neb-run"
+
+    payload = remote_cluster.remote_vasp_monitor_snapshot(
+        {
+            "target": "default",
+            "job_ids": ["41544"],
+            "workdirs": [workdir],
+            "fixture_stdout": monitor_snapshot_fixture(
+                workdir=workdir,
+                progress_path_status="missing",
+            ),
+        }
+    )
+
+    assert payload["status"] == "partial"
+    observation = next(
+        item
+        for item in payload["transport_receipt"]["observations"]
+        if item["logical_name"] == "vasp_workdir"
+    )
+    assert observation["requested_path"] == workdir
+    assert observation["resolved_path"] is None
+    assert observation["status"] == "missing"
+    assert observation["exists"] is False
+    assert observation["missing_policy"] == "required"
+
+
+def test_remote_vasp_monitor_snapshot_bounds_long_log_and_progress_payloads() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+    workdir = "/home/gengzi/yzw/vasp/projects/long-line-neb"
+    long_line = "界" * 200_000
+
+    payload = remote_cluster.remote_vasp_monitor_snapshot(
+        {
+            "target": "default",
+            "job_ids": ["41544"],
+            "workdirs": [workdir],
+            "fixture_stdout": monitor_snapshot_fixture(
+                workdir=workdir,
+                progress_tail=long_line,
+                log_tail=long_line,
+            ),
+        }
+    )
+
+    assert payload["status"] == "completed"
+    assert payload["logs"][0]["truncated"] is True
+    assert len(payload["logs"][0]["tail"].encode("utf-8")) <= 256 * 1024
+    assert payload["progress"][0]["outcar_tail_truncated"] is True
+    assert (
+        len(json.dumps(payload["progress"][0], separators=(",", ":")).encode("utf-8")) <= 256 * 1024
+    )
+
+
+def test_remote_vasp_monitor_snapshot_classifies_repeated_runtime_markers() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+    workdir = "/home/gengzi/yzw/vasp/projects/runtime-markers"
+    omp_warning = "OMP: Warning #181: OMP_STACKSIZE environment variable ignored"
+    kmp_warning = "KMP: Warning #42: runtime setting ignored"
+    brmix_fatal = "BRMIX: very serious problems"
+
+    payload = remote_cluster.remote_vasp_monitor_snapshot(
+        {
+            "target": "default",
+            "job_ids": ["41544"],
+            "workdirs": [workdir],
+            "fixture_stdout": monitor_snapshot_fixture(
+                workdir=workdir,
+                log_tail="\n".join(
+                    [
+                        omp_warning,
+                        omp_warning,
+                        kmp_warning,
+                        kmp_warning,
+                        brmix_fatal,
+                        brmix_fatal,
+                    ]
+                ),
+            ),
+        }
+    )
+
+    warnings = {item["warning_class"]: item for item in payload["warning_classes"]}
+    assert warnings["OMP_STACKSIZE_OVERRIDDEN"]["count"] == 2
+    assert warnings["OMP_STACKSIZE_OVERRIDDEN"]["samples"] == [omp_warning]
+    assert warnings["KMP_RUNTIME_WARNING"]["count"] == 2
+    assert warnings["KMP_RUNTIME_WARNING"]["samples"] == [kmp_warning]
+    assert all(len(item["samples"]) <= 3 for item in warnings.values())
+
+    fatals = {item["marker"]: item for item in payload["fatal_markers"]}
+    assert fatals["brmix_serious"]["count"] == 2
+    assert fatals["brmix_serious"]["samples"] == [brmix_fatal]
+    assert all(len(item["samples"]) <= 3 for item in fatals.values())
+
+
+def test_remote_vasp_monitor_snapshot_uses_one_guarded_bounded_remote_batch(
+    monkeypatch: Any,
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+    workdir = "/home/gengzi/yzw/vasp/projects/neb-run"
+    calls: list[dict[str, Any]] = []
+
+    def fake_snapshot_process(**kwargs: Any) -> dict[str, Any]:
+        calls.append(kwargs)
+        return {
+            "status": "completed",
+            "stdout": monitor_snapshot_fixture(workdir=workdir),
+            "stderr": "",
+            "client_workdir": str(ROOT),
+            "stdout_truncated": False,
+            "stderr_truncated": False,
+        }
+
+    monkeypatch.setattr(remote_cluster, "run_remote_snapshot_process", fake_snapshot_process)
+
+    payload = remote_cluster.remote_vasp_monitor_snapshot(
+        {
+            "target": "default",
+            "job_ids": ["41544"],
+            "workdirs": [workdir],
+            "lines": 80,
+            "include_parser_files": True,
+        }
+    )
+
+    assert len(calls) == 1
+    command = calls[0]["remote_command"]
+    for required in (
+        "squeue -h -o",
+        "sinfo -h -N -o",
+        "scontrol show partition -o",
+        "scontrol show job",
+        "sacct -j",
+        "readlink -f",
+        "tail -n 80",
+        "tail -c 65536",
+        'tail -c "$2"',
+        "OUTCAR:262144",
+        "parser_file",
+        "image_file",
+        "runbook.md",
+        "neb.dat",
+        "remote_neb_image_limit_exceeded",
+        "remote_vasp_parser_file_symlink_rejected",
+        '-L "$candidate_file"',
+        "__CHEM_MONITOR_FRAME__",
+    ):
+        assert required in command
+    for forbidden in (
+        "mktemp",
+        "tee ",
+        "mkdir ",
+        "rm -",
+        "cp ",
+        "scp ",
+        "POTCAR",
+        "WAVECAR",
+        "CHGCAR",
+    ):
+        assert forbidden not in command
+    assert payload["transport_receipt"]["execution_location"] == "remote_target"
+    assert payload["transport_receipt"]["transport"] == "ssh_command"
+
+
+def test_remote_vasp_monitor_snapshot_blocks_invalid_workdir_before_transport(
+    monkeypatch: Any,
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+    calls: list[str] = []
+    monkeypatch.setattr(
+        remote_cluster,
+        "run_remote_snapshot_process",
+        lambda **_kwargs: calls.append("called") or {},
+    )
+
+    payload = remote_cluster.remote_vasp_monitor_snapshot(
+        {
+            "target": "default",
+            "job_ids": ["41544"],
+            "workdirs": ["/etc/passwd"],
+        }
+    )
+
+    assert calls == []
+    assert payload["status"] == "blocked"
+    assert payload["transport_receipt"]["status"] == "blocked"
+    observation = payload["transport_receipt"]["observations"][0]
+    assert observation["requested_path"] == "/etc/passwd"
+    assert observation["status"] == "failed"
+    assert observation["error"]["failure_class"] == "remote_path_outside_configured_root"
+
+
+def test_remote_cluster_publishes_strict_vasp_monitor_snapshot_contract() -> None:
+    process = start_mcp_server("remote-cluster")
+    workdir = "/home/gengzi/yzw/vasp/projects/neb-run"
+    try:
+        initialize_mcp(process)
+        listed = mcp_request(
+            process,
+            {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}},
+        )
+        tool = next(
+            item
+            for item in listed["result"]["tools"]
+            if item["name"] == "remote_vasp_monitor_snapshot"
+        )
+
+        assert tool["inputSchema"]["additionalProperties"] is False
+        assert set(tool["inputSchema"]["properties"]) == {
+            "target",
+            "job_ids",
+            "workdirs",
+            "lines",
+            "timeout_seconds",
+            "fixture_stdout",
+            "include_parser_files",
+        }
+        assert tool["inputSchema"]["properties"]["job_ids"]["uniqueItems"] is True
+        assert tool["inputSchema"]["properties"]["job_ids"]["items"]["minLength"] == 1
+        assert tool["inputSchema"]["properties"]["job_ids"]["maxItems"] == 64
+        assert tool["inputSchema"]["properties"]["workdirs"]["uniqueItems"] is True
+        assert tool["inputSchema"]["properties"]["workdirs"]["items"]["minLength"] == 1
+        assert tool["inputSchema"]["properties"]["workdirs"]["maxItems"] == 32
+        assert tool["outputSchema"]["properties"]["contract_version"]["default"] == (
+            "chem_compute_core.monitor_snapshot.v1"
+        )
+        assert tool["annotations"]["readOnlyHint"] is True
+        assert tool["annotations"]["destructiveHint"] is False
+        assert tool["examples"][0]["target"] == "yzw-cluster"
+
+        payload = call_mcp_tool(
+            process,
+            "remote_vasp_monitor_snapshot",
+            {
+                "target": "yzw-cluster",
+                "job_ids": ["41544"],
+                "workdirs": [workdir],
+                "fixture_stdout": monitor_snapshot_fixture(workdir=workdir),
+            },
+            2,
+        )
+        assert payload["status"] == "completed"
+        assert payload["transport_receipt"]["execution_location"] == "fixture"
+    finally:
+        process.kill()
+
+
+def test_remote_vasp_monitor_snapshot_returns_partial_for_multi_workdir_parser_request() -> None:
+    process = start_mcp_server("remote-cluster")
+    workdirs = [
+        "/home/gengzi/yzw/vasp/projects/a",
+        "/home/gengzi/yzw/vasp/projects/b",
+    ]
+    job_ids = ["42332", "42333"]
+    queue = monitor_snapshot_frame(
+        source="queue",
+        payload="\n".join(
+            f"{job_id}|52cores1|vasp-neb|gengzi|RUNNING|01:00|1|cn5|{workdir}"
+            for job_id, workdir in zip(job_ids, workdirs, strict=True)
+        ),
+    )
+
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "remote_vasp_monitor_snapshot",
+            {
+                "job_ids": job_ids,
+                "workdirs": workdirs,
+                "include_parser_files": True,
+                "fixture_stdout": queue,
+            },
+            2,
+        )
+    finally:
+        process.kill()
+
+    assert payload["status"] == "partial"
+    assert payload["transport_receipt"]["status"] == "completed"
+    assert [job["job_id"] for job in payload["queue"]["jobs"]] == job_ids
+    parser_guard = next(
+        source for source in payload["sources"] if source["source_id"] == "parser_guard:scope"
+    )
+    assert parser_guard["status"] == "failed"
+    assert parser_guard["error"]["failure_class"] == ("monitor_parser_files_require_one_workdir")
+
+
+def test_remote_vasp_monitor_snapshot_marks_parser_image_limit_partial() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+    workdir = "/home/gengzi/yzw/vasp/projects/neb-run"
+    fixture = monitor_snapshot_fixture(workdir=workdir) + monitor_snapshot_frame(
+        source="parser_guard",
+        key=workdir,
+        status="failed",
+        failure_class="remote_neb_image_limit_exceeded",
+    )
+
+    payload = remote_cluster.remote_vasp_monitor_snapshot(
+        {
+            "workdirs": [workdir],
+            "include_parser_files": True,
+            "fixture_stdout": fixture,
+        }
+    )
+
+    assert payload["status"] == "partial"
+    protocol_source = next(
+        source for source in payload["sources"] if source["source_id"] == f"parser_guard:{workdir}"
+    )
+    assert protocol_source["error"]["failure_class"] == "remote_neb_image_limit_exceeded"
+
+
+def test_remote_vasp_monitor_snapshot_preserves_observed_sources_when_others_are_missing() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+
+    payload = remote_cluster.remote_vasp_monitor_snapshot(
+        {
+            "fixture_stdout": monitor_snapshot_frame(
+                source="queue",
+                payload="41544|52cores1|vasp-neb|gengzi|RUNNING|01:00|1|cn5|/remote/run",
+            )
+        }
+    )
+
+    assert payload["status"] == "partial"
+    assert payload["queue"]["jobs"][0]["job_id"] == "41544"
+    missing_sources = {
+        source["source_id"]: source["error"]["failure_class"]
+        for source in payload["sources"]
+        if source["status"] == "failed"
+    }
+    assert missing_sources == {
+        "nodes": "monitor_source_missing",
+        "partitions": "monitor_source_missing",
+    }
+
+
+def test_remote_vasp_monitor_snapshot_empty_fixture_is_partial_with_missing_sources() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+
+    payload = remote_cluster.remote_vasp_monitor_snapshot({"fixture_stdout": ""})
+
+    assert payload["status"] == "partial"
+    assert payload["queue"]["jobs"] == []
+    assert payload["sources"]
+    assert all(source["status"] == "failed" for source in payload["sources"])
+    assert all(
+        source["error"]["failure_class"] == "monitor_source_missing"
+        for source in payload["sources"]
+    )
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {"job_ids": ["41544", "41544"], "fixture_stdout": ""},
+        {"job_ids": [""], "fixture_stdout": ""},
+        {
+            "workdirs": ["/home/gengzi/yzw/run", "/home/gengzi/yzw/run"],
+            "fixture_stdout": "",
+        },
+        {"workdirs": [""], "fixture_stdout": ""},
+    ],
+)
+def test_remote_vasp_monitor_snapshot_rejects_empty_or_duplicate_targets(
+    arguments: dict[str, Any],
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+
+    with pytest.raises(ValueError, match=r"job_ids|workdirs"):
+        remote_cluster.remote_vasp_monitor_snapshot(arguments)
+
+
+@pytest.mark.parametrize(
+    ("field", "values"),
+    [
+        ("job_ids", [str(index) for index in range(65)]),
+        (
+            "workdirs",
+            [f"/home/gengzi/yzw/vasp/projects/run-{index}" for index in range(33)],
+        ),
+    ],
+)
+def test_remote_vasp_monitor_snapshot_rejects_oversized_target_sets_before_transport(
+    monkeypatch: Any,
+    field: str,
+    values: list[str],
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+    calls: list[str] = []
+    monkeypatch.setattr(
+        remote_cluster,
+        "run_remote_snapshot_process",
+        lambda **_kwargs: calls.append("called") or {},
+    )
+
+    with pytest.raises(ValueError, match=rf"{field}.*at most"):
+        remote_cluster.remote_vasp_monitor_snapshot({field: values})
+
+    assert calls == []
+
+
+def test_remote_vasp_progress_parser_treats_tail_as_opaque_text() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+
+    first = "/remote/task-a"
+    second = "/remote/task-b"
+    stdout = "\n".join(
+        [
+            f"__CHEM_TASK__|{first}",
+            f"__CHEM_FILE__|{first}/OUTCAR|10",
+            "__CHEM_TAIL__|OUTCAR",
+            "__CHEM_TASK__|not-a-real-task-boundary",
+            "__CHEM_FILE__|also tail text",
+            "__CHEM_ENDTAIL__",
+            f"__CHEM_TASK__|{second}",
+            f"__CHEM_FILE__|{second}/OUTCAR|20",
+        ]
+    )
+
+    tasks = remote_cluster.ensure_vasp_progress_task_coverage(
+        [first, second],
+        remote_cluster.parse_remote_vasp_progress(stdout),
+    )
+
+    assert [task["workdir"] for task in tasks] == [first, second]
+    assert [task["status"] for task in tasks] == ["ok", "ok"]
+    assert "__CHEM_TASK__|not-a-real-task-boundary" in tasks[0]["outcar_tail"]
+    assert tasks[0]["files"]["OUTCAR"]["size"] == 10
+    assert tasks[1]["files"]["OUTCAR"]["size"] == 20
+
+
+def test_local_vasp_progress_attaches_report_only_task_and_file_receipts(tmp_path: Path) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+
+    workdir = tmp_path / "local-progress"
+    workdir.mkdir()
+    (workdir / "OUTCAR").write_text("tail\n", encoding="utf-8")
+
+    payload = remote_cluster.remote_vasp_progress(
+        {"backend": "local", "workdirs": [str(workdir)], "lines": 5}
+    )
+
+    task = payload["tasks"][0]
+    assert task["execution_location"] == "local_process"
+    assert task["transport"] == "local_filesystem"
+    assert task["resolved_workdir"] == str(workdir.resolve())
+    assert task["transport_receipt"]["status"] == "completed"
+    workdir_observation = task["transport_receipt"]["observations"][0]
+    assert workdir_observation["requested_path"] == str(workdir)
+    assert workdir_observation["resolved_path"] == str(workdir.resolve())
+    assert workdir_observation["missing_policy"] == "report"
+    outcar = task["files"]["OUTCAR"]
+    assert outcar["requested_path"] == str(workdir / "OUTCAR")
+    assert outcar["resolved_path"] == str((workdir / "OUTCAR").resolve())
+    assert outcar["transport_receipt"]["observations"][0]["status"] == "observed"
+    oszicar = task["files"]["OSZICAR"]
+    assert oszicar["exists"] is False
+    assert oszicar["missing_policy"] == "report"
+    assert oszicar["transport_receipt"]["status"] == "completed"
+    assert oszicar["transport_receipt"]["observations"][0]["status"] == "missing"
+
+
+def vasp_progress_meta_frame(
+    *, requested: str, status: str, resolved: str | None, failure_class: str = ""
+) -> str:
+    requested_hex = requested.encode("utf-8").hex()
+    resolved_hex = resolved.encode("utf-8").hex() if resolved else ""
+    return f"__CHEM_TASK_META__|{requested_hex}|{status}|{resolved_hex}|{failure_class}"
+
+
+def vasp_progress_file_frame(
+    *, name: str, status: str, size: int | None, resolved: str | None, failure_class: str = ""
+) -> str:
+    resolved_hex = resolved.encode("utf-8").hex() if resolved else ""
+    rendered_size = "" if size is None else str(size)
+    return f"__CHEM_FILE_META__|{name}|{status}|{rendered_size}|{resolved_hex}|{failure_class}"
+
+
+@pytest.mark.parametrize(
+    ("fixture", "expected_location", "expected_transport"),
+    [
+        (True, "fixture", "fixture"),
+        (False, "remote_target", "ssh_command"),
+    ],
+)
+def test_remote_vasp_progress_attaches_posix_task_and_file_receipts(
+    monkeypatch: Any,
+    fixture: bool,
+    expected_location: str,
+    expected_transport: str,
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+
+    requested = "/home/gengzi/yzw/vasp/projects/run"
+    resolved = "/home/gengzi/yzw/vasp/projects/run"
+    outcar = resolved + "/OUTCAR"
+    stdout = "\n".join(
+        [
+            vasp_progress_meta_frame(requested=requested, status="observed", resolved=resolved),
+            vasp_progress_file_frame(name="OUTCAR", status="observed", size=12, resolved=outcar),
+            vasp_progress_file_frame(name="OSZICAR", status="missing", size=None, resolved=None),
+            "__CHEM_TAIL__|OUTCAR",
+            "__CHEM_TASK_META__|opaque-tail-content",
+            "__CHEM_ENDTAIL__",
+        ]
+    )
+    arguments: dict[str, Any] = {
+        "backend": "remote",
+        "target": "default",
+        "workdirs": [requested],
+    }
+    captured: list[str] = []
+    if fixture:
+        arguments["fixture_stdout"] = stdout
+    else:
+
+        def fake_remote_text_or_fixture(
+            _arguments: dict[str, Any],
+            remote_command: str,
+            *,
+            tool_id: str,
+            side_effect_level: str,
+            preserve_stdout: bool = False,
+        ) -> tuple[str, dict[str, Any]]:
+            del tool_id, side_effect_level, preserve_stdout
+            captured.append(remote_command)
+            return stdout, {
+                "status": "completed",
+                "client_workdir": str(ROOT),
+            }
+
+        monkeypatch.setattr(remote_cluster, "remote_text_or_fixture", fake_remote_text_or_fixture)
+
+    payload = remote_cluster.remote_vasp_progress(arguments)
+
+    task = payload["tasks"][0]
+    assert task["workdir"] == requested
+    assert task["resolved_workdir"] == resolved
+    assert "\\" not in task["resolved_workdir"]
+    assert task["execution_location"] == expected_location
+    assert task["transport"] == expected_transport
+    assert task["target"] == "yzw-cluster"
+    assert task["transport_receipt"]["observations"][0]["path_domain"] == "remote_posix"
+    assert task["outcar_tail"] == "__CHEM_TASK_META__|opaque-tail-content"
+    assert task["files"]["OUTCAR"]["resolved_path"] == outcar
+    assert task["files"]["OUTCAR"]["transport_receipt"]["status"] == "completed"
+    missing = task["files"]["OSZICAR"]
+    assert missing["missing_policy"] == "report"
+    assert missing["transport_receipt"]["observations"][0]["status"] == "missing"
+    if captured:
+        assert 'readlink -f -- "$requested"' in captured[0]
+        assert "remote_path_root_escape" in captured[0]
+        assert "__CHEM_TASK_META__" in captured[0]
+
+
+def test_remote_vasp_progress_marks_unexecuted_batch_members_failed(
+    monkeypatch: Any,
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+
+    calls: list[str] = []
+    monkeypatch.setattr(
+        remote_cluster,
+        "remote_text_or_fixture",
+        lambda *_args, **_kwargs: calls.append("called") or ("", {"status": "completed"}),
+    )
+    valid = "/home/gengzi/yzw/vasp/projects/run"
+    invalid = "/etc/passwd"
+
+    payload = remote_cluster.remote_vasp_progress(
+        {
+            "backend": "remote",
+            "target": "default",
+            "workdirs": [valid, invalid],
+        }
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert calls == []
+    assert [task["status"] for task in payload["tasks"]] == ["failed", "failed"]
+    assert payload["tasks"][0]["error"]["failure_class"] == "remote_progress_not_executed"
+    assert payload["tasks"][1]["error"]["failure_class"] == "remote_path_outside_configured_root"
+    for task in payload["tasks"]:
+        observation = task["transport_receipt"]["observations"][0]
+        assert observation["status"] == "failed"
+        assert observation["exists"] is None
+
+
+def test_remote_vasp_progress_preserves_full_structured_stdout() -> None:
+    workdirs = [f"/remote/task-{index}" for index in range(4)]
+    chunks = []
+    for index, workdir in enumerate(workdirs):
+        chunks.extend(
+            [
+                f"__CHEM_TASK__|{workdir}",
+                f"__CHEM_FILE__|{workdir}/OUTCAR|{index + 1}",
+                "__CHEM_TAIL__|OUTCAR",
+                "x" * 7000,
+                "__CHEM_ENDTAIL__",
+            ]
+        )
+    process = start_mcp_server("remote-cluster")
+    try:
+        initialize_mcp(process)
+        progress = call_mcp_tool(
+            process,
+            "remote_vasp_progress",
+            {
+                "backend": "remote",
+                "target": "default",
+                "workdirs": workdirs,
+                "fixture_stdout": "\n".join(chunks),
+            },
+            1,
+        )
+    finally:
+        process.kill()
+
+    assert [task["workdir"] for task in progress["tasks"]] == workdirs
+    assert [task["status"] for task in progress["tasks"]] == ["ok", "ok", "ok", "ok"]
+    assert progress["tasks"][0]["files"]["OUTCAR"]["size"] == 1
+
+
+def test_remote_collect_vasp_artifacts_requires_authorization_before_remote_write(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    remote_calls: list[dict[str, Any]] = []
+
+    def fake_run_remote_process(**kwargs: Any) -> dict[str, Any]:
+        remote_calls.append({"tool": kwargs["tool_id"], "command": kwargs["remote_command"]})
+        return {"status": "completed", "stdout": "OUTCAR\n", "stderr": "", "exit_code": 0}
+
+    def fake_remote_transfer_get(arguments: dict[str, Any]) -> dict[str, Any]:
+        remote_calls.append(
+            {"tool": "remote_transfer_get", "remote_path": arguments["remote_path"]}
+        )
+        return {"status": "completed", "local_path": arguments["local_path"]}
+
+    monkeypatch.setattr(chem_mcp_server, "run_remote_process", fake_run_remote_process)
+    monkeypatch.setattr(chem_mcp_server, "remote_transfer_get", fake_remote_transfer_get)
+
+    local_dir = tmp_path / "collected"
+    payload = chem_mcp_server.remote_collect_vasp_artifacts(
+        {
+            "backend": "remote",
+            "target": "default",
+            "remote_workdir": "/home/gengzi/yzw/vasp/projects/mcp_real_smoke/output",
+            "local_dir": str(local_dir),
+            "artifact_names": ["OUTCAR", "OSZICAR"],
+        }
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert "authorization_ticket_required" in payload["blockers"]
+    assert payload["authorization"]["status"] == "missing"
+    assert remote_calls == []
+    assert not local_dir.exists()
+    assert payload["can_promote_to_success"] is False
+
+
+def test_remote_collect_vasp_artifacts_blocks_command_outside_ticket_scope(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    ticket_path = write_remote_scope_ticket(
+        tmp_path / "auth-stage-only.yaml",
+        allowed_commands=[
+            "stage_vasp_input_bundle remote_workdir=/home/gengzi/yzw/vasp/projects/semantic-auth/allowed*"
+        ],
+        remote_scope="/home/gengzi/yzw/vasp/projects/semantic-auth/allowed",
+    )
+    remote_calls: list[dict[str, Any]] = []
+
+    def fake_run_remote_process(**kwargs: Any) -> dict[str, Any]:
+        remote_calls.append({"tool": kwargs["tool_id"], "command": kwargs["remote_command"]})
+        return {"status": "completed", "stdout": "OUTCAR\n", "stderr": "", "exit_code": 0}
+
+    def fake_remote_transfer_get(arguments: dict[str, Any]) -> dict[str, Any]:
+        remote_calls.append(
+            {"tool": "remote_transfer_get", "remote_path": arguments["remote_path"]}
+        )
+        return {"status": "completed", "local_path": arguments["local_path"]}
+
+    monkeypatch.setattr(chem_mcp_server, "run_remote_process", fake_run_remote_process)
+    monkeypatch.setattr(chem_mcp_server, "remote_transfer_get", fake_remote_transfer_get)
+
+    local_dir = tmp_path / "collected"
+    payload = chem_mcp_server.remote_collect_vasp_artifacts(
+        {
+            "backend": "remote",
+            "target": "default",
+            "remote_workdir": "/home/gengzi/yzw/vasp/projects/semantic-auth/allowed/run-1",
+            "local_dir": str(local_dir),
+            "artifact_names": ["OUTCAR", "OSZICAR"],
+            "authorization_ticket_path": str(ticket_path),
+        }
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert "authorization_command_not_allowed" in payload["blockers"]
+    assert payload["authorization"]["status"] == "denied"
+    assert remote_calls == []
+    assert not local_dir.exists()
+    assert payload["can_promote_to_success"] is False
+
+
+def test_remote_cluster_and_transfer_required_tools_run_locally(tmp_path: Path) -> None:
+    remote_dir = tmp_path / "remote"
+    collect_dir = tmp_path / "collected"
+    (remote_dir / "logs").mkdir(parents=True)
+    (remote_dir / "logs" / "slurm.out").write_text("job done\n", encoding="utf-8")
+    for name in ["OUTCAR", "OSZICAR", "CONTCAR", "vasprun.xml"]:
+        (remote_dir / name).write_text(f"{name} fixture\n", encoding="utf-8")
+
+    process = start_mcp_server("remote-cluster")
+    try:
+        initialize_mcp(process)
+        smoke = call_mcp_tool(
+            process,
+            "remote_submit_short_smoke_job",
+            {
+                "backend": "local",
+                "workdir": str(remote_dir),
+                "command": "hostname",
+                "timeout_seconds": 30,
+            },
+            1,
+        )
+        assert smoke["status"] == "completed"
+        assert smoke["stdout"].strip()
+
+        tailed = call_mcp_tool(
+            process,
+            "remote_tail_scheduler_logs",
+            {"backend": "local", "log_path": str(remote_dir / "logs" / "slurm.out"), "lines": 5},
+            2,
+        )
+        assert tailed["status"] == "ok"
+        assert tailed["lines"] == ["job done"]
+    finally:
+        process.kill()
+
+    process = start_mcp_server("remote-cluster")
+    try:
+        initialize_mcp(process)
+        dry_run = call_mcp_tool(
+            process,
+            "remote_collect_vasp_artifacts",
+            {
+                "backend": "remote",
+                "target": "default",
+                "remote_workdir": "/home/gengzi/yzw/vasp/projects/task",
+                "local_dir": str(collect_dir),
+                "artifact_names": ["OUTCAR", "OSZICAR"],
+                "dry_run": True,
+            },
+            1,
+        )
+        assert dry_run["status"] == "dry_run"
+        assert dry_run["remote_archive_strategy"] == "mktemp_cleanup"
+        assert dry_run["would_cleanup_remote_archive"] is True
+        assert dry_run["would_write_workdir_archive"] is True
+        assert dry_run["remote_archive_template"].startswith(
+            "/home/gengzi/yzw/vasp/projects/task/.chem_compute_vasp_artifacts."
+        )
+        assert (
+            "/home/gengzi/yzw/vasp/projects/task/chem_compute_artifacts.tgz"
+            not in dry_run["pack_command_preview"]
+        )
+        assert "list_result" not in dry_run
+    finally:
+        process.kill()
+
+    process = start_mcp_server("remote-transfer")
+    try:
+        initialize_mcp(process)
+        collected = call_mcp_tool(
+            process,
+            "remote_collect_vasp_artifacts",
+            {
+                "backend": "local",
+                "remote_workdir": str(remote_dir),
+                "local_dir": str(collect_dir),
+                "artifact_names": ["OUTCAR", "OSZICAR", "CONTCAR", "vasprun.xml"],
+            },
+            1,
+        )
+        assert collected["status"] == "ok"
+        assert all(item["exists"] for item in collected["artifacts"])
+
+        hashed = call_mcp_tool(
+            process,
+            "transfer_collect_task_artifacts_with_hash",
+            {
+                "backend": "local",
+                "source_dir": str(remote_dir),
+                "local_dir": str(tmp_path / "hashed"),
+                "artifact_names": ["OUTCAR", "OSZICAR"],
+                "manifest_path": str(tmp_path / "artifact_manifest.json"),
+            },
+            2,
+        )
+        assert hashed["status"] == "ok"
+        assert Path(hashed["manifest_path"]).exists()
+        assert len(hashed["artifacts"]) == 2
+        assert all(len(item["sha256"]) == 64 for item in hashed["artifacts"])
+    finally:
+        process.kill()
+
+
+def test_remote_transfer_gaussian_collects_nested_attempt_outputs_and_stages_prepared_inputs(
+    tmp_path: Path,
+) -> None:
+    campaign = tmp_path / "gaussian_campaign" / "ni_zn_task"
+    nested = campaign / "attempt_0001" / "node_resume_20260630" / "input"
+    nested.mkdir(parents=True)
+    for name, text in {
+        "ni_zn_task.log": "Normal termination of Gaussian 16\n",
+        "ni_zn_task.out": "stdout\n",
+        "ni_zn_task.err": "",
+        "ni_zn_task.chk": "checkpoint bytes\n",
+    }.items():
+        (nested / name).write_text(text, encoding="utf-8")
+    local_dir = tmp_path / "collected" / "deep" / "outputs"
+
+    bundle = tmp_path / "bundle"
+    prepared = bundle / "prepared_inputs"
+    prepared.mkdir(parents=True)
+    (prepared / "ni_zn_task.gjf").write_text(
+        "#p b3lyp/6-31g(d) sp\n\nni zn\n\n0 1\nH 0 0 0\n\n",
+        encoding="utf-8",
+    )
+    (bundle / "review.json").write_text("{}", encoding="utf-8")
+    staged_dir = tmp_path / "staged" / "attempt_0001" / "run"
+
+    process = start_mcp_server("remote-transfer")
+    try:
+        initialize_mcp(process)
+        collected = call_mcp_tool(
+            process,
+            "remote_collect_gaussian_outputs",
+            {
+                "backend": "local",
+                "remote_workdir": str(campaign),
+                "local_dir": str(local_dir),
+                "recursive": True,
+            },
+            1,
+        )
+        assert collected["status"] == "ok"
+        assert local_dir.exists()
+        assert {item["role"] for item in collected["artifacts"]} >= {
+            "log",
+            "stdout",
+            "stderr",
+            "checkpoint",
+        }
+        assert any(
+            item["relative_source"].endswith("input/ni_zn_task.log")
+            for item in collected["artifacts"]
+        )
+        manifest = json.loads(Path(collected["manifest_path"]).read_text(encoding="utf-8"))
+        assert all(len(item["sha256"]) == 64 for item in manifest["artifacts"] if item["exists"])
+
+        staged = call_mcp_tool(
+            process,
+            "remote_stage_gaussian_bundle",
+            {
+                "backend": "local",
+                "local_bundle_dir": str(bundle),
+                "remote_workdir": str(staged_dir),
+                "manifest_path": str(tmp_path / "gaussian_stage_manifest.json"),
+                "recursive": True,
+            },
+            2,
+        )
+        assert staged["status"] == "ok"
+        assert (staged_dir / "prepared_inputs" / "ni_zn_task.gjf").exists()
+        assert any(
+            file["relative_path"] == "prepared_inputs/ni_zn_task.gjf" for file in staged["files"]
+        )
+    finally:
+        process.kill()
+
+
+def test_safe_extract_tar_is_warning_free_and_rejects_unsafe_links(
+    tmp_path: Path,
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    safe_archive_path = tmp_path / "safe.tar"
+    safe_content = b"safe payload"
+    with tarfile.open(safe_archive_path, "w") as archive:
+        member = tarfile.TarInfo("nested/payload.txt")
+        member.size = len(safe_content)
+        archive.addfile(member, io.BytesIO(safe_content))
+    destination = tmp_path / "safe-output"
+    with tarfile.open(safe_archive_path, "r") as archive, warnings.catch_warnings():
+        warnings.simplefilter("error", DeprecationWarning)
+        chem_mcp_server.safe_extract_tar(archive, destination)
+    assert (destination / "nested" / "payload.txt").read_bytes() == safe_content
+
+    unsafe_archive_path = tmp_path / "unsafe-link.tar"
+    with tarfile.open(unsafe_archive_path, "w") as archive:
+        member = tarfile.TarInfo("nested/outside-link")
+        member.type = tarfile.SYMTYPE
+        member.linkname = "../../outside.txt"
+        archive.addfile(member)
+    with tarfile.open(unsafe_archive_path, "r") as archive, pytest.raises(tarfile.FilterError):
+        chem_mcp_server.safe_extract_tar(archive, tmp_path / "unsafe-output")
+    assert not (tmp_path / "outside.txt").exists()
+
+
+def test_remote_stage_gaussian_bundle_requires_authorization_before_remote_write(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    (bundle / "h2.gjf").write_text(
+        "%nprocshared=1\n%mem=1GB\n#p hf/sto-3g sp\n\nh2\n\n0 1\nH 0 0 0\nH 0 0 0.74\n\n",
+        encoding="utf-8",
+    )
+    remote_calls: list[dict[str, Any]] = []
+
+    def fake_resolve_remote_shell_path(
+        target: str | None, path: str, *, timeout_seconds: int
+    ) -> dict[str, Any]:
+        remote_calls.append({"tool": "resolve_remote_shell_path", "path": path})
+        return {"status": "completed", "path": path}
+
+    def fake_run_remote_process(**kwargs: Any) -> dict[str, Any]:
+        remote_calls.append({"tool": kwargs["tool_id"], "command": kwargs["remote_command"]})
+        return {
+            "status": "completed",
+            "stdout": "",
+            "stderr": "",
+            "exit_code": 0,
+            "tool_id": kwargs["tool_id"],
+        }
+
+    def fake_remote_transfer_put(arguments: dict[str, Any]) -> dict[str, Any]:
+        remote_calls.append(
+            {"tool": "remote_transfer_put", "remote_path": arguments["remote_path"]}
+        )
+        return {"status": "completed", "remote_path": arguments["remote_path"]}
+
+    monkeypatch.setattr(
+        chem_mcp_server, "resolve_remote_shell_path", fake_resolve_remote_shell_path
+    )
+    monkeypatch.setattr(chem_mcp_server, "run_remote_process", fake_run_remote_process)
+    monkeypatch.setattr(chem_mcp_server, "remote_transfer_put", fake_remote_transfer_put)
+
+    payload = chem_mcp_server.remote_stage_gaussian_bundle(
+        {
+            "backend": "remote",
+            "target": "default",
+            "local_bundle_dir": str(bundle),
+            "remote_workdir": "/home/gengzi/yzw/gaussian/projects/mcp_real_smoke/input",
+            "manifest_path": str(tmp_path / "stage_manifest.json"),
+        }
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert "authorization_ticket_required" in payload["blockers"]
+    assert payload["authorization"]["status"] == "missing"
+    assert remote_calls == []
+    assert payload["can_promote_to_success"] is False
+
+
+def test_remote_collect_gaussian_outputs_expands_default_remote_globs(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import tarfile
+
+    import chem_mcp_server
+
+    remote_workdir = "/home/gengzi/yzw/gaussian/task"
+    remote_artifacts = tmp_path / "remote_artifacts"
+    remote_artifacts.mkdir()
+    for name, text in {
+        "job.log": "Normal termination of Gaussian 16\n",
+        "job.chk": "checkpoint\n",
+        "gaussian.40900.out": "",
+        "gaussian.40900.err": "",
+    }.items():
+        (remote_artifacts / name).write_text(text, encoding="utf-8")
+    list_commands: list[str] = []
+
+    def fake_resolve_remote_shell_path(
+        target: str | None, path: str, *, timeout_seconds: int
+    ) -> dict[str, Any]:
+        return {"status": "completed", "path": remote_workdir}
+
+    def fake_run_remote_process(**kwargs: Any) -> dict[str, Any]:
+        command = str(kwargs["remote_command"])
+        list_commands.append(command)
+        if "for p in " in command and "$pattern" not in command:
+            stdout = ""
+        else:
+            stdout = "job.log\njob.chk\ngaussian.40900.out\ngaussian.40900.err\n"
+        return {
+            "status": "completed",
+            "stdout": stdout,
+            "stderr": "",
+            "exit_code": 0,
+            "tool_id": kwargs["tool_id"],
+            "command_preview": kwargs["remote_command"],
+        }
+
+    def fake_remote_pack(arguments: dict[str, Any]) -> dict[str, Any]:
+        return {"status": "ok", "paths": arguments["paths"]}
+
+    def fake_remote_transfer_get(arguments: dict[str, Any]) -> dict[str, Any]:
+        archive = Path(str(arguments["local_path"]))
+        archive.parent.mkdir(parents=True, exist_ok=True)
+        with tarfile.open(archive, "w:gz") as handle:
+            for path in sorted(remote_artifacts.iterdir()):
+                handle.add(path, arcname=path.name)
+        return {"status": "completed", "local_path": str(archive)}
+
+    monkeypatch.setattr(
+        chem_mcp_server, "resolve_remote_shell_path", fake_resolve_remote_shell_path
+    )
+    monkeypatch.setattr(
+        chem_mcp_server, "resolve_remote_transfer_source", fake_resolve_remote_shell_path
+    )
+    monkeypatch.setattr(
+        chem_mcp_server,
+        "admit_remote_mutation",
+        lambda *args, **kwargs: (None, {"status": "authorized"}),
+    )
+    monkeypatch.setattr(chem_mcp_server, "run_remote_process", fake_run_remote_process)
+    monkeypatch.setattr(chem_mcp_server, "remote_pack", fake_remote_pack)
+    monkeypatch.setattr(chem_mcp_server, "remote_transfer_get", fake_remote_transfer_get)
+
+    payload = chem_mcp_server.remote_collect_gaussian_outputs(
+        {
+            "target": "default",
+            "remote_workdir": remote_workdir,
+            "local_dir": str(tmp_path / "collected"),
+            "recursive": False,
+        }
+    )
+
+    assert payload["status"] == "ok"
+    assert {artifact["name"] for artifact in payload["artifacts"]} >= {
+        "job.log",
+        "job.chk",
+        "gaussian.40900.out",
+        "gaussian.40900.err",
+    }
+    assert "for p in '*.log'" not in list_commands[0]
+
+
+def test_remote_collect_gaussian_outputs_blocks_missing_local_source(tmp_path: Path) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    payload = chem_mcp_server.remote_collect_gaussian_outputs(
+        {
+            "backend": "local",
+            "remote_workdir": str(tmp_path / "does_not_exist"),
+            "local_dir": str(tmp_path / "collected"),
+        }
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert "source_dir_missing" in payload["blockers"]
+    assert payload["artifacts"] == []
+    assert Path(payload["manifest_path"]).exists()
+    assert payload["can_promote_to_success"] is False
+
+
+def test_remote_transfer_get_can_create_local_parent_directory(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    calls: list[dict[str, Any]] = []
+
+    def fake_run_process(**kwargs: Any) -> dict[str, Any]:
+        calls.append(kwargs)
+        local_path = Path(kwargs["command"][-1])
+        local_path.parent.mkdir(parents=True, exist_ok=True)
+        local_path.write_text("downloaded\n", encoding="utf-8")
+        return {
+            "status": "completed",
+            "stdout": "",
+            "stderr": "",
+            "exit_code": 0,
+            "command_preview": kwargs["command"],
+        }
+
+    monkeypatch.setattr(chem_mcp_server, "run_process", fake_run_process)
+    safe_remote_path = "/home/gengzi/yzw/security/transfer/artifact.log"
+    monkeypatch.setattr(
+        chem_mcp_server,
+        "resolve_remote_transfer_source",
+        lambda _target, _path, *, timeout_seconds: {
+            "status": "completed",
+            "path": safe_remote_path,
+        },
+    )
+    target = tmp_path / "missing" / "parents" / "artifact.log"
+
+    payload = chem_mcp_server.remote_transfer_get(
+        {
+            "target": "default",
+            "remote_path": safe_remote_path,
+            "local_path": str(target),
+            "allowed_local_root": str(tmp_path),
+            "create_parents": True,
+        }
+    )
+
+    assert payload["status"] == "completed"
+    assert target.exists()
+    assert calls[0]["command"][-1] == str(target)

@@ -1,4 +1,79 @@
 """Molecular dynamics engine package."""
 
-__all__ = ["__version__"]
+from chem_compute_md.analyze import analyze_md_diffusion_metrics
+from chem_compute_md.backend_select import (
+    MdBackendPreview,
+    MdBackendPreviewRequest,
+    preview_md_backend,
+)
+from chem_compute_md.execution_preview import (
+    MdExecutionPreview,
+    build_md_execution_preview,
+)
+from chem_compute_md.final_input_approval import validate_md_final_input_approval
+from chem_compute_md.preflight import (
+    MdLocalPreflightPackage,
+    evaluate_md_local_preflight,
+)
+from chem_compute_md.production_audit import (
+    MdProductionAudit,
+    MdProductionAuditEntry,
+    audit_md_production_readiness,
+)
+from chem_compute_md.protocol_compile import (
+    MdBackendRunnerPackage,
+    MdProtocolPreviewPackage,
+    MdProtocolPreviewRequest,
+    MdResourceEnvelope,
+    MdTrajectoryExpectation,
+    compile_md_protocol_preview,
+)
+from chem_compute_md.recovery import classify_md_failure
+from chem_compute_md.system_prepare import (
+    MdSystemPreparationPreview,
+    MdSystemPreparationRequest,
+    prepare_md_system_preview,
+)
+from chem_compute_md.task_families import (
+    MdBoundaryError,
+    MdForbiddenSideEffectError,
+    MdQualificationBoundaryError,
+    MdTaskFamily,
+)
+from chem_compute_md.trajectory_index import (
+    MdTrajectoryIndexPackage,
+    index_md_trajectory_fixture,
+)
+
+__all__ = [
+    "MdBackendPreview",
+    "MdBackendPreviewRequest",
+    "MdBackendRunnerPackage",
+    "MdBoundaryError",
+    "MdExecutionPreview",
+    "MdForbiddenSideEffectError",
+    "MdLocalPreflightPackage",
+    "MdProductionAudit",
+    "MdProductionAuditEntry",
+    "MdProtocolPreviewPackage",
+    "MdProtocolPreviewRequest",
+    "MdQualificationBoundaryError",
+    "MdResourceEnvelope",
+    "MdSystemPreparationPreview",
+    "MdSystemPreparationRequest",
+    "MdTaskFamily",
+    "MdTrajectoryExpectation",
+    "MdTrajectoryIndexPackage",
+    "__version__",
+    "analyze_md_diffusion_metrics",
+    "audit_md_production_readiness",
+    "build_md_execution_preview",
+    "classify_md_failure",
+    "compile_md_protocol_preview",
+    "evaluate_md_local_preflight",
+    "index_md_trajectory_fixture",
+    "prepare_md_system_preview",
+    "preview_md_backend",
+    "validate_md_final_input_approval",
+]
 __version__ = "0.1.0"

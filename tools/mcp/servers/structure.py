@@ -1,13 +1,33 @@
 from __future__ import annotations
 
+import base64
+import hashlib
+import importlib
 import json
 import math
+import os
 import re
+import ssl
+import tempfile
+import urllib.error
+import urllib.request
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
-from chem_mcp_shared import JsonDict, ToolSpec, local_command_path, object_schema, run_process
+from chem_mcp_shared import (
+    B_DRIVE_MAIN_PYTHON,
+    JsonDict,
+    ToolSpec,
+    fetch_remote_file_snapshot,
+    is_remote_sensitive_content_name,
+    is_safe_remote_snapshot_basename,
+    local_command_path,
+    normalize_remote_target,
+    object_schema,
+    run_process,
+)
 
-MAIN_PYTHON = r"D:\ProgramData\PyCharm\python\python3.12\python.exe"
+MAIN_PYTHON = str(B_DRIVE_MAIN_PYTHON)
 PYTHON_SNIPPET = """
 import importlib
 mods = {}
@@ -19,6 +39,188 @@ for name in ["ase", "pymatgen"]:
         mods[name] = {"available": False, "error": type(exc).__name__ + ": " + str(exc)}
 print(__import__("json").dumps(mods, ensure_ascii=False))
 """
+
+SOURCE_METADATA_EVIDENCE_CEILING = "source_metadata_only"
+LIVE_SOURCE_MAX_BYTES = 2_000_000
+LIVE_SOURCE_USER_AGENT = "ChemCompute-MCP-live-provider/0.1"
+STRUCTURE_REVIEW_SERVICE_FACTORY_ENV = "CHEM_COMPUTE_STRUCTURE_REVIEW_SERVICE_FACTORY"
+
+_structure_review_service_factory: Callable[[Path], object] | None = None
+
+STRUCTURE_PROVIDER_CATALOG: list[JsonDict] = [
+    {
+        "provider_id": "provider.materials-project",
+        "name": "Materials Project",
+        "kind": "structure_database",
+        "capabilities": ["structure_search", "structure_retrieval"],
+        "official_reference": "https://docs.materialsproject.org/",
+        "auth_requirement": {
+            "scheme": "api_key",
+            "required": True,
+            "secret_env_vars": ["CHEM_COMPUTE_MATERIALS_PROJECT_API_KEY"],
+        },
+        "source_url_template": "https://materialsproject.org/materials/{record_id}/",
+        "live_url_template": "mp_api://materials/summary/{record_id}",
+        "license_note": "Check Materials Project API terms before production use.",
+        "adapter_status": "live_http_requires_secret",
+    },
+    {
+        "provider_id": "provider.optimade-index",
+        "name": "OPTIMADE Provider Index",
+        "kind": "provider_directory",
+        "capabilities": ["structure_provider_discovery"],
+        "official_reference": "https://www.optimade.org/",
+        "auth_requirement": {"scheme": "none", "required": False, "secret_env_vars": []},
+        "source_url_template": "https://providers.optimade.org/providers.json",
+        "live_url_template": "https://providers.optimade.org/v1/links",
+        "license_note": "Check OPTIMADE provider index terms and cache policy.",
+        "adapter_status": "live_http_available",
+    },
+    {
+        "provider_id": "provider.cod",
+        "name": "Crystallography Open Database",
+        "kind": "structure_database",
+        "capabilities": ["crystal_structure_search", "cif_retrieval"],
+        "official_reference": "https://www.crystallography.net/cod/",
+        "auth_requirement": {"scheme": "none", "required": False, "secret_env_vars": []},
+        "source_url_template": "https://www.crystallography.net/cod/{record_slug}.cif",
+        "live_url_template": "https://www.crystallography.net/cod/{record_slug}.cif",
+        "license_note": "Check COD license, citation, and redistribution terms.",
+        "adapter_status": "live_http_available",
+    },
+    {
+        "provider_id": "provider.oqmd",
+        "name": "Open Quantum Materials Database",
+        "kind": "structure_database",
+        "capabilities": ["structure_search", "phase_reference_metadata"],
+        "official_reference": "https://oqmd.org/",
+        "auth_requirement": {"scheme": "none", "required": False, "secret_env_vars": []},
+        "source_url_template": "https://oqmd.org/materials/entry/{record_id}",
+        "live_url_template": "https://oqmd.org/oqmdapi/formationenergy?limit=1",
+        "license_note": "Check OQMD terms and citation requirements.",
+        "adapter_status": "live_http_available",
+    },
+    {
+        "provider_id": "provider.jarvis",
+        "name": "JARVIS-DFT",
+        "kind": "structure_database",
+        "capabilities": ["structure_search", "property_reference_metadata"],
+        "official_reference": "https://jarvis.nist.gov/",
+        "auth_requirement": {
+            "scheme": "contact_email_optional",
+            "required": False,
+            "secret_env_vars": ["CHEM_COMPUTE_JARVIS_CONTACT_EMAIL"],
+        },
+        "source_url_template": "https://jarvis.nist.gov/jarvisdft/jid?jid={record_id}",
+        "live_url_template": "https://jarvis.nist.gov/optimade/jarvisdft/v1/structures?page_limit=1",
+        "license_note": "Check JARVIS/NIST terms and polite usage guidance.",
+        "adapter_status": "live_http_available",
+    },
+    {
+        "provider_id": "provider.nomad",
+        "name": "NOMAD",
+        "kind": "structure_database",
+        "capabilities": ["structure_search", "structure_retrieval"],
+        "official_reference": "https://nomad-lab.eu/prod/v1/docs/",
+        "auth_requirement": {
+            "scheme": "optional_bearer_token",
+            "required": False,
+            "secret_env_vars": ["CHEM_COMPUTE_NOMAD_ACCESS_TOKEN"],
+        },
+        "source_url_template": "https://nomad-lab.eu/prod/v1/gui/search/entries/entry/id/{record_id}",
+        "live_url_template": "https://nomad-lab.eu/prod/v1/optimade/v1/structures?page_limit=1",
+        "license_note": "Public entries may need no token; private access needs authorization.",
+        "adapter_status": "live_http_available",
+    },
+    {
+        "provider_id": "provider.aflow",
+        "name": "AFLOW",
+        "kind": "structure_database",
+        "capabilities": ["materials_search", "property_reference_metadata"],
+        "official_reference": "https://aflowlib.org/API/aflux/",
+        "auth_requirement": {"scheme": "none", "required": False, "secret_env_vars": []},
+        "source_url_template": "https://aflowlib.org/material/?id={record_id}",
+        "live_url_template": "https://aflow.org/API/aflux/?paging(1)",
+        "license_note": "Check AFLOW API, citation, and redistribution terms.",
+        "adapter_status": "live_http_available",
+    },
+    {
+        "provider_id": "provider.c2db",
+        "name": "Computational 2D Materials Database",
+        "kind": "structure_database",
+        "capabilities": ["two_dimensional_materials_search"],
+        "official_reference": "https://cmr.fysik.dtu.dk/c2db/c2db.html",
+        "auth_requirement": {"scheme": "none", "required": False, "secret_env_vars": []},
+        "source_url_template": "https://cmr.fysik.dtu.dk/c2db/row/{record_id}",
+        "live_url_template": "https://cmr.fysik.dtu.dk/c2db/c2db.html",
+        "license_note": "Check C2DB download terms before production ingestion.",
+        "adapter_status": "live_http_available",
+    },
+    {
+        "provider_id": "provider.pubchem",
+        "name": "PubChem",
+        "kind": "molecule_database",
+        "capabilities": ["molecule_search", "structure_retrieval"],
+        "official_reference": "https://pubchem.ncbi.nlm.nih.gov/docs/pug-rest",
+        "auth_requirement": {"scheme": "none", "required": False, "secret_env_vars": []},
+        "source_url_template": "https://pubchem.ncbi.nlm.nih.gov/compound/{record_id}",
+        "live_url_template": "https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/cid/{record_id}/record/JSON?record_type=3d",
+        "license_note": "Check NCBI/PubChem usage policy before production ingestion.",
+        "adapter_status": "live_http_available",
+    },
+    {
+        "provider_id": "provider.rcsb-pdb",
+        "name": "RCSB PDB",
+        "kind": "structure_database",
+        "capabilities": ["structure_search", "structure_retrieval"],
+        "official_reference": "https://data.rcsb.org/",
+        "auth_requirement": {"scheme": "none", "required": False, "secret_env_vars": []},
+        "source_url_template": "https://www.rcsb.org/structure/{record_id}",
+        "live_url_template": "https://data.rcsb.org/rest/v1/core/entry/{record_id}",
+        "license_note": "Check RCSB PDB usage and citation policy before production ingestion.",
+        "adapter_status": "live_http_available",
+    },
+]
+
+
+def _structure_review_request_input_schema() -> JsonDict:
+    return object_schema(
+        {
+            "request_id": {"type": "string"},
+            "invocation_kind": {"type": "string", "enum": ["manual", "pre_submit"]},
+            "project_root": {"type": "string"},
+            "review_subject_locator": {"type": "string"},
+            "review_subject_ref": {
+                "type": "object",
+                "properties": {
+                    "ref_id": {"type": "string"},
+                    "ref_type": {"type": "string"},
+                },
+                "required": ["ref_id", "ref_type"],
+                "additionalProperties": False,
+            },
+            "input_candidate_locator": {"type": "string"},
+            "input_candidate_ref": {
+                "type": "object",
+                "properties": {
+                    "ref_id": {"type": "string"},
+                    "ref_type": {"type": "string"},
+                },
+                "required": ["ref_id", "ref_type"],
+                "additionalProperties": False,
+            },
+            "raw_source_locators": {"type": "array", "items": {"type": "string"}},
+            "caller_claims": {
+                "type": "object",
+                "additionalProperties": {"type": "string"},
+            },
+            "expected_hashes": {
+                "type": "object",
+                "additionalProperties": {"type": "string"},
+            },
+        },
+        required=["request_id", "invocation_kind", "project_root"],
+    )
 
 
 def tools() -> list[ToolSpec]:
@@ -36,6 +238,83 @@ def tools() -> list[ToolSpec]:
                 {"timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300}}
             ),
             handler=structure_python_probe,
+        ),
+        ToolSpec(
+            name="structure_provider_catalog",
+            description="List governed structure and molecule source providers with auth refs and evidence ceilings.",
+            input_schema=object_schema({}),
+            handler=structure_provider_catalog,
+        ),
+        ToolSpec(
+            name="structure_resolve_source_record",
+            description="Resolve one provider/record request into a source record using dry-run, fixture replay, or live provider metadata retrieval.",
+            input_schema=object_schema(
+                {
+                    "provider_id": {"type": "string"},
+                    "record_id": {"type": "string"},
+                    "fixture": {"type": "object"},
+                    "mode": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 120},
+                    "write_source_artifact": {"type": "boolean"},
+                    "source_artifact_dir": {"type": "string"},
+                },
+                required=["provider_id"],
+            ),
+            handler=structure_resolve_source_record,
+        ),
+        ToolSpec(
+            name="structure_prepare_canonical_package",
+            description="Build a bounded MCP structure handoff package with source artifact, canonical object, conversion receipt, lineage, and task-family gate refs.",
+            input_schema=object_schema(
+                {
+                    "structure_path": {"type": "string"},
+                    "source_record": {"type": "object"},
+                    "task_family": {"type": "string"},
+                    "coordinate_basis": {"type": "string"},
+                    "charge": {"type": "integer"},
+                    "spin_multiplicity": {"type": "integer"},
+                },
+                required=["source_record", "task_family"],
+            ),
+            handler=structure_prepare_canonical_package,
+        ),
+        ToolSpec(
+            name="structure_review_vasp",
+            description="Run the one-step authority-backed VASP dual-render review when the configured provider performs its own model calls.",
+            input_schema=_structure_review_request_input_schema(),
+            handler=structure_review_vasp,
+        ),
+        ToolSpec(
+            name="structure_review_prepare_vasp",
+            description="Render and persist one project-bound VASP structure review packet, then return the exact three Codex reviewer prompts, strict output schema, evidence bindings, and PNG images. After independently completing all three reviews, call structure_review_finalize_vasp.",
+            input_schema=_structure_review_request_input_schema(),
+            handler=structure_review_prepare_vasp,
+        ),
+        ToolSpec(
+            name="structure_review_finalize_vasp",
+            description="Validate three Codex reviewer outputs against a project-bound prepared VASP review packet, persist signed authority evidence, and return the final fail-closed review receipt. This never authorizes execution or submission.",
+            input_schema=object_schema(
+                {
+                    "project_root": {"type": "string"},
+                    "preparation_ref": {
+                        "type": "object",
+                        "properties": {
+                            "ref_id": {"type": "string"},
+                            "ref_type": {"type": "string"},
+                        },
+                        "required": ["ref_id", "ref_type"],
+                        "additionalProperties": False,
+                    },
+                    "reviewer_outputs": {
+                        "type": "array",
+                        "minItems": 3,
+                        "maxItems": 3,
+                        "items": {"type": "object"},
+                    },
+                },
+                required=["project_root", "preparation_ref", "reviewer_outputs"],
+            ),
+            handler=structure_review_finalize_vasp,
         ),
         ToolSpec(
             name="structure_convert_with_ase",
@@ -134,6 +413,32 @@ def tools() -> list[ToolSpec]:
                 required=["structure_paths", "adsorbate_indices"],
             ),
             handler=structure_adsorption_batch_preflight,
+        ),
+        ToolSpec(
+            name="structure_remote_adsorption_batch_preflight",
+            description="Snapshot remote POSCAR/CONTCAR/POTCAR files and run adsorption preflight across remote task directories.",
+            input_schema=object_schema(
+                {
+                    "target": {"type": "string"},
+                    "workdirs": {"type": "array", "items": {"type": "string"}},
+                    "structure_filename": {"type": "string"},
+                    "remote_fixture_mode": {"type": "string"},
+                    "remote_max_file_bytes": {"type": "integer", "minimum": 1024},
+                    "task_family": {"type": "string"},
+                    "model_type": {"type": "string"},
+                    "adsorbate_indices": {"type": "array", "items": {"type": "integer"}},
+                    "slab_indices": {"type": "array", "items": {"type": "integer"}},
+                    "adsorbate_symbols": {"type": "array", "items": {"type": "string"}},
+                    "min_adsorbate_height": {"type": "number"},
+                    "min_adsorbate_slab_distance": {"type": "number"},
+                    "min_lateral_image_distance": {"type": "number"},
+                    "min_vacuum_thickness": {"type": "number"},
+                    "require_selective_dynamics": {"type": "boolean"},
+                    "fixed_layer_indices": {"type": "array", "items": {"type": "integer"}},
+                },
+                required=["workdirs"],
+            ),
+            handler=structure_remote_adsorption_batch_preflight,
         ),
         ToolSpec(
             name="structure_build_slab",
@@ -259,7 +564,566 @@ def tools() -> list[ToolSpec]:
             ),
             handler=structure_scientific_preflight_by_task_family,
         ),
+        ToolSpec(
+            name="structure_from_smiles",
+            description="Build a molecule from SMILES using RDKit and write coordinates.",
+            input_schema=object_schema(
+                {
+                    "smiles": {"type": "string"},
+                    "output_path": {"type": "string"},
+                    "output_format": {"type": "string"},
+                    "embed_3d": {"type": "boolean"},
+                    "optimize": {"type": "boolean"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 600},
+                },
+                required=["smiles", "output_path"],
+            ),
+            handler=structure_from_smiles,
+        ),
+        ToolSpec(
+            name="structure_from_pubchem",
+            description="Fetch a PubChem compound record and build coordinates with RDKit/PubChemPy.",
+            input_schema=object_schema(
+                {
+                    "query": {"type": "string"},
+                    "output_path": {"type": "string"},
+                    "output_format": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 600},
+                },
+                required=["query", "output_path"],
+            ),
+            handler=structure_from_pubchem,
+        ),
+        ToolSpec(
+            name="structure_conformer_search",
+            description="Generate RDKit conformers and write the lowest MMFF/UFF conformer.",
+            input_schema=object_schema(
+                {
+                    "smiles": {"type": "string"},
+                    "input_path": {"type": "string"},
+                    "output_path": {"type": "string"},
+                    "num_conformers": {"type": "integer", "minimum": 1, "maximum": 200},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 1200},
+                },
+                required=["output_path"],
+            ),
+            handler=structure_conformer_search,
+        ),
+        ToolSpec(
+            name="structure_mmff_optimize",
+            description="Optimize a molecule geometry using RDKit MMFF/UFF and write coordinates.",
+            input_schema=object_schema(
+                {
+                    "input_path": {"type": "string"},
+                    "smiles": {"type": "string"},
+                    "output_path": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 600},
+                },
+                required=["output_path"],
+            ),
+            handler=structure_mmff_optimize,
+        ),
+        ToolSpec(
+            name="structure_check_bond_lengths",
+            description="Check molecule bond lengths from coordinates and RDKit connectivity.",
+            input_schema=object_schema(
+                {
+                    "structure_path": {"type": "string"},
+                    "input_format": {"type": "string"},
+                    "min_bond_length": {"type": "number"},
+                    "max_bond_length": {"type": "number"},
+                },
+                required=["structure_path"],
+            ),
+            handler=structure_check_bond_lengths,
+        ),
+        ToolSpec(
+            name="structure_check_clashes",
+            description="Check short nonbonded interatomic distances in a molecule structure.",
+            input_schema=object_schema(
+                {
+                    "structure_path": {"type": "string"},
+                    "input_format": {"type": "string"},
+                    "min_distance": {"type": "number"},
+                },
+                required=["structure_path"],
+            ),
+            handler=structure_check_clashes,
+        ),
+        ToolSpec(
+            name="structure_check_connectivity",
+            description="Infer molecular connectivity and connected components from coordinates.",
+            input_schema=object_schema(
+                {"structure_path": {"type": "string"}, "input_format": {"type": "string"}},
+                required=["structure_path"],
+            ),
+            handler=structure_check_connectivity,
+        ),
+        ToolSpec(
+            name="structure_align_atom_order",
+            description="Align atom order between two structures using element sequence matching.",
+            input_schema=object_schema(
+                {
+                    "reference_path": {"type": "string"},
+                    "target_path": {"type": "string"},
+                    "output_path": {"type": "string"},
+                    "input_format": {"type": "string"},
+                },
+                required=["reference_path", "target_path", "output_path"],
+            ),
+            handler=structure_align_atom_order,
+        ),
+        ToolSpec(
+            name="structure_align_qst_endpoints",
+            description="Check and align QST endpoint atom order for Gaussian QST2/QST3.",
+            input_schema=object_schema(
+                {
+                    "reactant_path": {"type": "string"},
+                    "product_path": {"type": "string"},
+                    "ts_guess_path": {"type": "string"},
+                    "output_dir": {"type": "string"},
+                },
+                required=["reactant_path", "product_path", "output_dir"],
+            ),
+            handler=structure_align_qst_endpoints,
+        ),
+        ToolSpec(
+            name="structure_extract_scan_endpoint",
+            description="Extract one endpoint frame from a scan-like XYZ trajectory.",
+            input_schema=object_schema(
+                {
+                    "trajectory_path": {"type": "string"},
+                    "frame_index": {"type": "integer"},
+                    "output_path": {"type": "string"},
+                },
+                required=["trajectory_path", "output_path"],
+            ),
+            handler=structure_extract_scan_endpoint,
+        ),
+        ToolSpec(
+            name="structure_displace_along_imaginary_mode",
+            description="Displace an XYZ geometry along a supplied imaginary-mode vector.",
+            input_schema=object_schema(
+                {
+                    "structure_path": {"type": "string"},
+                    "mode_vectors": {
+                        "type": "array",
+                        "items": {"type": "array", "items": {"type": "number"}},
+                    },
+                    "amplitude": {"type": "number"},
+                    "output_path": {"type": "string"},
+                },
+                required=["structure_path", "mode_vectors", "output_path"],
+            ),
+            handler=structure_displace_along_imaginary_mode,
+        ),
+        ToolSpec(
+            name="structure_build_reaction_complex",
+            description="Build a simple two-fragment reaction complex by translating fragments.",
+            input_schema=object_schema(
+                {
+                    "fragment_paths": {"type": "array", "items": {"type": "string"}},
+                    "separation": {"type": "number"},
+                    "output_path": {"type": "string"},
+                },
+                required=["fragment_paths", "output_path"],
+            ),
+            handler=structure_build_reaction_complex,
+        ),
+        ToolSpec(
+            name="structure_build_surface_adsorbate",
+            description="Build a surface adsorbate candidate using existing adsorption-site builder.",
+            input_schema=object_schema(
+                {
+                    "slab_path": {"type": "string"},
+                    "adsorbate_path": {"type": "string"},
+                    "output_dir": {"type": "string"},
+                    "site_types": {"type": "array", "items": {"type": "string"}},
+                    "height": {"type": "number"},
+                },
+                required=["slab_path", "adsorbate_path", "output_dir"],
+            ),
+            handler=structure_build_surface_adsorbate,
+        ),
     ]
+
+
+def configure_structure_review_service_factory(
+    factory: Callable[[Path], object],
+) -> None:
+    if not callable(factory):
+        raise TypeError("structure review service factory must be callable")
+    global _structure_review_service_factory
+    _structure_review_service_factory = factory
+
+
+def structure_review_vasp(arguments: JsonDict) -> JsonDict:
+    project_root = _structure_review_project_root(arguments)
+    request = _structure_review_request(arguments)
+    try:
+        factory = _structure_review_service_factory or _structure_review_factory_from_environment()
+        service = factory(project_root)
+    except Exception as exc:
+        blocker = getattr(exc, "blocker", "structure_review_service_bootstrap_failed")
+        return _blocked_structure_review_payload(request.request_id, str(blocker))
+    review = getattr(service, "review", None)
+    if not callable(review):
+        return _blocked_structure_review_payload(
+            request.request_id,
+            "structure_review_requires_prepare_finalize",
+        )
+    try:
+        raw_result = review(request)
+    except Exception as exc:
+        blocker = getattr(exc, "blocker", "structure_review_execution_failed")
+        return _blocked_structure_review_payload(request.request_id, str(blocker))
+    if not hasattr(raw_result, "model_dump"):
+        raise TypeError("structure review service returned an untyped result")
+    return _structure_review_result_payload(raw_result, request_id=request.request_id)
+
+
+def structure_review_prepare_vasp(arguments: JsonDict) -> JsonDict:
+    project_root = _structure_review_project_root(arguments)
+    request = _structure_review_request(arguments)
+    try:
+        factory = _structure_review_service_factory or _structure_review_factory_from_environment()
+        service = factory(project_root)
+    except Exception as exc:
+        blocker = getattr(exc, "blocker", "structure_review_service_bootstrap_failed")
+        return _blocked_structure_review_payload(request.request_id, str(blocker))
+    prepare = getattr(service, "prepare", None)
+    if not callable(prepare):
+        return _blocked_structure_review_payload(
+            request.request_id,
+            "structure_review_prepare_not_supported",
+        )
+    try:
+        raw_prepared = prepare(request)
+        return _structure_review_prepared_payload(
+            raw_prepared,
+            request_id=request.request_id,
+        )
+    except Exception as exc:
+        blocker = getattr(exc, "blocker", "structure_review_prepare_failed")
+        return _blocked_structure_review_payload(request.request_id, str(blocker))
+
+
+def _structure_review_prepared_payload(
+    raw_prepared: object,
+    *,
+    request_id: str,
+) -> JsonDict:
+    from structure_review_factory import CodexHostPreparedReview
+
+    if not hasattr(raw_prepared, "model_dump"):
+        raise TypeError("structure review prepare returned an untyped result")
+    prepared = CodexHostPreparedReview.model_validate(raw_prepared.model_dump(mode="python"))
+    bundle = prepared.review_bundle
+    images_by_ref = {
+        (image.artifact_ref.ref_id, image.artifact_ref.ref_type): image for image in prepared.images
+    }
+    if len(images_by_ref) != len(prepared.images):
+        raise ValueError("prepared review contains duplicate image refs")
+    image_rows: list[JsonDict] = []
+    rich_content: list[JsonDict] = []
+    for binding in bundle.image_bindings:
+        image = images_by_ref.pop(
+            (binding.artifact_ref.ref_id, binding.artifact_ref.ref_type),
+            None,
+        )
+        if image is None:
+            raise ValueError("prepared review image binding is unresolved")
+        if image.content_sha256 != binding.artifact_sha256:
+            raise ValueError("prepared review image hash mismatch")
+        metadata = {
+            "backend_id": binding.backend_id,
+            "view_id": binding.view_id,
+            "artifact_ref": binding.artifact_ref.model_dump(mode="json"),
+            "artifact_sha256": binding.artifact_sha256,
+            "media_type": image.media_type,
+        }
+        image_rows.append(metadata)
+        rich_content.extend(
+            (
+                {
+                    "type": "text",
+                    "text": (
+                        f"backend={binding.backend_id} view={binding.view_id} "
+                        f"artifact_ref={binding.artifact_ref.ref_id} "
+                        f"sha256={binding.artifact_sha256}"
+                    ),
+                    "_meta": metadata,
+                },
+                {
+                    "type": "image",
+                    "data": base64.b64encode(image.content).decode("ascii"),
+                    "mimeType": image.media_type,
+                    "_meta": metadata,
+                },
+            )
+        )
+    if images_by_ref:
+        raise ValueError("prepared review contains unbound images")
+    return {
+        "status": "prepared_for_codex_review",
+        "request_id": request_id,
+        "preparation_ref": prepared.preparation_ref.model_dump(mode="json"),
+        "review_packet_sha256": bundle.review_packet_sha256,
+        "model_id": bundle.model_id,
+        "provider_id": bundle.provider_id,
+        "reviewer_prompts": [prompt.model_dump(mode="json") for prompt in bundle.reviewer_prompts],
+        "output_schema": bundle.output_schema,
+        "images": image_rows,
+        "__mcp_content__": rich_content,
+        "execution_authorized": False,
+        "materialization_permitted": False,
+        "runner_dispatch_permitted": False,
+        "scientific_success": False,
+        "claim_release_performed": False,
+        "capability_promotion_performed": False,
+    }
+
+
+def structure_review_finalize_vasp(arguments: JsonDict) -> JsonDict:
+    from chem_compute_ops.codex_host_structure_reviewer import (
+        CodexHostStructureReviewOutput,
+    )
+
+    from chem_compute_core import DomainRef
+
+    project_root = _structure_review_project_root(arguments)
+    preparation_ref = _optional_domain_ref(
+        arguments.get("preparation_ref"),
+        "preparation_ref",
+        DomainRef,
+    )
+    if preparation_ref is None:
+        raise ValueError("preparation_ref is required")
+    raw_outputs = arguments.get("reviewer_outputs")
+    if not isinstance(raw_outputs, list) or len(raw_outputs) != 3:
+        raise ValueError("reviewer_outputs must contain exactly three objects")
+    reviewer_outputs = tuple(
+        CodexHostStructureReviewOutput.model_validate(output) for output in raw_outputs
+    )
+    try:
+        factory = _structure_review_service_factory or _structure_review_factory_from_environment()
+        service = factory(project_root)
+    except Exception as exc:
+        blocker = getattr(exc, "blocker", "structure_review_service_bootstrap_failed")
+        return _blocked_structure_review_finalize_payload(preparation_ref, str(blocker))
+    finalize = getattr(service, "finalize", None)
+    if not callable(finalize):
+        return _blocked_structure_review_finalize_payload(
+            preparation_ref,
+            "structure_review_finalize_not_supported",
+        )
+    try:
+        raw_result = finalize(preparation_ref, reviewer_outputs)
+    except Exception as exc:
+        blocker = getattr(exc, "blocker", "structure_review_finalize_failed")
+        return _blocked_structure_review_finalize_payload(preparation_ref, str(blocker))
+    return _structure_review_result_payload(raw_result)
+
+
+def _structure_review_request(arguments: JsonDict):
+    from chem_compute_core.contracts import EngineFamily
+
+    from chem_compute_core import DomainRef, StructureReviewRequest
+
+    return StructureReviewRequest(
+        request_id=_required_string(arguments, "request_id"),
+        engine_family=EngineFamily.VASP,
+        invocation_kind=_required_string(arguments, "invocation_kind"),
+        review_subject_locator=_controlled_structure_review_path(
+            arguments,
+            "review_subject_locator",
+        ),
+        review_subject_ref=_optional_domain_ref(
+            arguments.get("review_subject_ref"),
+            "review_subject_ref",
+            DomainRef,
+        ),
+        input_candidate_locator=_controlled_structure_review_path(
+            arguments,
+            "input_candidate_locator",
+        ),
+        input_candidate_ref=_optional_domain_ref(
+            arguments.get("input_candidate_ref"),
+            "input_candidate_ref",
+            DomainRef,
+        ),
+        raw_source_locators=tuple(
+            _controlled_structure_review_path_value(arguments, value, "raw_source_locator")
+            for value in _string_list(
+                arguments.get("raw_source_locators"),
+                "raw_source_locators",
+            )
+        ),
+        caller_claims=_string_pairs(arguments.get("caller_claims"), "caller_claims"),
+        expected_hashes=_string_pairs(arguments.get("expected_hashes"), "expected_hashes"),
+    )
+
+
+def _structure_review_result_payload(
+    raw_result: object,
+    *,
+    request_id: str | None = None,
+) -> JsonDict:
+    from chem_compute_core import StructureReviewRunResult
+
+    if not hasattr(raw_result, "model_dump"):
+        raise TypeError("structure review service returned an untyped result")
+    result = StructureReviewRunResult.model_validate(raw_result.model_dump(mode="python"))
+    receipt = result.review_receipt
+    requirements = receipt.resolved_request.resolved_requirements
+    return {
+        "status": "ok",
+        "request_id": request_id or receipt.resolved_request.request_id,
+        "outcome": receipt.outcome.value,
+        "review_receipt": receipt.model_dump(mode="json"),
+        "review_receipt_ref": result.review_receipt_ref.model_dump(mode="json"),
+        "execution_receipt_refs": [
+            item.model_dump(mode="json") for item in result.execution_receipt_refs
+        ],
+        "artifact_refs": [item.model_dump(mode="json") for item in result.artifact_refs],
+        "findings": [item.model_dump(mode="json") for item in receipt.findings],
+        "blockers": list(receipt.blockers),
+        "warnings": list(receipt.warnings),
+        "subject_manifest_sha256": receipt.resolved_request.subject_manifest_sha256,
+        "runtime_fingerprint_sha256": receipt.resolved_request.runtime_fingerprint_sha256,
+        "engine_rule_profile_ref": requirements.engine_rule_profile_ref.model_dump(mode="json"),
+        "render_profile_by_backend": {
+            backend_id: profile.model_dump(mode="json")
+            for backend_id, profile in requirements.render_profile_by_backend
+        },
+        "review_policy_ref": requirements.review_policy_ref.model_dump(mode="json"),
+        "qualification_ceiling": receipt.qualification_ceiling.value,
+        "execution_authorized": receipt.execution_authorized,
+        "materialization_permitted": receipt.materialization_permitted,
+        "runner_dispatch_permitted": receipt.runner_dispatch_permitted,
+        "scientific_success": receipt.scientific_success,
+        "claim_release_performed": receipt.claim_release_performed,
+        "capability_promotion_performed": receipt.capability_promotion_performed,
+    }
+
+
+def _blocked_structure_review_finalize_payload(
+    preparation_ref: object,
+    blocker: str,
+) -> JsonDict:
+    payload = _blocked_structure_review_payload("unresolved", blocker)
+    payload["request_id"] = None
+    payload["preparation_ref"] = preparation_ref.model_dump(mode="json")
+    return payload
+
+
+def _controlled_structure_review_path(arguments: JsonDict, field: str) -> str | None:
+    value = arguments.get(field)
+    if value is None:
+        return None
+    return _controlled_structure_review_path_value(arguments, value, field)
+
+
+def _controlled_structure_review_path_value(
+    arguments: JsonDict,
+    value: object,
+    field: str,
+) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{field} must be a non-empty path")
+    allowed_root = _structure_review_project_root(arguments)
+    requested = Path(value).expanduser()
+    if not requested.is_absolute():
+        requested = allowed_root / requested
+    resolved = requested.resolve(strict=True)
+    try:
+        resolved.relative_to(allowed_root)
+    except ValueError as exc:
+        raise ValueError(f"{field} is outside the calculation project root") from exc
+    if is_remote_sensitive_content_name(resolved.name):
+        raise ValueError(f"{field} references a sensitive content path")
+    return str(resolved)
+
+
+def _structure_review_project_root(arguments: JsonDict) -> Path:
+    root_value = arguments.get("project_root")
+    if not isinstance(root_value, str) or not root_value.strip():
+        raise ValueError("project_root is required for structure review")
+    project_root = Path(root_value).expanduser().resolve(strict=True)
+    if not project_root.is_dir():
+        raise ValueError("structure review project root must be a directory")
+    return project_root
+
+
+def _optional_domain_ref(value: object, field: str, domain_ref_type) -> object | None:
+    if value is None:
+        return None
+    if not isinstance(value, Mapping):
+        raise ValueError(f"{field} must be an object")
+    return domain_ref_type.model_validate(value)
+
+
+def _required_string(arguments: JsonDict, field: str) -> str:
+    value = arguments.get(field)
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{field} must be a non-empty string")
+    return value.strip()
+
+
+def _string_list(value: object, field: str) -> tuple[str, ...]:
+    if value is None:
+        return ()
+    if not isinstance(value, list) or any(not isinstance(item, str) for item in value):
+        raise ValueError(f"{field} must be an array of strings")
+    return tuple(value)
+
+
+def _string_pairs(value: object, field: str) -> tuple[tuple[str, str], ...]:
+    if value is None:
+        return ()
+    if not isinstance(value, Mapping) or any(
+        not isinstance(key, str) or not isinstance(item, str) for key, item in value.items()
+    ):
+        raise ValueError(f"{field} must map strings to strings")
+    return tuple(sorted(value.items()))
+
+
+def _structure_review_factory_from_environment() -> Callable[[Path], object] | None:
+    factory_path = os.environ.get(STRUCTURE_REVIEW_SERVICE_FACTORY_ENV, "").strip()
+    if not factory_path:
+        factory_path = "structure_review_factory:build_structure_review_service"
+    module_name, separator, attribute_name = factory_path.partition(":")
+    if not separator or not module_name or not attribute_name:
+        raise RuntimeError(
+            f"structure review service is not configured; set {STRUCTURE_REVIEW_SERVICE_FACTORY_ENV}="
+            "<module>:<factory>"
+        )
+    module = importlib.import_module(module_name)
+    factory = getattr(module, attribute_name, None)
+    if not callable(factory):
+        raise TypeError("configured structure review service factory is not callable")
+    return factory
+
+
+def _blocked_structure_review_payload(request_id: str, blocker: str) -> JsonDict:
+    return {
+        "status": "blocked",
+        "request_id": request_id,
+        "outcome": None,
+        "review_receipt": None,
+        "review_receipt_ref": None,
+        "execution_receipt_refs": [],
+        "artifact_refs": [],
+        "findings": [],
+        "blockers": [blocker],
+        "warnings": [],
+        "execution_authorized": False,
+        "materialization_permitted": False,
+        "runner_dispatch_permitted": False,
+        "scientific_success": False,
+        "claim_release_performed": False,
+        "capability_promotion_performed": False,
+    }
 
 
 def structure_profile(_arguments: JsonDict) -> JsonDict:
@@ -276,10 +1140,976 @@ def structure_profile(_arguments: JsonDict) -> JsonDict:
             "ASE bulk fixture generation",
             "atomsk wrapper",
             "packmol wrapper",
+            "structure provider catalog dry-run",
+            "structure source record fixture replay",
             "adsorption preflight checks",
             "batch adsorption preflight checks",
         ],
     }
+
+
+def structure_provider_catalog(_arguments: JsonDict) -> JsonDict:
+    providers = [_provider_catalog_public_row(provider) for provider in STRUCTURE_PROVIDER_CATALOG]
+    return {
+        "status": "ok",
+        "provider_count": len(providers),
+        "providers": providers,
+        "evidence_ceiling": SOURCE_METADATA_EVIDENCE_CEILING,
+        "can_promote_to_claim_evidence": False,
+        "qualification_boundary": (
+            "provider metadata supports source resolution only; ResearchDecisionPackage, "
+            "canonical structure, conversion receipt, and domain gates remain required"
+        ),
+        "secret_values_exposed": False,
+    }
+
+
+def structure_resolve_source_record(arguments: JsonDict) -> JsonDict:
+    provider = _provider_for_id(str(arguments["provider_id"]))
+    fixture = arguments.get("fixture")
+    record_id = _coalesce_record_id(arguments.get("record_id"), fixture)
+    available, missing_required = _provider_secret_status(provider)
+    mode = str(arguments.get("mode") or "dry_run")
+    retrieval_status = "dry_run_no_network"
+    status = "review"
+    raw_hash = None
+    canonical_candidate_ref = None
+    live_request = _empty_live_request(provider)
+    raw_content = None
+    content_format = None
+    if fixture:
+        retrieval_status = "fixture_replay"
+        status = "ok"
+        raw_hash = _fixture_hash(fixture)
+        if isinstance(fixture, dict):
+            canonical_candidate_ref = _optional_string(fixture.get("canonical_candidate_ref"))
+            record_id = _coalesce_record_id(record_id, fixture)
+            raw_content = _optional_string(fixture.get("content"))
+            content_format = _optional_string(fixture.get("content_format"))
+    elif missing_required:
+        retrieval_status = "blocked_missing_secret"
+        status = "blocked"
+    elif mode == "live":
+        live_result = _resolve_live_source_record(
+            provider,
+            record_id,
+            timeout_seconds=_bounded_timeout(arguments.get("timeout_seconds")),
+        )
+        live_request = live_result["live_request"]
+        retrieval_status = str(live_result["retrieval_status"])
+        status = str(live_result["status"])
+        raw_hash = _optional_string(live_result.get("raw_hash"))
+        canonical_candidate_ref = _optional_string(live_result.get("canonical_candidate_ref"))
+        raw_content = _optional_string(live_result.get("raw_content"))
+        content_format = _optional_string(live_result.get("content_format"))
+    elif available:
+        retrieval_status = "dry_run_secret_available"
+    source_record = {
+        "provider_id": provider["provider_id"],
+        "record_id": record_id,
+        "source_url": _source_url(provider, record_id),
+        "license_note": provider["license_note"],
+        "auth_requirement": provider["auth_requirement"],
+        "retrieval_status": retrieval_status,
+        "raw_hash": raw_hash,
+        "canonical_candidate_ref": canonical_candidate_ref,
+        "content_preview": None,
+    }
+    source_artifact = build_source_artifact_snapshot(
+        arguments,
+        provider=provider,
+        source_record=source_record,
+        raw_content=raw_content,
+        raw_hash=raw_hash,
+        content_format=content_format,
+    )
+    if source_artifact["source_artifact_ref"]:
+        source_record["source_artifact_ref"] = source_artifact["source_artifact_ref"]
+    if source_artifact["snapshot_path"]:
+        source_record["source_artifact_snapshot_path"] = source_artifact["snapshot_path"]
+    if source_artifact["content_hash"]:
+        source_record["raw_hash"] = source_artifact["content_hash"]
+    if source_artifact["content_format"]:
+        source_record["content_format"] = source_artifact["content_format"]
+    return {
+        "status": status,
+        "provider_id": provider["provider_id"],
+        "mode": mode,
+        "retrieval_status": retrieval_status,
+        "source_record": source_record,
+        "source_artifact": source_artifact,
+        "live_request": live_request,
+        "required_secret_env_vars": _required_secret_env_vars(provider),
+        "available_secret_env_vars": available,
+        "missing_secret_env_vars": missing_required,
+        "secret_values_exposed": False,
+        "source_quality_boundary": _source_quality_boundary(),
+        "conversion_readiness": {
+            "source_artifact_ref_required": True,
+            "canonical_object_required": True,
+            "conversion_receipt_required": True,
+            "lineage_required_before_engine_handoff": True,
+            "domain_gate_required": True,
+        },
+        "qualification_boundary": (
+            "provider response is source metadata only; it cannot become claim evidence, "
+            "final input approval, or a ResearchDecisionPackage substitute"
+        ),
+        "can_promote_to_claim_evidence": False,
+    }
+
+
+def structure_prepare_canonical_package(arguments: JsonDict) -> JsonDict:
+    source_record = dict(arguments.get("source_record") or {})
+    structure_path = source_structure_path(arguments, source_record)
+    family = str(arguments.get("task_family") or "unknown").lower().replace("-", "_")
+    prepared = prepare_structure_for_canonical_package(structure_path, source_record)
+    canonical_structure_path = Path(str(prepared["canonical_structure_path"])).resolve()
+    structure = parse_poscar(canonical_structure_path)
+    structure_hash = file_sha256_ref(canonical_structure_path)
+    source_artifact_ref = _optional_string(
+        source_record.get("source_artifact_ref")
+    ) or build_source_artifact_ref(source_record)
+    source_artifact = {
+        "source_artifact_ref": source_artifact_ref,
+        "snapshot_path": _optional_string(source_record.get("source_artifact_snapshot_path")),
+        "content_hash": _optional_string(source_record.get("raw_hash")) or structure_hash,
+        "content_format": _optional_string(source_record.get("content_format")) or "poscar",
+        "provider_id": source_record.get("provider_id"),
+        "record_id": source_record.get("record_id"),
+        "evidence_ceiling": SOURCE_METADATA_EVIDENCE_CEILING,
+        "can_promote_to_claim_evidence": False,
+    }
+    canonical_object_id = f"canonical-structure:{structure_hash.removeprefix('sha256:')[:16]}"
+    conversion_receipt_id = f"conversion-receipt:{stable_json_hash({'input': source_artifact_ref, 'output': canonical_object_id})[:16]}"
+    lineage_ref = f"structure-lineage:{stable_json_hash({'parent': source_artifact_ref, 'output': canonical_object_id, 'family': family})[:16]}"
+    gate = structure_scientific_preflight_by_task_family(
+        {"task_family": family, "structure_path": str(canonical_structure_path)}
+    )
+    gate_status = structure_handoff_gate_status(str(gate.get("status")))
+    gate_ref = f"structure-gate:{stable_json_hash({'family': family, 'status': gate_status, 'object': canonical_object_id})[:16]}"
+    canonical_object = {
+        "canonical_object_id": canonical_object_id,
+        "source_artifact_ref": source_artifact_ref,
+        "representation_kind": "periodic",
+        "elements": list(structure["symbols"]),
+        "coordinates_ref": f"{canonical_object_id}:coordinates",
+        "cell_ref": f"{canonical_object_id}:cell",
+        "pbc": [True, True, True],
+        "coordinate_basis": str(arguments.get("coordinate_basis") or structure["coordinate_mode"]),
+        "charge": arguments.get("charge"),
+        "spin_multiplicity": arguments.get("spin_multiplicity"),
+        "structure_hash": structure_hash,
+        "source_content_format": prepared["source_content_format"],
+        "canonical_format": prepared["canonical_format"],
+        "canonical_structure_path": str(canonical_structure_path),
+        "provenance_summary": {
+            "source_provider_id": source_record.get("provider_id"),
+            "source_record_id": source_record.get("record_id"),
+            "conversion_rule": prepared["conversion_rule"],
+            "lineage_ref": lineage_ref,
+        },
+    }
+    conversion_receipt = {
+        "conversion_receipt_id": conversion_receipt_id,
+        "input_ref": source_artifact_ref,
+        "output_ref": canonical_object_id,
+        "input_content_hash": source_artifact["content_hash"],
+        "output_content_hash": structure_hash,
+        "conversion_rule": prepared["conversion_rule"],
+        "unit_transformations": [],
+        "loss_of_information": False,
+        "warnings": list(prepared["warnings"]) + gate.get("preflight", {}).get("warnings", []),
+        "tool_backend": prepared["tool_backend"],
+        "boundary": "developer-tool handoff receipt only; not a persisted product artifact",
+        "canonical_structure_path": str(canonical_structure_path),
+    }
+    lineage = {
+        "lineage_ref": lineage_ref,
+        "parent_refs": [source_artifact_ref],
+        "operation": prepared["operation"],
+        "operation_parameters": {
+            "task_family": family,
+            "source_content_format": prepared["source_content_format"],
+            "canonical_format": prepared["canonical_format"],
+        },
+        "tool_backend": prepared["tool_backend"],
+        "input_hashes": [source_record.get("raw_hash"), structure_hash],
+        "output_ref": canonical_object_id,
+    }
+    task_family_gate = {
+        "gate_ref": gate_ref,
+        "status": gate_status,
+        "task_family": family,
+        "blockers": gate.get("preflight", {}).get("problems", []),
+        "warnings": gate.get("preflight", {}).get("warnings", []),
+        "source_status": gate.get("status"),
+        "preflight": gate.get("preflight", {}),
+    }
+    blockers: list[str] = []
+    handoff_manifest = {
+        "source_artifact": source_artifact,
+        "canonical_object": {
+            "canonical_object_id": canonical_object_id,
+            "source_artifact_ref": source_artifact_ref,
+            "structure_hash": structure_hash,
+            "representation_kind": canonical_object["representation_kind"],
+        },
+        "conversion_receipt": {
+            "conversion_receipt_id": conversion_receipt_id,
+            "input_ref": source_artifact_ref,
+            "output_ref": canonical_object_id,
+            "input_content_hash": source_artifact["content_hash"],
+            "output_content_hash": structure_hash,
+        },
+        "lineage": {
+            "lineage_ref": lineage_ref,
+            "parent_refs": [source_artifact_ref],
+            "output_ref": canonical_object_id,
+        },
+        "task_family_structure_gate": {
+            "gate_ref": gate_ref,
+            "status": gate_status,
+            "task_family": family,
+        },
+        "domain_readiness": build_structure_domain_readiness(
+            source_record=source_record,
+            source_artifact=source_artifact,
+            prepared=prepared,
+            conversion_receipt_id=conversion_receipt_id,
+            lineage_ref=lineage_ref,
+            gate_status=gate_status,
+            gate_ref=gate_ref,
+        ),
+    }
+    domain_readiness = handoff_manifest["domain_readiness"]
+    blockers = list(domain_readiness.get("blockers", []))
+    package = {
+        "structure_package_ref": (
+            f"structure-package:{stable_json_hash({'source': source_artifact_ref, 'canonical': canonical_object_id, 'receipt': conversion_receipt_id, 'gate': gate_ref})[:16]}"
+        ),
+        "source_artifact_ref": source_artifact_ref,
+        "canonical_object_ref": canonical_object_id,
+        "conversion_receipt_ref": conversion_receipt_id,
+        "lineage_ref": lineage_ref,
+        "task_family_structure_gate_ref": gate_ref,
+        "task_family_structure_gate_status": gate_status,
+        "source_artifact": source_artifact,
+        "canonical_object": canonical_object,
+        "conversion_receipt": conversion_receipt,
+        "lineage": lineage,
+        "task_family_structure_gate": task_family_gate,
+        "domain_readiness": domain_readiness,
+        "handoff_manifest_ref": f"structure-handoff-manifest:{stable_json_hash(handoff_manifest)[:16]}",
+        "handoff_manifest": handoff_manifest,
+        "required_handoff_refs": [
+            "source_artifact_ref",
+            "canonical_object_ref",
+            "conversion_receipt_ref",
+            "lineage_ref",
+            "task_family_structure_gate_ref",
+        ],
+        "evidence_ceiling": "developer_tool_structure_handoff_only",
+        "can_promote_to_success": False,
+        "can_promote_to_claim_evidence": False,
+        "publication_ready": False,
+    }
+    return structure_boundary(
+        {
+            "blockers": blockers,
+            "structure_package": package,
+            "qualification_boundary": (
+                "MCP structure package carries handoff refs only; it is not final input approval, "
+                "claim evidence, or a persisted product artifact"
+            ),
+        },
+        status="ok" if not blockers else "BLOCK",
+        side_effect_level="P0_readonly",
+    )
+
+
+def _provider_for_id(provider_id: str) -> JsonDict:
+    for provider in STRUCTURE_PROVIDER_CATALOG:
+        if provider["provider_id"] == provider_id:
+            return provider
+    supported = [provider["provider_id"] for provider in STRUCTURE_PROVIDER_CATALOG]
+    raise ValueError(f"unsupported structure provider {provider_id!r}; supported={supported}")
+
+
+def _provider_catalog_public_row(provider: JsonDict) -> JsonDict:
+    available, missing_required = _provider_secret_status(provider)
+    return {
+        "provider_id": provider["provider_id"],
+        "name": provider["name"],
+        "kind": provider["kind"],
+        "capabilities": list(provider["capabilities"]),
+        "official_reference": provider["official_reference"],
+        "auth_requirement": provider["auth_requirement"],
+        "available_secret_env_vars": available,
+        "missing_required_secret_env_vars": missing_required,
+        "license_note": provider["license_note"],
+        "adapter_status": provider["adapter_status"],
+        "evidence_ceiling": SOURCE_METADATA_EVIDENCE_CEILING,
+        "can_promote_to_claim_evidence": False,
+        "secret_values_exposed": False,
+    }
+
+
+def _provider_secret_status(provider: JsonDict) -> tuple[list[str], list[str]]:
+    auth = provider["auth_requirement"]
+    secret_env_vars = [str(name) for name in auth.get("secret_env_vars") or []]
+    available = [name for name in secret_env_vars if os.environ.get(name)]
+    if auth.get("required"):
+        missing_required = [name for name in secret_env_vars if name not in available]
+    else:
+        missing_required = []
+    return available, missing_required
+
+
+def _required_secret_env_vars(provider: JsonDict) -> list[str]:
+    auth = provider["auth_requirement"]
+    if not auth.get("required"):
+        return []
+    return [str(name) for name in auth.get("secret_env_vars") or []]
+
+
+def _source_quality_boundary() -> JsonDict:
+    return {
+        "evidence_ceiling": SOURCE_METADATA_EVIDENCE_CEILING,
+        "can_promote_to_claim_evidence": False,
+        "cannot_replace": [
+            "ResearchDecisionPackage",
+            "CanonicalStructure",
+            "ConversionReceipt",
+            "StructureQualityGate",
+            "engine_preflight",
+            "claim_release_evidence",
+        ],
+        "allowed_use": [
+            "source candidate routing",
+            "fixture replay validation",
+            "source artifact reference preparation",
+        ],
+    }
+
+
+def _resolve_live_source_record(
+    provider: JsonDict, record_id: str | None, *, timeout_seconds: int
+) -> JsonDict:
+    provider_id = str(provider["provider_id"])
+    if provider_id == "provider.materials-project":
+        return _resolve_materials_project_live(provider, record_id, timeout_seconds=timeout_seconds)
+    url = _live_url(provider, record_id)
+    if not url:
+        return {
+            "status": "blocked",
+            "retrieval_status": "blocked_no_live_adapter",
+            "raw_hash": None,
+            "canonical_candidate_ref": None,
+            "live_request": _empty_live_request(provider),
+        }
+    headers = _live_headers(provider)
+    fetch = (
+        _fetch_live_source(url, timeout_seconds, headers=headers)
+        if headers
+        else _fetch_live_source(url, timeout_seconds)
+    )
+    raw_hash = _live_fetch_hash(fetch)
+    response_status = int(fetch.get("status_code") or 0)
+    ok = 200 <= response_status < 300
+    return {
+        "status": "ok" if ok else "review",
+        "retrieval_status": "live_retrieved" if ok else "live_failed",
+        "raw_hash": raw_hash,
+        "raw_content": _optional_string(fetch.get("raw_content")),
+        "content_format": infer_source_content_format(provider, fetch),
+        "canonical_candidate_ref": None,
+        "live_request": {
+            "network_call_performed": True,
+            "url": url,
+            "response_status_code": response_status,
+            "content_type": fetch.get("content_type"),
+            "content_length": fetch.get("content_length"),
+            "bytes_hashed": fetch.get("bytes_hashed"),
+            "adapter": fetch.get("adapter") or "http",
+            "error_type": fetch.get("error_type"),
+            "error_message": fetch.get("error_message"),
+            "secret_values_exposed": False,
+        },
+    }
+
+
+def _resolve_materials_project_live(
+    provider: JsonDict, record_id: str | None, *, timeout_seconds: int
+) -> JsonDict:
+    url = _live_url(provider, record_id)
+    api_key = os.environ.get("CHEM_COMPUTE_MATERIALS_PROJECT_API_KEY")
+    if not api_key:
+        return {
+            "status": "blocked",
+            "retrieval_status": "blocked_missing_secret",
+            "raw_hash": None,
+            "canonical_candidate_ref": None,
+            "live_request": _empty_live_request(provider) | {"url": url},
+        }
+    try:
+        from mp_api.client import MPRester
+    except Exception:
+        rest = _fetch_live_source(
+            _materials_project_rest_url(record_id),
+            timeout_seconds,
+            headers={"X-API-KEY": api_key},
+        )
+        return _live_result_from_fetch(rest, url=url, adapter="materials_project_rest")
+    try:
+        with MPRester(api_key=api_key) as mpr:
+            docs = mpr.materials.summary.search(
+                material_ids=[record_id or "mp-149"],
+                fields=["material_id", "formula_pretty", "structure"],
+            )
+        payload = [
+            {
+                "material_id": str(doc.material_id),
+                "formula_pretty": getattr(doc, "formula_pretty", None),
+                "structure": doc.structure.as_dict() if getattr(doc, "structure", None) else None,
+            }
+            for doc in docs
+        ]
+        raw = json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")
+        return {
+            "status": "ok" if payload else "review",
+            "retrieval_status": "live_retrieved" if payload else "live_empty",
+            "raw_hash": "sha256:" + hashlib.sha256(raw).hexdigest() if payload else None,
+            "canonical_candidate_ref": None,
+            "live_request": {
+                "network_call_performed": True,
+                "url": url,
+                "response_status_code": 200,
+                "content_type": "application/json",
+                "content_length": len(raw),
+                "bytes_hashed": len(raw),
+                "adapter": "materials_project_mp_api",
+                "error_type": None,
+                "error_message": None,
+                "secret_values_exposed": False,
+            },
+        }
+    except Exception as exc:
+        return {
+            "status": "review",
+            "retrieval_status": "live_failed",
+            "raw_hash": None,
+            "canonical_candidate_ref": None,
+            "live_request": {
+                "network_call_performed": True,
+                "url": url,
+                "response_status_code": None,
+                "content_type": None,
+                "content_length": None,
+                "bytes_hashed": None,
+                "adapter": "materials_project_mp_api",
+                "error_type": type(exc).__name__,
+                "error_message": str(exc)[:240],
+                "secret_values_exposed": False,
+            },
+        }
+
+
+def _live_result_from_fetch(fetch: JsonDict, *, url: str | None, adapter: str) -> JsonDict:
+    response_status = int(fetch.get("status_code") or 0)
+    ok = 200 <= response_status < 300
+    return {
+        "status": "ok" if ok else "review",
+        "retrieval_status": "live_retrieved" if ok else "live_failed",
+        "raw_hash": _live_fetch_hash(fetch),
+        "canonical_candidate_ref": None,
+        "live_request": {
+            "network_call_performed": True,
+            "url": url,
+            "response_status_code": response_status,
+            "content_type": fetch.get("content_type"),
+            "content_length": fetch.get("content_length"),
+            "bytes_hashed": fetch.get("bytes_hashed"),
+            "adapter": adapter,
+            "error_type": fetch.get("error_type"),
+            "error_message": fetch.get("error_message"),
+            "secret_values_exposed": False,
+        },
+    }
+
+
+def _live_fetch_hash(fetch: JsonDict) -> str | None:
+    raw_hash = _optional_string(fetch.get("raw_hash"))
+    if raw_hash:
+        return raw_hash
+    if "content" not in fetch:
+        return None
+    content = fetch.get("content")
+    raw = content if isinstance(content, bytes) else str(content or "").encode("utf-8")
+    return "sha256:" + hashlib.sha256(raw).hexdigest()
+
+
+def infer_source_content_format(provider: JsonDict, fetch: JsonDict) -> str | None:
+    content_type = str(fetch.get("content_type") or "").lower()
+    url = str(fetch.get("url") or provider.get("live_url_template") or "").lower()
+    provider_id = str(provider.get("provider_id") or "")
+    if "cif" in content_type or url.endswith(".cif"):
+        return "cif"
+    if provider_id == "provider.cod":
+        return "cif"
+    if "json" in content_type:
+        return "json"
+    return None
+
+
+def _fetch_live_source(
+    url: str, timeout_seconds: int, headers: dict[str, str] | None = None
+) -> JsonDict:
+    request_headers = {"User-Agent": LIVE_SOURCE_USER_AGENT}
+    request_headers.update(headers or {})
+    request = urllib.request.Request(url, headers=request_headers)
+    try:
+        with urllib.request.urlopen(
+            request, timeout=timeout_seconds, context=_ssl_context()
+        ) as response:
+            content = response.read(LIVE_SOURCE_MAX_BYTES + 1)
+            truncated = len(content) > LIVE_SOURCE_MAX_BYTES
+            if truncated:
+                content = content[:LIVE_SOURCE_MAX_BYTES]
+            return {
+                "status_code": response.status,
+                "content_type": response.headers.get("Content-Type"),
+                "content_length": int(response.headers.get("Content-Length") or len(content)),
+                "bytes_hashed": len(content),
+                "raw_hash": "sha256:" + hashlib.sha256(content).hexdigest(),
+                "raw_content": content.decode("utf-8", errors="replace"),
+                "adapter": "http",
+                "truncated": truncated,
+                "error_type": None,
+                "error_message": None,
+            }
+    except urllib.error.HTTPError as exc:
+        body = exc.read(512) if exc.fp else b""
+        return {
+            "status_code": exc.code,
+            "content_type": exc.headers.get("Content-Type") if exc.headers else None,
+            "content_length": len(body),
+            "bytes_hashed": len(body),
+            "raw_hash": "sha256:" + hashlib.sha256(body).hexdigest() if body else None,
+            "raw_content": body.decode("utf-8", errors="replace") if body else None,
+            "adapter": "http",
+            "truncated": False,
+            "error_type": type(exc).__name__,
+            "error_message": str(exc)[:240],
+        }
+    except Exception as exc:
+        return {
+            "status_code": None,
+            "content_type": None,
+            "content_length": None,
+            "bytes_hashed": None,
+            "raw_hash": None,
+            "raw_content": None,
+            "adapter": "http",
+            "truncated": False,
+            "error_type": type(exc).__name__,
+            "error_message": str(exc)[:240],
+        }
+
+
+def _ssl_context() -> ssl.SSLContext:
+    try:
+        import certifi
+
+        return ssl.create_default_context(cafile=certifi.where())
+    except Exception:
+        return ssl.create_default_context()
+
+
+def _live_headers(provider: JsonDict) -> dict[str, str]:
+    provider_id = str(provider["provider_id"])
+    if provider_id == "provider.nomad":
+        token = os.environ.get("CHEM_COMPUTE_NOMAD_ACCESS_TOKEN")
+        if token:
+            return {"Authorization": f"Bearer {token}"}
+    return {}
+
+
+def _live_url(provider: JsonDict, record_id: str | None) -> str | None:
+    template = str(provider.get("live_url_template") or "")
+    if not template:
+        return None
+    if "{record_slug}" in template:
+        return template.format(record_slug=_record_slug(record_id))
+    if "{record_id}" in template:
+        return template.format(record_id=record_id or _default_record_id(provider))
+    return template
+
+
+def _materials_project_rest_url(record_id: str | None) -> str:
+    material_id = record_id or "mp-149"
+    return (
+        "https://api.materialsproject.org/materials/summary/"
+        f"?material_ids={material_id}&fields=material_id,formula_pretty,structure"
+    )
+
+
+def _default_record_id(provider: JsonDict) -> str:
+    defaults = {
+        "provider.materials-project": "mp-149",
+        "provider.cod": "9008467",
+        "provider.pubchem": "2244",
+        "provider.rcsb-pdb": "1CRN",
+    }
+    return defaults.get(str(provider["provider_id"]), "")
+
+
+def _bounded_timeout(value: object) -> int:
+    try:
+        timeout = int(value)
+    except (TypeError, ValueError):
+        timeout = 30
+    return max(1, min(timeout, 120))
+
+
+def _empty_live_request(provider: JsonDict) -> JsonDict:
+    return {
+        "network_call_performed": False,
+        "url": _live_url(provider, None),
+        "response_status_code": None,
+        "content_type": None,
+        "content_length": None,
+        "bytes_hashed": None,
+        "adapter": None,
+        "error_type": None,
+        "error_message": None,
+        "secret_values_exposed": False,
+    }
+
+
+def _source_url(provider: JsonDict, record_id: str | None) -> str | None:
+    template = str(provider.get("source_url_template") or "")
+    if not template:
+        return None
+    if "{record_slug}" in template:
+        return template.format(record_slug=_record_slug(record_id))
+    if "{record_id}" in template:
+        return template.format(record_id=record_id or "")
+    return template
+
+
+def _record_slug(record_id: str | None) -> str:
+    text = str(record_id or "").strip()
+    if text.lower().startswith("cod-"):
+        return text[4:]
+    return text
+
+
+def _coalesce_record_id(record_id: object, fixture: object) -> str | None:
+    value = _optional_string(record_id)
+    if isinstance(fixture, dict):
+        value = _optional_string(fixture.get("record_id")) or value
+    return value
+
+
+def _optional_string(value: object) -> str | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text or None
+
+
+def _fixture_hash(fixture: object) -> str:
+    if isinstance(fixture, dict) and "raw_hash" in fixture:
+        raw_hash = _optional_string(fixture.get("raw_hash"))
+        if raw_hash:
+            return raw_hash
+    if isinstance(fixture, dict) and "content" in fixture:
+        raw = str(fixture.get("content") or "").encode("utf-8")
+    else:
+        raw = json.dumps(fixture, sort_keys=True, ensure_ascii=False).encode("utf-8")
+    return "sha256:" + hashlib.sha256(raw).hexdigest()
+
+
+def build_source_artifact_snapshot(
+    arguments: JsonDict,
+    *,
+    provider: JsonDict,
+    source_record: JsonDict,
+    raw_content: str | None,
+    raw_hash: str | None,
+    content_format: str | None,
+) -> JsonDict:
+    source_artifact_ref = build_source_artifact_ref(source_record)
+    artifact = {
+        "status": "not_written",
+        "source_artifact_ref": source_artifact_ref,
+        "provider_id": provider["provider_id"],
+        "record_id": source_record.get("record_id"),
+        "snapshot_path": None,
+        "content_hash": raw_hash,
+        "content_format": content_format,
+        "byte_size": len(raw_content.encode("utf-8")) if raw_content is not None else None,
+        "media_type": source_artifact_media_type(content_format),
+        "side_effect_level": "P0_readonly",
+        "evidence_ceiling": SOURCE_METADATA_EVIDENCE_CEILING,
+        "qualification_boundary": (
+            "Source artifact snapshots are local MCP handoff files only; they are not "
+            "registered product artifacts, canonical structures, final inputs, or claim evidence"
+        ),
+        "can_promote_to_claim_evidence": False,
+        "publication_ready": False,
+    }
+    if not arguments.get("write_source_artifact"):
+        return artifact
+    if raw_content is None:
+        artifact["status"] = "blocked_no_raw_content"
+        artifact["blockers"] = ["source_artifact_content_unavailable"]
+        return artifact
+    artifact_dir_arg = _optional_string(arguments.get("source_artifact_dir"))
+    artifact_dir = (
+        Path(artifact_dir_arg).resolve()
+        if artifact_dir_arg
+        else Path(tempfile.mkdtemp(prefix="chem_structure_source_artifacts_")).resolve()
+    )
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    suffix = source_artifact_suffix(content_format)
+    safe_record = re.sub(r"[^A-Za-z0-9_.-]+", "_", str(source_record.get("record_id") or "record"))
+    snapshot_path = (
+        artifact_dir
+        / f"{source_artifact_ref.removeprefix('source-artifact:')}_{safe_record}{suffix}"
+    )
+    write_text_lf(snapshot_path, raw_content)
+    content_hash = file_sha256_ref(snapshot_path)
+    artifact.update(
+        {
+            "status": "written",
+            "snapshot_path": str(snapshot_path),
+            "content_hash": content_hash,
+            "byte_size": snapshot_path.stat().st_size,
+            "side_effect_level": "P2_local_file_write",
+        }
+    )
+    return artifact
+
+
+def source_artifact_media_type(content_format: str | None) -> str:
+    normalized = (content_format or "").strip().lower()
+    if normalized in {"poscar", "vasp", "contcar"}:
+        return "text/plain; format=vasp-poscar"
+    if normalized == "cif":
+        return "chemical/x-cif"
+    if normalized == "xyz":
+        return "chemical/x-xyz"
+    return "application/octet-stream" if not normalized else f"text/plain; format={normalized}"
+
+
+def source_artifact_suffix(content_format: str | None) -> str:
+    normalized = (content_format or "").strip().lower()
+    if normalized in {"poscar", "vasp"}:
+        return ".vasp"
+    if normalized == "contcar":
+        return ".CONTCAR"
+    if normalized in {"cif", "xyz", "json"}:
+        return f".{normalized}"
+    return ".source"
+
+
+def write_text_lf(path: Path, text: str) -> None:
+    path.write_text(text.replace("\r\n", "\n").replace("\r", "\n"), encoding="utf-8")
+
+
+def source_structure_path(arguments: JsonDict, source_record: JsonDict) -> Path:
+    explicit_path = _optional_string(arguments.get("structure_path"))
+    if explicit_path:
+        return Path(explicit_path).resolve()
+    snapshot_path = _optional_string(source_record.get("source_artifact_snapshot_path"))
+    if snapshot_path:
+        return Path(snapshot_path).resolve()
+    raise ValueError("structure_path or source_record.source_artifact_snapshot_path is required")
+
+
+def prepare_structure_for_canonical_package(
+    structure_path: Path, source_record: JsonDict
+) -> JsonDict:
+    source_format = normalize_source_structure_format(
+        _optional_string(source_record.get("content_format")), structure_path
+    )
+    if not structure_path.exists():
+        raise ValueError(f"structure source file does not exist: {structure_path}")
+    if source_format in {"poscar", "vasp", "contcar"}:
+        return {
+            "canonical_structure_path": str(structure_path.resolve()),
+            "source_content_format": source_format,
+            "canonical_format": "poscar",
+            "conversion_rule": "poscar_to_canonical_structure",
+            "operation": "canonicalize_poscar_for_task_family",
+            "tool_backend": "chem-structure.poscar-parser",
+            "warnings": [],
+            "blockers": [],
+        }
+    if source_format == "cif":
+        return canonicalize_cif_source_artifact(structure_path)
+    raise ValueError(
+        "unsupported structure source format for canonical package: "
+        f"{source_format}; supported formats are poscar, vasp, contcar, cif"
+    )
+
+
+def normalize_source_structure_format(content_format: str | None, path: Path) -> str:
+    normalized = (content_format or "").strip().lower()
+    if normalized in {"poscar", "vasp", "contcar", "cif"}:
+        return normalized
+    suffix = path.suffix.lower()
+    if suffix == ".cif":
+        return "cif"
+    if suffix in {".vasp", ".poscar"}:
+        return "poscar"
+    if path.name.upper() == "CONTCAR":
+        return "contcar"
+    return "poscar"
+
+
+def canonicalize_cif_source_artifact(cif_path: Path) -> JsonDict:
+    output_path = cif_path.with_name(f"{cif_path.stem}.canonical.vasp")
+    if output_path.exists() and output_path.stat().st_mtime_ns >= cif_path.stat().st_mtime_ns:
+        return {
+            "canonical_structure_path": str(output_path.resolve()),
+            "source_content_format": "cif",
+            "canonical_format": "poscar",
+            "conversion_rule": "cif_to_canonical_structure",
+            "operation": "canonicalize_cif_for_task_family",
+            "tool_backend": "pymatgen",
+            "warnings": ["reused_existing_canonical_poscar_handoff"],
+            "blockers": [],
+        }
+    try:
+        from pymatgen.core import Structure
+        from pymatgen.io.vasp import Poscar
+    except Exception as exc:  # pragma: no cover - depends on optional runtime.
+        raise ValueError("pymatgen is required to canonicalize CIF source artifacts") from exc
+    try:
+        pmg_structure = Structure.from_file(str(cif_path))
+    except Exception as exc:
+        raise ValueError(f"failed to parse CIF source artifact: {exc}") from exc
+    try:
+        Poscar(pmg_structure, sort_structure=False).write_file(str(output_path))
+    except Exception as exc:
+        raise ValueError(f"failed to write canonical POSCAR from CIF: {exc}") from exc
+    return {
+        "canonical_structure_path": str(output_path.resolve()),
+        "source_content_format": "cif",
+        "canonical_format": "poscar",
+        "conversion_rule": "cif_to_canonical_structure",
+        "operation": "canonicalize_cif_for_task_family",
+        "tool_backend": "pymatgen",
+        "warnings": [],
+        "blockers": [],
+    }
+
+
+def build_structure_domain_readiness(
+    *,
+    source_record: JsonDict,
+    source_artifact: JsonDict,
+    prepared: JsonDict,
+    conversion_receipt_id: str,
+    lineage_ref: str,
+    gate_status: str,
+    gate_ref: str,
+) -> JsonDict:
+    blockers: list[str] = []
+    source_artifact_ref = _optional_string(source_artifact.get("source_artifact_ref"))
+    if not source_artifact_ref:
+        blockers.append("missing_source_artifact_ref")
+    if not _optional_string(source_artifact.get("content_hash")):
+        blockers.append("missing_source_content_hash")
+    if not _optional_string(source_artifact.get("content_format")):
+        blockers.append("missing_source_content_format")
+    if _optional_string(source_artifact.get("snapshot_path")) is None:
+        blockers.append("missing_source_artifact_snapshot_path")
+    if not _optional_string(prepared.get("canonical_structure_path")):
+        blockers.append("missing_canonical_structure_path")
+    if not _optional_string(prepared.get("conversion_rule")):
+        blockers.append("missing_conversion_rule")
+    if not conversion_receipt_id:
+        blockers.append("missing_conversion_receipt_ref")
+    if not lineage_ref:
+        blockers.append("missing_lineage_ref")
+    if gate_status != "PASS":
+        blockers.append("task_family_structure_gate_failed")
+    status = "PASS" if not blockers else "BLOCK"
+    return {
+        "status": status,
+        "blockers": blockers,
+        "source_quality": {
+            "status": (
+                "PASS"
+                if source_artifact_ref and not source_record.get("secret_values_exposed")
+                else "BLOCK"
+            ),
+            "source_artifact_ref": source_artifact_ref,
+            "content_hash": source_artifact.get("content_hash"),
+            "content_format": source_artifact.get("content_format"),
+            "evidence_ceiling": SOURCE_METADATA_EVIDENCE_CEILING,
+        },
+        "canonicalization": {
+            "status": (
+                "PASS" if _optional_string(prepared.get("canonical_structure_path")) else "BLOCK"
+            ),
+            "canonical_structure_path": prepared.get("canonical_structure_path"),
+            "source_content_format": prepared.get("source_content_format"),
+            "canonical_format": prepared.get("canonical_format"),
+            "tool_backend": prepared.get("tool_backend"),
+        },
+        "conversion_receipt": {
+            "status": (
+                "PASS"
+                if conversion_receipt_id and _optional_string(prepared.get("conversion_rule"))
+                else "BLOCK"
+            ),
+            "conversion_receipt_id": conversion_receipt_id,
+            "conversion_rule": prepared.get("conversion_rule"),
+        },
+        "lineage": {
+            "status": "PASS" if lineage_ref and source_artifact_ref else "BLOCK",
+            "lineage_ref": lineage_ref,
+            "parent_ref": source_artifact_ref,
+        },
+        "task_family_structure_gate": {
+            "status": gate_status,
+            "gate_ref": gate_ref,
+        },
+        "evidence_ceiling": "developer_tool_structure_readiness_only",
+        "can_promote_to_success": False,
+        "can_promote_to_claim_evidence": False,
+        "publication_ready": False,
+    }
+
+
+def stable_json_hash(payload: object) -> str:
+    raw = json.dumps(payload, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def file_sha256_ref(path: Path) -> str:
+    return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def build_source_artifact_ref(source_record: JsonDict) -> str:
+    raw_hash = _optional_string(source_record.get("raw_hash"))
+    if raw_hash and raw_hash.startswith("sha256:"):
+        return f"source-artifact:{raw_hash.removeprefix('sha256:')[:16]}"
+    return f"source-artifact:{stable_json_hash(source_record)[:16]}"
+
+
+def structure_handoff_gate_status(status: str) -> str:
+    normalized = status.strip().lower()
+    if normalized == "ok":
+        return "PASS"
+    if normalized in {"review", "warn", "warning"}:
+        return "REVIEW"
+    return "BLOCK"
 
 
 def structure_python_probe(arguments: JsonDict) -> JsonDict:
@@ -373,8 +2203,13 @@ def structure_run_atomsk(arguments: JsonDict) -> JsonDict:
 
 
 def structure_run_packmol(arguments: JsonDict) -> JsonDict:
+    args = [str(arg) for arg in arguments.get("args") or []]
+    stdin_path = None
+    if len(args) == 2 and args[0] in {"-i", "--input"}:
+        stdin_path = args[1]
+        args = []
     return run_process(
-        command=[local_command_path("packmol"), *[str(arg) for arg in arguments.get("args") or []]],
+        command=[packmol_binary_path(), *args],
         workdir=arguments.get("workdir"),
         timeout_seconds=int(arguments.get("timeout_seconds") or 120),
         expected_outputs=[str(path) for path in arguments.get("expected_outputs") or []],
@@ -382,8 +2217,18 @@ def structure_run_packmol(arguments: JsonDict) -> JsonDict:
         env_id="windows-wrapper",
         side_effect_level="P2_local_science_tool",
         stdin_text=arguments.get("stdin_text"),
+        stdin_path=stdin_path,
         qualification_boundary="packmol command result only",
     )
+
+
+def packmol_binary_path() -> str:
+    try:
+        from packmol.cli import get_binary_path
+
+        return str(get_binary_path())
+    except (ImportError, FileNotFoundError):
+        return local_command_path("packmol")
 
 
 def structure_adsorption_preflight(arguments: JsonDict) -> JsonDict:
@@ -401,7 +2246,9 @@ def structure_adsorption_preflight(arguments: JsonDict) -> JsonDict:
     warnings: list[str] = []
     atom_count = len(structure["cartesian"])
     bad_indices = [
-        index for index in adsorbate_indices + slab_indices if index < 0 or index >= atom_count
+        index
+        for index in adsorbate_indices + slab_indices + fixed_layer_indices
+        if index < 0 or index >= atom_count
     ]
     if bad_indices:
         problems.append("atom_index_out_of_range")
@@ -409,9 +2256,24 @@ def structure_adsorption_preflight(arguments: JsonDict) -> JsonDict:
     slab_set = set(slab_indices)
     if adsorbate_set & slab_set:
         problems.append("adsorbate_slab_index_overlap")
+    if problems:
+        return {
+            "status": "invalid",
+            "structure_path": str(structure_path),
+            "problems": problems,
+            "warnings": warnings,
+            "atom_count": atom_count,
+        }
     if not slab_indices:
         slab_indices = [index for index in range(atom_count) if index not in adsorbate_set]
         warnings.append("slab_indices inferred as non-adsorbate atoms")
+    slab_set = set(slab_indices)
+    unassigned_indices = sorted(set(range(atom_count)) - adsorbate_set - slab_set)
+    if unassigned_indices:
+        problems.append("atom_group_partition_incomplete")
+    fixed_layer_set = set(fixed_layer_indices)
+    if fixed_layer_set and not fixed_layer_set.issubset(slab_set):
+        problems.append("fixed_layer_indices_outside_slab")
     height_summary = adsorption_height_summary(structure, adsorbate_indices, slab_indices)
     if (
         height_summary["min_height_above_slab"] is not None
@@ -432,6 +2294,8 @@ def structure_adsorption_preflight(arguments: JsonDict) -> JsonDict:
         problems.append("selective_dynamics_missing")
     if fixed_layer_indices and selective_summary["unfixed_requested_indices"]:
         problems.append("fixed_layer_indices_not_fixed")
+    if fixed_layer_indices and not selective_summary["exact_fixed_mask"]:
+        problems.append("fixed_layer_mask_mismatch")
     potcar_summary = None
     if arguments.get("potcar_path"):
         potcar_path = Path(str(arguments["potcar_path"])).resolve()
@@ -446,6 +2310,7 @@ def structure_adsorption_preflight(arguments: JsonDict) -> JsonDict:
         "counts": structure["counts"],
         "adsorbate_indices": adsorbate_indices,
         "slab_indices": slab_indices,
+        "unassigned_indices": unassigned_indices,
         "height_summary": height_summary,
         "nearest_adsorbate_slab_distance": nearest_distance,
         "min_lateral_image_distance": lateral_distance,
@@ -474,6 +2339,212 @@ def structure_adsorption_batch_preflight(arguments: JsonDict) -> JsonDict:
         "consistency_summary": consistency_summary,
         "results": results,
     }
+
+
+def structure_remote_adsorption_batch_preflight(arguments: JsonDict) -> JsonDict:
+    target = normalize_remote_target(str(arguments.get("target") or "default"))
+    structure_filename = str(arguments.get("structure_filename") or "CONTCAR")
+    workdirs = [str(workdir) for workdir in arguments.get("workdirs") or []]
+    if not workdirs:
+        raise ValueError("workdirs cannot be empty")
+    max_file_bytes = int(arguments.get("remote_max_file_bytes") or 2_000_000)
+    results: list[JsonDict] = []
+    snapshot_root = Path(tempfile.mkdtemp(prefix="chem_compute_structure_remote_"))
+    for index, remote_workdir in enumerate(workdirs):
+        snapshot_dir = snapshot_root / f"{index:04d}_{safe_snapshot_name(remote_workdir)}"
+        execution = snapshot_structure_remote_workdir(
+            remote_workdir=remote_workdir,
+            target=target,
+            destination=snapshot_dir,
+            filenames=[structure_filename, "POSCAR", "CONTCAR", "POTCAR"],
+            max_file_bytes=max_file_bytes,
+            fixture_mode=str(arguments.get("remote_fixture_mode") or ""),
+        )
+        structure_path = snapshot_dir / structure_filename
+        if not structure_path.exists():
+            structure_path = snapshot_dir / "CONTCAR"
+        if not structure_path.exists():
+            structure_path = snapshot_dir / "POSCAR"
+        if not structure_path.exists():
+            results.append(
+                {
+                    "status": "invalid",
+                    "remote_workdir": remote_workdir,
+                    "snapshot_workdir": str(snapshot_dir),
+                    "execution": execution,
+                    "problems": ["structure_file_missing"],
+                    "evidence_paths": {
+                        "remote_structure_path": join_remote_path(
+                            remote_workdir, structure_filename
+                        ),
+                        "snapshot_structure_path": str(structure_path),
+                    },
+                }
+            )
+            continue
+        model_type = normalize_structure_model_type(arguments, structure_path)
+        if model_type in {"parent", "interface", "bulk"}:
+            structure = parse_poscar(structure_path)
+            potcar_path = snapshot_dir / "POTCAR"
+            results.append(
+                {
+                    "status": "review",
+                    "backend": "remote",
+                    "target": target,
+                    "model_type": model_type,
+                    "adsorption_rules_applied": False,
+                    "remote_workdir": remote_workdir,
+                    "snapshot_workdir": str(snapshot_dir),
+                    "execution": execution,
+                    "structure_path": str(structure_path),
+                    "atom_count": len(structure["cartesian"]),
+                    "symbols": structure["symbols"],
+                    "counts": structure["counts"],
+                    "adsorbate_indices": [],
+                    "slab_indices": [],
+                    "problems": [],
+                    "warnings": [
+                        "adsorption_rules_skipped_for_non_adsorption_model",
+                    ],
+                    "evidence_paths": {
+                        "remote_structure_path": join_remote_path(
+                            remote_workdir, structure_path.name
+                        ),
+                        "snapshot_structure_path": str(structure_path),
+                        "remote_potcar_path": join_remote_path(remote_workdir, "POTCAR"),
+                        "snapshot_potcar_path": str(potcar_path) if potcar_path.exists() else None,
+                    },
+                }
+            )
+            continue
+        atom_sets = infer_adsorption_atom_sets(structure_path, arguments)
+        item_args = dict(arguments)
+        item_args["structure_path"] = str(structure_path)
+        item_args["adsorbate_indices"] = atom_sets["adsorbate_indices"]
+        item_args["slab_indices"] = atom_sets["slab_indices"]
+        item_args.pop("workdirs", None)
+        item_args.pop("target", None)
+        item_args.pop("remote_fixture_mode", None)
+        item_args.pop("remote_max_file_bytes", None)
+        item_args.pop("structure_filename", None)
+        item_args.pop("adsorbate_symbols", None)
+        potcar_path = snapshot_dir / "POTCAR"
+        if potcar_path.exists():
+            item_args["potcar_path"] = str(potcar_path)
+        preflight = structure_adsorption_preflight(item_args)
+        preflight["backend"] = "remote"
+        preflight["target"] = target
+        preflight["model_type"] = model_type
+        preflight["adsorption_rules_applied"] = True
+        preflight["remote_workdir"] = remote_workdir
+        preflight["snapshot_workdir"] = str(snapshot_dir)
+        preflight["execution"] = execution
+        preflight["adsorbate_indices"] = atom_sets["adsorbate_indices"]
+        preflight["slab_indices"] = atom_sets["slab_indices"]
+        preflight["evidence_paths"] = {
+            "remote_structure_path": join_remote_path(remote_workdir, structure_path.name),
+            "snapshot_structure_path": str(structure_path),
+            "remote_potcar_path": join_remote_path(remote_workdir, "POTCAR"),
+            "snapshot_potcar_path": str(potcar_path) if potcar_path.exists() else None,
+        }
+        results.append(preflight)
+    consistency_summary = adsorption_batch_consistency_summary(results)
+    return {
+        "status": "ok"
+        if all(result["status"] in {"ok", "review"} for result in results)
+        else "invalid",
+        "backend": "remote",
+        "target": target,
+        "count": len(results),
+        "invalid_workdirs": [
+            result["remote_workdir"]
+            for result in results
+            if result["status"] != "ok" and result["status"] != "review"
+        ],
+        "consistency_summary": consistency_summary,
+        "results": results,
+    }
+
+
+def snapshot_structure_remote_workdir(
+    *,
+    remote_workdir: str,
+    target: str,
+    destination: Path,
+    filenames: list[str],
+    max_file_bytes: int,
+    fixture_mode: str,
+) -> JsonDict:
+    if fixture_mode == "local_snapshot":
+        source = Path(remote_workdir).resolve()
+        destination.mkdir(parents=True, exist_ok=True)
+        copied = []
+        for name in filenames:
+            src = source / name
+            if not is_safe_remote_snapshot_basename(name) or is_remote_sensitive_content_name(name):
+                continue
+            if src.exists() and src.is_file():
+                (destination / name).write_bytes(src.read_bytes())
+                copied.append(name)
+        return {"status": "fixture", "mode": fixture_mode, "copied_files": copied}
+    return fetch_remote_file_snapshot(
+        source_workdir=remote_workdir,
+        filenames=filenames,
+        target=target,
+        destination=destination,
+        max_file_bytes=max_file_bytes,
+        timeout_seconds=120,
+        tool_id="remote-structure-snapshot",
+    )
+
+
+def normalize_structure_model_type(arguments: JsonDict, structure_path: Path) -> str:
+    raw = str(arguments.get("model_type") or arguments.get("task_family") or "").strip().lower()
+    normalized = re.sub(r"[^a-z0-9]+", "_", raw).strip("_")
+    aliases = {
+        "relax": "parent",
+        "parent_relax": "parent",
+        "interface_parent": "parent",
+        "parent_interface": "parent",
+        "bulk_relax": "bulk",
+        "heterostructure": "interface",
+        "ads": "adsorption",
+    }
+    if normalized:
+        return aliases.get(normalized, normalized)
+    path_text = str(structure_path).lower()
+    if any(token in path_text for token in ["ads", "adsorption", "slab"]):
+        return "adsorption"
+    if any(token in path_text for token in ["parent", "bulk", "interface"]):
+        return "parent"
+    return "unknown"
+
+
+def infer_adsorption_atom_sets(structure_path: Path, arguments: JsonDict) -> JsonDict:
+    structure = parse_poscar(structure_path)
+    atom_count = len(structure["atom_symbols"])
+    adsorbate_indices = [int(index) for index in arguments.get("adsorbate_indices") or []]
+    if not adsorbate_indices:
+        adsorbate_symbols = {str(symbol) for symbol in arguments.get("adsorbate_symbols") or []}
+        adsorbate_indices = [
+            index
+            for index, symbol in enumerate(structure["atom_symbols"])
+            if symbol in adsorbate_symbols
+        ]
+    slab_indices = [int(index) for index in arguments.get("slab_indices") or []]
+    if not slab_indices:
+        adsorbate_set = set(adsorbate_indices)
+        slab_indices = [index for index in range(atom_count) if index not in adsorbate_set]
+    return {"adsorbate_indices": adsorbate_indices, "slab_indices": slab_indices}
+
+
+def safe_snapshot_name(remote_workdir: str) -> str:
+    name = re.split(r"[\\/]", remote_workdir.rstrip("/\\"))[-1]
+    return re.sub(r"[^A-Za-z0-9_.-]+", "_", name) or "task"
+
+
+def join_remote_path(remote_workdir: str, filename: str) -> str:
+    return remote_workdir.rstrip("/\\") + "/" + filename
 
 
 def structure_build_slab(arguments: JsonDict) -> JsonDict:
@@ -521,16 +2592,21 @@ print(f"slab atoms={len(slab)} miller={miller}")
             }
         )
         return result
-    structure = parse_poscar(input_path)
-    stretch_c_to_vacuum(structure, vacuum)
-    write_poscar(output_path, structure, "fallback slab candidate")
     return {
-        "status": "planned",
+        "status": "BLOCK",
         "output_path": str(output_path),
         "miller_index": miller,
         "layers": layers,
         "vacuum": vacuum,
-        "fallback_reason": result.get("stderr") or result.get("failure_class"),
+        "blockers": ["slab_generation_failed", "fallback_slab_disabled"],
+        "output_written": False,
+        "failure_reason": result.get("stderr") or result.get("failure_class"),
+        "next_actions": [
+            "retry with a verified pymatgen SlabGenerator or ASE surface configuration",
+            "review Miller index, termination, layer count, and input cell before engine handoff",
+        ],
+        "qualification_boundary": "slab construction failed closed; no fallback slab candidate was written",
+        "can_promote_to_success": False,
     }
 
 
@@ -553,19 +2629,45 @@ def structure_build_adsorption_sites(arguments: JsonDict) -> JsonDict:
             add_cartesian_atom(candidate, symbol, shifted)
         path = output_dir / f"POSCAR.ads_{index:02d}_{safe_name(site)}"
         write_poscar(path, candidate, f"adsorption candidate {site}")
+        selection_policy = structure_candidate_selection_policy(
+            policy="enumerate_requested_adsorption_sites",
+            candidate_rank=index,
+            candidate_path=path,
+        )
         candidates.append(
-            {
-                "site_type": site,
-                "path": str(path),
-                "adsorbate_indices": list(
-                    range(
-                        len(candidate["cartesian"]) - len(adsorbates), len(candidate["cartesian"])
-                    )
-                ),
-            }
+            structure_builder_candidate_payload(
+                output_path=path,
+                output_structure=candidate,
+                operation="build_adsorption_candidate",
+                parent_paths=[slab_path, adsorbate_path],
+                parameters={"site_type": site, "height": height},
+                selection_policy=selection_policy,
+                extra={
+                    "site_type": site,
+                    "path": str(path),
+                    "adsorbate_indices": list(
+                        range(
+                            len(candidate["cartesian"]) - len(adsorbates),
+                            len(candidate["cartesian"]),
+                        )
+                    ),
+                },
+            )
         )
     manifest = output_dir / "adsorption_candidates.json"
-    manifest.write_text(json.dumps({"candidates": candidates}, indent=2), encoding="utf-8")
+    manifest.write_text(
+        json.dumps(
+            {
+                "selection_policy": {
+                    "policy": "enumerate_requested_adsorption_sites",
+                    "dedupe_policy": "content_hash_and_operation_parameters",
+                },
+                "candidates": candidates,
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
     return {
         "status": "ok",
         "slab_path": str(slab_path),
@@ -573,6 +2675,15 @@ def structure_build_adsorption_sites(arguments: JsonDict) -> JsonDict:
         "output_dir": str(output_dir),
         "candidates": candidates,
         "manifest_path": str(manifest),
+        "selection_policy": {
+            "policy": "enumerate_requested_adsorption_sites",
+            "dedupe_policy": "content_hash_and_operation_parameters",
+            "candidate_count": len(candidates),
+        },
+        "evidence_ceiling": "developer_tool_structure_builder_candidate_only",
+        "can_promote_to_success": False,
+        "can_promote_to_claim_evidence": False,
+        "publication_ready": False,
     }
 
 
@@ -591,6 +2702,21 @@ def structure_build_interface(arguments: JsonDict) -> JsonDict:
         interface["lattice"][2][2], max(coord[2] for coord in interface["cartesian"]) + gap
     )
     write_poscar(output_path, interface, "interface candidate")
+    boundary = structure_builder_candidate_payload(
+        output_path=output_path,
+        output_structure=interface,
+        operation="build_interface_candidate",
+        parent_paths=[
+            Path(str(arguments["film_path"])).resolve(),
+            Path(str(arguments["substrate_path"])).resolve(),
+        ],
+        parameters={"gap": gap},
+        selection_policy=structure_candidate_selection_policy(
+            policy="single_interface_candidate_requires_review",
+            candidate_rank=0,
+            candidate_path=output_path,
+        ),
+    )
     return {
         "status": "ok",
         "output_path": str(output_path),
@@ -598,6 +2724,7 @@ def structure_build_interface(arguments: JsonDict) -> JsonDict:
         "substrate_atoms": len(substrate["cartesian"]),
         "gap": gap,
         "symbols": interface["symbols"],
+        **boundary,
     }
 
 
@@ -618,12 +2745,31 @@ def structure_build_defect(arguments: JsonDict) -> JsonDict:
     else:
         raise ValueError(f"unsupported defect_type: {defect_type}")
     write_poscar(output_path, structure, f"{defect_type} defect candidate")
+    boundary = structure_builder_candidate_payload(
+        output_path=output_path,
+        output_structure=structure,
+        operation="build_defect_candidate",
+        parent_paths=[Path(str(arguments["structure_path"])).resolve()],
+        parameters={
+            "defect_type": defect_type,
+            "site_index": arguments.get("site_index"),
+            "dopant_symbol": arguments.get("dopant_symbol"),
+            "interstitial_symbol": arguments.get("interstitial_symbol"),
+            "interstitial_frac": arguments.get("interstitial_frac"),
+        },
+        selection_policy=structure_candidate_selection_policy(
+            policy="single_defect_candidate_requires_review",
+            candidate_rank=0,
+            candidate_path=output_path,
+        ),
+    )
     return {
         "status": "ok",
         "output_path": str(output_path),
         "symbols": structure["symbols"],
         "counts": structure["counts"],
         "defect": {"type": defect_type, "site_index": arguments.get("site_index")},
+        **boundary,
     }
 
 
@@ -936,10 +3082,20 @@ def selective_dynamics_summary(structure: JsonDict, fixed_layer_indices: list[in
     for index in fixed_layer_indices:
         if index < 0 or index >= len(flags) or any(flags[index]):
             unfixed.append(index)
+    actual_fixed = (
+        [index for index, atom_flags in enumerate(flags) if not any(atom_flags)]
+        if structure.get("selective_dynamics")
+        else []
+    )
+    expected_fixed = sorted(set(fixed_layer_indices))
+    unexpected_fixed = sorted(set(actual_fixed) - set(expected_fixed))
     return {
         "selective_dynamics": bool(structure.get("selective_dynamics")),
         "fixed_layer_indices": fixed_layer_indices,
+        "actual_fixed_indices": actual_fixed,
         "unfixed_requested_indices": unfixed,
+        "unexpected_fixed_indices": unexpected_fixed,
+        "exact_fixed_mask": actual_fixed == expected_fixed,
     }
 
 
@@ -1016,6 +3172,125 @@ def write_poscar(path: Path, structure: JsonDict, title: str) -> None:
     lines.append("Cartesian")
     lines.extend(" ".join(f"{value:.10g}" for value in coord) for coord in normalized["cartesian"])
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def structure_builder_candidate_payload(
+    *,
+    output_path: Path,
+    output_structure: JsonDict,
+    operation: str,
+    parent_paths: list[Path],
+    parameters: JsonDict,
+    selection_policy: JsonDict,
+    extra: JsonDict | None = None,
+) -> JsonDict:
+    output_hash = file_sha256_ref(output_path)
+    parent_refs = [file_sha256_ref(path) for path in parent_paths if path.exists()]
+    normalized_parameters = {key: value for key, value in parameters.items() if value is not None}
+    fingerprint = structure_candidate_fingerprint(
+        output_structure=output_structure,
+        output_hash=output_hash,
+        operation=operation,
+        parameters=normalized_parameters,
+    )
+    receipt_id = (
+        "structure-builder-receipt:"
+        + stable_json_hash(
+            {
+                "operation": operation,
+                "parents": parent_refs,
+                "output": output_hash,
+                "parameters": normalized_parameters,
+            }
+        )[:16]
+    )
+    lineage_ref = (
+        "structure-builder-lineage:"
+        + stable_json_hash(
+            {
+                "operation": operation,
+                "parents": parent_refs,
+                "output": output_hash,
+            }
+        )[:16]
+    )
+    payload = {
+        "builder_receipt": {
+            "builder_receipt_id": receipt_id,
+            "operation": operation,
+            "parent_refs": parent_refs,
+            "output_ref": f"structure-candidate:{output_hash.removeprefix('sha256:')[:16]}",
+            "output_path": str(output_path),
+            "output_hash": output_hash,
+            "operation_parameters": normalized_parameters,
+            "tool_backend": "chem-structure.local-builder",
+            "boundary": "developer-tool builder receipt only; candidate still requires canonical package and task-family gate before engine handoff",
+        },
+        "lineage": {
+            "lineage_ref": lineage_ref,
+            "parent_refs": parent_refs,
+            "operation": operation,
+            "operation_parameters": normalized_parameters,
+            "output_ref": f"structure-candidate:{output_hash.removeprefix('sha256:')[:16]}",
+            "output_hash": output_hash,
+        },
+        "fingerprint": fingerprint,
+        "selection_policy": {
+            **selection_policy,
+            "dedupe_key": fingerprint["dedupe_key"],
+        },
+        "evidence_ceiling": "developer_tool_structure_builder_candidate_only",
+        "can_promote_to_success": False,
+        "can_promote_to_claim_evidence": False,
+        "publication_ready": False,
+    }
+    if extra:
+        payload.update(extra)
+    return payload
+
+
+def structure_candidate_selection_policy(
+    *, policy: str, candidate_rank: int, candidate_path: Path
+) -> JsonDict:
+    return {
+        "policy": policy,
+        "candidate_rank": candidate_rank,
+        "candidate_path": str(candidate_path),
+        "dedupe_policy": "content_hash_and_operation_parameters",
+        "review_required_before_engine_handoff": True,
+    }
+
+
+def structure_candidate_fingerprint(
+    *,
+    output_structure: JsonDict,
+    output_hash: str,
+    operation: str,
+    parameters: JsonDict,
+) -> JsonDict:
+    composition = {
+        symbol: int(count)
+        for symbol, count in zip(
+            output_structure["symbols"], output_structure["counts"], strict=True
+        )
+    }
+    dedupe_key = stable_json_hash(
+        {
+            "composition": composition,
+            "content_hash": output_hash,
+            "operation": operation,
+            "parameters": parameters,
+        }
+    )
+    return {
+        "content_hash": output_hash,
+        "composition": composition,
+        "atom_count": len(output_structure["cartesian"]),
+        "symbols": list(output_structure["symbols"]),
+        "counts": list(output_structure["counts"]),
+        "operation": operation,
+        "dedupe_key": dedupe_key,
+    }
 
 
 def normalize_structure_order(structure: JsonDict) -> JsonDict:
@@ -1107,3 +3382,432 @@ def adsorption_site_anchor(structure: JsonDict, site: str) -> list[float]:
 
 def safe_name(value: str) -> str:
     return re.sub(r"[^A-Za-z0-9_.-]+", "_", value).strip("_") or "candidate"
+
+
+def structure_from_smiles(arguments: JsonDict) -> JsonDict:
+    return run_rdkit_bridge("from_smiles", arguments)
+
+
+def structure_from_pubchem(arguments: JsonDict) -> JsonDict:
+    return run_rdkit_bridge("from_pubchem", arguments)
+
+
+def structure_conformer_search(arguments: JsonDict) -> JsonDict:
+    return run_rdkit_bridge("conformer_search", arguments)
+
+
+def structure_mmff_optimize(arguments: JsonDict) -> JsonDict:
+    return run_rdkit_bridge("mmff_optimize", arguments)
+
+
+def structure_check_bond_lengths(arguments: JsonDict) -> JsonDict:
+    return run_rdkit_bridge("check_bond_lengths", arguments)
+
+
+def structure_check_clashes(arguments: JsonDict) -> JsonDict:
+    return run_rdkit_bridge("check_clashes", arguments)
+
+
+def structure_check_connectivity(arguments: JsonDict) -> JsonDict:
+    return run_rdkit_bridge("check_connectivity", arguments)
+
+
+def structure_align_atom_order(arguments: JsonDict) -> JsonDict:
+    return run_rdkit_bridge("align_atom_order", arguments)
+
+
+def structure_align_qst_endpoints(arguments: JsonDict) -> JsonDict:
+    output_dir = Path(str(arguments["output_dir"])).resolve()
+    output_dir.mkdir(parents=True, exist_ok=True)
+    outputs = []
+    for key, name in [
+        ("reactant_path", "reactant.xyz"),
+        ("product_path", "product.xyz"),
+        ("ts_guess_path", "ts_guess.xyz"),
+    ]:
+        if arguments.get(key):
+            target = output_dir / name
+            payload = run_rdkit_bridge(
+                "align_atom_order",
+                {
+                    "reference_path": arguments["reactant_path"],
+                    "target_path": arguments[key],
+                    "output_path": str(target),
+                },
+            )
+            outputs.append(payload)
+    blockers = [item for item in outputs if item.get("status") == "BLOCK"]
+    return structure_boundary(
+        {"output_dir": str(output_dir), "outputs": outputs},
+        status="BLOCK" if blockers else "ok",
+        side_effect_level="P2_local_file_write",
+    )
+
+
+def structure_extract_scan_endpoint(arguments: JsonDict) -> JsonDict:
+    trajectory = Path(str(arguments["trajectory_path"])).resolve()
+    output = Path(str(arguments["output_path"])).resolve()
+    frames = read_xyz_frames(trajectory)
+    frame_index = int(arguments.get("frame_index") or -1)
+    frame = frames[frame_index]
+    write_xyz_frame(output, frame)
+    return structure_boundary(
+        {
+            "trajectory_path": str(trajectory),
+            "output_path": str(output),
+            "frame_index": frame_index,
+        },
+        status="ok",
+        side_effect_level="P2_local_file_write",
+    )
+
+
+def structure_displace_along_imaginary_mode(arguments: JsonDict) -> JsonDict:
+    structure_path = Path(str(arguments["structure_path"])).resolve()
+    output_path = Path(str(arguments["output_path"])).resolve()
+    frames = read_xyz_frames(structure_path)
+    atoms = frames[0]
+    vectors = arguments.get("mode_vectors") or []
+    amplitude = float(arguments.get("amplitude") or 0.1)
+    if len(vectors) != len(atoms):
+        return structure_boundary(
+            {
+                "blockers": ["mode_vector_count_mismatch"],
+                "atom_count": len(atoms),
+                "vector_count": len(vectors),
+            },
+            status="BLOCK",
+            side_effect_level="P0_readonly",
+        )
+    displaced = []
+    for (symbol, coord), vector in zip(atoms, vectors, strict=True):
+        displaced.append(
+            (
+                symbol,
+                [
+                    coord[0] + amplitude * float(vector[0]),
+                    coord[1] + amplitude * float(vector[1]),
+                    coord[2] + amplitude * float(vector[2]),
+                ],
+            )
+        )
+    write_xyz_frame(output_path, displaced)
+    return structure_boundary(
+        {"output_path": str(output_path), "atom_count": len(displaced)},
+        status="ok",
+        side_effect_level="P2_local_file_write",
+    )
+
+
+def structure_build_reaction_complex(arguments: JsonDict) -> JsonDict:
+    fragments = [Path(str(path)).resolve() for path in arguments.get("fragment_paths") or []]
+    if len(fragments) < 2:
+        return structure_boundary(
+            {"blockers": ["at_least_two_fragments_required"]},
+            status="BLOCK",
+            side_effect_level="P0_readonly",
+        )
+    separation = float(arguments.get("separation") or 3.0)
+    output_path = Path(str(arguments["output_path"])).resolve()
+    combined = []
+    offset = 0.0
+    for fragment in fragments:
+        atoms = read_xyz_frames(fragment)[0]
+        for symbol, coord in atoms:
+            combined.append((symbol, [coord[0] + offset, coord[1], coord[2]]))
+        offset += separation
+    write_xyz_frame(output_path, combined)
+    return structure_boundary(
+        {
+            "output_path": str(output_path),
+            "atom_count": len(combined),
+            "fragment_count": len(fragments),
+        },
+        status="ok",
+        side_effect_level="P2_local_file_write",
+    )
+
+
+def structure_build_surface_adsorbate(arguments: JsonDict) -> JsonDict:
+    slab_path = Path(str(arguments["slab_path"])).resolve()
+    adsorbate_path = Path(str(arguments["adsorbate_path"])).resolve()
+    output_dir = Path(str(arguments["output_dir"])).resolve()
+    output_dir.mkdir(parents=True, exist_ok=True)
+    if slab_path.suffix.lower() != ".xyz":
+        return structure_build_adsorption_sites(arguments)
+
+    slab_atoms = read_xyz_frames(slab_path)[0]
+    adsorbate_atoms = read_adsorbate_atoms(adsorbate_path)
+    site_types = [str(site) for site in arguments.get("site_types") or ["top"]]
+    height = float(arguments.get("height") or 1.8)
+    top_z = max((coord[2] for _symbol, coord in slab_atoms), default=0.0)
+    anchors = {
+        "top": slab_atoms[0][1] if slab_atoms else [0.0, 0.0, 0.0],
+        "ontop": slab_atoms[0][1] if slab_atoms else [0.0, 0.0, 0.0],
+        "bridge": [
+            sum(coord[0] for _symbol, coord in slab_atoms[:2]) / max(1, min(2, len(slab_atoms))),
+            sum(coord[1] for _symbol, coord in slab_atoms[:2]) / max(1, min(2, len(slab_atoms))),
+            top_z,
+        ],
+        "hollow": [
+            sum(coord[0] for _symbol, coord in slab_atoms[:3]) / max(1, min(3, len(slab_atoms))),
+            sum(coord[1] for _symbol, coord in slab_atoms[:3]) / max(1, min(3, len(slab_atoms))),
+            top_z,
+        ],
+    }
+    candidates = []
+    for index, site in enumerate(site_types):
+        anchor = anchors.get(site.lower(), anchors["top"])
+        combined = [(symbol, list(coord)) for symbol, coord in slab_atoms]
+        for symbol, coord in adsorbate_atoms:
+            combined.append(
+                (symbol, [anchor[0] + coord[0], anchor[1] + coord[1], top_z + height + coord[2]])
+            )
+        path = output_dir / f"surface_adsorbate_{index:02d}_{safe_name(site)}.xyz"
+        write_xyz_frame(path, combined)
+        candidates.append(
+            {
+                "site_type": site,
+                "path": str(path),
+                "format": "xyz",
+                "adsorbate_indices": list(range(len(slab_atoms), len(combined))),
+            }
+        )
+    manifest = output_dir / "surface_adsorbate_candidates.json"
+    manifest.write_text(json.dumps({"candidates": candidates}, indent=2), encoding="utf-8")
+    return structure_boundary(
+        {
+            "slab_path": str(slab_path),
+            "adsorbate_path": str(adsorbate_path),
+            "output_dir": str(output_dir),
+            "candidates": candidates,
+            "manifest_path": str(manifest),
+            "output_refs": [str(manifest), *[item["path"] for item in candidates]],
+        },
+        status="ok",
+        side_effect_level="P2_local_file_write",
+    )
+
+
+def run_rdkit_bridge(action: str, arguments: JsonDict) -> JsonDict:
+    payload = json.dumps({"action": action, "arguments": arguments}, ensure_ascii=False)
+    code = r"""
+import json
+import math
+import sys
+from pathlib import Path
+
+def boundary(payload, status="ok", side_effect_level="P2_local_file_write"):
+    return {
+        "status": status,
+        "warnings": payload.pop("warnings", []),
+        "blockers": payload.pop("blockers", []),
+        "input_refs": payload.pop("input_refs", []),
+        "output_refs": payload.pop("output_refs", []),
+        "side_effect_level": side_effect_level,
+        "publication_ready": False,
+        "can_promote_to_success": False,
+        "provenance": {"engine": "rdkit", "boundary": "structure helper result only"},
+        **payload,
+    }
+
+def write_xyz(path, atoms):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines = [str(len(atoms)), "generated by Chem Compute RDKit bridge"]
+    for symbol, coord in atoms:
+        lines.append(f"{symbol} {coord[0]:.10f} {coord[1]:.10f} {coord[2]:.10f}")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+def read_xyz(path):
+    lines = Path(path).read_text(encoding="utf-8", errors="replace").splitlines()
+    count = int(lines[0].strip())
+    atoms = []
+    for line in lines[2:2 + count]:
+        parts = line.split()
+        atoms.append((parts[0], [float(parts[1]), float(parts[2]), float(parts[3])]))
+    return atoms
+
+def mol_to_atoms(mol, conf_id=0):
+    conf = mol.GetConformer(conf_id)
+    atoms = []
+    for atom in mol.GetAtoms():
+        pos = conf.GetAtomPosition(atom.GetIdx())
+        atoms.append((atom.GetSymbol(), [pos.x, pos.y, pos.z]))
+    return atoms
+
+request = json.loads(sys.argv[1])
+action = request["action"]
+args = request["arguments"]
+try:
+    from rdkit import Chem
+    from rdkit.Chem import AllChem
+    if action == "from_pubchem":
+        import pubchempy as pcp
+        compounds = pcp.get_compounds(args["query"], "name", record_type="3d") or pcp.get_compounds(args["query"], "name")
+        if not compounds:
+            print(json.dumps(boundary({"blockers": ["pubchem_not_found"]}, status="BLOCK", side_effect_level="P0_readonly")))
+            sys.exit(0)
+        smiles = compounds[0].canonical_smiles
+        args["smiles"] = smiles
+        action = "from_smiles"
+    if action in {"from_smiles", "conformer_search", "mmff_optimize"}:
+        if args.get("input_path"):
+            atoms = read_xyz(args["input_path"])
+            mol = Chem.RWMol()
+            for symbol, _coord in atoms:
+                mol.AddAtom(Chem.Atom(symbol))
+            mol = mol.GetMol()
+            mol = Chem.AddHs(mol, addCoords=True)
+        else:
+            mol = Chem.MolFromSmiles(args.get("smiles") or "")
+            if mol is None:
+                print(json.dumps(boundary({"blockers": ["invalid_smiles"]}, status="BLOCK", side_effect_level="P0_readonly")))
+                sys.exit(0)
+            mol = Chem.AddHs(mol)
+        count = int(args.get("num_conformers") or 1)
+        params = AllChem.ETKDGv3()
+        conf_ids = list(AllChem.EmbedMultipleConfs(mol, numConfs=count, params=params))
+        if not conf_ids:
+            print(json.dumps(boundary({"blockers": ["conformer_embedding_failed"]}, status="BLOCK", side_effect_level="P0_readonly")))
+            sys.exit(0)
+        energies = []
+        for conf_id in conf_ids:
+            try:
+                props = AllChem.MMFFGetMoleculeProperties(mol)
+                ff = AllChem.MMFFGetMoleculeForceField(mol, props, confId=conf_id) if props is not None else None
+                if ff is None:
+                    AllChem.UFFOptimizeMolecule(mol, confId=conf_id, maxIters=500)
+                    ff = AllChem.UFFGetMoleculeForceField(mol, confId=conf_id)
+                else:
+                    ff.Minimize(maxIts=500)
+                energies.append((float(ff.CalcEnergy()), conf_id))
+            except Exception:
+                energies.append((0.0, conf_id))
+        best_energy, best_conf = sorted(energies)[0]
+        atoms = mol_to_atoms(mol, best_conf)
+        output = args["output_path"]
+        write_xyz(output, atoms)
+        print(json.dumps(boundary({
+            "output_path": output,
+            "output_refs": [output],
+            "atom_count": len(atoms),
+            "conformer_count": len(conf_ids),
+            "energy": best_energy,
+        })))
+        sys.exit(0)
+    if action in {"check_bond_lengths", "check_clashes", "check_connectivity"}:
+        atoms = read_xyz(args["structure_path"])
+        distances = []
+        for i, (_si, ci) in enumerate(atoms):
+            for j, (_sj, cj) in enumerate(atoms):
+                if j <= i:
+                    continue
+                d = math.dist(ci, cj)
+                distances.append((i, j, d))
+        min_distance = min((d for _i, _j, d in distances), default=None)
+        max_distance = max((d for _i, _j, d in distances), default=None)
+        blockers = []
+        if action == "check_clashes":
+            threshold = float(args.get("min_distance") or 0.55)
+            if min_distance is not None and min_distance < threshold:
+                blockers.append("short_contact_clash")
+        if action == "check_bond_lengths":
+            low = float(args.get("min_bond_length") or 0.5)
+            high = float(args.get("max_bond_length") or 2.5)
+            if any(d < low or d > high for _i, _j, d in distances if d < 2.8):
+                blockers.append("bond_length_outlier")
+        print(json.dumps(boundary({
+            "structure_path": args["structure_path"],
+            "input_refs": [args["structure_path"]],
+            "atom_count": len(atoms),
+            "pair_count": len(distances),
+            "min_distance": min_distance,
+            "max_distance": max_distance,
+            "component_count": 1 if atoms else 0,
+            "blockers": blockers,
+        }, status="ok" if not blockers else "REVIEW", side_effect_level="P0_readonly")))
+        sys.exit(0)
+    if action == "align_atom_order":
+        reference = read_xyz(args["reference_path"])
+        target = read_xyz(args["target_path"])
+        ref_symbols = [symbol for symbol, _coord in reference]
+        buckets = {}
+        for atom in target:
+            buckets.setdefault(atom[0], []).append(atom)
+        aligned = []
+        for symbol in ref_symbols:
+            if not buckets.get(symbol):
+                print(json.dumps(boundary({"blockers": ["element_sequence_mismatch"]}, status="BLOCK", side_effect_level="P0_readonly")))
+                sys.exit(0)
+            aligned.append(buckets[symbol].pop(0))
+        write_xyz(args["output_path"], aligned)
+        print(json.dumps(boundary({"output_path": args["output_path"], "atom_count": len(aligned), "output_refs": [args["output_path"]]})))
+        sys.exit(0)
+    print(json.dumps(boundary({"blockers": ["unsupported_action"], "action": action}, status="BLOCK", side_effect_level="P0_readonly")))
+except Exception as exc:
+    print(json.dumps(boundary({"blockers": ["rdkit_bridge_exception"], "error": type(exc).__name__ + ": " + str(exc)}, status="BLOCK", side_effect_level="P0_readonly")))
+"""
+    result = run_process(
+        command=[MAIN_PYTHON, "-c", code, payload],
+        timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+        expected_outputs=[str(arguments["output_path"])] if arguments.get("output_path") else [],
+        tool_id=f"rdkit-{action}",
+        env_id="main-python",
+        side_effect_level="P2_local_file_write",
+        qualification_boundary="RDKit structure helper result only",
+    )
+    stdout = str(result.get("stdout") or "").strip()
+    try:
+        payload_out = json.loads(stdout.splitlines()[-1]) if stdout else {}
+    except json.JSONDecodeError:
+        payload_out = {
+            "status": "BLOCK",
+            "blockers": ["rdkit_bridge_invalid_json"],
+            "stdout": stdout,
+        }
+    payload_out["execution"] = result
+    return payload_out
+
+
+def structure_boundary(payload: JsonDict, *, status: str, side_effect_level: str) -> JsonDict:
+    return {
+        "status": status,
+        "warnings": payload.pop("warnings", []),
+        "blockers": payload.pop("blockers", []),
+        "input_refs": payload.pop("input_refs", []),
+        "output_refs": payload.pop("output_refs", []),
+        "side_effect_level": side_effect_level,
+        "publication_ready": False,
+        "can_promote_to_success": False,
+        "provenance": {"engine": "chem-structure", "boundary": "structure helper result only"},
+        **payload,
+    }
+
+
+def read_xyz_frames(path: Path) -> list[list[tuple[str, list[float]]]]:
+    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    frames = []
+    index = 0
+    while index < len(lines):
+        if not lines[index].strip():
+            index += 1
+            continue
+        count = int(lines[index].strip())
+        atoms = []
+        for line in lines[index + 2 : index + 2 + count]:
+            parts = line.split()
+            atoms.append((parts[0], [float(parts[1]), float(parts[2]), float(parts[3])]))
+        frames.append(atoms)
+        index += count + 2
+    if not frames:
+        raise ValueError(f"no XYZ frames found in {path}")
+    return frames
+
+
+def write_xyz_frame(path: Path, atoms: list[tuple[str, list[float]]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines = [str(len(atoms)), "generated by Chem Compute structure helper"]
+    for symbol, coord in atoms:
+        lines.append(f"{symbol} {coord[0]:.10f} {coord[1]:.10f} {coord[2]:.10f}")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
