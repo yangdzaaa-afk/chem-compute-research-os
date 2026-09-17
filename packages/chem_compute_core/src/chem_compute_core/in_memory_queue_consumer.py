@@ -10,7 +10,11 @@ import threading
 from datetime import UTC, datetime
 from typing import Any
 
-from chem_compute_core.contracts import RunnerQueueState
+from chem_compute_core.authorization import (
+    SideEffectLevel,
+    evaluate_authorization_ticket_for_side_effect,
+)
+from chem_compute_core.contracts import RunnerQueueState, GateStatus
 from chem_compute_core.queue_consumer import (
     QueueConsumerMetrics,
     QueueConsumerPort,
@@ -28,12 +32,47 @@ class InMemoryQueueConsumer(QueueConsumerPort):
     consumer functionality for testing and local development.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, *, skip_authorization: bool = True) -> None:
+        """Initialize in-memory queue consumer.
+        
+        Args:
+            skip_authorization: If True, skip authorization validation (default for testing)
+        """
         self._tasks: dict[str, QueueTaskRecord] = {}
         self._lock = threading.RLock()
+        self._skip_authorization = skip_authorization
 
     def enqueue_task(self, spec: QueueTaskSpec) -> QueueTaskRecord:
-        """Add a task to the queue."""
+        """Add a task to the queue.
+        
+        Validates authorization before enqueueing (unless skip_authorization is True).
+        """
+        # Validate authorization ticket before enqueueing
+        # Note: In production, spec.authorization_ref (DomainRef) should be resolved
+        # to an actual AuthorizationTicketModel via a ticket store lookup.
+        # For testing, skip_authorization=True bypasses this check.
+        if not self._skip_authorization:
+            auth_evaluation = evaluate_authorization_ticket_for_side_effect(
+                ticket=None,  # TODO: Resolve spec.authorization_ref to AuthorizationTicketModel
+                action="queue.enqueue",
+                target_environment="development",
+                operator="campaign_queue_orchestrator",
+                purpose=f"Enqueue task {spec.task_id} for campaign {spec.campaign_id}",
+                authoritative_refs=[
+                    spec.campaign_id,
+                    spec.graph_id,
+                    spec.task_id,
+                    spec.authorization_ref.ref_id,
+                ],
+                runner_profile_ref=spec.runner_profile_ref,
+            )
+            
+            if auth_evaluation.gate.status != GateStatus.PASS:
+                blockers = ", ".join(auth_evaluation.gate.blockers)
+                raise ValueError(
+                    f"Authorization denied for task {spec.task_id}: {blockers}"
+                )
+        
         with self._lock:
             if spec.task_id in self._tasks:
                 raise ValueError(f"Task {spec.task_id} already exists")

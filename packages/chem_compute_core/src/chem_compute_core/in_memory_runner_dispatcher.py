@@ -10,7 +10,11 @@ import threading
 import uuid
 from datetime import UTC, datetime
 
-from chem_compute_core.contracts import RunnerQueueState, RunnerQueueStatus
+from chem_compute_core.authorization import (
+    SideEffectLevel,
+    evaluate_authorization_ticket_for_side_effect,
+)
+from chem_compute_core.contracts import RunnerQueueState, RunnerQueueStatus, GateStatus
 from chem_compute_core.runner_dispatcher import (
     EngineRunnerPort,
     RunnerCapabilities,
@@ -28,10 +32,16 @@ class InMemoryRunnerDispatcher(RunnerDispatcherPort):
     and tracks their execution status.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, *, skip_authorization: bool = True) -> None:
+        """Initialize in-memory runner dispatcher.
+        
+        Args:
+            skip_authorization: If True, skip authorization validation (default for testing)
+        """
         self._runners: dict[str, EngineRunnerPort] = {}
         self._dispatches: dict[str, tuple[str, str]] = {}  # run_id -> (task_id, engine_family)
         self._lock = threading.RLock()
+        self._skip_authorization = skip_authorization
 
     def register_runner(self, engine_family: str, runner: EngineRunnerPort) -> None:
         """Register an engine-specific runner.
@@ -47,7 +57,41 @@ class InMemoryRunnerDispatcher(RunnerDispatcherPort):
         self,
         request: RunnerDispatchRequest,
     ) -> RunnerDispatchReceipt | RunnerDispatchFailure:
-        """Dispatch a task to the appropriate runner."""
+        """Dispatch a task to the appropriate runner.
+        
+        Validates authorization before dispatching (unless skip_authorization is True).
+        """
+        # Validate authorization ticket before dispatching
+        # Note: In production, request.authorization_ref (DomainRef) should be resolved
+        # to an actual AuthorizationTicketModel via a ticket store lookup.
+        # For testing, skip_authorization=True bypasses this check.
+        if not self._skip_authorization:
+            auth_evaluation = evaluate_authorization_ticket_for_side_effect(
+                ticket=None,  # TODO: Resolve request.authorization_ref to AuthorizationTicketModel
+                action="runner.dispatch",
+                target_environment="development",
+                operator="campaign_queue_orchestrator",
+                purpose=f"Dispatch task {request.task_id} for campaign {request.campaign_id}",
+                authoritative_refs=[
+                    request.campaign_id,
+                    request.task_id,
+                    request.authorization_ref.ref_id,
+                    request.decision_package_ref.ref_id,
+                ],
+                runner_profile_ref=request.runner_profile_ref,
+            )
+            
+            if auth_evaluation.gate.status != GateStatus.PASS:
+                blockers = ", ".join(auth_evaluation.gate.blockers)
+                return RunnerDispatchFailure(
+                    task_id=request.task_id,
+                    engine_family=request.engine_family,
+                    runner_profile_ref=request.runner_profile_ref,
+                    failure_kind="authorization_denied",
+                    failure_message=f"Authorization denied: {blockers}",
+                    retryable=False,
+                )
+        
         with self._lock:
             # Find runner for this engine family
             runner = self._runners.get(request.engine_family)

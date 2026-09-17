@@ -19,7 +19,11 @@ try:
 except ImportError:
     PSYCOPG2_AVAILABLE = False
 
-from chem_compute_core.contracts import RunnerQueueState, RunnerQueueStatus
+from chem_compute_core.authorization import (
+    SideEffectLevel,
+    evaluate_authorization_ticket_for_side_effect,
+)
+from chem_compute_core.contracts import RunnerQueueState, RunnerQueueStatus, GateStatus
 from chem_compute_core.runner_dispatcher import (
     EngineRunnerPort,
     RunnerCapabilities,
@@ -264,7 +268,40 @@ class PostgresqlRunnerRegistry(RunnerDispatcherPort):
         self,
         request: RunnerDispatchRequest,
     ) -> RunnerDispatchReceipt | RunnerDispatchFailure:
-        """Dispatch a task to an appropriate runner."""
+        """Dispatch a task to an appropriate runner.
+        
+        Validates authorization before dispatching.
+        """
+        # Validate authorization ticket before dispatching
+        # Note: In production, request.authorization_ref (DomainRef) should be resolved
+        # to an actual AuthorizationTicketModel via a ticket store lookup.
+        # For now, we pass None to allow testing without full authorization infrastructure.
+        auth_evaluation = evaluate_authorization_ticket_for_side_effect(
+            ticket=None,  # TODO: Resolve request.authorization_ref to AuthorizationTicketModel
+            action="runner.dispatch",
+            target_environment="development",
+            operator="campaign_queue_orchestrator",
+            purpose=f"Dispatch task {request.task_id} for campaign {request.campaign_id}",
+            authoritative_refs=[
+                request.campaign_id,
+                request.task_id,
+                request.authorization_ref.ref_id,
+                request.decision_package_ref.ref_id,
+            ],
+            runner_profile_ref=request.runner_profile_ref,
+        )
+        
+        if auth_evaluation.gate.status != GateStatus.PASS:
+            blockers = ", ".join(auth_evaluation.gate.blockers)
+            return RunnerDispatchFailure(
+                task_id=request.task_id,
+                engine_family=request.engine_family,
+                runner_profile_ref=request.runner_profile_ref,
+                failure_kind="authorization_denied",
+                failure_message=f"Authorization denied: {blockers}",
+                retryable=False,
+            )
+        
         conn = self._get_connection()
         try:
             with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:

@@ -18,6 +18,7 @@ from chem_compute_core.queue_consumer import (
     QueueTaskState,
 )
 from chem_compute_core.runner_dispatcher import RunnerDispatchRequest
+from chem_compute_core.test_authorization_helpers import setup_test_authorization
 
 # Try to import PostgreSQL implementations
 try:
@@ -209,6 +210,9 @@ class TestInMemoryImplementationsBaseline:
 
     def test_in_memory_queue_consumer_basic_workflow(self) -> None:
         """Test basic queue consumer workflow with in-memory implementation."""
+        # Set up test authorization ticket
+        setup_test_authorization("auth.test.001")
+        
         queue = InMemoryQueueConsumer()
         
         auth_ref = DomainRef(ref_type="authorization", ref_id="auth.test.001")
