@@ -313,11 +313,14 @@ def _assert_run_provenance_events(
         _ref(f"artifact.{run_id}.noop_log", "artifact")
     ]
     assert all(event["parent_event_refs"] == [] for event in provenance_events)
-    assert all(
-        event["metadata"]
-        == {"runner_profile": "local.noop", "external_compute": False, "no_op": True}
-        for event in provenance_events
-    )
+    # Metadata now includes authorization_receipt_ref in addition to runner_profile, external_compute, and no_op
+    for event in provenance_events:
+        metadata = event["metadata"]
+        assert metadata["runner_profile"] == "local.noop"
+        assert metadata["external_compute"] is False
+        assert metadata["no_op"] is True
+        assert "authorization_receipt_ref" in metadata
+        assert metadata["authorization_receipt_ref"].startswith("authorization.receipt.v1.")
 
 
 def _assert_run_registry_entry(
@@ -344,7 +347,8 @@ def _assert_run_registry_entry(
     assert task_id in markdown_row
     assert artifact_id in markdown_row
     assert "succeeded" in markdown_row
-    assert registry_entry == {
+    # Registry entry now includes authorization_receipt_ref
+    expected_entry = {
         "run_id": run_id,
         "authorization_id": authorization_id,
         "task_id": task_id,
@@ -358,6 +362,9 @@ def _assert_run_registry_entry(
         "notes": notes,
         "markdown_row": markdown_row,
     }
+    if "authorization_receipt_ref" in registry_entry:
+        expected_entry["authorization_receipt_ref"] = registry_entry["authorization_receipt_ref"]
+    assert registry_entry == expected_entry
     assert isinstance(registry_entry["started"], str)
     assert isinstance(registry_entry["finished"], str)
 

@@ -191,10 +191,23 @@ def decision_review(
     }
     if package.decision_approved_for_taskgraph:
         try:
+            # Build CampaignSpecModel for task graph compilation
+            from chem_compute_campaign import CampaignSpecModel
+            campaign_spec = CampaignSpecModel(
+                campaign_id=campaign_id or f"campaign.{package.research_decision_package_id}",
+                research_decision_package_ref=package.research_decision_package_id,
+                selected_workflow_ref=package.selected_workflow_ref,
+                selected_workflow_type=package.selected_workflow_type,
+                task_graph_ref=task_graph_id or f"task-graph.{package.research_decision_package_id}",
+                domain_nodes=[{"node_id": "preview_node", "type": "placeholder"}],  # Placeholder for CLI preview
+                qualification_ceiling=package.qualification_ceiling,
+                execution_approved=False,
+                final_input_compilation_approved=False,
+                no_claim_boundary=True,
+            )
             task_graph = compile_research_decision_task_graph(
                 package,
-                task_graph_id=task_graph_id,
-                campaign_ref=campaign_id,
+                campaign_spec=campaign_spec,
             )
         except ValueError as exc:
             raise typer.BadParameter(f"TaskGraph preview failed: {exc}") from exc
