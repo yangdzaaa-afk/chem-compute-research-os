@@ -949,6 +949,10 @@ def _emit_authorization_required(
             "message": failure_message,
             "retryable": False,
         },
+        "next_actions": [
+            "create_authorization_ticket_with_chem_compute_auth_create_compute",
+            "provide_authorization_file_and_retry",
+        ],
         "scientific_success_claimed": False,
         "remote_mutation_performed": False,
     }
@@ -977,6 +981,11 @@ def _emit_authorization_refused(
             "blockers": blockers,
             "retryable": False,
         },
+        "next_actions": [
+            "review_authorization_ticket_blockers",
+            "create_new_authorization_ticket_addressing_blockers",
+            "manual_operator_review_if_policy_conflict",
+        ],
         "scientific_success_claimed": False,
         "remote_mutation_performed": False,
     }
@@ -1003,6 +1012,11 @@ def _emit_runner_profile_blocked(
             "message": "this CLI slice only exposes local.fake runner behavior",
             "retryable": False,
         },
+        "next_actions": [
+            "use_local_fake_runner_profile_for_dry_run",
+            "use_production_api_for_remote_runner_profiles",
+            "manual_ssh_submission_if_cli_unavailable",
+        ],
         "scientific_success_claimed": False,
         "remote_mutation_performed": False,
     }

@@ -30,6 +30,13 @@ def test_run_submit_without_authorization_is_denied(tmp_path: Path) -> None:
     assert payload["authorization_required"] is True
     assert payload["runner_submit_performed"] is False
     assert payload["failure"]["kind"] == "authorization_required"
+    assert payload["scientific_success_claimed"] is False
+    assert payload["remote_mutation_performed"] is False
+    # Verify next_actions guidance is provided
+    assert "next_actions" in payload
+    assert isinstance(payload["next_actions"], list)
+    assert len(payload["next_actions"]) > 0
+    assert any("authorization" in action.lower() for action in payload["next_actions"])
 
 
 def test_run_submit_with_authorization_id_is_denied_as_non_ticketed(tmp_path: Path) -> None:
@@ -55,6 +62,11 @@ def test_run_submit_with_authorization_id_is_denied_as_non_ticketed(tmp_path: Pa
     assert payload["status"] == "blocked"
     assert payload["runner_submit_performed"] is False
     assert payload["failure"]["kind"] == "authorization_ticket_required"
+    # Verify next_actions guidance is provided
+    assert "next_actions" in payload
+    assert isinstance(payload["next_actions"], list)
+    assert len(payload["next_actions"]) > 0
+    assert any("authorization" in action.lower() for action in payload["next_actions"])
 
 
 def test_run_submit_blocks_remote_profile_without_ticket_scope(tmp_path: Path) -> None:
@@ -85,6 +97,10 @@ def test_run_submit_blocks_remote_profile_without_ticket_scope(tmp_path: Path) -
     assert payload["failure"]["kind"] == "authorization_ticket_refused"
     assert "runner_profile_not_authorized" in payload["failure"]["blockers"]
     assert payload["remote_mutation_performed"] is False
+    # Verify next_actions guidance is provided
+    assert "next_actions" in payload
+    assert isinstance(payload["next_actions"], list)
+    assert len(payload["next_actions"]) > 0
 
 
 def test_run_fake_runner_submit_observe_logs_collect_and_cancel(tmp_path: Path) -> None:
