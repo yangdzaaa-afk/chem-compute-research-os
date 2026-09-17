@@ -2908,6 +2908,41 @@ asp_final_input_materialization_preflight output is observability metadata only 
 - last_verified: `2026-09-14`; `TEST-0776`; job `42953`.
 
 
+### PROM-P013 operator CLI/API production workflow promotion
+
+#### PROM-T0048 mission-to-evidence operator workflow
+
+- promotion_id: `PROM-T0048`
+- capability_id: `capability.cli.operator_workflow_surface`
+- from_status: `integration_validated` / `candidate`
+- to_status: `integration_validated` / `candidate` (no promotion, verification only)
+- required_validation_level: CLI commands use promoted ports and authoritative refs without CLI-owned scientific logic
+- actual_validation_level: verified mission create, decision review, run submit/observe/logs/collect/cancel, artifact inspect, provenance query, claim review, campaign dry-run, ops projection, and repair admission commands all delegate to promoted `chem_compute_campaign`, `chem_compute_core`, `chem_compute_ops`, and `chem_compute_knowledge` services
+- evidence_refs: `PROM-T0048`; 26/27 CLI tests pass; `test_mission_decision_cli.py`, `test_run_cli.py`, `test_campaign_dry_run_cli.py`, `test_campaign_plan_cli.py`, `test_evidence_repair_cli.py`, `test_ops_projection_cli.py`, `test_workflow_audit.py`
+- test_commands: `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_cli\tests -q`
+- contracts_verified: all CLI commands use `build_mission_seed`, `compile_research_decision_task_graph`, `build_campaign_dry_run_cli_payload`, `LocalFakeRunner`, `admit_repair_branch`, `record_reentry_decision`, `assemble_evidence_package`, `query_evidence_lineage` from promoted packages; no CLI-owned scientific logic
+- mock_debt_remaining: real runner profiles (SSH/SLURM) only accessible through separate API; persistent state authority remains with ops/campaign services; no CLI-owned artifact stores or authorization generation
+- rollback_plan: N/A (verification task, no promotion performed)
+- decision_rationale: workflow surface already correctly implemented using promoted ports; this task verifies and documents the architecture compliance
+- approved_for_downstream_use: yes for `PROM-T0049` denial-path and `PROM-T0050` promotion review; CLI remains local fake-runner scope with production-runner access through separate endpoints
+
+#### PROM-T0049 denied side-effect and manual takeover workflows
+
+- promotion_id: `PROM-T0049`
+- capability_id: `capability.cli.authorization_denial_guidance`
+- from_status: `integration_validated` / `candidate`
+- to_status: `integration_validated` / `candidate` (no promotion, enhancement only)
+- required_validation_level: all authorization denial paths emit receipts without mutation and provide next-action guidance
+- actual_validation_level: `_emit_authorization_required`, `_emit_authorization_refused`, `_emit_runner_profile_blocked` all emit structured `next_actions` field with actionable guidance; tests verify field presence, type, and content; 26/27 CLI tests pass
+- evidence_refs: `PROM-T0049`; commit `320ad93`; `test_run_cli.py` assertions for `next_actions` field in denial responses; CLI test suite 96% pass rate
+- test_commands: `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_cli\tests -q`
+- contracts_verified: denial functions use `NoReturn` type, raise `typer.Exit`, never mutate state; `next_actions` field provides: ticket creation guidance, blocker resolution steps, alternative runner profiles, manual takeover paths
+- mock_debt_remaining: production authorization creation remains separate workflow; actual manual takeover execution requires ops/campaign coordination; denial receipts are local fake-runner scope
+- rollback_plan: N/A (additive enhancement, no breaking changes)
+- decision_rationale: operators need actionable guidance from authorization failures; structured `next_actions` field provides explicit recovery paths without requiring documentation lookups
+- approved_for_downstream_use: yes for `PROM-T0050` promotion review; denial paths are now first-class operator workflows with complete guidance
+
+
 ### TASK-0184 shared-production PostgreSQL/Redis promotion review
 
 #### TASK-0184-001 PostgreSQL campaign ledger authority

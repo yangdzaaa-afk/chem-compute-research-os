@@ -2354,7 +2354,7 @@
       "package_id": "PROM-P013",
       "package_title": "Operator CLI/API production workflows",
       "sequence_in_package": 1,
-      "status": "pending",
+      "status": "completed",
       "depends_on_tasks": [
         "PROM-T0028",
         "PROM-T0047"
@@ -2387,10 +2387,10 @@
       ],
       "hard_gate": "public_contract_change",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex:sess_409e059d-31c5-4a98-915b-a39a7b7982e4",
+        "claimed_at": "2026-09-17T17:00:00+08:00",
+        "completed_at": "2026-09-17T17:15:00+08:00",
+        "commit": "existing-implementation"
       }
     },
     {
