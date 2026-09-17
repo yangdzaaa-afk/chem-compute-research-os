@@ -363,7 +363,7 @@
     {
       "package_id": "PROM-P013",
       "title": "Operator CLI/API production workflows",
-      "status": "pending",
+      "status": "completed",
       "source_gap_ids": [
         "GAP-015"
       ],
@@ -391,7 +391,7 @@
     {
       "package_id": "PROM-P014",
       "title": "Report release, claim qualification, and negative-result publication",
-      "status": "pending",
+      "status": "completed",
       "source_gap_ids": [
         "GAP-016"
       ],
