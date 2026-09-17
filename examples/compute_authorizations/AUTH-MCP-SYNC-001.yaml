@@ -1,0 +1,92 @@
+---
+authorization_id: AUTH-MCP-SYNC-001
+purpose: |
+  Install and synchronize Chem Compute project MCP v2 to local Codex MCP runtime.
+  Validates byte-identical source-to-installed parity, wrapper generation,
+  manifest integrity, and fresh MCP discovery without retired aliases.
+  Proves installed runtime matches current source after TASK-0188 corrections.
+operator: Codex
+created_at: 2026-09-17T22:22:00Z
+code_version: a7da60953cb610d18d2116f629afa3c7acf4d93e
+task_refs:
+  - TASK-0206
+  - TASK-0188
+  - TASK-0168
+capability_refs:
+  - capability.ops.installed_mcp_sync
+test_scope: integration_acceptance
+evidence_target: authorized_real_validated
+
+infrastructure:
+  install_root: "%USERPROFILE%\\.codex\\mcp\\chem-compute-project-mcp"
+  repo_root: "D:\\SYSTEM\\Desktop\\chem_compute_codex_workspace"
+  config_path: "%USERPROFILE%\\.codex\\config.toml"
+  python_runtime: "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe"
+  config_profile: router
+  update_config: false
+
+allowed_operations:
+  - Read current source files from tools/mcp
+  - Compute SHA-256 hashes of source files
+  - Create installation directory structure
+  - Copy source files to install root
+  - Generate wrapper scripts for MCP servers
+  - Write installation manifest
+  - Verify byte-identical readback
+  - Fresh MCP discovery via installed router
+  - Fixture-only monitor call (no real infrastructure)
+  - Read Codex config hash (no update)
+  - Audit installed files against manifest
+
+resource_budget:
+  max_source_files: 400
+  max_wrapper_files: 50
+  max_install_duration_seconds: 300
+  max_file_size_bytes: 10485760
+
+expected_artifacts:
+  - Installation manifest JSON
+  - Source file SHA-256 list
+  - Wrapper file SHA-256 list
+  - Parity audit report
+  - Fresh MCP discovery output
+  - Codex config hash snapshot
+
+validation_criteria:
+  - All source files byte-identical after install
+  - All wrappers generated without errors
+  - Manifest contains correct file count and hashes
+  - No retired aliases exposed as canonical tools
+  - Fresh discovery returns expected tool count
+  - Config hash unchanged (update_config=false)
+  - Zero files outside install root
+  - Zero business state in install root
+
+stop_conditions:
+  - Source-to-installed hash mismatch
+  - Retired alias exposed as canonical
+  - Wrapper generation failure
+  - File escape from install root
+  - Config update when not authorized
+  - Business state leak into install root
+
+rollback_plan: |
+  On failure:
+  1. Preserve partial installation directory
+  2. Record exact failure mode and mismatched hashes
+  3. Do not retry with same authorization
+  4. Clean up install root if instructed
+  5. Mark capability as blocked_install_sync
+
+cleanup_policy: |
+  After successful validation:
+  1. Leave installed MCP in place for runtime use
+  2. Archive audit report to evidence root
+  3. Record manifest hash for future sync checks
+  4. Installed MCP remains until next sync or explicit removal
+
+next_actions:
+  - Record results in COMPUTE_RUN_REGISTRY.md as RUN-002
+  - Update CAPABILITY_REGISTRY.md if sync validates v2 parity
+  - Update PRODUCTION_37_ITEM_CLOSURE_MATRIX.md item 17
+  - Proceed to Stage 2 Gap 3 (gate/Saga/RunnerPort composition)

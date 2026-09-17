@@ -29,7 +29,7 @@ Legend:
 | 14 | closed_engineering | TASK-0170 atomic snapshot | observation only |
 | 15 | closed_engineering | TASK-0170 OMP/KMP classification | observation only |
 | 16 | closed_engineering | TASK-0169 path domains; TASK-0180 install sync | observation only |
-| 17 | partial_engineering | TASK-0168 aliases; TASK-0188 source-authoritative retirement check | installed-v2 sync and live restart attestation pending |
+| 17 | closed_internal + blocked_shared_prod | TASK-0168 aliases; TASK-0188 source-authoritative retirement check; AUTH-MCP-SYNC-001 | installed-v2 sync completed 2026-09-17; 389 files byte-identical; no retired aliases as canonical; shared multi-user MCP deployment denied |
 | 18 | closed_engineering | TASK-0156 sensitive content guards | security engineering |
 | 19 | closed_engineering | TASK-0179 heartbeat ledger alignment; TASK-0180/0181 live path | automation ledger bind engineering |
 | 20 | closed_internal + blocked_shared_prod | TASK-0188 owner/key/atomicity regressions; AUTH-REDIS-V2-001 | repaired v2 real Redis acceptance completed 2026-09-17; shared multi-tenant Redis HA/TLS/ops denied |
@@ -60,7 +60,7 @@ Legend:
 ## Still intentionally not production-complete
 
 1. ~~Fresh authorized Redis v2 acceptance for strict single-winner acquisition, collision-free keys, and atomic history/rate limiting.~~ **COMPLETED 2026-09-17** via AUTH-REDIS-V2-001. Promoted to `promoted_internal` for isolated local Redis only.
-2. Installed MCP v2 sync/live parity without retired aliases exposed as canonical.
+2. ~~Installed MCP v2 sync/live parity without retired aliases exposed as canonical.~~ **COMPLETED 2026-09-17** via AUTH-MCP-SYNC-001. 389 files byte-identical, no retired aliases. Promoted to `closed_internal` for local Codex MCP only.
 3. Fresh authorized submission-gate/Saga/RunnerPort composition; independent RunnerPort evidence alone is retained.
 4. Persisted claim authority, scientific success, and external scientific publication.
 5. Shared multi-tenant PostgreSQL/Redis HA/TLS/backup/ops and live Codex MCP restart attestation.
