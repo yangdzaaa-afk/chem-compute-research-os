@@ -682,21 +682,24 @@ Promotion is stricter than task completion.
 - owner_package: `chem_compute_core`; in-memory and Redis adapters in `chem_compute_ops`
 - capability_type: campaign_state_authority
 - status: `integration_validated`
-- promotion_level: `candidate`
-- validation_level: current-source pure/in-memory and deterministic provider-transaction tests only
-- closure_level: `L4 dry_run_integration_validated`
-- provides: owner-bound fenced-lease acquire/renew/release; highest-token advance checks; collision-free Redis keys; atomic bounded history and warning rate-limit retries
+- promotion_level: `promoted_internal`
+- validation_level: current-source pure/in-memory, deterministic provider-transaction tests, and authorized real Redis v2 acceptance
+- closure_level: `L6 authorized_external_or_hpc_validated` for isolated local Redis only
+- provides: owner-bound fenced-lease acquire/renew/release; highest-token advance checks; collision-free Redis keys; atomic bounded history and warning rate-limit retries; strict single-winner acquisition; fencing token monotonic progression
 - requires: campaign aggregate keys from ledger authority; monitor observation samples from TASK-0170 shape
 - consumes: campaign/task ownership keys, observation hashes, warning codes
 - downstream_consumers: WP-08 saga; WP-11 heartbeat under fresh exact-profile tickets only
 - contracts: `chem_compute_core.fenced_lease.v2`; `chem_compute_core.monitor_trend.v1`; `IF-0165`
-- evidence_refs: `TASK-0188`; `TEST-0742`; TASK-0175/TEST-0729 and TASK-0184-002 retained as invalidated historical evidence
+- evidence_refs: `TASK-0188`; `TEST-0742`; `AUTH-REDIS-V2-001`; `RUN-AUTH-REDIS-V2-001`; TASK-0175/TEST-0729 and TASK-0184-002 retained as invalidated historical evidence
 - known_limitations:
-  - repaired v2 provider semantics have not been rerun against real Redis
-  - shared production Redis, HA/TLS ops, science, claims, and all promotion remain blocked
+  - authorized for isolated local Redis only (Windows Redis 5.0.14.1 validated)
+  - shared production Redis HA/TLS/backup/ops denied pending PROM stage
+  - multi-tenant Redis, persistence configuration, cluster mode, sentinel not validated
+  - science, claims, and external release remain blocked
 - promotion_policy:
-  - candidate only until a fresh authorization proves strict single-winner acquire, atomic history/rate limiting, restart, and cleanup
-- last_verified: `2026-07-21`; `TEST-0742`
+  - promoted_internal: authorized real Redis v2 acceptance completed 2026-09-17
+  - shared production denied: requires HA/TLS ops validation, multi-tenant isolation, backup/recovery, monitoring integration
+- last_verified: `2026-09-17`; `AUTH-REDIS-V2-001`; all atomicity and real acceptance tests pass
 
 ### capability.campaign.postgresql_ledger_authority
 

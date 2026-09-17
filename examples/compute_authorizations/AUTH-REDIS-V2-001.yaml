@@ -1,0 +1,88 @@
+---
+authorization_id: AUTH-REDIS-V2-001
+purpose: |
+  Redis v2 fenced lease validation for TASK-0175 real acceptance.
+  Validates strict single-winner acquisition, fencing token progression,
+  atomic bounded history, warning rate-limit, collision-free keys,
+  and restart behavior against real Redis instance.
+operator: Codex
+created_at: 2026-09-17T22:14:00Z
+code_version: HEAD
+task_refs:
+  - TASK-0175
+  - TASK-0188
+capability_refs:
+  - capability.campaign.redis_fenced_lease
+test_scope: integration_acceptance
+evidence_target: authorized_real_validated
+
+infrastructure:
+  redis_version: "5.0.14.1"
+  redis_host: "127.0.0.1"
+  redis_port: 6379
+  redis_url: "redis://127.0.0.1:6379"
+  key_prefix: "chem_compute_task0175_test_"
+  isolation: local_dedicated_instance
+  persistence: disabled
+  max_memory: none
+
+allowed_operations:
+  - Redis PING health check
+  - Fenced lease acquire/renew/release operations
+  - Concurrent acquisition attempts (multi-threaded)
+  - Key collision tests
+  - Atomic transaction validation (WATCH/MULTI/EXEC)
+  - Bounded history append/trim operations
+  - Warning rate-limit tracking
+  - Cleanup operations (FLUSHDB on test prefix only)
+
+resource_budget:
+  max_test_duration_seconds: 300
+  max_keys: 1000
+  max_memory_per_key_bytes: 10240
+  max_concurrent_clients: 10
+
+expected_artifacts:
+  - test_redis_fenced_lease_atomicity.py results (baseline)
+  - test_task_0175_redis_fenced_lease_real.py full results
+  - Redis INFO output snapshot
+  - Pytest output with timing
+  - Coverage report for redis_fenced_lease.py
+
+validation_criteria:
+  - All atomicity tests pass (injective keys, transaction retry, single winner)
+  - Real Redis acceptance tests pass (acquire, block, renew, concurrent)
+  - No key collisions detected
+  - Fencing tokens monotonically increase
+  - Bounded history maintains size limits
+  - Warning rate-limit respects thresholds
+  - Zero data corruption or consistency violations
+
+stop_conditions:
+  - Any test failure indicating atomicity violation
+  - Key collision detected
+  - Fencing token regression
+  - Memory leak or unbounded growth
+  - Test timeout exceeding resource budget
+
+rollback_plan: |
+  On failure:
+  1. Preserve Redis state snapshot (SAVE if configured)
+  2. Collect Redis logs and INFO ALL output
+  3. Record exact failure mode in COMPUTE_RUN_REGISTRY.md
+  4. FLUSHDB test prefix to clean up
+  5. Mark capability as blocked_real_validation
+  6. Create follow-up investigation task
+
+cleanup_policy: |
+  After successful validation:
+  1. FLUSHDB with test prefix pattern
+  2. Verify zero keys remain with test prefix
+  3. Leave Redis server running for potential reuse
+  4. Archive test outputs to evidence root
+
+next_actions:
+  - Record results in COMPUTE_RUN_REGISTRY.md as RUN-001
+  - Update CAPABILITY_REGISTRY.md promotion_level if all pass
+  - Update PRODUCTION_37_ITEM_CLOSURE_MATRIX.md items 20, 23, 24
+  - Proceed to Stage 2 Gap 2 (MCP v2 sync validation)

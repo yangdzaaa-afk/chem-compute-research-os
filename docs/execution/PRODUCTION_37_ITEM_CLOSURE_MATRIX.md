@@ -32,11 +32,11 @@ Legend:
 | 17 | partial_engineering | TASK-0168 aliases; TASK-0188 source-authoritative retirement check | installed-v2 sync and live restart attestation pending |
 | 18 | closed_engineering | TASK-0156 sensitive content guards | security engineering |
 | 19 | closed_engineering | TASK-0179 heartbeat ledger alignment; TASK-0180/0181 live path | automation ledger bind engineering |
-| 20 | partial_engineering + blocked_shared_prod | TASK-0188 owner/key/atomicity regressions | TASK-0175/TASK-0184-002 invalidated; repaired v2 real Redis acceptance pending |
+| 20 | closed_internal + blocked_shared_prod | TASK-0188 owner/key/atomicity regressions; AUTH-REDIS-V2-001 | repaired v2 real Redis acceptance completed 2026-09-17; shared multi-tenant Redis HA/TLS/ops denied |
 | 21 | closed_internal | TASK-0172/0173 PG; TASK-0184-001 internal | shared PG production denied |
 | 22 | closed_internal | same as 21 | shared authority denied |
-| 23 | partial_engineering + blocked_shared_prod | TASK-0188 atomic bounded history regression | repaired v2 real Redis concurrency/restart pending |
-| 24 | partial_engineering + blocked_shared_prod | TASK-0188 atomic warning rate-limit regression | repaired v2 real Redis concurrency/restart pending |
+| 23 | closed_internal + blocked_shared_prod | TASK-0188 atomic bounded history regression; AUTH-REDIS-V2-001 | repaired v2 real Redis acceptance completed 2026-09-17; shared multi-tenant Redis concurrency/HA denied |
+| 24 | closed_internal + blocked_shared_prod | TASK-0188 atomic warning rate-limit regression; AUTH-REDIS-V2-001 | repaired v2 real Redis acceptance completed 2026-09-17; shared multi-tenant Redis rate-limit/HA denied |
 | 25 | partial_engineering | TASK-0188 profile/fencing admission refusal | no valid authorized gate-to-sbatch composition evidence |
 | 26 | partial_engineering | TASK-0188 Saga v2; independent PROM-T0023 RunnerPort | TASK-0183/0185/0186/0187 composition evidence invalidated |
 | 27 | closed_engineering + partial_science | TASK-0188 complete magnetism bundle regression | current-source gate only; not claim-ready |
@@ -54,12 +54,12 @@ Legend:
 ## Production decisions already recorded
 
 - `TASK-0184-001`: IF-0164 PostgreSQL remains **internal** exact-profile only; **deny production**.
-- `TASK-0184-002`: IF-0165 Redis promotion is invalidated by TASK-0188 and returns to **candidate** pending a fresh v2 real acceptance.
+- `TASK-0184-002`: IF-0165 Redis promotion invalidated by TASK-0188; **promoted_internal** after AUTH-REDIS-V2-001 acceptance 2026-09-17; shared multi-tenant Redis **deny production**.
 - `TASK-0183/0185/0186/0187`: blocked by TASK-0188 evidence corrections; job observations remain history, not acceptance anchors.
 
 ## Still intentionally not production-complete
 
-1. Fresh authorized Redis v2 acceptance for strict single-winner acquisition, collision-free keys, and atomic history/rate limiting.
+1. ~~Fresh authorized Redis v2 acceptance for strict single-winner acquisition, collision-free keys, and atomic history/rate limiting.~~ **COMPLETED 2026-09-17** via AUTH-REDIS-V2-001. Promoted to `promoted_internal` for isolated local Redis only.
 2. Installed MCP v2 sync/live parity without retired aliases exposed as canonical.
 3. Fresh authorized submission-gate/Saga/RunnerPort composition; independent RunnerPort evidence alone is retained.
 4. Persisted claim authority, scientific success, and external scientific publication.
