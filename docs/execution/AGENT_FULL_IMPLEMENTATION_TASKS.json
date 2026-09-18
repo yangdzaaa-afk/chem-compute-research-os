@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-09-12T03:40:38+00:00",
+  "generated_at": "2026-09-17T13:46:41+00:00",
   "source_doc_index": "D:\\SYSTEM\\Desktop\\ChemCompute_终态设计文档树\\DOC_INDEX.yaml",
   "source_design_root": "D:\\SYSTEM\\Desktop\\ChemCompute_终态设计文档树",
   "document_task_count": 228,
@@ -20,8 +20,8 @@
       "slice_id": "SLICE-CORE-001",
       "capability_id": "capability.core.authoritative_state_models",
       "owner_package": "chem_compute_core",
-      "status": "planned_not_implemented",
-      "status_bucket": "todo",
+      "status": "fixture_validated_local_implementation",
+      "status_bucket": "done",
       "dependency_ids": [],
       "dependency_ready": true,
       "missing_dependencies": [],
@@ -89,8 +89,8 @@
       "slice_id": "SLICE-CORE-002",
       "capability_id": "capability.core.authorization_ticket",
       "owner_package": "chem_compute_core",
-      "status": "planned_not_implemented",
-      "status_bucket": "todo",
+      "status": "fixture_validated_local_implementation",
+      "status_bucket": "done",
       "dependency_ids": [],
       "dependency_ready": true,
       "missing_dependencies": [],
@@ -151,15 +151,13 @@
       "slice_id": "SLICE-CORE-003",
       "capability_id": "capability.core.artifact_provenance_receipt",
       "owner_package": "chem_compute_core",
-      "status": "planned_not_implemented",
-      "status_bucket": "todo",
+      "status": "fixture_validated_local_implementation",
+      "status_bucket": "done",
       "dependency_ids": [
         "capability.core.authoritative_state_models"
       ],
-      "dependency_ready": false,
-      "missing_dependencies": [
-        "capability.core.authoritative_state_models"
-      ],
+      "dependency_ready": true,
+      "missing_dependencies": [],
       "target_files": [
         "packages/chem_compute_core/src/chem_compute_core/artifact_provenance.py",
         "packages/chem_compute_core/src/chem_compute_core/provenance_events.py"
@@ -217,15 +215,13 @@
       "slice_id": "SLICE-CAMPAIGN-001",
       "capability_id": "capability.campaign.mission_service",
       "owner_package": "chem_compute_campaign",
-      "status": "planned_not_implemented",
-      "status_bucket": "todo",
+      "status": "fixture_validated_local_implementation",
+      "status_bucket": "done",
       "dependency_ids": [
         "capability.core.authoritative_state_models"
       ],
-      "dependency_ready": false,
-      "missing_dependencies": [
-        "capability.core.authoritative_state_models"
-      ],
+      "dependency_ready": true,
+      "missing_dependencies": [],
       "target_files": [
         "packages/chem_compute_campaign/src/chem_compute_campaign/mission_service.py",
         "packages/chem_compute_campaign/src/chem_compute_campaign/models.py",
@@ -287,15 +283,13 @@
       "slice_id": "SLICE-LIT-001",
       "capability_id": "capability.lit.source_route_and_quality",
       "owner_package": "chem_compute_lit",
-      "status": "planned_not_implemented",
-      "status_bucket": "todo",
+      "status": "fixture_validated_local_implementation",
+      "status_bucket": "done",
       "dependency_ids": [
         "capability.core.authoritative_state_models"
       ],
-      "dependency_ready": false,
-      "missing_dependencies": [
-        "capability.core.authoritative_state_models"
-      ],
+      "dependency_ready": true,
+      "missing_dependencies": [],
       "target_files": [
         "packages/chem_compute_lit/src/chem_compute_lit/source_route.py",
         "packages/chem_compute_lit/src/chem_compute_lit/source_quality.py"
@@ -351,17 +345,14 @@
       "slice_id": "SLICE-OPS-001",
       "capability_id": "capability.ops.repair_admission_and_reentry",
       "owner_package": "chem_compute_ops",
-      "status": "planned_not_implemented",
-      "status_bucket": "todo",
+      "status": "fixture_validated_local_implementation",
+      "status_bucket": "done",
       "dependency_ids": [
         "capability.core.authoritative_state_models",
         "capability.core.authorization_ticket"
       ],
-      "dependency_ready": false,
-      "missing_dependencies": [
-        "capability.core.authoritative_state_models",
-        "capability.core.authorization_ticket"
-      ],
+      "dependency_ready": true,
+      "missing_dependencies": [],
       "target_files": [
         "packages/chem_compute_ops/src/chem_compute_ops/repair_ops.py",
         "packages/chem_compute_core/src/chem_compute_core/repair_contracts.py"
@@ -422,15 +413,13 @@
       "slice_id": "SLICE-KNOW-001",
       "capability_id": "capability.knowledge.evidence_and_claim_basics",
       "owner_package": "chem_compute_knowledge",
-      "status": "planned_not_implemented",
-      "status_bucket": "todo",
+      "status": "fixture_validated_local_implementation",
+      "status_bucket": "done",
       "dependency_ids": [
         "capability.core.artifact_provenance_receipt"
       ],
-      "dependency_ready": false,
-      "missing_dependencies": [
-        "capability.core.artifact_provenance_receipt"
-      ],
+      "dependency_ready": true,
+      "missing_dependencies": [],
       "target_files": [
         "packages/chem_compute_knowledge/src/chem_compute_knowledge/evidence_service.py",
         "packages/chem_compute_knowledge/src/chem_compute_knowledge/claim_service.py"
@@ -485,15 +474,13 @@
       "slice_id": "C2-RESEARCH-001",
       "capability_id": "capability.research.question_intake",
       "owner_package": "chem_compute_campaign",
-      "status": "planned_not_implemented",
-      "status_bucket": "todo",
+      "status": "fixture_validated_local_implementation",
+      "status_bucket": "done",
       "dependency_ids": [
         "capability.campaign.mission_service"
       ],
-      "dependency_ready": false,
-      "missing_dependencies": [
-        "capability.campaign.mission_service"
-      ],
+      "dependency_ready": true,
+      "missing_dependencies": [],
       "target_files": [
         "packages/chem_compute_campaign/src/chem_compute_campaign/research_decision.py"
       ],
@@ -530,17 +517,14 @@
       "slice_id": "C2-RESEARCH-002",
       "capability_id": "capability.research.context_package",
       "owner_package": "chem_compute_campaign",
-      "status": "planned_not_implemented",
-      "status_bucket": "todo",
+      "status": "fixture_validated_local_implementation",
+      "status_bucket": "done",
       "dependency_ids": [
         "capability.research.question_intake",
         "capability.lit.source_route_and_quality"
       ],
-      "dependency_ready": false,
-      "missing_dependencies": [
-        "capability.research.question_intake",
-        "capability.lit.source_route_and_quality"
-      ],
+      "dependency_ready": true,
+      "missing_dependencies": [],
       "target_files": [
         "packages/chem_compute_campaign/src/chem_compute_campaign/research_decision.py"
       ],
@@ -577,15 +561,13 @@
       "slice_id": "C2-RESEARCH-003",
       "capability_id": "capability.research.candidate_workflows",
       "owner_package": "chem_compute_campaign",
-      "status": "planned_not_implemented",
-      "status_bucket": "todo",
+      "status": "fixture_validated_local_implementation",
+      "status_bucket": "done",
       "dependency_ids": [
         "capability.research.context_package"
       ],
-      "dependency_ready": false,
-      "missing_dependencies": [
-        "capability.research.context_package"
-      ],
+      "dependency_ready": true,
+      "missing_dependencies": [],
       "target_files": [
         "packages/chem_compute_campaign/src/chem_compute_campaign/research_decision.py"
       ],
@@ -621,15 +603,13 @@
       "slice_id": "C2-RESEARCH-004",
       "capability_id": "capability.research.workflow_scoring",
       "owner_package": "chem_compute_campaign",
-      "status": "planned_not_implemented",
-      "status_bucket": "todo",
+      "status": "fixture_validated_local_implementation",
+      "status_bucket": "done",
       "dependency_ids": [
         "capability.research.candidate_workflows"
       ],
-      "dependency_ready": false,
-      "missing_dependencies": [
-        "capability.research.candidate_workflows"
-      ],
+      "dependency_ready": true,
+      "missing_dependencies": [],
       "target_files": [
         "packages/chem_compute_campaign/src/chem_compute_campaign/research_decision.py"
       ],
@@ -667,15 +647,13 @@
       "slice_id": "C2-RESEARCH-005",
       "capability_id": "capability.research.method_modeling_parameter_decision",
       "owner_package": "chem_compute_campaign",
-      "status": "planned_not_implemented",
-      "status_bucket": "todo",
+      "status": "fixture_validated_local_implementation",
+      "status_bucket": "done",
       "dependency_ids": [
         "capability.research.workflow_scoring"
       ],
-      "dependency_ready": false,
-      "missing_dependencies": [
-        "capability.research.workflow_scoring"
-      ],
+      "dependency_ready": true,
+      "missing_dependencies": [],
       "target_files": [
         "packages/chem_compute_campaign/src/chem_compute_campaign/research_decision.py"
       ],
@@ -715,19 +693,15 @@
       "slice_id": "C2-RESEARCH-006",
       "capability_id": "capability.research.decision_package_to_taskgraph",
       "owner_package": "chem_compute_campaign",
-      "status": "planned_not_implemented",
-      "status_bucket": "todo",
+      "status": "fixture_validated_local_implementation",
+      "status_bucket": "done",
       "dependency_ids": [
         "capability.research.method_modeling_parameter_decision",
         "capability.core.authorization_ticket",
         "capability.core.artifact_provenance_receipt"
       ],
-      "dependency_ready": false,
-      "missing_dependencies": [
-        "capability.research.method_modeling_parameter_decision",
-        "capability.core.authorization_ticket",
-        "capability.core.artifact_provenance_receipt"
-      ],
+      "dependency_ready": true,
+      "missing_dependencies": [],
       "target_files": [
         "packages/chem_compute_campaign/src/chem_compute_campaign/research_decision.py",
         "packages/chem_compute_campaign/src/chem_compute_campaign/task_graph.py"
@@ -769,15 +743,13 @@
       "slice_id": "SLICE-ML-001",
       "capability_id": "capability.ml.dataset_freeze",
       "owner_package": "chem_compute_ml",
-      "status": "planned_not_implemented",
-      "status_bucket": "todo",
+      "status": "fixture_validated_local_implementation",
+      "status_bucket": "done",
       "dependency_ids": [
         "capability.research.context_package"
       ],
-      "dependency_ready": false,
-      "missing_dependencies": [
-        "capability.research.context_package"
-      ],
+      "dependency_ready": true,
+      "missing_dependencies": [],
       "target_files": [
         "packages/chem_compute_ml/src/chem_compute_ml/dataset_ops.py"
       ],
@@ -832,15 +804,13 @@
       "slice_id": "SLICE-VASP-001",
       "capability_id": "capability.vasp.task_family_intake",
       "owner_package": "chem_compute_vasp",
-      "status": "planned_not_implemented",
-      "status_bucket": "todo",
+      "status": "fixture_validated_local_implementation",
+      "status_bucket": "done",
       "dependency_ids": [
         "capability.research.decision_package_to_taskgraph"
       ],
-      "dependency_ready": false,
-      "missing_dependencies": [
-        "capability.research.decision_package_to_taskgraph"
-      ],
+      "dependency_ready": true,
+      "missing_dependencies": [],
       "target_files": [
         "packages/chem_compute_vasp/src/chem_compute_vasp/task_families.py"
       ],
@@ -896,15 +866,13 @@
       "slice_id": "SLICE-GAUSSIAN-001",
       "capability_id": "capability.gaussian.route_preview",
       "owner_package": "chem_compute_gaussian",
-      "status": "planned_not_implemented",
-      "status_bucket": "todo",
+      "status": "fixture_validated_local_implementation",
+      "status_bucket": "done",
       "dependency_ids": [
         "capability.research.decision_package_to_taskgraph"
       ],
-      "dependency_ready": false,
-      "missing_dependencies": [
-        "capability.research.decision_package_to_taskgraph"
-      ],
+      "dependency_ready": true,
+      "missing_dependencies": [],
       "target_files": [
         "packages/chem_compute_gaussian/src/chem_compute_gaussian/route_compile.py"
       ],
@@ -961,15 +929,13 @@
       "slice_id": "SLICE-MD-001",
       "capability_id": "capability.md.backend_preview",
       "owner_package": "chem_compute_md",
-      "status": "planned_not_implemented",
-      "status_bucket": "todo",
+      "status": "fixture_validated_local_implementation",
+      "status_bucket": "done",
       "dependency_ids": [
         "capability.research.decision_package_to_taskgraph"
       ],
-      "dependency_ready": false,
-      "missing_dependencies": [
-        "capability.research.decision_package_to_taskgraph"
-      ],
+      "dependency_ready": true,
+      "missing_dependencies": [],
       "target_files": [
         "packages/chem_compute_md/src/chem_compute_md/backend_select.py",
         "packages/chem_compute_md/src/chem_compute_md/protocol_compile.py"
@@ -1033,12 +999,8 @@
         "capability.research.decision_package_to_taskgraph",
         "capability.core.authorization_ticket"
       ],
-      "dependency_ready": false,
-      "missing_dependencies": [
-        "capability.vasp.task_family_intake",
-        "capability.research.decision_package_to_taskgraph",
-        "capability.core.authorization_ticket"
-      ],
+      "dependency_ready": true,
+      "missing_dependencies": [],
       "target_files": [
         "packages/chem_compute_vasp/src/chem_compute_vasp/input_compile.py"
       ],
@@ -1094,19 +1056,15 @@
       "slice_id": "SLICE-CORE-004",
       "capability_id": "capability.core.structure_review_contract",
       "owner_package": "chem_compute_core",
-      "status": "in_progress",
-      "status_bucket": "todo",
+      "status": "fixture_validated_local_implementation",
+      "status_bucket": "done",
       "dependency_ids": [
         "capability.core.authoritative_state_models",
         "capability.core.artifact_provenance_receipt",
         "capability.research.decision_package_to_taskgraph"
       ],
-      "dependency_ready": false,
-      "missing_dependencies": [
-        "capability.core.authoritative_state_models",
-        "capability.core.artifact_provenance_receipt",
-        "capability.research.decision_package_to_taskgraph"
-      ],
+      "dependency_ready": true,
+      "missing_dependencies": [],
       "target_files": [
         "packages/chem_compute_core/src/chem_compute_core/structure_review.py",
         "packages/chem_compute_core/src/chem_compute_core/evidence_resolution.py",
@@ -1148,18 +1106,15 @@
       "slice_id": "SLICE-VASP-003",
       "capability_id": "capability.vasp.periodic_structure_dual_render_review",
       "owner_package": "chem_compute_vasp",
-      "status": "blocked",
-      "status_bucket": "unknown",
+      "status": "fixture_validated_local_implementation",
+      "status_bucket": "done",
       "dependency_ids": [
         "capability.core.structure_review_contract",
         "capability.vasp.task_family_intake",
         "capability.vasp.input_preview_compile"
       ],
-      "dependency_ready": false,
-      "missing_dependencies": [
-        "capability.core.structure_review_contract",
-        "capability.vasp.task_family_intake"
-      ],
+      "dependency_ready": true,
+      "missing_dependencies": [],
       "target_files": [
         "packages/chem_compute_vasp/src/chem_compute_vasp/structure_review.py",
         "packages/chem_compute_vasp/src/chem_compute_vasp/structure_review_profiles.py",
@@ -1224,12 +1179,8 @@
         "capability.vasp.input_preview_compile",
         "capability.core.authorization_ticket"
       ],
-      "dependency_ready": false,
-      "missing_dependencies": [
-        "capability.core.structure_review_contract",
-        "capability.vasp.periodic_structure_dual_render_review",
-        "capability.core.authorization_ticket"
-      ],
+      "dependency_ready": true,
+      "missing_dependencies": [],
       "target_files": [
         "packages/chem_compute_core/src/chem_compute_core/final_input_approval.py",
         "packages/chem_compute_core/src/chem_compute_core/submission_gate.py",

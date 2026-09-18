@@ -2,22 +2,15 @@
 
 This generated file groups the full design backlog into coarse executable batches. The manually ordered plan in `AGENT_EXECUTION_PLAN.md` is authoritative for execution order.
 
-- Generated: `2026-09-12T03:40:38+00:00`
-- Batches: `100`
+- Generated: `2026-09-17T13:46:41+00:00`
+- Batches: `93`
 - Available: `88`
-- Blocked: `12`
-- Next available: `EXEC-PRECISION-001`
+- Blocked: `5`
+- Next available: `EXEC-PRECISION-009`
 
 | Batch | Kind | Status | Owner | Priority | Layer | Action | Docs | Sections | Targets |
 |---|---|---|---|---|---|---|---:|---:|---|
-| EXEC-PRECISION-001 | precision_implementation | available | chem_compute_core | P0 | 08_实施规格 | implement_precision_queue_items | 0 | 0 | packages/chem_compute_core/src/chem_compute_core/models_state.py<br>packages/chem_compute_campaign/src/chem_compute_campaign/models.py<br>packages/chem_compute_campaign/src/chem... |
-| EXEC-PRECISION-002 | precision_implementation | blocked_by_dependency | chem_compute_core,chem_compute_campaign,chem_compute_lit,chem_compute_ops | P0 | 08_实施规格 | implement_precision_queue_items | 0 | 0 | packages/chem_compute_core/src/chem_compute_core/artifact_provenance.py<br>packages/chem_compute_core/src/chem_compute_core/provenance_events.py<br>packages/chem_compute_campaig... |
-| EXEC-PRECISION-003 | precision_implementation | blocked_by_dependency | chem_compute_knowledge | P0 | 08_实施规格 | implement_precision_queue_items | 0 | 0 | packages/chem_compute_knowledge/src/chem_compute_knowledge/evidence_service.py<br>packages/chem_compute_knowledge/src/chem_compute_knowledge/claim_service.py |
-| EXEC-PRECISION-004 | precision_implementation | blocked_by_dependency | chem_compute_campaign | P0 | 08_实施规格 | implement_precision_queue_items | 0 | 0 | packages/chem_compute_campaign/src/chem_compute_campaign/research_decision.py<br>packages/chem_compute_campaign/src/chem_compute_campaign/task_graph.py |
-| EXEC-PRECISION-005 | precision_implementation | blocked_by_dependency | chem_compute_ml,chem_compute_vasp,chem_compute_gaussian,chem_compute_md | P0 | 08_实施规格 | implement_precision_queue_items | 0 | 0 | packages/chem_compute_ml/src/chem_compute_ml/dataset_ops.py<br>packages/chem_compute_vasp/src/chem_compute_vasp/task_families.py<br>packages/chem_compute_gaussian/src/chem_compu... |
-| EXEC-PRECISION-007 | precision_implementation | blocked_by_dependency | chem_compute_core | P0 | 08_实施规格 | implement_precision_queue_items | 0 | 0 | packages/chem_compute_core/src/chem_compute_core/structure_review.py<br>packages/chem_compute_core/src/chem_compute_core/evidence_resolution.py<br>packages/chem_compute_core/src... |
-| EXEC-PRECISION-008 | precision_implementation | blocked_by_dependency | chem_compute_vasp | P0 | 08_实施规格 | implement_precision_queue_items | 0 | 0 | packages/chem_compute_vasp/src/chem_compute_vasp/structure_review.py<br>packages/chem_compute_vasp/src/chem_compute_vasp/structure_review_profiles.py<br>packages/chem_compute_va... |
-| EXEC-PRECISION-009 | precision_implementation | blocked_by_dependency | chem_compute_vasp | P0 | 08_实施规格 | implement_precision_queue_items | 0 | 0 | packages/chem_compute_core/src/chem_compute_core/final_input_approval.py<br>packages/chem_compute_core/src/chem_compute_core/submission_gate.py<br>packages/chem_compute_core/src... |
+| EXEC-PRECISION-009 | precision_implementation | available | chem_compute_vasp | P0 | 08_实施规格 | implement_precision_queue_items | 0 | 0 | packages/chem_compute_core/src/chem_compute_core/final_input_approval.py<br>packages/chem_compute_core/src/chem_compute_core/submission_gate.py<br>packages/chem_compute_core/src... |
 | EXEC-DESIGN-0001 | promoted_design_backlog | available | chem_compute_campaign | P0 | 01_总系统 | implement_or_verify_schema_models_and_projection_fields | 1 | 7 | packages/chem_compute_campaign/src/chem_compute_campaign/ |
 | EXEC-DESIGN-0002 | promoted_design_backlog | available | chem_compute_campaign | P0 | 02_控制与编排 | implement_or_verify_design_contract_in_owner_package | 2 | 35 | packages/chem_compute_campaign/src/chem_compute_campaign/ |
 | EXEC-DESIGN-0003 | promoted_design_backlog | available | cross_package | P0 | 04_共性子程序 | implement_or_verify_end_to_end_workflow_nodes | 1 | 14 | docs/execution/<br>packages/ |

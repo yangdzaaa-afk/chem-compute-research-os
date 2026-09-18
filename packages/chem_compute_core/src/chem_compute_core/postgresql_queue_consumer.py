@@ -7,6 +7,7 @@ persists task state, supports distributed coordination, and enables fault recove
 from __future__ import annotations
 
 import json
+import os
 import threading
 from datetime import UTC, datetime
 from typing import Any
@@ -90,8 +91,8 @@ class PostgresqlQueueConsumer(QueueConsumerPort):
 
             # Create new connection
             # In production, credentials come from SecretRef environment variables
-            username = self._profile.username_secret_ref.env_var if self._profile.username_secret_ref else None
-            password = self._profile.password_secret_ref.env_var if self._profile.password_secret_ref else None
+            username = os.getenv(self._profile.username_secret_ref.env_var) if self._profile.username_secret_ref else None
+            password = os.getenv(self._profile.password_secret_ref.env_var) if self._profile.password_secret_ref else None
 
             # Parse database_uri: postgresql://host:port/database
             from urllib.parse import urlparse
@@ -120,12 +121,21 @@ class PostgresqlQueueConsumer(QueueConsumerPort):
 
     def _initialize_schema(self) -> None:
         """Initialize database schema for queue consumer."""
+        # Read credentials from environment variables via SecretRef
+        username = os.getenv(self._profile.username_secret_ref.env_var) if self._profile.username_secret_ref else None
+        password = os.getenv(self._profile.password_secret_ref.env_var) if self._profile.password_secret_ref else None
+        
+        # Parse database URI
+        from urllib.parse import urlparse
+        parsed = urlparse(self._profile.database_uri)
+        
         conn = psycopg2.connect(
-            host=self._profile.database_uri.split("://")[1].split(":")[0],
-            port=5432,
-            database=self._profile.database_uri.split("/")[-1],
-            user="placeholder",  # Will be replaced by actual credentials
-            password="placeholder",
+            host=parsed.hostname,
+            port=parsed.port or 5432,
+            database=parsed.path.lstrip("/"),
+            user=username,
+            password=password,
+            sslmode=self._profile.ssl_mode,
         )
 
         try:
@@ -330,7 +340,8 @@ class PostgresqlQueueConsumer(QueueConsumerPort):
                 records: list[QueueTaskRecord] = []
                 for row in rows:
                     # Check if all dependencies are completed
-                    depends_on = json.loads(row["depends_on_task_ids"])
+                    # RealDictCursor already deserializes JSONB to Python objects
+                    depends_on = row["depends_on_task_ids"]
                     if depends_on:
                         cur.execute(f"""
                             SELECT COUNT(*) as completed_count
@@ -674,7 +685,8 @@ class PostgresqlQueueConsumer(QueueConsumerPort):
 
         for row in cur.fetchall():
             task_id = row["task_id"]
-            depends_on = json.loads(row["depends_on_task_ids"])
+            # RealDictCursor already deserializes JSONB to Python objects
+            depends_on = row["depends_on_task_ids"]
 
             # Check if all dependencies are completed
             cur.execute(f"""

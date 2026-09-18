@@ -2,7 +2,7 @@
 
 This is the manually ordered execution plan for agents. Use it to claim batches, read source design sections by exact path and line, work in parallel only where dependencies allow, and mark completion after validation.
 
-- Generated: `2026-09-12T03:40:38+00:00`
+- Generated: `2026-09-17T13:46:41+00:00`
 - Precision tasks: `21`
 - Design document tasks: `228`
 - Design section tasks: `4464`
