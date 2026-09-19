@@ -11,24 +11,27 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from chem_compute_campaign.task_graph import (
+    CampaignDagNodeResult,
+    CampaignDagNodeSpec,
+    CampaignDagNodeState,
+    CampaignDagSchedule,
+    CampaignDagScheduledNode,
+    CampaignDagScheduleStatus,
+    schedule_multi_engine_campaign_dag,
+)
 from chem_compute_core import (
     DomainRef,
     QueueConsumerPort,
     QueueTaskPriority,
     QueueTaskRecord,
     QueueTaskSpec,
+    QueueTaskState,
     RunnerDispatcherPort,
     RunnerDispatchFailure,
     RunnerDispatchReceipt,
     RunnerDispatchRequest,
-)
-from chem_compute_campaign.task_graph import (
-    CampaignDagNodeResult,
-    CampaignDagNodeSpec,
-    CampaignDagSchedule,
-    CampaignDagScheduledNode,
-    CampaignDagScheduleStatus,
-    schedule_multi_engine_campaign_dag,
+    RunnerQueueState,
 )
 
 CAMPAIGN_QUEUE_ORCHESTRATOR_VERSION = "chem_compute_campaign.queue_orchestrator.v1"
@@ -69,10 +72,14 @@ class CampaignQueueOrchestrator:
 
     This class binds the campaign DAG scheduler to the durable queue consumer
     and runner dispatcher, enabling:
-    - Automatic task enqueuing when nodes become runnable
+    - Dependency-bound task enqueuing
     - Runner dispatch for ready tasks
     - Result collection and schedule updates
     - Repair branch orchestration integration
+
+    Polling and dispatch are sequential operations for a single consumer. The
+    dispatcher owns artifact verification; this layer checks nonempty refs and
+    declared output coverage, not scientific qualification or execution approval.
     """
 
     def __init__(
@@ -102,7 +109,7 @@ class CampaignQueueOrchestrator:
     ) -> CampaignQueueBinding:
         """Submit a campaign for execution through the queue.
 
-        This enqueues all runnable nodes from the initial schedule.
+        Enqueue every node; the queue holds dependent nodes until completion.
 
         Args:
             campaign_id: Campaign identifier
@@ -121,9 +128,9 @@ class CampaignQueueOrchestrator:
         # Get initial schedule
         schedule = schedule_multi_engine_campaign_dag(nodes, graph_id=graph_id)
 
-        # Enqueue all initially runnable nodes
-        for node_id in schedule.runnable_node_ids:
-            node = next(n for n in schedule.nodes if n.node_id == node_id)
+        # Dependencies must exist before their parents complete so the queue can
+        # release them only after successful artifact collection.
+        for node in schedule.nodes:
             self._enqueue_node(
                 campaign_id=campaign_id,
                 graph_id=graph_id,
@@ -213,8 +220,8 @@ class CampaignQueueOrchestrator:
         """Poll runner status and update campaign schedule.
 
         This checks all dispatched/running tasks for the campaign,
-        updates their state based on runner feedback, and re-schedules
-        to enqueue newly runnable nodes.
+        collects completed outputs before releasing dependent queued nodes,
+        and reconstructs the schedule from queue records.
 
         Args:
             campaign_id: Campaign identifier
@@ -224,21 +231,80 @@ class CampaignQueueOrchestrator:
         Returns:
             Updated campaign schedule
         """
-        # Collect results from completed tasks
         results: list[CampaignDagNodeResult] = []
+        for node in nodes:
+            task = self._queue.get_task(f"{campaign_id}.{node.node_id}")
+            if task is None or task.spec.graph_id != graph_id:
+                raise ValueError(f"Campaign task missing or graph mismatch: {node.node_id}")
+            if task.state in {QueueTaskState.DISPATCHED, QueueTaskState.RUNNING}:
+                task = self._poll_task(task, node)
+            if task.state == QueueTaskState.COMPLETED:
+                results.append(
+                    CampaignDagNodeResult(
+                        node_id=node.node_id,
+                        state=CampaignDagNodeState.COMPLETED,
+                        evidence_refs=task.produced_evidence_refs,
+                    )
+                )
+            elif task.state in {
+                QueueTaskState.FAILED,
+                QueueTaskState.CANCELLED,
+                QueueTaskState.BLOCKED,
+            }:
+                results.append(
+                    CampaignDagNodeResult(
+                        node_id=node.node_id,
+                        state=CampaignDagNodeState.FAILED,
+                        failure_class=task.state.value,
+                        failure_message=task.failure_message,
+                    )
+                )
+            elif task.state in {QueueTaskState.DISPATCHED, QueueTaskState.RUNNING}:
+                results.append(
+                    CampaignDagNodeResult(
+                        node_id=node.node_id,
+                        state=CampaignDagNodeState.RUNNING,
+                    )
+                )
+        return schedule_multi_engine_campaign_dag(nodes, graph_id=graph_id, results=tuple(results))
 
-        # Poll each dispatched/running task
-        # In a real implementation, we'd track campaign tasks separately
-        # For now, we'll check tasks by matching campaign_id prefix in task_id
-        
-        # Update schedule with collected results
-        schedule = schedule_multi_engine_campaign_dag(
-            nodes,
-            graph_id=graph_id,
-            results=tuple(results) if results else None,
+    def _poll_task(
+        self,
+        task: QueueTaskRecord,
+        node: CampaignDagNodeSpec,
+    ) -> QueueTaskRecord:
+        if task.run_id is None:
+            raise ValueError(f"Dispatched task has no run_id: {task.spec.task_id}")
+        status = self._dispatcher.get_runner_status(run_id=task.run_id)
+        if status.state == RunnerQueueState.COMPLETED:
+            # Never send COMPLETED through update_runner_state: that releases
+            # dependents before their parent's evidence has been collected.
+            evidence_refs = self._dispatcher.collect_artifacts(run_id=task.run_id)
+            if (
+                not evidence_refs
+                or any(not ref.strip() for ref in evidence_refs)
+                or not set(node.evidence_output_refs).issubset(evidence_refs)
+            ):
+                return self._queue.mark_failed(
+                    task_id=task.spec.task_id,
+                    failure_message="Collected evidence is empty or missing expected output refs",
+                    retryable=False,
+                )
+            # A fast run can complete between polls. Satisfy the existing queue
+            # transition contract only after collection has succeeded.
+            if task.state == QueueTaskState.DISPATCHED:
+                self._queue.update_runner_state(
+                    task_id=task.spec.task_id,
+                    runner_state=RunnerQueueState.RUNNING,
+                )
+            return self._queue.mark_completed(
+                task_id=task.spec.task_id,
+                evidence_refs=evidence_refs,
+            )
+        return self._queue.update_runner_state(
+            task_id=task.spec.task_id,
+            runner_state=status.state,
         )
-
-        return schedule
 
     def get_campaign_status(
         self,
@@ -248,6 +314,8 @@ class CampaignQueueOrchestrator:
         nodes: tuple[CampaignDagNodeSpec, ...],
     ) -> CampaignExecutionStatus:
         """Get current execution status for a campaign.
+
+        Blocked dependents count as pending; submitted tasks count as running.
 
         Args:
             campaign_id: Campaign identifier
@@ -264,17 +332,24 @@ class CampaignQueueOrchestrator:
             nodes=nodes,
         )
 
-        # Count tasks by state
-        # In production, this would query queue for campaign tasks
+        states = [node.state for node in schedule.nodes]
 
         return CampaignExecutionStatus(
             campaign_id=campaign_id,
             graph_id=graph_id,
             schedule_status=schedule.status,
-            pending_tasks=0,  # Would count from queue
-            running_tasks=0,  # Would count from queue
-            completed_tasks=0,  # Would count from queue
-            failed_tasks=0,  # Would count from queue
+            pending_tasks=sum(
+                state
+                in {
+                    CampaignDagNodeState.PENDING,
+                    CampaignDagNodeState.RUNNABLE,
+                    CampaignDagNodeState.BLOCKED,
+                }
+                for state in states
+            ),
+            running_tasks=states.count(CampaignDagNodeState.RUNNING),
+            completed_tasks=states.count(CampaignDagNodeState.COMPLETED),
+            failed_tasks=states.count(CampaignDagNodeState.FAILED),
             total_tasks=len(schedule.nodes),
         )
 
@@ -291,7 +366,7 @@ class CampaignQueueOrchestrator:
         task_payload: dict[str, Any] | None = None,
     ) -> QueueTaskRecord:
         """Enqueue a scheduled node as a queue task.
-        
+
         Args:
             campaign_id: Campaign identifier
             graph_id: Task graph identifier
@@ -301,17 +376,17 @@ class CampaignQueueOrchestrator:
             priority: Task priority for queue ordering
             runner_profile_ref: Runner profile to use (defaults to "default.runner")
             task_payload: Task-specific payload (defaults to resource_hints)
-            
+
         Returns:
             Queue task record
-            
+
         Raises:
             ValueError: If enqueue fails
         """
         # Use resource_hints as task payload if not provided
         if task_payload is None:
             task_payload = node.resource_hints
-        
+
         # Build task spec from node
         task_spec = QueueTaskSpec(
             task_id=f"{campaign_id}.{node.node_id}",
@@ -325,10 +400,10 @@ class CampaignQueueOrchestrator:
             authorization_ref=authorization_ref,
             decision_package_ref=decision_package_ref,
             evidence_refs=node.produced_evidence_refs,
-            depends_on_task_ids=tuple(f"{campaign_id}.{dep}" for dep in node.runnable_after),
+            depends_on_task_ids=tuple(f"{campaign_id}.{dep}" for dep in node.depends_on),
             resource_hints=node.resource_hints,
         )
-        
+
         return self._queue.enqueue_task(task_spec)
 
 
