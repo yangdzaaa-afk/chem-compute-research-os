@@ -87,6 +87,50 @@ def complete(runner: LocalResultRunner, run_id: str) -> None:
     runner.advance_to_completed(run_id)
 
 
+@pytest.mark.parametrize("engine_family", [None, "vasp"])
+def test_campaign_filter_precedes_dispatch_limit(chain: tuple, engine_family: str | None) -> None:
+    orchestrator, queue, _, (vasp, gaussian), context = chain
+    target_nodes = tuple(
+        CampaignDagNodeSpec(
+            node_id=f"target-{index}",
+            engine_family="vasp",
+            owner_package="chem_compute_vasp",
+            node_type="compute_task",
+            task_ref_id=f"task.target-{index}",
+            task_ref_type="local_test_task",
+        )
+        for index in range(2)
+    )
+    orchestrator.submit_campaign(
+        campaign_id="target",
+        graph_id="target-graph",
+        nodes=target_nodes,
+        authorization_ref=DomainRef(ref_type="authorization", ref_id="test.target.auth"),
+        decision_package_ref=DomainRef(ref_type="research_decision", ref_id="test.target.decision"),
+    )
+    # The older campaign's A stays first in the global queue across both calls.
+    for index in range(2):
+        (receipt,) = orchestrator.dispatch_ready_tasks(
+            campaign_id="target",
+            engine_family=engine_family,
+            limit=1,
+        )
+        assert isinstance(receipt, RunnerDispatchReceipt)
+        assert receipt.task_id == f"target.target-{index}"
+        assert queue.get_task("campaign.A").state == QueueTaskState.READY
+    assert len(vasp.submissions) == 2
+    assert gaussian.submissions == []
+    assert orchestrator.dispatch_ready_tasks(campaign_id="target", limit=1) == ()
+    assert orchestrator.get_campaign_status(**context).pending_tasks == 2
+
+
+def test_campaign_filter_with_no_match_leaves_other_tasks_ready(chain: tuple) -> None:
+    orchestrator, queue, _, (vasp, gaussian), _ = chain
+    assert orchestrator.dispatch_ready_tasks(campaign_id="missing", limit=1) == ()
+    assert queue.get_task("campaign.A").state == QueueTaskState.READY
+    assert vasp.submissions == gaussian.submissions == []
+
+
 def test_two_engines_progress_only_through_orchestrator(chain: tuple) -> None:
     orchestrator, queue, _, (vasp, gaussian), context = chain
     status = orchestrator.get_campaign_status(**context)

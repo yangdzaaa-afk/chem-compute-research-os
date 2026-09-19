@@ -165,14 +165,20 @@ class CampaignQueueOrchestrator:
         Returns:
             Tuple of dispatch receipts or failures
         """
+        # The existing queue port cannot filter by campaign. Read the current
+        # ready set before applying the campaign filter, or unrelated tasks at
+        # the head of the queue can indefinitely starve the requested campaign.
+        fetch_limit = limit
+        if campaign_id is not None:
+            fetch_limit = max(limit, self._queue.get_metrics().ready_count)
         ready_tasks = self._queue.get_ready_tasks(
             engine_family=engine_family,
-            limit=limit,
+            limit=fetch_limit,
         )
 
         # Filter by campaign if specified
         if campaign_id is not None:
-            ready_tasks = tuple(t for t in ready_tasks if t.spec.campaign_id == campaign_id)
+            ready_tasks = tuple(t for t in ready_tasks if t.spec.campaign_id == campaign_id)[:limit]
 
         results: list[RunnerDispatchReceipt | RunnerDispatchFailure] = []
 
