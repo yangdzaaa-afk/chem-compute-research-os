@@ -1054,3 +1054,10 @@ B:\Chem_Compute\.venv-main\Scripts\python.exe examples/campaign_queue_replay_dem
 - Result: `63 passed`; format, compile, and diff checks passed. Ruff reported only pre-existing `RUF022` in the large core export list and pre-existing `RUF001` for a Chinese full-width comma in ML evaluation text after this checkpoint's new import and `SIM102` findings were fixed.
 - Coverage: all four parser entrypoints accept a `RunHandle`, inherit its canonical RDP/TaskGraph/task/submission/run identity, accept matching explicit context, and reject task/context/chain drift; fixture replay without identity remains supported.
 - Evidence ceiling: local source-backed engineering validation only. This does not prove persistent shared production authority, real engine execution, scientific success, claim release, or production promotion.
+
+## TEST-0789 TASK-0212 router internal-scope authority boundary checkpoint
+
+- Command: `B:\Chem_Compute\.venv-main\Scripts\python.exe tools/run_focused_tests.py --no-install packages/chem_compute_core/tests/test_project_mcp_router.py -k "forged_internal_scope or real_persistent_composite_authority or parser_and_qualification_without_persistent_authority"`; touched Ruff check/format; `git diff --check`.
+- Result: `5 passed`; caller-supplied `_internal_execution_scope=True` is rejected before handler execution, while persistent composite authority and parser/qualification fail-closed cases remain green.
+- Coverage: the public router cannot forge the trusted internal delegation scope; the only internal delegation path uses the process-local context manager.
+- Evidence ceiling: local source-backed security/authority validation only. This does not prove remote execution, scientific success, claim release, or production promotion.

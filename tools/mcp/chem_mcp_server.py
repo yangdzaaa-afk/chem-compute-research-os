@@ -1449,7 +1449,9 @@ def chem_compute_call_tool(arguments: JsonDict) -> JsonDict:
     if effective_decision_context is None:
         effective_decision_context = active_decision_context()
     canonical_target_tool = normalize_tool_call_name(server, raw_tool, tools)
-    internal_scope = bool(arguments.get("_internal_execution_scope"))
+    # Internal delegation is carried by the process-local contextvar.  A
+    # caller-supplied argument must never be able to forge this trust boundary.
+    internal_scope = internal_execution_scope_active()
     if (
         canonical_target_tool in tools
         and not internal_scope
@@ -1479,7 +1481,6 @@ def chem_compute_call_tool(arguments: JsonDict) -> JsonDict:
             )
     target_arguments = dict(arguments.get("arguments") or {})
     target_arguments.pop("decision_context", None)
-    target_arguments.pop("_internal_execution_scope", None)
     scope = (
         internal_execution_scope()
         if internal_scope
@@ -1781,14 +1782,14 @@ def lifecycle_delegate_tool(
     tool: str,
     arguments: JsonDict,
 ) -> JsonDict:
-    delegated = chem_compute_call_tool(
-        {
-            "server": server,
-            "tool": tool,
-            "arguments": arguments,
-            "_internal_execution_scope": True,
-        }
-    )
+    with internal_execution_scope():
+        delegated = chem_compute_call_tool(
+            {
+                "server": server,
+                "tool": tool,
+                "arguments": arguments,
+            }
+        )
     return {
         "server": delegated.get("server", server),
         "tool": delegated.get("canonical_tool") or tool,

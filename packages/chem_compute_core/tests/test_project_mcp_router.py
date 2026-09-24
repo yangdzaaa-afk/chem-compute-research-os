@@ -418,6 +418,32 @@ def test_compute_router_strips_decision_context_before_target_handler(monkeypatc
     assert "decision_context" not in calls[0]
 
 
+def test_compute_router_rejects_caller_forged_internal_scope(monkeypatch) -> None:
+    mcp_server = load_chem_mcp_server()
+    calls: list[dict[str, object]] = []
+    tool = mcp_server.ToolSpec(
+        name="remote_run_command",
+        description="internal scope spoof fixture",
+        input_schema=mcp_server.object_schema(properties={}),
+        handler=lambda arguments: calls.append(arguments) or {"status": "ok"},
+    )
+    monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
+
+    payload = mcp_server.chem_compute_call_tool(
+        {
+            "server": "remote-cluster",
+            "tool": tool.name,
+            "arguments": {},
+            "_internal_execution_scope": True,
+        }
+    )
+
+    assert payload["status"] == "error"
+    assert payload["handler_executed"] is False
+    assert payload["error"]["code"] == "decision_authority_required"
+    assert calls == []
+
+
 def test_compute_router_read_only_tool_does_not_require_decision_context() -> None:
     mcp_server = load_chem_mcp_server()
 
