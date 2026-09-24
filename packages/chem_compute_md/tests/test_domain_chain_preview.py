@@ -93,7 +93,7 @@ def _system_preparation_request(**overrides: Any) -> md.MdSystemPreparationReque
         "task_graph_ref": backend_preview.task_graph_ref,
         "task_node_ref": "node.md.system.fixture",
         "task_family_decision": "diffusion",
-        "method_profile_ref": "method-profile.md.diffusion.fixture.v1",
+        "method_profile_ref": "md.method.profile.v1",
         "method_profile_sha256": "a" * 64,
         "scientific_system": _scientific_system(),
         "coordinate_set_ref": DomainRef(
@@ -134,7 +134,11 @@ def _resolved_decision_binding(**fields: Any) -> ScientificDecisionBinding:
 
 
 def _decision_context(
-    *, force_field_ref: str = "forcefield.md.opls.fixture"
+    *,
+    force_field_ref: str = "forcefield.md.opls.fixture",
+    method_profile_ref: str = "md.method.profile.v1",
+    modeling_force_field_ref: str = "forcefield.md.opls.fixture",
+    modeling_topology_ref: str = "artifact.fixture.md.system.top",
 ) -> ScientificDecisionContext:
     consumption = ScientificDecisionConsumption.issue(
         research_decision_package=_resolved_decision_binding(
@@ -157,7 +161,7 @@ def _decision_context(
             payload={
                 "method_decision_id": "method-decision.md.fixture",
                 "selected_workflow_ref": "workflow.md.diffusion.fixture",
-                "method_profile_ref": "md.method.profile.v1",
+                "method_profile_ref": method_profile_ref,
             },
         ),
         modeling_decision=_resolved_decision_binding(
@@ -168,6 +172,10 @@ def _decision_context(
             payload={
                 "modeling_decision_id": "modeling-decision.md.fixture",
                 "selected_workflow_ref": "workflow.md.diffusion.fixture",
+                "md_system_model": {
+                    "topology_ref": modeling_topology_ref,
+                    "force_field_ref": modeling_force_field_ref,
+                },
             },
         ),
         parameter_decision_sets=(
@@ -180,7 +188,7 @@ def _decision_context(
                     "parameter_decision_set_id": "parameter-decision-set.md.fixture",
                     "selected_workflow_ref": "workflow.md.diffusion.fixture",
                     "domain": "md",
-                    "parameter_values": {"md.force_field_ref": force_field_ref},
+                    "parameter_values": {"parameter.md.force_field": force_field_ref},
                 },
             ),
         ),
@@ -372,7 +380,7 @@ def test_md_system_preparation_preview_keeps_system_local_and_not_simulation_rea
     assert preview.preview_id == "md-system.diffusion.fixture.preview"
     assert preview.system_ref == "system.md.li-electrolyte.fixture"
     assert preview.task_family == "diffusion"
-    assert preview.method_profile_ref == "method-profile.md.diffusion.fixture.v1"
+    assert preview.method_profile_ref == "md.method.profile.v1"
     assert preview.topology_asset_refs == ["artifact.fixture.md.system.top"]
     assert preview.coordinate_asset_refs == ["artifact.fixture.md.system.pdb"]
     assert preview.solvent_model_ref == "solvent-model.md.none.fixture"
@@ -858,4 +866,77 @@ def test_md_input_consumes_authoritative_force_field_parameter() -> None:
             method_decision_ref="method-decision.md.fixture",
             modeling_decision_ref="modeling-decision.md.fixture",
             parameter_decision_set_refs=["parameter-decision-set.md.fixture"],
+        )
+
+    context = _decision_context()
+    system = md.prepare_md_system_preview(
+        _system_preparation_request(
+            method_decision_ref=context.method_decision_ref,
+            modeling_decision_ref=context.modeling_decision_ref,
+            parameter_decision_set_refs=list(context.parameter_decision_set_refs),
+            decision_context=context,
+        )
+    )
+    with pytest.raises(ValueError, match="force_field_ref does not match the authoritative"):
+        md.MdProtocolPreviewRequest(
+            request_id="md-protocol.authority-drift.fixture",
+            system_preparation_preview=system,
+            backend_preview=_backend_preview(),
+            force_field_ref="forcefield.md.other",
+            ensemble="NVT",
+            temperature_k=298.15,
+            timestep_fs=2.0,
+            duration_ps=50.0,
+            resource_envelope=md.MdResourceEnvelope(
+                runner_profile_ref="runner.md.openmm.local.v1",
+                node_count=1,
+                task_count=1,
+                cpu_cores=4,
+                gpu_count=0,
+                walltime_minutes=30,
+                stop_conditions=["walltime_limit"],
+            ),
+            trajectory_expectations=[
+                md.MdTrajectoryExpectation(
+                    artifact_role="trajectory",
+                    format_ref="dcd",
+                    sampling_ref="sampling.md.diffusion.fixture",
+                )
+            ],
+            decision_context=context,
+        )
+
+
+def test_md_input_rejects_authoritative_method_or_modeling_drift() -> None:
+    context = _decision_context(method_profile_ref="md.method.profile.other.v1")
+    with pytest.raises(ValueError, match="does not match the authoritative method decision"):
+        _system_preparation_request(
+            decision_context=context,
+            research_decision_package_ref=context.research_decision_package_ref,
+            task_graph_ref=context.task_graph_ref,
+            method_decision_ref=context.method_decision_ref,
+            modeling_decision_ref=context.modeling_decision_ref,
+            parameter_decision_set_refs=list(context.parameter_decision_set_refs),
+        )
+
+    context = _decision_context(modeling_force_field_ref="forcefield.md.other")
+    with pytest.raises(ValueError, match="does not match the authoritative modeling decision"):
+        _system_preparation_request(
+            decision_context=context,
+            research_decision_package_ref=context.research_decision_package_ref,
+            task_graph_ref=context.task_graph_ref,
+            method_decision_ref=context.method_decision_ref,
+            modeling_decision_ref=context.modeling_decision_ref,
+            parameter_decision_set_refs=list(context.parameter_decision_set_refs),
+        )
+
+    context = _decision_context(modeling_topology_ref="artifact.fixture.md.system.other")
+    with pytest.raises(ValueError, match="topology assets do not match the authoritative"):
+        _system_preparation_request(
+            decision_context=context,
+            research_decision_package_ref=context.research_decision_package_ref,
+            task_graph_ref=context.task_graph_ref,
+            method_decision_ref=context.method_decision_ref,
+            modeling_decision_ref=context.modeling_decision_ref,
+            parameter_decision_set_refs=list(context.parameter_decision_set_refs),
         )

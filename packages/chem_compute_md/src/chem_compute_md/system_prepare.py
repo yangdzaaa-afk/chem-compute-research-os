@@ -5,6 +5,7 @@ from chem_compute_core.contracts import (
     EngineFamily,
     EvidenceLevel,
     GateStatus,
+    ScientificDecisionConsumption,
     ScientificDecisionContext,
     ScientificSystem,
     TopologyReviewPacket,
@@ -103,15 +104,12 @@ class MdSystemPreparationRequest(BaseModel):
                 parameter_decision_set_refs=self.parameter_decision_set_refs,
             )
             consumption = self.decision_context.require_decision_consumption(EngineFamily.MD)
-            authoritative_values = consumption.parameter_values_for_engine(EngineFamily.MD)
-            authoritative_force_field = authoritative_values.get("md.force_field_ref")
-            if (
-                authoritative_force_field is not None
-                and authoritative_force_field != self.force_field_ref
-            ):
-                raise MdQualificationBoundaryError(
-                    "MD force_field_ref does not match authoritative parameter decisions"
-                )
+            validate_md_decision_inputs(
+                consumption,
+                method_profile_ref=self.method_profile_ref,
+                force_field_ref=self.force_field_ref,
+                topology_asset_refs=self.topology_asset_refs,
+            )
         return self
 
 
@@ -254,6 +252,44 @@ def prepare_md_system_preview(
         system_asset_ready=topology_complete and not blockers,
         source_refs=list(request.source_refs),
     )
+
+
+def validate_md_decision_inputs(
+    consumption: ScientificDecisionConsumption,
+    *,
+    method_profile_ref: str,
+    force_field_ref: str,
+    topology_asset_refs: list[str],
+) -> None:
+    if consumption.method_decision.payload.get("method_profile_ref") != method_profile_ref:
+        raise MdQualificationBoundaryError(
+            "MD method_profile_ref does not match the authoritative method decision"
+        )
+
+    md_system_model = consumption.modeling_decision.payload.get("md_system_model")
+    if (
+        not isinstance(md_system_model, dict)
+        or md_system_model.get("force_field_ref") != force_field_ref
+    ):
+        raise MdQualificationBoundaryError(
+            "MD force_field_ref does not match the authoritative modeling decision"
+        )
+    topology_ref = md_system_model.get("topology_ref")
+    if not isinstance(topology_ref, str) or topology_ref not in topology_asset_refs:
+        raise MdQualificationBoundaryError(
+            "MD topology assets do not match the authoritative modeling decision"
+        )
+
+    parameter_values = consumption.parameter_values_for_engine(EngineFamily.MD)
+    force_field_values = [
+        parameter_values[key]
+        for key in ("parameter.md.force_field", "md.force_field_ref")
+        if key in parameter_values
+    ]
+    if not force_field_values or any(value != force_field_ref for value in force_field_values):
+        raise MdQualificationBoundaryError(
+            "MD force_field_ref does not match authoritative parameter decisions"
+        )
 
 
 def _topology_complete(topology: TopologyReviewPacket) -> bool:

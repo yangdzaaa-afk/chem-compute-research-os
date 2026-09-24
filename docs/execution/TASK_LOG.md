@@ -1,5 +1,12 @@
 # Task Log
 
+## TASK-0212 MD three-decision input binding checkpoint
+
+- Status: completed as a no-real-compute MD input-contract checkpoint.
+- Implementation: decision-bound MD system preparation and protocol compilation now require the authoritative MethodDecision method profile, ModelingDecision force-field/topology binding, and ParameterDecisionSet `parameter.md.force_field`; the mismatch between that canonical parameter key and the prior lookup is fixed.
+- Validation: `TEST-0796` records the MD domain-chain suite (`14 passed`), Ruff check, test-file formatting, and source compilation. Source-file format drift was reproduced on the unchanged HEAD versions.
+- Boundary: this only validates MD preview input consistency. It does not consume every MD parameter, create final engine bytes/materialize them, validate long sampling, or establish scientific success or production readiness.
+
 ## TASK-0212 single-snapshot authority handoff
 
 - Status: completed as a no-real-compute router authority checkpoint within the in-progress decision-authority capability slice.

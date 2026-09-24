@@ -19,7 +19,10 @@ from chem_compute_md.backend_select import (
     MdBackendPreviewRequest,
     preview_md_backend,
 )
-from chem_compute_md.system_prepare import MdSystemPreparationPreview
+from chem_compute_md.system_prepare import (
+    MdSystemPreparationPreview,
+    validate_md_decision_inputs,
+)
 from chem_compute_md.task_families import (
     FORBIDDEN_OUTPUTS,
     FORBIDDEN_SIDE_EFFECTS,
@@ -188,20 +191,20 @@ class MdProtocolPreviewRequest(BaseModel):
                 raise MdQualificationBoundaryError(
                     "MD protocol decision context package ref does not match previews"
                 )
-            if self.decision_context.task_graph_ref != self.system_preparation_preview.task_graph_ref:
+            if (
+                self.decision_context.task_graph_ref
+                != self.system_preparation_preview.task_graph_ref
+            ):
                 raise MdQualificationBoundaryError(
                     "MD protocol decision context task graph ref does not match previews"
                 )
             consumption = self.decision_context.require_decision_consumption(EngineFamily.MD)
-            authoritative_values = consumption.parameter_values_for_engine(EngineFamily.MD)
-            authoritative_force_field = authoritative_values.get("md.force_field_ref")
-            if (
-                authoritative_force_field is not None
-                and authoritative_force_field != self.force_field_ref
-            ):
-                raise MdQualificationBoundaryError(
-                    "MD force_field_ref does not match authoritative parameter decisions"
-                )
+            validate_md_decision_inputs(
+                consumption,
+                method_profile_ref=self.system_preparation_preview.method_profile_ref,
+                force_field_ref=self.force_field_ref,
+                topology_asset_refs=self.system_preparation_preview.topology_asset_refs,
+            )
         return self
 
 
@@ -548,6 +551,7 @@ def _unsupported_trajectory_formats(request: MdProtocolPreviewRequest) -> bool:
         and expectation.format_ref.casefold() not in supported_formats
         for expectation in request.trajectory_expectations
     )
+
 
 __all__ = [
     "MdBackendPreview",
