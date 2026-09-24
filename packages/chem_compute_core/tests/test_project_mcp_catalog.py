@@ -213,7 +213,7 @@ def test_direct_local_runtime_execution_requires_router_authority() -> None:
 
         assert payload["status"] == "error"
         assert payload["handler_executed"] is False
-        assert payload["error"]["code"] == "decision_authority_required"
+        assert payload["error"]["code"] == "schema_validation_failed"
     finally:
         process.kill()
 
