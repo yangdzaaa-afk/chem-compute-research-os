@@ -13,6 +13,7 @@ from chem_compute_core.contracts import (
     GateStatus,
     ParserReceipt,
     ParsedResult,
+    QualificationResult,
     ProvenanceEvent,
     ProvenanceEventKind,
     Severity,
@@ -35,6 +36,7 @@ _SUPPORTED_UNIT_SYSTEMS = {"md_fixture_units"}
 class MdTrajectoryIndexPackage(BaseModel):
     parsed_result: ParsedResult
     parser_receipt: ParserReceipt
+    qualification_result: QualificationResult
     trajectory_quality_gate: GateResult
     provenance_event: ProvenanceEvent
     evidence_record: EvidenceRecord
@@ -119,9 +121,19 @@ def index_md_trajectory_fixture(
         status=gate.status,
         limitations=evidence.limitations,
     )
+    qualification_result = QualificationResult.issue(
+        parser_receipt=parser_receipt,
+        qualification_gate_refs=[DomainRef(ref_id=gate.gate_id, ref_type="gate_result")],
+        evidence_ref=evidence.ref(),
+        evidence_level=evidence.level,
+        claim_eligibility_ceiling=evidence.claim_eligibility,
+        status=gate.status,
+        limitations=[*evidence.limitations, "scientific qualification was not performed"],
+    )
     return MdTrajectoryIndexPackage(
         parsed_result=parsed_result,
         parser_receipt=parser_receipt,
+        qualification_result=qualification_result,
         trajectory_quality_gate=gate,
         provenance_event=provenance,
         evidence_record=evidence,
