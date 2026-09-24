@@ -1551,6 +1551,18 @@ class CanonicalExecutionChain(BaseModel):
         qualification_result_ref: DomainRef | None = None,
     ) -> CanonicalExecutionChain:
         """Return a new chain after appending immutable downstream stage refs."""
+        if (
+            parser_receipt_ref is not None
+            and self.parser_receipt_ref is not None
+            and parser_receipt_ref != self.parser_receipt_ref
+        ):
+            raise ValueError("parser_receipt_ref is already bound to this chain")
+        if (
+            qualification_result_ref is not None
+            and self.qualification_result_ref is not None
+            and qualification_result_ref != self.qualification_result_ref
+        ):
+            raise ValueError("qualification_result_ref is already bound to this chain")
         return self.issue(
             research_decision_package_ref=self.research_decision_package_ref,
             task_graph_ref=self.task_graph_ref,

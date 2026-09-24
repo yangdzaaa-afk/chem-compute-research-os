@@ -74,3 +74,19 @@ def test_canonical_execution_chain_rejects_qualification_without_parser() -> Non
             run_ref=_ref("run-1", "run"),
             qualification_result_ref=_ref("qualification-1", "qualification_result"),
         )
+
+
+def test_canonical_execution_chain_rejects_stage_rebinding() -> None:
+    parsed = _chain().with_stage(
+        parser_receipt_ref=_ref("parser-1", "parser_receipt"),
+    )
+    qualified = parsed.with_stage(
+        qualification_result_ref=_ref("qualification-1", "qualification_result"),
+    )
+
+    with pytest.raises(ValueError, match="parser_receipt_ref is already bound"):
+        parsed.with_stage(parser_receipt_ref=_ref("parser-2", "parser_receipt"))
+    with pytest.raises(ValueError, match="qualification_result_ref is already bound"):
+        qualified.with_stage(
+            qualification_result_ref=_ref("qualification-2", "qualification_result")
+        )
