@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from chem_compute_core.contracts import (
@@ -7,6 +8,11 @@ from chem_compute_core.contracts import (
     EngineFamily,
     EvidenceLevel,
     ScientificDecisionContext,
+    DecisionBoundInputManifest,
+)
+from chem_compute_core.input_manifest import (
+    compiled_input_file_binding,
+    issue_decision_bound_input_manifest,
 )
 from pydantic import BaseModel, Field, model_validator
 
@@ -93,6 +99,8 @@ class MlInputObjectPreview(BaseModel):
     canonical_object_ref: DomainRef
     coordinate_set_ref: DomainRef
     method_decision_ref: str
+    modeling_decision_ref: str | None = None
+    parameter_decision_set_refs: list[str] = Field(default_factory=list)
     method_profile_ref: str
     method_profile_engine_family: EngineFamily = EngineFamily.ML
     method_profile_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
@@ -116,6 +124,7 @@ class MlInputObjectPreview(BaseModel):
     side_effect_level: str = "P0"
     evidence_level: EvidenceLevel = EvidenceLevel.DRY_RUN
     source_refs: list[str] = Field(default_factory=list)
+    decision_bound_input_manifest: DecisionBoundInputManifest | None = None
     forbidden_outputs: list[str] = Field(default_factory=lambda: sorted(FORBIDDEN_OUTPUTS))
     forbidden_side_effects: list[str] = Field(
         default_factory=lambda: sorted(FORBIDDEN_SIDE_EFFECTS)
@@ -169,6 +178,15 @@ class MlInputObjectPreview(BaseModel):
             raise MlQualificationBoundaryError(
                 "blocked ML input previews cannot be marked ready"
             )
+        if self.decision_bound_input_manifest is not None:
+            if self.decision_bound_input_manifest.engine_family != EngineFamily.ML:
+                raise MlQualificationBoundaryError(
+                    "ML input manifest must use the ML engine family"
+                )
+            if self.decision_bound_input_manifest.candidate_ref != self.preview_id:
+                raise MlQualificationBoundaryError(
+                    "ML input manifest candidate ref does not match preview"
+                )
         return self
 
 
@@ -176,8 +194,39 @@ def prepare_ml_input_object_preview(
     request: MlInputObjectPreviewRequest,
 ) -> MlInputObjectPreview:
     blockers = _input_blockers(request)
+    preview_id = f"{request.request_id}.preview"
+    decision_bound_input_manifest = None
+    if request.decision_context is not None:
+        compiled_payload = json.dumps(
+            {
+                "research_question_ref": request.research_question_ref,
+                "canonical_object_ref": request.canonical_object_ref.model_dump(mode="json"),
+                "coordinate_set_ref": request.coordinate_set_ref.model_dump(mode="json"),
+                "dataset_snapshot": request.dataset_snapshot.model_dump(mode="json"),
+                "target_spec": request.target_spec,
+                "feature_spec": request.feature_spec,
+                "split_spec": request.split_spec,
+                "benchmark_suite_ref": request.benchmark_suite_ref,
+            },
+            default=_json_default,
+            ensure_ascii=True,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        decision_bound_input_manifest = issue_decision_bound_input_manifest(
+            engine_family=EngineFamily.ML,
+            candidate_ref=preview_id,
+            decision_context=request.decision_context,
+            files=(
+                compiled_input_file_binding(
+                    relative_path="ml-input-preview.json",
+                    role="ml_compiled_input_object",
+                    content=compiled_payload,
+                ),
+            ),
+        )
     return MlInputObjectPreview(
-        preview_id=f"{request.request_id}.preview",
+        preview_id=preview_id,
         request_id=request.request_id,
         research_decision_package_ref=request.research_decision_package_ref,
         research_question_ref=request.research_question_ref,
@@ -186,6 +235,8 @@ def prepare_ml_input_object_preview(
         canonical_object_ref=request.canonical_object_ref,
         coordinate_set_ref=request.coordinate_set_ref,
         method_decision_ref=request.method_decision_ref,
+        modeling_decision_ref=request.modeling_decision_ref,
+        parameter_decision_set_refs=list(request.parameter_decision_set_refs),
         method_profile_ref=request.method_profile_ref,
         method_profile_sha256=request.method_profile_sha256,
         dataset_ref=request.dataset_snapshot.dataset_id,
@@ -200,6 +251,7 @@ def prepare_ml_input_object_preview(
         dataset_validated=not blockers,
         input_object_ready=not blockers,
         source_refs=list(request.source_refs),
+        decision_bound_input_manifest=decision_bound_input_manifest,
     )
 
 
@@ -255,6 +307,13 @@ def _normalize_split_refs(value: Any) -> dict[str, str]:
                 normalized[str(split_name)] = str(split_ref)
         return normalized
     return {}
+
+
+def _json_default(value: object) -> object:
+    model_dump = getattr(value, "model_dump", None)
+    if callable(model_dump):
+        return model_dump(mode="json")
+    raise TypeError(f"unsupported ML input payload value: {type(value).__name__}")
 
 
 def _next_actions(blockers: list[str]) -> list[str]:

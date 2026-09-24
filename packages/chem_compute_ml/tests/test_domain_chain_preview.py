@@ -5,7 +5,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from chem_compute_core.contracts import DomainRef, FailureRecord, GateStatus
+from chem_compute_core.contracts import (
+    DomainRef,
+    FailureRecord,
+    GateStatus,
+    ScientificDecisionBinding,
+    ScientificDecisionConsumption,
+    ScientificDecisionContext,
+)
 from pydantic import ValidationError
 
 import chem_compute_core as core
@@ -86,6 +93,105 @@ def _input_preview() -> ml.MlInputObjectPreview:
             },
             benchmark_suite_ref="benchmark-suite.ml.fixture",
             source_refs=["DESIGN-DOC-0075", "PLAN-B011"],
+        )
+    )
+
+
+def _decision_bound_input_preview() -> ml.MlInputObjectPreview:
+    context = ScientificDecisionContext(
+        research_decision_package_ref="rdp.ml.screen.fixture",
+        research_decision_package_version=1,
+        research_decision_package_sha256="a" * 64,
+        method_decision_ref="method-decision.ml.screen.fixture",
+        method_decision_version=1,
+        method_decision_sha256="b" * 64,
+        modeling_decision_ref="modeling-decision.ml.screen.fixture",
+        modeling_decision_version=1,
+        modeling_decision_sha256="c" * 64,
+        parameter_decision_set_refs=("parameter-decision-set.ml.screen.fixture",),
+        parameter_decision_set_versions=(1,),
+        parameter_decision_set_sha256=("d" * 64,),
+        task_graph_ref="task-graph.ml.fixture",
+        task_center_admission_ref="admission.ml.fixture",
+        state_center_snapshot_ref="research_task_authority:admission.ml.fixture:r1",
+        state_center_snapshot_sha256="e" * 64,
+        decision_consumption=ScientificDecisionConsumption.issue(
+            research_decision_package=ScientificDecisionBinding(
+                decision_kind="research_decision_package",
+                decision_ref="rdp.ml.screen.fixture",
+                version=1,
+                content_sha256="a" * 64,
+                payload={
+                    "research_decision_package_id": "rdp.ml.screen.fixture",
+                    "method_decision_ref": "method-decision.ml.screen.fixture",
+                    "modeling_decision_ref": "modeling-decision.ml.screen.fixture",
+                    "parameter_decision_set_refs": ["parameter-decision-set.ml.screen.fixture"],
+                },
+            ),
+            method_decision=ScientificDecisionBinding(
+                decision_kind="method_decision",
+                decision_ref="method-decision.ml.screen.fixture",
+                version=1,
+                content_sha256="b" * 64,
+                payload={
+                    "method_decision_id": "method-decision.ml.screen.fixture",
+                    "selected_workflow_ref": "workflow.ml.screen.fixture",
+                    "method_profile_ref": "ml.fixture.active-learning.v1@1.0.0",
+                },
+            ),
+            modeling_decision=ScientificDecisionBinding(
+                decision_kind="modeling_decision",
+                decision_ref="modeling-decision.ml.screen.fixture",
+                version=1,
+                content_sha256="c" * 64,
+                payload={
+                    "modeling_decision_id": "modeling-decision.ml.screen.fixture",
+                    "selected_workflow_ref": "workflow.ml.screen.fixture",
+                },
+            ),
+            parameter_decision_sets=(
+                ScientificDecisionBinding(
+                    decision_kind="parameter_decision_set",
+                    decision_ref="parameter-decision-set.ml.screen.fixture",
+                    version=1,
+                    content_sha256="d" * 64,
+                    payload={
+                        "parameter_decision_set_id": "parameter-decision-set.ml.screen.fixture",
+                        "selected_workflow_ref": "workflow.ml.screen.fixture",
+                        "domain": "ml",
+                        "parameter_values": {"ml.benchmark_suite_ref": "benchmark-suite.ml.fixture"},
+                    },
+                ),
+            ),
+        ),
+    )
+    return ml.prepare_ml_input_object_preview(
+        ml.MlInputObjectPreviewRequest(
+            request_id="ml-input.manifest.fixture",
+            research_decision_package_ref="rdp.ml.screen.fixture",
+            research_question_ref="rq.ml.screen.fixture",
+            task_graph_ref="task-graph.ml.fixture",
+            task_family_decision="active_learning",
+            canonical_object_ref=DomainRef(
+                ref_id="canonical-structure.ml.screen.fixture",
+                ref_type="canonical_structure",
+            ),
+            coordinate_set_ref=DomainRef(
+                ref_id="coordinates.ml.screen.fixture",
+                ref_type="coordinate_set",
+            ),
+            method_decision_ref="method-decision.ml.screen.fixture",
+            modeling_decision_ref="modeling-decision.ml.screen.fixture",
+            parameter_decision_set_refs=["parameter-decision-set.ml.screen.fixture"],
+            method_profile_ref="ml.fixture.active-learning.v1@1.0.0",
+            method_profile_sha256="a" * 64,
+            dataset_snapshot=_dataset_snapshot(),
+            target_spec={"column": "target", "unit": "eV", "optimization_direction": "minimize"},
+            feature_spec={"feature_family": "scalar_fixture", "columns": ["feature"]},
+            split_spec={"strategy": "fixed_column", "split_refs": _dataset_snapshot().split_refs},
+            benchmark_suite_ref="benchmark-suite.ml.fixture",
+            source_refs=["source.ml.fixture"],
+            decision_context=context,
         )
     )
 
@@ -480,3 +586,36 @@ def test_ml_final_input_approval_consumes_only_bound_core_decisions() -> None:
     assert "final_input_approval_candidate_content_mismatch" in changed_content.blockers
     assert changed_dataset.status == GateStatus.FAIL
     assert "final_input_approval_candidate_content_mismatch" in changed_dataset.blockers
+
+
+def test_ml_decision_bound_manifest_is_required_when_preview_is_decision_bound() -> None:
+    preview = _decision_bound_input_preview()
+    manifest = preview.decision_bound_input_manifest
+    assert manifest is not None
+    assert [item.relative_path for item in manifest.files] == ["ml-input-preview.json"]
+
+    base_approval = _final_input_approval(preview)
+    request = base_approval.request.model_copy(
+        update={
+            "input_candidate_sha256": manifest.candidate_sha256,
+            "compiled_input_manifest": manifest,
+            "modeling_decision_ref": DomainRef(
+                ref_id=preview.modeling_decision_ref,
+                ref_type="modeling_decision",
+            ),
+            "parameter_decision_set_refs": [
+                DomainRef(ref_id=ref, ref_type="parameter_decision_set")
+                for ref in preview.parameter_decision_set_refs
+            ],
+        }
+    )
+    approval = core.evaluate_final_input_approval(request)
+    accepted = ml.validate_ml_final_input_approval(preview, approval)
+    assert accepted.status == GateStatus.PASS, accepted.blockers
+
+    without_manifest = core.evaluate_final_input_approval(
+        approval.request.model_copy(update={"compiled_input_manifest": None})
+    )
+    blocked = ml.validate_ml_final_input_approval(preview, without_manifest)
+    assert blocked.status == GateStatus.FAIL
+    assert "ml_compiled_input_manifest_required" in blocked.blockers

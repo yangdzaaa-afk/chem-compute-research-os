@@ -22,6 +22,12 @@ def validate_ml_final_input_approval(
     except (AttributeError, TypeError, ValidationError, ValueError):
         return _binding_gate(["invalid_ml_input_candidate"])
 
+    manifest = checked_preview.decision_bound_input_manifest
+    candidate_sha256 = (
+        manifest.candidate_sha256
+        if manifest is not None
+        else final_input_candidate_sha256(checked_preview)
+    )
     gate = validate_final_input_approval_for_candidate(
         decision=decision,
         engine_family=EngineFamily.ML,
@@ -29,7 +35,7 @@ def validate_ml_final_input_approval(
             ref_id=checked_preview.preview_id,
             ref_type="ml_input_object_preview",
         ),
-        input_candidate_sha256=final_input_candidate_sha256(checked_preview),
+        input_candidate_sha256=candidate_sha256,
     )
     if gate.status != GateStatus.PASS or decision is None:
         return gate
@@ -39,6 +45,11 @@ def validate_ml_final_input_approval(
     )
     request = checked_decision.request
     blockers: list[str] = []
+    if manifest is not None:
+        if request.compiled_input_manifest is None:
+            blockers.append("ml_compiled_input_manifest_required")
+        elif request.compiled_input_manifest != manifest:
+            blockers.append("ml_compiled_input_manifest_mismatch")
     if request.canonical_object_ref != checked_preview.canonical_object_ref:
         blockers.append("ml_canonical_object_mismatch")
     if request.coordinate_set_ref != checked_preview.coordinate_set_ref:
