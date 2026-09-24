@@ -5,6 +5,7 @@ import importlib.util
 import json
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from _mcp_test_helpers import (
@@ -593,6 +594,176 @@ def test_compute_router_authority_readback_requires_configured_resolver(monkeypa
             "arguments": {},
         }
     )
+    assert payload["status"] == "error"
+    assert payload["handler_executed"] is False
+    assert payload["error"]["code"] == "decision_authority_unresolved"
+    assert calls == []
+
+
+class _PersistentRouterDecisionResolver:
+    def __init__(self, store: object) -> None:
+        self.store = store
+
+    def resolve_decision_bundle(self, **kwargs: object) -> dict[str, object]:
+        return {
+            "research_decision_package": {
+                "record": SimpleNamespace(
+                    decision_ref=kwargs["research_decision_package_ref"],
+                    version=kwargs["research_decision_package_version"],
+                    content_sha256=kwargs["research_decision_package_sha256"],
+                    payload={
+                        "research_decision_package_id": "rdp-1",
+                        "method_decision_ref": "method-1",
+                        "modeling_decision_ref": "model-1",
+                        "parameter_decision_set_refs": ["params-1"],
+                    },
+                ),
+                "model": SimpleNamespace(
+                    model_dump=lambda **dump_kwargs: {
+                        "research_decision_package_id": "rdp-1"
+                    }
+                ),
+            },
+            "method_decision": {
+                "record": SimpleNamespace(
+                    decision_ref="method-1",
+                    version=1,
+                    content_sha256="b" * 64,
+                    payload={
+                        "method_decision_id": "method-1",
+                        "selected_workflow_ref": "workflow-1",
+                        "method_profile_ref": "method-profile-1",
+                    },
+                )
+            },
+            "modeling_decision": {
+                "record": SimpleNamespace(
+                    decision_ref="model-1",
+                    version=1,
+                    content_sha256="c" * 64,
+                    payload={
+                        "modeling_decision_id": "model-1",
+                        "selected_workflow_ref": "workflow-1",
+                    },
+                )
+            },
+            "parameter_decision_sets": [
+                {
+                    "record": SimpleNamespace(
+                        decision_ref="params-1",
+                        version=1,
+                        content_sha256="d" * 64,
+                        payload={
+                            "parameter_decision_set_id": "params-1",
+                            "selected_workflow_ref": "workflow-1",
+                            "domain": "md",
+                        },
+                    )
+                }
+            ],
+        }
+
+
+class _PersistentRouterTaskAuthority:
+    def __init__(self, store: object, *, graph_id: str = "graph-1") -> None:
+        self.store = store
+        self.graph_id = graph_id
+
+    def read_authority_snapshot(self, admission_id: str, **kwargs: object) -> object:
+        return SimpleNamespace(
+            admission=SimpleNamespace(
+                admission_id=admission_id,
+                research_decision_package_ref="rdp-1",
+            ),
+            research_decision_package=SimpleNamespace(
+                model_dump=lambda **dump_kwargs: {
+                    "research_decision_package_id": "rdp-1"
+                }
+            ),
+            task_graph=SimpleNamespace(
+                model_dump=lambda **dump_kwargs: {"task_graph_id": self.graph_id}
+            ),
+            revision=3,
+            payload_sha256="e" * 64,
+        )
+
+
+def _persistent_router_resolver(*, graph_id: str = "graph-1"):
+    from chem_compute_ops.persistent_task_authority import (
+        PersistentExecutionAuthorityResolver,
+        authority_snapshot_ref,
+    )
+
+    store = object()
+    decision_resolver = _PersistentRouterDecisionResolver(store)
+    task_authority = _PersistentRouterTaskAuthority(store, graph_id=graph_id)
+    resolver = PersistentExecutionAuthorityResolver(
+        decision_resolver=decision_resolver,
+        task_authority=task_authority,
+    )
+    context = _router_authority_context()
+    context["state_center_snapshot_ref"] = authority_snapshot_ref("admission-1", 3)
+    context["state_center_snapshot_sha256"] = "e" * 64
+    return resolver, context
+
+
+def test_compute_router_uses_real_persistent_composite_authority(monkeypatch) -> None:
+    mcp_server = load_chem_mcp_server()
+    resolver, context = _persistent_router_resolver()
+    calls: list[dict[str, object]] = []
+    tool = mcp_server.ToolSpec(
+        name="remote_run_command",
+        description="persistent authority fixture",
+        input_schema=mcp_server.object_schema(properties={}),
+        handler=lambda arguments: calls.append(arguments) or {"status": "ok"},
+    )
+    monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
+    mcp_server.configure_decision_authority_resolver(resolver.decision_resolver)
+    mcp_server.configure_task_authority_resolver(resolver)
+    try:
+        payload = mcp_server.chem_compute_call_tool(
+            {
+                "server": "remote-cluster",
+                "tool": tool.name,
+                "decision_context": context,
+                "arguments": {},
+            }
+        )
+    finally:
+        mcp_server.configure_decision_authority_resolver(None)
+        mcp_server.configure_task_authority_resolver(None)
+
+    assert payload["status"] == "ok"
+    assert payload["handler_executed"] is True
+    assert calls == [{}]
+
+
+def test_compute_router_blocks_real_persistent_composite_authority_drift(monkeypatch) -> None:
+    mcp_server = load_chem_mcp_server()
+    resolver, context = _persistent_router_resolver(graph_id="graph-other")
+    calls: list[dict[str, object]] = []
+    tool = mcp_server.ToolSpec(
+        name="remote_run_command",
+        description="persistent authority drift fixture",
+        input_schema=mcp_server.object_schema(properties={}),
+        handler=lambda arguments: calls.append(arguments) or {"status": "ok"},
+    )
+    monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
+    mcp_server.configure_decision_authority_resolver(resolver.decision_resolver)
+    mcp_server.configure_task_authority_resolver(resolver)
+    try:
+        payload = mcp_server.chem_compute_call_tool(
+            {
+                "server": "remote-cluster",
+                "tool": tool.name,
+                "decision_context": context,
+                "arguments": {},
+            }
+        )
+    finally:
+        mcp_server.configure_decision_authority_resolver(None)
+        mcp_server.configure_task_authority_resolver(None)
+
     assert payload["status"] == "error"
     assert payload["handler_executed"] is False
     assert payload["error"]["code"] == "decision_authority_unresolved"
