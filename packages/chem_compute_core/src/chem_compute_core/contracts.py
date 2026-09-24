@@ -1463,6 +1463,7 @@ class CanonicalExecutionContext(BaseModel):
     task_graph_ref: DomainRef
     task_ref: DomainRef
     submission_request_ref: DomainRef
+    run_ref: DomainRef | None = None
 
     @classmethod
     def issue(
@@ -1472,12 +1473,14 @@ class CanonicalExecutionContext(BaseModel):
         task_graph_ref: DomainRef,
         task_ref: DomainRef,
         submission_request_ref: DomainRef,
+        run_ref: DomainRef | None = None,
     ) -> "CanonicalExecutionContext":
         return cls(
             research_decision_package_ref=research_decision_package_ref,
             task_graph_ref=task_graph_ref,
             task_ref=task_ref,
             submission_request_ref=submission_request_ref,
+            run_ref=run_ref,
         )
 
     @model_validator(mode="after")
@@ -1494,7 +1497,12 @@ class CanonicalExecutionContext(BaseModel):
                 raise ValueError(
                     f"{field_name} must use one of {sorted(allowed_types)}, got {ref.ref_type}"
                 )
+        if self.run_ref is not None and self.run_ref.ref_type not in {"run", "run_handle"}:
+            raise ValueError("run_ref must refer to a run handle")
         return self
+
+    def with_run(self, run_ref: DomainRef) -> "CanonicalExecutionContext":
+        return self.model_copy(update={"run_ref": run_ref})
 
     def bind_run(self, run_ref: DomainRef) -> "CanonicalExecutionChain":
         if run_ref.ref_type not in {"run", "run_handle"}:
@@ -1622,6 +1630,15 @@ class CanonicalExecutionChain(BaseModel):
     def bind_parser_receipt(self, receipt: ParserReceipt) -> CanonicalExecutionChain:
         if receipt.task_ref != self.task_ref:
             raise ValueError("parser receipt task does not match canonical execution chain")
+        context = receipt.canonical_execution_context
+        if context is None or (
+            context.research_decision_package_ref != self.research_decision_package_ref
+            or context.task_graph_ref != self.task_graph_ref
+            or context.task_ref != self.task_ref
+            or context.submission_request_ref != self.submission_request_ref
+            or context.run_ref != self.run_ref
+        ):
+            raise ValueError("parser receipt canonical execution context does not match chain")
         return self.with_stage(parser_receipt_ref=receipt.ref())
 
     def bind_qualification_result(
@@ -1632,6 +1649,16 @@ class CanonicalExecutionChain(BaseModel):
             raise ValueError("qualification task does not match canonical execution chain")
         if self.parser_receipt_ref != result.parser_receipt_ref:
             raise ValueError("qualification parser receipt does not match canonical execution chain")
+        if result.canonical_execution_context is None or (
+            result.canonical_execution_context.research_decision_package_ref
+            != self.research_decision_package_ref
+            or result.canonical_execution_context.task_graph_ref != self.task_graph_ref
+            or result.canonical_execution_context.task_ref != self.task_ref
+            or result.canonical_execution_context.submission_request_ref
+            != self.submission_request_ref
+            or result.canonical_execution_context.run_ref != self.run_ref
+        ):
+            raise ValueError("qualification canonical execution context does not match chain")
         return self.with_stage(qualification_result_ref=result.ref())
 
 
@@ -1641,16 +1668,31 @@ class RunHandle(BaseModel):
     runner_profile_id: str
     external_id: str | None = None
     remote_execution_binding: RemoteExecutionBindingV1 | None = None
+    canonical_execution_context: CanonicalExecutionContext | None = None
     canonical_execution_chain: CanonicalExecutionChain | None = None
 
     @model_validator(mode="after")
     def validate_canonical_chain(self) -> "RunHandle":
         chain = self.canonical_execution_chain
+        context = self.canonical_execution_context
+        if context is not None:
+            if context.run_ref is None or context.run_ref.ref_id != self.run_id:
+                raise ValueError("run handle run_id must match canonical execution context")
+            if context.task_ref.ref_id != self.task_id:
+                raise ValueError("run handle task_id must match canonical execution context")
         if chain is not None:
             if chain.task_ref.ref_id != self.task_id:
                 raise ValueError("run handle task_id must match canonical execution chain")
             if chain.run_ref.ref_id != self.run_id:
                 raise ValueError("run handle run_id must match canonical execution chain")
+            if context is not None and (
+                context.research_decision_package_ref != chain.research_decision_package_ref
+                or context.task_graph_ref != chain.task_graph_ref
+                or context.task_ref != chain.task_ref
+                or context.submission_request_ref != chain.submission_request_ref
+                or context.run_ref != chain.run_ref
+            ):
+                raise ValueError("run handle canonical context and chain do not match")
         return self
 
 
@@ -1782,6 +1824,8 @@ class RunnerSubmitRequest(BaseModel):
             raise ValueError("runner_profile_id must match execution_package.runner_profile_ref")
         context = self.canonical_execution_context
         if context is not None:
+            if context.run_ref is not None:
+                raise ValueError("runner submission context cannot already contain a run_ref")
             if context.task_ref.ref_id != self.input_bundle.task_id:
                 raise ValueError("canonical execution context task must match input bundle")
             if context.submission_request_ref.ref_id != self.request_id:
@@ -2135,6 +2179,7 @@ class ParserReceipt(BaseModel):
     receipt_id: str = Field(min_length=1)
     engine: EngineFamily
     task_ref: DomainRef
+    canonical_execution_context: CanonicalExecutionContext | None = None
     parsed_result_ref: DomainRef
     artifact_refs: tuple[DomainRef, ...] = Field(min_length=1)
     evidence_ref: DomainRef
@@ -2151,6 +2196,7 @@ class ParserReceipt(BaseModel):
         *,
         engine: EngineFamily,
         task_ref: DomainRef,
+        canonical_execution_context: CanonicalExecutionContext | None = None,
         parsed_result_ref: DomainRef,
         artifact_refs: list[DomainRef] | tuple[DomainRef, ...],
         evidence_ref: DomainRef,
@@ -2164,6 +2210,11 @@ class ParserReceipt(BaseModel):
         payload = {
             "engine": engine,
             "task_ref": task_ref.model_dump(mode="json"),
+            "canonical_execution_context": (
+                None
+                if canonical_execution_context is None
+                else canonical_execution_context.model_dump(mode="json")
+            ),
             "parsed_result_ref": parsed_result_ref.model_dump(mode="json"),
             "artifact_refs": [item.model_dump(mode="json") for item in artifact_refs],
             "evidence_ref": evidence_ref.model_dump(mode="json"),
@@ -2180,6 +2231,11 @@ class ParserReceipt(BaseModel):
     def validate_receipt(self) -> ParserReceipt:
         if self.task_ref.ref_type not in {"calculation_task", "task"}:
             raise ValueError("parser receipt task_ref must refer to a calculation task")
+        if self.canonical_execution_context is not None:
+            if self.canonical_execution_context.run_ref is None:
+                raise ValueError("parser receipt canonical context must bind a run_ref")
+            if self.canonical_execution_context.task_ref != self.task_ref:
+                raise ValueError("parser receipt task must match canonical execution context")
         if self.parsed_result_ref.ref_type != "parsed_result":
             raise ValueError("parser receipt parsed_result_ref must refer to a parsed result")
         if any(ref.ref_type != "artifact" for ref in self.artifact_refs):
@@ -2208,6 +2264,7 @@ class ParserReceipt(BaseModel):
         *,
         engine: EngineFamily,
         parsed_result: ParsedResult,
+        canonical_execution_context: CanonicalExecutionContext | None = None,
         artifact_refs: list[DomainRef] | tuple[DomainRef, ...],
         evidence_ref: DomainRef,
         gate_ref: DomainRef,
@@ -2221,6 +2278,7 @@ class ParserReceipt(BaseModel):
         return cls.issue(
             engine=engine,
             task_ref=DomainRef(ref_id=parsed_result.task_id, ref_type="calculation_task"),
+            canonical_execution_context=canonical_execution_context,
             parsed_result_ref=DomainRef(
                 ref_id="parsed-result." + _canonical_payload_sha256(result_payload),
                 ref_type="parsed_result",
@@ -2244,6 +2302,7 @@ class QualificationResult(BaseModel):
     result_id: str = Field(min_length=1)
     engine: EngineFamily
     task_ref: DomainRef
+    canonical_execution_context: CanonicalExecutionContext | None = None
     parser_receipt_ref: DomainRef
     qualification_gate_refs: tuple[DomainRef, ...] = Field(min_length=1)
     evidence_ref: DomainRef
@@ -2274,6 +2333,11 @@ class QualificationResult(BaseModel):
         payload = {
             "engine": parser_receipt.engine,
             "task_ref": parser_receipt.task_ref.model_dump(mode="json"),
+            "canonical_execution_context": (
+                None
+                if parser_receipt.canonical_execution_context is None
+                else parser_receipt.canonical_execution_context.model_dump(mode="json")
+            ),
             "parser_receipt_ref": parser_receipt.ref().model_dump(mode="json"),
             "qualification_gate_refs": [
                 item.model_dump(mode="json") for item in qualification_gate_refs
@@ -2291,6 +2355,11 @@ class QualificationResult(BaseModel):
     def validate_result(self) -> QualificationResult:
         if self.task_ref.ref_type not in {"calculation_task", "task"}:
             raise ValueError("qualification task_ref must refer to a calculation task")
+        if self.canonical_execution_context is not None:
+            if self.canonical_execution_context.run_ref is None:
+                raise ValueError("qualification canonical context must bind a run_ref")
+            if self.canonical_execution_context.task_ref != self.task_ref:
+                raise ValueError("qualification task must match canonical execution context")
         if self.parser_receipt_ref.ref_type != "parser_receipt":
             raise ValueError("qualification parser_receipt_ref must refer to a parser receipt")
         if any(ref.ref_type != "gate_result" for ref in self.qualification_gate_refs):

@@ -32,6 +32,13 @@ def _parser_receipt() -> ParserReceipt:
     return ParserReceipt.issue(
         engine=EngineFamily.VASP,
         task_ref=_ref("task-1", "calculation_task"),
+        canonical_execution_context=CanonicalExecutionContext.issue(
+            research_decision_package_ref=_ref("rdp-1", "research_decision_package"),
+            task_graph_ref=_ref("graph-1", "task_graph"),
+            task_ref=_ref("task-1", "calculation_task"),
+            submission_request_ref=_ref("submit-1", "submission_request"),
+            run_ref=_ref("run-1", "run"),
+        ),
         parsed_result_ref=_ref("parsed-1", "parsed_result"),
         artifact_refs=[_ref("artifact-1", "artifact")],
         evidence_ref=_ref("evidence-1", "evidence_record"),
