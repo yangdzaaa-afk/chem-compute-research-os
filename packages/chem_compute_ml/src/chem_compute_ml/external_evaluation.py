@@ -21,10 +21,19 @@ from __future__ import annotations
 from typing import Any
 
 from chem_compute_core.contracts import (
+    ArtifactReceipt,
     ClaimEligibility,
+    DomainRef,
+    EngineFamily,
     EvidenceLevel,
     GateResult,
     GateStatus,
+    EvidenceRecord,
+    ParsedResult,
+    ParserReceipt,
+    ProvenanceEvent,
+    ProvenanceEventKind,
+    QualificationResult,
     Severity,
 )
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -270,6 +279,136 @@ class ExternalEvaluationPackage(BaseModel):
             )
 
         return self
+
+
+class MlExternalEvaluationParsedPackage(BaseModel):
+    """Source-bound ML evaluation package for the canonical result chain."""
+
+    parsed_result: ParsedResult
+    parser_quality_gate: GateResult
+    provenance_event: ProvenanceEvent
+    evidence_record: EvidenceRecord
+    parser_receipt: ParserReceipt
+    qualification_result: QualificationResult
+
+
+def parse_external_evaluation_package(
+    *,
+    task_id: str,
+    artifact: ArtifactReceipt,
+    evaluation: ExternalEvaluationPackage,
+) -> MlExternalEvaluationParsedPackage:
+    """Bind an external evaluation artifact to the shared parser/qualification chain.
+
+    The evaluation package is already structured evidence; this adapter does not
+    claim to run a model or independently validate scientific behavior.
+    """
+    dataset_artifact_ids = {item.dataset_artifact_ref for item in evaluation.evaluation_datasets}
+    if artifact.artifact_id not in dataset_artifact_ids:
+        raise ValueError("ML evaluation artifact must be referenced by an evaluation dataset")
+
+    parsed_result = ParsedResult(
+        task_id=task_id,
+        parser_id="ml.external_evaluation.package_parser.v1",
+        data={
+            "evaluation_package_id": evaluation.evaluation_package_id,
+            "model_registry_package_ref": evaluation.model_registry_package_ref,
+            "dataset_count": len(evaluation.evaluation_datasets),
+            "metric_count": len(evaluation.evaluation_metrics),
+            "external_evaluation_qualified": evaluation.external_evaluation_qualified,
+            "blockers": list(evaluation.blockers),
+            "evidence_level": evaluation.evidence_level.value,
+            "claim_eligibility_ceiling": evaluation.claim_eligibility_ceiling.value,
+        },
+        artifact_refs=[artifact.artifact_id],
+    )
+    gate_status = GateStatus.PASS if not evaluation.blockers else GateStatus.BLOCKED
+    gate = GateResult(
+        gate_id=f"ml.external_evaluation.parser_quality.{task_id}",
+        status=gate_status,
+        severity=Severity.INFO if gate_status == GateStatus.PASS else Severity.HIGH,
+        message=(
+            "ML external evaluation package is source-bound and structurally complete."
+            if gate_status == GateStatus.PASS
+            else "ML external evaluation package carries unresolved validation blockers."
+        ),
+        evidence_refs=[artifact.artifact_id],
+        blockers=list(evaluation.blockers),
+        recommendations=list(evaluation.next_actions),
+    )
+    provenance = ProvenanceEvent(
+        event_id=f"provenance.{task_id}.ml-external-evaluation.package-parse",
+        kind=ProvenanceEventKind.RESULT_PARSED,
+        task_ref=DomainRef(ref_id=task_id, ref_type="calculation_task"),
+        artifact_refs=[DomainRef(ref_id=artifact.artifact_id, ref_type="artifact")],
+        gate_refs=[DomainRef(ref_id=gate.gate_id, ref_type="gate_result")],
+        metadata={
+            "parser_id": parsed_result.parser_id,
+            "evaluation_package_id": evaluation.evaluation_package_id,
+            "source_bound": True,
+            "qualification_ceiling": evaluation.claim_eligibility_ceiling.value,
+        },
+    )
+    evidence = EvidenceRecord(
+        evidence_id=f"evidence.{task_id}.ml-external-evaluation.package-parse",
+        level=evaluation.evidence_level,
+        claim_eligibility=evaluation.claim_eligibility_ceiling,
+        artifact_refs=[DomainRef(ref_id=artifact.artifact_id, ref_type="artifact")],
+        artifact_roles=[artifact.role],
+        gate_refs=[DomainRef(ref_id=gate.gate_id, ref_type="gate_result")],
+        gate_statuses=[gate.status],
+        provenance_event_refs=[DomainRef(ref_id=provenance.event_id, ref_type="provenance_event")],
+        extraction_method=parsed_result.parser_id,
+        confidence="external_evaluation_package",
+        summary="ML external evaluation package was bound to a source artifact.",
+        limitations=[
+            *evaluation.limitations,
+            "package binding is not an independent model run",
+            "scientific claims remain prohibited",
+        ],
+        metadata={"evaluation_package_id": evaluation.evaluation_package_id},
+    )
+    parser_receipt = ParserReceipt.from_parsed_result(
+        engine=EngineFamily.ML,
+        parsed_result=parsed_result,
+        artifact_refs=[DomainRef(ref_id=artifact.artifact_id, ref_type="artifact")],
+        evidence_ref=evidence.ref(),
+        gate_ref=DomainRef(ref_id=gate.gate_id, ref_type="gate_result"),
+        provenance_ref=DomainRef(ref_id=provenance.event_id, ref_type="provenance_event"),
+        evidence_level=evidence.level,
+        claim_eligibility_ceiling=evidence.claim_eligibility,
+        status=gate.status,
+        limitations=evidence.limitations,
+    )
+    qualification = QualificationResult.issue(
+        parser_receipt=parser_receipt,
+        qualification_gate_refs=[
+            DomainRef(ref_id=gate.gate_id, ref_type="gate_result"),
+            *[
+                DomainRef(ref_id=item.gate_id, ref_type="gate_result")
+                for item in (
+                    evaluation.dataset_provenance_gate,
+                    evaluation.distribution_shift_gate,
+                    evaluation.contamination_check_gate,
+                    evaluation.generalization_gate,
+                    evaluation.calibration_gate,
+                )
+            ],
+        ],
+        evidence_ref=evidence.ref(),
+        evidence_level=evidence.level,
+        claim_eligibility_ceiling=evidence.claim_eligibility,
+        status=gate_status,
+        limitations=[*evidence.limitations, "scientific qualification was not performed"],
+    )
+    return MlExternalEvaluationParsedPackage(
+        parsed_result=parsed_result,
+        parser_quality_gate=gate,
+        provenance_event=provenance,
+        evidence_record=evidence,
+        parser_receipt=parser_receipt,
+        qualification_result=qualification,
+    )
 
 
 def build_dataset_provenance_gate(
@@ -590,4 +729,3 @@ def build_external_evaluation_package(
         blockers=tuple(blockers),
         next_actions=tuple(next_actions),
     )
-

@@ -34,6 +34,10 @@ from chem_compute_ml.dataset_ops import (
     freeze_dataset_snapshot,
 )
 from chem_compute_ml.final_input_approval import validate_ml_final_input_approval
+from chem_compute_ml.external_evaluation import (
+    MlExternalEvaluationParsedPackage,
+    parse_external_evaluation_package,
+)
 from chem_compute_ml.input_objects import (
     MlInputObjectPreview,
     MlInputObjectPreviewRequest,
@@ -77,6 +81,7 @@ __all__ = [
     "MlForbiddenSideEffectError",
     "MlInputObjectPreview",
     "MlInputObjectPreviewRequest",
+    "MlExternalEvaluationParsedPackage",
     "MlMetricEvidence",
     "MlModelOutputContract",
     "MlModelRegistryCandidate",
@@ -106,6 +111,7 @@ __all__ = [
     "create_model_registry_package",
     "freeze_dataset_snapshot",
     "prepare_ml_input_object_preview",
+    "parse_external_evaluation_package",
     "validate_ml_final_input_approval",
 ]
 __version__ = "0.1.0"

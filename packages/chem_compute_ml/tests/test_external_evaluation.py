@@ -2,7 +2,15 @@
 
 import pytest
 
-from chem_compute_core.contracts import ClaimEligibility, EvidenceLevel, GateStatus
+from chem_compute_core import CanonicalExecutionChain
+from chem_compute_core.contracts import (
+    ArtifactReceipt,
+    ArtifactRole,
+    ClaimEligibility,
+    DomainRef,
+    EvidenceLevel,
+    GateStatus,
+)
 from chem_compute_ml.external_evaluation import (
     ExternalEvaluationDatasetRecord,
     ExternalEvaluationFailureCaseRecord,
@@ -15,6 +23,7 @@ from chem_compute_ml.external_evaluation import (
     build_distribution_shift_gate,
     build_external_evaluation_package,
     build_generalization_gate,
+    parse_external_evaluation_package,
 )
 
 
@@ -543,3 +552,62 @@ def test_external_evaluation_integration_with_model_registry():
     assert package.model_registry_package_ref == model_registry_ref
     assert package.evaluation_package_id.startswith(f"ext_eval.{model_registry_ref}")
 
+
+def test_external_evaluation_binds_canonical_parser_and_qualification_chain():
+    dataset = ExternalEvaluationDatasetRecord(
+        dataset_id="ext_chain_001",
+        dataset_source_ref="doi:10.1000/chain-dataset",
+        dataset_artifact_ref="artifact.ml.external.chain",
+        content_hash="b" * 64,
+        row_count=100,
+        feature_schema_hash="schema_chain",
+        split_name="external_test",
+        contamination_check_refs=["check.chain.001"],
+        provenance_refs=["provenance.chain.001"],
+    )
+    metric = ExternalEvaluationMetricRecord(
+        metric_id="metric.chain.accuracy",
+        metric_name="accuracy",
+        split_name="external_test",
+        observed_value=0.85,
+        evaluation_protocol_ref="protocol.chain.001",
+        source_refs=["source.chain.001"],
+    )
+    evaluation = build_external_evaluation_package(
+        model_registry_package_ref="model_registry.chain.001",
+        evaluation_datasets=[dataset],
+        evaluation_metrics=[metric],
+    )
+    artifact = ArtifactReceipt(
+        artifact_id="artifact.ml.external.chain",
+        uri="fixture://ml-external-chain.json",
+        sha256="c" * 64,
+        byte_size=128,
+        media_type="application/json",
+        role=ArtifactRole.RAW_OUTPUT,
+    )
+
+    parsed = parse_external_evaluation_package(
+        task_id="task.ml.external.chain",
+        artifact=artifact,
+        evaluation=evaluation,
+    )
+    chain = CanonicalExecutionChain.issue(
+        research_decision_package_ref=DomainRef(
+            ref_id="rdp.ml.external.chain", ref_type="research_decision_package"
+        ),
+        task_graph_ref=DomainRef(ref_id="graph.ml.external.chain", ref_type="task_graph"),
+        task_ref=DomainRef(ref_id="task.ml.external.chain", ref_type="calculation_task"),
+        submission_request_ref=DomainRef(
+            ref_id="submit.ml.external.chain", ref_type="submission_request"
+        ),
+        run_ref=DomainRef(ref_id="run.ml.external.chain", ref_type="run"),
+    )
+    bound = chain.bind_parser_receipt(parsed.parser_receipt).bind_qualification_result(
+        parsed.qualification_result
+    )
+
+    assert parsed.parser_receipt.engine.value == "ml"
+    assert parsed.qualification_result.claim_eligibility_ceiling == ClaimEligibility.INTERNAL_REVIEW
+    assert parsed.qualification_result.scientific_claims_permitted is False
+    assert bound.qualification_result_ref == parsed.qualification_result.ref()
