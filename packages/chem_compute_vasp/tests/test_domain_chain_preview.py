@@ -17,7 +17,14 @@ from chem_compute_core.contracts import (
     GateStatus,
     MaterializedInputBundle,
     MaterializedInputFile,
+    ScientificDecisionBinding,
+    ScientificDecisionConsumption,
+    ScientificDecisionContext,
     Severity,
+)
+from chem_compute_core.input_manifest import (
+    compiled_input_file_binding,
+    issue_decision_bound_input_manifest,
 )
 from pydantic import ValidationError
 
@@ -108,7 +115,7 @@ def _rendering_receipt() -> VaspInputRenderingReceipt:
             content_sha256=sha256(content.encode("utf-8")).hexdigest(),
         )
 
-    return VaspInputRenderingReceipt(
+    receipt = VaspInputRenderingReceipt(
         render_id="vasp-render.domain-preflight.fixture",
         canonical_object_ref=_canonical_structure().canonical_object_id,
         coordinate_set_ref=_canonical_structure().coordinate_ref.ref_id,
@@ -124,8 +131,100 @@ def _rendering_receipt() -> VaspInputRenderingReceipt:
             rendered_file("POSCAR", "structure_input", "poscar"),
             rendered_file("INCAR", "parameter_input", "incar"),
             rendered_file("KPOINTS", "kpoint_input", "kpoints"),
-            rendered_file("POTCAR.manifest.json", "pseudopotential_manifest", "potcar-manifest"),
+            rendered_file(
+                "POTCAR.manifest.json",
+                "pseudopotential_manifest",
+                json.dumps({"policy_ref": "potcar-policy.vasp.fixture"}),
+            ),
         ],
+    )
+    return receipt.model_copy(
+        update={
+            "decision_bound_input_manifest": issue_decision_bound_input_manifest(
+                engine_family=EngineFamily.VASP,
+                candidate_ref=receipt.render_id,
+                decision_context=_decision_context(),
+                files=(
+                    compiled_input_file_binding(
+                        relative_path=item.relative_path,
+                        role=item.role,
+                        content=item.content.encode("utf-8"),
+                    )
+                    for item in receipt.rendered_files
+                ),
+            )
+        }
+    )
+
+
+def _decision_context() -> ScientificDecisionContext:
+    consumption = ScientificDecisionConsumption.issue(
+        research_decision_package=ScientificDecisionBinding(
+            decision_kind="research_decision_package",
+            decision_ref="research-decision.vasp.fixture",
+            version=1,
+            content_sha256="a" * 64,
+            payload={
+                "research_decision_package_id": "research-decision.vasp.fixture",
+                "method_decision_ref": "method-decision.vasp.fixture",
+                "modeling_decision_ref": "modeling-decision.vasp.fixture",
+                "parameter_decision_set_refs": ["parameter-decision-set.vasp.fixture"],
+            },
+        ),
+        method_decision=ScientificDecisionBinding(
+            decision_kind="method_decision",
+            decision_ref="method-decision.vasp.fixture",
+            version=1,
+            content_sha256="b" * 64,
+            payload={
+                "method_decision_id": "method-decision.vasp.fixture",
+                "selected_workflow_ref": "workflow.vasp.fixture",
+                "method_profile_ref": "vasp.fixture.explicit.v1@1.0.0",
+            },
+        ),
+        modeling_decision=ScientificDecisionBinding(
+            decision_kind="modeling_decision",
+            decision_ref="modeling-decision.vasp.fixture",
+            version=1,
+            content_sha256="c" * 64,
+            payload={
+                "modeling_decision_id": "modeling-decision.vasp.fixture",
+                "selected_workflow_ref": "workflow.vasp.fixture",
+            },
+        ),
+        parameter_decision_sets=(
+            ScientificDecisionBinding(
+                decision_kind="parameter_decision_set",
+                decision_ref="parameter-decision-set.vasp.fixture",
+                version=1,
+                content_sha256="d" * 64,
+                payload={
+                    "parameter_decision_set_id": "parameter-decision-set.vasp.fixture",
+                    "selected_workflow_ref": "workflow.vasp.fixture",
+                    "domain": "vasp",
+                    "parameter_values": {},
+                },
+            ),
+        ),
+    )
+    return ScientificDecisionContext(
+        research_decision_package_ref="research-decision.vasp.fixture",
+        research_decision_package_version=1,
+        research_decision_package_sha256="a" * 64,
+        method_decision_ref="method-decision.vasp.fixture",
+        method_decision_version=1,
+        method_decision_sha256="b" * 64,
+        modeling_decision_ref="modeling-decision.vasp.fixture",
+        modeling_decision_version=1,
+        modeling_decision_sha256="c" * 64,
+        parameter_decision_set_refs=("parameter-decision-set.vasp.fixture",),
+        parameter_decision_set_versions=(1,),
+        parameter_decision_set_sha256=("d" * 64,),
+        task_graph_ref="task-graph.vasp.fixture",
+        task_center_admission_ref="admission.vasp.fixture",
+        state_center_snapshot_ref="snapshot.vasp.fixture",
+        state_center_snapshot_sha256="e" * 64,
+        decision_consumption=consumption,
     )
 
 
@@ -138,7 +237,8 @@ def _final_input_approval(
         "ref_id": receipt.render_id,
         "ref_type": "vasp_rendered_input",
     }
-    payload["input_candidate_sha256"] = core.final_input_candidate_sha256(receipt)
+    payload["input_candidate_sha256"] = receipt.decision_bound_input_manifest.candidate_sha256
+    payload["compiled_input_manifest"] = receipt.decision_bound_input_manifest.model_dump(mode="json")
     old_canonical_ref = payload["canonical_object_ref"]["ref_id"]
     old_coordinate_ref = payload["coordinate_set_ref"]["ref_id"]
     payload["canonical_object_ref"] = {
@@ -565,11 +665,17 @@ def test_vasp_final_input_approval_consumes_only_bound_core_decisions() -> None:
     assert blocked.status == GateStatus.BLOCKED
     assert "missing_conversion_receipt_refs" in blocked.blockers
     assert mismatched.status == GateStatus.FAIL
-    assert "final_input_approval_candidate_mismatch" in mismatched.blockers
+    assert "invalid_vasp_rendered_input_candidate" in mismatched.blockers
     assert changed_content.status == GateStatus.FAIL
-    assert "final_input_approval_candidate_content_mismatch" in changed_content.blockers
+    assert "invalid_vasp_rendered_input_candidate" in changed_content.blockers
     assert changed_structure.status == GateStatus.FAIL
-    assert "final_input_approval_candidate_content_mismatch" in changed_structure.blockers
+    assert "vasp_canonical_object_mismatch" in changed_structure.blockers
+    unbound = vasp.validate_vasp_final_input_approval(
+        receipt.model_copy(update={"decision_bound_input_manifest": None}),
+        approval,
+    )
+    assert unbound.status == GateStatus.FAIL
+    assert "vasp_compiled_input_manifest_required" in unbound.blockers
 
 
 def test_vasp_runner_submit_preflight_rejects_tampered_core_approval(tmp_path) -> None:

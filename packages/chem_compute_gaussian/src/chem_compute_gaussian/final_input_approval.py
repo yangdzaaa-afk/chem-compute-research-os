@@ -6,9 +6,16 @@ from chem_compute_core.final_input_approval import (
     final_input_candidate_sha256,
     validate_final_input_approval_for_candidate,
 )
+from chem_compute_core.input_manifest import (
+    compiled_input_file_binding,
+    issue_decision_bound_input_manifest,
+)
 from pydantic import ValidationError
 
-from chem_compute_gaussian.input_preview import GaussianInputPreviewPackage
+from chem_compute_gaussian.input_preview import (
+    GaussianInputPreviewPackage,
+    _compiled_preview_bytes,
+)
 
 
 def validate_gaussian_final_input_approval(
@@ -22,6 +29,18 @@ def validate_gaussian_final_input_approval(
     except (AttributeError, TypeError, ValidationError, ValueError):
         return _binding_gate(["invalid_gaussian_input_candidate"])
 
+    manifest = checked_preview.decision_bound_input_manifest
+    if manifest is None:
+        gate = validate_final_input_approval_for_candidate(
+            decision=decision,
+            engine_family=EngineFamily.GAUSSIAN,
+            input_candidate_ref=DomainRef(
+                ref_id=checked_preview.input_preview_id,
+                ref_type="gaussian_input_preview",
+            ),
+            input_candidate_sha256=final_input_candidate_sha256(checked_preview),
+        )
+        return _binding_gate(["gaussian_compiled_input_manifest_required"], base_gate=gate)
     gate = validate_final_input_approval_for_candidate(
         decision=decision,
         engine_family=EngineFamily.GAUSSIAN,
@@ -29,11 +48,33 @@ def validate_gaussian_final_input_approval(
             ref_id=checked_preview.input_preview_id,
             ref_type="gaussian_input_preview",
         ),
-        input_candidate_sha256=final_input_candidate_sha256(checked_preview),
+        input_candidate_sha256=manifest.candidate_sha256,
     )
     if gate.status != GateStatus.PASS or decision is None:
         return gate
-
+    try:
+        expected_manifest = issue_decision_bound_input_manifest(
+            engine_family=EngineFamily.GAUSSIAN,
+            candidate_ref=checked_preview.input_preview_id,
+            decision_context=manifest.decision_context,
+            files=(
+                compiled_input_file_binding(
+                    relative_path="gaussian-input-preview.json",
+                    role="gaussian_compiled_input_preview",
+                    content=_compiled_preview_bytes(checked_preview),
+                ),
+            ),
+        )
+    except (TypeError, ValueError):
+        return _binding_gate(
+            ["gaussian_compiled_input_manifest_unrecomputable"],
+            base_gate=gate,
+        )
+    if manifest != expected_manifest:
+        return _binding_gate(
+            ["gaussian_compiled_input_manifest_content_mismatch"],
+            base_gate=gate,
+        )
     checked_decision = FinalInputApprovalDecision.model_validate(
         decision.model_dump(mode="python")
     )
@@ -84,7 +125,6 @@ def validate_gaussian_final_input_approval(
     if checked_preview.method_profile_sha256 != request.method_profile_sha256:
         blockers.append("gaussian_method_profile_digest_mismatch")
     return _binding_gate(blockers, base_gate=gate)
-
 
 def _compare_ref_id(
     actual: str,

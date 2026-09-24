@@ -705,7 +705,8 @@ def _final_input_approval_for_rendered(
         "ref_id": receipt.render_id,
         "ref_type": "vasp_rendered_input",
     }
-    payload["input_candidate_sha256"] = core.final_input_candidate_sha256(receipt)
+    payload["input_candidate_sha256"] = receipt.decision_bound_input_manifest.candidate_sha256
+    payload["compiled_input_manifest"] = receipt.decision_bound_input_manifest.model_dump(mode="json")
     old_canonical_ref = payload["canonical_object_ref"]["ref_id"]
     old_coordinate_ref = payload["coordinate_set_ref"]["ref_id"]
     payload["canonical_object_ref"] = {
@@ -782,7 +783,9 @@ def _materialization_request(
     authorized_workdir: Path | None = None,
     runner_dispatch_requested: bool = False,
 ) -> VaspFinalInputMaterializationRequest:
-    rendered = render_vasp_input_bundle(_input_rendering_request())
+    rendered = render_vasp_input_bundle(
+        _input_rendering_request().model_copy(update={"decision_context": _decision_context()})
+    )
     return VaspFinalInputMaterializationRequest(
         materialization_id="vasp-materialization.fixture",
         rendered_input=rendered,
@@ -848,7 +851,9 @@ def test_vasp_final_input_materialization_rejects_potcar_and_expired_authorizati
 def test_vasp_final_input_materialization_rejects_reference_state_and_runner_bypass(
     tmp_path: Path,
 ) -> None:
-    rendered = render_vasp_input_bundle(_input_rendering_request())
+    rendered = render_vasp_input_bundle(
+        _input_rendering_request().model_copy(update={"decision_context": _decision_context()})
+    )
     approval = _final_input_approval_for_rendered(rendered)
     blocked_request = approval.request.model_copy(
         update={

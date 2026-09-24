@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from hashlib import sha256
 
 from chem_compute_core.contracts import (
@@ -60,6 +61,7 @@ class GaussianInputPreviewPackage(BaseModel):
             "scientific_conclusion",
         ]
     )
+    decision_bound_input_manifest: DecisionBoundInputManifest | None = None
 
     @model_validator(mode="after")
     def enforce_input_preview_boundary(self) -> GaussianInputPreviewPackage:
@@ -117,7 +119,7 @@ def build_gaussian_input_preview(
             ]
         )
     )
-    return GaussianInputPreviewPackage(
+    preview = GaussianInputPreviewPackage(
         input_preview_id=f"gaussian-input-preview.{molecule_preview.request_id}",
         canonical_object_ref=molecule_preview.canonical_molecule_ref,
         coordinate_set_ref=molecule_preview.coordinate_ref or "",
@@ -151,6 +153,41 @@ def build_gaussian_input_preview(
         next_actions=next_actions,
         gjf_preview_ready=not blockers,
     )
+    if molecule_preview.decision_context is None:
+        return preview
+    return preview.model_copy(
+        update={
+            "decision_bound_input_manifest": issue_decision_bound_input_manifest(
+                engine_family=EngineFamily.GAUSSIAN,
+                candidate_ref=preview.input_preview_id,
+                decision_context=molecule_preview.decision_context,
+                files=(
+                    compiled_input_file_binding(
+                        relative_path="gaussian-input-preview.json",
+                        role="gaussian_compiled_input_preview",
+                        content=_compiled_preview_bytes(preview),
+                    ),
+                ),
+            )
+        }
+    )
+
+
+def _compiled_preview_bytes(preview: GaussianInputPreviewPackage) -> bytes:
+    return json.dumps(
+        {
+            "canonical_object_ref": preview.canonical_object_ref,
+            "coordinate_set_ref": preview.coordinate_set_ref,
+            "geometry_source_ref": preview.geometry_source_ref,
+            "charge_multiplicity_line": preview.charge_multiplicity_line,
+            "route_lines": list(preview.route_lines),
+            "input_sections": list(preview.input_sections),
+            "link0_intent": list(preview.link0_intent),
+        },
+        ensure_ascii=True,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
 
 
 class GaussianResourceDirective(BaseModel):

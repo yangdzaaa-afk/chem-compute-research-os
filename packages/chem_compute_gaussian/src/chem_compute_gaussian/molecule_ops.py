@@ -131,6 +131,7 @@ class GaussianMoleculePreview(BaseModel):
     forbidden_side_effects: list[str] = Field(
         default_factory=lambda: sorted(_FORBIDDEN_SIDE_EFFECTS)
     )
+    decision_context: ScientificDecisionContext | None = None
 
     @model_validator(mode="after")
     def enforce_preview_boundary(self) -> GaussianMoleculePreview:
@@ -223,6 +224,7 @@ def build_gaussian_molecule_preview(
         molecule_preview_ready=not blockers,
         source_refs=list(request.source_refs),
         coordinate_ref=molecule.coordinate_ref.ref_id,
+        decision_context=request.decision_context,
     )
 
 

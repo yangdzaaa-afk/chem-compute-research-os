@@ -258,6 +258,15 @@ class VaspInputRenderingReceipt(BaseModel):
             "POTCAR.manifest.json",
         }:
             raise ValueError("rendered VASP inputs must include POSCAR, INCAR, KPOINTS, and POTCAR manifest")
+        potcar_manifest = next(
+            item for item in self.rendered_files if item.relative_path == "POTCAR.manifest.json"
+        )
+        try:
+            potcar_payload = json.loads(potcar_manifest.content)
+        except json.JSONDecodeError as exc:
+            raise ValueError("POTCAR manifest must contain valid JSON") from exc
+        if potcar_payload.get("policy_ref") != self.potcar_policy_ref:
+            raise ValueError("POTCAR manifest policy_ref must match the rendering receipt")
         if self.filesystem_materialized or self.final_input_approved or self.execution_permitted:
             raise QualificationBoundaryError(
                 "in-memory VASP rendering cannot materialize, approve, or execute inputs"

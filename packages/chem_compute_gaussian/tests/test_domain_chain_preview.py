@@ -12,11 +12,20 @@ from chem_compute_core.contracts import (
     CanonicalMolecule,
     ComputeAuthorization,
     DomainRef,
+    EngineFamily,
     FailureRecord,
     GateStatus,
     MaterializedInputBundle,
     MaterializedInputFile,
+    ScientificDecisionBinding,
+    ScientificDecisionConsumption,
+    ScientificDecisionContext,
 )
+from chem_compute_core.input_manifest import (
+    compiled_input_file_binding,
+    issue_decision_bound_input_manifest,
+)
+from chem_compute_gaussian.input_preview import _compiled_preview_bytes
 from pydantic import ValidationError
 
 import chem_compute_core as core
@@ -87,7 +96,94 @@ def _molecule_preview() -> gaussian.GaussianMoleculePreview:
 
 
 def _input_preview() -> gaussian.GaussianInputPreviewPackage:
-    return gaussian.build_gaussian_input_preview(_molecule_preview())
+    preview = gaussian.build_gaussian_input_preview(_molecule_preview())
+    return preview.model_copy(
+        update={
+            "decision_bound_input_manifest": issue_decision_bound_input_manifest(
+                engine_family=EngineFamily.GAUSSIAN,
+                candidate_ref=preview.input_preview_id,
+                decision_context=_decision_context(),
+                files=(
+                    compiled_input_file_binding(
+                        relative_path="gaussian-input-preview.json",
+                        role="gaussian_compiled_input_preview",
+                        content=_compiled_preview_bytes(preview),
+                    ),
+                ),
+            )
+        }
+    )
+
+
+def _decision_context() -> ScientificDecisionContext:
+    consumption = ScientificDecisionConsumption.issue(
+        research_decision_package=ScientificDecisionBinding(
+            decision_kind="research_decision_package",
+            decision_ref="research-decision.gaussian.fixture",
+            version=1,
+            content_sha256="a" * 64,
+            payload={
+                "research_decision_package_id": "research-decision.gaussian.fixture",
+                "method_decision_ref": "method-decision.gaussian.opt-freq.fixture",
+                "modeling_decision_ref": "modeling-decision.gaussian.water.fixture",
+                "parameter_decision_set_refs": ["parameter-decision.gaussian.opt-freq.fixture"],
+            },
+        ),
+        method_decision=ScientificDecisionBinding(
+            decision_kind="method_decision",
+            decision_ref="method-decision.gaussian.opt-freq.fixture",
+            version=1,
+            content_sha256="b" * 64,
+            payload={
+                "method_decision_id": "method-decision.gaussian.opt-freq.fixture",
+                "selected_workflow_ref": "workflow.gaussian.fixture",
+                "method_profile_ref": "gaussian.fixture.explicit.v1@1.0.0",
+            },
+        ),
+        modeling_decision=ScientificDecisionBinding(
+            decision_kind="modeling_decision",
+            decision_ref="modeling-decision.gaussian.water.fixture",
+            version=1,
+            content_sha256="c" * 64,
+            payload={
+                "modeling_decision_id": "modeling-decision.gaussian.water.fixture",
+                "selected_workflow_ref": "workflow.gaussian.fixture",
+            },
+        ),
+        parameter_decision_sets=(
+            ScientificDecisionBinding(
+                decision_kind="parameter_decision_set",
+                decision_ref="parameter-decision.gaussian.opt-freq.fixture",
+                version=1,
+                content_sha256="d" * 64,
+                payload={
+                    "parameter_decision_set_id": "parameter-decision.gaussian.opt-freq.fixture",
+                    "selected_workflow_ref": "workflow.gaussian.fixture",
+                    "domain": "gaussian",
+                    "parameter_values": {},
+                },
+            ),
+        ),
+    )
+    return ScientificDecisionContext(
+        research_decision_package_ref="research-decision.gaussian.fixture",
+        research_decision_package_version=1,
+        research_decision_package_sha256="a" * 64,
+        method_decision_ref="method-decision.gaussian.opt-freq.fixture",
+        method_decision_version=1,
+        method_decision_sha256="b" * 64,
+        modeling_decision_ref="modeling-decision.gaussian.water.fixture",
+        modeling_decision_version=1,
+        modeling_decision_sha256="c" * 64,
+        parameter_decision_set_refs=("parameter-decision.gaussian.opt-freq.fixture",),
+        parameter_decision_set_versions=(1,),
+        parameter_decision_set_sha256=("d" * 64,),
+        task_graph_ref="task-graph.gaussian.fixture",
+        task_center_admission_ref="admission.gaussian.fixture",
+        state_center_snapshot_ref="snapshot.gaussian.fixture",
+        state_center_snapshot_sha256="e" * 64,
+        decision_consumption=consumption,
+    )
 
 
 def _final_input_approval(
@@ -99,7 +195,8 @@ def _final_input_approval(
         "ref_id": preview.input_preview_id,
         "ref_type": "gaussian_input_preview",
     }
-    payload["input_candidate_sha256"] = core.final_input_candidate_sha256(preview)
+    payload["input_candidate_sha256"] = preview.decision_bound_input_manifest.candidate_sha256
+    payload["compiled_input_manifest"] = preview.decision_bound_input_manifest.model_dump(mode="json")
     old_canonical_ref = payload["canonical_object_ref"]["ref_id"]
     old_coordinate_ref = payload["coordinate_set_ref"]["ref_id"]
     payload["canonical_object_ref"] = {
@@ -539,9 +636,15 @@ def test_gaussian_final_input_approval_consumes_only_bound_core_decisions() -> N
     assert mismatched.status == GateStatus.FAIL
     assert "final_input_approval_candidate_mismatch" in mismatched.blockers
     assert changed_content.status == GateStatus.FAIL
-    assert "final_input_approval_candidate_content_mismatch" in changed_content.blockers
+    assert "gaussian_compiled_input_manifest_content_mismatch" in changed_content.blockers
     assert changed_structure.status == GateStatus.FAIL
-    assert "final_input_approval_candidate_content_mismatch" in changed_structure.blockers
+    assert "gaussian_compiled_input_manifest_content_mismatch" in changed_structure.blockers
+    unbound = gaussian.validate_gaussian_final_input_approval(
+        preview.model_copy(update={"decision_bound_input_manifest": None}),
+        approval,
+    )
+    assert unbound.status == GateStatus.FAIL
+    assert "gaussian_compiled_input_manifest_required" in unbound.blockers
 
 
 def test_gaussian_runner_submit_preflight_rejects_tampered_core_approval(

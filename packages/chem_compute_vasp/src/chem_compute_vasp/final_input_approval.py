@@ -7,6 +7,10 @@ from chem_compute_core.final_input_approval import (
     final_input_candidate_sha256,
     validate_final_input_approval_for_candidate,
 )
+from chem_compute_core.input_manifest import (
+    compiled_input_file_binding,
+    issue_decision_bound_input_manifest,
+)
 from chem_compute_core.submission_gate import SubmissionInputManifest
 from pydantic import ValidationError
 
@@ -26,6 +30,18 @@ def validate_vasp_final_input_approval(
     except (AttributeError, TypeError, ValidationError, ValueError):
         return _binding_gate(["invalid_vasp_rendered_input_candidate"])
 
+    manifest = checked_input.decision_bound_input_manifest
+    if manifest is None:
+        gate = validate_final_input_approval_for_candidate(
+            decision=decision,
+            engine_family=EngineFamily.VASP,
+            input_candidate_ref=DomainRef(
+                ref_id=checked_input.render_id,
+                ref_type="vasp_rendered_input",
+            ),
+            input_candidate_sha256=final_input_candidate_sha256(checked_input),
+        )
+        return _binding_gate(["vasp_compiled_input_manifest_required"], base_gate=gate)
     gate = validate_final_input_approval_for_candidate(
         decision=decision,
         engine_family=EngineFamily.VASP,
@@ -33,11 +49,31 @@ def validate_vasp_final_input_approval(
             ref_id=checked_input.render_id,
             ref_type="vasp_rendered_input",
         ),
-        input_candidate_sha256=final_input_candidate_sha256(checked_input),
+        input_candidate_sha256=manifest.candidate_sha256,
     )
     if gate.status != GateStatus.PASS or decision is None:
         return gate
-
+    try:
+        expected_manifest = issue_decision_bound_input_manifest(
+            engine_family=EngineFamily.VASP,
+            candidate_ref=checked_input.render_id,
+            decision_context=manifest.decision_context,
+            files=(
+                compiled_input_file_binding(
+                    relative_path=item.relative_path,
+                    role=item.role,
+                    content=item.content.encode("utf-8"),
+                )
+                for item in checked_input.rendered_files
+            ),
+        )
+    except (TypeError, ValueError):
+        return _binding_gate(["vasp_compiled_input_manifest_unrecomputable"], base_gate=gate)
+    if manifest != expected_manifest:
+        return _binding_gate(
+            ["vasp_compiled_input_manifest_content_mismatch"],
+            base_gate=gate,
+        )
     checked_decision = FinalInputApprovalDecision.model_validate(decision.model_dump(mode="python"))
     request = checked_decision.request
     blockers: list[str] = []
