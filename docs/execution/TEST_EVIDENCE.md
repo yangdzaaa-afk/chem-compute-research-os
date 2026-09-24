@@ -998,3 +998,10 @@ B:\Chem_Compute\.venv-main\Scripts\python.exe examples/campaign_queue_replay_dem
 - Result: installer returned `status=installed`, `config_updated=false`, configuration SHA-256 unchanged; parity returned `status=match`, `source_file_count=78`, `installed_file_count=78`, no missing/unexpected/drifted files, and `process_version_match=true`.
 - Fresh-process readback: source and installed probes reported server version `0.1.0+sha256.930458f22610`, the same 30 `SERVER_CHOICES`, and the same router tool catalog. No SSH, SLURM, scheduler, engine, object-store, or real scientific action ran.
 - Evidence ceiling: local installation freshness only; no scientific success, shared production authority, claim release, or `promoted_production` inference.
+
+## TEST-0781 TASK-0212 decision-bound input manifest checkpoint
+
+- Commands: `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_vasp/tests/test_input_preview_compile.py packages/chem_compute_core/tests/test_decision_bound_input_manifest.py packages/chem_compute_gaussian/tests/test_input_renderer.py`; touched-file Ruff check/format; `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall -q` on the touched source; `git diff --check`.
+- Result: focused selectors `31 passed`; Ruff, format, compileall, and diff checks passed for the touched files.
+- Coverage: exact byte binding helper; manifest candidate/engine/file-set validation; Gaussian GJF bytes bound to resolver-produced decision context; VASP rendered-file manifest binding; existing VASP preview regression coverage.
+- Evidence ceiling: local source-backed engineering validation only. The checkpoint does not prove POTCAR payload availability, final-input approval, submission, parser-to-qualification continuity, scientific success, claim release, or production readiness.

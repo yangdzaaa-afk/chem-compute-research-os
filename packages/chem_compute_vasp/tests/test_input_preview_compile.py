@@ -14,6 +14,9 @@ from chem_compute_core.contracts import (
     GateStatus,
     MaterializedInputBundle,
     MethodProfile,
+    ScientificDecisionBinding,
+    ScientificDecisionConsumption,
+    ScientificDecisionContext,
     Severity,
 )
 from pydantic import ValidationError
@@ -153,6 +156,81 @@ def _input_rendering_request() -> VaspInputRenderingRequest:
                 "sha256:o-fixture",
             ],
         },
+    )
+
+
+def _decision_context() -> ScientificDecisionContext:
+    consumption = ScientificDecisionConsumption.issue(
+        research_decision_package=ScientificDecisionBinding(
+            decision_kind="research_decision_package",
+            decision_ref="research-decision.fixture",
+            version=1,
+            content_sha256="a" * 64,
+            payload={
+                "research_decision_package_id": "research-decision.fixture",
+                "method_decision_ref": "method-decision.fixture",
+                "modeling_decision_ref": "modeling-decision.fixture",
+                "parameter_decision_set_refs": ["parameter-decision-set.fixture"],
+            },
+        ),
+        method_decision=ScientificDecisionBinding(
+            decision_kind="method_decision",
+            decision_ref="method-decision.fixture",
+            version=1,
+            content_sha256="b" * 64,
+            payload={
+                "method_decision_id": "method-decision.fixture",
+                "selected_workflow_ref": "workflow.vasp.fixture",
+                "method_profile_ref": "vasp.fixture.profile",
+            },
+        ),
+        modeling_decision=ScientificDecisionBinding(
+            decision_kind="modeling_decision",
+            decision_ref="modeling-decision.fixture",
+            version=1,
+            content_sha256="c" * 64,
+            payload={
+                "modeling_decision_id": "modeling-decision.fixture",
+                "selected_workflow_ref": "workflow.vasp.fixture",
+            },
+        ),
+        parameter_decision_sets=(
+            ScientificDecisionBinding(
+                decision_kind="parameter_decision_set",
+                decision_ref="parameter-decision-set.fixture",
+                version=1,
+                content_sha256="d" * 64,
+                payload={
+                    "parameter_decision_set_id": "parameter-decision-set.fixture",
+                    "selected_workflow_ref": "workflow.vasp.fixture",
+                    "domain": "vasp",
+                    "parameter_values": {
+                        "incar.ENCUT": 400,
+                        "incar.EDIFF": 0.00001,
+                        "incar.ISMEAR": 0,
+                    },
+                },
+            ),
+        ),
+    )
+    return ScientificDecisionContext(
+        research_decision_package_ref="research-decision.fixture",
+        research_decision_package_version=1,
+        research_decision_package_sha256="a" * 64,
+        method_decision_ref="method-decision.fixture",
+        method_decision_version=1,
+        method_decision_sha256="b" * 64,
+        modeling_decision_ref="modeling-decision.fixture",
+        modeling_decision_version=1,
+        modeling_decision_sha256="c" * 64,
+        parameter_decision_set_refs=("parameter-decision-set.fixture",),
+        parameter_decision_set_versions=(1,),
+        parameter_decision_set_sha256=("d" * 64,),
+        task_graph_ref="task-graph.fixture",
+        task_center_admission_ref="admission.fixture",
+        state_center_snapshot_ref="snapshot.fixture",
+        state_center_snapshot_sha256="e" * 64,
+        decision_consumption=consumption,
     )
 
 
@@ -579,6 +657,27 @@ def test_render_vasp_input_bundle_is_deterministic_and_profile_traceable() -> No
     assert first.filesystem_materialized is False
     assert first.final_input_approved is False
     assert first.execution_permitted is False
+
+
+def test_render_vasp_input_bundle_binds_rendered_bytes_to_decisions() -> None:
+    receipt = render_vasp_input_bundle(
+        _input_rendering_request().model_copy(
+            update={"decision_context": _decision_context()}
+        )
+    )
+
+    assert receipt.decision_bound_input_manifest is not None
+    assert {
+        item.relative_path for item in receipt.decision_bound_input_manifest.files
+    } == {item.relative_path for item in receipt.rendered_files}
+    for binding in receipt.decision_bound_input_manifest.files:
+        rendered = next(
+            item
+            for item in receipt.rendered_files
+            if item.relative_path == binding.relative_path
+        )
+        assert binding.content_sha256 == rendered.content_sha256
+        assert binding.byte_length == len(rendered.content.encode("utf-8"))
 
 
 def test_vasp_input_rendering_rejects_missing_potcar_policy() -> None:

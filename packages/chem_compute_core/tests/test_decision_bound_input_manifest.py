@@ -9,6 +9,10 @@ from chem_compute_core.contracts import (
     EngineFamily,
     ScientificDecisionContext,
 )
+from chem_compute_core.input_manifest import (
+    compiled_input_file_binding,
+    issue_decision_bound_input_manifest,
+)
 
 
 def _context() -> ScientificDecisionContext:
@@ -78,8 +82,24 @@ def test_manifest_rejects_file_hash_and_duplicate_path_tampering() -> None:
             manifest.model_copy(update={"candidate_sha256": "f" * 64}).model_dump(mode="python")
         )
 
-    duplicate = manifest.model_copy(
-        update={"files": (manifest.files[0], manifest.files[0])}
-    )
+    duplicate = manifest.model_copy(update={"files": (manifest.files[0], manifest.files[0])})
     with pytest.raises(ValueError, match="paths must be unique"):
         DecisionBoundInputManifest.model_validate(duplicate.model_dump(mode="python"))
+
+
+def test_byte_binding_uses_exact_bytes_and_shared_manifest_contract() -> None:
+    binding = compiled_input_file_binding(
+        relative_path="input.in",
+        role="engine_input",
+        content=b"TEST",
+    )
+    manifest = issue_decision_bound_input_manifest(
+        engine_family=EngineFamily.MD,
+        candidate_ref="md.protocol.001",
+        decision_context=_context(),
+        files=[binding],
+    )
+
+    assert binding.byte_length == 4
+    assert binding.content_sha256 == sha256(b"TEST").hexdigest()
+    assert manifest.files == (binding,)

@@ -12,6 +12,7 @@ from chem_compute_core.contracts import (
     CanonicalStructure,
     ComputeAuthorization,
     CoordinateSet,
+    DecisionBoundInputManifest,
     EngineFamily,
     GateResult,
     GateStatus,
@@ -20,6 +21,10 @@ from chem_compute_core.contracts import (
     MethodProfile,
     ScientificDecisionContext,
     Severity,
+)
+from chem_compute_core.input_manifest import (
+    compiled_input_file_binding,
+    issue_decision_bound_input_manifest,
 )
 from chem_compute_core.structure_validation import method_profile_sha256
 from pydantic import BaseModel, Field, model_validator
@@ -222,6 +227,7 @@ class VaspInputRenderingReceipt(BaseModel):
     method_profile_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     potcar_policy_ref: str
     rendered_files: list[VaspRenderedInputFile]
+    decision_bound_input_manifest: DecisionBoundInputManifest | None = None
     filesystem_materialized: bool = False
     final_input_approved: bool = False
     execution_permitted: bool = False
@@ -258,6 +264,23 @@ class VaspInputRenderingReceipt(BaseModel):
             )
         if self.potcar_content_rendered:
             raise QualificationBoundaryError("VASP input rendering cannot render POTCAR content")
+        if self.decision_bound_input_manifest is not None:
+            if self.decision_bound_input_manifest.engine_family != EngineFamily.VASP:
+                raise QualificationBoundaryError(
+                    "VASP input manifest must use the VASP engine family"
+                )
+            if self.decision_bound_input_manifest.candidate_ref != self.render_id:
+                raise QualificationBoundaryError(
+                    "VASP input manifest candidate must match the render id"
+                )
+            manifest_paths = {
+                item.relative_path for item in self.decision_bound_input_manifest.files
+            }
+            rendered_paths = {item.relative_path for item in self.rendered_files}
+            if manifest_paths != rendered_paths:
+                raise QualificationBoundaryError(
+                    "VASP input manifest must cover every rendered file"
+                )
         if self.qualification_ceiling != "engineering_validation":
             raise QualificationBoundaryError(
                 "VASP input rendering must remain engineering validation evidence"
@@ -292,6 +315,21 @@ def render_vasp_input_bundle(
             content=_render_potcar_manifest(request.potcar_policy),
         ),
     ]
+    decision_bound_input_manifest = None
+    if request.decision_context is not None:
+        decision_bound_input_manifest = issue_decision_bound_input_manifest(
+            engine_family=EngineFamily.VASP,
+            candidate_ref=request.render_id,
+            decision_context=request.decision_context,
+            files=(
+                compiled_input_file_binding(
+                    relative_path=item.relative_path,
+                    role=item.role,
+                    content=item.content.encode("utf-8"),
+                )
+                for item in rendered_files
+            ),
+        )
     return VaspInputRenderingReceipt(
         render_id=request.render_id,
         canonical_object_ref=request.canonical_structure.canonical_object_id,
@@ -305,6 +343,7 @@ def render_vasp_input_bundle(
         method_profile_sha256=method_profile_sha256(request.method_profile),
         potcar_policy_ref=request.potcar_policy.policy_ref,
         rendered_files=rendered_files,
+        decision_bound_input_manifest=decision_bound_input_manifest,
     )
 
 

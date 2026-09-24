@@ -3723,3 +3723,9 @@
 - Installation: ran `tools/mcp/install_local_codex_mcp.ps1` with `-ConfigProfile router`, the managed B-drive protocol Python, and the existing config SHA-256 as a readback gate. Installed root: `C:\Users\yangz\.codex\mcp\chem-compute-project-mcp`; 29 domain servers and 30 wrappers installed; `config_updated=false`.
 - Verification: source/install parity `match`, 78/78 MCP files byte-identical, source and installed fresh-process probes both returned `0.1.0+sha256.930458f22610`, identical 30-server catalogs and router tool lists, process-version match `true`.
 - Boundary: this proves local MCP installation freshness only. It does not prove scientific success, remote execution, shared authority readback, claim release, or production promotion.
+## TASK-0212 decision-bound input manifest checkpoint
+
+- Status: completed checkpoint within the in-progress no-real-compute capability slice.
+- Implementation: added a core byte-binding helper and wired the existing VASP and Gaussian in-memory renderers to issue `DecisionBoundInputManifest` only when a complete resolver-produced `ScientificDecisionContext` is present. Each manifest records exact UTF-8 bytes, byte length, per-file SHA-256, candidate hash, and manifest hash; receipt validators reject engine, candidate, or file-set drift.
+- Boundary: VASP still binds only rendered POSCAR/INCAR/KPOINTS/POTCAR manifest bytes; it does not expose or invent POTCAR payload bytes. MD and ML remain preview-only and do not claim byte manifests until their materializers have actual bytes. No final-input approval, submission, parser/qualification continuity, scientific success, claim release, or promotion was added.
+- Validation: focused core/Gaussian/VASP selectors passed (`31 passed`); touched Ruff check/format, compileall, and `git diff --check` passed. No remote command or real compute ran.

@@ -2,7 +2,15 @@ from __future__ import annotations
 
 from hashlib import sha256
 
-from chem_compute_core.contracts import EngineFamily
+from chem_compute_core.contracts import (
+    DecisionBoundInputManifest,
+    EngineFamily,
+    ScientificDecisionContext,
+)
+from chem_compute_core.input_manifest import (
+    compiled_input_file_binding,
+    issue_decision_bound_input_manifest,
+)
 from pydantic import BaseModel, Field, model_validator
 
 from chem_compute_gaussian.molecule_ops import (
@@ -171,6 +179,11 @@ class GaussianGjfRenderingRequest(BaseModel):
     charge: int
     multiplicity: int = Field(ge=1)
     geometry_lines: list[str] = Field(min_length=1)
+    research_decision_package_ref: str | None = None
+    method_decision_ref: str | None = None
+    modeling_decision_ref: str | None = None
+    parameter_decision_set_refs: list[str] = Field(default_factory=list)
+    decision_context: ScientificDecisionContext | None = None
 
     @model_validator(mode="after")
     def validate_explicit_rendering_inputs(self) -> GaussianGjfRenderingRequest:
@@ -192,6 +205,26 @@ class GaussianGjfRenderingRequest(BaseModel):
             raise ValueError("constraints must contain non-empty values")
         if any(not value.strip() for value in self.geometry_lines):
             raise ValueError("geometry_lines must contain non-empty values")
+        if self.decision_context is not None:
+            required = {
+                "research_decision_package_ref": self.research_decision_package_ref,
+                "method_decision_ref": self.method_decision_ref,
+                "modeling_decision_ref": self.modeling_decision_ref,
+            }
+            if any(not isinstance(value, str) or not value.strip() for value in required.values()):
+                raise ValueError("Gaussian decision-bound rendering requires all decision refs")
+            if not self.parameter_decision_set_refs:
+                raise ValueError(
+                    "Gaussian decision-bound rendering requires parameter decision refs"
+                )
+            self.decision_context.validate_engine_bindings(
+                research_decision_package_ref=self.research_decision_package_ref,
+                task_graph_ref=None,
+                method_decision_ref=self.method_decision_ref,
+                modeling_decision_ref=self.modeling_decision_ref,
+                parameter_decision_set_refs=self.parameter_decision_set_refs,
+            )
+            self.decision_context.require_decision_consumption(EngineFamily.GAUSSIAN)
         return self
 
 
@@ -202,6 +235,7 @@ class GaussianGjfRenderingReceipt(BaseModel):
     route_line: str
     gjf_text: str
     compiled_bytes_sha256: str
+    decision_bound_input_manifest: DecisionBoundInputManifest | None = None
     writes_files: bool = False
     remote_submit_permitted: bool = False
     qualification_ceiling: str = "fixture_validated_only"
@@ -217,6 +251,21 @@ class GaussianGjfRenderingReceipt(BaseModel):
             raise GaussianForbiddenSideEffectError(
                 "Gaussian GJF rendering cannot write files or submit remotely"
             )
+        if self.decision_bound_input_manifest is not None:
+            if self.decision_bound_input_manifest.engine_family != EngineFamily.GAUSSIAN:
+                raise GaussianQualificationBoundaryError(
+                    "Gaussian input manifest must use the Gaussian engine family"
+                )
+            if self.decision_bound_input_manifest.candidate_ref != self.input_preview_ref:
+                raise GaussianQualificationBoundaryError(
+                    "Gaussian input manifest candidate must match the input preview"
+                )
+            if tuple(item.relative_path for item in self.decision_bound_input_manifest.files) != (
+                "input.gjf",
+            ):
+                raise GaussianQualificationBoundaryError(
+                    "Gaussian input manifest must cover the compiled GJF"
+                )
         if self.qualification_ceiling != "fixture_validated_only" or self.side_effect_level != "P0":
             raise GaussianQualificationBoundaryError(
                 "Gaussian GJF rendering must remain a P0 fixture preview"
@@ -245,6 +294,20 @@ def render_gaussian_gjf_preview(
         "",
     ]
     gjf_text = "\n".join(lines)
+    decision_bound_input_manifest = None
+    if request.decision_context is not None:
+        decision_bound_input_manifest = issue_decision_bound_input_manifest(
+            engine_family=EngineFamily.GAUSSIAN,
+            candidate_ref=request.input_preview_ref,
+            decision_context=request.decision_context,
+            files=(
+                compiled_input_file_binding(
+                    relative_path="input.gjf",
+                    role="gaussian_input",
+                    content=gjf_text.encode("utf-8"),
+                ),
+            ),
+        )
     return GaussianGjfRenderingReceipt(
         render_id=f"gaussian-gjf-render.{request.request_id}",
         input_preview_ref=request.input_preview_ref,
@@ -252,4 +315,5 @@ def render_gaussian_gjf_preview(
         route_line=route_line,
         gjf_text=gjf_text,
         compiled_bytes_sha256=sha256(gjf_text.encode("utf-8")).hexdigest(),
+        decision_bound_input_manifest=decision_bound_input_manifest,
     )
