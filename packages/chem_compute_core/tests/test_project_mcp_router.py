@@ -1029,6 +1029,126 @@ def test_compute_router_reads_real_sqlite_authority_after_resolver_rebuild(
     assert len(calls) == 1
 
 
+def test_router_authority_to_bytes_to_parser_qualification_chain(monkeypatch) -> None:
+    """Exercise one local MCP call across authority, bytes, parser, and qualification."""
+
+    from chem_compute_core.contracts import EngineFamily, EvidenceLevel, GateStatus
+    from chem_compute_core.input_manifest import (
+        compiled_input_file_binding,
+        issue_decision_bound_input_manifest,
+    )
+
+    from chem_compute_core import (
+        CanonicalExecutionChain,
+        CanonicalExecutionContext,
+        ClaimEligibility,
+        DomainRef,
+        ParserReceipt,
+        QualificationResult,
+        ScientificDecisionContext,
+    )
+
+    mcp_server = load_chem_mcp_server()
+    resolver, authority_context = _persistent_router_resolver()
+    decision_context = ScientificDecisionContext.model_validate(authority_context)
+    manifest = issue_decision_bound_input_manifest(
+        engine_family=EngineFamily.MD,
+        candidate_ref="md-input.integration",
+        decision_context=decision_context,
+        files=(
+            compiled_input_file_binding(
+                relative_path="md-protocol.json",
+                role="md_compiled_protocol",
+                content=b'{"temperature_k":300}',
+            ),
+        ),
+    )
+    execution_context = CanonicalExecutionContext.issue(
+        research_decision_package_ref=DomainRef(
+            ref_id="rdp-1", ref_type="research_decision_package"
+        ),
+        task_graph_ref=DomainRef(ref_id="graph-1", ref_type="task_graph"),
+        task_ref=DomainRef(ref_id="task-1", ref_type="calculation_task"),
+        submission_request_ref=DomainRef(
+            ref_id="submit-1", ref_type="submission_request"
+        ),
+        run_ref=DomainRef(ref_id="run-1", ref_type="run"),
+    )
+    chain = CanonicalExecutionChain.issue(
+        research_decision_package_ref=execution_context.research_decision_package_ref,
+        task_graph_ref=execution_context.task_graph_ref,
+        task_ref=execution_context.task_ref,
+        submission_request_ref=execution_context.submission_request_ref,
+        run_ref=execution_context.run_ref,
+    )
+    parser_receipt = ParserReceipt.issue(
+        engine=EngineFamily.MD,
+        task_ref=execution_context.task_ref,
+        canonical_execution_context=execution_context,
+        parsed_result_ref=DomainRef(ref_id="parsed-1", ref_type="parsed_result"),
+        artifact_refs=[DomainRef(ref_id="artifact-1", ref_type="artifact")],
+        evidence_ref=DomainRef(ref_id="evidence-1", ref_type="evidence_record"),
+        gate_ref=DomainRef(ref_id="gate-1", ref_type="gate_result"),
+        provenance_ref=DomainRef(ref_id="provenance-1", ref_type="provenance_event"),
+        evidence_level=EvidenceLevel.PARSER_REPLAY,
+        claim_eligibility_ceiling=ClaimEligibility.ENGINEERING_VALIDATION,
+        status=GateStatus.PASS,
+        limitations=["fixture replay only"],
+    )
+    qualification = QualificationResult.issue(
+        parser_receipt=parser_receipt,
+        qualification_gate_refs=[DomainRef(ref_id="qualification-gate-1", ref_type="gate_result")],
+        evidence_ref=DomainRef(ref_id="evidence-1", ref_type="evidence_record"),
+        evidence_level=EvidenceLevel.PARSER_REPLAY,
+        claim_eligibility_ceiling=ClaimEligibility.ENGINEERING_VALIDATION,
+        status=GateStatus.BLOCKED,
+        limitations=["authorized real compute required"],
+    )
+    staged_chain = chain.bind_parser_receipt(parser_receipt).bind_qualification_result(
+        qualification
+    )
+    calls: list[dict[str, object]] = []
+    tool = mcp_server.ToolSpec(
+        name="md_execute_fixture",
+        description="fixture-only cross-stage authority chain",
+        input_schema=mcp_server.passthrough_object_schema(properties={}),
+        handler=lambda arguments: calls.append(arguments)
+        or {
+            "status": "ok",
+            "decision_to_bytes": {
+                "candidate_sha256": manifest.candidate_sha256,
+                "manifest_sha256": manifest.manifest_sha256,
+            },
+            "parser_receipt_ref": staged_chain.parser_receipt_ref.ref_id,
+            "qualification_result_ref": staged_chain.qualification_result_ref.ref_id,
+            "scientific_claims_permitted": qualification.scientific_claims_permitted,
+        },
+    )
+    monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
+    mcp_server.configure_decision_authority_resolver(resolver.decision_resolver)
+    mcp_server.configure_task_authority_resolver(resolver)
+    try:
+        payload = mcp_server.chem_compute_call_tool(
+            {
+                "server": "remote-cluster",
+                "tool": tool.name,
+                "decision_context": authority_context,
+                "arguments": {},
+            }
+        )
+    finally:
+        mcp_server.configure_decision_authority_resolver(None)
+        mcp_server.configure_task_authority_resolver(None)
+
+    assert payload["status"] == "ok", payload.get("error")
+    assert payload["handler_executed"] is True
+    assert payload["result"]["decision_to_bytes"]["candidate_sha256"] == manifest.candidate_sha256
+    assert payload["result"]["parser_receipt_ref"] == parser_receipt.ref().ref_id
+    assert payload["result"]["qualification_result_ref"] == qualification.ref().ref_id
+    assert payload["result"]["scientific_claims_permitted"] is False
+    assert calls == [{}]
+
+
 def test_compute_router_preserves_full_json_schema_validation(monkeypatch) -> None:
     mcp_server = load_chem_mcp_server()
     calls = []
