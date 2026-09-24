@@ -1,0 +1,210 @@
+import json
+from pathlib import Path
+
+import pytest
+from chem_compute_campaign.research_decision import (
+    MethodDecisionModel,
+    ModelingDecisionModel,
+    ParameterDecisionSetModel,
+    ResearchDecisionPackageModel,
+)
+
+from chem_compute_ops import (
+    DecisionAuthorityError,
+    DecisionAuthorityResolver,
+    SqliteDurableStateStore,
+    decision_content_sha256,
+)
+
+
+def _payloads() -> dict[str, object]:
+    root = Path(__file__).resolve().parents[3] / "fixtures" / "campaign"
+    bundle = json.loads((root / "method_modeling_parameter_adsorption.json").read_text())[
+        "payload"
+    ]
+    package = json.loads((root / "research_decision_package_adsorption.json").read_text())[
+        "payload"
+    ]
+    return {
+        "research_decision_package": ResearchDecisionPackageModel.model_validate(package),
+        "method_decision": MethodDecisionModel.model_validate(bundle["method_decision"]),
+        "modeling_decision": ModelingDecisionModel.model_validate(bundle["modeling_decision"]),
+        "parameter_decision_set": ParameterDecisionSetModel.model_validate(
+            bundle["parameter_decision_set"]
+        ),
+    }
+
+
+def _resolver(tmp_path: Path) -> DecisionAuthorityResolver:
+    return DecisionAuthorityResolver(
+        store=SqliteDurableStateStore(database_path=tmp_path / "authority.sqlite3")
+    )
+
+
+def test_decision_authority_round_trip_binds_version_and_hash(tmp_path: Path) -> None:
+    resolver = _resolver(tmp_path)
+    decisions = _payloads()
+    for kind, model in decisions.items():
+        receipt = resolver.write_decision(
+            decision_kind=kind,
+            decision=model,
+            version=1,
+            issuer_ref="issuer.fixture",
+            source_refs=[f"source:{kind}"],
+        )
+        assert receipt.record is not None
+    package = decisions["research_decision_package"]
+    assert package is not None
+    payload = package.model_dump(mode="json")
+    package_hash = decision_content_sha256(
+        "research_decision_package", package.research_decision_package_id, 1, payload
+    )
+    record, restored, revision = resolver.resolve(
+        decision_kind="research_decision_package",
+        decision_ref=package.research_decision_package_id,
+        version=1,
+        expected_content_sha256=package_hash,
+        model_type=ResearchDecisionPackageModel,
+    )
+    assert record.status == "active"
+    assert restored == package
+    assert revision == 1
+
+
+def test_decision_authority_rejects_missing_version_and_hash_mismatch(tmp_path: Path) -> None:
+    resolver = _resolver(tmp_path)
+    method = _payloads()["method_decision"]
+    resolver.write_decision(
+        decision_kind="method_decision",
+        decision=method,
+        version=2,
+        issuer_ref="issuer.fixture",
+        source_refs=["source:method"],
+    )
+    with pytest.raises(DecisionAuthorityError, match="missing"):
+        resolver.resolve(
+            decision_kind="method_decision",
+            decision_ref=method.method_decision_id,
+            version=1,
+            expected_content_sha256="0" * 64,
+            model_type=MethodDecisionModel,
+        )
+    with pytest.raises(DecisionAuthorityError, match="binding mismatch"):
+        resolver.resolve(
+            decision_kind="method_decision",
+            decision_ref=method.method_decision_id,
+            version=2,
+            expected_content_sha256="0" * 64,
+            model_type=MethodDecisionModel,
+        )
+
+
+def test_decision_authority_revocation_is_terminal(tmp_path: Path) -> None:
+    resolver = _resolver(tmp_path)
+    modeling = _payloads()["modeling_decision"]
+    resolver.write_decision(
+        decision_kind="modeling_decision",
+        decision=modeling,
+        version=1,
+        issuer_ref="issuer.fixture",
+        source_refs=["source:modeling"],
+    )
+    receipt = resolver.revoke(
+        decision_kind="modeling_decision",
+        decision_ref=modeling.modeling_decision_id,
+        version=1,
+        reason="fixture superseded",
+        expected_store_revision=1,
+    )
+    assert receipt.record is not None
+    with pytest.raises(DecisionAuthorityError, match="revoked"):
+        resolver.resolve(
+            decision_kind="modeling_decision",
+            decision_ref=modeling.modeling_decision_id,
+            version=1,
+            expected_content_sha256=decision_content_sha256(
+                "modeling_decision",
+                modeling.modeling_decision_id,
+                1,
+                modeling.model_dump(mode="json"),
+            ),
+            model_type=ModelingDecisionModel,
+        )
+    with pytest.raises(DecisionAuthorityError, match="already revoked"):
+        resolver.revoke(
+            decision_kind="modeling_decision",
+            decision_ref=modeling.modeling_decision_id,
+            version=1,
+            reason="second revoke",
+            expected_store_revision=2,
+        )
+
+
+def test_decision_authority_bundle_rejects_cross_bound_package_refs(tmp_path: Path) -> None:
+    resolver = _resolver(tmp_path)
+    decisions = _payloads()
+    hashes: dict[str, str] = {}
+    for kind, model in decisions.items():
+        resolver.write_decision(
+            decision_kind=kind,
+            decision=model,
+            version=1,
+            issuer_ref="issuer.fixture",
+            source_refs=[f"source:{kind}"],
+        )
+        ref_field = {
+            "research_decision_package": "research_decision_package_id",
+            "method_decision": "method_decision_id",
+            "modeling_decision": "modeling_decision_id",
+            "parameter_decision_set": "parameter_decision_set_id",
+        }[kind]
+        hashes[kind] = decision_content_sha256(
+            kind,
+            getattr(model, ref_field),
+            1,
+            model.model_dump(mode="json"),
+        )
+
+    package = decisions["research_decision_package"]
+    method = decisions["method_decision"]
+    modeling = decisions["modeling_decision"]
+    parameter = decisions["parameter_decision_set"]
+    assert package is not None
+    assert method is not None
+    assert modeling is not None
+    assert parameter is not None
+    unrelated_method = method.model_copy(
+        update={"method_decision_id": "method-decision:unrelated"}
+    )
+    resolver.write_decision(
+        decision_kind="method_decision",
+        decision=unrelated_method,
+        version=1,
+        issuer_ref="issuer.fixture",
+        source_refs=["source:method:unrelated"],
+    )
+    unrelated_hash = decision_content_sha256(
+        "method_decision",
+        unrelated_method.method_decision_id,
+        1,
+        unrelated_method.model_dump(mode="json"),
+    )
+    with pytest.raises(DecisionAuthorityError, match="method ref mismatch"):
+        resolver.resolve_decision_bundle(
+            research_decision_package_ref=package.research_decision_package_id,
+            research_decision_package_version=1,
+            research_decision_package_sha256=hashes["research_decision_package"],
+            method_decision_ref=unrelated_method.method_decision_id,
+            method_decision_version=1,
+            method_decision_sha256=unrelated_hash,
+            modeling_decision_ref=modeling.modeling_decision_id,
+            modeling_decision_version=1,
+            modeling_decision_sha256=hashes["modeling_decision"],
+            parameter_decision_set_refs=[parameter.parameter_decision_set_id],
+            parameter_decision_set_versions=[1],
+            parameter_decision_set_sha256=[hashes["parameter_decision_set"]],
+            research_decision_package_model=ResearchDecisionPackageModel,
+            method_decision_model=MethodDecisionModel,
+            modeling_decision_model=ModelingDecisionModel,
+            parameter_decision_set_model=ParameterDecisionSetModel,
+        )

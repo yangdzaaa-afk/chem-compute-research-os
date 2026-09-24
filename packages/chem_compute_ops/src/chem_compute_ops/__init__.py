@@ -56,6 +56,16 @@ from chem_compute_ops.openai_structure_reviewer import (
 from chem_compute_ops.persistent_task_authority import (
     PersistentTaskAuthority,
     PersistentTaskAuthorityIntegrityError,
+    PersistentExecutionAuthorityResolver,
+    authority_snapshot_ref,
+)
+from chem_compute_ops.decision_authority import (
+    DECISION_AUTHORITY_SCHEMA,
+    DecisionAuthorityError,
+    DecisionAuthorityRecord,
+    DecisionAuthorityResolver,
+    DecisionKind,
+    decision_content_sha256,
 )
 from chem_compute_ops.postgresql_campaign_ledger import (
     CampaignLedgerAppendReceipt,
@@ -189,6 +199,14 @@ __all__ = [
     "PersistentStructureReviewRequirementResolver",
     "PersistentTaskAuthority",
     "PersistentTaskAuthorityIntegrityError",
+    "PersistentExecutionAuthorityResolver",
+    "authority_snapshot_ref",
+    "DECISION_AUTHORITY_SCHEMA",
+    "DecisionAuthorityError",
+    "DecisionAuthorityRecord",
+    "DecisionAuthorityResolver",
+    "DecisionKind",
+    "decision_content_sha256",
     "PostgresqlCampaignLedgerAdapter",
     "PostgresqlMetadataStoreAdapter",
     "ProductionIsolationSigningIdentity",

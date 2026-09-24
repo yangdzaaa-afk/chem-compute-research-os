@@ -61,6 +61,8 @@ from chem_mcp_shared import (
 from execution_authority import (
     active_decision_context,
     authority_error,
+    configure_decision_authority_resolver,  # noqa: F401 - test/runtime injection hook
+    configure_task_authority_resolver,  # noqa: F401 - test/runtime injection hook
     decision_authority_scope,
     execution_authority_required,
     internal_execution_scope,
@@ -493,7 +495,7 @@ def invoke_mcp_tool(
         )
         and not internal_execution_scope_active()
     ):
-        error = authority_error(effective_decision_context)
+        error = authority_error(effective_decision_context, require_readback=True)
         if error is not None:
             return {
                 "requested_tool": requested_tool,
@@ -1360,7 +1362,7 @@ def chem_compute_call_tool(arguments: JsonDict) -> JsonDict:
             arguments=dict(arguments.get("arguments") or {}),
         )
     ):
-        error = authority_error(effective_decision_context)
+        error = authority_error(effective_decision_context, require_readback=True)
         if error is not None:
             outcome = {
                 "requested_tool": raw_tool,

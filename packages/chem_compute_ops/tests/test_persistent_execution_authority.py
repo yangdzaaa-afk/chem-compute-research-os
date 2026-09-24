@@ -1,0 +1,107 @@
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import pytest
+from chem_compute_ops.persistent_task_authority import (
+    PersistentExecutionAuthorityResolver,
+    PersistentTaskAuthorityIntegrityError,
+    authority_snapshot_ref,
+)
+
+
+class _DecisionResolver:
+    def __init__(self, store: object) -> None:
+        self.store = store
+        self.calls = 0
+
+    def resolve_decision_bundle(self, **kwargs: object) -> dict[str, object]:
+        self.calls += 1
+        return {"decisions": kwargs}
+
+
+class _TaskAuthority:
+    def __init__(self, store: object, snapshot: object) -> None:
+        self.store = store
+        self.snapshot = snapshot
+
+    def read_authority_snapshot(self, admission_id: str, **kwargs: object) -> object:
+        assert admission_id == self.snapshot.admission.admission_id
+        return self.snapshot
+
+
+def _context(snapshot_ref: str, digest: str) -> dict[str, object]:
+    return {
+        "research_decision_package_ref": "rdp-1",
+        "research_decision_package_version": 1,
+        "research_decision_package_sha256": "a" * 64,
+        "method_decision_ref": "method-1",
+        "method_decision_version": 1,
+        "method_decision_sha256": "b" * 64,
+        "modeling_decision_ref": "model-1",
+        "modeling_decision_version": 1,
+        "modeling_decision_sha256": "c" * 64,
+        "parameter_decision_set_refs": ["params-1"],
+        "parameter_decision_set_versions": [1],
+        "parameter_decision_set_sha256": ["d" * 64],
+        "task_center_admission_ref": "admission-1",
+        "state_center_snapshot_ref": snapshot_ref,
+        "state_center_snapshot_sha256": digest,
+    }
+
+
+def _resolver() -> tuple[PersistentExecutionAuthorityResolver, object]:
+    store = object()
+    snapshot = SimpleNamespace(
+        admission=SimpleNamespace(
+            admission_id="admission-1",
+            research_decision_package_ref="rdp-1",
+        ),
+        research_decision_package=SimpleNamespace(
+            model_dump=lambda **kwargs: {"research_decision_package_id": "rdp-1"}
+        ),
+        revision=3,
+        payload_sha256="e" * 64,
+    )
+    return (
+        PersistentExecutionAuthorityResolver(
+            decision_resolver=_DecisionResolver(store),
+            task_authority=_TaskAuthority(store, snapshot),
+        ),
+        snapshot,
+    )
+
+
+def test_snapshot_reference_is_stable() -> None:
+    assert authority_snapshot_ref("admission-1", 3) == "research_task_authority:admission-1:r3"
+
+
+def test_composite_resolver_binds_decisions_and_state_snapshot() -> None:
+    resolver, snapshot = _resolver()
+    context = _context(
+        authority_snapshot_ref(snapshot.admission.admission_id, snapshot.revision),
+        snapshot.payload_sha256,
+    )
+    receipt = resolver.resolve_execution_context(context)
+    assert receipt["task_center_admission_ref"] == "admission-1"
+    assert receipt["state_center_snapshot_sha256"] == "e" * 64
+
+
+@pytest.mark.parametrize("field", ["state_center_snapshot_ref", "state_center_snapshot_sha256"])
+def test_composite_resolver_rejects_state_binding_drift(field: str) -> None:
+    resolver, snapshot = _resolver()
+    context = _context(
+        authority_snapshot_ref(snapshot.admission.admission_id, snapshot.revision),
+        snapshot.payload_sha256,
+    )
+    context[field] = "f" * 64 if field.endswith("sha256") else "wrong"
+    with pytest.raises(PersistentTaskAuthorityIntegrityError):
+        resolver.resolve_execution_context(context)
+
+
+def test_composite_resolver_rejects_split_store() -> None:
+    with pytest.raises(ValueError, match="same durable state store"):
+        PersistentExecutionAuthorityResolver(
+            decision_resolver=_DecisionResolver(object()),
+            task_authority=_TaskAuthority(object(), object()),
+        )

@@ -40,6 +40,14 @@ TASK_AUTHORITY_SNAPSHOT_SCOPE = "research_task_authority"
 TASK_AUTHORITY_SNAPSHOT_SCHEMA = "chem_compute_ops.research_task_authority.v1"
 
 
+def authority_snapshot_ref(admission_id: str, revision: int) -> str:
+    """Return the stable external reference for a persisted authority snapshot."""
+
+    if not admission_id or revision < 1:
+        raise ValueError("authority snapshot reference requires an admission and revision")
+    return f"{TASK_AUTHORITY_SNAPSHOT_SCOPE}:{admission_id}:r{revision}"
+
+
 class PersistentTaskAuthorityIntegrityError(ValueError):
     """Raised when a persisted authority record cannot be trusted or restored."""
 
@@ -470,6 +478,82 @@ class PersistentTaskAuthority:
         if envelope.get("object_sha256") != durable_state_payload_sha256(payload):
             raise PersistentTaskAuthorityIntegrityError("persistent authority object hash mismatch")
         return record
+
+
+class PersistentExecutionAuthorityResolver:
+    """Join decision, TaskCenter, and StateCenter authority from one CAS store.
+
+    The resolver returns receipt metadata only. Typed records stay inside the
+    authority boundary and are never passed through to execution handlers.
+    """
+
+    def __init__(self, *, decision_resolver: Any, task_authority: PersistentTaskAuthority) -> None:
+        decision_store = getattr(decision_resolver, "store", None)
+        if decision_store is not task_authority.store:
+            raise ValueError("decision and task authority must use the same durable state store")
+        self.decision_resolver = decision_resolver
+        self.task_authority = task_authority
+
+    @property
+    def store(self) -> DurableStateStorePort:
+        return self.task_authority.store
+
+    def resolve_execution_context(self, context: dict[str, Any]) -> dict[str, object]:
+        from chem_compute_campaign.research_decision import (
+            CampaignSpecModel,
+            MethodDecisionModel,
+            ModelingDecisionModel,
+            ParameterDecisionSetModel,
+            ResearchDecisionPackageModel,
+        )
+        from chem_compute_campaign.task_graph import ResearchDecisionTaskGraphModel
+
+        decisions = self.decision_resolver.resolve_decision_bundle(
+            research_decision_package_ref=context["research_decision_package_ref"],
+            research_decision_package_version=context["research_decision_package_version"],
+            research_decision_package_sha256=context["research_decision_package_sha256"],
+            method_decision_ref=context["method_decision_ref"],
+            method_decision_version=context["method_decision_version"],
+            method_decision_sha256=context["method_decision_sha256"],
+            modeling_decision_ref=context["modeling_decision_ref"],
+            modeling_decision_version=context["modeling_decision_version"],
+            modeling_decision_sha256=context["modeling_decision_sha256"],
+            parameter_decision_set_refs=context["parameter_decision_set_refs"],
+            parameter_decision_set_versions=context["parameter_decision_set_versions"],
+            parameter_decision_set_sha256=context["parameter_decision_set_sha256"],
+            research_decision_package_model=ResearchDecisionPackageModel,
+            method_decision_model=MethodDecisionModel,
+            modeling_decision_model=ModelingDecisionModel,
+            parameter_decision_set_model=ParameterDecisionSetModel,
+        )
+        snapshot = self.task_authority.read_authority_snapshot(
+            context["task_center_admission_ref"],
+            package_model_type=ResearchDecisionPackageModel,
+            campaign_model_type=CampaignSpecModel,
+            task_graph_model_type=ResearchDecisionTaskGraphModel,
+        )
+        if snapshot is None:
+            raise PersistentTaskAuthorityIntegrityError("task authority snapshot is missing")
+        expected_ref = authority_snapshot_ref(
+            snapshot.admission.admission_id, snapshot.revision
+        )
+        if context["state_center_snapshot_ref"] != expected_ref:
+            raise PersistentTaskAuthorityIntegrityError("state authority snapshot reference mismatch")
+        if context["state_center_snapshot_sha256"].lower() != snapshot.payload_sha256.lower():
+            raise PersistentTaskAuthorityIntegrityError("state authority snapshot hash mismatch")
+        if snapshot.research_decision_package.model_dump(mode="json").get(
+            "research_decision_package_id"
+        ) != context["research_decision_package_ref"]:
+            raise PersistentTaskAuthorityIntegrityError("task authority package reference mismatch")
+        if snapshot.admission.research_decision_package_ref != context["research_decision_package_ref"]:
+            raise PersistentTaskAuthorityIntegrityError("admission package reference mismatch")
+        return {
+            "decisions": decisions,
+            "task_center_admission_ref": snapshot.admission.admission_id,
+            "state_center_snapshot_ref": expected_ref,
+            "state_center_snapshot_sha256": snapshot.payload_sha256,
+            "task_authority_revision": snapshot.revision,
+        }
 
 
 def _typed_payload(
