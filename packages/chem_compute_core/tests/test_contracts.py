@@ -174,6 +174,13 @@ def test_plugin_registry_empty() -> None:
     assert registry.list_ids() == []
 
 
+def test_parser_and_qualification_contracts_are_public_core_exports() -> None:
+    assert "ParserReceipt" in core.__all__
+    assert "QualificationResult" in core.__all__
+    assert core.ParserReceipt is contracts.ParserReceipt
+    assert core.QualificationResult is contracts.QualificationResult
+
+
 def test_execution_and_collection_packages_preserve_minimum_field_contracts() -> None:
     execution = ExecutionPackage(
         execution_package_id="exec.pkg.local.preview.001",

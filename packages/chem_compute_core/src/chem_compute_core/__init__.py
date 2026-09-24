@@ -668,6 +668,8 @@ __all__ = [
     "CanonicalExecutionChain",
     "CompiledInputFileBinding",
     "DecisionBoundInputManifest",
+    "ParserReceipt",
+    "QualificationResult",
     "ScientificDecisionBinding",
     "ScientificDecisionConsumption",
     "ScientificDecisionContext",
