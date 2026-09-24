@@ -65,6 +65,9 @@ def test_vasp_output_fixture_parser_binds_energy_force_convergence_and_evidence(
     ]
     assert package.evidence_record.claim_eligibility.value == "engineering_validation"
     assert package.evidence_record.artifact_refs[0].ref_id == package.parsed_result.artifact_refs[0]
+    assert package.parser_receipt.task_ref.ref_id == package.parsed_result.task_id
+    assert package.parser_receipt.parsed_result_ref.ref_type == "parsed_result"
+    assert package.parser_receipt.evidence_level.value == "parser_replay"
     assert "scientific_conclusion" not in package.model_dump(mode="json")
 
 

@@ -48,6 +48,9 @@ def test_gaussian_log_parser_extracts_route_frequencies_and_thermochemistry() ->
     assert data["thermochemistry"]["zero_point_correction_hartree"] == 0.021234
     assert data["thermochemistry"]["sum_electronic_thermal_gibbs_hartree"] == -76.396544
     assert package.evidence_record.metadata["thermochemistry_available"] is True
+    assert package.parser_receipt.task_ref.ref_id == package.parsed_result.task_id
+    assert package.parser_receipt.parsed_result_ref.ref_type == "parsed_result"
+    assert package.parser_receipt.claim_eligibility_ceiling.value == "engineering_validation"
     assert package.evidence_record.metadata["failure_class"] == "none"
 
     assert analysis.summary["thermochemistry_available"] is True

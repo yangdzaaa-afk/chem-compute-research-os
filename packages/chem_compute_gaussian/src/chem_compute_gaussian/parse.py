@@ -6,10 +6,12 @@ from chem_compute_core.contracts import (
     ArtifactReceipt,
     ClaimEligibility,
     DomainRef,
+    EngineFamily,
     EvidenceLevel,
     EvidenceRecord,
     GateResult,
     GateStatus,
+    ParserReceipt,
     ParsedResult,
     ProvenanceEvent,
     ProvenanceEventKind,
@@ -26,6 +28,7 @@ _NUMBER_PATTERN = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?"
 
 class GaussianParsedOutputPackage(BaseModel):
     parsed_result: ParsedResult
+    parser_receipt: ParserReceipt
     parser_quality_gate: GateResult
     provenance_event: ProvenanceEvent
     evidence_record: EvidenceRecord
@@ -104,8 +107,21 @@ def parse_gaussian_log_fixture(
             "parser_blockers": list(gate.blockers),
         },
     )
+    parser_receipt = ParserReceipt.from_parsed_result(
+        engine=EngineFamily.GAUSSIAN,
+        parsed_result=parsed_result,
+        artifact_refs=[DomainRef(ref_id=artifact.artifact_id, ref_type="artifact")],
+        evidence_ref=evidence.ref(),
+        gate_ref=DomainRef(ref_id=gate.gate_id, ref_type="gate_result"),
+        provenance_ref=DomainRef(ref_id=provenance.event_id, ref_type="provenance_event"),
+        evidence_level=evidence.level,
+        claim_eligibility_ceiling=evidence.claim_eligibility,
+        status=gate.status,
+        limitations=evidence.limitations,
+    )
     return GaussianParsedOutputPackage(
         parsed_result=parsed_result,
+        parser_receipt=parser_receipt,
         parser_quality_gate=gate,
         provenance_event=provenance,
         evidence_record=evidence,

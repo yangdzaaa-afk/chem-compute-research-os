@@ -9,10 +9,12 @@ from chem_compute_core.contracts import (
     ArtifactRole,
     ClaimEligibility,
     DomainRef,
+    EngineFamily,
     EvidenceLevel,
     EvidenceRecord,
     GateResult,
     GateStatus,
+    ParserReceipt,
     ParsedResult,
     ProvenanceEvent,
     ProvenanceEventKind,
@@ -41,6 +43,7 @@ class VaspOutputFixtureBundleRequest(BaseModel):
 
 class VaspParsedOutputPackage(BaseModel):
     parsed_result: ParsedResult
+    parser_receipt: ParserReceipt
     parser_quality_gate: GateResult
     provenance_event: ProvenanceEvent
     evidence_record: EvidenceRecord
@@ -68,8 +71,24 @@ def parse_vasp_oszicar_fixture(
     text: str,
 ) -> VaspParsedOutputPackage:
     replay = replay_oszicar_fixture(task_id=task_id, artifact=artifact, text=text)
+    artifact_ref = DomainRef(ref_id=artifact.artifact_id, ref_type="artifact")
     return VaspParsedOutputPackage(
         parsed_result=replay.parsed_result,
+        parser_receipt=ParserReceipt.from_parsed_result(
+            engine=EngineFamily.VASP,
+            parsed_result=replay.parsed_result,
+            artifact_refs=[artifact_ref],
+            evidence_ref=replay.evidence_record.ref(),
+            gate_ref=DomainRef(ref_id=replay.gate_result.gate_id, ref_type="gate_result"),
+            provenance_ref=DomainRef(
+                ref_id=replay.provenance_event.event_id,
+                ref_type="provenance_event",
+            ),
+            evidence_level=replay.evidence_record.level,
+            claim_eligibility_ceiling=replay.evidence_record.claim_eligibility,
+            status=replay.gate_result.status,
+            limitations=replay.evidence_record.limitations,
+        ),
         parser_quality_gate=replay.gate_result,
         provenance_event=replay.provenance_event,
         evidence_record=replay.evidence_record,
@@ -177,8 +196,24 @@ def parse_vasp_output_fixture_bundle(
             "parser_blockers": blockers,
         },
     )
+    parser_receipt = ParserReceipt.from_parsed_result(
+        engine=EngineFamily.VASP,
+        parsed_result=parsed_result,
+        artifact_refs=[
+            DomainRef(ref_id=artifact.artifact_id, ref_type="artifact")
+            for artifact in artifact_receipts
+        ],
+        evidence_ref=evidence.ref(),
+        gate_ref=DomainRef(ref_id=gate.gate_id, ref_type="gate_result"),
+        provenance_ref=DomainRef(ref_id=provenance.event_id, ref_type="provenance_event"),
+        evidence_level=evidence.level,
+        claim_eligibility_ceiling=evidence.claim_eligibility,
+        status=gate.status,
+        limitations=evidence.limitations,
+    )
     return VaspParsedOutputPackage(
         parsed_result=parsed_result,
+        parser_receipt=parser_receipt,
         parser_quality_gate=gate,
         provenance_event=provenance,
         evidence_record=evidence,

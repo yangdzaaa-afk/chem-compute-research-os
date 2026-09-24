@@ -2128,6 +2128,39 @@ class ParserReceipt(BaseModel):
     def ref(self) -> DomainRef:
         return DomainRef(ref_id=self.receipt_id, ref_type="parser_receipt")
 
+    @classmethod
+    def from_parsed_result(
+        cls,
+        *,
+        engine: EngineFamily,
+        parsed_result: ParsedResult,
+        artifact_refs: list[DomainRef] | tuple[DomainRef, ...],
+        evidence_ref: DomainRef,
+        gate_ref: DomainRef,
+        provenance_ref: DomainRef,
+        evidence_level: EvidenceLevel,
+        claim_eligibility_ceiling: ClaimEligibility,
+        status: GateStatus,
+        limitations: list[str] | tuple[str, ...],
+    ) -> ParserReceipt:
+        result_payload = parsed_result.model_dump(mode="json")
+        return cls.issue(
+            engine=engine,
+            task_ref=DomainRef(ref_id=parsed_result.task_id, ref_type="calculation_task"),
+            parsed_result_ref=DomainRef(
+                ref_id="parsed-result." + _canonical_payload_sha256(result_payload),
+                ref_type="parsed_result",
+            ),
+            artifact_refs=artifact_refs,
+            evidence_ref=evidence_ref,
+            gate_ref=gate_ref,
+            provenance_ref=provenance_ref,
+            evidence_level=evidence_level,
+            claim_eligibility_ceiling=claim_eligibility_ceiling,
+            status=status,
+            limitations=limitations,
+        )
+
 
 class QualificationResult(BaseModel):
     """Evidence-bounded qualification result that cannot bypass parsing."""
