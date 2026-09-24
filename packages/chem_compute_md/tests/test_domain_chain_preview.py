@@ -123,7 +123,7 @@ def _system_preview() -> md.MdSystemPreparationPreview:
     )
 
 
-def _decision_context() -> ScientificDecisionContext:
+def _decision_context(*, force_field_ref: str = "forcefield.md.opls.fixture") -> ScientificDecisionContext:
     consumption = ScientificDecisionConsumption.issue(
         research_decision_package=ScientificDecisionBinding(
             decision_kind="research_decision_package",
@@ -168,7 +168,7 @@ def _decision_context() -> ScientificDecisionContext:
                     "parameter_decision_set_id": "parameter-decision-set.md.fixture",
                     "selected_workflow_ref": "workflow.md.diffusion.fixture",
                     "domain": "md",
-                    "parameter_values": {"md.force_field_ref": "forcefield.md.opls.fixture"},
+                    "parameter_values": {"md.force_field_ref": force_field_ref},
                 },
             ),
         ),
@@ -819,3 +819,15 @@ def test_md_decision_bound_manifest_is_required_when_protocol_is_decision_bound(
     drifted = md.validate_md_final_input_approval(system_preview, drifted_protocol, approval)
     assert drifted.status == GateStatus.FAIL
     assert "invalid_md_input_candidate" in drifted.blockers
+
+
+def test_md_input_consumes_authoritative_force_field_parameter() -> None:
+    with pytest.raises(ValueError, match="force_field_ref does not match authoritative"):
+        _system_preparation_request(
+            decision_context=_decision_context(force_field_ref="forcefield.md.other"),
+            research_decision_package_ref="research-decision.md.fixture",
+            task_graph_ref="task-graph.md.fixture",
+            method_decision_ref="method-decision.md.fixture",
+            modeling_decision_ref="modeling-decision.md.fixture",
+            parameter_decision_set_refs=["parameter-decision-set.md.fixture"],
+        )

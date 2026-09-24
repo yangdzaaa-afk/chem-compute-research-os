@@ -4,11 +4,11 @@ import json
 from typing import Any
 
 from chem_compute_core.contracts import (
+    DecisionBoundInputManifest,
     DomainRef,
     EngineFamily,
     EvidenceLevel,
     ScientificDecisionContext,
-    DecisionBoundInputManifest,
 )
 from chem_compute_core.input_manifest import (
     compiled_input_file_binding,
@@ -85,7 +85,16 @@ class MlInputObjectPreviewRequest(BaseModel):
                 modeling_decision_ref=self.modeling_decision_ref,
                 parameter_decision_set_refs=self.parameter_decision_set_refs,
             )
-            self.decision_context.require_decision_consumption(EngineFamily.ML)
+            consumption = self.decision_context.require_decision_consumption(EngineFamily.ML)
+            authoritative_values = consumption.parameter_values_for_engine(EngineFamily.ML)
+            authoritative_benchmark = authoritative_values.get("ml.benchmark_suite_ref")
+            if (
+                authoritative_benchmark is not None
+                and authoritative_benchmark != self.benchmark_suite_ref
+            ):
+                raise MlQualificationBoundaryError(
+                    "ML benchmark_suite_ref does not match authoritative parameter decisions"
+                )
         return self
 
 

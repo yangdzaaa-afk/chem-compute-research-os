@@ -97,7 +97,9 @@ def _input_preview() -> ml.MlInputObjectPreview:
     )
 
 
-def _decision_bound_input_preview() -> ml.MlInputObjectPreview:
+def _decision_bound_input_preview(
+    *, benchmark_suite_ref: str = "benchmark-suite.ml.fixture"
+) -> ml.MlInputObjectPreview:
     context = ScientificDecisionContext(
         research_decision_package_ref="rdp.ml.screen.fixture",
         research_decision_package_version=1,
@@ -189,7 +191,7 @@ def _decision_bound_input_preview() -> ml.MlInputObjectPreview:
             target_spec={"column": "target", "unit": "eV", "optimization_direction": "minimize"},
             feature_spec={"feature_family": "scalar_fixture", "columns": ["feature"]},
             split_spec={"strategy": "fixed_column", "split_refs": _dataset_snapshot().split_refs},
-            benchmark_suite_ref="benchmark-suite.ml.fixture",
+            benchmark_suite_ref=benchmark_suite_ref,
             source_refs=["source.ml.fixture"],
             decision_context=context,
         )
@@ -619,3 +621,8 @@ def test_ml_decision_bound_manifest_is_required_when_preview_is_decision_bound()
     blocked = ml.validate_ml_final_input_approval(preview, without_manifest)
     assert blocked.status == GateStatus.FAIL
     assert "ml_compiled_input_manifest_required" in blocked.blockers
+
+
+def test_ml_input_consumes_authoritative_benchmark_parameter() -> None:
+    with pytest.raises(ValidationError, match="benchmark_suite_ref does not match authoritative"):
+        _decision_bound_input_preview(benchmark_suite_ref="benchmark-suite.ml.other")

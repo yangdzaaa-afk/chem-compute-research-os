@@ -1019,3 +1019,10 @@ B:\Chem_Compute\.venv-main\Scripts\python.exe examples/campaign_queue_replay_dem
 - Result: `1 passed, 11 deselected`; Ruff and diff checks passed. File-wide Ruff format check identifies unrelated pre-existing formatting drift and was not applied.
 - Coverage: MD fixture parser receives one canonical RDP/TaskGraph/task/submission/run context; resulting `ParserReceipt` and `QualificationResult` preserve it and bind exact stage refs into the canonical chain.
 - Evidence ceiling: parser replay and contract integration only. No long-sampling validation, real MD execution, scientific success, claim release, or production readiness is established.
+
+## TEST-0784 TASK-0212 MD/ML authoritative parameter consumption checkpoint
+
+- Commands: `B:\Chem_Compute\.venv-main\Scripts\python.exe tools/run_focused_tests.py packages/chem_compute_md/tests/test_domain_chain_preview.py packages/chem_compute_ml/tests/test_domain_chain_preview.py -k "authoritative_force_field or authoritative_benchmark"`; full affected selectors for both files; touched-file Ruff check; `git diff --check`.
+- Result: focused drift selectors `2 passed, 20 deselected`; affected suites `22 passed`; Ruff and diff checks passed.
+- Coverage: MD rejects a decision-context force-field mismatch; ML rejects a decision-context benchmark-suite mismatch. Both checks use `ScientificDecisionConsumption.parameter_values_for_engine` and run before decision-bound input manifests are issued.
+- Evidence ceiling: local engineering validation only. No final materialization, long-sampling statistics, independent external ML validation, scientific success, claim release, or production promotion is established.

@@ -3743,3 +3743,10 @@
 - Outcome: both receipts preserve the identical canonical context; the core chain accepts their exact refs, while qualification continues to forbid scientific claims.
 - Boundary: parser replay only; this does not establish MD long-sampling statistics, real backend execution, scientific qualification, claim release, or production readiness.
 - Validation: `B:\Chem_Compute\.venv-main\Scripts\python.exe tools/run_focused_tests.py packages/chem_compute_md/tests/test_domain_chain_preview.py -k canonical_execution_context` (`1 passed, 11 deselected`); Ruff check and `git diff --check` passed. The file-wide Ruff format check requests unrelated baseline reformatting and was not applied.
+
+## TASK-0212 MD/ML authoritative parameter consumption checkpoint
+
+- Status: completed as a no-real-compute cross-engine input contract repair. MD system preparation and protocol compilation now compare `md.force_field_ref` with the resolved parameter decision value when a full decision context is present; ML input preparation similarly compares `ml.benchmark_suite_ref`.
+- Outcome: a caller-supplied force-field or benchmark reference that differs from the persisted decision consumption is rejected before preview/input manifest creation. Fixture-only calls without a resolver-produced decision context retain their existing boundary.
+- Boundary: this binds selected parameter values for two preview paths; it does not prove final materialization, long MD sampling, independent ML evaluation, scientific success, claim release, or production readiness.
+- Validation: affected MD/ML suites passed (`22 passed`); focused drift tests passed (`2 passed, 20 deselected`); touched Ruff and `git diff --check` passed.

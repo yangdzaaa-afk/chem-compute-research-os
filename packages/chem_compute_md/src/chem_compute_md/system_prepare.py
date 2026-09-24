@@ -102,7 +102,16 @@ class MdSystemPreparationRequest(BaseModel):
                 modeling_decision_ref=self.modeling_decision_ref,
                 parameter_decision_set_refs=self.parameter_decision_set_refs,
             )
-            self.decision_context.require_decision_consumption(EngineFamily.MD)
+            consumption = self.decision_context.require_decision_consumption(EngineFamily.MD)
+            authoritative_values = consumption.parameter_values_for_engine(EngineFamily.MD)
+            authoritative_force_field = authoritative_values.get("md.force_field_ref")
+            if (
+                authoritative_force_field is not None
+                and authoritative_force_field != self.force_field_ref
+            ):
+                raise MdQualificationBoundaryError(
+                    "MD force_field_ref does not match authoritative parameter decisions"
+                )
         return self
 
 
