@@ -482,6 +482,9 @@ def test_md_trajectory_analysis_and_recovery_stay_fixture_bound() -> None:
     assert indexed.parsed_result.data["metric_evidence_refs"][
         "diffusion_coefficient_candidate_cm2_s"
     ] == ["artifact.fixture.md.metrics.diffusion"]
+    assert indexed.parser_receipt.task_ref.ref_id == indexed.parsed_result.task_id
+    assert indexed.parser_receipt.parsed_result_ref.ref_type == "parsed_result"
+    assert indexed.parser_receipt.claim_eligibility_ceiling.value == "engineering_validation"
     assert indexed.evidence_record.level == "parser_replay"
     assert indexed.evidence_record.metadata["unit_system"] == "md_fixture_units"
     assert indexed.evidence_record.metadata["metric_unit_bindings"][

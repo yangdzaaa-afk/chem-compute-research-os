@@ -6,10 +6,12 @@ from chem_compute_core.contracts import (
     ArtifactReceipt,
     ClaimEligibility,
     DomainRef,
+    EngineFamily,
     EvidenceLevel,
     EvidenceRecord,
     GateResult,
     GateStatus,
+    ParserReceipt,
     ParsedResult,
     ProvenanceEvent,
     ProvenanceEventKind,
@@ -32,6 +34,7 @@ _SUPPORTED_UNIT_SYSTEMS = {"md_fixture_units"}
 
 class MdTrajectoryIndexPackage(BaseModel):
     parsed_result: ParsedResult
+    parser_receipt: ParserReceipt
     trajectory_quality_gate: GateResult
     provenance_event: ProvenanceEvent
     evidence_record: EvidenceRecord
@@ -104,8 +107,21 @@ def index_md_trajectory_fixture(
             "source_artifact_id": artifact.artifact_id,
         },
     )
+    parser_receipt = ParserReceipt.from_parsed_result(
+        engine=EngineFamily.MD,
+        parsed_result=parsed_result,
+        artifact_refs=[DomainRef(ref_id=artifact.artifact_id, ref_type="artifact")],
+        evidence_ref=evidence.ref(),
+        gate_ref=DomainRef(ref_id=gate.gate_id, ref_type="gate_result"),
+        provenance_ref=DomainRef(ref_id=provenance.event_id, ref_type="provenance_event"),
+        evidence_level=evidence.level,
+        claim_eligibility_ceiling=evidence.claim_eligibility,
+        status=gate.status,
+        limitations=evidence.limitations,
+    )
     return MdTrajectoryIndexPackage(
         parsed_result=parsed_result,
+        parser_receipt=parser_receipt,
         trajectory_quality_gate=gate,
         provenance_event=provenance,
         evidence_record=evidence,
