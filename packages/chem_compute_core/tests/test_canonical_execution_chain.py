@@ -4,6 +4,7 @@ import pytest
 from pydantic import ValidationError
 
 from chem_compute_core import (
+    CanonicalExecutionContext,
     CanonicalExecutionChain,
     ClaimEligibility,
     DomainRef,
@@ -85,6 +86,86 @@ def test_canonical_execution_chain_rejects_tampered_id() -> None:
     payload["chain_id"] = "execution-chain.tampered"
     with pytest.raises(ValidationError, match="id mismatch"):
         CanonicalExecutionChain.model_validate(payload)
+
+
+def test_canonical_execution_context_binds_runner_submission_identity() -> None:
+    from datetime import UTC, datetime, timedelta
+    from chem_compute_core.contracts import (
+        ComputeAuthorization,
+        ExecutionPackage,
+        MaterializedInputBundle,
+        RunHandle,
+        RunnerSubmitRequest,
+    )
+
+    context = CanonicalExecutionContext.issue(
+        research_decision_package_ref=_ref("rdp-1", "research_decision_package"),
+        task_graph_ref=_ref("graph-1", "task_graph"),
+        task_ref=_ref("task-1", "calculation_task"),
+        submission_request_ref=_ref("submit-1", "submission_request"),
+    )
+    package = ExecutionPackage(
+        execution_package_id="execution-package-1",
+        mission_ref=_ref("mission-1", "mission"),
+        task_graph_ref=_ref("graph-1", "task_graph"),
+        node_ref=_ref("task-1", "task_node"),
+        capability_ref=_ref("capability-1", "capability"),
+        engine_or_provider_ref=_ref("engine.vasp.default", "engine"),
+        authorization_ticket_ref=_ref("ticket-1", "authorization_ticket"),
+        materialized_input_refs=[_ref("input-1", "artifact")],
+        runner_profile_ref="local.fake",
+        command_or_submission_descriptor="fake-run",
+        expected_artifact_roles=["log"],
+        collect_policy="collect declared artifacts",
+        failure_policy="fail closed",
+    )
+    authorization = ComputeAuthorization(
+        authorization_id="auth-1",
+        operator="operator.test",
+        purpose="local contract test",
+        allowed_plugins=["vasp.default"],
+        allowed_runner_profiles=["local.fake"],
+        max_walltime_minutes=1,
+        expires_at=datetime.now(UTC) + timedelta(minutes=5),
+    )
+    request = RunnerSubmitRequest(
+        request_id="submit-1",
+        execution_package=package,
+        input_bundle=MaterializedInputBundle(task_id="task-1", workdir="C:/tmp/task"),
+        authorization=authorization,
+        runner_profile_id="local.fake",
+        canonical_execution_context=context,
+    )
+    assert request.canonical_execution_context == context
+
+    with pytest.raises(ValidationError, match="task must match input bundle"):
+        RunnerSubmitRequest.model_validate(
+            request.model_dump(mode="python")
+            | {
+                "canonical_execution_context": context.model_copy(
+                    update={"task_ref": _ref("task-other", "calculation_task")}
+                )
+            }
+        )
+
+    chain = CanonicalExecutionChain.issue(
+        research_decision_package_ref=context.research_decision_package_ref,
+        task_graph_ref=context.task_graph_ref,
+        task_ref=context.task_ref,
+        submission_request_ref=context.submission_request_ref,
+        run_ref=_ref("run-1", "run"),
+    )
+    handle = RunHandle(
+        run_id="run-1",
+        task_id="task-1",
+        runner_profile_id="local.fake",
+        canonical_execution_chain=chain,
+    )
+    assert handle.canonical_execution_chain == chain
+    with pytest.raises(ValidationError, match="run_id must match"):
+        RunHandle.model_validate(
+            handle.model_dump(mode="python") | {"run_id": "run-other"}
+        )
 
 
 def test_canonical_execution_chain_rejects_qualification_without_parser() -> None:

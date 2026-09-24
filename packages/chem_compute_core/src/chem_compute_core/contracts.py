@@ -1454,12 +1454,47 @@ class RemoteExecutionBindingV1(BaseModel):
         return self
 
 
-class RunHandle(BaseModel):
-    run_id: str
-    task_id: str
-    runner_profile_id: str
-    external_id: str | None = None
-    remote_execution_binding: RemoteExecutionBindingV1 | None = None
+class CanonicalExecutionContext(BaseModel):
+    """Immutable pre-run identity shared by submission and later run stages."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    research_decision_package_ref: DomainRef
+    task_graph_ref: DomainRef
+    task_ref: DomainRef
+    submission_request_ref: DomainRef
+
+    @classmethod
+    def issue(
+        cls,
+        *,
+        research_decision_package_ref: DomainRef,
+        task_graph_ref: DomainRef,
+        task_ref: DomainRef,
+        submission_request_ref: DomainRef,
+    ) -> "CanonicalExecutionContext":
+        return cls(
+            research_decision_package_ref=research_decision_package_ref,
+            task_graph_ref=task_graph_ref,
+            task_ref=task_ref,
+            submission_request_ref=submission_request_ref,
+        )
+
+    @model_validator(mode="after")
+    def validate_context(self) -> "CanonicalExecutionContext":
+        expected_types = {
+            "research_decision_package_ref": {"research_decision_package", "rdp"},
+            "task_graph_ref": {"task_graph"},
+            "task_ref": {"calculation_task", "task"},
+            "submission_request_ref": {"submission_request", "runner_submit_request"},
+        }
+        for field_name, allowed_types in expected_types.items():
+            ref = getattr(self, field_name)
+            if ref.ref_type not in allowed_types:
+                raise ValueError(
+                    f"{field_name} must use one of {sorted(allowed_types)}, got {ref.ref_type}"
+                )
+        return self
 
 
 class CanonicalExecutionChain(BaseModel):
@@ -1589,6 +1624,25 @@ class CanonicalExecutionChain(BaseModel):
         return self.with_stage(qualification_result_ref=result.ref())
 
 
+class RunHandle(BaseModel):
+    run_id: str
+    task_id: str
+    runner_profile_id: str
+    external_id: str | None = None
+    remote_execution_binding: RemoteExecutionBindingV1 | None = None
+    canonical_execution_chain: CanonicalExecutionChain | None = None
+
+    @model_validator(mode="after")
+    def validate_canonical_chain(self) -> "RunHandle":
+        chain = self.canonical_execution_chain
+        if chain is not None:
+            if chain.task_ref.ref_id != self.task_id:
+                raise ValueError("run handle task_id must match canonical execution chain")
+            if chain.run_ref.ref_id != self.run_id:
+                raise ValueError("run handle run_id must match canonical execution chain")
+        return self
+
+
 class RunObservation(BaseModel):
     run_id: str
     status: RunStatus | str
@@ -1708,12 +1762,21 @@ class RunnerSubmitRequest(BaseModel):
     authorization: ComputeAuthorization
     runner_profile_id: str = Field(min_length=1)
     remote_execution_binding: RemoteExecutionBindingV1 | None = None
+    canonical_execution_context: CanonicalExecutionContext | None = None
     requested_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
     @model_validator(mode="after")
     def validate_runner_profile(self) -> RunnerSubmitRequest:
         if self.runner_profile_id != self.execution_package.runner_profile_ref:
             raise ValueError("runner_profile_id must match execution_package.runner_profile_ref")
+        context = self.canonical_execution_context
+        if context is not None:
+            if context.task_ref.ref_id != self.input_bundle.task_id:
+                raise ValueError("canonical execution context task must match input bundle")
+            if context.submission_request_ref.ref_id != self.request_id:
+                raise ValueError("canonical execution context submission must match request")
+            if context.task_graph_ref.ref_id != self.execution_package.task_graph_ref.ref_id:
+                raise ValueError("canonical execution context graph must match execution package")
         binding = self.remote_execution_binding
         if binding is not None:
             if binding.runner_profile_ref != self.runner_profile_id:

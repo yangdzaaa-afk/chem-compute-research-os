@@ -60,6 +60,7 @@ from chem_compute_core.campaign_ledger import (
 from chem_compute_core.contracts import (
     REMOTE_EXECUTION_BINDING_CONTRACT_VERSION,
     AtomIdentityMap,
+    CanonicalExecutionContext,
     CanonicalExecutionChain,
     CompiledInputFileBinding,
     DecisionBoundInputManifest,
@@ -665,6 +666,7 @@ __all__ = [
     "CampaignLedgerTransitionResult",
     "CampaignModel",
     "CampaignSeedRequest",
+    "CanonicalExecutionContext",
     "CanonicalExecutionChain",
     "CompiledInputFileBinding",
     "DecisionBoundInputManifest",
