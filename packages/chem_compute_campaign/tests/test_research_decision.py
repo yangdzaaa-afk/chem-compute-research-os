@@ -33,6 +33,7 @@ from chem_compute_campaign.research_decision import (
     select_method_and_parameters,
 )
 from chem_compute_campaign.task_graph import (
+    DecisionAuthorityBindingModel,
     ResearchDecisionTaskGraphModel,
     compile_research_decision_task_graph,
 )
@@ -1658,7 +1659,7 @@ def test_compile_evidence_bound_package_to_durable_task_graph() -> None:
     assert isinstance(task_graph, ResearchDecisionTaskGraphModel)
     assert (
         task_graph.contract_version
-        == "chem_compute_campaign.research_decision_task_graph.v1"
+        == "chem_compute_campaign.research_decision_task_graph.v2"
     )
     assert task_graph.research_decision_package_ref == package.research_decision_package_id
     assert len(task_graph.source_package_sha256) == 64
@@ -1714,11 +1715,108 @@ def test_evidence_bound_fixture_replays_to_durable_task_graph() -> None:
         {"research_decision_package": package}
     )
 
-    assert graph.contract_version == "chem_compute_campaign.research_decision_task_graph.v1"
+    assert graph.contract_version == "chem_compute_campaign.research_decision_task_graph.v2"
     assert graph.research_decision_package_ref == package.research_decision_package_id
     assert graph.execution_approved is False
     assert graph.final_input_compilation_approved is False
     assert fixture["boundaries"]["no_real_compute"] is True
+
+
+def test_task_graph_persists_explicit_decision_authority_bindings() -> None:
+    package = _evidence_bound_research_decision_package()
+    bindings = {
+        "research_decision_package": DecisionAuthorityBindingModel(
+            decision_kind="research_decision_package",
+            decision_ref=package.research_decision_package_id,
+            version=3,
+            content_sha256="a" * 64,
+        ),
+        "method_decision": DecisionAuthorityBindingModel(
+            decision_kind="method_decision",
+            decision_ref=package.method_decision_ref,
+            version=4,
+            content_sha256="b" * 64,
+        ),
+        "modeling_decision": DecisionAuthorityBindingModel(
+            decision_kind="modeling_decision",
+            decision_ref=package.modeling_decision_ref,
+            version=5,
+            content_sha256="c" * 64,
+        ),
+        "parameter_decision_sets": [
+            DecisionAuthorityBindingModel(
+                decision_kind="parameter_decision_set",
+                decision_ref=package.parameter_decision_set_refs[0],
+                version=6,
+                content_sha256="d" * 64,
+            )
+        ],
+    }
+    graph = compile_task_graph_from_research_decision(
+        {
+            "research_decision_package": package,
+            "decision_authority_bindings": bindings,
+        }
+    )
+
+    assert graph.research_decision_package_version == 3
+    assert graph.research_decision_package_sha256 == "a" * 64
+    assert graph.method_decision_version == 4
+    assert graph.method_decision_sha256 == "b" * 64
+    assert graph.modeling_decision_version == 5
+    assert graph.modeling_decision_sha256 == "c" * 64
+    assert graph.parameter_decision_set_versions == [6]
+    assert graph.parameter_decision_set_sha256 == ["d" * 64]
+    assert graph.decision_authority_source == "durable_authority"
+    assert graph.method_decision_ref == package.method_decision_ref
+    assert graph.modeling_decision_ref == package.modeling_decision_ref
+    assert graph.parameter_decision_set_refs == package.parameter_decision_set_refs
+
+
+def test_task_graph_fixture_projection_is_not_durable_authority() -> None:
+    graph = compile_task_graph_from_research_decision(
+        {"research_decision_package": _evidence_bound_research_decision_package()}
+    )
+
+    assert graph.decision_authority_source == "fixture_projection"
+
+
+def test_task_graph_rejects_decision_authority_binding_ref_drift() -> None:
+    package = _evidence_bound_research_decision_package()
+    with pytest.raises(ValueError, match="does not match method_decision"):
+        compile_task_graph_from_research_decision(
+            {
+                "research_decision_package": package,
+                "decision_authority_bindings": {
+                    "research_decision_package": {
+                        "decision_kind": "research_decision_package",
+                        "decision_ref": package.research_decision_package_id,
+                        "version": 1,
+                        "content_sha256": "a" * 64,
+                    },
+                    "method_decision": {
+                        "decision_kind": "method_decision",
+                        "decision_ref": "method-decision.unrelated.v1",
+                        "version": 1,
+                        "content_sha256": "b" * 64,
+                    },
+                    "modeling_decision": {
+                        "decision_kind": "modeling_decision",
+                        "decision_ref": package.modeling_decision_ref,
+                        "version": 1,
+                        "content_sha256": "c" * 64,
+                    },
+                    "parameter_decision_sets": [
+                        {
+                            "decision_kind": "parameter_decision_set",
+                            "decision_ref": package.parameter_decision_set_refs[0],
+                            "version": 1,
+                            "content_sha256": "d" * 64,
+                        }
+                    ],
+                },
+            }
+        )
 
 
 @pytest.mark.parametrize("field", ["recovery_refs", "provenance_refs"])
@@ -1742,6 +1840,30 @@ def test_compile_task_graph_rejects_nonempty_bound_package_tampering() -> None:
         compile_task_graph_from_research_decision(
             {"research_decision_package": tampered}
         )
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("method_decision_version", 2),
+        ("method_decision_sha256", "f" * 64),
+        ("decision_authority_source", "durable_authority"),
+        ("parameter_decision_set_versions", [2]),
+        ("parameter_decision_set_sha256", ["f" * 64]),
+    ],
+)
+def test_task_graph_hash_covers_decision_authority_bindings(
+    field: str,
+    value: object,
+) -> None:
+    graph = compile_task_graph_from_research_decision(
+        {"research_decision_package": _evidence_bound_research_decision_package()}
+    )
+    payload = graph.model_dump(mode="python")
+    payload[field] = value
+
+    with pytest.raises(ValueError, match="graph_sha256"):
+        ResearchDecisionTaskGraphModel.model_validate(payload)
 
 
 def test_low_level_task_graph_compiler_rejects_handwritten_campaign_mapping() -> None:

@@ -403,7 +403,7 @@ def _validated_research_task_graph_inputs(
     )
     if (
         _contract_field(graph, "contract_version")
-        != "chem_compute_campaign.research_decision_task_graph.v1"
+        != "chem_compute_campaign.research_decision_task_graph.v2"
     ):
         raise ValueError("unsupported research decision TaskGraph contract")
     validate_source_binding = getattr(graph, "validate_source_binding", None)

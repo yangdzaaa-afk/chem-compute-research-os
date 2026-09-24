@@ -4,7 +4,7 @@ import json
 from collections.abc import Mapping
 from enum import StrEnum
 from hashlib import sha256
-from typing import Any, Final
+from typing import Any, Final, Literal
 
 from chem_compute_core.contracts import DomainRef, WorkflowEdge, WorkflowGraph, WorkflowNode
 from chem_compute_core.models_state import TaskGraphModel, TaskNodeModel
@@ -18,7 +18,7 @@ _TASK_NODE_SEQUENCE: Final = (
     "qualification_boundary",
 )
 RESEARCH_DECISION_TASK_GRAPH_CONTRACT_VERSION: Final = (
-    "chem_compute_campaign.research_decision_task_graph.v1"
+    "chem_compute_campaign.research_decision_task_graph.v2"
 )
 
 
@@ -128,6 +128,29 @@ class ResearchDecisionTaskNodeModel(BaseModel):
             )
         return self
 
+
+class DecisionAuthorityBindingModel(BaseModel):
+    """Versioned content identity for one decision consumed by a TaskGraph."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    decision_kind: Literal[
+        "research_decision_package",
+        "method_decision",
+        "modeling_decision",
+        "parameter_decision_set",
+    ]
+    decision_ref: str
+    version: int = Field(ge=1)
+    content_sha256: str
+
+    @model_validator(mode="after")
+    def validate_binding(self) -> DecisionAuthorityBindingModel:
+        _require_non_empty(self.decision_ref, "decision_ref")
+        _require_sha256(self.content_sha256, "content_sha256")
+        return self
+
+
 class ResearchDecisionTaskGraphModel(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -138,6 +161,18 @@ class ResearchDecisionTaskGraphModel(BaseModel):
     selected_workflow_ref: str
     selected_workflow_type: str
     source_package_sha256: str
+    method_decision_ref: str
+    modeling_decision_ref: str
+    parameter_decision_set_refs: list[str] = Field(min_length=1)
+    research_decision_package_version: int = Field(ge=1)
+    research_decision_package_sha256: str
+    method_decision_version: int = Field(ge=1)
+    method_decision_sha256: str
+    modeling_decision_version: int = Field(ge=1)
+    modeling_decision_sha256: str
+    parameter_decision_set_versions: list[int] = Field(min_length=1)
+    parameter_decision_set_sha256: list[str] = Field(min_length=1)
+    decision_authority_source: Literal["durable_authority", "fixture_projection"]
     decision_refs: list[str] = Field(min_length=1)
     evidence_refs: list[str] = Field(min_length=1)
     recovery_refs: list[str] = Field(min_length=1)
@@ -162,6 +197,28 @@ class ResearchDecisionTaskGraphModel(BaseModel):
         _require_non_empty(self.selected_workflow_ref, "selected_workflow_ref")
         _require_non_empty(self.selected_workflow_type, "selected_workflow_type")
         _require_sha256(self.source_package_sha256, "source_package_sha256")
+        _require_non_empty(self.method_decision_ref, "method_decision_ref")
+        _require_non_empty(self.modeling_decision_ref, "modeling_decision_ref")
+        _require_unique_refs(
+            self.parameter_decision_set_refs,
+            "parameter_decision_set_refs",
+        )
+        _require_sha256(
+            self.research_decision_package_sha256,
+            "research_decision_package_sha256",
+        )
+        _require_sha256(self.method_decision_sha256, "method_decision_sha256")
+        _require_sha256(self.modeling_decision_sha256, "modeling_decision_sha256")
+        if len(self.parameter_decision_set_versions) != len(
+            self.parameter_decision_set_sha256
+        ):
+            raise ValueError(
+                "parameter decision authority version/hash counts must match"
+            )
+        if any(version < 1 for version in self.parameter_decision_set_versions):
+            raise ValueError("parameter decision authority versions must be positive")
+        for digest in self.parameter_decision_set_sha256:
+            _require_sha256(digest, "parameter_decision_set_sha256")
         _require_unique_refs(self.decision_refs, "decision_refs")
         _require_unique_refs(self.evidence_refs, "evidence_refs")
         _require_unique_refs(self.recovery_refs, "recovery_refs")
@@ -230,6 +287,10 @@ class ResearchDecisionTaskGraphModel(BaseModel):
         campaign = _revalidate_model(campaign_spec, "CampaignSpecModel")
         if self.source_package_sha256 != _source_model_sha256(package):
             raise ValueError("TaskGraph source_package_sha256 does not match package")
+        if self.research_decision_package_ref != _required_field_str(
+            package, "research_decision_package_id"
+        ):
+            raise ValueError("TaskGraph package authority ref does not match package")
         _require_field_match(
             package,
             "research_decision_package_id",
@@ -247,6 +308,16 @@ class ResearchDecisionTaskGraphModel(BaseModel):
         )
         if self.decision_refs != _decision_refs_from_package(package):
             raise ValueError("TaskGraph decision_refs do not match package")
+        if self.method_decision_ref != _required_field_str(package, "method_decision_ref"):
+            raise ValueError("TaskGraph method_decision_ref does not match package")
+        if self.modeling_decision_ref != _required_field_str(
+            package, "modeling_decision_ref"
+        ):
+            raise ValueError("TaskGraph modeling_decision_ref does not match package")
+        if self.parameter_decision_set_refs != _required_field_str_list(
+            package, "parameter_decision_set_refs"
+        ):
+            raise ValueError("TaskGraph parameter_decision_set_refs do not match package")
         if self.evidence_refs != _evidence_refs_from_package(package):
             raise ValueError("TaskGraph evidence_refs do not match package")
         if self.recovery_refs != _required_field_str_list(package, "recovery_refs"):
@@ -483,6 +554,7 @@ def compile_research_decision_task_graph(
     research_decision_package: object,
     *,
     campaign_spec: object,
+    decision_authority_bindings: Mapping[str, object] | None = None,
 ) -> ResearchDecisionTaskGraphModel:
     research_decision_package = _revalidate_model(
         research_decision_package,
@@ -541,6 +613,10 @@ def compile_research_decision_task_graph(
     if not _field_bool(research_decision_package, "decision_approved_for_taskgraph"):
         raise ValueError("ResearchDecisionPackage is not approved for TaskGraph planning")
     decision_refs = _decision_refs_from_package(research_decision_package)
+    authority_bindings = _decision_authority_bindings(
+        research_decision_package,
+        decision_authority_bindings,
+    )
     evidence_refs = _evidence_refs_from_package(research_decision_package)
 
     _require_field_match(
@@ -740,6 +816,29 @@ def compile_research_decision_task_graph(
         "selected_workflow_ref": selected_workflow_ref,
         "selected_workflow_type": selected_workflow_type,
         "source_package_sha256": _source_model_sha256(research_decision_package),
+        "method_decision_ref": method_decision_ref,
+        "modeling_decision_ref": modeling_decision_ref,
+        "parameter_decision_set_refs": parameter_decision_set_refs,
+        "research_decision_package_version": authority_bindings[
+            "research_decision_package"
+        ].version,
+        "research_decision_package_sha256": authority_bindings[
+            "research_decision_package"
+        ].content_sha256,
+        "method_decision_version": authority_bindings["method_decision"].version,
+        "method_decision_sha256": authority_bindings["method_decision"].content_sha256,
+        "modeling_decision_version": authority_bindings["modeling_decision"].version,
+        "modeling_decision_sha256": authority_bindings[
+            "modeling_decision"
+        ].content_sha256,
+        "parameter_decision_set_versions": [
+            binding.version for binding in authority_bindings["parameter_decision_sets"]
+        ],
+        "parameter_decision_set_sha256": [
+            binding.content_sha256
+            for binding in authority_bindings["parameter_decision_sets"]
+        ],
+        "decision_authority_source": authority_bindings["source"],
         "decision_refs": decision_refs,
         "evidence_refs": evidence_refs,
         "recovery_refs": recovery_refs,
@@ -776,6 +875,108 @@ def _decision_refs_from_package(package: object) -> list[str]:
             *_required_field_str_list(package, "parameter_decision_set_refs"),
             *_field_str_list(package, "approval_request_refs"),
         ]
+    )
+
+
+def _decision_authority_bindings(
+    package: object,
+    provided: Mapping[str, object] | None,
+) -> dict[str, object]:
+    package_ref = _required_field_str(package, "research_decision_package_id")
+    method_ref = _required_field_str(package, "method_decision_ref")
+    modeling_ref = _required_field_str(package, "modeling_decision_ref")
+    parameter_refs = _required_field_str_list(package, "parameter_decision_set_refs")
+    expected_refs = {
+        "research_decision_package": package_ref,
+        "method_decision": method_ref,
+        "modeling_decision": modeling_ref,
+    }
+
+    if provided is None:
+        source_hash = _source_model_sha256(package)
+        return {
+            "research_decision_package": DecisionAuthorityBindingModel(
+                decision_kind="research_decision_package",
+                decision_ref=package_ref,
+                version=1,
+                content_sha256=_decision_projection_sha256(
+                    "research_decision_package", package_ref, source_hash
+                ),
+            ),
+            "method_decision": DecisionAuthorityBindingModel(
+                decision_kind="method_decision",
+                decision_ref=method_ref,
+                version=1,
+                content_sha256=_decision_projection_sha256(
+                    "method_decision", method_ref, source_hash
+                ),
+            ),
+            "modeling_decision": DecisionAuthorityBindingModel(
+                decision_kind="modeling_decision",
+                decision_ref=modeling_ref,
+                version=1,
+                content_sha256=_decision_projection_sha256(
+                    "modeling_decision", modeling_ref, source_hash
+                ),
+            ),
+            "parameter_decision_sets": [
+                DecisionAuthorityBindingModel(
+                    decision_kind="parameter_decision_set",
+                    decision_ref=ref,
+                    version=1,
+                    content_sha256=_decision_projection_sha256(
+                        "parameter_decision_set", ref, source_hash
+                    ),
+                )
+                for ref in parameter_refs
+            ],
+            "source": "fixture_projection",
+        }
+
+    bindings: dict[str, object] = {}
+    for key in ("research_decision_package", "method_decision", "modeling_decision"):
+        value = provided.get(key)
+        if isinstance(value, DecisionAuthorityBindingModel):
+            binding = value
+        elif isinstance(value, Mapping):
+            binding = DecisionAuthorityBindingModel.model_validate(value)
+        else:
+            raise ValueError(f"decision_authority_bindings.{key} is required")
+        if binding.decision_kind != key or binding.decision_ref != expected_refs[key]:
+            raise ValueError(f"decision authority binding does not match {key}")
+        bindings[key] = binding
+
+    values = provided.get("parameter_decision_sets")
+    if not isinstance(values, (list, tuple)) or len(values) != len(parameter_refs):
+        raise ValueError("decision_authority_bindings.parameter_decision_sets count mismatch")
+    parameter_bindings = []
+    for expected_ref, value in zip(parameter_refs, values, strict=True):
+        if isinstance(value, DecisionAuthorityBindingModel):
+            binding = value
+        elif isinstance(value, Mapping):
+            binding = DecisionAuthorityBindingModel.model_validate(value)
+        else:
+            raise ValueError("parameter decision authority binding is malformed")
+        if (
+            binding.decision_kind != "parameter_decision_set"
+            or binding.decision_ref != expected_ref
+        ):
+            raise ValueError("parameter decision authority binding does not match package")
+        parameter_bindings.append(binding)
+    bindings["parameter_decision_sets"] = parameter_bindings
+    bindings["source"] = "durable_authority"
+    return bindings
+
+
+def _decision_projection_sha256(kind: str, decision_ref: str, source_hash: str) -> str:
+    return _canonical_sha256(
+        {
+            "authority_projection": True,
+            "decision_kind": kind,
+            "decision_ref": decision_ref,
+            "source_package_sha256": source_hash,
+            "version": 1,
+        }
     )
 
 
@@ -1185,6 +1386,7 @@ __all__ = [
     "CampaignDagSchedule",
     "CampaignDagScheduleStatus",
     "CampaignDagScheduledNode",
+    "DecisionAuthorityBindingModel",
     "ResearchDecisionTaskEdgeModel",
     "ResearchDecisionTaskGraphModel",
     "ResearchDecisionTaskNodeModel",

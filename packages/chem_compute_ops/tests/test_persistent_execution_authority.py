@@ -118,7 +118,23 @@ def _resolver() -> tuple[PersistentExecutionAuthorityResolver, object]:
         research_decision_package=SimpleNamespace(
             model_dump=lambda **kwargs: {"research_decision_package_id": "rdp-1"}
         ),
-        task_graph=SimpleNamespace(model_dump=lambda **kwargs: {"task_graph_id": "graph-1"}),
+        task_graph=SimpleNamespace(
+            model_dump=lambda **kwargs: {
+                "task_graph_id": "graph-1",
+                "decision_authority_source": "durable_authority",
+                "research_decision_package_version": 1,
+                "research_decision_package_sha256": "a" * 64,
+                "method_decision_ref": "method-1",
+                "method_decision_version": 1,
+                "method_decision_sha256": "b" * 64,
+                "modeling_decision_ref": "model-1",
+                "modeling_decision_version": 1,
+                "modeling_decision_sha256": "c" * 64,
+                "parameter_decision_set_refs": ["params-1"],
+                "parameter_decision_set_versions": [1],
+                "parameter_decision_set_sha256": ["d" * 64],
+            }
+        ),
         revision=3,
         payload_sha256="e" * 64,
     )
@@ -146,6 +162,49 @@ def test_composite_resolver_binds_decisions_and_state_snapshot() -> None:
     assert receipt["state_center_snapshot_sha256"] == "e" * 64
 
 
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("method_decision_version", 2),
+        ("method_decision_sha256", "f" * 64),
+        ("parameter_decision_set_sha256", ["f" * 64]),
+    ],
+)
+def test_composite_resolver_rejects_task_graph_decision_authority_drift(
+    field: str,
+    value: object,
+) -> None:
+    resolver, snapshot = _resolver()
+    graph_payload = snapshot.task_graph.model_dump
+    graph = graph_payload()
+    graph[field] = value
+    snapshot.task_graph = SimpleNamespace(model_dump=lambda **kwargs: graph)
+    context = _context(
+        authority_snapshot_ref(snapshot.admission.admission_id, snapshot.revision),
+        snapshot.payload_sha256,
+    )
+
+    with pytest.raises(PersistentTaskAuthorityIntegrityError, match="does not match"):
+        resolver.resolve_execution_context(context)
+
+
+def test_composite_resolver_rejects_fixture_projection_bindings() -> None:
+    resolver, snapshot = _resolver()
+    graph = snapshot.task_graph.model_dump()
+    graph["decision_authority_source"] = "fixture_projection"
+    snapshot.task_graph = SimpleNamespace(model_dump=lambda **kwargs: graph)
+    context = _context(
+        authority_snapshot_ref(snapshot.admission.admission_id, snapshot.revision),
+        snapshot.payload_sha256,
+    )
+
+    with pytest.raises(
+        PersistentTaskAuthorityIntegrityError,
+        match="fixture projections",
+    ):
+        resolver.resolve_execution_context(context)
+
+
 @pytest.mark.parametrize("field", ["state_center_snapshot_ref", "state_center_snapshot_sha256"])
 def test_composite_resolver_rejects_state_binding_drift(field: str) -> None:
     resolver, snapshot = _resolver()
@@ -168,7 +227,23 @@ def test_composite_resolver_rejects_snapshot_package_content_drift() -> None:
         research_decision_package=SimpleNamespace(
             model_dump=lambda **kwargs: {"research_decision_package_id": "rdp-1"}
         ),
-        task_graph=SimpleNamespace(model_dump=lambda **kwargs: {"task_graph_id": "graph-1"}),
+        task_graph=SimpleNamespace(
+            model_dump=lambda **kwargs: {
+                "task_graph_id": "graph-1",
+                "decision_authority_source": "durable_authority",
+                "research_decision_package_version": 1,
+                "research_decision_package_sha256": "a" * 64,
+                "method_decision_ref": "method-1",
+                "method_decision_version": 1,
+                "method_decision_sha256": "b" * 64,
+                "modeling_decision_ref": "model-1",
+                "modeling_decision_version": 1,
+                "modeling_decision_sha256": "c" * 64,
+                "parameter_decision_set_refs": ["params-1"],
+                "parameter_decision_set_versions": [1],
+                "parameter_decision_set_sha256": ["d" * 64],
+            }
+        ),
         revision=3,
         payload_sha256="e" * 64,
     )

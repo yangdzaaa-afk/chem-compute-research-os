@@ -56,9 +56,9 @@ Dynamic expansion is allowed, but the expansion event must be recorded as a prov
 
 `chem_compute_campaign` converts a `CampaignSpec` into a `TaskGraph`. The planner may ask plugins for capabilities, but must not call engine-specific renderers directly. It creates tasks; plugins materialize tasks.
 
-## Research-decision TaskGraph v1
+## Research-decision TaskGraph v2
 
-The public research-decision compiler contract is `chem_compute_campaign.research_decision_task_graph.v1`.
+The public research-decision compiler contract is `chem_compute_campaign.research_decision_task_graph.v2`.
 
 The compiler accepts only:
 
@@ -67,7 +67,7 @@ The compiler accepts only:
 
 It returns a deterministic, serializable `ResearchDecisionTaskGraphModel`. Every node must carry the complete package-level `decision_refs`, `evidence_refs`, `recovery_refs`, and `provenance_refs`. Only the single `engine_task_plan` node is executable; package, preflight, artifact/evidence, and qualification nodes are non-executable planning or gate records. The engine-plan node additionally retains the selected workflow, method, modeling, parameter, approval, preflight, artifact-expectation, and evidence-expectation refs.
 
-Each `ResearchDecisionTaskEdgeModel` records the producer, consumer, artifact-or-evidence role, readiness condition, and invalidation condition. Edge pairs must exactly match node dependencies. The graph records the source-package SHA-256 and a canonical graph SHA-256; copied or serialized content must be revalidated before downstream use.
+Each `ResearchDecisionTaskEdgeModel` records the producer, consumer, artifact-or-evidence role, readiness condition, and invalidation condition. Edge pairs must exactly match node dependencies. The graph records the source-package SHA-256 and a canonical graph SHA-256. It also records each ResearchDecisionPackage, MethodDecision, ModelingDecision, and ParameterDecisionSet ref, authority version, and content SHA-256; parameter-set versions and hashes are ordered exactly like the package refs. Authority-provided bindings are checked against package refs. Fixture compilation marks deterministic projection bindings as `fixture_projection`; they cannot satisfy persistent execution authority, which requires `durable_authority` plus matching independently resolved records. These bindings are included in the graph digest; copied or serialized content must be revalidated before downstream use.
 
 The typed graph may expose a read-only `graph_id` semantic property to generic TaskCenter readers, but the public compiler must not convert it into a metadata-losing core `WorkflowGraph`. A valid graph is still only a planning contract: `final_input_compilation_approved` and `execution_approved` remain false, and no runner, remote write, claim release, or capability promotion is implied.
 

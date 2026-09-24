@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any, TypeVar
 
+from chem_compute_core.contracts import ScientificDecisionBinding, ScientificDecisionConsumption
 from chem_compute_core.durable_state import (
     DurableStateKey,
     DurableStateRecord,
@@ -11,7 +12,6 @@ from chem_compute_core.durable_state import (
     DurableStateWriteRequest,
     durable_state_payload_sha256,
 )
-from chem_compute_core.contracts import ScientificDecisionBinding, ScientificDecisionConsumption
 from chem_compute_core.state_center import (
     StateExplanationModel,
     StateTransitionRecordModel,
@@ -691,11 +691,37 @@ class PersistentExecutionAuthorityResolver:
             raise PersistentTaskAuthorityIntegrityError(
                 "task authority admission reference mismatch"
             )
-        graph_id = snapshot.task_graph.model_dump(mode="json").get("task_graph_id")
+        graph_payload = snapshot.task_graph.model_dump(mode="json")
+        graph_id = graph_payload.get("task_graph_id")
         if graph_id != context["task_graph_ref"]:
             raise PersistentTaskAuthorityIntegrityError(
                 "task authority task graph reference mismatch"
             )
+        graph_context_fields = {
+            "decision_authority_source": "decision_authority_source",
+            "research_decision_package_version": "research_decision_package_version",
+            "research_decision_package_sha256": "research_decision_package_sha256",
+            "method_decision_ref": "method_decision_ref",
+            "method_decision_version": "method_decision_version",
+            "method_decision_sha256": "method_decision_sha256",
+            "modeling_decision_ref": "modeling_decision_ref",
+            "modeling_decision_version": "modeling_decision_version",
+            "modeling_decision_sha256": "modeling_decision_sha256",
+            "parameter_decision_set_refs": "parameter_decision_set_refs",
+            "parameter_decision_set_versions": "parameter_decision_set_versions",
+            "parameter_decision_set_sha256": "parameter_decision_set_sha256",
+        }
+        for graph_field, context_field in graph_context_fields.items():
+            if graph_field == "decision_authority_source":
+                if graph_payload.get(graph_field) != "durable_authority":
+                    raise PersistentTaskAuthorityIntegrityError(
+                        "task authority graph decision bindings are fixture projections"
+                    )
+                continue
+            if graph_payload.get(graph_field) != context[context_field]:
+                raise PersistentTaskAuthorityIntegrityError(
+                    f"task authority {graph_field} does not match execution context"
+                )
         expected_ref = authority_snapshot_ref(snapshot.admission.admission_id, snapshot.revision)
         if context["state_center_snapshot_ref"] != expected_ref:
             raise PersistentTaskAuthorityIntegrityError(
@@ -769,10 +795,10 @@ def _decision_consumption_from_resolution(
         record = item["record"]
         return ScientificDecisionBinding(
             decision_kind=kind,
-            decision_ref=getattr(record, "decision_ref"),
-            version=getattr(record, "version"),
-            content_sha256=getattr(record, "content_sha256"),
-            payload=getattr(record, "payload"),
+            decision_ref=record.decision_ref,
+            version=record.version,
+            content_sha256=record.content_sha256,
+            payload=record.payload,
         )
 
     parameter_items = decisions.get("parameter_decision_sets")

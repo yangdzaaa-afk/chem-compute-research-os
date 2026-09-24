@@ -318,7 +318,7 @@ Promotion is stricter than task completion.
 - status: `promoted_internal`
 - promotion_level: `internal`
 - validation_level: `integration`
-- provides: `chem_compute_campaign.research_decision_task_graph.v1`; canonical evidence-binding and graph digests; deterministic typed TaskGraph nodes and edges that retain complete decision/evidence/recovery/provenance refs plus edge role/readiness/invalidation semantics; source-backed TaskCenter and VASP-preview admission without a metadata-losing `WorkflowGraph` downgrade
+- provides: `chem_compute_campaign.research_decision_task_graph.v2`; canonical evidence-binding and graph digests; deterministic typed TaskGraph nodes and edges that retain complete decision/evidence/recovery/provenance refs plus ResearchDecisionPackage, MethodDecision, ModelingDecision, and ParameterDecisionSet authority refs, versions, and content digests, as well as edge role/readiness/invalidation semantics; source-backed TaskCenter and VASP-preview admission without a metadata-losing `WorkflowGraph` downgrade
 - requires: `capability.research.input_provenance_chain` and `capability.research.method_modeling_parameter_decisions` at local candidate use only
 - consumes: a freshly revalidated evidence-bound `ResearchDecisionPackageModel` and matching `CampaignSpecModel` from the full local C2 decision chain
 - downstream_consumers: downstream structure/engine/model implementation and preflight tasks may depend on the typed compiler/admission contract; TaskCenter, VASP preview, and campaign observability remain no-side-effect consumers

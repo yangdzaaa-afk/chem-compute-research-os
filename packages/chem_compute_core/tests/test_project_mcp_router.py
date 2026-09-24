@@ -724,7 +724,21 @@ class _PersistentRouterTaskAuthority:
                 model_dump=lambda **dump_kwargs: {"research_decision_package_id": "rdp-1"}
             ),
             task_graph=SimpleNamespace(
-                model_dump=lambda **dump_kwargs: {"task_graph_id": self.graph_id}
+                model_dump=lambda **dump_kwargs: {
+                    "task_graph_id": self.graph_id,
+                    "decision_authority_source": "durable_authority",
+                    "research_decision_package_version": 1,
+                    "research_decision_package_sha256": "a" * 64,
+                    "method_decision_ref": "method-1",
+                    "method_decision_version": 1,
+                    "method_decision_sha256": "b" * 64,
+                    "modeling_decision_ref": "model-1",
+                    "modeling_decision_version": 1,
+                    "modeling_decision_sha256": "c" * 64,
+                    "parameter_decision_set_refs": ["params-1"],
+                    "parameter_decision_set_versions": [1],
+                    "parameter_decision_set_sha256": ["d" * 64],
+                }
             ),
             revision=3,
             payload_sha256="e" * 64,
@@ -858,8 +872,62 @@ def test_compute_router_reads_real_sqlite_authority_after_resolver_rebuild(
     method = MethodDecisionModel.model_validate(decision_bundle["method_decision"])
     modeling = ModelingDecisionModel.model_validate(decision_bundle["modeling_decision"])
     parameter = ParameterDecisionSetModel.model_validate(decision_bundle["parameter_decision_set"])
+    hashes = {
+        kind: decision_content_sha256(
+            kind,
+            getattr(
+                decision,
+                {
+                    "research_decision_package": "research_decision_package_id",
+                    "method_decision": "method_decision_id",
+                    "modeling_decision": "modeling_decision_id",
+                    "parameter_decision_set": "parameter_decision_set_id",
+                }[kind],
+            ),
+            1,
+            decision.model_dump(mode="json"),
+        )
+        for kind, decision in (
+            ("research_decision_package", package),
+            ("method_decision", method),
+            ("modeling_decision", modeling),
+            ("parameter_decision_set", parameter),
+        )
+    }
     campaign = compile_campaign_spec_from_research_decision({"research_decision_package": package})
-    task_graph = compile_task_graph_from_research_decision({"research_decision_package": package})
+    task_graph = compile_task_graph_from_research_decision(
+        {
+            "research_decision_package": package,
+            "decision_authority_bindings": {
+                "research_decision_package": {
+                    "decision_kind": "research_decision_package",
+                    "decision_ref": package.research_decision_package_id,
+                    "version": 1,
+                    "content_sha256": hashes["research_decision_package"],
+                },
+                "method_decision": {
+                    "decision_kind": "method_decision",
+                    "decision_ref": method.method_decision_id,
+                    "version": 1,
+                    "content_sha256": hashes["method_decision"],
+                },
+                "modeling_decision": {
+                    "decision_kind": "modeling_decision",
+                    "decision_ref": modeling.modeling_decision_id,
+                    "version": 1,
+                    "content_sha256": hashes["modeling_decision"],
+                },
+                "parameter_decision_sets": [
+                    {
+                        "decision_kind": "parameter_decision_set",
+                        "decision_ref": parameter.parameter_decision_set_id,
+                        "version": 1,
+                        "content_sha256": hashes["parameter_decision_set"],
+                    }
+                ],
+            },
+        }
+    )
     domain_node = campaign.domain_nodes[0]
     admission_request = TaskCenterAdmissionRequest(
         admission_id="admission.router.sqlite",
@@ -931,28 +999,6 @@ def test_compute_router_reads_real_sqlite_authority_after_resolver_rebuild(
         decision_resolver=rebuilt_decisions,
         task_authority=rebuilt_tasks,
     )
-    hashes = {
-        kind: decision_content_sha256(
-            kind,
-            getattr(
-                decision,
-                {
-                    "research_decision_package": "research_decision_package_id",
-                    "method_decision": "method_decision_id",
-                    "modeling_decision": "modeling_decision_id",
-                    "parameter_decision_set": "parameter_decision_set_id",
-                }[kind],
-            ),
-            1,
-            decision.model_dump(mode="json"),
-        )
-        for kind, decision in (
-            ("research_decision_package", package),
-            ("method_decision", method),
-            ("modeling_decision", modeling),
-            ("parameter_decision_set", parameter),
-        )
-    }
     context = {
         "research_decision_package_ref": package.research_decision_package_id,
         "research_decision_package_version": 1,

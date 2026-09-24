@@ -211,7 +211,7 @@ def _task_center_readiness(campaign_id: str) -> LocalExecutionReadinessPackageMo
         research_decision_package_ref="research-decision.rq.mission.adsorption.co2.ni111",
         campaign_ref=campaign_id,
         task_graph_ref="task-graph.research-decision.rq.mission.adsorption.co2.ni111",
-        task_graph_contract_version="chem_compute_campaign.research_decision_task_graph.v1",
+        task_graph_contract_version="chem_compute_campaign.research_decision_task_graph.v2",
         source_package_sha256="a" * 64,
         task_graph_sha256="b" * 64,
         task_node_refs=["domain_task_plan"],

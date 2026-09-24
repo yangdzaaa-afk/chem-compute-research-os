@@ -36,7 +36,7 @@ This contract is local decision-admission evidence only. It does not approve a f
 
 ## Evidence-bound TaskGraph admission
 
-Before executable planning, `ResearchDecisionPackageModel` must be bound to explicit source routes, captured decision sources, evidence packages and records, recovery refs, provenance refs, and a canonical evidence-binding digest. Only this evidence-bound form may enter `chem_compute_campaign.research_decision_task_graph.v1`.
+Before executable planning, `ResearchDecisionPackageModel` must be bound to explicit source routes, captured decision sources, evidence packages and records, recovery refs, provenance refs, and a canonical evidence-binding digest. Only this evidence-bound form may enter `chem_compute_campaign.research_decision_task_graph.v2`, which retains each scientific decision's authority ref, version, and content digest.
 
 An unbound package, copied or tampered package, raw `CampaignSpec`, or handwritten domain-node mapping must fail closed. The resulting typed TaskGraph retains complete decision, evidence, recovery, and provenance refs on every node, marks only the engine task plan executable, and remains neither final-input approval nor execution approval.
 

@@ -285,7 +285,7 @@ def test_fixture_admits_decision_gated_task_graph_without_forbidden_outputs() ->
     assert request.task_node_refs == ["domain_task_plan"]
     assert (
         admission.task_graph_contract_version
-        == "chem_compute_campaign.research_decision_task_graph.v1"
+        == "chem_compute_campaign.research_decision_task_graph.v2"
     )
     assert admission.source_package_sha256 == task_graph.source_package_sha256
     assert admission.task_graph_sha256 == task_graph.graph_sha256

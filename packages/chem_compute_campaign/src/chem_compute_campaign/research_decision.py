@@ -1495,6 +1495,7 @@ def compile_task_graph_from_research_decision(
     typed_task_graph = compile_research_decision_task_graph(
         package,
         campaign_spec=campaign_spec,
+        decision_authority_bindings=request.get("decision_authority_bindings"),
     )
     return typed_task_graph
 
