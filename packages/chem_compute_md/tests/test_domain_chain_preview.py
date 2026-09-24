@@ -139,13 +139,18 @@ def _decision_context(
     method_profile_ref: str = "md.method.profile.v1",
     modeling_force_field_ref: str = "forcefield.md.opls.fixture",
     modeling_topology_ref: str = "artifact.fixture.md.system.top",
+    modeling_ensemble: str = "NVT",
     parameter_values_overrides: dict[str, object] | None = None,
 ) -> ScientificDecisionContext:
     parameter_values: dict[str, object] = {
         "parameter.md.force_field": force_field_ref,
         "parameter.md.backend": "md.backend.openmm.local.v1",
         "parameter.md.temperature": {"value": 298.15, "unit": "K"},
+        "parameter.md.timestep": {"value": 2.0, "unit": "fs"},
+        "parameter.md.thermostat": "md.thermostat.langevin.v1",
+        "parameter.md.equilibration_length": {"value": 10.0, "unit": "ps"},
         "parameter.md.production_length": {"value": 50.0, "unit": "ps"},
+        "parameter.md.trajectory_stride_steps": 100,
     }
     parameter_values.update(parameter_values_overrides or {})
     consumption = ScientificDecisionConsumption.issue(
@@ -183,6 +188,7 @@ def _decision_context(
                 "md_system_model": {
                     "topology_ref": modeling_topology_ref,
                     "force_field_ref": modeling_force_field_ref,
+                    "ensemble": modeling_ensemble,
                 },
             },
         ),
@@ -270,8 +276,15 @@ def _protocol_preview_with_manifest(
     *,
     context: ScientificDecisionContext | None = None,
     backend_preview: md.MdBackendPreview | None = None,
+    ensemble: str = "NVT",
     temperature_k: float = 298.15,
+    pressure_bar: float | None = None,
+    timestep_fs: float = 2.0,
     duration_ps: float = 50.0,
+    thermostat_profile_ref: str | None = "md.thermostat.langevin.v1",
+    barostat_profile_ref: str | None = None,
+    equilibration_duration_ps: float | None = 10.0,
+    trajectory_stride_steps: int | None = 100,
 ) -> tuple[md.MdSystemPreparationPreview, md.MdProtocolPreviewPackage]:
     context = context or _decision_context()
     system = md.prepare_md_system_preview(
@@ -288,10 +301,15 @@ def _protocol_preview_with_manifest(
             system_preparation_preview=system,
             backend_preview=backend_preview or _backend_preview(),
             force_field_ref="forcefield.md.opls.fixture",
-            ensemble="NVT",
+            ensemble=ensemble,
             temperature_k=temperature_k,
-            timestep_fs=2.0,
+            pressure_bar=pressure_bar,
+            timestep_fs=timestep_fs,
             duration_ps=duration_ps,
+            thermostat_profile_ref=thermostat_profile_ref,
+            barostat_profile_ref=barostat_profile_ref,
+            equilibration_duration_ps=equilibration_duration_ps,
+            trajectory_stride_steps=trajectory_stride_steps,
             resource_envelope=md.MdResourceEnvelope(
                 runner_profile_ref="runner.md.openmm.local.v1",
                 node_count=1,
@@ -869,6 +887,39 @@ def test_md_decision_bound_manifest_is_required_when_protocol_is_decision_bound(
     assert "invalid_md_input_candidate" in drifted.blockers
 
 
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("selected_backend", "GROMACS"),
+        ("backend_profile_ref", "md.backend.gromacs.local.v1"),
+        ("ensemble", "NPT"),
+        ("temperature_k", 300.0),
+        ("pressure_bar", 2.0),
+        ("timestep_fs", 1.0),
+        ("duration_ps", 100.0),
+        ("thermostat_profile_ref", "md.thermostat.other.v1"),
+        ("barostat_profile_ref", "md.barostat.other.v1"),
+        ("equilibration_duration_ps", 20.0),
+        ("trajectory_stride_steps", 200),
+    ],
+)
+def test_md_decision_bound_manifest_binds_protocol_parameter_bytes(
+    field: str, value: object
+) -> None:
+    system_preview, protocol_preview = _protocol_preview_with_manifest()
+    approval = _final_input_approval(system_preview, protocol_preview)
+    tampered_protocol = protocol_preview.model_copy(update={field: value})
+
+    receipt = md.validate_md_final_input_approval(
+        system_preview,
+        tampered_protocol,
+        approval,
+    )
+
+    assert receipt.status == GateStatus.FAIL
+    assert "md_compiled_input_manifest_content_mismatch" in receipt.blockers
+
+
 def test_md_input_consumes_authoritative_force_field_parameter() -> None:
     with pytest.raises(ValueError, match="force_field_ref does not match authoritative"):
         _system_preparation_request(
@@ -899,6 +950,9 @@ def test_md_input_consumes_authoritative_force_field_parameter() -> None:
             temperature_k=298.15,
             timestep_fs=2.0,
             duration_ps=50.0,
+            thermostat_profile_ref="md.thermostat.langevin.v1",
+            equilibration_duration_ps=10.0,
+            trajectory_stride_steps=100,
             resource_envelope=md.MdResourceEnvelope(
                 runner_profile_ref="runner.md.openmm.local.v1",
                 node_count=1,
@@ -935,8 +989,28 @@ def test_md_input_consumes_authoritative_force_field_parameter() -> None:
             "must use a finite numeric value in K",
         ),
         (
+            {"parameter.md.timestep": {"value": 1.0, "unit": "fs"}},
+            "timestep does not match authoritative parameter decisions",
+        ),
+        (
+            {"parameter.md.timestep": {"value": 2.0, "unit": "ps"}},
+            "must use a finite numeric value in fs",
+        ),
+        (
+            {"parameter.md.thermostat": "md.thermostat.other.v1"},
+            "thermostat does not match authoritative parameter decisions",
+        ),
+        (
+            {"parameter.md.equilibration_length": {"value": 20.0, "unit": "ps"}},
+            "equilibration duration does not match authoritative parameter decisions",
+        ),
+        (
             {"parameter.md.production_length": {"value": 100.0, "unit": "ps"}},
             "duration does not match authoritative parameter decisions",
+        ),
+        (
+            {"parameter.md.trajectory_stride_steps": 200},
+            "trajectory stride does not match authoritative parameter decisions",
         ),
     ],
 )
@@ -946,6 +1020,103 @@ def test_md_protocol_rejects_authoritative_parameter_drift(
     context = _decision_context(parameter_values_overrides=parameter_overrides)
     with pytest.raises(ValueError, match=message):
         _protocol_preview_with_manifest(context=context)
+
+
+def test_md_protocol_requires_and_consumes_authoritative_ensemble() -> None:
+    context = _decision_context(modeling_ensemble="NPT")
+    with pytest.raises(ValueError, match="ensemble does not match the authoritative"):
+        _protocol_preview_with_manifest(context=context)
+
+
+def test_md_npt_protocol_consumes_authoritative_pressure_and_barostat() -> None:
+    context = _decision_context(
+        modeling_ensemble="NPT",
+        parameter_values_overrides={
+            "parameter.md.pressure": {"value": 1.0, "unit": "bar"},
+            "parameter.md.barostat": "md.barostat.mtk.v1",
+        },
+    )
+    _, protocol = _protocol_preview_with_manifest(
+        context=context,
+        ensemble="NPT",
+        pressure_bar=1.0,
+        barostat_profile_ref="md.barostat.mtk.v1",
+    )
+    assert protocol.pressure_bar == 1.0
+    assert protocol.barostat_profile_ref == "md.barostat.mtk.v1"
+
+
+def test_md_non_npt_decision_bound_protocol_rejects_pressure_controls() -> None:
+    context = _decision_context(
+        parameter_values_overrides={
+            "parameter.md.pressure": {"value": 1.0, "unit": "bar"},
+        }
+    )
+    with pytest.raises(ValueError, match="pressure and barostat require an NPT ensemble"):
+        _protocol_preview_with_manifest(context=context, pressure_bar=1.0)
+
+
+@pytest.mark.parametrize(
+    "parameter_overrides",
+    [
+        {"parameter.md.pressure": {"value": 1.0, "unit": "bar"}},
+        {"parameter.md.barostat": "md.barostat.mtk.v1"},
+    ],
+)
+def test_md_non_npt_protocol_rejects_unconsumed_authoritative_pressure_controls(
+    parameter_overrides: dict[str, object],
+) -> None:
+    context = _decision_context(parameter_values_overrides=parameter_overrides)
+    with pytest.raises(ValueError, match="pressure and barostat decisions require an NPT ensemble"):
+        _protocol_preview_with_manifest(context=context)
+
+
+@pytest.mark.parametrize(
+    ("parameter_overrides", "message"),
+    [
+        (
+            {"parameter.md.pressure": {"value": 2.0, "unit": "bar"}},
+            "pressure does not match authoritative parameter decisions",
+        ),
+        (
+            {"parameter.md.barostat": "md.barostat.other.v1"},
+            "barostat does not match authoritative parameter decisions",
+        ),
+    ],
+)
+def test_md_npt_rejects_authoritative_pressure_or_barostat_drift(
+    parameter_overrides: dict[str, object], message: str
+) -> None:
+    context = _decision_context(
+        modeling_ensemble="NPT",
+        parameter_values_overrides={
+            "parameter.md.pressure": {"value": 1.0, "unit": "bar"},
+            "parameter.md.barostat": "md.barostat.mtk.v1",
+            **parameter_overrides,
+        },
+    )
+    with pytest.raises(ValueError, match=message):
+        _protocol_preview_with_manifest(
+            context=context,
+            ensemble="NPT",
+            pressure_bar=1.0,
+            barostat_profile_ref="md.barostat.mtk.v1",
+        )
+
+
+@pytest.mark.parametrize(
+    ("field", "message"),
+    [
+        ("thermostat_profile_ref", "requires a thermostat profile"),
+        ("equilibration_duration_ps", "requires an equilibration duration"),
+        ("trajectory_stride_steps", "requires a trajectory stride"),
+    ],
+)
+def test_md_decision_bound_protocol_requires_complete_sampling_parameters(
+    field: str, message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        _protocol_preview_with_manifest(**{field: None})
 
 
 def test_md_input_rejects_authoritative_method_or_modeling_drift() -> None:

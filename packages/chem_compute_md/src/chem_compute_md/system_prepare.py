@@ -262,9 +262,16 @@ def validate_md_decision_inputs(
     method_profile_ref: str,
     force_field_ref: str,
     topology_asset_refs: list[str],
+    ensemble: str | None = None,
     backend_profile_ref: str | None = None,
     temperature_k: float | None = None,
+    pressure_bar: float | None = None,
+    timestep_fs: float | None = None,
+    thermostat_profile_ref: str | None = None,
+    barostat_profile_ref: str | None = None,
+    equilibration_duration_ps: float | None = None,
     duration_ps: float | None = None,
+    trajectory_stride_steps: int | None = None,
 ) -> None:
     if consumption.method_decision.payload.get("method_profile_ref") != method_profile_ref:
         raise MdQualificationBoundaryError(
@@ -279,6 +286,10 @@ def validate_md_decision_inputs(
         raise MdQualificationBoundaryError(
             "MD force_field_ref does not match the authoritative modeling decision"
         )
+    if ensemble is not None and md_system_model.get("ensemble") != ensemble:
+        raise MdQualificationBoundaryError(
+            "MD ensemble does not match the authoritative modeling decision"
+        )
     topology_ref = md_system_model.get("topology_ref")
     if not isinstance(topology_ref, str) or topology_ref not in topology_asset_refs:
         raise MdQualificationBoundaryError(
@@ -286,6 +297,13 @@ def validate_md_decision_inputs(
         )
 
     parameter_values = consumption.parameter_values_for_engine(EngineFamily.MD)
+    if ensemble is not None and ensemble != "NPT" and any(
+        parameter_values.get(key) is not None
+        for key in ("parameter.md.pressure", "parameter.md.barostat")
+    ):
+        raise MdQualificationBoundaryError(
+            "MD pressure and barostat decisions require an NPT ensemble"
+        )
     force_field_values = [
         parameter_values[key]
         for key in ("parameter.md.force_field", "md.force_field_ref")
@@ -309,12 +327,54 @@ def validate_md_decision_inputs(
         raise MdQualificationBoundaryError(
             "MD temperature does not match authoritative parameter decisions"
         )
+    if pressure_bar is not None and _authoritative_quantity_value(
+        parameter_values, "parameter.md.pressure", "bar"
+    ) != pressure_bar:
+        raise MdQualificationBoundaryError(
+            "MD pressure does not match authoritative parameter decisions"
+        )
+    if timestep_fs is not None and _authoritative_quantity_value(
+        parameter_values, "parameter.md.timestep", "fs"
+    ) != timestep_fs:
+        raise MdQualificationBoundaryError(
+            "MD timestep does not match authoritative parameter decisions"
+        )
+    if thermostat_profile_ref is not None and parameter_values.get(
+        "parameter.md.thermostat"
+    ) != thermostat_profile_ref:
+        raise MdQualificationBoundaryError(
+            "MD thermostat does not match authoritative parameter decisions"
+        )
+    if barostat_profile_ref is not None and parameter_values.get(
+        "parameter.md.barostat"
+    ) != barostat_profile_ref:
+        raise MdQualificationBoundaryError(
+            "MD barostat does not match authoritative parameter decisions"
+        )
+    if equilibration_duration_ps is not None and _authoritative_quantity_value(
+        parameter_values, "parameter.md.equilibration_length", "ps"
+    ) != equilibration_duration_ps:
+        raise MdQualificationBoundaryError(
+            "MD equilibration duration does not match authoritative parameter decisions"
+        )
     if duration_ps is not None and _authoritative_quantity_value(
         parameter_values, "parameter.md.production_length", "ps"
     ) != duration_ps:
         raise MdQualificationBoundaryError(
             "MD duration does not match authoritative parameter decisions"
         )
+    if trajectory_stride_steps is not None:
+        authoritative_stride = parameter_values.get(
+            "parameter.md.trajectory_stride_steps"
+        )
+        if (
+            not isinstance(authoritative_stride, int)
+            or isinstance(authoritative_stride, bool)
+            or authoritative_stride != trajectory_stride_steps
+        ):
+            raise MdQualificationBoundaryError(
+                "MD trajectory stride does not match authoritative parameter decisions"
+            )
 
 
 def _authoritative_quantity_value(

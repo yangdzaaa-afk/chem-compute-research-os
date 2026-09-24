@@ -138,6 +138,10 @@ class MdProtocolPreviewRequest(BaseModel):
     temperature_k: float
     timestep_fs: float
     duration_ps: float
+    thermostat_profile_ref: str | None = None
+    barostat_profile_ref: str | None = None
+    equilibration_duration_ps: float | None = None
+    trajectory_stride_steps: int | None = Field(default=None, ge=1, strict=True)
     resource_envelope: MdResourceEnvelope
     trajectory_expectations: list[MdTrajectoryExpectation] = Field(min_length=1)
     analysis_targets: list[str] = Field(default_factory=list)
@@ -199,14 +203,56 @@ class MdProtocolPreviewRequest(BaseModel):
                     "MD protocol decision context task graph ref does not match previews"
                 )
             consumption = self.decision_context.require_decision_consumption(EngineFamily.MD)
+            if self.equilibration_duration_ps is None:
+                raise MdQualificationBoundaryError(
+                    "decision-bound MD protocol requires an equilibration duration"
+                )
+            if self.trajectory_stride_steps is None:
+                raise MdQualificationBoundaryError(
+                    "decision-bound MD protocol requires a trajectory stride"
+                )
+            if self.thermostat_profile_ref is None:
+                raise MdQualificationBoundaryError(
+                    "decision-bound MD protocol requires a thermostat profile"
+                )
+            require_non_empty(self.thermostat_profile_ref, "thermostat_profile_ref")
+            if self.backend_preview.backend_profile_ref is None:
+                raise MdQualificationBoundaryError(
+                    "decision-bound MD protocol requires a backend profile"
+                )
+            require_non_empty(
+                self.backend_preview.backend_profile_ref,
+                "backend_profile_ref",
+            )
+            if self.ensemble == "NPT" and (
+                self.pressure_bar is None or self.barostat_profile_ref is None
+            ):
+                raise MdQualificationBoundaryError(
+                    "decision-bound NPT protocol requires pressure and barostat decisions"
+                )
+            if self.barostat_profile_ref is not None:
+                require_non_empty(self.barostat_profile_ref, "barostat_profile_ref")
+            if self.ensemble != "NPT" and (
+                self.pressure_bar is not None or self.barostat_profile_ref is not None
+            ):
+                raise MdQualificationBoundaryError(
+                    "decision-bound pressure and barostat require an NPT ensemble"
+                )
             validate_md_decision_inputs(
                 consumption,
                 method_profile_ref=self.system_preparation_preview.method_profile_ref,
                 force_field_ref=self.force_field_ref,
                 topology_asset_refs=self.system_preparation_preview.topology_asset_refs,
+                ensemble=self.ensemble,
                 backend_profile_ref=self.backend_preview.backend_profile_ref,
                 temperature_k=self.temperature_k,
+                pressure_bar=self.pressure_bar,
+                timestep_fs=self.timestep_fs,
+                thermostat_profile_ref=self.thermostat_profile_ref,
+                barostat_profile_ref=self.barostat_profile_ref,
+                equilibration_duration_ps=self.equilibration_duration_ps,
                 duration_ps=self.duration_ps,
+                trajectory_stride_steps=self.trajectory_stride_steps,
             )
         return self
 
@@ -227,6 +273,10 @@ class MdProtocolPreviewPackage(BaseModel):
     pressure_bar: float | None = None
     timestep_fs: float
     duration_ps: float
+    thermostat_profile_ref: str | None = None
+    barostat_profile_ref: str | None = None
+    equilibration_duration_ps: float | None = None
+    trajectory_stride_steps: int | None = None
     analysis_targets: list[str] = Field(default_factory=list)
     command_manifest: list[str] = Field(default_factory=list)
     input_manifest: list[str] = Field(default_factory=list)
@@ -355,6 +405,10 @@ def compile_md_protocol_preview(
         pressure_bar=request.pressure_bar,
         timestep_fs=request.timestep_fs,
         duration_ps=request.duration_ps,
+        thermostat_profile_ref=request.thermostat_profile_ref,
+        barostat_profile_ref=request.barostat_profile_ref,
+        equilibration_duration_ps=request.equilibration_duration_ps,
+        trajectory_stride_steps=request.trajectory_stride_steps,
         analysis_targets=list(request.analysis_targets),
         resource_envelope=request.resource_envelope,
         trajectory_expectations=list(request.trajectory_expectations),
@@ -369,7 +423,9 @@ def compile_md_protocol_preview(
             "system.topology_ref",
             "system.coordinate_ref",
             "protocol.force_field_ref",
-            "protocol.ensemble_temperature_timestep_duration",
+            "protocol.ensemble_backend_force_field_temperature_pressure_timestep",
+            "protocol.thermostat_barostat_equilibration_production",
+            "protocol.trajectory_stride_steps",
             "protocol.resource_envelope",
             "protocol.stop_conditions",
             "protocol.trajectory_expectations",
@@ -426,6 +482,10 @@ def _compiled_input_bytes(
                 "pressure_bar": request.pressure_bar,
                 "timestep_fs": request.timestep_fs,
                 "duration_ps": request.duration_ps,
+                "thermostat_profile_ref": request.thermostat_profile_ref,
+                "barostat_profile_ref": request.barostat_profile_ref,
+                "equilibration_duration_ps": request.equilibration_duration_ps,
+                "trajectory_stride_steps": request.trajectory_stride_steps,
                 "analysis_targets": list(request.analysis_targets),
                 "trajectory_expectations": [
                     item.model_dump(mode="json")
@@ -457,6 +517,10 @@ def decision_bound_manifest_for_protocol(
         pressure_bar=protocol_preview.pressure_bar,
         timestep_fs=protocol_preview.timestep_fs,
         duration_ps=protocol_preview.duration_ps,
+        thermostat_profile_ref=protocol_preview.thermostat_profile_ref,
+        barostat_profile_ref=protocol_preview.barostat_profile_ref,
+        equilibration_duration_ps=protocol_preview.equilibration_duration_ps,
+        trajectory_stride_steps=protocol_preview.trajectory_stride_steps,
         resource_envelope=protocol_preview.resource_envelope,
         trajectory_expectations=protocol_preview.trajectory_expectations,
         analysis_targets=protocol_preview.analysis_targets,

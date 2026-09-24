@@ -554,6 +554,21 @@ def test_generate_candidate_workflows_emits_multiple_plausible_routes(
         assert candidate.rejection_or_selection_rationale
         assert candidate.no_claim_boundary is True
         assert "scientific_conclusion" in candidate.forbidden_outputs
+        if candidate.workflow_type == "md_diffusion_or_stability":
+            assert set(candidate.parameter_decision_candidates).issuperset(
+                {
+                    "parameter.md.backend",
+                    "parameter.md.force_field",
+                    "parameter.md.temperature",
+                    "parameter.md.pressure",
+                    "parameter.md.timestep",
+                    "parameter.md.thermostat",
+                    "parameter.md.barostat",
+                    "parameter.md.equilibration_length",
+                    "parameter.md.production_length",
+                    "parameter.md.trajectory_stride_steps",
+                }
+            )
 
 
 def test_candidate_workflow_generation_blocks_context_evidence_gaps() -> None:

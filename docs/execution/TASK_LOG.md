@@ -1,5 +1,12 @@
 # Task Log
 
+## TASK-0212 MD complete protocol decision binding checkpoint
+
+- Status: completed as a no-real-compute MD decision-to-bytes engineering checkpoint.
+- Implementation: protocol preview now cross-checks the ModelingDecision ensemble and ParameterDecisionSet backend, temperature, conditional NPT pressure/barostat, timestep, thermostat, equilibration/production length, and trajectory stride. The protocol manifest includes those values, and approval revalidation reproduces and checks the same bytes. MD route candidates now expose the corresponding parameter decision refs.
+- Validation: `TEST-0798` records 129 focused MD and campaign decision tests passing, plus touched Ruff, changed-test formatting, source compilation, repository-contract, text-hygiene, and diff checks.
+- Boundary: no materialization/readback, engine execution, long-sampling statistics, scientific validation, parser-to-qualification continuity, or production promotion was performed.
+
 ## TASK-0212 MD protocol parameter binding checkpoint
 
 - Status: completed as a no-real-compute MD decision-to-preview byte-binding checkpoint.
