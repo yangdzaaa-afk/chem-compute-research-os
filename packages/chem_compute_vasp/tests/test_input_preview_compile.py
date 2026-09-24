@@ -686,6 +686,15 @@ def test_render_vasp_input_bundle_binds_rendered_bytes_to_decisions() -> None:
         assert binding.byte_length == len(rendered.content.encode("utf-8"))
 
 
+def test_vasp_rendering_rejects_method_profile_drift_from_authoritative_decision() -> None:
+    payload = _input_rendering_request().model_dump(mode="python")
+    payload["decision_context"] = _decision_context()
+    payload["method_profile"]["profile_id"] = "vasp.fixture.other.v1"
+
+    with pytest.raises(ValidationError, match="method profile does not match authoritative"):
+        VaspInputRenderingRequest.model_validate(payload)
+
+
 def test_vasp_input_rendering_rejects_missing_potcar_policy() -> None:
     payload = _input_rendering_request().model_dump(mode="python")
     del payload["potcar_policy"]

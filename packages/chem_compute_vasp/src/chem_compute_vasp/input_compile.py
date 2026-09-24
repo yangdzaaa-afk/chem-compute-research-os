@@ -201,6 +201,16 @@ class VaspInputRenderingRequest(BaseModel):
                 parameter_decision_set_refs=self.parameter_decision_set_refs,
             )
             consumption = self.decision_context.require_decision_consumption(EngineFamily.VASP)
+            authoritative_method_profile = consumption.method_decision.payload.get(
+                "method_profile_ref"
+            )
+            requested_method_profile = (
+                f"{self.method_profile.profile_id}@{self.method_profile.version}"
+            )
+            if authoritative_method_profile != requested_method_profile:
+                raise ValueError(
+                    "VASP method profile does not match authoritative method decision"
+                )
             authoritative_values = consumption.parameter_values_for_engine(EngineFamily.VASP)
             authoritative_incar = {
                 key.removeprefix("vasp.incar.").removeprefix("incar.").upper(): value

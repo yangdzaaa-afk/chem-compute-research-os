@@ -3793,6 +3793,13 @@
 - Boundary: this binds decision payloads and the declared method/benchmark values, but the design leaves `ml_data_model` as an open dictionary; dataset/feature/split subfield mapping is not claimed. No training execution entrypoint, final-input materialization, scientific validation, claim release, or production promotion was added.
 - Validation: focused ML domain-chain tests and package tests, touched-file Ruff/compile checks, repository contracts, and diff check recorded in the commit.
 
+## TASK-0212 VASP method-profile authority binding checkpoint
+
+- Status: completed as a no-real-compute VASP input contract repair. VASP input rendering now requires the selected versioned `MethodProfile` ref to match the resolved `MethodDecision` before rendering bytes.
+- Outcome: a caller cannot substitute another VASP profile while retaining the original decision-bound context and manifest.
+- Boundary: VASP `ModelingDecision` structure/surface values, KPOINTS policy, complete parameter-to-INCAR mapping, POTCAR source bytes, and final materialization remain open. This does not validate a VASP calculation or science.
+- Validation: `test_input_preview_compile.py` VASP suite, touched Ruff/compile, repository contracts, and diff check recorded in the commit.
+
 ## TASK-0212 Gaussian authoritative parameter consumption checkpoint
 
 - Status: completed as a no-real-compute input contract repair. Gaussian GJF rendering now compares declared method, basis, solvent, and job-keyword values against the resolved Gaussian parameter decision when a full decision context is present.
