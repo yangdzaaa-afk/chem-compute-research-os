@@ -44,6 +44,7 @@ def _context(snapshot_ref: str, digest: str) -> dict[str, object]:
         "parameter_decision_set_refs": ["params-1"],
         "parameter_decision_set_versions": [1],
         "parameter_decision_set_sha256": ["d" * 64],
+        "task_graph_ref": "graph-1",
         "task_center_admission_ref": "admission-1",
         "state_center_snapshot_ref": snapshot_ref,
         "state_center_snapshot_sha256": digest,
@@ -60,6 +61,7 @@ def _resolver() -> tuple[PersistentExecutionAuthorityResolver, object]:
         research_decision_package=SimpleNamespace(
             model_dump=lambda **kwargs: {"research_decision_package_id": "rdp-1"}
         ),
+        task_graph=SimpleNamespace(model_dump=lambda **kwargs: {"task_graph_id": "graph-1"}),
         revision=3,
         payload_sha256="e" * 64,
     )

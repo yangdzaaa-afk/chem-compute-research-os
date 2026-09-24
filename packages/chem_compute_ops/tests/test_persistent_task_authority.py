@@ -29,6 +29,7 @@ from chem_compute_ops import (
     PersistentTaskAuthorityIntegrityError,
     SqliteDurableStateStore,
     TaskCenterAdmissionRecordModel,
+    authority_snapshot_ref,
 )
 
 
@@ -212,3 +213,48 @@ def test_snapshot_revalidates_admission_state_transition_and_source_binding(tmp_
         _write_snapshot(
             authority, package, campaign, forged_graph, admission, transition, explanation
         )
+
+
+def test_authority_snapshot_ref_restores_immutable_revision_history(tmp_path) -> None:
+    database_path = tmp_path / "authority-history.sqlite3"
+    authority = PersistentTaskAuthority(store=SqliteDurableStateStore(database_path=database_path))
+    package, campaign, task_graph, admission, transition, explanation = _bundle()
+    authority.write_research_decision_package(package)
+    first = authority.write_authority_snapshot(
+        research_decision_package=package,
+        campaign_spec=campaign,
+        task_graph=task_graph,
+        admission=admission,
+        transition=transition,
+        explanation=explanation,
+    )
+    updated_admission = admission.model_copy(
+        update={"entered_at": admission.entered_at + timedelta(seconds=1)}
+    )
+    second = authority.write_authority_snapshot(
+        research_decision_package=package,
+        campaign_spec=campaign,
+        task_graph=task_graph,
+        admission=updated_admission,
+        transition=transition,
+        explanation=explanation,
+        expected_revision=1,
+    )
+    assert first.record is not None and second.record is not None
+    restored = PersistentTaskAuthority(store=SqliteDurableStateStore(database_path=database_path))
+    revision_one = restored.read_authority_snapshot(
+        authority_snapshot_ref(admission.admission_id, 1),
+        package_model_type=ResearchDecisionPackageModel,
+        campaign_model_type=type(campaign),
+        task_graph_model_type=type(task_graph),
+    )
+    revision_two = restored.read_authority_snapshot(
+        authority_snapshot_ref(admission.admission_id, 2),
+        package_model_type=ResearchDecisionPackageModel,
+        campaign_model_type=type(campaign),
+        task_graph_model_type=type(task_graph),
+    )
+    assert revision_one is not None and revision_two is not None
+    assert revision_one.revision == 1
+    assert revision_two.revision == 2
+    assert revision_one.admission.entered_at != revision_two.admission.entered_at

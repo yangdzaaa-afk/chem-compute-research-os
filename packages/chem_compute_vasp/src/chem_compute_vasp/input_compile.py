@@ -18,6 +18,7 @@ from chem_compute_core.contracts import (
     MaterializedInputBundle,
     MaterializedInputFile,
     MethodProfile,
+    ScientificDecisionContext,
     Severity,
 )
 from chem_compute_core.structure_validation import method_profile_sha256
@@ -153,6 +154,7 @@ class VaspInputRenderingRequest(BaseModel):
     incar_tags: dict[str, str | int | float | bool] = Field(min_length=1)
     kpoints: VaspKpointsSpec
     potcar_policy: VaspPotcarPolicyManifest
+    decision_context: ScientificDecisionContext | None = None
 
     @model_validator(mode="after")
     def validate_render_request(self) -> VaspInputRenderingRequest:
@@ -186,6 +188,13 @@ class VaspInputRenderingRequest(BaseModel):
         if self.potcar_policy.element_order != element_order:
             raise ValueError("potcar_policy.element_order must match grouped structure elements")
         _validate_incar_tags(self.incar_tags)
+        if self.decision_context is not None:
+            self.decision_context.validate_engine_bindings(
+                research_decision_package_ref=self.research_decision_package_ref,
+                method_decision_ref=self.method_decision_ref,
+                modeling_decision_ref=self.modeling_decision_ref,
+                parameter_decision_set_refs=self.parameter_decision_set_refs,
+            )
         return self
 
 

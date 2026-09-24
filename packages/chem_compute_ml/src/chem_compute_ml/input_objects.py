@@ -2,7 +2,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from chem_compute_core.contracts import DomainRef, EngineFamily, EvidenceLevel
+from chem_compute_core.contracts import (
+    DomainRef,
+    EngineFamily,
+    EvidenceLevel,
+    ScientificDecisionContext,
+)
 from pydantic import BaseModel, Field, model_validator
 
 from chem_compute_ml.dataset_ops import DatasetSnapshot
@@ -26,6 +31,8 @@ class MlInputObjectPreviewRequest(BaseModel):
     canonical_object_ref: DomainRef
     coordinate_set_ref: DomainRef
     method_decision_ref: str
+    modeling_decision_ref: str | None = None
+    parameter_decision_set_refs: list[str] = Field(default_factory=list)
     method_profile_ref: str
     method_profile_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     dataset_snapshot: DatasetSnapshot
@@ -34,6 +41,7 @@ class MlInputObjectPreviewRequest(BaseModel):
     split_spec: dict[str, Any] = Field(min_length=1)
     benchmark_suite_ref: str
     source_refs: list[str] = Field(default_factory=list)
+    decision_context: ScientificDecisionContext | None = None
 
     @model_validator(mode="after")
     def validate_request(self) -> MlInputObjectPreviewRequest:
@@ -62,6 +70,14 @@ class MlInputObjectPreviewRequest(BaseModel):
         if self.dataset_snapshot.row_count <= 0:
             raise MlQualificationBoundaryError(
                 "ML input preview requires a non-empty dataset snapshot"
+            )
+        if self.decision_context is not None:
+            self.decision_context.validate_engine_bindings(
+                research_decision_package_ref=self.research_decision_package_ref,
+                task_graph_ref=self.task_graph_ref,
+                method_decision_ref=self.method_decision_ref,
+                modeling_decision_ref=self.modeling_decision_ref,
+                parameter_decision_set_refs=self.parameter_decision_set_refs,
             )
         return self
 

@@ -59,10 +59,11 @@ from chem_mcp_shared import (
     remote_read_path_blocker,
 )
 from execution_authority import (
+    DECISION_CONTEXT_FIELDS,
     active_decision_context,
     authority_error,
-    configure_decision_authority_resolver,  # noqa: F401 - test/runtime injection hook
-    configure_task_authority_resolver,  # noqa: F401 - test/runtime injection hook
+    configure_decision_authority_resolver,
+    configure_task_authority_resolver,
     decision_authority_scope,
     execution_authority_required,
     internal_execution_scope,
@@ -218,9 +219,44 @@ def main(argv: list[str] | None = None) -> int:
         help="Which project MCP server to expose over stdio.",
     )
     args = parser.parse_args(argv)
+    _configure_persistent_authority_from_environment()
     _preload_configured_structure_review_runtime(args.server)
     anyio.run(run_sdk_mcp_server, args.server)
     return 0
+
+
+def _configure_persistent_authority_from_environment() -> None:
+    """Configure one durable execution authority when its controlled profile is explicit.
+
+    The source MCP process must not guess a database or write authority into the
+    development tree. Without both environment variables the router remains
+    fail-closed and tests may inject isolated resolvers explicitly.
+    """
+
+    database_path = os.environ.get("CHEM_COMPUTE_AUTHORITY_DB", "").strip()
+    evidence_root = os.environ.get("CHEM_COMPUTE_EVIDENCE_ROOT", "").strip()
+    if not database_path or not evidence_root:
+        return
+    db_path = Path(database_path).expanduser().resolve()
+    evidence_path = Path(evidence_root).expanduser().resolve()
+    if not db_path.is_absolute() or not evidence_path.is_absolute() or not evidence_path.is_dir():
+        return
+    from chem_compute_ops import (
+        DecisionAuthorityResolver,
+        PersistentExecutionAuthorityResolver,
+        PersistentTaskAuthority,
+        SqliteDurableStateStore,
+    )
+
+    store = SqliteDurableStateStore(database_path=db_path)
+    decision_resolver = DecisionAuthorityResolver(store=store)
+    task_authority = PersistentTaskAuthority(store=store)
+    composite = PersistentExecutionAuthorityResolver(
+        decision_resolver=decision_resolver,
+        task_authority=task_authority,
+    )
+    configure_decision_authority_resolver(decision_resolver)
+    configure_task_authority_resolver(composite)
 
 
 def _preload_configured_structure_review_runtime(server: str) -> None:
@@ -300,6 +336,54 @@ def mcp_dispatch_schema(schema: JsonDict) -> JsonDict:
     return json.loads(json.dumps(schema))
 
 
+def mcp_tool_input_schema(server: str, tool: ToolSpec) -> JsonDict:
+    schema = mcp_dispatch_schema(tool.input_schema)
+    if not execution_authority_required(server=server, tool=tool.name):
+        return schema
+    decision_context_schema = {
+        "type": "object",
+        "properties": {
+            "research_decision_package_ref": {"type": "string", "minLength": 1},
+            "research_decision_package_version": {"type": "integer", "minimum": 1},
+            "research_decision_package_sha256": {"type": "string", "pattern": "^[0-9a-fA-F]{64}$"},
+            "method_decision_ref": {"type": "string", "minLength": 1},
+            "method_decision_version": {"type": "integer", "minimum": 1},
+            "method_decision_sha256": {"type": "string", "pattern": "^[0-9a-fA-F]{64}$"},
+            "modeling_decision_ref": {"type": "string", "minLength": 1},
+            "modeling_decision_version": {"type": "integer", "minimum": 1},
+            "modeling_decision_sha256": {"type": "string", "pattern": "^[0-9a-fA-F]{64}$"},
+            "parameter_decision_set_refs": {
+                "type": "array",
+                "minItems": 1,
+                "items": {"type": "string", "minLength": 1},
+            },
+            "parameter_decision_set_versions": {
+                "type": "array",
+                "minItems": 1,
+                "items": {"type": "integer", "minimum": 1},
+            },
+            "parameter_decision_set_sha256": {
+                "type": "array",
+                "minItems": 1,
+                "items": {"type": "string", "pattern": "^[0-9a-fA-F]{64}$"},
+            },
+            "task_graph_ref": {"type": "string", "minLength": 1},
+            "task_center_admission_ref": {"type": "string", "minLength": 1},
+            "state_center_snapshot_ref": {"type": "string", "minLength": 1},
+            "state_center_snapshot_sha256": {"type": "string", "pattern": "^[0-9a-fA-F]{64}$"},
+        },
+        "required": list(DECISION_CONTEXT_FIELDS),
+        "additionalProperties": False,
+    }
+    properties = schema.setdefault("properties", {})
+    properties["decision_context"] = decision_context_schema
+    required = list(schema.get("required") or [])
+    if "decision_context" not in required:
+        required.append("decision_context")
+    schema["required"] = required
+    return schema
+
+
 def mcp_tool_compatibility_aliases(server: str, canonical_name: str) -> list[str]:
     return [f"{prefix}{canonical_name}" for prefix in mcp_tool_compatibility_prefixes(server)]
 
@@ -368,6 +452,7 @@ def mcp_tool_examples(tool: ToolSpec) -> list[JsonDict]:
 
 def mcp_sdk_tool(server: str, tool: ToolSpec) -> mcp_types.Tool:
     aliases = mcp_tool_compatibility_aliases(server, tool.name)
+    input_schema = mcp_tool_input_schema(server, tool)
     annotations = (
         mcp_types.ToolAnnotations.model_validate(tool.annotations)
         if tool.annotations is not None
@@ -376,7 +461,7 @@ def mcp_sdk_tool(server: str, tool: ToolSpec) -> mcp_types.Tool:
     return mcp_types.Tool(
         name=tool.name,
         description=tool.description,
-        inputSchema=mcp_dispatch_schema(tool.input_schema),
+        inputSchema=input_schema,
         outputSchema=tool.output_schema,
         annotations=annotations,
         _meta={
@@ -386,20 +471,21 @@ def mcp_sdk_tool(server: str, tool: ToolSpec) -> mcp_types.Tool:
             "chem.compute/aliasStatus": "deprecated",
         },
         examples=mcp_tool_examples(tool),
-        defaults=json_schema_defaults(tool.input_schema),
+        defaults=json_schema_defaults(input_schema),
     )
 
 
 def mcp_tool_discovery_row(server: str, tool: ToolSpec) -> JsonDict:
+    input_schema = mcp_tool_input_schema(server, tool)
     return {
         "name": tool.name,
         "canonical_name": tool.name,
         "description": tool.description,
-        "inputSchema": mcp_dispatch_schema(tool.input_schema),
+        "inputSchema": input_schema,
         "outputSchema": tool.output_schema,
         "annotations": dict(tool.annotations or {}),
         "examples": mcp_tool_examples(tool),
-        "defaults": json_schema_defaults(tool.input_schema),
+        "defaults": json_schema_defaults(input_schema),
         "compatibility_aliases": mcp_tool_compatibility_aliases(server, tool.name),
         "alias_status": "deprecated",
     }
@@ -470,7 +556,18 @@ def invoke_mcp_tool(
     effective_decision_context = arguments.get("decision_context")
     if effective_decision_context is None:
         effective_decision_context = active_decision_context()
-    schema_errors = validate_mcp_arguments(tool.input_schema, arguments)
+    validation_arguments = dict(arguments)
+    if effective_decision_context is not None and "decision_context" not in validation_arguments:
+        validation_arguments["decision_context"] = effective_decision_context
+    validation_schema = (
+        tool.input_schema
+        if internal_execution_scope_active()
+        else mcp_tool_input_schema(server, tool)
+    )
+    schema_errors = validate_mcp_arguments(
+        validation_schema,
+        validation_arguments,
+    )
     if schema_errors:
         return {
             "requested_tool": requested_tool,

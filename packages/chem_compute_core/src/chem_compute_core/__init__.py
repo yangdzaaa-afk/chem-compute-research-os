@@ -60,6 +60,9 @@ from chem_compute_core.campaign_ledger import (
 from chem_compute_core.contracts import (
     REMOTE_EXECUTION_BINDING_CONTRACT_VERSION,
     AtomIdentityMap,
+    CanonicalExecutionChain,
+    CompiledInputFileBinding,
+    DecisionBoundInputManifest,
     CanonicalMolecule,
     CanonicalStructure,
     ClaimEligibility,
@@ -171,6 +174,11 @@ from chem_compute_core.final_input_approval import (
     evaluate_final_input_approval_v2,
     final_input_candidate_sha256,
     validate_final_input_approval_for_candidate,
+)
+from chem_compute_core.in_memory_queue_consumer import InMemoryQueueConsumer
+from chem_compute_core.in_memory_runner_dispatcher import (
+    InMemoryRunnerDispatcher,
+    MockEngineRunner,
 )
 from chem_compute_core.installed_runtime import (
     INSTALLED_RUNTIME_CONTRACT_VERSION,
@@ -344,6 +352,8 @@ from chem_compute_core.object_store import (
     build_s3_object_store_profile,
     evaluate_object_store_write_admission,
 )
+from chem_compute_core.postgresql_queue_consumer import PostgresqlQueueConsumer
+from chem_compute_core.postgresql_runner_registry import PostgresqlRunnerRegistry
 from chem_compute_core.production_isolation import (
     PRODUCTION_ISOLATION_ATTESTATION_CONTRACT_VERSION,
     PRODUCTION_ISOLATION_VERIFICATION_CONTRACT_VERSION,
@@ -387,6 +397,15 @@ from chem_compute_core.provenance_store import (
     provenance_graph_sha256,
     reconstruct_result_package,
 )
+from chem_compute_core.queue_consumer import (
+    QUEUE_CONSUMER_CONTRACT_VERSION,
+    QueueConsumerMetrics,
+    QueueConsumerPort,
+    QueueTaskPriority,
+    QueueTaskRecord,
+    QueueTaskSpec,
+    QueueTaskState,
+)
 from chem_compute_core.repair_contracts import (
     RECOVERY_RECONSTRUCTION_CONTRACT_VERSION,
     DurableRecoveryBranchModel,
@@ -409,6 +428,15 @@ from chem_compute_core.repair_contracts import (
     build_reentry_decision_record,
     build_repair_admission_record,
     build_repair_attempt_record,
+)
+from chem_compute_core.runner_dispatcher import (
+    RUNNER_DISPATCHER_CONTRACT_VERSION,
+    EngineRunnerPort,
+    RunnerCapabilities,
+    RunnerDispatcherPort,
+    RunnerDispatchFailure,
+    RunnerDispatchReceipt,
+    RunnerDispatchRequest,
 )
 from chem_compute_core.state_center import (
     ParticipantStatus,
@@ -562,31 +590,6 @@ from chem_compute_core.vector_index import (
     build_qdrant_vector_index_profile,
     vector_index_rebuild_sha256,
 )
-from chem_compute_core.queue_consumer import (
-    QUEUE_CONSUMER_CONTRACT_VERSION,
-    QueueConsumerMetrics,
-    QueueConsumerPort,
-    QueueTaskPriority,
-    QueueTaskRecord,
-    QueueTaskSpec,
-    QueueTaskState,
-)
-from chem_compute_core.runner_dispatcher import (
-    RUNNER_DISPATCHER_CONTRACT_VERSION,
-    EngineRunnerPort,
-    RunnerCapabilities,
-    RunnerDispatchFailure,
-    RunnerDispatchReceipt,
-    RunnerDispatcherPort,
-    RunnerDispatchRequest,
-)
-from chem_compute_core.in_memory_queue_consumer import InMemoryQueueConsumer
-from chem_compute_core.in_memory_runner_dispatcher import (
-    InMemoryRunnerDispatcher,
-    MockEngineRunner,
-)
-from chem_compute_core.postgresql_queue_consumer import PostgresqlQueueConsumer
-from chem_compute_core.postgresql_runner_registry import PostgresqlRunnerRegistry
 
 __all__ = [
     "ARTIFACT_STORE_CONTRACT_VERSION",
@@ -657,6 +660,9 @@ __all__ = [
     "CampaignLedgerTransitionResult",
     "CampaignModel",
     "CampaignSeedRequest",
+    "CanonicalExecutionChain",
+    "CompiledInputFileBinding",
+    "DecisionBoundInputManifest",
     "CanonicalMolecule",
     "CanonicalStructure",
     "ClaimEligibility",

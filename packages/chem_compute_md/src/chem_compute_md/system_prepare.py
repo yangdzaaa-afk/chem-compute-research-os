@@ -5,6 +5,7 @@ from chem_compute_core.contracts import (
     EngineFamily,
     EvidenceLevel,
     GateStatus,
+    ScientificDecisionContext,
     ScientificSystem,
     TopologyReviewPacket,
 )
@@ -28,6 +29,9 @@ class MdSystemPreparationRequest(BaseModel):
     task_graph_ref: str
     task_family_decision: str
     method_profile_ref: str
+    method_decision_ref: str | None = None
+    modeling_decision_ref: str | None = None
+    parameter_decision_set_refs: list[str] = Field(default_factory=list)
     method_profile_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     scientific_system: ScientificSystem
     coordinate_set_ref: DomainRef
@@ -43,6 +47,7 @@ class MdSystemPreparationRequest(BaseModel):
     task_node_ref: str | None = None
     analysis_target: str | None = None
     source_refs: list[str] = Field(default_factory=list)
+    decision_context: ScientificDecisionContext | None = None
 
     @model_validator(mode="after")
     def validate_request(self) -> MdSystemPreparationRequest:
@@ -89,6 +94,14 @@ class MdSystemPreparationRequest(BaseModel):
             topology_asset_refs=self.topology_asset_refs,
             coordinate_asset_refs=self.coordinate_asset_refs,
         )
+        if self.decision_context is not None:
+            self.decision_context.validate_engine_bindings(
+                research_decision_package_ref=self.research_decision_package_ref,
+                task_graph_ref=self.task_graph_ref,
+                method_decision_ref=self.method_decision_ref,
+                modeling_decision_ref=self.modeling_decision_ref,
+                parameter_decision_set_refs=self.parameter_decision_set_refs,
+            )
         return self
 
 

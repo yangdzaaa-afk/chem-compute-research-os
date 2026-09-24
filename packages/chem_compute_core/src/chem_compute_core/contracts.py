@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from hashlib import sha256
 from pathlib import Path, PurePosixPath
-from typing import Any, Protocol, runtime_checkable
+from typing import Any, Literal, Protocol, runtime_checkable
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -269,6 +269,137 @@ EVIDENCE_LEVEL_CEILING: dict[EvidenceLevel, ClaimEligibility] = {
 class DomainRef(BaseModel):
     ref_id: str
     ref_type: str
+
+
+class ScientificDecisionContext(BaseModel):
+    """Immutable cross-engine binding for the four scientific decisions.
+
+    The resolver owns dereferencing and content validation.  This contract carries
+    the resulting identity bindings through input compilation and execution APIs.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    research_decision_package_ref: str = Field(min_length=1)
+    method_decision_ref: str = Field(min_length=1)
+    modeling_decision_ref: str = Field(min_length=1)
+    parameter_decision_set_refs: tuple[str, ...] = Field(min_length=1)
+    research_decision_package_version: int = Field(ge=1)
+    research_decision_package_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    method_decision_version: int = Field(ge=1)
+    method_decision_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    modeling_decision_version: int = Field(ge=1)
+    modeling_decision_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    parameter_decision_set_versions: tuple[int, ...] = Field(min_length=1)
+    parameter_decision_set_sha256: tuple[str, ...] = Field(min_length=1)
+    task_graph_ref: str = Field(min_length=1)
+    task_node_ref: str | None = None
+    task_center_admission_ref: str = Field(min_length=1)
+    state_center_snapshot_ref: str = Field(min_length=1)
+    state_center_snapshot_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+    def validate_engine_bindings(
+        self,
+        *,
+        research_decision_package_ref: str,
+        method_decision_ref: str,
+        modeling_decision_ref: str | None,
+        parameter_decision_set_refs: list[str] | tuple[str, ...],
+        task_graph_ref: str | None = None,
+    ) -> None:
+        """Validate the decision references consumed by an engine input model."""
+        if self.research_decision_package_ref != research_decision_package_ref:
+            raise ValueError("decision_context research package does not match request")
+        if task_graph_ref is not None and self.task_graph_ref != task_graph_ref:
+            raise ValueError("decision_context task graph does not match request")
+        if self.method_decision_ref != method_decision_ref:
+            raise ValueError("decision_context method decision does not match request")
+        if self.modeling_decision_ref != modeling_decision_ref:
+            raise ValueError("decision_context modeling decision does not match request")
+        if tuple(self.parameter_decision_set_refs) != tuple(parameter_decision_set_refs):
+            raise ValueError("decision_context parameter decisions do not match request")
+
+    @model_validator(mode="after")
+    def validate_bindings(self) -> ScientificDecisionContext:
+        if len(self.parameter_decision_set_refs) != len(self.parameter_decision_set_versions):
+            raise ValueError("parameter decision refs and versions must align")
+        if len(self.parameter_decision_set_refs) != len(self.parameter_decision_set_sha256):
+            raise ValueError("parameter decision refs and hashes must align")
+        if any(not value.strip() for value in self.parameter_decision_set_sha256):
+            raise ValueError("parameter_decision_set_sha256 must contain non-empty strings")
+        if self.task_node_ref is not None and not self.task_node_ref.strip():
+            raise ValueError("task_node_ref must be non-empty when provided")
+        return self
+
+
+class CompiledInputFileBinding(BaseModel):
+    """Content-addressed byte identity for one compiled engine input file."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    relative_path: str = Field(min_length=1)
+    role: str = Field(min_length=1)
+    byte_length: int = Field(ge=0)
+    content_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class DecisionBoundInputManifest(BaseModel):
+    """Uniform decision-to-bytes binding consumed by final-input approval."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    contract_version: Literal["chem_compute_core.decision_bound_input_manifest.v1"] = (
+        "chem_compute_core.decision_bound_input_manifest.v1"
+    )
+    engine_family: EngineFamily
+    candidate_ref: str = Field(min_length=1)
+    decision_context: ScientificDecisionContext
+    files: tuple[CompiledInputFileBinding, ...] = Field(min_length=1)
+    potcar_content_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    candidate_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    manifest_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+    @classmethod
+    def issue(
+        cls,
+        *,
+        engine_family: EngineFamily,
+        candidate_ref: str,
+        decision_context: ScientificDecisionContext,
+        files: list[CompiledInputFileBinding] | tuple[CompiledInputFileBinding, ...],
+        potcar_content_sha256: str | None = None,
+    ) -> "DecisionBoundInputManifest":
+        file_payload = [item.model_dump(mode="json") for item in files]
+        candidate_sha256 = _canonical_payload_sha256(file_payload)
+        payload = {
+            "contract_version": "chem_compute_core.decision_bound_input_manifest.v1",
+            "engine_family": engine_family.value,
+            "candidate_ref": candidate_ref,
+            "decision_context": decision_context.model_dump(mode="json"),
+            "files": [item.model_dump(mode="json") for item in files],
+            "potcar_content_sha256": potcar_content_sha256,
+            "candidate_sha256": candidate_sha256,
+        }
+        return cls(
+            **payload,
+            manifest_sha256=_canonical_payload_sha256(payload),
+        )
+
+    @model_validator(mode="after")
+    def validate_manifest(self) -> "DecisionBoundInputManifest":
+        paths = [item.relative_path for item in self.files]
+        if len(paths) != len(set(paths)):
+            raise ValueError("compiled input manifest paths must be unique")
+        payload = self.model_dump(mode="json", exclude={"manifest_sha256"})
+        expected_candidate = _canonical_payload_sha256(
+            [item.model_dump(mode="json") for item in self.files]
+        )
+        if self.candidate_sha256 != expected_candidate:
+            raise ValueError("compiled input candidate hash mismatch")
+        expected = _canonical_payload_sha256(payload)
+        if self.manifest_sha256 != expected:
+            raise ValueError("compiled input manifest hash mismatch")
+        return self
 
 
 class AuthoritativeReference(BaseModel):
@@ -1154,6 +1285,102 @@ class RunHandle(BaseModel):
     runner_profile_id: str
     external_id: str | None = None
     remote_execution_binding: RemoteExecutionBindingV1 | None = None
+
+
+class CanonicalExecutionChain(BaseModel):
+    """Stable identity binding shared by submission, run, parser and qualification.
+
+    Engine-specific receipts may carry richer payloads, but this small core DTO is
+    the authoritative cross-stage identity.  It is intentionally independent of
+    scheduler IDs and artifact locations, which can change during recovery.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    chain_id: str = Field(min_length=1)
+    research_decision_package_ref: DomainRef
+    task_graph_ref: DomainRef
+    task_ref: DomainRef
+    submission_request_ref: DomainRef
+    run_ref: DomainRef
+    parser_receipt_ref: DomainRef | None = None
+    qualification_result_ref: DomainRef | None = None
+
+    @classmethod
+    def issue(
+        cls,
+        *,
+        research_decision_package_ref: DomainRef,
+        task_graph_ref: DomainRef,
+        task_ref: DomainRef,
+        submission_request_ref: DomainRef,
+        run_ref: DomainRef,
+        parser_receipt_ref: DomainRef | None = None,
+        qualification_result_ref: DomainRef | None = None,
+    ) -> CanonicalExecutionChain:
+        payload = {
+            "research_decision_package_ref": research_decision_package_ref.model_dump(mode="json"),
+            "task_graph_ref": task_graph_ref.model_dump(mode="json"),
+            "task_ref": task_ref.model_dump(mode="json"),
+            "submission_request_ref": submission_request_ref.model_dump(mode="json"),
+            "run_ref": run_ref.model_dump(mode="json"),
+            "parser_receipt_ref": (
+                None
+                if parser_receipt_ref is None
+                else parser_receipt_ref.model_dump(mode="json")
+            ),
+            "qualification_result_ref": (
+                None
+                if qualification_result_ref is None
+                else qualification_result_ref.model_dump(mode="json")
+            ),
+        }
+        return cls(chain_id="execution-chain." + _canonical_payload_sha256(payload), **payload)
+
+    @model_validator(mode="after")
+    def validate_chain(self) -> CanonicalExecutionChain:
+        expected_types = {
+            "research_decision_package_ref": {"research_decision_package", "rdp"},
+            "task_graph_ref": {"task_graph"},
+            "task_ref": {"calculation_task", "task"},
+            "submission_request_ref": {"submission_request", "runner_submit_request"},
+            "run_ref": {"run", "run_handle"},
+        }
+        for field_name, allowed_types in expected_types.items():
+            ref = getattr(self, field_name)
+            if ref.ref_type not in allowed_types:
+                raise ValueError(
+                    f"{field_name} must use one of {sorted(allowed_types)}, got {ref.ref_type}"
+                )
+        for field_name in ("parser_receipt_ref", "qualification_result_ref"):
+            ref = getattr(self, field_name)
+            if ref is not None and ref.ref_type not in {
+                "parser_receipt",
+                "qualification_result",
+            }:
+                raise ValueError(f"{field_name} has an invalid ref type: {ref.ref_type}")
+        payload = self.model_dump(mode="json", exclude={"chain_id"})
+        expected_id = "execution-chain." + _canonical_payload_sha256(payload)
+        if self.chain_id != expected_id:
+            raise ValueError("canonical execution chain id mismatch")
+        return self
+
+    def with_stage(
+        self,
+        *,
+        parser_receipt_ref: DomainRef | None = None,
+        qualification_result_ref: DomainRef | None = None,
+    ) -> CanonicalExecutionChain:
+        """Return a new chain after appending immutable downstream stage refs."""
+        return self.issue(
+            research_decision_package_ref=self.research_decision_package_ref,
+            task_graph_ref=self.task_graph_ref,
+            task_ref=self.task_ref,
+            submission_request_ref=self.submission_request_ref,
+            run_ref=self.run_ref,
+            parser_receipt_ref=parser_receipt_ref or self.parser_receipt_ref,
+            qualification_result_ref=qualification_result_ref or self.qualification_result_ref,
+        )
 
 
 class RunObservation(BaseModel):

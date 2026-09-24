@@ -27,6 +27,19 @@ create table if not exists durable_state_records (
 )
 """
 
+_CREATE_HISTORY_TABLE_SQL = """
+create table if not exists durable_state_record_history (
+    scope text not null,
+    entity_id text not null,
+    schema_ref text not null,
+    revision integer not null,
+    payload_json text not null,
+    payload_sha256 text not null,
+    recorded_at text not null,
+    primary key (scope, entity_id, revision)
+)
+"""
+
 
 class DurableStateIntegrityError(ValueError):
     pass
@@ -42,6 +55,17 @@ class SqliteDurableStateStore:
         try:
             with self._connect() as connection:
                 connection.execute(_CREATE_TABLE_SQL)
+                connection.execute(_CREATE_HISTORY_TABLE_SQL)
+                connection.execute(
+                    """
+                    insert or ignore into durable_state_record_history
+                    (scope, entity_id, schema_ref, revision,
+                     payload_json, payload_sha256, recorded_at)
+                    select scope, entity_id, schema_ref, revision,
+                           payload_json, payload_sha256, recorded_at
+                    from durable_state_records
+                    """
+                )
         except sqlite3.Error as exc:
             raise DurableStateIntegrityError(
                 "durable state database initialization failed"
@@ -62,6 +86,28 @@ class SqliteDurableStateStore:
                 ).fetchone()
         except sqlite3.Error as exc:
             raise DurableStateIntegrityError("durable state read failed") from exc
+        if row is None:
+            return None
+        return _record_from_row(row, expected_key=checked_key)
+
+    def read_revision(self, key: DurableStateKey, revision: int) -> DurableStateRecord | None:
+        """Read an immutable historical revision for a durable state key."""
+        checked_key = DurableStateKey.model_validate(key.model_dump(mode="python"))
+        if revision < 1:
+            raise ValueError("durable state revision must be positive")
+        try:
+            with self._connect() as connection:
+                row = connection.execute(
+                    """
+                    select scope, entity_id, schema_ref, revision,
+                           payload_json, payload_sha256, recorded_at
+                    from durable_state_record_history
+                    where scope = ? and entity_id = ? and revision = ?
+                    """,
+                    (checked_key.scope, checked_key.entity_id, revision),
+                ).fetchone()
+        except sqlite3.Error as exc:
+            raise DurableStateIntegrityError("durable state history read failed") from exc
         if row is None:
             return None
         return _record_from_row(row, expected_key=checked_key)
@@ -158,6 +204,23 @@ class SqliteDurableStateStore:
                         "durable state compare-and-set lost its transaction lock"
                     )
                 status = DurableStateWriteStatus.UPDATED
+            connection.execute(
+                """
+                insert into durable_state_record_history
+                (scope, entity_id, schema_ref, revision,
+                 payload_json, payload_sha256, recorded_at)
+                values (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    record.key.scope,
+                    record.key.entity_id,
+                    record.schema_ref,
+                    record.revision,
+                    payload_json,
+                    record.payload_sha256,
+                    record.recorded_at.isoformat(),
+                ),
+            )
             connection.commit()
             return DurableStateWriteReceipt(
                 status=status,

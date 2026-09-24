@@ -152,12 +152,39 @@ class PersistentTaskAuthority:
         package_model_type: type[BaseModel],
         campaign_model_type: type[BaseModel],
         task_graph_model_type: type[BaseModel],
+        snapshot_ref: str | None = None,
     ) -> PersistentTaskAuthoritySnapshot | None:
+        requested_revision: int | None = None
+        reference = snapshot_ref or admission_id
+        if reference.startswith(f"{TASK_AUTHORITY_SNAPSHOT_SCOPE}:"):
+            prefix, separator, revision_text = reference.rpartition(":r")
+            if not separator or not prefix.startswith(f"{TASK_AUTHORITY_SNAPSHOT_SCOPE}:"):
+                raise PersistentTaskAuthorityIntegrityError(
+                    "persistent authority snapshot reference is malformed"
+                )
+            try:
+                requested_revision = int(revision_text)
+            except ValueError as exc:
+                raise PersistentTaskAuthorityIntegrityError(
+                    "persistent authority snapshot revision is malformed"
+                ) from exc
+            if requested_revision < 1:
+                raise PersistentTaskAuthorityIntegrityError(
+                    "persistent authority snapshot revision must be positive"
+                )
+            referenced_admission_id = prefix.split(":", 1)[1]
+            if snapshot_ref is None:
+                admission_id = referenced_admission_id
+            elif referenced_admission_id != admission_id:
+                raise PersistentTaskAuthorityIntegrityError(
+                    "persistent authority snapshot admission reference mismatch"
+                )
         record = self._read(
             scope=TASK_AUTHORITY_SNAPSHOT_SCOPE,
             entity_id=admission_id,
             schema_ref=TASK_AUTHORITY_SNAPSHOT_SCHEMA,
             object_type="PersistentTaskAuthoritySnapshot",
+            revision=requested_revision,
         )
         if record is None:
             return None
@@ -223,6 +250,10 @@ class PersistentTaskAuthority:
         if admission.admission_id != admission_id:
             raise PersistentTaskAuthorityIntegrityError(
                 "persistent authority admission identity mismatch"
+            )
+        if requested_revision is not None and record.revision != requested_revision:
+            raise PersistentTaskAuthorityIntegrityError(
+                "persistent authority snapshot revision mismatch"
             )
         return PersistentTaskAuthoritySnapshot(
             research_decision_package=package,
@@ -459,8 +490,18 @@ class PersistentTaskAuthority:
         entity_id: str,
         schema_ref: str,
         object_type: str,
+        revision: int | None = None,
     ) -> DurableStateRecord | None:
-        record = self.store.read(DurableStateKey(scope=scope, entity_id=entity_id))
+        key = DurableStateKey(scope=scope, entity_id=entity_id)
+        if revision is None:
+            record = self.store.read(key)
+        else:
+            read_revision = getattr(self.store, "read_revision", None)
+            if not callable(read_revision):
+                raise PersistentTaskAuthorityIntegrityError(
+                    "persistent authority store cannot read historical revisions"
+                )
+            record = read_revision(key, revision)
         if record is None:
             return None
         if record.schema_ref != schema_ref:
@@ -531,24 +572,41 @@ class PersistentExecutionAuthorityResolver:
             package_model_type=ResearchDecisionPackageModel,
             campaign_model_type=CampaignSpecModel,
             task_graph_model_type=ResearchDecisionTaskGraphModel,
+            snapshot_ref=context["state_center_snapshot_ref"],
         )
         if snapshot is None:
             raise PersistentTaskAuthorityIntegrityError("task authority snapshot is missing")
-        expected_ref = authority_snapshot_ref(
-            snapshot.admission.admission_id, snapshot.revision
-        )
+        if snapshot.admission.admission_id != context["task_center_admission_ref"]:
+            raise PersistentTaskAuthorityIntegrityError(
+                "task authority admission reference mismatch"
+            )
+        graph_id = snapshot.task_graph.model_dump(mode="json").get("task_graph_id")
+        if graph_id != context["task_graph_ref"]:
+            raise PersistentTaskAuthorityIntegrityError(
+                "task authority task graph reference mismatch"
+            )
+        expected_ref = authority_snapshot_ref(snapshot.admission.admission_id, snapshot.revision)
         if context["state_center_snapshot_ref"] != expected_ref:
-            raise PersistentTaskAuthorityIntegrityError("state authority snapshot reference mismatch")
+            raise PersistentTaskAuthorityIntegrityError(
+                "state authority snapshot reference mismatch"
+            )
         if context["state_center_snapshot_sha256"].lower() != snapshot.payload_sha256.lower():
             raise PersistentTaskAuthorityIntegrityError("state authority snapshot hash mismatch")
-        if snapshot.research_decision_package.model_dump(mode="json").get(
-            "research_decision_package_id"
-        ) != context["research_decision_package_ref"]:
+        if (
+            snapshot.research_decision_package.model_dump(mode="json").get(
+                "research_decision_package_id"
+            )
+            != context["research_decision_package_ref"]
+        ):
             raise PersistentTaskAuthorityIntegrityError("task authority package reference mismatch")
-        if snapshot.admission.research_decision_package_ref != context["research_decision_package_ref"]:
+        if (
+            snapshot.admission.research_decision_package_ref
+            != context["research_decision_package_ref"]
+        ):
             raise PersistentTaskAuthorityIntegrityError("admission package reference mismatch")
         return {
             "decisions": decisions,
+            "task_graph_ref": graph_id,
             "task_center_admission_ref": snapshot.admission.admission_id,
             "state_center_snapshot_ref": expected_ref,
             "state_center_snapshot_sha256": snapshot.payload_sha256,

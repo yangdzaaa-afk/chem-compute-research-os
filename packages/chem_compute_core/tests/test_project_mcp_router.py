@@ -338,6 +338,31 @@ def test_compute_router_blocks_execution_without_persistent_decision_context() -
     assert "research_decision_package_ref" in payload["error"]["details"]["missing_fields"]
 
 
+def test_source_entrypoint_configures_one_persistent_authority_profile(
+    monkeypatch, tmp_path: Path
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    import execution_authority
+
+    evidence_root = tmp_path / "evidence"
+    evidence_root.mkdir()
+    authority_db = tmp_path / "authority.sqlite3"
+    monkeypatch.setenv("CHEM_COMPUTE_AUTHORITY_DB", str(authority_db))
+    monkeypatch.setenv("CHEM_COMPUTE_EVIDENCE_ROOT", str(evidence_root))
+    mcp_server.configure_decision_authority_resolver(None)
+    mcp_server.configure_task_authority_resolver(None)
+    try:
+        mcp_server._configure_persistent_authority_from_environment()
+        resolver = execution_authority.configured_decision_authority_resolver()
+        task_resolver = execution_authority.configured_task_authority_resolver()
+        assert resolver is not None
+        assert task_resolver is not None
+        assert resolver.store is task_resolver.store
+    finally:
+        mcp_server.configure_decision_authority_resolver(None)
+        mcp_server.configure_task_authority_resolver(None)
+
+
 def test_compute_router_strips_decision_context_before_target_handler(monkeypatch) -> None:
     mcp_server = load_chem_mcp_server()
     calls: list[dict[str, object]] = []
@@ -350,7 +375,9 @@ def test_compute_router_strips_decision_context_before_target_handler(monkeypatc
     )
     monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
     resolver = _RouterAuthorityFixture()
+    task_resolver = _RouterTaskAuthorityFixture(resolver)
     mcp_server.configure_decision_authority_resolver(resolver)
+    mcp_server.configure_task_authority_resolver(task_resolver)
     try:
         payload = mcp_server.chem_compute_call_tool(
             {
@@ -362,6 +389,7 @@ def test_compute_router_strips_decision_context_before_target_handler(monkeypatc
         )
     finally:
         mcp_server.configure_decision_authority_resolver(None)
+        mcp_server.configure_task_authority_resolver(None)
 
     assert payload["status"] == "ok"
     assert calls == [{}]
@@ -379,16 +407,64 @@ def test_compute_router_read_only_tool_does_not_require_decision_context() -> No
     assert payload["handler_executed"] is True
 
 
+def test_execution_marker_takes_precedence_over_read_only_name_marker() -> None:
+    load_chem_mcp_server()
+    execution_authority = sys.modules["execution_authority"]
+
+    assert (
+        execution_authority.execution_authority_required(
+            server="gaussian", tool="gaussian_submit_ready_batch"
+        )
+        is True
+    )
+    assert (
+        execution_authority.execution_authority_required(server="vasp", tool="vasp_restart_plan")
+        is False
+    )
+    assert (
+        execution_authority.execution_authority_required(server="ml-train", tool="ml_train_profile")
+        is False
+    )
+
+
 class _RouterAuthorityFixture:
     def __init__(self, failure: str | None = None) -> None:
         self.failure = failure
         self.calls: list[dict[str, object]] = []
+        self.store = object()
 
     def resolve(self, **kwargs):
         self.calls.append(kwargs)
         if self.failure:
             raise ValueError(self.failure)
         return (object(), object(), 1)
+
+
+class _RouterTaskAuthorityFixture:
+    def __init__(self, decision_resolver: _RouterAuthorityFixture) -> None:
+        self.decision_resolver = decision_resolver
+        self.store = decision_resolver.store
+
+    def resolve_execution_context(self, context: dict[str, object]) -> dict[str, object]:
+        for decision_kind in (
+            "research_decision_package",
+            "method_decision",
+            "modeling_decision",
+            "parameter_decision_set",
+        ):
+            self.decision_resolver.resolve(decision_kind=decision_kind)
+        return {
+            "decisions": [
+                "research_decision_package",
+                "method_decision",
+                "modeling_decision",
+                "parameter_decision_set",
+            ],
+            "task_center_admission_ref": context["task_center_admission_ref"],
+            "task_graph_ref": context["task_graph_ref"],
+            "state_center_snapshot_ref": context["state_center_snapshot_ref"],
+            "state_center_snapshot_sha256": context["state_center_snapshot_sha256"],
+        }
 
 
 def _router_authority_context() -> dict[str, object]:
@@ -405,6 +481,7 @@ def _router_authority_context() -> dict[str, object]:
         "parameter_decision_set_refs": ["params-1"],
         "parameter_decision_set_versions": [1],
         "parameter_decision_set_sha256": ["d" * 64],
+        "task_graph_ref": "graph-1",
         "task_center_admission_ref": "admission-1",
         "state_center_snapshot_ref": "snapshot-1",
         "state_center_snapshot_sha256": "e" * 64,
@@ -414,7 +491,9 @@ def _router_authority_context() -> dict[str, object]:
 def test_compute_router_authority_readback_allows_handler(monkeypatch) -> None:
     mcp_server = load_chem_mcp_server()
     resolver = _RouterAuthorityFixture()
+    task_resolver = _RouterTaskAuthorityFixture(resolver)
     mcp_server.configure_decision_authority_resolver(resolver)
+    mcp_server.configure_task_authority_resolver(task_resolver)
     calls: list[dict[str, object]] = []
     tool = mcp_server.ToolSpec(
         name="remote_run_command",
@@ -425,21 +504,31 @@ def test_compute_router_authority_readback_allows_handler(monkeypatch) -> None:
     monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
     try:
         payload = mcp_server.chem_compute_call_tool(
-            {"server": "remote-cluster", "tool": tool.name, "decision_context": _router_authority_context(), "arguments": {}}
+            {
+                "server": "remote-cluster",
+                "tool": tool.name,
+                "decision_context": _router_authority_context(),
+                "arguments": {},
+            }
         )
     finally:
         mcp_server.configure_decision_authority_resolver(None)
+        mcp_server.configure_task_authority_resolver(None)
     assert payload["status"] == "ok"
     assert payload["handler_executed"] is True
     assert len(resolver.calls) == 8
     assert calls == [{}]
 
 
-@pytest.mark.parametrize("failure", ["missing", "revoked", "binding mismatch", "cross-ref mismatch"])
+@pytest.mark.parametrize(
+    "failure", ["missing", "revoked", "binding mismatch", "cross-ref mismatch"]
+)
 def test_compute_router_authority_readback_fail_closed(monkeypatch, failure: str) -> None:
     mcp_server = load_chem_mcp_server()
     resolver = _RouterAuthorityFixture(failure)
+    task_resolver = _RouterTaskAuthorityFixture(resolver)
     mcp_server.configure_decision_authority_resolver(resolver)
+    mcp_server.configure_task_authority_resolver(task_resolver)
     calls: list[dict[str, object]] = []
     tool = mcp_server.ToolSpec(
         name="remote_run_command",
@@ -450,10 +539,16 @@ def test_compute_router_authority_readback_fail_closed(monkeypatch, failure: str
     monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
     try:
         payload = mcp_server.chem_compute_call_tool(
-            {"server": "remote-cluster", "tool": tool.name, "decision_context": _router_authority_context(), "arguments": {}}
+            {
+                "server": "remote-cluster",
+                "tool": tool.name,
+                "decision_context": _router_authority_context(),
+                "arguments": {},
+            }
         )
     finally:
         mcp_server.configure_decision_authority_resolver(None)
+        mcp_server.configure_task_authority_resolver(None)
     assert payload["status"] == "error"
     assert payload["handler_executed"] is False
     assert payload["error"]["code"] == "decision_authority_unresolved"
@@ -472,7 +567,12 @@ def test_compute_router_authority_readback_requires_configured_resolver(monkeypa
     )
     monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
     payload = mcp_server.chem_compute_call_tool(
-        {"server": "remote-cluster", "tool": tool.name, "decision_context": _router_authority_context(), "arguments": {}}
+        {
+            "server": "remote-cluster",
+            "tool": tool.name,
+            "decision_context": _router_authority_context(),
+            "arguments": {},
+        }
     )
     assert payload["status"] == "error"
     assert payload["handler_executed"] is False

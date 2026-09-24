@@ -8,6 +8,7 @@ from typing import ClassVar, Protocol
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from chem_compute_core.contracts import (
+    DecisionBoundInputManifest,
     DomainRef,
     EngineFamily,
     GateResult,
@@ -63,6 +64,7 @@ class FinalInputApprovalRequest(BaseModel):
     engine_family: EngineFamily
     input_candidate_ref: DomainRef | None = None
     input_candidate_sha256: str | None = None
+    compiled_input_manifest: DecisionBoundInputManifest | None = None
     canonical_object_ref: DomainRef | None = None
     coordinate_set_ref: DomainRef | None = None
     conversion_receipt_refs: list[DomainRef] = Field(default_factory=list)
@@ -543,6 +545,17 @@ def _approval_blockers(request: FinalInputApprovalRequest) -> list[str]:
         blockers.append("missing_input_candidate_sha256")
     elif _SHA256_PATTERN.fullmatch(request.input_candidate_sha256) is None:
         blockers.append("invalid_input_candidate_sha256")
+    if request.compiled_input_manifest is not None:
+        manifest = request.compiled_input_manifest
+        if manifest.engine_family != request.engine_family:
+            blockers.append("compiled_input_manifest_engine_family_mismatch")
+        if request.input_candidate_ref is None or manifest.candidate_ref != request.input_candidate_ref.ref_id:
+            blockers.append("compiled_input_manifest_candidate_ref_mismatch")
+        if request.input_candidate_sha256 is not None:
+            manifest_candidate_sha256 = _manifest_candidate_sha256(manifest)
+            if manifest_candidate_sha256 != request.input_candidate_sha256:
+                blockers.append("compiled_input_manifest_candidate_sha256_mismatch")
+        _validate_manifest_decision_bindings(request, manifest, blockers)
     _check_optional_ref(
         request.canonical_object_ref,
         field_name="canonical_object_ref",
@@ -843,7 +856,33 @@ def _approval_evidence_refs(request: FinalInputApprovalRequest) -> list[str]:
         refs.append(f"method_profile_engine_family:{request.method_profile_engine_family.value}")
     if request.method_profile_sha256:
         refs.append(f"method_profile_sha256:{request.method_profile_sha256}")
+    if request.compiled_input_manifest is not None:
+        refs.append(f"compiled_input_manifest_sha256:{request.compiled_input_manifest.manifest_sha256}")
     return _unique(refs)
+
+
+def _manifest_candidate_sha256(manifest: DecisionBoundInputManifest) -> str:
+    """Return the deterministic digest of the manifest's ordered file bytes."""
+    return manifest.candidate_sha256
+
+
+def _validate_manifest_decision_bindings(
+    request: FinalInputApprovalRequest,
+    manifest: DecisionBoundInputManifest,
+    blockers: list[str],
+) -> None:
+    context = manifest.decision_context
+    expected = {
+        "research_decision_package_ref": request.research_decision_package_ref,
+        "method_decision_ref": request.method_decision_ref,
+        "modeling_decision_ref": request.modeling_decision_ref,
+    }
+    for field_name, ref in expected.items():
+        if ref is not None and getattr(context, field_name) != ref.ref_id:
+            blockers.append(f"compiled_input_manifest_{field_name}_mismatch")
+    parameter_refs = [item.ref_id for item in request.parameter_decision_set_refs]
+    if parameter_refs and list(context.parameter_decision_set_refs) != parameter_refs:
+        blockers.append("compiled_input_manifest_parameter_decision_set_refs_mismatch")
 
 
 def _consumer_gate(

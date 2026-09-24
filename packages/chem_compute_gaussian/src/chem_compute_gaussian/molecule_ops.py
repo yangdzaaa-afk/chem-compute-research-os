@@ -2,7 +2,12 @@ from __future__ import annotations
 
 from typing import Final
 
-from chem_compute_core.contracts import CanonicalMolecule, EngineFamily, EvidenceLevel
+from chem_compute_core.contracts import (
+    CanonicalMolecule,
+    EngineFamily,
+    EvidenceLevel,
+    ScientificDecisionContext,
+)
 from pydantic import BaseModel, Field, model_validator
 
 from chem_compute_gaussian.route_compile import GaussianRoutePreview
@@ -45,6 +50,7 @@ class GaussianMoleculePreviewRequest(BaseModel):
     route_preview: GaussianRoutePreview
     canonical_molecule: CanonicalMolecule
     source_refs: list[str] = Field(default_factory=list)
+    decision_context: ScientificDecisionContext | None = None
 
     @model_validator(mode="after")
     def validate_request(self) -> GaussianMoleculePreviewRequest:
@@ -77,6 +83,13 @@ class GaussianMoleculePreviewRequest(BaseModel):
         if self.route_preview.qualification_ceiling != "fixture_validated_only":
             raise GaussianQualificationBoundaryError(
                 "Gaussian molecule preview cannot exceed fixture_validated_only"
+            )
+        if self.decision_context is not None:
+            self.decision_context.validate_engine_bindings(
+                research_decision_package_ref=self.research_decision_package_ref,
+                method_decision_ref=self.route_preview.method_decision_ref,
+                modeling_decision_ref=self.modeling_decision_ref,
+                parameter_decision_set_refs=self.parameter_decision_set_refs,
             )
         return self
 

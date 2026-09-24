@@ -35,6 +35,7 @@ def test_gaussian_gjf_renderer_requires_explicit_profile_and_is_deterministic() 
     second = render_gaussian_gjf_preview(_request())
 
     assert first.gjf_text == second.gjf_text
+    assert first.compiled_bytes_sha256 == second.compiled_bytes_sha256
     assert first.gjf_text.splitlines() == [
         "%chk=explicit.fixture.chk",
         "%mem=2048MB",

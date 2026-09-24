@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from hashlib import sha256
+
 from chem_compute_core.contracts import EngineFamily
 from pydantic import BaseModel, Field, model_validator
 
@@ -64,9 +66,7 @@ class GaussianInputPreviewPackage(BaseModel):
         if self.method_profile_engine_family != EngineFamily.GAUSSIAN:
             raise ValueError("Gaussian input preview requires a Gaussian method profile")
         if self.writes_files:
-            raise GaussianForbiddenSideEffectError(
-                "Gaussian input preview must not write files"
-            )
+            raise GaussianForbiddenSideEffectError("Gaussian input preview must not write files")
         if self.creates_run_directory:
             raise GaussianForbiddenSideEffectError(
                 "Gaussian input preview must not create a run directory"
@@ -84,9 +84,7 @@ class GaussianInputPreviewPackage(BaseModel):
                 "Gaussian input preview cannot exceed fixture_validated_only"
             )
         if self.side_effect_level != "P0":
-            raise GaussianForbiddenSideEffectError(
-                "Gaussian input preview must stay at P0"
-            )
+            raise GaussianForbiddenSideEffectError("Gaussian input preview must stay at P0")
         if self.evidence_level != "dry_run":
             raise GaussianQualificationBoundaryError(
                 "Gaussian input preview evidence must stay dry_run"
@@ -203,6 +201,7 @@ class GaussianGjfRenderingReceipt(BaseModel):
     method_profile_ref: str
     route_line: str
     gjf_text: str
+    compiled_bytes_sha256: str
     writes_files: bool = False
     remote_submit_permitted: bool = False
     qualification_ceiling: str = "fixture_validated_only"
@@ -210,6 +209,10 @@ class GaussianGjfRenderingReceipt(BaseModel):
 
     @model_validator(mode="after")
     def enforce_rendering_boundary(self) -> GaussianGjfRenderingReceipt:
+        if self.compiled_bytes_sha256 != sha256(self.gjf_text.encode("utf-8")).hexdigest():
+            raise GaussianQualificationBoundaryError(
+                "Gaussian GJF compiled byte hash does not match rendered text"
+            )
         if self.writes_files or self.remote_submit_permitted:
             raise GaussianForbiddenSideEffectError(
                 "Gaussian GJF rendering cannot write files or submit remotely"
@@ -241,10 +244,12 @@ def render_gaussian_gjf_preview(
         *request.constraints,
         "",
     ]
+    gjf_text = "\n".join(lines)
     return GaussianGjfRenderingReceipt(
         render_id=f"gaussian-gjf-render.{request.request_id}",
         input_preview_ref=request.input_preview_ref,
         method_profile_ref=request.method_profile_ref,
         route_line=route_line,
-        gjf_text="\n".join(lines),
+        gjf_text=gjf_text,
+        compiled_bytes_sha256=sha256(gjf_text.encode("utf-8")).hexdigest(),
     )

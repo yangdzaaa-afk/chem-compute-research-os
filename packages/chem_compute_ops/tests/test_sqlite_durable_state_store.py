@@ -61,6 +61,8 @@ def test_sqlite_durable_state_store_replays_across_instances_and_rejects_conflic
     assert conflict.current_revision == 2
     assert conflict.record == updated.record
     assert reconstructed_store.read(_key()) == updated.record
+    assert reconstructed_store.read_revision(_key(), 1) == created.record
+    assert reconstructed_store.read_revision(_key(), 2) == updated.record
 
 
 def test_sqlite_durable_state_store_rejects_tampered_payload(tmp_path) -> None:
