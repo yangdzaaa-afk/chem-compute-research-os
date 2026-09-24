@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import sys
@@ -162,11 +163,19 @@ def write_router_authorization_ticket(
     authorization_id: str,
     allowed_command: str,
     remote_scope: str,
+    ticket_root: Path | None = None,
 ) -> Path:
+    resolved_ticket_root = (ticket_root or path.parent).resolve()
+    ticket_root_policy_id = (
+        "authorization-ticket-root.v1:"
+        + hashlib.sha256(str(resolved_ticket_root).casefold().encode("utf-8")).hexdigest()[:16]
+    )
     path.write_text(
         "\n".join(
             [
                 f"authorization_id: {authorization_id}",
+                f"ticket_root: {resolved_ticket_root}",
+                f"ticket_root_policy_id: {ticket_root_policy_id}",
                 "purpose: fixture-only router authorization",
                 "operator: assistant",
                 "target: yzw-cluster",
@@ -217,6 +226,9 @@ def test_compute_router_mcp_lists_and_calls_all_domain_servers() -> None:
         assert "vasp" in servers["servers"]
         assert "gaussian" in servers["servers"]
         assert servers["server_count"] >= 28
+        assert servers["router_only"] is True
+        assert servers["server_metadata"]["vasp"]["access"] == "diagnostic_direct_server"
+        assert servers["server_metadata"]["vasp"]["production_registration"] is False
 
         remote_tools = call_mcp_tool(
             process,
@@ -306,6 +318,69 @@ def test_compute_router_validates_target_schema_before_handler(monkeypatch) -> N
     assert payload["error"]["code"] == "schema_validation_failed"
     assert payload["error"]["expected_fields"] == ["value"]
     assert "arguments.extra is not allowed" in payload["error"]["details"]["schema_errors"]
+
+
+def test_compute_router_blocks_execution_without_persistent_decision_context() -> None:
+    mcp_server = load_chem_mcp_server()
+
+    payload = mcp_server.chem_compute_call_tool(
+        {
+            "server": "remote-cluster",
+            "tool": "remote_run_command",
+            "arguments": {},
+        }
+    )
+
+    assert payload["status"] == "error"
+    assert payload["handler_executed"] is False
+    assert payload["error"]["code"] == "decision_authority_required"
+    assert "research_decision_package_ref" in payload["error"]["details"]["missing_fields"]
+
+
+def test_compute_router_strips_decision_context_before_target_handler(monkeypatch) -> None:
+    mcp_server = load_chem_mcp_server()
+    calls: list[dict[str, object]] = []
+
+    tool = mcp_server.ToolSpec(
+        name="remote_run_command",
+        description="execution fixture",
+        input_schema=mcp_server.object_schema(properties={}),
+        handler=lambda arguments: calls.append(arguments) or {"status": "ok"},
+    )
+    monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
+    context = {
+        "research_decision_package_ref": "rdp-1",
+        "method_decision_ref": "method-1",
+        "modeling_decision_ref": "model-1",
+        "parameter_decision_set_refs": ["params-1"],
+        "task_center_admission_ref": "admission-1",
+        "state_center_snapshot_ref": "snapshot-1",
+        "state_center_snapshot_sha256": "a" * 64,
+    }
+
+    payload = mcp_server.chem_compute_call_tool(
+        {
+            "server": "remote-cluster",
+            "tool": "remote_run_command",
+            "decision_context": context,
+            "arguments": {},
+        }
+    )
+
+    assert payload["status"] == "ok"
+    assert calls == [{}]
+    assert "decision_context" not in calls[0]
+
+
+def test_compute_router_read_only_tool_does_not_require_decision_context() -> None:
+    mcp_server = load_chem_mcp_server()
+
+    payload = mcp_server.chem_compute_call_tool(
+        {"server": "remote-cluster", "tool": "remote_targets", "arguments": {}}
+    )
+
+    assert payload["status"] == "ok"
+    assert payload["handler_executed"] is True
 
 
 def test_compute_router_preserves_full_json_schema_validation(monkeypatch) -> None:
@@ -1160,7 +1235,9 @@ def test_compute_router_real_run_preflight_and_submit_facades_preserve_boundarie
     )
     assert submit_without_service["status"] == "BLOCK"
     assert submit_without_service["target_result_status"] == "BLOCK"
-    assert submit_without_service["result"]["blockers"] == ["engine_specific_submit_required"]
+    assert submit_without_service["result"]["blockers"] == [
+        "vasp_submission_configuration_identity_unavailable"
+    ]
     assert submit_without_service["side_effects_executed"] is False
     assert submit_without_service["scheduler_submit_executed"] is False
     assert submit_without_service["can_promote_to_success"] is False
@@ -1540,7 +1617,9 @@ def test_compute_router_vasp_submit_delegates_to_service_without_outer_ticket(
     )
 
     assert vasp_submit["status"] == "BLOCK"
-    assert vasp_submit["result"]["blockers"] == ["engine_specific_submit_required"]
+    assert vasp_submit["result"]["blockers"] == [
+        "vasp_submission_configuration_identity_unavailable"
+    ]
     assert vasp_submit["side_effects_executed"] is False
     assert vasp_submit["scheduler_submit_executed"] is False
 
@@ -2338,11 +2417,21 @@ def test_compute_router_lifecycle_facades_route_without_promotion(tmp_path: Path
 
 
 def test_compute_router_record_and_cancel_facades_preserve_boundaries(
+    monkeypatch,
     tmp_path: Path,
 ) -> None:
     mcp_server = load_chem_mcp_server()
-    ticket_path = tmp_path / "auth.test.yaml"
-    ticket_path.write_text("authorization_id: auth.test\n", encoding="utf-8")
+    ticket_root = tmp_path / "authorization-root"
+    ticket_root.mkdir()
+    monkeypatch.setenv("CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT", str(ticket_root))
+    ticket_path = ticket_root / "auth.test.yaml"
+    write_router_authorization_ticket(
+        ticket_path,
+        authorization_id="auth.test",
+        allowed_command="sbatch vasp.slurm",
+        remote_scope=str(tmp_path),
+        ticket_root=ticket_root,
+    )
 
     record_args = {
         "engine": "vasp",

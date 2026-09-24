@@ -189,7 +189,7 @@ def test_design_kb_mcp_query_defaults_to_fast_local_mode(tmp_path: Path) -> None
         process.kill()
 
 
-def test_local_runtime_mcp_can_call_python_env() -> None:
+def test_direct_local_runtime_execution_requires_router_authority() -> None:
     process = start_mcp_server("local-runtime")
     try:
         initialize_mcp(process)
@@ -211,10 +211,9 @@ def test_local_runtime_mcp_can_call_python_env() -> None:
         )
         payload = json.loads(response["result"]["content"][0]["text"])
 
-        assert payload["status"] == "completed"
-        assert payload["exit_code"] == 0
-        assert "chem-mcp-ok" in payload["stdout"]
-        assert payload["can_promote_to_success"] is False
+        assert payload["status"] == "error"
+        assert payload["handler_executed"] is False
+        assert payload["error"]["code"] == "decision_authority_required"
     finally:
         process.kill()
 
@@ -235,7 +234,11 @@ def test_legacy_reuse_mcp_lists_roots() -> None:
         payload = json.loads(response["result"]["content"][0]["text"])
 
         assert payload["status"] == "ok"
-        assert any("chemistry_programs" in root["path"] for root in payload["roots"])
+        legacy_roots = [
+            root for root in payload["roots"] if root["path"] == str((ROOT / "legacy").resolve())
+        ]
+        assert len(legacy_roots) == 1
+        assert isinstance(legacy_roots[0]["exists"], bool)
     finally:
         process.kill()
 

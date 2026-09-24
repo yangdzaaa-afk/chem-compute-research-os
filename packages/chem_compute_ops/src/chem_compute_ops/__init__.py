@@ -53,6 +53,10 @@ from chem_compute_ops.openai_structure_reviewer import (
     build_openai_client,
     build_openai_structure_reviewers,
 )
+from chem_compute_ops.persistent_task_authority import (
+    PersistentTaskAuthority,
+    PersistentTaskAuthorityIntegrityError,
+)
 from chem_compute_ops.postgresql_campaign_ledger import (
     CampaignLedgerAppendReceipt,
     CampaignLedgerReadError,
@@ -183,6 +187,8 @@ __all__ = [
     "OpenSshScpUploader",
     "PersistentReviewerAuthorityResolver",
     "PersistentStructureReviewRequirementResolver",
+    "PersistentTaskAuthority",
+    "PersistentTaskAuthorityIntegrityError",
     "PostgresqlCampaignLedgerAdapter",
     "PostgresqlMetadataStoreAdapter",
     "ProductionIsolationSigningIdentity",

@@ -3533,3 +3533,22 @@ set PYTHONPATH=src && python -c "from chem_compute_core import QueueConsumerPort
 | PROM-T0046 | 2026-09-17 | ✅ | Campaign 队列编排器实现和端到端重放演示（跨引擎依赖链验证、任务生命周期、证据收集、演示成功）提交: 472f97c |
 | PROM-T0047 | 2026-09-17 | ✅ | 能力晋升评估（确认工程验证完成、保持 candidate 状态、明确8项生产阻塞因素、不晋升至 production）|
 
+### TASK-0210 persistent research-task authority
+
+- capability_id: `capability.ops.persistent_research_task_authority`
+- maturity: `L4_dry_run_integration_validated` / `candidate` / `engineering_validation_only`
+- provides: local SQLite durable reconstruction for `ResearchDecisionPackageModel`, `TaskCenterAdmissionRecordModel`, `StateTransitionRecordModel`, `StateExplanationModel`, and one aggregate authority snapshot with CAS, replay, hash integrity, typed restore, full admission/state/source revalidation, and fail-closed forbidden outputs
+- requires: existing core `DurableStateStorePort`, campaign ResearchDecisionPackage-to-TaskGraph contracts, TaskCenter admission gate, and StateCenter transition contracts
+- downstream_usability: local fixture and engineering validation only; not a dispatch approval, final-input approval, runner authority, scientific qualification, claim release, shared production authority, or `promoted_production` dependency
+- mock_dry_run_debt: no append-only history/recovery API, signed or independently administered authority, shared deployment, event publication/replay, cross-store reconciliation, operational monitoring, or production backup/restore evidence
+- evidence: `TEST-0778`, `packages/chem_compute_ops/tests/test_persistent_task_authority.py`, `packages/chem_compute_ops/tests/test_sqlite_durable_state_store.py`
+- decision: keep as candidate and block production promotion until persistent history/recovery, provenance-event binding, shared authority, and independent promotion evidence exist
+
+### TASK-0211 MCP/Skill parity and execution authority
+
+- capability_id: `capability.mcp.skill_stocktake_router_authority`
+- maturity: `L2_engineering_validated` / `candidate`
+- provides: Windows/Codex Skill stocktake execution, source/install/process parity diagnostics, traceable MCP server versions, router-only production entrypoint metadata, wrapper/catalog alignment, generated VASP/Gaussian contract references, MD/ML execution runbook references, and fail-closed execution-context shape checks.
+- downstream_usability: source-backed development and diagnostic validation only; direct domain servers remain diagnostic entrypoints, installation drift remains open, and the authority gate does not establish shared persistence, scientific success, claim release, or production readiness.
+- evidence: `TEST-0779`, `TASK-0211`, `tools/mcp/runtime_parity.py`, `tools/mcp/execution_authority.py`.
+- decision: keep as candidate; do not promote to `promoted_production` until installation parity, shared authority readback/recovery, durable artifact/provenance/evidence/report stores, and independent scientific validation are complete.

@@ -1,0 +1,698 @@
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import Any, TypeVar
+
+from chem_compute_core.durable_state import (
+    DurableStateKey,
+    DurableStateRecord,
+    DurableStateStorePort,
+    DurableStateWriteReceipt,
+    DurableStateWriteRequest,
+    durable_state_payload_sha256,
+)
+from chem_compute_core.state_center import (
+    StateExplanationModel,
+    StateTransitionRecordModel,
+    StateTransitionRequest,
+    record_state_transition,
+)
+from pydantic import BaseModel, ConfigDict, ValidationError
+
+from chem_compute_ops.task_center import (
+    TaskCenterAdmissionRecordModel,
+    TaskCenterAdmissionRequest,
+    admit_task_graph_to_task_center,
+)
+
+T = TypeVar("T", bound=BaseModel)
+
+RESEARCH_DECISION_PACKAGE_SCOPE = "research_decision_package"
+TASK_CENTER_SCOPE = "task_center_admission"
+STATE_TRANSITION_SCOPE = "state_transition"
+STATE_EXPLANATION_SCOPE = "state_explanation"
+
+RESEARCH_DECISION_PACKAGE_SCHEMA = "chem_compute_campaign.research_decision_package.v1"
+TASK_CENTER_ADMISSION_SCHEMA = "chem_compute_ops.task_center_admission.v1"
+STATE_TRANSITION_SCHEMA = "chem_compute_core.state_transition.v1"
+STATE_EXPLANATION_SCHEMA = "chem_compute_core.state_explanation.v1"
+TASK_AUTHORITY_SNAPSHOT_SCOPE = "research_task_authority"
+TASK_AUTHORITY_SNAPSHOT_SCHEMA = "chem_compute_ops.research_task_authority.v1"
+
+
+class PersistentTaskAuthorityIntegrityError(ValueError):
+    """Raised when a persisted authority record cannot be trusted or restored."""
+
+
+class PersistentTaskAuthoritySnapshot(BaseModel):
+    model_config = ConfigDict(arbitrary_types_allowed=True, frozen=True)
+
+    research_decision_package: BaseModel
+    campaign_spec: BaseModel
+    task_graph: BaseModel
+    admission: TaskCenterAdmissionRecordModel
+    transition: StateTransitionRecordModel
+    explanation: StateExplanationModel
+    revision: int
+    payload_sha256: str
+
+
+class PersistentTaskAuthority:
+    """Persist and reconstruct the local decision/readiness/state authority chain.
+
+    This adapter is intentionally local and P0-only. It does not approve dispatch,
+    materialize inputs, release claims, or emit scientific success.
+    """
+
+    def __init__(self, *, store: DurableStateStorePort) -> None:
+        self.store = store
+
+    def write_authority_snapshot(
+        self,
+        *,
+        research_decision_package: BaseModel,
+        campaign_spec: BaseModel,
+        task_graph: BaseModel,
+        admission: TaskCenterAdmissionRecordModel,
+        transition: StateTransitionRecordModel,
+        explanation: StateExplanationModel,
+        expected_revision: int = 0,
+        recorded_at: datetime | None = None,
+    ) -> DurableStateWriteReceipt:
+        package_payload = _typed_payload(
+            research_decision_package,
+            expected_module="chem_compute_campaign.research_decision",
+            expected_name="ResearchDecisionPackageModel",
+        )
+        package_id = _required_string(package_payload, "research_decision_package_id")
+        persisted_package = self.read_research_decision_package(
+            package_id,
+            model_type=type(research_decision_package),
+        )
+        if persisted_package is None or persisted_package != research_decision_package:
+            raise PersistentTaskAuthorityIntegrityError(
+                "authority snapshot requires a persisted ResearchDecisionPackage"
+            )
+        campaign_payload = _typed_payload(
+            campaign_spec,
+            expected_module="chem_compute_campaign.research_decision",
+            expected_name="CampaignSpecModel",
+        )
+        graph_payload = _typed_payload(
+            task_graph,
+            expected_module="chem_compute_campaign.task_graph",
+            expected_name="ResearchDecisionTaskGraphModel",
+        )
+        _validate_snapshot_refs(
+            package_payload=package_payload,
+            campaign_payload=campaign_payload,
+            graph_payload=graph_payload,
+            admission=admission,
+            transition=transition,
+            explanation=explanation,
+        )
+        _revalidate_snapshot_chain(
+            research_decision_package=research_decision_package,
+            campaign_spec=campaign_spec,
+            task_graph=task_graph,
+            admission=admission,
+            transition=transition,
+            explanation=explanation,
+        )
+        payload = {
+            "research_decision_package": package_payload,
+            "campaign_spec": campaign_payload,
+            "task_graph": graph_payload,
+            "admission": admission.model_dump(mode="json"),
+            "transition": transition.model_dump(mode="json"),
+            "explanation": explanation.model_dump(mode="json"),
+        }
+        return self._write(
+            scope=TASK_AUTHORITY_SNAPSHOT_SCOPE,
+            entity_id=admission.admission_id,
+            schema_ref=TASK_AUTHORITY_SNAPSHOT_SCHEMA,
+            object_type="PersistentTaskAuthoritySnapshot",
+            payload=payload,
+            expected_revision=expected_revision,
+            recorded_at=recorded_at,
+        )
+
+    def read_authority_snapshot(
+        self,
+        admission_id: str,
+        *,
+        package_model_type: type[BaseModel],
+        campaign_model_type: type[BaseModel],
+        task_graph_model_type: type[BaseModel],
+    ) -> PersistentTaskAuthoritySnapshot | None:
+        record = self._read(
+            scope=TASK_AUTHORITY_SNAPSHOT_SCOPE,
+            entity_id=admission_id,
+            schema_ref=TASK_AUTHORITY_SNAPSHOT_SCHEMA,
+            object_type="PersistentTaskAuthoritySnapshot",
+        )
+        if record is None:
+            return None
+        payload = record.payload["object"]
+        package = _restore_payload(
+            payload,
+            "research_decision_package",
+            package_model_type,
+            "chem_compute_campaign.research_decision",
+            "ResearchDecisionPackageModel",
+        )
+        campaign = _restore_payload(
+            payload,
+            "campaign_spec",
+            campaign_model_type,
+            "chem_compute_campaign.research_decision",
+            "CampaignSpecModel",
+        )
+        graph = _restore_payload(
+            payload,
+            "task_graph",
+            task_graph_model_type,
+            "chem_compute_campaign.task_graph",
+            "ResearchDecisionTaskGraphModel",
+        )
+        admission = _restore_payload(
+            payload,
+            "admission",
+            TaskCenterAdmissionRecordModel,
+            "chem_compute_ops.task_center",
+            "TaskCenterAdmissionRecordModel",
+        )
+        transition = _restore_payload(
+            payload,
+            "transition",
+            StateTransitionRecordModel,
+            "chem_compute_core.state_center",
+            "StateTransitionRecordModel",
+        )
+        explanation = _restore_payload(
+            payload,
+            "explanation",
+            StateExplanationModel,
+            "chem_compute_core.state_center",
+            "StateExplanationModel",
+        )
+        _validate_snapshot_refs(
+            package_payload=package.model_dump(mode="json"),
+            campaign_payload=campaign.model_dump(mode="json"),
+            graph_payload=graph.model_dump(mode="json"),
+            admission=admission,
+            transition=transition,
+            explanation=explanation,
+        )
+        _revalidate_snapshot_chain(
+            research_decision_package=package,
+            campaign_spec=campaign,
+            task_graph=graph,
+            admission=admission,
+            transition=transition,
+            explanation=explanation,
+        )
+        if admission.admission_id != admission_id:
+            raise PersistentTaskAuthorityIntegrityError(
+                "persistent authority admission identity mismatch"
+            )
+        return PersistentTaskAuthoritySnapshot(
+            research_decision_package=package,
+            campaign_spec=campaign,
+            task_graph=graph,
+            admission=admission,
+            transition=transition,
+            explanation=explanation,
+            revision=record.revision,
+            payload_sha256=record.payload_sha256,
+        )
+
+    def write_research_decision_package(
+        self,
+        package: BaseModel,
+        *,
+        expected_revision: int = 0,
+        recorded_at: datetime | None = None,
+    ) -> DurableStateWriteReceipt:
+        payload = _typed_payload(
+            package,
+            expected_module="chem_compute_campaign.research_decision",
+            expected_name="ResearchDecisionPackageModel",
+        )
+        package_id = _required_string(payload, "research_decision_package_id")
+        return self._write(
+            scope=RESEARCH_DECISION_PACKAGE_SCOPE,
+            entity_id=package_id,
+            schema_ref=RESEARCH_DECISION_PACKAGE_SCHEMA,
+            object_type="ResearchDecisionPackageModel",
+            payload=payload,
+            expected_revision=expected_revision,
+            recorded_at=recorded_at,
+        )
+
+    def read_research_decision_package(
+        self,
+        package_id: str,
+        *,
+        model_type: type[T],
+    ) -> T | None:
+        record = self._read(
+            scope=RESEARCH_DECISION_PACKAGE_SCOPE,
+            entity_id=package_id,
+            schema_ref=RESEARCH_DECISION_PACKAGE_SCHEMA,
+            object_type="ResearchDecisionPackageModel",
+        )
+        if record is None:
+            return None
+        return _restore_typed_model(
+            record,
+            model_type=model_type,
+            expected_module="chem_compute_campaign.research_decision",
+            expected_name="ResearchDecisionPackageModel",
+            identity_field="research_decision_package_id",
+            identity_value=package_id,
+        )
+
+    def write_task_center_admission(
+        self,
+        request: TaskCenterAdmissionRequest,
+        *,
+        expected_revision: int = 0,
+        recorded_at: datetime | None = None,
+    ) -> DurableStateWriteReceipt:
+        package = _revalidate_model(
+            request.research_decision_package,
+            "chem_compute_campaign.research_decision",
+            "ResearchDecisionPackageModel",
+        )
+        package_id = _required_string(
+            package.model_dump(mode="json"), "research_decision_package_id"
+        )
+        persisted_package = self.read_research_decision_package(
+            package_id, model_type=type(package)
+        )
+        if persisted_package is None or persisted_package != package:
+            raise PersistentTaskAuthorityIntegrityError(
+                "task center admission requires a persisted ResearchDecisionPackage"
+            )
+        admission = admit_task_graph_to_task_center(request)
+        payload = admission.model_dump(mode="json")
+        return self._write(
+            scope=TASK_CENTER_SCOPE,
+            entity_id=admission.admission_id,
+            schema_ref=TASK_CENTER_ADMISSION_SCHEMA,
+            object_type="TaskCenterAdmissionRecordModel",
+            payload=payload,
+            expected_revision=expected_revision,
+            recorded_at=recorded_at,
+        )
+
+    def read_task_center_admission(
+        self,
+        admission_id: str,
+    ) -> TaskCenterAdmissionRecordModel | None:
+        record = self._read(
+            scope=TASK_CENTER_SCOPE,
+            entity_id=admission_id,
+            schema_ref=TASK_CENTER_ADMISSION_SCHEMA,
+            object_type="TaskCenterAdmissionRecordModel",
+        )
+        if record is None:
+            return None
+        return _restore_typed_model(
+            record,
+            model_type=TaskCenterAdmissionRecordModel,
+            expected_module="chem_compute_ops.task_center",
+            expected_name="TaskCenterAdmissionRecordModel",
+            identity_field="admission_id",
+            identity_value=admission_id,
+        )
+
+    def write_state_transition(
+        self,
+        transition: StateTransitionRecordModel,
+        *,
+        expected_revision: int = 0,
+        recorded_at: datetime | None = None,
+    ) -> DurableStateWriteReceipt:
+        _revalidate_state_transition(transition)
+        return self._write(
+            scope=STATE_TRANSITION_SCOPE,
+            entity_id=transition.transition_id,
+            schema_ref=STATE_TRANSITION_SCHEMA,
+            object_type="StateTransitionRecordModel",
+            payload=transition.model_dump(mode="json"),
+            expected_revision=expected_revision,
+            recorded_at=recorded_at,
+        )
+
+    def read_state_transition(self, transition_id: str) -> StateTransitionRecordModel | None:
+        record = self._read(
+            scope=STATE_TRANSITION_SCOPE,
+            entity_id=transition_id,
+            schema_ref=STATE_TRANSITION_SCHEMA,
+            object_type="StateTransitionRecordModel",
+        )
+        if record is None:
+            return None
+        return _restore_typed_model(
+            record,
+            model_type=StateTransitionRecordModel,
+            expected_module="chem_compute_core.state_center",
+            expected_name="StateTransitionRecordModel",
+            identity_field="transition_id",
+            identity_value=transition_id,
+        )
+
+    def write_state_explanation(
+        self,
+        explanation: StateExplanationModel,
+        *,
+        expected_revision: int = 0,
+        recorded_at: datetime | None = None,
+    ) -> DurableStateWriteReceipt:
+        admission_id = explanation.metadata.get("admission_id")
+        _revalidate_state_explanation(explanation)
+        if admission_id is not None:
+            admission = self.read_task_center_admission(str(admission_id))
+            if admission is None:
+                raise PersistentTaskAuthorityIntegrityError(
+                    "state explanation requires a persisted TaskCenter admission"
+                )
+            if (
+                explanation.authoritative_ref != admission.task_graph_ref
+                or explanation.blockers != admission.blockers
+                or explanation.next_actions != admission.next_actions
+                or explanation.evidence_refs != admission.evidence_expectation_refs
+            ):
+                raise PersistentTaskAuthorityIntegrityError(
+                    "state explanation does not match TaskCenter admission"
+                )
+        entity_id = _state_explanation_entity_id(explanation)
+        return self._write(
+            scope=STATE_EXPLANATION_SCOPE,
+            entity_id=entity_id,
+            schema_ref=STATE_EXPLANATION_SCHEMA,
+            object_type="StateExplanationModel",
+            payload=explanation.model_dump(mode="json"),
+            expected_revision=expected_revision,
+            recorded_at=recorded_at,
+        )
+
+    def read_state_explanation(self, entity_id: str) -> StateExplanationModel | None:
+        record = self._read(
+            scope=STATE_EXPLANATION_SCOPE,
+            entity_id=entity_id,
+            schema_ref=STATE_EXPLANATION_SCHEMA,
+            object_type="StateExplanationModel",
+        )
+        if record is None:
+            return None
+        return _restore_typed_model(
+            record,
+            model_type=StateExplanationModel,
+            expected_module="chem_compute_core.state_center",
+            expected_name="StateExplanationModel",
+            identity_field="authoritative_ref",
+            identity_value=entity_id.rsplit(":", 1)[0],
+        )
+
+    def _write(
+        self,
+        *,
+        scope: str,
+        entity_id: str,
+        schema_ref: str,
+        object_type: str,
+        payload: dict[str, Any],
+        expected_revision: int,
+        recorded_at: datetime | None,
+    ) -> DurableStateWriteReceipt:
+        envelope = {
+            "contract_version": "chem_compute_ops.persistent_task_authority.v1",
+            "object_type": object_type,
+            "object": payload,
+            "object_sha256": durable_state_payload_sha256(payload),
+        }
+        return self.store.compare_and_set(
+            DurableStateWriteRequest(
+                key=DurableStateKey(scope=scope, entity_id=entity_id),
+                schema_ref=schema_ref,
+                expected_revision=expected_revision,
+                payload=envelope,
+                recorded_at=recorded_at or datetime.now(UTC),
+            )
+        )
+
+    def _read(
+        self,
+        *,
+        scope: str,
+        entity_id: str,
+        schema_ref: str,
+        object_type: str,
+    ) -> DurableStateRecord | None:
+        record = self.store.read(DurableStateKey(scope=scope, entity_id=entity_id))
+        if record is None:
+            return None
+        if record.schema_ref != schema_ref:
+            raise PersistentTaskAuthorityIntegrityError("persistent authority schema mismatch")
+        envelope = record.payload
+        if envelope.get("contract_version") != "chem_compute_ops.persistent_task_authority.v1":
+            raise PersistentTaskAuthorityIntegrityError("persistent authority contract mismatch")
+        if envelope.get("object_type") != object_type:
+            raise PersistentTaskAuthorityIntegrityError("persistent authority object type mismatch")
+        payload = envelope.get("object")
+        if not isinstance(payload, dict):
+            raise PersistentTaskAuthorityIntegrityError(
+                "persistent authority object is not a mapping"
+            )
+        if envelope.get("object_sha256") != durable_state_payload_sha256(payload):
+            raise PersistentTaskAuthorityIntegrityError("persistent authority object hash mismatch")
+        return record
+
+
+def _typed_payload(
+    model: BaseModel,
+    *,
+    expected_module: str,
+    expected_name: str,
+) -> dict[str, Any]:
+    model_type = type(model)
+    if model_type.__module__ != expected_module or model_type.__name__ != expected_name:
+        raise PersistentTaskAuthorityIntegrityError("unexpected authority model type")
+    try:
+        model = model_type.model_validate(model.model_dump(mode="python"))
+    except (ValidationError, TypeError, ValueError) as exc:
+        raise PersistentTaskAuthorityIntegrityError(
+            "authority model failed canonical revalidation"
+        ) from exc
+    payload = model.model_dump(mode="json")
+    if not isinstance(payload, dict):
+        raise PersistentTaskAuthorityIntegrityError("authority model payload must be a mapping")
+    return payload
+
+
+def _restore_typed_model(
+    record: DurableStateRecord,
+    *,
+    model_type: type[T],
+    expected_module: str,
+    expected_name: str,
+    identity_field: str,
+    identity_value: str | None,
+) -> T:
+    if model_type.__module__ != expected_module or model_type.__name__ != expected_name:
+        raise PersistentTaskAuthorityIntegrityError("unexpected authority restore type")
+    payload = record.payload["object"]
+    if payload.get(identity_field) != identity_value:
+        raise PersistentTaskAuthorityIntegrityError("persistent authority identity mismatch")
+    try:
+        return model_type.model_validate(payload)
+    except (ValidationError, TypeError, ValueError) as exc:
+        raise PersistentTaskAuthorityIntegrityError(
+            "persistent authority model validation failed"
+        ) from exc
+
+
+def _restore_payload(
+    envelope: dict[str, Any],
+    field_name: str,
+    model_type: type[T],
+    expected_module: str,
+    expected_name: str,
+) -> T:
+    payload = envelope.get(field_name)
+    if not isinstance(payload, dict):
+        raise PersistentTaskAuthorityIntegrityError(f"persistent authority {field_name} is missing")
+    if model_type.__module__ != expected_module or model_type.__name__ != expected_name:
+        raise PersistentTaskAuthorityIntegrityError("unexpected authority restore type")
+    try:
+        return model_type.model_validate(payload)
+    except (ValidationError, TypeError, ValueError) as exc:
+        raise PersistentTaskAuthorityIntegrityError(
+            f"persistent authority {field_name} validation failed"
+        ) from exc
+
+
+def _validate_snapshot_refs(
+    *,
+    package_payload: dict[str, Any],
+    campaign_payload: dict[str, Any],
+    graph_payload: dict[str, Any],
+    admission: TaskCenterAdmissionRecordModel,
+    transition: StateTransitionRecordModel,
+    explanation: StateExplanationModel,
+) -> None:
+    package_id = _required_string(package_payload, "research_decision_package_id")
+    campaign_id = _required_string(campaign_payload, "campaign_id")
+    graph_id = _required_string(graph_payload, "task_graph_id")
+    if admission.research_decision_package_ref != package_id:
+        raise PersistentTaskAuthorityIntegrityError("snapshot package ref mismatch")
+    if admission.campaign_ref != campaign_id or admission.task_graph_ref != graph_id:
+        raise PersistentTaskAuthorityIntegrityError("snapshot campaign or graph ref mismatch")
+    if campaign_payload.get("research_decision_package_ref") != package_id:
+        raise PersistentTaskAuthorityIntegrityError("snapshot campaign package ref mismatch")
+    if campaign_payload.get("task_graph_ref") != graph_id:
+        raise PersistentTaskAuthorityIntegrityError("snapshot campaign graph ref mismatch")
+    if graph_payload.get("research_decision_package_ref") != package_id:
+        raise PersistentTaskAuthorityIntegrityError("snapshot graph package ref mismatch")
+    if graph_payload.get("campaign_ref") != campaign_id:
+        raise PersistentTaskAuthorityIntegrityError("snapshot graph campaign ref mismatch")
+    if transition.authoritative_ref != graph_id:
+        raise PersistentTaskAuthorityIntegrityError("snapshot transition ref mismatch")
+    if transition.blockers != admission.blockers:
+        raise PersistentTaskAuthorityIntegrityError("snapshot transition blockers mismatch")
+    if transition.next_actions != admission.next_actions:
+        raise PersistentTaskAuthorityIntegrityError("snapshot transition next_actions mismatch")
+    if transition.evidence_refs != admission.evidence_expectation_refs:
+        raise PersistentTaskAuthorityIntegrityError("snapshot transition evidence refs mismatch")
+    if explanation.authoritative_ref != graph_id:
+        raise PersistentTaskAuthorityIntegrityError("snapshot explanation ref mismatch")
+    if explanation.metadata.get("admission_id") != admission.admission_id:
+        raise PersistentTaskAuthorityIntegrityError("snapshot explanation admission ref mismatch")
+    if explanation.blockers != admission.blockers:
+        raise PersistentTaskAuthorityIntegrityError("snapshot explanation blockers mismatch")
+    if explanation.next_actions != admission.next_actions:
+        raise PersistentTaskAuthorityIntegrityError("snapshot explanation next_actions mismatch")
+    if explanation.evidence_refs != admission.evidence_expectation_refs:
+        raise PersistentTaskAuthorityIntegrityError("snapshot explanation evidence refs mismatch")
+
+
+def _revalidate_snapshot_chain(
+    *,
+    research_decision_package: BaseModel,
+    campaign_spec: BaseModel,
+    task_graph: BaseModel,
+    admission: TaskCenterAdmissionRecordModel,
+    transition: StateTransitionRecordModel,
+    explanation: StateExplanationModel,
+) -> None:
+    try:
+        task_graph.validate_source_binding(research_decision_package, campaign_spec)
+        request = TaskCenterAdmissionRequest(
+            admission_id=admission.admission_id,
+            research_decision_package=research_decision_package,
+            campaign_spec=campaign_spec,
+            task_graph=task_graph,
+            research_decision_package_ref=admission.research_decision_package_ref,
+            campaign_ref=admission.campaign_ref,
+            task_graph_ref=admission.task_graph_ref,
+            task_node_refs=admission.task_node_refs,
+            node_payloads=list(campaign_spec.domain_nodes),
+            authorization_ticket_refs=admission.authorization_ticket_refs,
+            artifact_expectation_refs=admission.artifact_expectation_refs,
+            provenance_expectation_refs=admission.provenance_expectation_refs,
+            evidence_expectation_refs=admission.evidence_expectation_refs,
+            requested_side_effect_level=admission.requested_side_effect_level,
+            qualification_ceiling=admission.qualification_ceiling,
+            operator=admission.operator,
+        )
+        expected_admission = admit_task_graph_to_task_center(request)
+    except (AttributeError, TypeError, ValueError, ValidationError) as exc:
+        raise PersistentTaskAuthorityIntegrityError(
+            "authority snapshot chain failed canonical revalidation"
+        ) from exc
+    expected_payload = expected_admission.model_dump(mode="json")
+    actual_payload = admission.model_dump(mode="json")
+    expected_payload.pop("entered_at", None)
+    actual_payload.pop("entered_at", None)
+    if expected_payload != actual_payload:
+        raise PersistentTaskAuthorityIntegrityError(
+            "authority snapshot admission failed canonical revalidation"
+        )
+    try:
+        _revalidate_state_transition(transition)
+        _revalidate_state_explanation(explanation)
+    except (TypeError, ValueError, ValidationError) as exc:
+        raise PersistentTaskAuthorityIntegrityError(
+            "authority snapshot state failed canonical revalidation"
+        ) from exc
+
+
+def _required_string(payload: dict[str, Any], field_name: str) -> str:
+    value = payload.get(field_name)
+    if not isinstance(value, str) or not value.strip():
+        raise PersistentTaskAuthorityIntegrityError(f"{field_name} is required")
+    return value
+
+
+def _revalidate_model(model: object, expected_module: str, expected_name: str) -> BaseModel:
+    model_type = type(model)
+    if model_type.__module__ != expected_module or model_type.__name__ != expected_name:
+        raise PersistentTaskAuthorityIntegrityError("unexpected authority model type")
+    try:
+        return model_type.model_validate(model.model_dump(mode="python"))
+    except (AttributeError, ValidationError, TypeError, ValueError) as exc:
+        raise PersistentTaskAuthorityIntegrityError(
+            "authority model failed canonical revalidation"
+        ) from exc
+
+
+def _revalidate_state_transition(transition: StateTransitionRecordModel) -> None:
+    payload = transition.model_dump(mode="python")
+    payload.pop("entered_at", None)
+    payload.pop("transition_state", None)
+    payload.pop("forbidden_outputs", None)
+    try:
+        request = StateTransitionRequest.model_validate(payload)
+        rebuilt = record_state_transition(request)
+    except (ValidationError, TypeError, ValueError) as exc:
+        raise PersistentTaskAuthorityIntegrityError(
+            "state transition failed canonical revalidation"
+        ) from exc
+    if rebuilt.transition_state != transition.transition_state:
+        raise PersistentTaskAuthorityIntegrityError("state transition status mismatch")
+
+
+def _revalidate_state_explanation(explanation: StateExplanationModel) -> None:
+    if explanation.current_state in {
+        "accepted_claim",
+        "capability_promoted",
+        "external_release",
+        "final_domain_input",
+        "final_success",
+        "scientific_conclusion",
+    }:
+        raise PersistentTaskAuthorityIntegrityError(
+            "state explanation is outside the local authority boundary"
+        )
+    if explanation.current_state == "blocked" and not explanation.next_actions:
+        raise PersistentTaskAuthorityIntegrityError("blocked state requires next_actions")
+
+
+def _state_explanation_entity_id(explanation: StateExplanationModel) -> str:
+    admission_id = explanation.metadata.get("admission_id")
+    return f"{explanation.authoritative_ref}:{admission_id or 'unscoped'}"
+
+
+__all__ = [
+    "RESEARCH_DECISION_PACKAGE_SCOPE",
+    "STATE_EXPLANATION_SCOPE",
+    "STATE_TRANSITION_SCOPE",
+    "TASK_AUTHORITY_SNAPSHOT_SCOPE",
+    "TASK_CENTER_SCOPE",
+    "PersistentTaskAuthority",
+    "PersistentTaskAuthorityIntegrityError",
+    "PersistentTaskAuthoritySnapshot",
+]

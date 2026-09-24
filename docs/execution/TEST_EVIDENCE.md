@@ -977,4 +977,17 @@ B:\Chem_Compute\.venv-main\Scripts\python.exe examples/campaign_queue_replay_dem
 - 任务: PROM-T0045, PROM-T0046, PROM-T0047
 - 包: PROM-P012
 - 缺口: GAP-013
+## TEST-0778 TASK-0210 persistent authority
 
+- Commands: `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_ops/tests/test_persistent_task_authority.py packages/chem_compute_ops/tests/test_task_center_admission.py packages/chem_compute_core/tests/test_state_center.py -q`; `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_ops/tests/test_sqlite_durable_state_store.py packages/chem_compute_ops/tests/test_persistent_task_authority.py -q`
+- Environment: managed `B:\Chem_Compute\.venv-main` Python; local pytest temporary SQLite database only.
+- Result: `20 passed in 5.92s`; independent SQLite/authority selector `7 passed in 3.99s`.
+- Coverage: cross-instance ResearchDecisionPackage/TaskCenter/StateCenter reconstruction, aggregate snapshot replay, persisted-package prerequisite, full admission revalidation, TaskGraph source-binding revalidation, admission/state forgery refusal, idempotent replay, CAS conflict, missing-upstream refusal, forbidden-state refusal, and tampered-payload refusal; existing SQLite store replay/conflict/integrity tests. `compileall`, `git diff --check`, and the repository contract verifier passed after the campaign adapter dependency correction.
+- Evidence ceiling: engineering validation only; no scientific success, scheduler success, parser qualification, claim release, or production readiness.
+
+## TEST-0779 TASK-0211 MCP/Skill parity and authority gate
+
+- Commands: `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_core/tests/test_project_mcp_router.py -q`; `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_core/tests/test_project_mcp_router.py -k "decision_context or read_only_tool or blocks_execution"`; `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_core/tests/test_mcp_runtime_parity.py`; Ruff check/format and `compileall` for touched MCP files; read-only `tools/mcp/runtime_parity.py` against the local installation copy.
+- Result: router `49 passed`; authority gate selector `3 passed`; parity tests `5 passed`; static checks passed. Installation parity is currently `drift` because the installed copy is older and lacks six new files; this is an installation freshness finding, not a scientific or production-success result.
+- Coverage: execution calls fail closed before handler execution without ResearchDecisionPackage, MethodDecision, ModelingDecision, ParameterDecisionSet, TaskCenter admission, and StateCenter snapshot/hash references; complete references are stripped before target schema validation; read-only discovery/status paths remain available; nested lifecycle delegation uses an internal scope without weakening the external router gate.
+- Evidence ceiling: local source-backed engineering validation only. No shared authority readback, real compute, remote execution, claim release, artifact/report store promotion, or `promoted_production` decision.

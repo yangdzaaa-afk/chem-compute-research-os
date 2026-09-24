@@ -58,6 +58,14 @@ from chem_mcp_shared import (
     project_transport_receipt,
     remote_read_path_blocker,
 )
+from execution_authority import (
+    active_decision_context,
+    authority_error,
+    decision_authority_scope,
+    execution_authority_required,
+    internal_execution_scope,
+    internal_execution_scope_active,
+)
 from mcp.server import InitializationOptions, NotificationOptions, Server
 from mcp.server.stdio import stdio_server
 from servers.authorization import path_in_scope, validate_authorization_ticket_scope
@@ -166,6 +174,18 @@ SERVER_MODULES = {
     "spectroscopy": "spectroscopy",
     "method-advisor": "method_advisor",
 }
+MCP_PROTOCOL_VERSION = "0.1.0"
+
+
+def runtime_server_version() -> str:
+    """Return a traceable protocol version for source and installed copies."""
+    commit = os.environ.get("CHEM_COMPUTE_SOURCE_COMMIT", "").strip()
+    if commit:
+        return f"{MCP_PROTOCOL_VERSION}+{commit[:12]}"
+    digest = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()[:12]
+    return f"{MCP_PROTOCOL_VERSION}+sha256.{digest}"
+
+
 REMOTE_PROFILE_ID = "yzw-cluster"
 REMOTE_DEFAULT_TARGET = os.environ.get("CHEM_REMOTE_YZW_SSH_TARGET", REMOTE_PROFILE_ID)
 REMOTE_TARGET_ALIASES = {"default": REMOTE_DEFAULT_TARGET, REMOTE_PROFILE_ID: REMOTE_DEFAULT_TARGET}
@@ -239,7 +259,7 @@ async def run_sdk_mcp_server(server: str) -> None:
             write_stream,
             InitializationOptions(
                 server_name=server_name,
-                server_version="0.1.0",
+                server_version=runtime_server_version(),
                 capabilities=app.get_capabilities(
                     notification_options=NotificationOptions(),
                     experimental_capabilities={},
@@ -445,6 +465,9 @@ def invoke_mcp_tool(
             ),
         }
     tool = tools[canonical_tool]
+    effective_decision_context = arguments.get("decision_context")
+    if effective_decision_context is None:
+        effective_decision_context = active_decision_context()
     schema_errors = validate_mcp_arguments(tool.input_schema, arguments)
     if schema_errors:
         return {
@@ -462,8 +485,29 @@ def invoke_mcp_tool(
                 expected_fields=mcp_expected_fields(tool.input_schema),
             ),
         }
+    if (
+        execution_authority_required(
+            server=server,
+            tool=canonical_tool,
+            arguments=arguments,
+        )
+        and not internal_execution_scope_active()
+    ):
+        error = authority_error(effective_decision_context)
+        if error is not None:
+            return {
+                "requested_tool": requested_tool,
+                "canonical_tool": canonical_tool,
+                "compatibility_alias_used": requested_tool != canonical_tool,
+                "handler_executed": False,
+                "call_status": "error",
+                "result_status": "failed",
+                "payload": None,
+                "error": error,
+            }
     try:
-        payload = tool.handler(arguments)
+        with decision_authority_scope(effective_decision_context):
+            payload = tool.handler(arguments)
     except Exception as exc:
         return {
             "requested_tool": requested_tool,
@@ -748,6 +792,7 @@ def compute_router_tools() -> list[ToolSpec]:
                     "server": {"type": "string"},
                     "tool": {"type": "string"},
                     "arguments": {"type": "object"},
+                    "decision_context": {"type": "object"},
                 },
                 required=["server", "tool"],
             ),
@@ -1211,14 +1256,26 @@ def suggest_compute_server(server: str) -> str | None:
 def chem_compute_list_servers(arguments: JsonDict) -> JsonDict:
     _ = arguments
     servers = compute_domain_servers()
+    server_metadata = {
+        server: {
+            "access": "diagnostic_direct_server",
+            "recommended_entrypoint": "chem-compute",
+            "production_registration": False,
+        }
+        for server in servers
+    }
     return {
+        "contract_version": "chem.mcp.router.v1",
+        "server_version": runtime_server_version(),
         "status": "ok",
         "servers": servers,
         "server_count": len(servers),
         "router_server": "chem-compute",
+        "router_only": True,
+        "server_metadata": server_metadata,
         "boundary": (
-            "router only; target tools retain their original side-effect, authorization, "
-            "and scientific-evidence boundaries"
+            "router is the normal entrypoint; direct domain servers are diagnostic-only "
+            "and retain their original side-effect, authorization, and scientific-evidence boundaries"
         ),
         "can_promote_to_success": False,
     }
@@ -1289,12 +1346,53 @@ def chem_compute_call_tool(arguments: JsonDict) -> JsonDict:
             server_alias_used=raw_server if raw_server and raw_server != server else None,
         )
     tools = build_tools(server)
-    outcome = invoke_mcp_tool(
-        server=server,
-        requested_tool=raw_tool,
-        tools=tools,
-        arguments=dict(arguments.get("arguments") or {}),
+    effective_decision_context = arguments.get("decision_context")
+    if effective_decision_context is None:
+        effective_decision_context = active_decision_context()
+    canonical_target_tool = normalize_tool_call_name(server, raw_tool, tools)
+    internal_scope = bool(arguments.get("_internal_execution_scope"))
+    if (
+        canonical_target_tool in tools
+        and not internal_scope
+        and execution_authority_required(
+            server=server,
+            tool=canonical_target_tool,
+            arguments=dict(arguments.get("arguments") or {}),
+        )
+    ):
+        error = authority_error(effective_decision_context)
+        if error is not None:
+            outcome = {
+                "requested_tool": raw_tool,
+                "canonical_tool": canonical_target_tool,
+                "compatibility_alias_used": raw_tool != canonical_target_tool,
+                "handler_executed": False,
+                "call_status": "error",
+                "result_status": "failed",
+                "payload": None,
+                "error": error,
+            }
+            return mcp_invocation_envelope(
+                outcome,
+                server=server,
+                requested_server=raw_server,
+                server_alias_used=raw_server if raw_server and raw_server != server else None,
+            )
+    target_arguments = dict(arguments.get("arguments") or {})
+    target_arguments.pop("decision_context", None)
+    target_arguments.pop("_internal_execution_scope", None)
+    scope = (
+        internal_execution_scope()
+        if internal_scope
+        else decision_authority_scope(effective_decision_context)
     )
+    with scope:
+        outcome = invoke_mcp_tool(
+            server=server,
+            requested_tool=raw_tool,
+            tools=tools,
+            arguments=target_arguments,
+        )
     return mcp_invocation_envelope(
         outcome,
         server=server,
@@ -1584,7 +1682,14 @@ def lifecycle_delegate_tool(
     tool: str,
     arguments: JsonDict,
 ) -> JsonDict:
-    delegated = chem_compute_call_tool({"server": server, "tool": tool, "arguments": arguments})
+    delegated = chem_compute_call_tool(
+        {
+            "server": server,
+            "tool": tool,
+            "arguments": arguments,
+            "_internal_execution_scope": True,
+        }
+    )
     return {
         "server": delegated.get("server", server),
         "tool": delegated.get("canonical_tool") or tool,

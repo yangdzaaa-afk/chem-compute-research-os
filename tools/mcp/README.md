@@ -84,9 +84,29 @@ $repo = "D:\SYSTEM\Desktop\chem_compute_codex_workspace"
 
 Use `-ConfigProfile full` or `-ConfigProfile hybrid` only for diagnostics or development sessions that intentionally need every individual domain MCP server exposed directly. Do not treat those profiles as the default production/operator registration.
 
+The `chem-compute` router is the normal contract. Every individual domain MCP
+server exposed by `full` or `hybrid` is a diagnostic direct entrypoint only;
+its presence, tool listing, or successful handler call does not authorize
+execution, establish scientific success, or promote a capability.
+
 Run `uv sync --all-packages --all-extras --dev` before installation in a fresh clone so the official `mcp` SDK and test dependencies are available.
 
 Run the installer again after changing files under `tools/mcp/`, otherwise Codex will keep using the older installed copy.
+
+After installation, verify source/install/new-process parity without remote or
+scientific side effects:
+
+```powershell
+$repo = "D:\SYSTEM\Desktop\chem_compute_codex_workspace"
+$installed = "C:\Users\<you>\.codex\mcp\chem-compute-project-mcp\tools\mcp"
+& "B:\Chem_Compute\.venv-main\Scripts\python.exe" `
+  "$repo\tools\mcp\runtime_parity.py" `
+  "$repo\tools\mcp" $installed
+```
+
+The report compares every MCP source byte and imports the installed router in
+a fresh process. A match is runtime freshness evidence only, not scientific
+validation or production readiness.
 
 The installer rewrites only the Chem Compute MCP entries it manages in `C:\Users\<you>\.codex\config.toml`; unrelated MCP entries such as Firecrawl, Serena, paper search, and patent search are preserved. It currently installs wrappers for these MCP server names, but the recommended router profile configures only the `chem-compute` router:
 
