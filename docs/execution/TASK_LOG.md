@@ -3750,3 +3750,10 @@
 - Outcome: a caller-supplied force-field or benchmark reference that differs from the persisted decision consumption is rejected before preview/input manifest creation. Fixture-only calls without a resolver-produced decision context retain their existing boundary.
 - Boundary: this binds selected parameter values for two preview paths; it does not prove final materialization, long MD sampling, independent ML evaluation, scientific success, claim release, or production readiness.
 - Validation: affected MD/ML suites passed (`22 passed`); focused drift tests passed (`2 passed, 20 deselected`); touched Ruff and `git diff --check` passed.
+
+## TASK-0212 Gaussian authoritative parameter consumption checkpoint
+
+- Status: completed as a no-real-compute input contract repair. Gaussian GJF rendering now compares declared method, basis, solvent, and job-keyword values against the resolved Gaussian parameter decision when a full decision context is present.
+- Outcome: a method/basis/solvent/job-keyword drift is rejected before GJF bytes and the decision-bound manifest are issued; an unbound fixture request retains its existing explicit-input behavior.
+- Boundary: this validates decision-to-GJF consistency only. It does not establish Gaussian ensemble/high-basis real validation, checkpoint execution, scientific success, claim release, or production readiness.
+- Validation: Gaussian renderer suite passed (`4 passed`); touched Ruff and `git diff --check` passed.

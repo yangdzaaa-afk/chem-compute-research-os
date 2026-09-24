@@ -80,6 +80,12 @@ def _decision_context() -> ScientificDecisionContext:
                     "parameter_decision_set_id": "params.gaussian.fixture",
                     "selected_workflow_ref": "workflow.gaussian.fixture",
                     "domain": "gaussian",
+                    "parameter_values": {
+                        "gaussian.method_spec": "B3LYP",
+                        "gaussian.basis_spec": "6-31G(d)",
+                        "gaussian.solvent_model": "SMD,Solvent=Water",
+                        "gaussian.job_keywords": ["opt", "freq"],
+                    },
                 },
             ),
         ),
@@ -154,3 +160,19 @@ def test_gaussian_gjf_renderer_binds_exact_bytes_to_decisions() -> None:
     assert file_binding.relative_path == "input.gjf"
     assert file_binding.byte_length == len(receipt.gjf_text.encode("utf-8"))
     assert file_binding.content_sha256 == receipt.compiled_bytes_sha256
+
+
+def test_gaussian_gjf_renderer_rejects_authoritative_parameter_drift() -> None:
+    request = _request().model_copy(
+        update={
+            "research_decision_package_ref": "rdp.gaussian.fixture",
+            "method_decision_ref": "method.gaussian.fixture",
+            "modeling_decision_ref": "modeling.gaussian.fixture",
+            "parameter_decision_set_refs": ["params.gaussian.fixture"],
+            "decision_context": _decision_context(),
+            "method_spec": "PBE0",
+        }
+    )
+
+    with pytest.raises(ValidationError, match=r"gaussian\.method_spec"):
+        GaussianGjfRenderingRequest.model_validate(request.model_dump(mode="python"))

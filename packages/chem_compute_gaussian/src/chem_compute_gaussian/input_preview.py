@@ -224,7 +224,24 @@ class GaussianGjfRenderingRequest(BaseModel):
                 modeling_decision_ref=self.modeling_decision_ref,
                 parameter_decision_set_refs=self.parameter_decision_set_refs,
             )
-            self.decision_context.require_decision_consumption(EngineFamily.GAUSSIAN)
+            consumption = self.decision_context.require_decision_consumption(EngineFamily.GAUSSIAN)
+            authoritative_values = consumption.parameter_values_for_engine(EngineFamily.GAUSSIAN)
+            authoritative_fields = {
+                "gaussian.method_spec": self.method_spec,
+                "gaussian.basis_spec": self.basis_spec,
+                "gaussian.solvent_model": self.solvent_model,
+            }
+            for key, actual in authoritative_fields.items():
+                expected = authoritative_values.get(key)
+                if expected is not None and expected != actual:
+                    raise GaussianQualificationBoundaryError(
+                        f"{key} does not match authoritative parameter decisions"
+                    )
+            authoritative_keywords = authoritative_values.get("gaussian.job_keywords")
+            if authoritative_keywords is not None and authoritative_keywords != self.job_keywords:
+                raise GaussianQualificationBoundaryError(
+                    "gaussian.job_keywords does not match authoritative parameter decisions"
+                )
         return self
 
 

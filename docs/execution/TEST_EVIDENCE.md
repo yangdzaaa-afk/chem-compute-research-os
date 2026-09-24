@@ -1026,3 +1026,10 @@ B:\Chem_Compute\.venv-main\Scripts\python.exe examples/campaign_queue_replay_dem
 - Result: focused drift selectors `2 passed, 20 deselected`; affected suites `22 passed`; Ruff and diff checks passed.
 - Coverage: MD rejects a decision-context force-field mismatch; ML rejects a decision-context benchmark-suite mismatch. Both checks use `ScientificDecisionConsumption.parameter_values_for_engine` and run before decision-bound input manifests are issued.
 - Evidence ceiling: local engineering validation only. No final materialization, long-sampling statistics, independent external ML validation, scientific success, claim release, or production promotion is established.
+
+## TEST-0785 TASK-0212 Gaussian authoritative parameter consumption checkpoint
+
+- Commands: `B:\Chem_Compute\.venv-main\Scripts\python.exe tools/run_focused_tests.py packages/chem_compute_gaussian/tests/test_input_renderer.py`; touched-file Ruff check; `git diff --check`.
+- Result: `4 passed`; Ruff and diff checks passed.
+- Coverage: Gaussian method, basis, solvent, and job-keyword fields are checked against `ScientificDecisionConsumption.parameter_values_for_engine`; a method drift is rejected before GJF rendering.
+- Evidence ceiling: local engineering validation only. No Gaussian ensemble/high-basis real execution, scientific success, claim release, or production promotion is established.
