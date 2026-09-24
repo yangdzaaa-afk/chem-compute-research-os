@@ -15,12 +15,14 @@ from chem_compute_core.contracts import (
     EvidenceRecord,
     GateResult,
     GateStatus,
-    ParserReceipt,
     ParsedResult,
-    QualificationResult,
+    ParserReceipt,
     ProvenanceEvent,
     ProvenanceEventKind,
+    QualificationResult,
+    RunHandle,
     Severity,
+    resolve_parser_execution_context,
 )
 from pydantic import BaseModel, Field
 
@@ -73,7 +75,13 @@ def parse_vasp_oszicar_fixture(
     artifact: ArtifactReceipt,
     text: str,
     canonical_execution_context: CanonicalExecutionContext | None = None,
+    run_handle: RunHandle | None = None,
 ) -> VaspParsedOutputPackage:
+    canonical_execution_context = resolve_parser_execution_context(
+        task_id=task_id,
+        run_handle=run_handle,
+        canonical_execution_context=canonical_execution_context,
+    )
     replay = replay_oszicar_fixture(task_id=task_id, artifact=artifact, text=text)
     artifact_ref = DomainRef(ref_id=artifact.artifact_id, ref_type="artifact")
     parser_receipt = ParserReceipt.from_parsed_result(
@@ -119,7 +127,13 @@ def parse_vasp_output_fixture_bundle(
     request: VaspOutputFixtureBundleRequest,
     *,
     canonical_execution_context: CanonicalExecutionContext | None = None,
+    run_handle: RunHandle | None = None,
 ) -> VaspParsedOutputPackage:
+    canonical_execution_context = resolve_parser_execution_context(
+        task_id=request.task_id,
+        run_handle=run_handle,
+        canonical_execution_context=canonical_execution_context,
+    )
     outcar = _parse_outcar_text(request.outcar_text)
     vasprun = _parse_vasprun_text(request.vasprun_text)
     contcar = _parse_contcar_text(request.contcar_text)

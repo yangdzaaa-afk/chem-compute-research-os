@@ -3771,3 +3771,9 @@
 - Implementation: classified `chem_compute_real_run_parse` and `chem_compute_real_run_qualify` as execution-chain stages, so both now require the same persistent decision and TaskCenter/StateCenter authority readback before their handlers can run.
 - Validation: four focused router regression cases pass; touched Ruff, format, compile, and diff checks pass.
 - Boundary: this closes only the router admission gap. It does not yet make the four engine parser APIs inherit `RunHandle` identity, bind final bytes, or establish scientific qualification, claim release, or production readiness.
+
+## TASK-0212 parser canonical identity checkpoint
+
+- Status: completed as a no-real-compute parser-chain contract checkpoint. VASP, Gaussian, MD, and ML parser entrypoints now resolve an optional `RunHandle` into the shared canonical execution context and reject task, handle, context, or chain drift before parser output construction; fixture replay without identity remains supported.
+- Validation: `B:\Chem_Compute\.venv-main\Scripts\python.exe tools/run_focused_tests.py --no-install packages/chem_compute_core/tests/test_canonical_execution_chain.py packages/chem_compute_vasp/tests/test_output_fixture_parse.py packages/chem_compute_gaussian/tests/test_parse_thermochemistry.py packages/chem_compute_md/tests/test_domain_chain_preview.py packages/chem_compute_ml/tests/test_external_evaluation.py` (`63 passed`); touched-file Ruff import checks, format check, source compile, and `git diff --check` passed except for pre-existing `RUF022` ordering in `chem_compute_core.__init__` and pre-existing `RUF001` Chinese punctuation in ML evaluation text.
+- Boundary: this binds parser identity at engineering-validation level. It does not establish persistent production authority deployment, real engine execution, scientific qualification, claim release, or `promoted_production` readiness.

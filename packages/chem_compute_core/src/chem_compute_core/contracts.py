@@ -1696,6 +1696,55 @@ class RunHandle(BaseModel):
         return self
 
 
+def resolve_parser_execution_context(
+    *,
+    task_id: str,
+    run_handle: RunHandle | None = None,
+    canonical_execution_context: CanonicalExecutionContext | None = None,
+) -> CanonicalExecutionContext | None:
+    """Resolve parser identity while preserving fixture-replay compatibility."""
+
+    if not task_id.strip():
+        raise ValueError("parser execution chain mismatch: task_id is required")
+
+    def _validate_context(context: CanonicalExecutionContext) -> None:
+        if context.run_ref is None or context.task_ref.ref_id != task_id:
+            raise ValueError("parser execution chain mismatch")
+
+    resolved = canonical_execution_context
+    if resolved is not None:
+        _validate_context(resolved)
+    if run_handle is None:
+        return resolved
+    if run_handle.task_id != task_id:
+        raise ValueError("parser execution chain mismatch")
+    handle_context = run_handle.canonical_execution_context
+    chain = run_handle.canonical_execution_chain
+    if handle_context is None and chain is None:
+        raise ValueError("parser execution chain mismatch")
+    if handle_context is None and chain is not None:
+        handle_context = CanonicalExecutionContext.issue(
+            research_decision_package_ref=chain.research_decision_package_ref,
+            task_graph_ref=chain.task_graph_ref,
+            task_ref=chain.task_ref,
+            submission_request_ref=chain.submission_request_ref,
+            run_ref=chain.run_ref,
+        )
+    assert handle_context is not None
+    _validate_context(handle_context)
+    if chain is not None and (
+        chain.research_decision_package_ref != handle_context.research_decision_package_ref
+        or chain.task_graph_ref != handle_context.task_graph_ref
+        or chain.task_ref != handle_context.task_ref
+        or chain.submission_request_ref != handle_context.submission_request_ref
+        or chain.run_ref != handle_context.run_ref
+    ):
+        raise ValueError("parser execution chain mismatch")
+    if resolved is not None and resolved != handle_context:
+        raise ValueError("parser execution chain mismatch")
+    return handle_context
+
+
 class RunObservation(BaseModel):
     run_id: str
     status: RunStatus | str

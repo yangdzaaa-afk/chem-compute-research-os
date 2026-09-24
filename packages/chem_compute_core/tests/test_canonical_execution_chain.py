@@ -13,6 +13,7 @@ from chem_compute_core.contracts import (
     RunnerQueueStatus,
     RunnerSubmitRequest,
     RunnerSubmitResult,
+    resolve_parser_execution_context,
 )
 from pydantic import ValidationError
 
@@ -76,9 +77,7 @@ def test_canonical_execution_chain_is_content_addressed_and_stageable() -> None:
     )
     assert qualified.chain_id != chain.chain_id
     assert qualified.parser_receipt_ref == _ref("parser-1", "parser_receipt")
-    assert qualified.qualification_result_ref == _ref(
-        "qualification-1", "qualification_result"
-    )
+    assert qualified.qualification_result_ref == _ref("qualification-1", "qualification_result")
     assert CanonicalExecutionChain.model_validate(qualified.model_dump()) == qualified
 
 
@@ -91,9 +90,7 @@ def test_canonical_execution_chain_is_content_addressed_and_stageable() -> None:
         ("run_ref", "task_graph"),
     ),
 )
-def test_canonical_execution_chain_rejects_misbound_stage(
-    field_name: str, ref_type: str
-) -> None:
+def test_canonical_execution_chain_rejects_misbound_stage(field_name: str, ref_type: str) -> None:
     payload = _chain().model_dump(mode="python")
     payload[field_name] = {"ref_id": "wrong", "ref_type": ref_type}
     with pytest.raises(ValidationError, match="must use one of"):
@@ -175,9 +172,7 @@ def test_canonical_execution_context_binds_runner_submission_identity() -> None:
     )
     assert handle.canonical_execution_chain == chain
     with pytest.raises(ValidationError, match="run_id must match"):
-        RunHandle.model_validate(
-            handle.model_dump(mode="python") | {"run_id": "run-other"}
-        )
+        RunHandle.model_validate(handle.model_dump(mode="python") | {"run_id": "run-other"})
 
 
 def test_runner_submit_result_retains_one_canonical_submission_chain() -> None:
@@ -217,8 +212,7 @@ def test_runner_submit_result_retains_one_canonical_submission_chain() -> None:
     )
     with pytest.raises(ValidationError, match="context and chain do not match"):
         RunnerSubmitResult.model_validate(
-            result.model_dump(mode="python")
-            | {"canonical_execution_chain": drifted_chain}
+            result.model_dump(mode="python") | {"canonical_execution_chain": drifted_chain}
         )
 
 
@@ -286,3 +280,74 @@ def test_parser_receipt_rejects_tampered_id() -> None:
     payload["receipt_id"] = "parser-receipt.tampered"
     with pytest.raises(ValidationError, match="id mismatch"):
         ParserReceipt.model_validate(payload)
+
+
+def test_parser_execution_context_allows_fixture_replay_without_identity() -> None:
+    assert resolve_parser_execution_context(task_id="task-1") is None
+
+
+def test_parser_execution_context_inherits_run_handle_context() -> None:
+    chain = _chain()
+    handle = RunHandle(
+        run_id="run-1",
+        task_id="task-1",
+        runner_profile_id="local.fake",
+        canonical_execution_chain=chain,
+    )
+
+    resolved = resolve_parser_execution_context(task_id="task-1", run_handle=handle)
+
+    assert resolved is not None
+    assert resolved.task_ref == chain.task_ref
+    assert resolved.run_ref == chain.run_ref
+
+
+def test_parser_execution_context_accepts_matching_explicit_context_and_handle() -> None:
+    chain = _chain()
+    context = CanonicalExecutionContext.issue(
+        research_decision_package_ref=chain.research_decision_package_ref,
+        task_graph_ref=chain.task_graph_ref,
+        task_ref=chain.task_ref,
+        submission_request_ref=chain.submission_request_ref,
+        run_ref=chain.run_ref,
+    )
+    handle = RunHandle(
+        run_id="run-1",
+        task_id="task-1",
+        runner_profile_id="local.fake",
+        canonical_execution_context=context,
+        canonical_execution_chain=chain,
+    )
+
+    assert (
+        resolve_parser_execution_context(
+            task_id="task-1",
+            run_handle=handle,
+            canonical_execution_context=context,
+        )
+        == context
+    )
+
+
+def test_parser_execution_context_rejects_task_and_context_drift() -> None:
+    chain = _chain()
+    handle = RunHandle(
+        run_id="run-1",
+        task_id="task-1",
+        runner_profile_id="local.fake",
+        canonical_execution_chain=chain,
+    )
+    with pytest.raises(ValueError, match="parser execution chain mismatch"):
+        resolve_parser_execution_context(task_id="task-other", run_handle=handle)
+
+    mismatched = CanonicalExecutionContext.issue(
+        research_decision_package_ref=chain.research_decision_package_ref,
+        task_graph_ref=chain.task_graph_ref,
+        task_ref=chain.task_ref,
+        submission_request_ref=_ref("submit-other", "submission_request"),
+        run_ref=chain.run_ref,
+    )
+    with pytest.raises(ValueError, match="parser execution chain mismatch"):
+        resolve_parser_execution_context(
+            task_id="task-1", run_handle=handle, canonical_execution_context=mismatched
+        )

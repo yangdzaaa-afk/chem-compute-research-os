@@ -27,15 +27,17 @@ from chem_compute_core.contracts import (
     DomainRef,
     EngineFamily,
     EvidenceLevel,
+    EvidenceRecord,
     GateResult,
     GateStatus,
-    EvidenceRecord,
     ParsedResult,
     ParserReceipt,
     ProvenanceEvent,
     ProvenanceEventKind,
     QualificationResult,
+    RunHandle,
     Severity,
+    resolve_parser_execution_context,
 )
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -76,7 +78,9 @@ class ExternalEvaluationDatasetRecord(BaseModel):
             raise ValueError("content_hash must be 64 hexadecimal characters for sha256")
         return content_hash.lower()
 
-    @field_validator("contamination_check_refs", "source_quality_refs", "provenance_refs", mode="before")
+    @field_validator(
+        "contamination_check_refs", "source_quality_refs", "provenance_refs", mode="before"
+    )
     @classmethod
     def require_immutable_tuples(cls, value: object) -> object:
         if not isinstance(value, tuple):
@@ -238,7 +242,16 @@ class ExternalEvaluationPackage(BaseModel):
     blockers: tuple[str, ...]
     next_actions: tuple[str, ...]
 
-    @field_validator("evaluation_datasets", "evaluation_metrics", "failure_cases", "rejection_records", "limitations", "blockers", "next_actions", mode="before")
+    @field_validator(
+        "evaluation_datasets",
+        "evaluation_metrics",
+        "failure_cases",
+        "rejection_records",
+        "limitations",
+        "blockers",
+        "next_actions",
+        mode="before",
+    )
     @classmethod
     def require_immutable_tuples(cls, value: object) -> object:
         if not isinstance(value, tuple):
@@ -275,9 +288,7 @@ class ExternalEvaluationPackage(BaseModel):
             )
 
         if self.registry_promotion_permitted:
-            raise MlForbiddenSideEffectError(
-                "External evaluation cannot permit registry promotion"
-            )
+            raise MlForbiddenSideEffectError("External evaluation cannot permit registry promotion")
 
         return self
 
@@ -299,12 +310,18 @@ def parse_external_evaluation_package(
     artifact: ArtifactReceipt,
     evaluation: ExternalEvaluationPackage,
     canonical_execution_context: CanonicalExecutionContext | None = None,
+    run_handle: RunHandle | None = None,
 ) -> MlExternalEvaluationParsedPackage:
     """Bind an external evaluation artifact to the shared parser/qualification chain.
 
     The evaluation package is already structured evidence; this adapter does not
     claim to run a model or independently validate scientific behavior.
     """
+    canonical_execution_context = resolve_parser_execution_context(
+        task_id=task_id,
+        run_handle=run_handle,
+        canonical_execution_context=canonical_execution_context,
+    )
     dataset_artifact_ids = {item.dataset_artifact_ref for item in evaluation.evaluation_datasets}
     if artifact.artifact_id not in dataset_artifact_ids:
         raise ValueError("ML evaluation artifact must be referenced by an evaluation dataset")
@@ -525,9 +542,7 @@ def build_contamination_check_gate(
             else "Missing contamination checks for external datasets."
         ),
         evidence_refs=[
-            ref
-            for dataset in evaluation_datasets
-            for ref in dataset.contamination_check_refs
+            ref for dataset in evaluation_datasets for ref in dataset.contamination_check_refs
         ],
         blockers=blockers,
         recommendations=(

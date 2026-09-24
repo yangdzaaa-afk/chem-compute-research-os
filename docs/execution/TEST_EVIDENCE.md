@@ -1047,3 +1047,10 @@ B:\Chem_Compute\.venv-main\Scripts\python.exe examples/campaign_queue_replay_dem
 - Result: `4 passed, 66 deselected`; all touched static checks passed.
 - Coverage: `chem_compute_real_run_parse` and `chem_compute_real_run_qualify` now fail closed with `decision_authority_unresolved` before handler execution when the persistent resolver is not configured, matching submit/collect/cancel authority behavior.
 - Evidence ceiling: local source-backed router admission only. It does not prove parser-to-qualification continuity, scientific success, remote execution, claim release, or `promoted_production` readiness.
+
+## TEST-0788 TASK-0212 parser canonical identity checkpoint
+
+- Commands: `B:\Chem_Compute\.venv-main\Scripts\python.exe tools/run_focused_tests.py --no-install packages/chem_compute_core/tests/test_canonical_execution_chain.py packages/chem_compute_vasp/tests/test_output_fixture_parse.py packages/chem_compute_gaussian/tests/test_parse_thermochemistry.py packages/chem_compute_md/tests/test_domain_chain_preview.py packages/chem_compute_ml/tests/test_external_evaluation.py`; touched-file Ruff import checks and format check; touched-source `compileall`; `git diff --check`.
+- Result: `63 passed`; format, compile, and diff checks passed. Ruff reported only pre-existing `RUF022` in the large core export list and pre-existing `RUF001` for a Chinese full-width comma in ML evaluation text after this checkpoint's new import and `SIM102` findings were fixed.
+- Coverage: all four parser entrypoints accept a `RunHandle`, inherit its canonical RDP/TaskGraph/task/submission/run identity, accept matching explicit context, and reject task/context/chain drift; fixture replay without identity remains supported.
+- Evidence ceiling: local source-backed engineering validation only. This does not prove persistent shared production authority, real engine execution, scientific success, claim release, or production promotion.

@@ -12,12 +12,14 @@ from chem_compute_core.contracts import (
     EvidenceRecord,
     GateResult,
     GateStatus,
-    ParserReceipt,
     ParsedResult,
-    QualificationResult,
+    ParserReceipt,
     ProvenanceEvent,
     ProvenanceEventKind,
+    QualificationResult,
+    RunHandle,
     Severity,
+    resolve_parser_execution_context,
 )
 from pydantic import BaseModel, Field
 
@@ -64,7 +66,13 @@ def index_md_trajectory_fixture(
     artifact: ArtifactReceipt,
     metrics_payload: dict[str, Any],
     canonical_execution_context: CanonicalExecutionContext | None = None,
+    run_handle: RunHandle | None = None,
 ) -> MdTrajectoryIndexPackage:
+    canonical_execution_context = resolve_parser_execution_context(
+        task_id=task_id,
+        run_handle=run_handle,
+        canonical_execution_context=canonical_execution_context,
+    )
     parsed_result = ParsedResult(
         task_id=task_id,
         parser_id="md.trajectory_metrics.fixture_index.v1",
@@ -94,9 +102,7 @@ def index_md_trajectory_fixture(
         artifact_roles=[artifact.role],
         gate_refs=[DomainRef(ref_id=gate.gate_id, ref_type="gate_result")],
         gate_statuses=[gate.status],
-        provenance_event_refs=[
-            DomainRef(ref_id=provenance.event_id, ref_type="provenance_event")
-        ],
+        provenance_event_refs=[DomainRef(ref_id=provenance.event_id, ref_type="provenance_event")],
         extraction_method="chem_compute_md.index_md_trajectory_fixture",
         confidence="fixture_replay",
         summary="MD trajectory metrics fixture indexed as engineering-only data.",
@@ -159,9 +165,7 @@ def _normalized_metrics(
         "diffusion_coefficient_candidate_cm2_s": metrics_payload.get(
             "diffusion_coefficient_candidate_cm2_s"
         ),
-        "energy_drift_kj_per_mol_per_ns": metrics_payload.get(
-            "energy_drift_kj_per_mol_per_ns"
-        ),
+        "energy_drift_kj_per_mol_per_ns": metrics_payload.get("energy_drift_kj_per_mol_per_ns"),
         "pbc_unwrapped": metrics_payload.get("pbc_unwrapped", False),
         "unit_system": metrics_payload.get("unit_system"),
         "limitations": list(metrics_payload.get("limitations", [])),
@@ -202,31 +206,21 @@ def _trajectory_quality_gate(
         ),
         evidence_refs=[artifact.artifact_id],
         blockers=blockers,
-        recommendations=(
-            [] if status == GateStatus.PASS else ["inspect MD trajectory fixture"]
-        ),
+        recommendations=([] if status == GateStatus.PASS else ["inspect MD trajectory fixture"]),
     )
 
 
 def _unit_bindings(data: dict[str, Any]) -> dict[str, str]:
     if data.get("unit_system") not in _SUPPORTED_UNIT_SYSTEMS:
         return {}
-    return {
-        key: unit
-        for key, unit in _METRIC_UNIT_BINDINGS.items()
-        if data.get(key) is not None
-    }
+    return {key: unit for key, unit in _METRIC_UNIT_BINDINGS.items() if data.get(key) is not None}
 
 
 def _metric_evidence_refs(
     data: dict[str, Any],
     source_artifact_id: str,
 ) -> dict[str, list[str]]:
-    return {
-        key: [source_artifact_id]
-        for key in _METRIC_UNIT_BINDINGS
-        if data.get(key) is not None
-    }
+    return {key: [source_artifact_id] for key in _METRIC_UNIT_BINDINGS if data.get(key) is not None}
 
 
 def _metric_keys(data: dict[str, Any]) -> list[str]:

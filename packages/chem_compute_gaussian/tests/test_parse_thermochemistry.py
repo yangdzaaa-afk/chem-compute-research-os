@@ -2,13 +2,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from chem_compute_core import CanonicalExecutionChain
 from chem_compute_core.contracts import (
     ArtifactReceipt,
     ArtifactRole,
     CanonicalExecutionContext,
     DomainRef,
     GateStatus,
+    RunHandle,
 )
 
 import chem_compute_gaussian as gaussian
@@ -86,7 +86,9 @@ def test_gaussian_log_parser_binds_error_termination_to_evidence() -> None:
     assert "gaussian_normal_termination_missing" in package.parser_quality_gate.blockers
     assert "gaussian_failure_marker:link9999" in package.parser_quality_gate.blockers
     assert package.evidence_record.metadata["failure_class"] == "link9999"
-    assert package.evidence_record.metadata["parser_blockers"] == package.parser_quality_gate.blockers
+    assert (
+        package.evidence_record.metadata["parser_blockers"] == package.parser_quality_gate.blockers
+    )
 
 
 def test_gaussian_parser_qualification_binds_canonical_execution_chain() -> None:
@@ -96,9 +98,7 @@ def test_gaussian_parser_qualification_binds_canonical_execution_chain() -> None
             ref_id="rdp.gaussian.fixture", ref_type="research_decision_package"
         ),
         task_graph_ref=DomainRef(ref_id="graph.gaussian.fixture", ref_type="task_graph"),
-        task_ref=DomainRef(
-            ref_id="task.gaussian.chain.fixture", ref_type="calculation_task"
-        ),
+        task_ref=DomainRef(ref_id="task.gaussian.chain.fixture", ref_type="calculation_task"),
         submission_request_ref=DomainRef(
             ref_id="submit.gaussian.fixture", ref_type="submission_request"
         ),
@@ -108,7 +108,12 @@ def test_gaussian_parser_qualification_binds_canonical_execution_chain() -> None
         task_id="task.gaussian.chain.fixture",
         artifact=artifact,
         text=THERMO_LOG.read_text(encoding="utf-8"),
-        canonical_execution_context=context,
+        run_handle=RunHandle(
+            run_id="run.gaussian.fixture",
+            task_id="task.gaussian.chain.fixture",
+            runner_profile_id="local.fake",
+            canonical_execution_chain=context.bind_run(context.run_ref),
+        ),
     )
     qualification = package.qualification_result
     chain = context.bind_run(context.run_ref)

@@ -12,12 +12,14 @@ from chem_compute_core.contracts import (
     EvidenceRecord,
     GateResult,
     GateStatus,
-    ParserReceipt,
     ParsedResult,
-    QualificationResult,
+    ParserReceipt,
     ProvenanceEvent,
     ProvenanceEventKind,
+    QualificationResult,
+    RunHandle,
     Severity,
+    resolve_parser_execution_context,
 )
 from pydantic import BaseModel, Field
 
@@ -58,7 +60,13 @@ def parse_gaussian_log_fixture(
     artifact: ArtifactReceipt,
     text: str,
     canonical_execution_context: CanonicalExecutionContext | None = None,
+    run_handle: RunHandle | None = None,
 ) -> GaussianParsedOutputPackage:
+    canonical_execution_context = resolve_parser_execution_context(
+        task_id=task_id,
+        run_handle=run_handle,
+        canonical_execution_context=canonical_execution_context,
+    )
     parsed = parse_gaussian_text(text, source=artifact.uri)
     parsed.update(_parse_gaussian_log_text(text, source=artifact.uri))
     parsed_result = ParsedResult(
@@ -89,9 +97,7 @@ def parse_gaussian_log_fixture(
         artifact_roles=[artifact.role],
         gate_refs=[DomainRef(ref_id=gate.gate_id, ref_type="gate_result")],
         gate_statuses=[gate.status],
-        provenance_event_refs=[
-            DomainRef(ref_id=provenance.event_id, ref_type="provenance_event")
-        ],
+        provenance_event_refs=[DomainRef(ref_id=provenance.event_id, ref_type="provenance_event")],
         extraction_method="chem_compute_gaussian.toolkit.parse_gaussian_text",
         confidence="fixture_replay",
         summary="Gaussian log fixture parsed into engineering-only structured data.",
@@ -170,9 +176,7 @@ def _parser_quality_gate(
         evidence_refs=[artifact.artifact_id],
         blockers=blockers,
         recommendations=(
-            []
-            if status == GateStatus.PASS
-            else ["inspect Gaussian log fixture before analysis"]
+            [] if status == GateStatus.PASS else ["inspect Gaussian log fixture before analysis"]
         ),
     )
 
@@ -197,9 +201,7 @@ def _parse_gaussian_log_text(text: str, *, source: str | None = None) -> dict[st
         "frequencies_cm1": frequencies,
         "imaginary_frequency_count": sum(1 for value in frequencies if value < 0),
         "thermochemistry": thermochemistry,
-        "thermochemistry_available": any(
-            value is not None for value in thermochemistry.values()
-        ),
+        "thermochemistry_available": any(value is not None for value in thermochemistry.values()),
     }
 
 
@@ -216,11 +218,7 @@ def _termination_status(
 
 
 def _parse_route_metadata(text: str) -> dict[str, object]:
-    route_lines = [
-        line.strip()
-        for line in text.splitlines()
-        if line.strip().startswith("#")
-    ]
+    route_lines = [line.strip() for line in text.splitlines() if line.strip().startswith("#")]
     route_line = " ".join(route_lines)
     tokens = route_line.lstrip("#").strip().split()
     if tokens and tokens[0].lower() in {"p", "n", "t"}:
@@ -247,9 +245,7 @@ def _parse_frequency_values(text: str) -> list[float]:
     frequencies: list[float] = []
     for line in text.splitlines():
         if "Frequencies --" in line:
-            frequencies.extend(
-                float(item) for item in re.findall(_NUMBER_PATTERN, line)
-            )
+            frequencies.extend(float(item) for item in re.findall(_NUMBER_PATTERN, line))
     return frequencies
 
 

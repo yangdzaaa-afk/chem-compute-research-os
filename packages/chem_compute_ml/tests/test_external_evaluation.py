@@ -1,8 +1,6 @@
 """Tests for ML external evaluation evidence ingestion."""
 
 import pytest
-
-from chem_compute_core import CanonicalExecutionChain
 from chem_compute_core.contracts import (
     ArtifactReceipt,
     ArtifactRole,
@@ -11,12 +9,12 @@ from chem_compute_core.contracts import (
     DomainRef,
     EvidenceLevel,
     GateStatus,
+    RunHandle,
 )
 from chem_compute_ml.external_evaluation import (
     ExternalEvaluationDatasetRecord,
     ExternalEvaluationFailureCaseRecord,
     ExternalEvaluationMetricRecord,
-    ExternalEvaluationPackage,
     ExternalEvaluationRejectionRecord,
     build_calibration_gate,
     build_contamination_check_gate,
@@ -603,7 +601,12 @@ def test_external_evaluation_binds_canonical_parser_and_qualification_chain():
         task_id="task.ml.external.chain",
         artifact=artifact,
         evaluation=evaluation,
-        canonical_execution_context=context,
+        run_handle=RunHandle(
+            run_id="run.ml.external.chain",
+            task_id="task.ml.external.chain",
+            runner_profile_id="local.fake",
+            canonical_execution_chain=context.bind_run(context.run_ref),
+        ),
     )
     chain = context.bind_run(context.run_ref)
     bound = chain.bind_parser_receipt(parsed.parser_receipt).bind_qualification_result(

@@ -1,13 +1,13 @@
 from pathlib import Path
 
 import pytest
-from chem_compute_core import CanonicalExecutionChain
 from chem_compute_core.contracts import (
     ArtifactReceipt,
     ArtifactRole,
     CanonicalExecutionContext,
     DomainRef,
     GateStatus,
+    RunHandle,
 )
 
 from chem_compute_vasp import (
@@ -126,6 +126,33 @@ def test_vasp_output_fixture_parser_preserves_zero_e0_energy() -> None:
     assert package.parsed_result.data["vasprun_summary"]["total_energy_ev"] == 0.0
 
 
+def test_vasp_output_fixture_parser_inherits_run_handle_context() -> None:
+    request = _request().model_copy(update={"task_id": "task.vasp.run-handle"})
+    context = CanonicalExecutionContext.issue(
+        research_decision_package_ref=DomainRef(
+            ref_id="rdp.vasp.run-handle", ref_type="research_decision_package"
+        ),
+        task_graph_ref=DomainRef(ref_id="graph.vasp.run-handle", ref_type="task_graph"),
+        task_ref=DomainRef(ref_id=request.task_id, ref_type="calculation_task"),
+        submission_request_ref=DomainRef(
+            ref_id="submit.vasp.run-handle", ref_type="submission_request"
+        ),
+        run_ref=DomainRef(ref_id="run.vasp.run-handle", ref_type="run"),
+    )
+    package = parse_vasp_output_fixture_bundle(
+        request,
+        run_handle=RunHandle(
+            run_id="run.vasp.run-handle",
+            task_id=request.task_id,
+            runner_profile_id="local.fake",
+            canonical_execution_chain=context.bind_run(context.run_ref),
+        ),
+    )
+
+    assert package.parser_receipt.canonical_execution_context == context
+    assert package.qualification_result.canonical_execution_context == context
+
+
 def test_vasp_fixture_analysis_retains_qualification_boundary_for_adsorption_energy() -> None:
     package = parse_vasp_output_fixture_bundle(_request())
     slab_result = package.parsed_result.model_copy(
@@ -168,17 +195,13 @@ def test_vasp_parser_qualification_binds_canonical_execution_chain() -> None:
             ref_id="rdp.vasp.fixture", ref_type="research_decision_package"
         ),
         task_graph_ref=DomainRef(ref_id="graph.vasp.fixture", ref_type="task_graph"),
-        task_ref=DomainRef(
-            ref_id="task.vasp.output-fixture", ref_type="calculation_task"
-        ),
+        task_ref=DomainRef(ref_id="task.vasp.output-fixture", ref_type="calculation_task"),
         submission_request_ref=DomainRef(
             ref_id="submit.vasp.fixture", ref_type="submission_request"
         ),
         run_ref=DomainRef(ref_id="run.vasp.fixture", ref_type="run"),
     )
-    package = parse_vasp_output_fixture_bundle(
-        _request(), canonical_execution_context=context
-    )
+    package = parse_vasp_output_fixture_bundle(_request(), canonical_execution_context=context)
     qualification = package.qualification_result
     chain = context.bind_run(context.run_ref)
     bound = chain.bind_parser_receipt(package.parser_receipt).bind_qualification_result(

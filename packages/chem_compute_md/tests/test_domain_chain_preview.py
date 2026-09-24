@@ -12,6 +12,7 @@ from chem_compute_core.contracts import (
     EngineFamily,
     FailureRecord,
     GateStatus,
+    RunHandle,
     ScientificDecisionBinding,
     ScientificDecisionConsumption,
     ScientificDecisionContext,
@@ -118,12 +119,12 @@ def _system_preparation_request(**overrides: Any) -> md.MdSystemPreparationReque
 
 
 def _system_preview() -> md.MdSystemPreparationPreview:
-    return md.prepare_md_system_preview(
-        _system_preparation_request()
-    )
+    return md.prepare_md_system_preview(_system_preparation_request())
 
 
-def _decision_context(*, force_field_ref: str = "forcefield.md.opls.fixture") -> ScientificDecisionContext:
+def _decision_context(
+    *, force_field_ref: str = "forcefield.md.opls.fixture"
+) -> ScientificDecisionContext:
     consumption = ScientificDecisionConsumption.issue(
         research_decision_package=ScientificDecisionBinding(
             decision_kind="research_decision_package",
@@ -295,8 +296,8 @@ def _final_input_approval(
         payload["input_candidate_sha256"] = (
             protocol_preview.decision_bound_input_manifest.candidate_sha256
         )
-        payload["compiled_input_manifest"] = protocol_preview.decision_bound_input_manifest.model_dump(
-            mode="json"
+        payload["compiled_input_manifest"] = (
+            protocol_preview.decision_bound_input_manifest.model_dump(mode="json")
         )
     else:
         payload["input_candidate_sha256"] = core.final_input_candidate_sha256(
@@ -439,9 +440,7 @@ def test_md_protocol_preflight_and_execution_preview_block_materialization_and_s
         "blocked: no runner dispatch without real compute authorization",
     ]
     assert protocol.runner_package is not None
-    assert protocol.runner_package.package_id == (
-        "md-runner-package.md-protocol.diffusion.fixture"
-    )
+    assert protocol.runner_package.package_id == ("md-runner-package.md-protocol.diffusion.fixture")
     assert protocol.runner_package.selected_backend == "openmm"
     assert protocol.runner_package.resource_envelope.runner_profile_ref == (
         "runner.md.openmm.local.v1"
@@ -628,9 +627,12 @@ def test_md_trajectory_analysis_and_recovery_stay_fixture_bound() -> None:
     assert indexed.parser_receipt.claim_eligibility_ceiling.value == "engineering_validation"
     assert indexed.evidence_record.level == "parser_replay"
     assert indexed.evidence_record.metadata["unit_system"] == "md_fixture_units"
-    assert indexed.evidence_record.metadata["metric_unit_bindings"][
-        "diffusion_coefficient_candidate_cm2_s"
-    ] == "cm^2/s"
+    assert (
+        indexed.evidence_record.metadata["metric_unit_bindings"][
+            "diffusion_coefficient_candidate_cm2_s"
+        ]
+        == "cm^2/s"
+    )
     assert indexed.evidence_record.metadata["metric_evidence_refs"][
         "energy_drift_kj_per_mol_per_ns"
     ] == ["artifact.fixture.md.metrics.diffusion"]
@@ -652,12 +654,10 @@ def test_md_trajectory_analysis_and_recovery_stay_fixture_bound() -> None:
 
     assert analysis.summary["claim_eligibility_ceiling"] == "engineering_validation"
     assert analysis.summary["diffusion_coefficient_candidate_cm2_s"] == 2.1e-06
-    assert analysis.summary["unit_bindings"][
-        "diffusion_coefficient_candidate_cm2_s"
-    ] == "cm^2/s"
-    assert analysis.summary["metric_evidence_refs"][
-        "diffusion_coefficient_candidate_cm2_s"
-    ] == ["artifact.fixture.md.metrics.diffusion"]
+    assert analysis.summary["unit_bindings"]["diffusion_coefficient_candidate_cm2_s"] == "cm^2/s"
+    assert analysis.summary["metric_evidence_refs"]["diffusion_coefficient_candidate_cm2_s"] == [
+        "artifact.fixture.md.metrics.diffusion"
+    ]
     assert analysis.gate_results[0].status == GateStatus.BLOCKED
     assert "authorized_real_compute_required" in analysis.gate_results[0].blockers
     assert "statistical_sampling_required" in analysis.gate_results[0].blockers
@@ -699,7 +699,12 @@ def test_md_parser_qualification_preserves_canonical_execution_context() -> None
         task_id=task_id,
         artifact=artifact,
         metrics_payload=_metrics_fixture_payload(),
-        canonical_execution_context=context,
+        run_handle=RunHandle(
+            run_id="run.md.diffusion.fixture",
+            task_id=task_id,
+            runner_profile_id="local.fake",
+            canonical_execution_chain=context.bind_run(context.run_ref),
+        ),
     )
     chain = context.bind_run(context.run_ref)
     bound = chain.bind_parser_receipt(indexed.parser_receipt).bind_qualification_result(
