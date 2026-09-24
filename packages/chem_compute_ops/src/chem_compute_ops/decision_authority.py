@@ -263,6 +263,39 @@ class DecisionAuthorityResolver:
             raise DecisionAuthorityError(
                 "research decision package parameter refs mismatch"
             )
+        expected_workflow_ref = getattr(package, "selected_workflow_ref", None)
+        expected_workflow_type = getattr(package, "selected_workflow_type", None)
+        if not isinstance(expected_workflow_ref, str) or not expected_workflow_ref:
+            raise DecisionAuthorityError(
+                "research decision package selected workflow ref is missing"
+            )
+        if not isinstance(expected_workflow_type, str) or not expected_workflow_type:
+            raise DecisionAuthorityError(
+                "research decision package selected workflow type is missing"
+            )
+        decision_bindings = [
+            ("method decision", method),
+            ("modeling decision", modeling),
+            *[
+                ("parameter decision set", item["model"])
+                for item in parameter_items
+            ],
+        ]
+        for label, decision_model in decision_bindings:
+            if (
+                getattr(decision_model, "selected_workflow_ref", None)
+                != expected_workflow_ref
+            ):
+                raise DecisionAuthorityError(
+                    f"{label} selected workflow ref mismatch"
+                )
+            if (
+                getattr(decision_model, "selected_workflow_type", None)
+                != expected_workflow_type
+            ):
+                raise DecisionAuthorityError(
+                    f"{label} selected workflow type mismatch"
+                )
         return {
             "research_decision_package": {
                 "record": package_record,
