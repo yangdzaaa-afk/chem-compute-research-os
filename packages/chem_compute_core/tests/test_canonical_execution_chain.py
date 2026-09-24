@@ -62,3 +62,15 @@ def test_canonical_execution_chain_rejects_tampered_id() -> None:
     payload["chain_id"] = "execution-chain.tampered"
     with pytest.raises(ValidationError, match="id mismatch"):
         CanonicalExecutionChain.model_validate(payload)
+
+
+def test_canonical_execution_chain_rejects_qualification_without_parser() -> None:
+    with pytest.raises(ValueError, match="requires parser_receipt_ref"):
+        CanonicalExecutionChain.issue(
+            research_decision_package_ref=_ref("rdp-1", "research_decision_package"),
+            task_graph_ref=_ref("graph-1", "task_graph"),
+            task_ref=_ref("task-1", "calculation_task"),
+            submission_request_ref=_ref("submit-1", "submission_request"),
+            run_ref=_ref("run-1", "run"),
+            qualification_result_ref=_ref("qualification-1", "qualification_result"),
+        )

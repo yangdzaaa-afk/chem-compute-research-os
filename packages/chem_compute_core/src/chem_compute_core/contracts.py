@@ -1534,6 +1534,10 @@ class CanonicalExecutionChain(BaseModel):
                 "qualification_result",
             }:
                 raise ValueError(f"{field_name} has an invalid ref type: {ref.ref_type}")
+        if self.qualification_result_ref is not None and self.parser_receipt_ref is None:
+            raise ValueError(
+                "qualification_result_ref requires parser_receipt_ref"
+            )
         payload = self.model_dump(mode="json", exclude={"chain_id"})
         expected_id = "execution-chain." + _canonical_payload_sha256(payload)
         if self.chain_id != expected_id:
