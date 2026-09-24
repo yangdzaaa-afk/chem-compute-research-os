@@ -913,7 +913,6 @@ def test_compute_router_reads_real_sqlite_authority_after_resolver_rebuild(
     from chem_compute_core import SideEffectLevel
     from chem_compute_ops import (
         DecisionAuthorityResolver,
-        PersistentExecutionAuthorityResolver,
         PersistentTaskAuthority,
         SqliteDurableStateStore,
         authority_snapshot_ref,
@@ -1053,13 +1052,7 @@ def test_compute_router_reads_real_sqlite_authority_after_resolver_rebuild(
     )
 
     read_store = SqliteDurableStateStore(database_path=database_path)
-    rebuilt_decisions = DecisionAuthorityResolver(store=read_store)
     rebuilt_tasks = PersistentTaskAuthority(store=read_store)
-    resolver = PersistentExecutionAuthorityResolver(
-        decision_resolver=rebuilt_decisions,
-        task_authority=rebuilt_tasks,
-        models=_persistent_authority_models(),
-    )
     context = {
         "research_decision_package_ref": package.research_decision_package_id,
         "research_decision_package_version": 1,
@@ -1089,17 +1082,30 @@ def test_compute_router_reads_real_sqlite_authority_after_resolver_rebuild(
     context["state_center_snapshot_sha256"] = snapshot.payload_sha256
 
     mcp_server = load_chem_mcp_server()
-    calls: list[dict[str, object]] = []
-    tool = mcp_server.ToolSpec(
-        name="remote_run_command",
-        description="real sqlite authority fixture",
-        input_schema=mcp_server.object_schema(properties={}),
-        handler=lambda arguments: calls.append(arguments) or {"status": "ok"},
-    )
-    monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
-    mcp_server.configure_decision_authority_resolver(resolver.decision_resolver)
-    mcp_server.configure_task_authority_resolver(resolver)
+    import execution_authority
+
     try:
+        evidence_root = tmp_path / "evidence"
+        evidence_root.mkdir()
+        monkeypatch.setenv("CHEM_COMPUTE_AUTHORITY_DB", str(database_path))
+        monkeypatch.setenv("CHEM_COMPUTE_EVIDENCE_ROOT", str(evidence_root))
+        mcp_server.configure_decision_authority_resolver(None)
+        mcp_server.configure_task_authority_resolver(None)
+        mcp_server._configure_persistent_authority_from_environment()
+        rebuilt_decisions = execution_authority.configured_decision_authority_resolver()
+        resolver = execution_authority.configured_task_authority_resolver()
+        assert rebuilt_decisions is not None
+        assert resolver is not None
+        assert rebuilt_decisions.store is resolver.store
+
+        calls: list[dict[str, object]] = []
+        tool = mcp_server.ToolSpec(
+            name="remote_run_command",
+            description="real sqlite authority fixture",
+            input_schema=mcp_server.object_schema(properties={}),
+            handler=lambda arguments: calls.append(arguments) or {"status": "ok"},
+        )
+        monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
         accepted = mcp_server.chem_compute_call_tool(
             {
                 "server": "remote-cluster",
@@ -1118,6 +1124,9 @@ def test_compute_router_reads_real_sqlite_authority_after_resolver_rebuild(
             reason="fixture revocation",
             expected_store_revision=1,
         )
+        assert accepted["handler_executed"] is True
+        assert len(calls) == 1
+
         rejected = mcp_server.chem_compute_call_tool(
             {
                 "server": "remote-cluster",
@@ -1126,14 +1135,13 @@ def test_compute_router_reads_real_sqlite_authority_after_resolver_rebuild(
                 "arguments": {},
             }
         )
+        assert rejected["status"] == "error"
+        assert rejected["handler_executed"] is False
+        assert rejected["error"]["code"] == "decision_authority_unresolved"
+        assert len(calls) == 1
     finally:
         mcp_server.configure_decision_authority_resolver(None)
         mcp_server.configure_task_authority_resolver(None)
-
-    assert rejected["status"] == "error"
-    assert rejected["handler_executed"] is False
-    assert rejected["error"]["code"] == "decision_authority_unresolved"
-    assert len(calls) == 1
 
 
 def test_router_authority_to_bytes_to_parser_qualification_chain(monkeypatch) -> None:

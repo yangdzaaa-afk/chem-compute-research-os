@@ -3796,3 +3796,10 @@
 - Implementation: `ScientificDecisionBinding` now recomputes the canonical decision digest from kind, reference, version, and payload; `ScientificDecisionConsumption` revalidates integrity before context or engine use. The MCP composition root injects campaign model types into the ops authority resolver, removing the ops-to-campaign runtime import.
 - Validation: affected cross-engine/core/ops suites passed (`167 passed`); SQLite authority rebuild and authority-to-bytes/parser/qualification router cases passed (`2 passed`); repository contracts, Ruff format, and touched-source compile passed. Ruff reports only baseline core `RUF022` and nine `UP037` findings, confirmed against `HEAD`.
 - Boundary: local engineering validation only. It does not establish shared production persistence, final-input approval or submission, scientific success, claim release, or `promoted_production`.
+
+## TASK-0212 source authority composition through router
+
+- Status: completed as a source-backed local integration-test checkpoint.
+- Implementation: the SQLite router regression now configures the real environment composition root, reads authority from the reopened store, admits one valid invocation, then rejects the same invocation after revoking its persisted method decision without a second handler call.
+- Validation: the focused integration selector passed; the full router test file passed (`72 passed`); touched-file Ruff, format, and `git diff --check` passed.
+- Boundary: this proves local source composition and router admission only. It does not prove deployed production authority, parser/qualification run-identity continuity, real execution, scientific success, or promotion.

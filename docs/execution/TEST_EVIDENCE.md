@@ -1075,3 +1075,10 @@ B:\Chem_Compute\.venv-main\Scripts\python.exe examples/campaign_queue_replay_dem
 - Result: cross-module tests `167 passed`; focused persistent-authority/router tests `2 passed`; repository contracts, format, compile, and diff checks passed. Ruff check has only baseline `RUF022` in core exports and nine `UP037` annotations in core contracts, each reproduced against `HEAD`.
 - Coverage: decision bindings reject digest/payload mismatch and consumption revalidates before context or engine use; MCP explicitly injects campaign models into ops authority reconstruction without an ops-to-campaign runtime dependency.
 - Evidence ceiling: source-backed local engineering validation only. It does not prove shared production persistence, final-input approval or submission, scientific success, claim release, or `promoted_production`.
+
+## TEST-0792 TASK-0212 source authority composition through router
+
+- Commands: `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py --no-install packages\chem_compute_core\tests\test_project_mcp_router.py -k real_sqlite_authority`; full `packages\chem_compute_core\tests\test_project_mcp_router.py` selector; touched-file Ruff check/format; `git diff --check`.
+- Result: focused integration `1 passed`; full router suite `72 passed`; Ruff, format, and diff checks passed.
+- Coverage: a temporary SQLite authority is reopened by `_configure_persistent_authority_from_environment`; the router reaches the handler for valid active decisions and blocks after the stored MethodDecision is revoked, with no extra handler call.
+- Evidence ceiling: source-backed local composition only. It does not establish deployed authority, run identity continuity through parser/qualification, real execution, scientific success, or capability promotion.
