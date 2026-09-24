@@ -27,6 +27,15 @@ def validate_md_final_input_approval(
     except (AttributeError, TypeError, ValidationError, ValueError):
         return _binding_gate(["invalid_md_input_candidate"])
 
+    manifest = checked_protocol.decision_bound_input_manifest
+    candidate_sha256 = (
+        manifest.candidate_sha256
+        if manifest is not None
+        else final_input_candidate_sha256(
+            checked_system,
+            checked_protocol,
+        )
+    )
     gate = validate_final_input_approval_for_candidate(
         decision=decision,
         engine_family=EngineFamily.MD,
@@ -34,10 +43,7 @@ def validate_md_final_input_approval(
             ref_id=checked_protocol.protocol_preview_id,
             ref_type="md_protocol_preview",
         ),
-        input_candidate_sha256=final_input_candidate_sha256(
-            checked_system,
-            checked_protocol,
-        ),
+        input_candidate_sha256=candidate_sha256,
     )
     if gate.status != GateStatus.PASS or decision is None:
         return gate
@@ -47,6 +53,11 @@ def validate_md_final_input_approval(
     )
     request = checked_decision.request
     blockers: list[str] = []
+    if manifest is not None:
+        if request.compiled_input_manifest is None:
+            blockers.append("md_compiled_input_manifest_required")
+        elif request.compiled_input_manifest != manifest:
+            blockers.append("md_compiled_input_manifest_mismatch")
     if checked_protocol.system_preview_ref != checked_system.preview_id:
         blockers.append("md_system_protocol_preview_mismatch")
     _compare_ref_id(

@@ -9,8 +9,12 @@ from chem_compute_core.contracts import (
     ArtifactReceipt,
     ArtifactRole,
     DomainRef,
+    EngineFamily,
     FailureRecord,
     GateStatus,
+    ScientificDecisionBinding,
+    ScientificDecisionConsumption,
+    ScientificDecisionContext,
     ScientificSystem,
     SystemKind,
     TopologyReviewPacket,
@@ -119,6 +123,77 @@ def _system_preview() -> md.MdSystemPreparationPreview:
     )
 
 
+def _decision_context() -> ScientificDecisionContext:
+    consumption = ScientificDecisionConsumption.issue(
+        research_decision_package=ScientificDecisionBinding(
+            decision_kind="research_decision_package",
+            decision_ref="research-decision.md.fixture",
+            version=1,
+            content_sha256="a" * 64,
+            payload={
+                "research_decision_package_id": "research-decision.md.fixture",
+                "method_decision_ref": "method-decision.md.fixture",
+                "modeling_decision_ref": "modeling-decision.md.fixture",
+                "parameter_decision_set_refs": ["parameter-decision-set.md.fixture"],
+            },
+        ),
+        method_decision=ScientificDecisionBinding(
+            decision_kind="method_decision",
+            decision_ref="method-decision.md.fixture",
+            version=1,
+            content_sha256="b" * 64,
+            payload={
+                "method_decision_id": "method-decision.md.fixture",
+                "selected_workflow_ref": "workflow.md.diffusion.fixture",
+                "method_profile_ref": "md.method.profile.v1",
+            },
+        ),
+        modeling_decision=ScientificDecisionBinding(
+            decision_kind="modeling_decision",
+            decision_ref="modeling-decision.md.fixture",
+            version=1,
+            content_sha256="c" * 64,
+            payload={
+                "modeling_decision_id": "modeling-decision.md.fixture",
+                "selected_workflow_ref": "workflow.md.diffusion.fixture",
+            },
+        ),
+        parameter_decision_sets=(
+            ScientificDecisionBinding(
+                decision_kind="parameter_decision_set",
+                decision_ref="parameter-decision-set.md.fixture",
+                version=1,
+                content_sha256="d" * 64,
+                payload={
+                    "parameter_decision_set_id": "parameter-decision-set.md.fixture",
+                    "selected_workflow_ref": "workflow.md.diffusion.fixture",
+                    "domain": "md",
+                    "parameter_values": {"md.force_field_ref": "forcefield.md.opls.fixture"},
+                },
+            ),
+        ),
+    )
+    return ScientificDecisionContext(
+        research_decision_package_ref="research-decision.md.fixture",
+        research_decision_package_version=1,
+        research_decision_package_sha256="a" * 64,
+        method_decision_ref="method-decision.md.fixture",
+        method_decision_version=1,
+        method_decision_sha256="b" * 64,
+        modeling_decision_ref="modeling-decision.md.fixture",
+        modeling_decision_version=1,
+        modeling_decision_sha256="c" * 64,
+        parameter_decision_set_refs=("parameter-decision-set.md.fixture",),
+        parameter_decision_set_versions=(1,),
+        parameter_decision_set_sha256=("d" * 64,),
+        task_graph_ref="task-graph.md.fixture",
+        task_center_admission_ref="admission.md.fixture",
+        state_center_snapshot_ref="research_task_authority:admission.md.fixture:r1",
+        state_center_snapshot_sha256="e" * 64,
+        decision_consumption=consumption,
+    )
+
+
 def _protocol_preview() -> md.MdProtocolPreviewPackage:
     return md.compile_md_protocol_preview(
         md.MdProtocolPreviewRequest(
@@ -161,6 +236,50 @@ def _protocol_preview() -> md.MdProtocolPreviewPackage:
     )
 
 
+def _protocol_preview_with_manifest() -> tuple[
+    md.MdSystemPreparationPreview, md.MdProtocolPreviewPackage
+]:
+    context = _decision_context()
+    system = md.prepare_md_system_preview(
+        _system_preparation_request(
+            method_decision_ref=context.method_decision_ref,
+            modeling_decision_ref=context.modeling_decision_ref,
+            parameter_decision_set_refs=list(context.parameter_decision_set_refs),
+            decision_context=context,
+        )
+    )
+    protocol = md.compile_md_protocol_preview(
+        md.MdProtocolPreviewRequest(
+            request_id="md-protocol.manifest.fixture",
+            system_preparation_preview=system,
+            backend_preview=_backend_preview(),
+            force_field_ref="forcefield.md.opls.fixture",
+            ensemble="NVT",
+            temperature_k=298.15,
+            timestep_fs=2.0,
+            duration_ps=50.0,
+            resource_envelope=md.MdResourceEnvelope(
+                runner_profile_ref="runner.md.openmm.local.v1",
+                node_count=1,
+                task_count=1,
+                cpu_cores=4,
+                gpu_count=0,
+                walltime_minutes=30,
+                stop_conditions=["walltime_limit"],
+            ),
+            trajectory_expectations=[
+                md.MdTrajectoryExpectation(
+                    artifact_role="trajectory",
+                    format_ref="dcd",
+                    sampling_ref="sampling.md.diffusion.fixture",
+                )
+            ],
+            decision_context=context,
+        )
+    )
+    return system, protocol
+
+
 def _final_input_approval(
     system_preview: md.MdSystemPreparationPreview,
     protocol_preview: md.MdProtocolPreviewPackage,
@@ -172,10 +291,18 @@ def _final_input_approval(
         "ref_id": protocol_preview.protocol_preview_id,
         "ref_type": "md_protocol_preview",
     }
-    payload["input_candidate_sha256"] = core.final_input_candidate_sha256(
-        system_preview,
-        protocol_preview,
-    )
+    if protocol_preview.decision_bound_input_manifest is not None:
+        payload["input_candidate_sha256"] = (
+            protocol_preview.decision_bound_input_manifest.candidate_sha256
+        )
+        payload["compiled_input_manifest"] = protocol_preview.decision_bound_input_manifest.model_dump(
+            mode="json"
+        )
+    else:
+        payload["input_candidate_sha256"] = core.final_input_candidate_sha256(
+            system_preview,
+            protocol_preview,
+        )
     payload["canonical_object_ref"] = {
         "ref_id": system_preview.canonical_object_ref,
         "ref_type": "canonical_structure",
@@ -188,6 +315,20 @@ def _final_input_approval(
     payload["research_decision_package_ref"]["ref_id"] = (
         protocol_preview.research_decision_package_ref
     )
+    payload["method_decision_ref"] = {
+        "ref_id": "method-decision.md.fixture",
+        "ref_type": "method_decision",
+    }
+    payload["modeling_decision_ref"] = {
+        "ref_id": "modeling-decision.md.fixture",
+        "ref_type": "modeling_decision",
+    }
+    payload["parameter_decision_set_refs"] = [
+        {
+            "ref_id": "parameter-decision-set.md.fixture",
+            "ref_type": "parameter_decision_set",
+        }
+    ]
     payload["method_profile_ref"]["ref_id"] = system_preview.method_profile_ref
     payload["method_profile_engine_family"] = system_preview.method_profile_engine_family.value
     payload["method_profile_sha256"] = system_preview.method_profile_sha256
@@ -591,7 +732,7 @@ def test_md_final_input_approval_consumes_only_bound_core_decisions() -> None:
     )
 
     assert accepted.blockers == []
-    assert accepted.status == GateStatus.PASS
+    assert accepted.status == GateStatus.PASS, accepted.blockers
     assert blocked.status == GateStatus.BLOCKED
     assert "missing_structure_gate:core.structure.topology.v1" in blocked.blockers
     assert mismatched.status == GateStatus.FAIL
@@ -600,3 +741,37 @@ def test_md_final_input_approval_consumes_only_bound_core_decisions() -> None:
     assert "final_input_approval_candidate_content_mismatch" in changed_content.blockers
     assert changed_system.status == GateStatus.FAIL
     assert "final_input_approval_candidate_content_mismatch" in changed_system.blockers
+
+
+def test_md_decision_bound_manifest_is_required_when_protocol_is_decision_bound() -> None:
+    system_preview, protocol_preview = _protocol_preview_with_manifest()
+    manifest = protocol_preview.decision_bound_input_manifest
+    assert manifest is not None
+    assert manifest.engine_family is EngineFamily.MD
+    assert [item.relative_path for item in manifest.files] == ["md-protocol-preview.json"]
+
+    approval = _final_input_approval(system_preview, protocol_preview)
+    accepted = md.validate_md_final_input_approval(system_preview, protocol_preview, approval)
+    assert accepted.status == GateStatus.PASS, accepted.blockers
+
+    without_manifest = core.evaluate_final_input_approval(
+        approval.request.model_copy(update={"compiled_input_manifest": None})
+    )
+    blocked = md.validate_md_final_input_approval(
+        system_preview,
+        protocol_preview,
+        without_manifest,
+    )
+    assert blocked.status == GateStatus.FAIL
+    assert "md_compiled_input_manifest_required" in blocked.blockers
+
+    drifted_protocol = protocol_preview.model_copy(
+        update={
+            "decision_bound_input_manifest": manifest.model_copy(
+                update={"candidate_ref": "md-protocol.other"}
+            )
+        }
+    )
+    drifted = md.validate_md_final_input_approval(system_preview, drifted_protocol, approval)
+    assert drifted.status == GateStatus.FAIL
+    assert "invalid_md_input_candidate" in drifted.blockers

@@ -1,6 +1,17 @@
 from __future__ import annotations
 
-from chem_compute_core.contracts import EvidenceLevel
+import json
+
+from chem_compute_core.contracts import (
+    DecisionBoundInputManifest,
+    EngineFamily,
+    EvidenceLevel,
+    ScientificDecisionContext,
+)
+from chem_compute_core.input_manifest import (
+    compiled_input_file_binding,
+    issue_decision_bound_input_manifest,
+)
 from pydantic import BaseModel, Field, model_validator
 
 from chem_compute_md.backend_select import (
@@ -129,6 +140,7 @@ class MdProtocolPreviewRequest(BaseModel):
     analysis_targets: list[str] = Field(default_factory=list)
     pressure_bar: float | None = None
     source_refs: list[str] = Field(default_factory=list)
+    decision_context: ScientificDecisionContext | None = None
 
     @model_validator(mode="after")
     def validate_request(self) -> MdProtocolPreviewRequest:
@@ -168,6 +180,19 @@ class MdProtocolPreviewRequest(BaseModel):
             raise ValueError("timestep_fs must be positive")
         if self.duration_ps <= 0:
             raise ValueError("duration_ps must be positive")
+        if self.decision_context is not None:
+            if (
+                self.decision_context.research_decision_package_ref
+                != self.system_preparation_preview.research_decision_package_ref
+            ):
+                raise MdQualificationBoundaryError(
+                    "MD protocol decision context package ref does not match previews"
+                )
+            if self.decision_context.task_graph_ref != self.system_preparation_preview.task_graph_ref:
+                raise MdQualificationBoundaryError(
+                    "MD protocol decision context task graph ref does not match previews"
+                )
+            self.decision_context.require_decision_consumption(EngineFamily.MD)
         return self
 
 
@@ -192,6 +217,7 @@ class MdProtocolPreviewPackage(BaseModel):
     attempt_summary_preview: dict[str, object] = Field(default_factory=dict)
     resource_envelope: MdResourceEnvelope
     trajectory_expectations: list[MdTrajectoryExpectation] = Field(min_length=1)
+    decision_bound_input_manifest: DecisionBoundInputManifest | None = None
     runner_package: MdBackendRunnerPackage | None = None
     backend_decision_reasons: list[str] = Field(default_factory=list)
     blockers: list[str] = Field(default_factory=list)
@@ -263,6 +289,15 @@ class MdProtocolPreviewPackage(BaseModel):
             raise MdQualificationBoundaryError(
                 "blocked MD protocols cannot emit a runner package preview"
             )
+        if self.decision_bound_input_manifest is not None:
+            if self.decision_bound_input_manifest.engine_family != EngineFamily.MD:
+                raise MdQualificationBoundaryError(
+                    "MD protocol input manifest must use the MD engine family"
+                )
+            if self.decision_bound_input_manifest.candidate_ref != self.protocol_preview_id:
+                raise MdQualificationBoundaryError(
+                    "MD protocol input manifest candidate ref does not match preview"
+                )
         return self
 
 
@@ -272,8 +307,46 @@ def compile_md_protocol_preview(
     blockers = _protocol_blockers(request)
     selected_backend = request.backend_preview.selected_backend
     runner_package = _build_runner_package(request, blockers)
+    protocol_preview_id = f"{request.request_id}.preview"
+    decision_bound_input_manifest = None
+    if request.decision_context is not None:
+        compiled_payload = json.dumps(
+            {
+                "system_preview": request.system_preparation_preview.model_dump(mode="json"),
+                "backend_preview": request.backend_preview.model_dump(mode="json"),
+                "protocol": {
+                    "force_field_ref": request.force_field_ref,
+                    "ensemble": request.ensemble,
+                    "temperature_k": request.temperature_k,
+                    "pressure_bar": request.pressure_bar,
+                    "timestep_fs": request.timestep_fs,
+                    "duration_ps": request.duration_ps,
+                    "analysis_targets": list(request.analysis_targets),
+                    "trajectory_expectations": [
+                        item.model_dump(mode="json")
+                        for item in request.trajectory_expectations
+                    ],
+                    "resource_envelope": request.resource_envelope.model_dump(mode="json"),
+                },
+            },
+            ensure_ascii=True,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        decision_bound_input_manifest = issue_decision_bound_input_manifest(
+            engine_family=EngineFamily.MD,
+            candidate_ref=protocol_preview_id,
+            decision_context=request.decision_context,
+            files=(
+                compiled_input_file_binding(
+                    relative_path="md-protocol-preview.json",
+                    role="md_compiled_protocol",
+                    content=compiled_payload,
+                ),
+            ),
+        )
     return MdProtocolPreviewPackage(
-        protocol_preview_id=f"{request.request_id}.preview",
+        protocol_preview_id=protocol_preview_id,
         request_id=request.request_id,
         system_preview_ref=request.system_preparation_preview.preview_id,
         backend_preview_ref=request.backend_preview.preview_id,
@@ -290,6 +363,7 @@ def compile_md_protocol_preview(
         analysis_targets=list(request.analysis_targets),
         resource_envelope=request.resource_envelope,
         trajectory_expectations=list(request.trajectory_expectations),
+        decision_bound_input_manifest=decision_bound_input_manifest,
         runner_package=runner_package,
         command_manifest=[
             f"blocked: MD protocol preview for {request.request_id}",
