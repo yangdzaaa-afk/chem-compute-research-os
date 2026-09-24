@@ -1,4 +1,5 @@
 import json
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -15,6 +16,7 @@ from chem_compute_ops import (
     SqliteDurableStateStore,
     decision_content_sha256,
 )
+from chem_compute_core.durable_state import durable_state_payload_sha256
 
 
 def _payloads() -> dict[str, object]:
@@ -164,6 +166,73 @@ def test_decision_authority_bundle_rejects_parameter_list_length_drift(
             method_decision_model=MethodDecisionModel,
             modeling_decision_model=ModelingDecisionModel,
             parameter_decision_set_model=ParameterDecisionSetModel,
+        )
+
+
+@pytest.mark.parametrize(
+    ("mutation", "message"),
+    [
+        ("schema", "schema mismatch"),
+        ("envelope_hash", "envelope hash mismatch"),
+        ("record", "record is invalid"),
+    ],
+)
+def test_decision_authority_rejects_tampered_persisted_record(
+    tmp_path: Path,
+    mutation: str,
+    message: str,
+) -> None:
+    database_path = tmp_path / "authority.sqlite3"
+    resolver = _resolver(tmp_path)
+    method = _payloads()["method_decision"]
+    resolver.write_decision(
+        decision_kind="method_decision",
+        decision=method,
+        version=1,
+        issuer_ref="issuer.fixture",
+        source_refs=["source:method"],
+    )
+    with sqlite3.connect(database_path) as connection:
+        row = connection.execute(
+            "select payload_json from durable_state_records where scope = ? and entity_id = ?",
+            ("decision_authority:method_decision", f"{method.method_decision_id}@v1"),
+        ).fetchone()
+    assert row is not None
+    envelope = json.loads(row[0])
+    schema_ref = "chem_compute_ops.decision_authority.v1"
+    if mutation == "schema":
+        schema_ref = "chem_compute_ops.decision_authority.tampered"
+    elif mutation == "envelope_hash":
+        envelope["object_sha256"] = "0" * 64
+    else:
+        envelope["object"]["content_sha256"] = "0" * 64
+        envelope["object_sha256"] = durable_state_payload_sha256(envelope["object"])
+    payload_json = json.dumps(envelope, sort_keys=True, separators=(",", ":"))
+    payload_sha256 = durable_state_payload_sha256(envelope)
+    with sqlite3.connect(database_path) as connection, connection:
+        connection.execute(
+            "update durable_state_records set schema_ref = ?, payload_json = ?, payload_sha256 = ? "
+            "where scope = ? and entity_id = ?",
+            (
+                schema_ref,
+                payload_json,
+                payload_sha256,
+                "decision_authority:method_decision",
+                f"{method.method_decision_id}@v1",
+            ),
+        )
+    with pytest.raises(DecisionAuthorityError, match=message):
+        resolver.resolve(
+            decision_kind="method_decision",
+            decision_ref=method.method_decision_id,
+            version=1,
+            expected_content_sha256=decision_content_sha256(
+                "method_decision",
+                method.method_decision_id,
+                1,
+                method.model_dump(mode="json"),
+            ),
+            model_type=MethodDecisionModel,
         )
 
 
