@@ -339,6 +339,27 @@ def test_compute_router_blocks_execution_without_persistent_decision_context() -
     assert "research_decision_package_ref" in payload["error"]["details"]["missing_fields"]
 
 
+@pytest.mark.parametrize(
+    "tool",
+    ["chem_compute_real_run_parse", "chem_compute_real_run_qualify"],
+)
+def test_compute_router_blocks_parser_and_qualification_without_persistent_authority(
+    tool: str,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+
+    payload = mcp_server.invoke_mcp_tool(
+        "compute",
+        tool,
+        mcp_server.build_tools("compute"),
+        {"engine": "vasp", "decision_context": _router_authority_context()},
+    )
+
+    assert payload["call_status"] == "error"
+    assert payload["handler_executed"] is False
+    assert payload["error"]["code"] == "decision_authority_unresolved"
+
+
 def test_source_entrypoint_configures_one_persistent_authority_profile(
     monkeypatch, tmp_path: Path
 ) -> None:

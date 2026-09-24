@@ -86,6 +86,10 @@ _EXECUTION_TOOL_NAMES = frozenset(
         "chem_compute_real_run_submit",
         "chem_compute_real_run_collect",
         "chem_compute_real_run_cancel",
+        # Parsing and qualification are execution-chain stages: their
+        # receipts must remain bound to the same durable authority.
+        "chem_compute_real_run_parse",
+        "chem_compute_real_run_qualify",
         "chem_compute_real_run_record",
         # Engine-specific execution and input-materialization entrypoints do
         # not all contain a scheduler verb, so keep them explicit here.

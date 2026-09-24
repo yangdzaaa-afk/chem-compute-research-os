@@ -3764,3 +3764,10 @@
 - Implementation: `RunnerSubmitResult` now carries the immutable canonical execution context and full chain returned by LocalFakeRunner and SSH/Slurm runner paths. Validators reject request, queue/run, context/chain, or run-handle chain mismatches.
 - Validation: canonical chain, runner port, LocalFakeRunner, and SSH/Slurm selectors passed (`57 passed`); targeted Ruff, compileall, and `git diff --check` passed. Pre-existing `UP037` findings in `contracts.py` were not broadened or changed.
 - Boundary: this closes one submission-result identity edge at engineering-validation level. It does not make canonical context mandatory for every legacy fixture, and does not establish parser/scientific qualification continuity, shared production authority, claim release, or `promoted_production` readiness.
+
+## TASK-0212 parser and qualification router authority checkpoint
+
+- Status: completed as a no-real-compute router gate repair within the in-progress capability slice.
+- Implementation: classified `chem_compute_real_run_parse` and `chem_compute_real_run_qualify` as execution-chain stages, so both now require the same persistent decision and TaskCenter/StateCenter authority readback before their handlers can run.
+- Validation: four focused router regression cases pass; touched Ruff, format, compile, and diff checks pass.
+- Boundary: this closes only the router admission gap. It does not yet make the four engine parser APIs inherit `RunHandle` identity, bind final bytes, or establish scientific qualification, claim release, or production readiness.

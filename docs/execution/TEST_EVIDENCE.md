@@ -1040,3 +1040,10 @@ B:\Chem_Compute\.venv-main\Scripts\python.exe examples/campaign_queue_replay_dem
 - Result: `57 passed`; runner/test E/F/I checks passed; touched-source compileall and diff check passed. Existing `UP037` findings in the large core contracts module remain outside this checkpoint.
 - Coverage: `RunnerSubmitResult` now retains immutable canonical execution context and chain, checks request/run/queue identity and run-handle agreement, and both LocalFakeRunner and SSH/Slurm runner return the bound fields. A tampered TaskGraph chain is rejected before result acceptance.
 - Evidence ceiling: local engineering contract validation only. This does not prove real scheduler execution, parser/science continuity, durable shared authority, scientific success, claim release, or production promotion.
+
+## TEST-0787 TASK-0212 parser and qualification router authority checkpoint
+
+- Command: `B:\Chem_Compute\.venv-main\Scripts\python.exe tools/run_focused_tests.py packages/chem_compute_core/tests/test_project_mcp_router.py -k "blocks_execution_without_persistent_decision_context or parser_and_qualification_without_persistent_authority or execution_marker_takes_precedence"`; touched-file Ruff check/format, compileall, and `git diff --check`.
+- Result: `4 passed, 66 deselected`; all touched static checks passed.
+- Coverage: `chem_compute_real_run_parse` and `chem_compute_real_run_qualify` now fail closed with `decision_authority_unresolved` before handler execution when the persistent resolver is not configured, matching submit/collect/cancel authority behavior.
+- Evidence ceiling: local source-backed router admission only. It does not prove parser-to-qualification continuity, scientific success, remote execution, claim release, or `promoted_production` readiness.
