@@ -195,6 +195,7 @@ class VaspInputRenderingRequest(BaseModel):
                 modeling_decision_ref=self.modeling_decision_ref,
                 parameter_decision_set_refs=self.parameter_decision_set_refs,
             )
+            self.decision_context.require_decision_consumption(EngineFamily.VASP)
         return self
 
 

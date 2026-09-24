@@ -271,6 +271,151 @@ class DomainRef(BaseModel):
     ref_type: str
 
 
+class ScientificDecisionBinding(BaseModel):
+    """Authority-resolved immutable payload for one scientific decision."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    decision_kind: Literal[
+        "research_decision_package",
+        "method_decision",
+        "modeling_decision",
+        "parameter_decision_set",
+    ]
+    decision_ref: str = Field(min_length=1)
+    version: int = Field(ge=1)
+    content_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    payload: dict[str, Any] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def validate_identity(self) -> ScientificDecisionBinding:
+        identity_fields = {
+            "research_decision_package": "research_decision_package_id",
+            "method_decision": "method_decision_id",
+            "modeling_decision": "modeling_decision_id",
+            "parameter_decision_set": "parameter_decision_set_id",
+        }
+        if self.payload.get(identity_fields[self.decision_kind]) != self.decision_ref:
+            raise ValueError("scientific decision payload identity mismatch")
+        return self
+
+
+class ScientificDecisionConsumption(BaseModel):
+    """The three decision inputs consumed by an engine, bound to its RDP."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    contract_version: Literal["chem_compute_core.scientific_decision_consumption.v1"] = (
+        "chem_compute_core.scientific_decision_consumption.v1"
+    )
+    research_decision_package: ScientificDecisionBinding
+    method_decision: ScientificDecisionBinding
+    modeling_decision: ScientificDecisionBinding
+    parameter_decision_sets: tuple[ScientificDecisionBinding, ...] = Field(min_length=1)
+    consumption_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+    @classmethod
+    def issue(
+        cls,
+        *,
+        research_decision_package: ScientificDecisionBinding,
+        method_decision: ScientificDecisionBinding,
+        modeling_decision: ScientificDecisionBinding,
+        parameter_decision_sets: list[ScientificDecisionBinding]
+        | tuple[ScientificDecisionBinding, ...],
+    ) -> "ScientificDecisionConsumption":
+        payload = {
+            "contract_version": "chem_compute_core.scientific_decision_consumption.v1",
+            "research_decision_package": research_decision_package.model_dump(mode="json"),
+            "method_decision": method_decision.model_dump(mode="json"),
+            "modeling_decision": modeling_decision.model_dump(mode="json"),
+            "parameter_decision_sets": [
+                item.model_dump(mode="json") for item in parameter_decision_sets
+            ],
+        }
+        return cls(**payload, consumption_sha256=_canonical_payload_sha256(payload))
+
+    @model_validator(mode="after")
+    def validate_cross_references(self) -> ScientificDecisionConsumption:
+        if self.research_decision_package.decision_kind != "research_decision_package":
+            raise ValueError("research_decision_package binding has the wrong kind")
+        if self.method_decision.decision_kind != "method_decision":
+            raise ValueError("method_decision binding has the wrong kind")
+        if self.modeling_decision.decision_kind != "modeling_decision":
+            raise ValueError("modeling_decision binding has the wrong kind")
+        if any(
+            item.decision_kind != "parameter_decision_set"
+            for item in self.parameter_decision_sets
+        ):
+            raise ValueError("parameter decision binding has the wrong kind")
+        package = self.research_decision_package.payload
+        if package.get("method_decision_ref") != self.method_decision.decision_ref:
+            raise ValueError("RDP method decision ref does not match consumption")
+        if package.get("modeling_decision_ref") != self.modeling_decision.decision_ref:
+            raise ValueError("RDP modeling decision ref does not match consumption")
+        if package.get("parameter_decision_set_refs") != [
+            item.decision_ref for item in self.parameter_decision_sets
+        ]:
+            raise ValueError("RDP parameter decision refs do not match consumption")
+        workflow_refs = {
+            item.payload.get("selected_workflow_ref")
+            for item in (
+                self.method_decision,
+                self.modeling_decision,
+                *self.parameter_decision_sets,
+            )
+        }
+        if len(workflow_refs) != 1 or None in workflow_refs:
+            raise ValueError("method, modeling, and parameter decisions must share a workflow")
+        expected = _canonical_payload_sha256(
+            self.model_dump(mode="json", exclude={"consumption_sha256"})
+        )
+        if self.consumption_sha256 != expected:
+            raise ValueError("scientific decision consumption hash mismatch")
+        return self
+
+    def validate_context(self, context: "ScientificDecisionContext") -> None:
+        expected = {
+            "research_decision_package": context.research_decision_package_ref,
+            "method_decision": context.method_decision_ref,
+            "modeling_decision": context.modeling_decision_ref,
+        }
+        for field_name, decision_ref in expected.items():
+            binding = getattr(self, field_name)
+            if binding.decision_ref != decision_ref:
+                raise ValueError(f"decision consumption {field_name} ref mismatch")
+            context_version = getattr(context, f"{field_name}_version")
+            context_hash = getattr(context, f"{field_name}_sha256")
+            if binding.version != context_version or binding.content_sha256 != context_hash:
+                raise ValueError(f"decision consumption {field_name} version/hash mismatch")
+        if [item.decision_ref for item in self.parameter_decision_sets] != list(
+            context.parameter_decision_set_refs
+        ):
+            raise ValueError("decision consumption parameter refs mismatch")
+        if [item.version for item in self.parameter_decision_sets] != list(
+            context.parameter_decision_set_versions
+        ) or [item.content_sha256 for item in self.parameter_decision_sets] != list(
+            context.parameter_decision_set_sha256
+        ):
+            raise ValueError("decision consumption parameter versions/hashes mismatch")
+
+    def validate_for_engine(self, engine_family: EngineFamily) -> None:
+        if engine_family.value not in {"vasp", "gaussian", "md", "ml"}:
+            raise ValueError("scientific decision consumption is unsupported for this engine")
+        method_profile_ref = self.method_decision.payload.get("method_profile_ref")
+        if not isinstance(method_profile_ref, str) or not method_profile_ref.strip():
+            raise ValueError("method decision must provide method_profile_ref")
+        applicable = [
+            item
+            for item in self.parameter_decision_sets
+            if item.payload.get("domain") in {engine_family.value, "structure"}
+        ]
+        if not applicable:
+            raise ValueError(
+                f"no parameter decision set applies to {engine_family.value}"
+            )
+
+
 class ScientificDecisionContext(BaseModel):
     """Immutable cross-engine binding for the four scientific decisions.
 
@@ -297,6 +442,7 @@ class ScientificDecisionContext(BaseModel):
     task_center_admission_ref: str = Field(min_length=1)
     state_center_snapshot_ref: str = Field(min_length=1)
     state_center_snapshot_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    decision_consumption: ScientificDecisionConsumption | None = None
 
     def validate_engine_bindings(
         self,
@@ -330,6 +476,15 @@ class ScientificDecisionContext(BaseModel):
         if self.task_node_ref is not None and not self.task_node_ref.strip():
             raise ValueError("task_node_ref must be non-empty when provided")
         return self
+
+    def require_decision_consumption(
+        self, engine_family: EngineFamily
+    ) -> ScientificDecisionConsumption:
+        if self.decision_consumption is None:
+            raise ValueError("resolved scientific decision consumption is required")
+        self.decision_consumption.validate_context(self)
+        self.decision_consumption.validate_for_engine(engine_family)
+        return self.decision_consumption
 
 
 class CompiledInputFileBinding(BaseModel):

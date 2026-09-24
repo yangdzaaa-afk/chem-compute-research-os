@@ -1,5 +1,10 @@
 import pytest
-from chem_compute_core.contracts import ScientificDecisionContext
+from chem_compute_core.contracts import (
+    EngineFamily,
+    ScientificDecisionBinding,
+    ScientificDecisionConsumption,
+    ScientificDecisionContext,
+)
 from pydantic import ValidationError
 
 
@@ -65,3 +70,77 @@ def test_context_rejects_engine_binding_drift(field: str, value: object):
     bindings[field] = value
     with pytest.raises(ValueError, match="decision_context"):
         context.validate_engine_bindings(**bindings)
+
+
+def _binding(kind: str, ref: str, version: int, digest: str, payload: dict[str, object]):
+    return ScientificDecisionBinding(
+        decision_kind=kind,
+        decision_ref=ref,
+        version=version,
+        content_sha256=digest,
+        payload=payload,
+    )
+
+
+def test_decision_consumption_binds_three_decisions_to_rdp_and_context():
+    context = _context()
+    consumption = ScientificDecisionConsumption.issue(
+        research_decision_package=_binding(
+            "research_decision_package",
+            "rdp-1",
+            1,
+            "a" * 64,
+            {
+                "research_decision_package_id": "rdp-1",
+                "method_decision_ref": "method-1",
+                "modeling_decision_ref": "model-1",
+                "parameter_decision_set_refs": ["params-1"],
+            },
+        ),
+        method_decision=_binding(
+            "method_decision",
+            "method-1",
+            1,
+            "b" * 64,
+            {"method_decision_id": "method-1", "selected_workflow_ref": "workflow-1", "method_profile_ref": "vasp.profile.v1"},
+        ),
+        modeling_decision=_binding(
+            "modeling_decision",
+            "model-1",
+            2,
+            "c" * 64,
+            {"modeling_decision_id": "model-1", "selected_workflow_ref": "workflow-1"},
+        ),
+        parameter_decision_sets=(
+            _binding(
+                "parameter_decision_set",
+                "params-1",
+                1,
+                "d" * 64,
+                {
+                    "parameter_decision_set_id": "params-1",
+                    "selected_workflow_ref": "workflow-1",
+                    "domain": "vasp",
+                },
+            ),
+        ),
+    )
+    bound_context = context.model_copy(update={"decision_consumption": consumption})
+    assert bound_context.require_decision_consumption(EngineFamily.VASP) is consumption
+
+
+def test_decision_consumption_rejects_context_hash_drift():
+    context = _context()
+    consumption = ScientificDecisionConsumption.issue(
+        research_decision_package=_binding("research_decision_package", "rdp-1", 1, "a" * 64, {"research_decision_package_id": "rdp-1", "method_decision_ref": "method-1", "modeling_decision_ref": "model-1", "parameter_decision_set_refs": ["params-1"]}),
+        method_decision=_binding("method_decision", "method-1", 1, "b" * 64, {"method_decision_id": "method-1", "selected_workflow_ref": "workflow-1", "method_profile_ref": "vasp.profile.v1"}),
+        modeling_decision=_binding("modeling_decision", "model-1", 2, "c" * 64, {"modeling_decision_id": "model-1", "selected_workflow_ref": "workflow-1"}),
+        parameter_decision_sets=(_binding("parameter_decision_set", "params-1", 1, "d" * 64, {"parameter_decision_set_id": "params-1", "selected_workflow_ref": "workflow-1", "domain": "vasp"}),),
+    )
+    with pytest.raises(ValueError, match="version/hash"):
+        context.model_copy(
+            update={
+                "decision_consumption": consumption,
+                "method_decision_sha256": "f" * 64,
+            }
+        ).require_decision_consumption(EngineFamily.VASP)
