@@ -3736,3 +3736,10 @@
 - Outcome: a valid authority context reaches the test handler; revoking the persisted `MethodDecision` causes the same router call to fail closed before handler execution. This proves durable readback and revocation enforcement across resolver reconstruction, not merely reference-shape validation.
 - Boundary: test-only evidence at engineering-validation scope. It does not prove shared production authority deployment, scientific validity, final-input byte equality, remote execution, claim release, or `promoted_production` readiness.
 - Validation: `B:\Chem_Compute\.venv-main\Scripts\python.exe tools/run_focused_tests.py packages/chem_compute_core/tests/test_project_mcp_router.py -k real_sqlite_authority` (`1 passed, 67 deselected`); touched-file Ruff check/format and `git diff --check` passed.
+
+## TASK-0212 MD parser-to-qualification chain checkpoint
+
+- Status: completed as a fixture-only chain integration checkpoint. The MD trajectory indexing path now has a focused test that passes one `CanonicalExecutionContext` through parser receipt and qualification result construction, then binds both stages to the same RDP/TaskGraph/task/submission/run chain.
+- Outcome: both receipts preserve the identical canonical context; the core chain accepts their exact refs, while qualification continues to forbid scientific claims.
+- Boundary: parser replay only; this does not establish MD long-sampling statistics, real backend execution, scientific qualification, claim release, or production readiness.
+- Validation: `B:\Chem_Compute\.venv-main\Scripts\python.exe tools/run_focused_tests.py packages/chem_compute_md/tests/test_domain_chain_preview.py -k canonical_execution_context` (`1 passed, 11 deselected`); Ruff check and `git diff --check` passed. The file-wide Ruff format check requests unrelated baseline reformatting and was not applied.

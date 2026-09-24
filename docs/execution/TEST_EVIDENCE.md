@@ -1012,3 +1012,10 @@ B:\Chem_Compute\.venv-main\Scripts\python.exe examples/campaign_queue_replay_dem
 - Result: `1 passed, 67 deselected`; Ruff and diff checks passed.
 - Coverage: temporary SQLite persistence of the four decision records and the TaskCenter/StateCenter snapshot; fresh resolver instances read the same records; the current-source MCP router permits a valid context and blocks the handler after persisted `MethodDecision` revocation.
 - Evidence ceiling: local source-backed engineering validation only. This does not prove shared production authority deployment, scientific success, remote execution, claim release, or `promoted_production` readiness.
+
+## TEST-0783 TASK-0212 MD parser-to-qualification chain checkpoint
+
+- Command: `B:\Chem_Compute\.venv-main\Scripts\python.exe tools/run_focused_tests.py packages/chem_compute_md/tests/test_domain_chain_preview.py -k canonical_execution_context`; touched-file Ruff check; `git diff --check`.
+- Result: `1 passed, 11 deselected`; Ruff and diff checks passed. File-wide Ruff format check identifies unrelated pre-existing formatting drift and was not applied.
+- Coverage: MD fixture parser receives one canonical RDP/TaskGraph/task/submission/run context; resulting `ParserReceipt` and `QualificationResult` preserve it and bind exact stage refs into the canonical chain.
+- Evidence ceiling: parser replay and contract integration only. No long-sampling validation, real MD execution, scientific success, claim release, or production readiness is established.

@@ -670,6 +670,50 @@ def test_md_trajectory_analysis_and_recovery_stay_fixture_bound() -> None:
     assert "increase_sampling_or_replicates_after_authorization" in recovery.actions
 
 
+def test_md_parser_qualification_preserves_canonical_execution_context() -> None:
+    from chem_compute_core.contracts import CanonicalExecutionContext
+
+    task_id = "task.md.diffusion.canonical-chain"
+    context = CanonicalExecutionContext.issue(
+        research_decision_package_ref=DomainRef(
+            ref_id="rdp.md.diffusion.fixture", ref_type="research_decision_package"
+        ),
+        task_graph_ref=DomainRef(ref_id="graph.md.diffusion.fixture", ref_type="task_graph"),
+        task_ref=DomainRef(ref_id=task_id, ref_type="calculation_task"),
+        submission_request_ref=DomainRef(
+            ref_id="submit.md.diffusion.fixture", ref_type="submission_request"
+        ),
+        run_ref=DomainRef(ref_id="run.md.diffusion.fixture", ref_type="run"),
+    )
+    artifact = ArtifactReceipt(
+        artifact_id="artifact.fixture.md.canonical-chain",
+        uri=f"fixture://{METRICS_FIXTURE_PATH.name}",
+        sha256="f" * 64,
+        byte_size=METRICS_FIXTURE_PATH.stat().st_size,
+        media_type="application/json",
+        role=ArtifactRole.RAW_OUTPUT,
+        producing_run_id="run.md.diffusion.fixture",
+    )
+
+    indexed = md.index_md_trajectory_fixture(
+        task_id=task_id,
+        artifact=artifact,
+        metrics_payload=_metrics_fixture_payload(),
+        canonical_execution_context=context,
+    )
+    chain = context.bind_run(context.run_ref)
+    bound = chain.bind_parser_receipt(indexed.parser_receipt).bind_qualification_result(
+        indexed.qualification_result
+    )
+
+    assert indexed.parser_receipt.canonical_execution_context == context
+    assert indexed.qualification_result.canonical_execution_context == context
+    assert indexed.parser_receipt.task_ref == context.task_ref
+    assert bound.parser_receipt_ref == indexed.parser_receipt.ref()
+    assert bound.qualification_result_ref == indexed.qualification_result.ref()
+    assert indexed.qualification_result.scientific_claims_permitted is False
+
+
 def test_md_trajectory_index_blocks_unknown_unit_system() -> None:
     artifact = ArtifactReceipt(
         artifact_id="artifact.fixture.md.metrics.bad-units",
