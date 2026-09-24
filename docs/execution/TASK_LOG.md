@@ -3803,3 +3803,10 @@
 - Implementation: the SQLite router regression now configures the real environment composition root, reads authority from the reopened store, admits one valid invocation, then rejects the same invocation after revoking its persisted method decision without a second handler call.
 - Validation: the focused integration selector passed; the full router test file passed (`72 passed`); touched-file Ruff, format, and `git diff --check` passed.
 - Boundary: this proves local source composition and router admission only. It does not prove deployed production authority, parser/qualification run-identity continuity, real execution, scientific success, or promotion.
+
+## TASK-0213 complete decision refs in decision-bound final-input approval
+
+- Status: completed as a shared approval-gate repair with no real compute.
+- Implementation: decision-bound final-input approval now requires the ResearchDecisionPackage, MethodDecision, and ModelingDecision refs to be present and match the manifest context. ParameterDecisionSet refs were already required and checked against the manifest.
+- Validation: four missing-ref regressions passed; cross-engine final-input approval selectors passed (`34 passed`) across core, VASP, Gaussian, MD, and ML.
+- Boundary: this closes approval-reference completeness only. It does not prove that compilers resolve authority themselves, that all engines materialize native final bytes, that parser/qualification share canonical run identity, or that scientific backends are validated.

@@ -1082,3 +1082,10 @@ B:\Chem_Compute\.venv-main\Scripts\python.exe examples/campaign_queue_replay_dem
 - Result: focused integration `1 passed`; full router suite `72 passed`; Ruff, format, and diff checks passed.
 - Coverage: a temporary SQLite authority is reopened by `_configure_persistent_authority_from_environment`; the router reaches the handler for valid active decisions and blocks after the stored MethodDecision is revoked, with no extra handler call.
 - Evidence ceiling: source-backed local composition only. It does not establish deployed authority, run identity continuity through parser/qualification, real execution, scientific success, or capability promotion.
+
+## TEST-0793 TASK-0213 decision-bound approval requires complete decision refs
+
+- Commands: `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py --no-install packages\chem_compute_core\tests\test_final_input_approval.py packages\chem_compute_md\tests\test_domain_chain_preview.py packages\chem_compute_ml\tests\test_domain_chain_preview.py packages\chem_compute_vasp\tests\test_input_preview_compile.py packages\chem_compute_gaussian\tests\test_domain_chain_preview.py -k final_input_approval`; touched-file Ruff check; full-file Ruff format check; `tools\verify_repo_contracts.py`; `tools\check_text_files.py`; `git diff --check`.
+- Result: four targeted missing-ref cases passed; cross-engine final-input approval selectors passed (`34 passed`). Ruff check, repository contracts, text hygiene, and diff checks passed. Ruff format check reports the two touched Core files would reformat; this matches the pre-task `HEAD` baseline, and unrelated formatter-only changes were not retained.
+- Coverage: decision-bound approvals reject absent RDP, MethodDecision, or ModelingDecision refs; ParameterDecisionSet remains required by the existing shared gate and is validated against the manifest.
+- Evidence ceiling: local fixture/contract validation only. It does not prove authority dereference at every compiler entrypoint, native MD/ML byte materialization, real engine execution, scientific success, or promotion.

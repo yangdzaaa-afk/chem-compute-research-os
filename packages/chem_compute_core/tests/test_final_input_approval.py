@@ -8,7 +8,12 @@ from chem_compute_core.contracts import (
     EngineFamily,
     GateResult,
     GateStatus,
+    ScientificDecisionContext,
     Severity,
+)
+from chem_compute_core.input_manifest import (
+    compiled_input_file_binding,
+    issue_decision_bound_input_manifest,
 )
 
 import chem_compute_core as core
@@ -158,6 +163,83 @@ def test_final_input_approval_contract_is_versioned_exported_and_side_effect_fre
     assert decision.capability_promotion_performed is False
     assert decision.side_effect_level == "P0"
     assert core.evaluate_final_input_approval(request).approval_id == decision.approval_id
+
+
+@pytest.mark.parametrize(
+    ("field_name", "missing_value", "expected_blocker"),
+    [
+        (
+            "research_decision_package_ref",
+            None,
+            "compiled_input_manifest_research_decision_package_ref_required",
+        ),
+        (
+            "method_decision_ref",
+            None,
+            "compiled_input_manifest_method_decision_ref_required",
+        ),
+        (
+            "modeling_decision_ref",
+            None,
+            "compiled_input_manifest_modeling_decision_ref_required",
+        ),
+        (
+            "parameter_decision_set_refs",
+            [],
+            "missing_parameter_decision_set_refs",
+        ),
+    ],
+)
+def test_decision_bound_approval_requires_complete_decision_ref_group(
+    field_name: str,
+    missing_value: object,
+    expected_blocker: str,
+) -> None:
+    request = _request(engine_family=EngineFamily.MD)
+    context = ScientificDecisionContext(
+        research_decision_package_ref=request.research_decision_package_ref.ref_id,
+        research_decision_package_version=1,
+        research_decision_package_sha256="1" * 64,
+        method_decision_ref=request.method_decision_ref.ref_id,
+        method_decision_version=1,
+        method_decision_sha256="2" * 64,
+        modeling_decision_ref=request.modeling_decision_ref.ref_id,
+        modeling_decision_version=1,
+        modeling_decision_sha256="3" * 64,
+        parameter_decision_set_refs=tuple(
+            ref.ref_id for ref in request.parameter_decision_set_refs
+        ),
+        parameter_decision_set_versions=(1,),
+        parameter_decision_set_sha256=("4" * 64,),
+        task_graph_ref="task-graph.fixture",
+        task_center_admission_ref="admission.fixture",
+        state_center_snapshot_ref="snapshot.fixture",
+        state_center_snapshot_sha256="5" * 64,
+    )
+    manifest = issue_decision_bound_input_manifest(
+        engine_family=EngineFamily.MD,
+        candidate_ref=request.input_candidate_ref.ref_id,
+        decision_context=context,
+        files=[
+            compiled_input_file_binding(
+                relative_path="md-protocol.json",
+                role="md_compiled_protocol",
+                content=b"{}",
+            )
+        ],
+    )
+    bound_request = request.model_copy(
+        update={
+            "input_candidate_sha256": manifest.candidate_sha256,
+            "compiled_input_manifest": manifest,
+            field_name: missing_value,
+        }
+    )
+
+    decision = core.evaluate_final_input_approval(bound_request)
+
+    assert decision.approved is False
+    assert expected_blocker in decision.blockers
 
 
 @pytest.mark.parametrize(

@@ -878,7 +878,9 @@ def _validate_manifest_decision_bindings(
         "modeling_decision_ref": request.modeling_decision_ref,
     }
     for field_name, ref in expected.items():
-        if ref is not None and getattr(context, field_name) != ref.ref_id:
+        if ref is None:
+            blockers.append(f"compiled_input_manifest_{field_name}_required")
+        elif getattr(context, field_name) != ref.ref_id:
             blockers.append(f"compiled_input_manifest_{field_name}_mismatch")
     parameter_refs = [item.ref_id for item in request.parameter_decision_set_refs]
     if parameter_refs and list(context.parameter_decision_set_refs) != parameter_refs:
