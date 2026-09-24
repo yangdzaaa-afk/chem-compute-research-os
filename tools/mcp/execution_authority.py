@@ -28,6 +28,7 @@ DECISION_CONTEXT_FIELDS = (
     "parameter_decision_set_versions",
     "parameter_decision_set_sha256",
     "task_graph_ref",
+    "task_node_ref",
     "task_center_admission_ref",
     "state_center_snapshot_ref",
     "state_center_snapshot_sha256",
@@ -306,6 +307,7 @@ def readback_decision_authority(context: object) -> JsonDict:
         }
     expected_bindings = (
         "task_graph_ref",
+        "task_node_ref",
         "task_center_admission_ref",
         "state_center_snapshot_ref",
         "state_center_snapshot_sha256",

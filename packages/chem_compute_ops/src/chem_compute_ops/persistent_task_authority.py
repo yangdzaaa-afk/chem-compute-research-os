@@ -710,6 +710,47 @@ class PersistentExecutionAuthorityResolver:
             raise PersistentTaskAuthorityIntegrityError(
                 "task authority task graph reference mismatch"
             )
+        task_node_ref = context["task_node_ref"]
+        graph_nodes = graph_payload.get("nodes")
+        if not isinstance(graph_nodes, list):
+            raise PersistentTaskAuthorityIntegrityError(
+                "task authority TaskGraph nodes are missing"
+            )
+        matching_nodes = [
+            node
+            for node in graph_nodes
+            if isinstance(node, dict) and node.get("node_id") == task_node_ref
+        ]
+        if not matching_nodes:
+            raise PersistentTaskAuthorityIntegrityError(
+                "task node is missing from durable TaskGraph"
+            )
+        if len(matching_nodes) != 1:
+            raise PersistentTaskAuthorityIntegrityError(
+                "task node reference is ambiguous in durable TaskGraph"
+            )
+        task_node = matching_nodes[0]
+        if task_node.get("is_executable") is not True:
+            raise PersistentTaskAuthorityIntegrityError(
+                "selected TaskGraph node must be executable"
+            )
+        if task_node_ref not in snapshot.admission.task_node_refs:
+            raise PersistentTaskAuthorityIntegrityError(
+                "selected TaskGraph node is not admitted by TaskCenter"
+            )
+        expected_node_bindings = {
+            "research_decision_package_ref": context["research_decision_package_ref"],
+            "method_decision_ref": context["method_decision_ref"],
+            "modeling_decision_ref": context["modeling_decision_ref"],
+            "parameter_decision_set_refs": context["parameter_decision_set_refs"],
+        }
+        if any(
+            task_node.get(field_name) != expected_value
+            for field_name, expected_value in expected_node_bindings.items()
+        ):
+            raise PersistentTaskAuthorityIntegrityError(
+                "task node decision bindings do not match execution context"
+            )
         graph_context_fields = {
             "decision_authority_source": "decision_authority_source",
             "research_decision_package_version": "research_decision_package_version",
@@ -792,6 +833,10 @@ class PersistentExecutionAuthorityResolver:
             "decisions": decisions,
             "decision_consumption": decision_consumption.model_dump(mode="json"),
             "task_graph_ref": graph_id,
+            "task_node_ref": task_node_ref,
+            "task_ref_id": task_node.get("task_ref_id"),
+            "engine_family": task_node.get("engine_family"),
+            "owner_package": task_node.get("owner_package"),
             "task_center_admission_ref": snapshot.admission.admission_id,
             "state_center_snapshot_ref": expected_ref,
             "state_center_snapshot_sha256": snapshot.payload_sha256,

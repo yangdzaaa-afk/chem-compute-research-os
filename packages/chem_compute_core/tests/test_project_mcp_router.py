@@ -530,6 +530,7 @@ class _RouterTaskAuthorityFixture:
             ],
             "task_center_admission_ref": context["task_center_admission_ref"],
             "task_graph_ref": context["task_graph_ref"],
+            "task_node_ref": context["task_node_ref"],
             "state_center_snapshot_ref": context["state_center_snapshot_ref"],
             "state_center_snapshot_sha256": context["state_center_snapshot_sha256"],
         }
@@ -608,6 +609,7 @@ def _router_authority_context() -> dict[str, object]:
             )
         ],
         "task_graph_ref": "graph-1",
+        "task_node_ref": "node-1",
         "task_center_admission_ref": "admission-1",
         "state_center_snapshot_ref": "snapshot-1",
         "state_center_snapshot_sha256": "e" * 64,
@@ -778,6 +780,7 @@ class _PersistentRouterTaskAuthority:
             admission=SimpleNamespace(
                 admission_id=admission_id,
                 research_decision_package_ref="rdp-1",
+                task_node_refs=["node-1"],
             ),
             research_decision_package=SimpleNamespace(
                 model_dump=lambda **dump_kwargs: {"research_decision_package_id": "rdp-1"}
@@ -797,6 +800,21 @@ class _PersistentRouterTaskAuthority:
                     "parameter_decision_set_refs": ["params-1"],
                     "parameter_decision_set_versions": [1],
                     "parameter_decision_set_sha256": context["parameter_decision_set_sha256"],
+                    "nodes": [
+                        {
+                            "node_id": "node-1",
+                            "node_type": "engine_task_plan",
+                            "engine_family": "vasp",
+                            "owner_package": "chem_compute_vasp",
+                            "task_ref_id": "task-1",
+                            "task_ref_type": "vasp_task",
+                            "is_executable": True,
+                            "research_decision_package_ref": "rdp-1",
+                            "method_decision_ref": "method-1",
+                            "modeling_decision_ref": "model-1",
+                            "parameter_decision_set_refs": ["params-1"],
+                        }
+                    ],
                 }
             ),
             revision=3,
@@ -1067,6 +1085,7 @@ def test_compute_router_reads_real_sqlite_authority_after_resolver_rebuild(
         "parameter_decision_set_versions": [1],
         "parameter_decision_set_sha256": [hashes["parameter_decision_set"]],
         "task_graph_ref": task_graph.task_graph_id,
+        "task_node_ref": next(node.node_id for node in task_graph.nodes if node.is_executable),
         "task_center_admission_ref": admission.admission_id,
         "state_center_snapshot_ref": authority_snapshot_ref(admission.admission_id, 1),
         "state_center_snapshot_sha256": "",  # filled from the durable readback below
@@ -1115,6 +1134,21 @@ def test_compute_router_reads_real_sqlite_authority_after_resolver_rebuild(
             }
         )
         assert accepted["handler_executed"] is True
+        assert len(calls) == 1
+
+        unknown_node = dict(context)
+        unknown_node["task_node_ref"] = "node.unknown"
+        rejected_node = mcp_server.chem_compute_call_tool(
+            {
+                "server": "remote-cluster",
+                "tool": tool.name,
+                "decision_context": unknown_node,
+                "arguments": {},
+            }
+        )
+        assert rejected_node["status"] == "error"
+        assert rejected_node["handler_executed"] is False
+        assert rejected_node["error"]["code"] == "decision_authority_unresolved"
         assert len(calls) == 1
 
         rebuilt_decisions.revoke(

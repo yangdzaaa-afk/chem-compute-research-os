@@ -387,6 +387,7 @@ def mcp_tool_input_schema(server: str, tool: ToolSpec) -> JsonDict:
                 "items": {"type": "string", "pattern": "^[0-9a-fA-F]{64}$"},
             },
             "task_graph_ref": {"type": "string", "minLength": 1},
+            "task_node_ref": {"type": "string", "minLength": 1},
             "task_center_admission_ref": {"type": "string", "minLength": 1},
             "state_center_snapshot_ref": {"type": "string", "minLength": 1},
             "state_center_snapshot_sha256": {"type": "string", "pattern": "^[0-9a-fA-F]{64}$"},

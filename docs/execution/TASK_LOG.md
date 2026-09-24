@@ -1,5 +1,12 @@
 # Task Log
 
+## TASK-0214 execution MCP node admission
+
+- 状态：已完成源码级 `L2_capability_slice`；仅证明执行入口绑定持久权威中的一个已接纳、可执行 TaskGraph 节点，能力仍为候选/工程验证。
+- 实现：执行上下文必须提供 `task_node_ref`；同一 authority snapshot 中必须唯一存在该节点、TaskCenter 必须接纳它，且节点的 ResearchDecisionPackage、MethodDecision、ModelingDecision、ParameterDecisionSet 引用必须与调用上下文完全一致，否则在 handler 前拒绝。成功回执带回节点任务、引擎和 owner 引用。
+- 验证：`TEST-0794` 记录 16 个持久授权及路由器针对性测试通过；Ruff、格式、文本卫生、仓库契约与 diff 检查通过。
+- 边界：只使用本地持久化测试夹具和 fake handler；没有远程命令、调度器或引擎执行、共享存储写入、科学判定、claim release 或能力晋升。MCP 动作与节点语义映射、持久 submit/run/parser/qualification 连续性和真实后端验证仍待完成。
+
 ## PROM-T0034 Gaussian thermochemistry evidence package
 
 - 状态：已在当前源码完成 `L2_capability_slice` 实现；证据包合约为 `candidate`，无真实计算、科学结论、claim 或能力提升。

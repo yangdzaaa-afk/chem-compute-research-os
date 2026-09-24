@@ -89,6 +89,7 @@ def _context(snapshot_ref: str, digest: str) -> dict[str, object]:
         "parameter_decision_set_versions": [1],
         "parameter_decision_set_sha256": [hashes["parameter_decision_set"]],
         "task_graph_ref": "graph-1",
+        "task_node_ref": "node-1",
         "task_center_admission_ref": "admission-1",
         "state_center_snapshot_ref": snapshot_ref,
         "state_center_snapshot_sha256": digest,
@@ -102,6 +103,7 @@ def _resolver() -> tuple[PersistentExecutionAuthorityResolver, object]:
         admission=SimpleNamespace(
             admission_id="admission-1",
             research_decision_package_ref="rdp-1",
+            task_node_refs=["node-1"],
         ),
         research_decision_package=SimpleNamespace(
             model_dump=lambda **kwargs: {"research_decision_package_id": "rdp-1"}
@@ -121,6 +123,16 @@ def _resolver() -> tuple[PersistentExecutionAuthorityResolver, object]:
                 "parameter_decision_set_refs": ["params-1"],
                 "parameter_decision_set_versions": [1],
                 "parameter_decision_set_sha256": [hashes["parameter_decision_set"]],
+                "nodes": [
+                    {
+                        "node_id": "node-1",
+                        "is_executable": True,
+                        "research_decision_package_ref": "rdp-1",
+                        "method_decision_ref": "method-1",
+                        "modeling_decision_ref": "model-1",
+                        "parameter_decision_set_refs": ["params-1"],
+                    }
+                ],
             }
         ),
         revision=3,
@@ -215,6 +227,51 @@ def test_composite_resolver_rejects_task_graph_decision_authority_drift(
         resolver.resolve_execution_context(context)
 
 
+@pytest.mark.parametrize(
+    ("node", "match"),
+    [
+        (None, "task node is missing from durable TaskGraph"),
+        (
+            {
+                "node_id": "node-1",
+                "is_executable": False,
+                "research_decision_package_ref": "rdp-1",
+                "method_decision_ref": "method-1",
+                "modeling_decision_ref": "model-1",
+                "parameter_decision_set_refs": ["params-1"],
+            },
+            "must be executable",
+        ),
+        (
+            {
+                "node_id": "node-1",
+                "is_executable": True,
+                "research_decision_package_ref": "rdp-1",
+                "method_decision_ref": "method-1",
+                "modeling_decision_ref": "model-other",
+                "parameter_decision_set_refs": ["params-1"],
+            },
+            "task node decision bindings do not match",
+        ),
+    ],
+)
+def test_composite_resolver_rejects_invalid_task_node(
+    node: dict[str, object] | None,
+    match: str,
+) -> None:
+    resolver, snapshot = _resolver()
+    graph = snapshot.task_graph.model_dump()
+    graph["nodes"] = [] if node is None else [node]
+    snapshot.task_graph = SimpleNamespace(model_dump=lambda **kwargs: graph)
+    context = _context(
+        authority_snapshot_ref(snapshot.admission.admission_id, snapshot.revision),
+        snapshot.payload_sha256,
+    )
+
+    with pytest.raises(PersistentTaskAuthorityIntegrityError, match=match):
+        resolver.resolve_execution_context(context)
+
+
 def test_composite_resolver_rejects_fixture_projection_bindings() -> None:
     resolver, snapshot = _resolver()
     graph = snapshot.task_graph.model_dump()
@@ -251,6 +308,7 @@ def test_composite_resolver_rejects_snapshot_package_content_drift() -> None:
         admission=SimpleNamespace(
             admission_id="admission-1",
             research_decision_package_ref="rdp-1",
+            task_node_refs=["node-1"],
         ),
         research_decision_package=SimpleNamespace(
             model_dump=lambda **kwargs: {"research_decision_package_id": "rdp-1"}
@@ -270,6 +328,16 @@ def test_composite_resolver_rejects_snapshot_package_content_drift() -> None:
                 "parameter_decision_set_refs": ["params-1"],
                 "parameter_decision_set_versions": [1],
                 "parameter_decision_set_sha256": [hashes["parameter_decision_set"]],
+                "nodes": [
+                    {
+                        "node_id": "node-1",
+                        "is_executable": True,
+                        "research_decision_package_ref": "rdp-1",
+                        "method_decision_ref": "method-1",
+                        "modeling_decision_ref": "model-1",
+                        "parameter_decision_set_refs": ["params-1"],
+                    }
+                ],
             }
         ),
         revision=3,
