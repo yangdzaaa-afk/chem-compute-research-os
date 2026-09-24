@@ -415,6 +415,26 @@ class ScientificDecisionConsumption(BaseModel):
                 f"no parameter decision set applies to {engine_family.value}"
             )
 
+    def parameter_values_for_engine(self, engine_family: EngineFamily) -> dict[str, object]:
+        """Return the authoritative parameter values for one engine.
+
+        Duplicate keys are rejected when two parameter sets disagree.  The
+        returned mapping is a copy and cannot mutate the authority payload.
+        """
+        self.validate_for_engine(engine_family)
+        values: dict[str, object] = {}
+        for binding in self.parameter_decision_sets:
+            if binding.payload.get("domain") not in {engine_family.value, "structure"}:
+                continue
+            payload_values = binding.payload.get("parameter_values", {})
+            if not isinstance(payload_values, dict):
+                raise ValueError("parameter decision values must be a mapping")
+            for key, value in payload_values.items():
+                if key in values and values[key] != value:
+                    raise ValueError(f"conflicting authoritative parameter value: {key}")
+                values[str(key)] = value
+        return dict(values)
+
 
 class ScientificDecisionContext(BaseModel):
     """Immutable cross-engine binding for the four scientific decisions.

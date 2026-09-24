@@ -195,7 +195,17 @@ class VaspInputRenderingRequest(BaseModel):
                 modeling_decision_ref=self.modeling_decision_ref,
                 parameter_decision_set_refs=self.parameter_decision_set_refs,
             )
-            self.decision_context.require_decision_consumption(EngineFamily.VASP)
+            consumption = self.decision_context.require_decision_consumption(EngineFamily.VASP)
+            authoritative_values = consumption.parameter_values_for_engine(EngineFamily.VASP)
+            authoritative_incar = {
+                key.removeprefix("vasp.incar.").removeprefix("incar.").upper(): value
+                for key, value in authoritative_values.items()
+                if key.startswith(("vasp.incar.", "incar."))
+            }
+            if authoritative_incar and {
+                key: self.incar_tags[key] for key in authoritative_incar if key in self.incar_tags
+            } != authoritative_incar:
+                raise ValueError("VASP INCAR tags do not match authoritative parameter decisions")
         return self
 
 

@@ -144,3 +144,14 @@ def test_decision_consumption_rejects_context_hash_drift():
                 "method_decision_sha256": "f" * 64,
             }
         ).require_decision_consumption(EngineFamily.VASP)
+
+
+def test_decision_consumption_exposes_authoritative_engine_parameters():
+    context = _context()
+    consumption = ScientificDecisionConsumption.issue(
+        research_decision_package=_binding("research_decision_package", "rdp-1", 1, "a" * 64, {"research_decision_package_id": "rdp-1", "method_decision_ref": "method-1", "modeling_decision_ref": "model-1", "parameter_decision_set_refs": ["params-1"]}),
+        method_decision=_binding("method_decision", "method-1", 1, "b" * 64, {"method_decision_id": "method-1", "selected_workflow_ref": "workflow-1", "method_profile_ref": "vasp.profile.v1"}),
+        modeling_decision=_binding("modeling_decision", "model-1", 2, "c" * 64, {"modeling_decision_id": "model-1", "selected_workflow_ref": "workflow-1"}),
+        parameter_decision_sets=(_binding("parameter_decision_set", "params-1", 1, "d" * 64, {"parameter_decision_set_id": "params-1", "selected_workflow_ref": "workflow-1", "domain": "vasp", "parameter_values": {"incar.ENCUT": 520}}),),
+    )
+    assert consumption.parameter_values_for_engine(EngineFamily.VASP) == {"incar.ENCUT": 520}
