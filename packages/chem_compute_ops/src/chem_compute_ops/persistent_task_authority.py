@@ -11,6 +11,7 @@ from chem_compute_core.durable_state import (
     DurableStateWriteRequest,
     durable_state_payload_sha256,
 )
+from chem_compute_core.contracts import ScientificDecisionBinding, ScientificDecisionConsumption
 from chem_compute_core.state_center import (
     StateExplanationModel,
     StateTransitionRecordModel,
@@ -742,14 +743,51 @@ class PersistentExecutionAuthorityResolver:
             raise PersistentTaskAuthorityIntegrityError(
                 "decision authority package content does not match task snapshot"
             )
+        try:
+            decision_consumption = _decision_consumption_from_resolution(decisions)
+        except (TypeError, ValueError, KeyError) as exc:
+            raise PersistentTaskAuthorityIntegrityError(
+                "decision authority consumption binding is malformed"
+            ) from exc
         return {
             "decisions": decisions,
+            "decision_consumption": decision_consumption.model_dump(mode="json"),
             "task_graph_ref": graph_id,
             "task_center_admission_ref": snapshot.admission.admission_id,
             "state_center_snapshot_ref": expected_ref,
             "state_center_snapshot_sha256": snapshot.payload_sha256,
             "task_authority_revision": snapshot.revision,
         }
+
+
+def _decision_consumption_from_resolution(
+    decisions: dict[str, object],
+) -> ScientificDecisionConsumption:
+    def binding(kind: str, item: object) -> ScientificDecisionBinding:
+        if not isinstance(item, dict):
+            raise TypeError(f"missing {kind} decision binding")
+        record = item["record"]
+        return ScientificDecisionBinding(
+            decision_kind=kind,
+            decision_ref=getattr(record, "decision_ref"),
+            version=getattr(record, "version"),
+            content_sha256=getattr(record, "content_sha256"),
+            payload=getattr(record, "payload"),
+        )
+
+    parameter_items = decisions.get("parameter_decision_sets")
+    if not isinstance(parameter_items, list):
+        raise TypeError("parameter decision bindings are missing")
+    return ScientificDecisionConsumption.issue(
+        research_decision_package=binding(
+            "research_decision_package", decisions.get("research_decision_package")
+        ),
+        method_decision=binding("method_decision", decisions.get("method_decision")),
+        modeling_decision=binding("modeling_decision", decisions.get("modeling_decision")),
+        parameter_decision_sets=[
+            binding("parameter_decision_set", item) for item in parameter_items
+        ],
+    )
 
 
 def _typed_payload(

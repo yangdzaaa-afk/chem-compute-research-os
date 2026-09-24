@@ -22,6 +22,12 @@ class _DecisionResolver:
             decision_ref=kwargs["research_decision_package_ref"],
             version=kwargs["research_decision_package_version"],
             content_sha256=kwargs["research_decision_package_sha256"],
+            payload={
+                "research_decision_package_id": kwargs["research_decision_package_ref"],
+                "method_decision_ref": "method-1",
+                "modeling_decision_ref": "model-1",
+                "parameter_decision_set_refs": ["params-1"],
+            },
         )
         model = SimpleNamespace(
             model_dump=lambda **dump_kwargs: {
@@ -30,6 +36,43 @@ class _DecisionResolver:
         )
         return {
             "research_decision_package": {"record": record, "model": model},
+            "method_decision": {
+                "record": SimpleNamespace(
+                    decision_ref="method-1",
+                    version=1,
+                    content_sha256="b" * 64,
+                    payload={
+                        "method_decision_id": "method-1",
+                        "selected_workflow_ref": "workflow-1",
+                        "method_profile_ref": "vasp.profile.v1",
+                    },
+                )
+            },
+            "modeling_decision": {
+                "record": SimpleNamespace(
+                    decision_ref="model-1",
+                    version=1,
+                    content_sha256="c" * 64,
+                    payload={
+                        "modeling_decision_id": "model-1",
+                        "selected_workflow_ref": "workflow-1",
+                    },
+                )
+            },
+            "parameter_decision_sets": [
+                {
+                    "record": SimpleNamespace(
+                        decision_ref="params-1",
+                        version=1,
+                        content_sha256="d" * 64,
+                        payload={
+                            "parameter_decision_set_id": "params-1",
+                            "selected_workflow_ref": "workflow-1",
+                            "domain": "vasp",
+                        },
+                    )
+                }
+            ],
             "decisions": kwargs,
         }
 
