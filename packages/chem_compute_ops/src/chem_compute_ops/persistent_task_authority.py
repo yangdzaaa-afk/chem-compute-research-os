@@ -127,6 +127,11 @@ class PersistentTaskAuthority:
             transition=transition,
             explanation=explanation,
         )
+        component_revisions = self._require_persisted_snapshot_components(
+            admission=admission,
+            transition=transition,
+            explanation=explanation,
+        )
         payload = {
             "research_decision_package": package_payload,
             "campaign_spec": campaign_payload,
@@ -134,6 +139,7 @@ class PersistentTaskAuthority:
             "admission": admission.model_dump(mode="json"),
             "transition": transition.model_dump(mode="json"),
             "explanation": explanation.model_dump(mode="json"),
+            "component_revisions": component_revisions,
         }
         return self._write(
             scope=TASK_AUTHORITY_SNAPSHOT_SCOPE,
@@ -231,6 +237,17 @@ class PersistentTaskAuthority:
             "chem_compute_core.state_center",
             "StateExplanationModel",
         )
+        component_revisions = payload.get("component_revisions")
+        if not isinstance(component_revisions, dict) or set(component_revisions) != {
+            "admission",
+            "transition",
+            "explanation",
+        } or not all(
+            isinstance(value, int) and value >= 1 for value in component_revisions.values()
+        ):
+            raise PersistentTaskAuthorityIntegrityError(
+                "persistent authority component revisions are missing or malformed"
+            )
         _validate_snapshot_refs(
             package_payload=package.model_dump(mode="json"),
             campaign_payload=campaign.model_dump(mode="json"),
@@ -246,6 +263,12 @@ class PersistentTaskAuthority:
             admission=admission,
             transition=transition,
             explanation=explanation,
+        )
+        self._require_persisted_snapshot_components(
+            admission=admission,
+            transition=transition,
+            explanation=explanation,
+            component_revisions=component_revisions,
         )
         if admission.admission_id != admission_id:
             raise PersistentTaskAuthorityIntegrityError(
@@ -265,6 +288,81 @@ class PersistentTaskAuthority:
             revision=record.revision,
             payload_sha256=record.payload_sha256,
         )
+
+    def _require_persisted_snapshot_components(
+        self,
+        *,
+        admission: TaskCenterAdmissionRecordModel,
+        transition: StateTransitionRecordModel,
+        explanation: StateExplanationModel,
+        component_revisions: dict[str, int] | None = None,
+    ) -> dict[str, int]:
+        revisions = component_revisions or {}
+        persisted_admission = self.read_task_center_admission(
+            admission.admission_id, revision=revisions.get("admission")
+        )
+        if persisted_admission is None or _model_payload_without_fields(
+            persisted_admission, {"entered_at"}
+        ) != _model_payload_without_fields(admission, {"entered_at"}):
+            raise PersistentTaskAuthorityIntegrityError(
+                "authority snapshot TaskCenter admission is missing or divergent"
+            )
+        persisted_transition = self.read_state_transition(
+            transition.transition_id, revision=revisions.get("transition")
+        )
+        if persisted_transition is None or persisted_transition != transition:
+            raise PersistentTaskAuthorityIntegrityError(
+                "authority snapshot StateCenter transition is missing or divergent"
+            )
+        explanation_id = _state_explanation_entity_id(explanation)
+        persisted_explanation = self.read_state_explanation(
+            explanation_id, revision=revisions.get("explanation")
+        )
+        if persisted_explanation is None or persisted_explanation != explanation:
+            raise PersistentTaskAuthorityIntegrityError(
+                "authority snapshot StateCenter explanation is missing or divergent"
+            )
+        return {
+            "admission": self._read_component_revision(
+                scope=TASK_CENTER_SCOPE,
+                entity_id=admission.admission_id,
+                revision=revisions.get("admission"),
+            ),
+            "transition": self._read_component_revision(
+                scope=STATE_TRANSITION_SCOPE,
+                entity_id=transition.transition_id,
+                revision=revisions.get("transition"),
+            ),
+            "explanation": self._read_component_revision(
+                scope=STATE_EXPLANATION_SCOPE,
+                entity_id=explanation_id,
+                revision=revisions.get("explanation"),
+            ),
+        }
+
+    def _read_component_revision(
+        self, *, scope: str, entity_id: str, revision: int | None
+    ) -> int:
+        record = self._read(
+            scope=scope,
+            entity_id=entity_id,
+            schema_ref={
+                TASK_CENTER_SCOPE: TASK_CENTER_ADMISSION_SCHEMA,
+                STATE_TRANSITION_SCOPE: STATE_TRANSITION_SCHEMA,
+                STATE_EXPLANATION_SCOPE: STATE_EXPLANATION_SCHEMA,
+            }[scope],
+            object_type={
+                TASK_CENTER_SCOPE: "TaskCenterAdmissionRecordModel",
+                STATE_TRANSITION_SCOPE: "StateTransitionRecordModel",
+                STATE_EXPLANATION_SCOPE: "StateExplanationModel",
+            }[scope],
+            revision=revision,
+        )
+        if record is None:
+            raise PersistentTaskAuthorityIntegrityError(
+                "persistent authority component revision is missing"
+            )
+        return record.revision
 
     def write_research_decision_package(
         self,
@@ -318,6 +416,7 @@ class PersistentTaskAuthority:
         *,
         expected_revision: int = 0,
         recorded_at: datetime | None = None,
+        admission_entered_at: datetime | None = None,
     ) -> DurableStateWriteReceipt:
         package = _revalidate_model(
             request.research_decision_package,
@@ -335,6 +434,8 @@ class PersistentTaskAuthority:
                 "task center admission requires a persisted ResearchDecisionPackage"
             )
         admission = admit_task_graph_to_task_center(request)
+        if admission_entered_at is not None:
+            admission = admission.model_copy(update={"entered_at": admission_entered_at})
         payload = admission.model_dump(mode="json")
         return self._write(
             scope=TASK_CENTER_SCOPE,
@@ -349,12 +450,15 @@ class PersistentTaskAuthority:
     def read_task_center_admission(
         self,
         admission_id: str,
+        *,
+        revision: int | None = None,
     ) -> TaskCenterAdmissionRecordModel | None:
         record = self._read(
             scope=TASK_CENTER_SCOPE,
             entity_id=admission_id,
             schema_ref=TASK_CENTER_ADMISSION_SCHEMA,
             object_type="TaskCenterAdmissionRecordModel",
+            revision=revision,
         )
         if record is None:
             return None
@@ -385,12 +489,15 @@ class PersistentTaskAuthority:
             recorded_at=recorded_at,
         )
 
-    def read_state_transition(self, transition_id: str) -> StateTransitionRecordModel | None:
+    def read_state_transition(
+        self, transition_id: str, *, revision: int | None = None
+    ) -> StateTransitionRecordModel | None:
         record = self._read(
             scope=STATE_TRANSITION_SCOPE,
             entity_id=transition_id,
             schema_ref=STATE_TRANSITION_SCHEMA,
             object_type="StateTransitionRecordModel",
+            revision=revision,
         )
         if record is None:
             return None
@@ -438,12 +545,15 @@ class PersistentTaskAuthority:
             recorded_at=recorded_at,
         )
 
-    def read_state_explanation(self, entity_id: str) -> StateExplanationModel | None:
+    def read_state_explanation(
+        self, entity_id: str, *, revision: int | None = None
+    ) -> StateExplanationModel | None:
         record = self._read(
             scope=STATE_EXPLANATION_SCOPE,
             entity_id=entity_id,
             schema_ref=STATE_EXPLANATION_SCHEMA,
             object_type="StateExplanationModel",
+            revision=revision,
         )
         if record is None:
             return None
@@ -604,6 +714,34 @@ class PersistentExecutionAuthorityResolver:
             != context["research_decision_package_ref"]
         ):
             raise PersistentTaskAuthorityIntegrityError("admission package reference mismatch")
+        package_binding = decisions.get("research_decision_package")
+        if not isinstance(package_binding, dict):
+            raise PersistentTaskAuthorityIntegrityError(
+                "decision authority package binding is missing"
+            )
+        package_record = package_binding.get("record")
+        package_model = package_binding.get("model")
+        if (
+            getattr(package_record, "decision_ref", None)
+            != context["research_decision_package_ref"]
+            or getattr(package_record, "version", None)
+            != context["research_decision_package_version"]
+            or getattr(package_record, "content_sha256", None)
+            != context["research_decision_package_sha256"]
+        ):
+            raise PersistentTaskAuthorityIntegrityError(
+                "decision authority package binding does not match context"
+            )
+        package_dump = getattr(package_model, "model_dump", None)
+        snapshot_dump = getattr(snapshot.research_decision_package, "model_dump", None)
+        if (
+            not callable(package_dump)
+            or not callable(snapshot_dump)
+            or package_dump(mode="json") != snapshot_dump(mode="json")
+        ):
+            raise PersistentTaskAuthorityIntegrityError(
+                "decision authority package content does not match task snapshot"
+            )
         return {
             "decisions": decisions,
             "task_graph_ref": graph_id,
@@ -826,6 +964,13 @@ def _revalidate_state_explanation(explanation: StateExplanationModel) -> None:
 def _state_explanation_entity_id(explanation: StateExplanationModel) -> str:
     admission_id = explanation.metadata.get("admission_id")
     return f"{explanation.authoritative_ref}:{admission_id or 'unscoped'}"
+
+
+def _model_payload_without_fields(model: BaseModel, fields: set[str]) -> dict[str, Any]:
+    payload = model.model_dump(mode="json")
+    for field in fields:
+        payload.pop(field, None)
+    return payload
 
 
 __all__ = [

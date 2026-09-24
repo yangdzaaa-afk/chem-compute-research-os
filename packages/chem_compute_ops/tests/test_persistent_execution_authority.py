@@ -11,13 +11,27 @@ from chem_compute_ops.persistent_task_authority import (
 
 
 class _DecisionResolver:
-    def __init__(self, store: object) -> None:
+    def __init__(self, store: object, package_id: str = "rdp-1") -> None:
         self.store = store
         self.calls = 0
+        self.package_id = package_id
 
     def resolve_decision_bundle(self, **kwargs: object) -> dict[str, object]:
         self.calls += 1
-        return {"decisions": kwargs}
+        record = SimpleNamespace(
+            decision_ref=kwargs["research_decision_package_ref"],
+            version=kwargs["research_decision_package_version"],
+            content_sha256=kwargs["research_decision_package_sha256"],
+        )
+        model = SimpleNamespace(
+            model_dump=lambda **dump_kwargs: {
+                "research_decision_package_id": self.package_id
+            }
+        )
+        return {
+            "research_decision_package": {"record": record, "model": model},
+            "decisions": kwargs,
+        }
 
 
 class _TaskAuthority:
@@ -99,6 +113,35 @@ def test_composite_resolver_rejects_state_binding_drift(field: str) -> None:
     context[field] = "f" * 64 if field.endswith("sha256") else "wrong"
     with pytest.raises(PersistentTaskAuthorityIntegrityError):
         resolver.resolve_execution_context(context)
+
+
+def test_composite_resolver_rejects_snapshot_package_content_drift() -> None:
+    store = object()
+    snapshot = SimpleNamespace(
+        admission=SimpleNamespace(
+            admission_id="admission-1",
+            research_decision_package_ref="rdp-1",
+        ),
+        research_decision_package=SimpleNamespace(
+            model_dump=lambda **kwargs: {"research_decision_package_id": "rdp-1"}
+        ),
+        task_graph=SimpleNamespace(model_dump=lambda **kwargs: {"task_graph_id": "graph-1"}),
+        revision=3,
+        payload_sha256="e" * 64,
+    )
+    resolver = PersistentExecutionAuthorityResolver(
+        decision_resolver=_DecisionResolver(store, package_id="rdp-drift"),
+        task_authority=_TaskAuthority(store, snapshot),
+    )
+    with pytest.raises(
+        PersistentTaskAuthorityIntegrityError, match="package content"
+    ):
+        resolver.resolve_execution_context(
+            _context(
+                authority_snapshot_ref("admission-1", 3),
+                "e" * 64,
+            )
+        )
 
 
 def test_composite_resolver_rejects_split_store() -> None:

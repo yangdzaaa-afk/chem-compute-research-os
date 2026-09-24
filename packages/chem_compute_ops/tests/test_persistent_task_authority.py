@@ -87,7 +87,41 @@ def _bundle() -> tuple[
     return package, campaign, task_graph, admission, transition, build_state_explanation(transition)
 
 
-def _write_snapshot(authority, package, campaign, task_graph, admission, transition, explanation):
+def _write_snapshot(
+    authority,
+    package,
+    campaign,
+    task_graph,
+    admission,
+    transition,
+    explanation,
+    *,
+    expected_revision=0,
+):
+    authority.write_task_center_admission(
+        TaskCenterAdmissionRequest(
+            admission_id=admission.admission_id,
+            research_decision_package=package,
+            campaign_spec=campaign,
+            task_graph=task_graph,
+            research_decision_package_ref=admission.research_decision_package_ref,
+            campaign_ref=admission.campaign_ref,
+            task_graph_ref=admission.task_graph_ref,
+            task_node_refs=admission.task_node_refs,
+            node_payloads=campaign.domain_nodes,
+            authorization_ticket_refs=admission.authorization_ticket_refs,
+            artifact_expectation_refs=admission.artifact_expectation_refs,
+            provenance_expectation_refs=admission.provenance_expectation_refs,
+            evidence_expectation_refs=admission.evidence_expectation_refs,
+            requested_side_effect_level=admission.requested_side_effect_level,
+            qualification_ceiling=admission.qualification_ceiling,
+            operator=admission.operator,
+        ),
+        expected_revision=expected_revision,
+        admission_entered_at=admission.entered_at,
+    )
+    authority.write_state_transition(transition)
+    authority.write_state_explanation(explanation)
     return authority.write_authority_snapshot(
         research_decision_package=package,
         campaign_spec=campaign,
@@ -95,6 +129,7 @@ def _write_snapshot(authority, package, campaign, task_graph, admission, transit
         admission=admission,
         transition=transition,
         explanation=explanation,
+        expected_revision=expected_revision,
     )
 
 
@@ -154,6 +189,25 @@ def test_snapshot_requires_durable_package_and_has_replay_conflict(tmp_path) -> 
     assert conflict.status.value == "conflict"
 
 
+def test_snapshot_requires_independent_task_and_state_records(tmp_path) -> None:
+    authority = PersistentTaskAuthority(
+        store=SqliteDurableStateStore(database_path=tmp_path / "authority.sqlite3")
+    )
+    package, campaign, task_graph, admission, transition, explanation = _bundle()
+    authority.write_research_decision_package(package)
+    with pytest.raises(
+        PersistentTaskAuthorityIntegrityError, match="TaskCenter admission"
+    ):
+        authority.write_authority_snapshot(
+            research_decision_package=package,
+            campaign_spec=campaign,
+            task_graph=task_graph,
+            admission=admission,
+            transition=transition,
+            explanation=explanation,
+        )
+
+
 def test_forbidden_state_and_tamper_are_rejected(tmp_path) -> None:
     database_path = tmp_path / "authority.sqlite3"
     store = SqliteDurableStateStore(database_path=database_path)
@@ -194,24 +248,39 @@ def test_snapshot_revalidates_admission_state_transition_and_source_binding(tmp_
 
     forged_admission = admission.model_copy(update={"authorization_ticket_refs": []})
     with pytest.raises(PersistentTaskAuthorityIntegrityError, match="admission"):
-        _write_snapshot(
-            authority, package, campaign, task_graph, forged_admission, transition, explanation
+        authority.write_authority_snapshot(
+            research_decision_package=package,
+            campaign_spec=campaign,
+            task_graph=task_graph,
+            admission=forged_admission,
+            transition=transition,
+            explanation=explanation,
         )
 
     forbidden_payload = transition.model_dump()
     forbidden_payload["current_state"] = "final_success"
     forbidden_transition = StateTransitionRecordModel.model_construct(**forbidden_payload)
     with pytest.raises(PersistentTaskAuthorityIntegrityError, match="state"):
-        _write_snapshot(
-            authority, package, campaign, task_graph, admission, forbidden_transition, explanation
+        authority.write_authority_snapshot(
+            research_decision_package=package,
+            campaign_spec=campaign,
+            task_graph=task_graph,
+            admission=admission,
+            transition=forbidden_transition,
+            explanation=explanation,
         )
 
     forged_graph = task_graph.model_copy(update={"source_package_sha256": "0" * 64})
     with pytest.raises(
         PersistentTaskAuthorityIntegrityError, match="model failed canonical revalidation"
     ):
-        _write_snapshot(
-            authority, package, campaign, forged_graph, admission, transition, explanation
+        authority.write_authority_snapshot(
+            research_decision_package=package,
+            campaign_spec=campaign,
+            task_graph=forged_graph,
+            admission=admission,
+            transition=transition,
+            explanation=explanation,
         )
 
 
@@ -220,24 +289,20 @@ def test_authority_snapshot_ref_restores_immutable_revision_history(tmp_path) ->
     authority = PersistentTaskAuthority(store=SqliteDurableStateStore(database_path=database_path))
     package, campaign, task_graph, admission, transition, explanation = _bundle()
     authority.write_research_decision_package(package)
-    first = authority.write_authority_snapshot(
-        research_decision_package=package,
-        campaign_spec=campaign,
-        task_graph=task_graph,
-        admission=admission,
-        transition=transition,
-        explanation=explanation,
+    first = _write_snapshot(
+        authority, package, campaign, task_graph, admission, transition, explanation
     )
     updated_admission = admission.model_copy(
         update={"entered_at": admission.entered_at + timedelta(seconds=1)}
     )
-    second = authority.write_authority_snapshot(
-        research_decision_package=package,
-        campaign_spec=campaign,
-        task_graph=task_graph,
-        admission=updated_admission,
-        transition=transition,
-        explanation=explanation,
+    second = _write_snapshot(
+        authority,
+        package,
+        campaign,
+        task_graph,
+        updated_admission,
+        transition,
+        explanation,
         expected_revision=1,
     )
     assert first.record is not None and second.record is not None
