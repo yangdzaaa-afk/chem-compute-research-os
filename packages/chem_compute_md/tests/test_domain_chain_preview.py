@@ -745,8 +745,7 @@ def test_md_trajectory_index_blocks_unknown_unit_system() -> None:
 
 
 def test_md_final_input_approval_consumes_only_bound_core_decisions() -> None:
-    system_preview = _system_preview()
-    protocol_preview = _protocol_preview()
+    system_preview, protocol_preview = _protocol_preview_with_manifest()
     approval = _final_input_approval(system_preview, protocol_preview)
 
     accepted = md.validate_md_final_input_approval(
@@ -785,11 +784,22 @@ def test_md_final_input_approval_consumes_only_bound_core_decisions() -> None:
     assert blocked.status == GateStatus.BLOCKED
     assert "missing_structure_gate:core.structure.topology.v1" in blocked.blockers
     assert mismatched.status == GateStatus.FAIL
-    assert "final_input_approval_candidate_mismatch" in mismatched.blockers
+    assert "invalid_md_input_candidate" in mismatched.blockers
     assert changed_content.status == GateStatus.FAIL
-    assert "final_input_approval_candidate_content_mismatch" in changed_content.blockers
+    assert "md_compiled_input_manifest_content_mismatch" in changed_content.blockers
     assert changed_system.status == GateStatus.FAIL
-    assert "final_input_approval_candidate_content_mismatch" in changed_system.blockers
+    assert "md_compiled_input_manifest_content_mismatch" in changed_system.blockers
+
+    unbound_system = _system_preview()
+    unbound_protocol = _protocol_preview()
+    unbound_approval = _final_input_approval(unbound_system, unbound_protocol)
+    unbound = md.validate_md_final_input_approval(
+        unbound_system,
+        unbound_protocol,
+        unbound_approval,
+    )
+    assert unbound.status == GateStatus.FAIL
+    assert "md_compiled_input_manifest_required" in unbound.blockers
 
 
 def test_md_decision_bound_manifest_is_required_when_protocol_is_decision_bound() -> None:

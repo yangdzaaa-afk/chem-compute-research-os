@@ -319,29 +319,7 @@ def compile_md_protocol_preview(
     protocol_preview_id = f"{request.request_id}.preview"
     decision_bound_input_manifest = None
     if request.decision_context is not None:
-        compiled_payload = json.dumps(
-            {
-                "system_preview": request.system_preparation_preview.model_dump(mode="json"),
-                "backend_preview": request.backend_preview.model_dump(mode="json"),
-                "protocol": {
-                    "force_field_ref": request.force_field_ref,
-                    "ensemble": request.ensemble,
-                    "temperature_k": request.temperature_k,
-                    "pressure_bar": request.pressure_bar,
-                    "timestep_fs": request.timestep_fs,
-                    "duration_ps": request.duration_ps,
-                    "analysis_targets": list(request.analysis_targets),
-                    "trajectory_expectations": [
-                        item.model_dump(mode="json")
-                        for item in request.trajectory_expectations
-                    ],
-                    "resource_envelope": request.resource_envelope.model_dump(mode="json"),
-                },
-            },
-            ensure_ascii=True,
-            sort_keys=True,
-            separators=(",", ":"),
-        ).encode("utf-8")
+        compiled_payload = _compiled_input_bytes(request)
         decision_bound_input_manifest = issue_decision_bound_input_manifest(
             engine_family=EngineFamily.MD,
             candidate_ref=protocol_preview_id,
@@ -403,6 +381,72 @@ def compile_md_protocol_preview(
         next_actions=_next_actions(blockers),
         materialization_preview_ready=not blockers,
         source_refs=list(request.source_refs),
+    )
+
+
+def _compiled_input_bytes(
+    request: MdProtocolPreviewRequest,
+    *,
+    system_preview: MdSystemPreparationPreview | None = None,
+) -> bytes:
+    return json.dumps(
+        {
+            "system_preview": (
+                system_preview or request.system_preparation_preview
+            ).model_dump(mode="json"),
+            "protocol": {
+                "force_field_ref": request.force_field_ref,
+                "ensemble": request.ensemble,
+                "temperature_k": request.temperature_k,
+                "pressure_bar": request.pressure_bar,
+                "timestep_fs": request.timestep_fs,
+                "duration_ps": request.duration_ps,
+                "analysis_targets": list(request.analysis_targets),
+                "trajectory_expectations": [
+                    item.model_dump(mode="json")
+                    for item in request.trajectory_expectations
+                ],
+                "resource_envelope": request.resource_envelope.model_dump(mode="json"),
+            }
+        },
+        ensure_ascii=True,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+
+
+def decision_bound_manifest_for_protocol(
+    system_preview: MdSystemPreparationPreview,
+    protocol_preview: MdProtocolPreviewPackage,
+) -> DecisionBoundInputManifest:
+    manifest = protocol_preview.decision_bound_input_manifest
+    if manifest is None:
+        raise MdQualificationBoundaryError("MD decision-bound input manifest is required")
+    request = MdProtocolPreviewRequest.model_construct(
+        request_id=protocol_preview.request_id,
+        system_preparation_preview=None,
+        backend_preview=None,
+        force_field_ref=protocol_preview.force_field_ref,
+        ensemble=protocol_preview.ensemble,
+        temperature_k=protocol_preview.temperature_k,
+        pressure_bar=protocol_preview.pressure_bar,
+        timestep_fs=protocol_preview.timestep_fs,
+        duration_ps=protocol_preview.duration_ps,
+        resource_envelope=protocol_preview.resource_envelope,
+        trajectory_expectations=protocol_preview.trajectory_expectations,
+        analysis_targets=protocol_preview.analysis_targets,
+    )
+    return issue_decision_bound_input_manifest(
+        engine_family=EngineFamily.MD,
+        candidate_ref=protocol_preview.protocol_preview_id,
+        decision_context=manifest.decision_context,
+        files=(
+            compiled_input_file_binding(
+                relative_path="md-protocol-preview.json",
+                role="md_compiled_protocol",
+                content=_compiled_input_bytes(request, system_preview=system_preview),
+            ),
+        ),
     )
 
 

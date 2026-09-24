@@ -8,7 +8,10 @@ from chem_compute_core.final_input_approval import (
 )
 from pydantic import ValidationError
 
-from chem_compute_md.protocol_compile import MdProtocolPreviewPackage
+from chem_compute_md.protocol_compile import (
+    MdProtocolPreviewPackage,
+    decision_bound_manifest_for_protocol,
+)
 from chem_compute_md.system_prepare import MdSystemPreparationPreview
 
 
@@ -45,6 +48,17 @@ def validate_md_final_input_approval(
         ),
         input_candidate_sha256=candidate_sha256,
     )
+    if manifest is None:
+        return _binding_gate(["md_compiled_input_manifest_required"], base_gate=gate)
+    try:
+        expected_manifest = decision_bound_manifest_for_protocol(
+            checked_system,
+            checked_protocol,
+        )
+    except (TypeError, ValueError):
+        return _binding_gate(["md_compiled_input_manifest_unrecomputable"], base_gate=gate)
+    if manifest != expected_manifest:
+        return _binding_gate(["md_compiled_input_manifest_content_mismatch"], base_gate=gate)
     if gate.status != GateStatus.PASS or decision is None:
         return gate
 
@@ -53,11 +67,10 @@ def validate_md_final_input_approval(
     )
     request = checked_decision.request
     blockers: list[str] = []
-    if manifest is not None:
-        if request.compiled_input_manifest is None:
-            blockers.append("md_compiled_input_manifest_required")
-        elif request.compiled_input_manifest != manifest:
-            blockers.append("md_compiled_input_manifest_mismatch")
+    if request.compiled_input_manifest is None:
+        blockers.append("md_compiled_input_manifest_required")
+    elif request.compiled_input_manifest != manifest:
+        blockers.append("md_compiled_input_manifest_mismatch")
     if checked_protocol.system_preview_ref != checked_system.preview_id:
         blockers.append("md_system_protocol_preview_mismatch")
     _compare_ref_id(

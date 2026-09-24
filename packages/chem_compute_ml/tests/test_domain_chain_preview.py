@@ -207,7 +207,15 @@ def _final_input_approval(
         "ref_id": preview.preview_id,
         "ref_type": "ml_input_object_preview",
     }
-    payload["input_candidate_sha256"] = core.final_input_candidate_sha256(preview)
+    if preview.decision_bound_input_manifest is not None:
+        payload["input_candidate_sha256"] = (
+            preview.decision_bound_input_manifest.candidate_sha256
+        )
+        payload["compiled_input_manifest"] = (
+            preview.decision_bound_input_manifest.model_dump(mode="json")
+        )
+    else:
+        payload["input_candidate_sha256"] = core.final_input_candidate_sha256(preview)
     old_canonical_ref = payload["canonical_object_ref"]["ref_id"]
     old_coordinate_ref = payload["coordinate_set_ref"]["ref_id"]
     payload["canonical_object_ref"] = preview.canonical_object_ref.model_dump(mode="json")
@@ -216,6 +224,14 @@ def _final_input_approval(
         preview.research_decision_package_ref
     )
     payload["method_decision_ref"]["ref_id"] = preview.method_decision_ref
+    payload["modeling_decision_ref"] = {
+        "ref_id": preview.modeling_decision_ref,
+        "ref_type": "modeling_decision",
+    }
+    payload["parameter_decision_set_refs"] = [
+        {"ref_id": ref, "ref_type": "parameter_decision_set"}
+        for ref in preview.parameter_decision_set_refs
+    ]
     payload["method_profile_ref"]["ref_id"] = preview.method_profile_ref
     payload["method_profile_engine_family"] = preview.method_profile_engine_family.value
     payload["method_profile_sha256"] = preview.method_profile_sha256
@@ -552,7 +568,7 @@ def test_ml_active_learning_blocks_campaign_tasks_without_uncertainty() -> None:
 
 
 def test_ml_final_input_approval_consumes_only_bound_core_decisions() -> None:
-    preview = _input_preview()
+    preview = _decision_bound_input_preview()
     approval = _final_input_approval(preview)
 
     accepted = ml.validate_ml_final_input_approval(preview, approval)
@@ -583,11 +599,16 @@ def test_ml_final_input_approval_consumes_only_bound_core_decisions() -> None:
     assert blocked.status == GateStatus.BLOCKED
     assert "missing_method_decision_ref" in blocked.blockers
     assert mismatched.status == GateStatus.FAIL
-    assert "final_input_approval_candidate_mismatch" in mismatched.blockers
+    assert "invalid_ml_input_candidate" in mismatched.blockers
     assert changed_content.status == GateStatus.FAIL
-    assert "final_input_approval_candidate_content_mismatch" in changed_content.blockers
+    assert "ml_compiled_input_manifest_content_mismatch" in changed_content.blockers
     assert changed_dataset.status == GateStatus.FAIL
-    assert "final_input_approval_candidate_content_mismatch" in changed_dataset.blockers
+    assert "ml_compiled_input_manifest_content_mismatch" in changed_dataset.blockers
+
+    unbound_preview = _input_preview()
+    unbound = ml.validate_ml_final_input_approval(unbound_preview, None)
+    assert unbound.status == GateStatus.FAIL
+    assert "ml_compiled_input_manifest_required" in unbound.blockers
 
 
 def test_ml_decision_bound_manifest_is_required_when_preview_is_decision_bound() -> None:

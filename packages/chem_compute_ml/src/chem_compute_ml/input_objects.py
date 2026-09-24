@@ -206,22 +206,7 @@ def prepare_ml_input_object_preview(
     preview_id = f"{request.request_id}.preview"
     decision_bound_input_manifest = None
     if request.decision_context is not None:
-        compiled_payload = json.dumps(
-            {
-                "research_question_ref": request.research_question_ref,
-                "canonical_object_ref": request.canonical_object_ref.model_dump(mode="json"),
-                "coordinate_set_ref": request.coordinate_set_ref.model_dump(mode="json"),
-                "dataset_snapshot": request.dataset_snapshot.model_dump(mode="json"),
-                "target_spec": request.target_spec,
-                "feature_spec": request.feature_spec,
-                "split_spec": request.split_spec,
-                "benchmark_suite_ref": request.benchmark_suite_ref,
-            },
-            default=_json_default,
-            ensure_ascii=True,
-            sort_keys=True,
-            separators=(",", ":"),
-        ).encode("utf-8")
+        compiled_payload = _compiled_input_bytes(request)
         decision_bound_input_manifest = issue_decision_bound_input_manifest(
             engine_family=EngineFamily.ML,
             candidate_ref=preview_id,
@@ -261,6 +246,66 @@ def prepare_ml_input_object_preview(
         input_object_ready=not blockers,
         source_refs=list(request.source_refs),
         decision_bound_input_manifest=decision_bound_input_manifest,
+    )
+
+
+def _compiled_input_bytes(request: MlInputObjectPreviewRequest) -> bytes:
+    return json.dumps(
+        {
+            "research_question_ref": request.research_question_ref,
+            "canonical_object_ref": request.canonical_object_ref.model_dump(mode="json"),
+            "coordinate_set_ref": request.coordinate_set_ref.model_dump(mode="json"),
+            "dataset_snapshot": request.dataset_snapshot.model_dump(mode="json"),
+            "target_spec": request.target_spec,
+            "feature_spec": request.feature_spec,
+            "split_spec": request.split_spec,
+            "benchmark_suite_ref": request.benchmark_suite_ref,
+        },
+        default=_json_default,
+        ensure_ascii=True,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+
+
+def decision_bound_manifest_for_preview(
+    preview: MlInputObjectPreview,
+) -> DecisionBoundInputManifest:
+    manifest = preview.decision_bound_input_manifest
+    if manifest is None:
+        raise MlQualificationBoundaryError("ML decision-bound input manifest is required")
+    return issue_decision_bound_input_manifest(
+        engine_family=EngineFamily.ML,
+        candidate_ref=preview.preview_id,
+        decision_context=manifest.decision_context,
+        files=(
+            compiled_input_file_binding(
+                relative_path="ml-input-preview.json",
+                role="ml_compiled_input_object",
+                content=_compiled_input_bytes(
+                    MlInputObjectPreviewRequest(
+                        request_id=preview.request_id,
+                        research_decision_package_ref=preview.research_decision_package_ref,
+                        research_question_ref=preview.research_question_ref,
+                        task_graph_ref=preview.task_graph_ref,
+                        task_family_decision=preview.task_family,
+                        canonical_object_ref=preview.canonical_object_ref,
+                        coordinate_set_ref=preview.coordinate_set_ref,
+                        method_decision_ref=preview.method_decision_ref,
+                        modeling_decision_ref=preview.modeling_decision_ref,
+                        parameter_decision_set_refs=preview.parameter_decision_set_refs,
+                        method_profile_ref=preview.method_profile_ref,
+                        method_profile_sha256=preview.method_profile_sha256,
+                        dataset_snapshot=preview.dataset_snapshot,
+                        target_spec=preview.target_spec,
+                        feature_spec=preview.feature_spec,
+                        split_spec=preview.split_spec,
+                        benchmark_suite_ref=preview.benchmark_suite_ref,
+                        decision_context=manifest.decision_context,
+                    )
+                ),
+            ),
+        ),
     )
 
 

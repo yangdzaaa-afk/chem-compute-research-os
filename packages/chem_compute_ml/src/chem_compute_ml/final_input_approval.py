@@ -8,7 +8,10 @@ from chem_compute_core.final_input_approval import (
 )
 from pydantic import ValidationError
 
-from chem_compute_ml.input_objects import MlInputObjectPreview
+from chem_compute_ml.input_objects import (
+    MlInputObjectPreview,
+    decision_bound_manifest_for_preview,
+)
 
 
 def validate_ml_final_input_approval(
@@ -37,6 +40,14 @@ def validate_ml_final_input_approval(
         ),
         input_candidate_sha256=candidate_sha256,
     )
+    if manifest is None:
+        return _binding_gate(["ml_compiled_input_manifest_required"], base_gate=gate)
+    try:
+        expected_manifest = decision_bound_manifest_for_preview(checked_preview)
+    except (TypeError, ValueError):
+        return _binding_gate(["ml_compiled_input_manifest_unrecomputable"], base_gate=gate)
+    if manifest != expected_manifest:
+        return _binding_gate(["ml_compiled_input_manifest_content_mismatch"], base_gate=gate)
     if gate.status != GateStatus.PASS or decision is None:
         return gate
 
@@ -45,11 +56,10 @@ def validate_ml_final_input_approval(
     )
     request = checked_decision.request
     blockers: list[str] = []
-    if manifest is not None:
-        if request.compiled_input_manifest is None:
-            blockers.append("ml_compiled_input_manifest_required")
-        elif request.compiled_input_manifest != manifest:
-            blockers.append("ml_compiled_input_manifest_mismatch")
+    if request.compiled_input_manifest is None:
+        blockers.append("ml_compiled_input_manifest_required")
+    elif request.compiled_input_manifest != manifest:
+        blockers.append("ml_compiled_input_manifest_mismatch")
     if request.canonical_object_ref != checked_preview.canonical_object_ref:
         blockers.append("ml_canonical_object_mismatch")
     if request.coordinate_set_ref != checked_preview.coordinate_set_ref:
