@@ -110,8 +110,20 @@ def _input_preview() -> ml.MlInputObjectPreview:
 
 
 def _decision_bound_input_preview(
-    *, benchmark_suite_ref: str = "benchmark-suite.ml.fixture"
+    *,
+    benchmark_suite_ref: str = "benchmark-suite.ml.fixture",
+    modeling_data_model: dict[str, object] | None = None,
+    method_profile_ref: str = "ml.fixture.active-learning.v1@1.0.0",
 ) -> ml.MlInputObjectPreview:
+    modeling_payload = {
+        "modeling_decision_id": "modeling-decision.ml.screen.fixture",
+        "selected_workflow_ref": "workflow.ml.screen.fixture",
+        "ml_data_model": modeling_data_model
+        or {
+            "dataset_ref": "dataset.ml.screen.fixture",
+            "split_ref": "split.ml.screen.fixture",
+        },
+    }
     context = ScientificDecisionContext(
         research_decision_package_ref="rdp.ml.screen.fixture",
         research_decision_package_version=1,
@@ -144,10 +156,7 @@ def _decision_bound_input_preview(
             "modeling_decision",
             "modeling-decision.ml.screen.fixture",
             1,
-            {
-                "modeling_decision_id": "modeling-decision.ml.screen.fixture",
-                "selected_workflow_ref": "workflow.ml.screen.fixture",
-            },
+            modeling_payload,
         ),
         parameter_decision_set_refs=("parameter-decision-set.ml.screen.fixture",),
         parameter_decision_set_versions=(1,),
@@ -197,10 +206,7 @@ def _decision_bound_input_preview(
                 decision_ref="modeling-decision.ml.screen.fixture",
                 version=1,
                 content_sha256="c" * 64,
-                payload={
-                    "modeling_decision_id": "modeling-decision.ml.screen.fixture",
-                    "selected_workflow_ref": "workflow.ml.screen.fixture",
-                },
+                payload=modeling_payload,
             ),
             parameter_decision_sets=(
                 _resolved_decision_binding(
@@ -238,7 +244,7 @@ def _decision_bound_input_preview(
             method_decision_ref="method-decision.ml.screen.fixture",
             modeling_decision_ref="modeling-decision.ml.screen.fixture",
             parameter_decision_set_refs=["parameter-decision-set.ml.screen.fixture"],
-            method_profile_ref="ml.fixture.active-learning.v1@1.0.0",
+            method_profile_ref=method_profile_ref,
             method_profile_sha256="a" * 64,
             dataset_snapshot=_dataset_snapshot(),
             target_spec={"column": "target", "unit": "eV", "optimization_direction": "minimize"},
@@ -694,3 +700,24 @@ def test_ml_decision_bound_manifest_is_required_when_preview_is_decision_bound()
 def test_ml_input_consumes_authoritative_benchmark_parameter() -> None:
     with pytest.raises(ValidationError, match="benchmark_suite_ref does not match authoritative"):
         _decision_bound_input_preview(benchmark_suite_ref="benchmark-suite.ml.other")
+
+
+def test_ml_input_rejects_method_profile_drift_from_authoritative_decision() -> None:
+    with pytest.raises(ValidationError, match="method_profile_ref does not match authoritative"):
+        _decision_bound_input_preview(method_profile_ref="ml.fixture.other.v1@1.0.0")
+
+
+def test_ml_compiled_input_bytes_bind_full_scientific_decision_consumption() -> None:
+    original = _decision_bound_input_preview()
+    changed_modeling = _decision_bound_input_preview(
+        modeling_data_model={
+            "dataset_ref": "dataset.ml.screen.fixture",
+            "split_ref": "split.ml.screen.changed",
+        }
+    )
+
+    original_manifest = original.decision_bound_input_manifest
+    changed_manifest = changed_modeling.decision_bound_input_manifest
+    assert original_manifest is not None
+    assert changed_manifest is not None
+    assert original_manifest.files[0].content_sha256 != changed_manifest.files[0].content_sha256

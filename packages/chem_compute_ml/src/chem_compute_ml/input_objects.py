@@ -86,6 +86,13 @@ class MlInputObjectPreviewRequest(BaseModel):
                 parameter_decision_set_refs=self.parameter_decision_set_refs,
             )
             consumption = self.decision_context.require_decision_consumption(EngineFamily.ML)
+            authoritative_method_profile = consumption.method_decision.payload.get(
+                "method_profile_ref"
+            )
+            if authoritative_method_profile != self.method_profile_ref:
+                raise MlQualificationBoundaryError(
+                    "ML method_profile_ref does not match authoritative method decision"
+                )
             authoritative_values = consumption.parameter_values_for_engine(EngineFamily.ML)
             authoritative_benchmark = authoritative_values.get("ml.benchmark_suite_ref")
             if (
@@ -260,6 +267,13 @@ def _compiled_input_bytes(request: MlInputObjectPreviewRequest) -> bytes:
             "feature_spec": request.feature_spec,
             "split_spec": request.split_spec,
             "benchmark_suite_ref": request.benchmark_suite_ref,
+            "scientific_decision_consumption": (
+                request.decision_context.require_decision_consumption(EngineFamily.ML).model_dump(
+                    mode="json"
+                )
+                if request.decision_context is not None
+                else None
+            ),
         },
         default=_json_default,
         ensure_ascii=True,

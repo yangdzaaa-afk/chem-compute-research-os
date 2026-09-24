@@ -3786,6 +3786,13 @@
 - Boundary: this binds selected parameter values for two preview paths; it does not prove final materialization, long MD sampling, independent ML evaluation, scientific success, claim release, or production readiness.
 - Validation: affected MD/ML suites passed (`22 passed`); focused drift tests passed (`2 passed, 20 deselected`); touched Ruff and `git diff --check` passed.
 
+## TASK-0212 ML decision-to-input byte binding checkpoint
+
+- Status: completed as a no-real-compute ML input contract repair. Decision-bound ML input compilation now rejects a method-profile ref that differs from the resolved MethodDecision and includes the validated four-decision consumption snapshot in `ml-input-preview.json`; final-input approval recomputes the same content digest from that bound snapshot.
+- Outcome: changing the ModelingDecision `ml_data_model` payload changes the compiled-input byte hash. Existing benchmark parameter drift remains rejected before manifest issuance.
+- Boundary: this binds decision payloads and the declared method/benchmark values, but the design leaves `ml_data_model` as an open dictionary; dataset/feature/split subfield mapping is not claimed. No training execution entrypoint, final-input materialization, scientific validation, claim release, or production promotion was added.
+- Validation: focused ML domain-chain tests and package tests, touched-file Ruff/compile checks, repository contracts, and diff check recorded in the commit.
+
 ## TASK-0212 Gaussian authoritative parameter consumption checkpoint
 
 - Status: completed as a no-real-compute input contract repair. Gaussian GJF rendering now compares declared method, basis, solvent, and job-keyword values against the resolved Gaussian parameter decision when a full decision context is present.
