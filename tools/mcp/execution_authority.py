@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from contextlib import contextmanager
 from contextvars import ContextVar
+from copy import deepcopy
 from typing import Any
 
 JsonDict = dict[str, Any]
@@ -77,6 +78,9 @@ def configured_task_authority_resolver() -> object | None:
 _SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 _ACTIVE_DECISION_CONTEXT: ContextVar[object | None] = ContextVar(
     "chem_compute_active_decision_context", default=None
+)
+_ACTIVE_DECISION_AUTHORITY_RECEIPT: ContextVar[JsonDict | None] = ContextVar(
+    "chem_compute_active_decision_authority_receipt", default=None
 )
 _INTERNAL_EXECUTION_SCOPE: ContextVar[bool] = ContextVar(
     "chem_compute_internal_execution_scope", default=False
@@ -326,8 +330,14 @@ def readback_decision_authority(context: object) -> JsonDict:
     }
 
 
-def authority_error(context: object, *, require_readback: bool = False) -> JsonDict | None:
-    readback = readback_decision_authority(context) if require_readback else None
+def authority_error(
+    context: object,
+    *,
+    require_readback: bool = False,
+    readback: JsonDict | None = None,
+) -> JsonDict | None:
+    if require_readback and readback is None:
+        readback = readback_decision_authority(context)
     missing, invalid = validate_decision_context(context)
     if require_readback and (readback is None or not readback.get("ok")):
         return {
@@ -366,17 +376,26 @@ def active_decision_context() -> object | None:
     return _ACTIVE_DECISION_CONTEXT.get()
 
 
+def active_decision_authority_receipt() -> JsonDict | None:
+    receipt = _ACTIVE_DECISION_AUTHORITY_RECEIPT.get()
+    return deepcopy(receipt) if receipt is not None else None
+
+
 def internal_execution_scope_active() -> bool:
     return _INTERNAL_EXECUTION_SCOPE.get()
 
 
 @contextmanager
-def decision_authority_scope(context: object):
-    token = _ACTIVE_DECISION_CONTEXT.set(context)
+def decision_authority_scope(context: object, receipt: JsonDict | None = None):
+    context_token = _ACTIVE_DECISION_CONTEXT.set(context)
+    receipt_token = _ACTIVE_DECISION_AUTHORITY_RECEIPT.set(
+        deepcopy(receipt) if receipt is not None else None
+    )
     try:
         yield
     finally:
-        _ACTIVE_DECISION_CONTEXT.reset(token)
+        _ACTIVE_DECISION_AUTHORITY_RECEIPT.reset(receipt_token)
+        _ACTIVE_DECISION_CONTEXT.reset(context_token)
 
 
 @contextmanager

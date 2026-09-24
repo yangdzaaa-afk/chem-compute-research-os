@@ -1,5 +1,12 @@
 # Task Log
 
+## TASK-0212 single-snapshot authority handoff
+
+- Status: completed as a no-real-compute router authority checkpoint within the in-progress decision-authority capability slice.
+- Implementation: the outer router now resolves authority once and scopes the verified receipt into the call chain; `invoke_mcp_tool` reuses that receipt instead of performing a second read. Handlers can retrieve a defensive copy containing the persisted decision consumption and admitted task-node binding.
+- Validation: `TEST-0795` records the full project MCP router file (`72 passed`), touched Ruff/format/compile, text hygiene, repository contracts, and diff checks.
+- Boundary: this prevents duplicate-snapshot/TOCTOU behavior and makes the verified decisions available to handlers; it does not yet make every engine compiler consume them, persist execution-stage receipts, validate scientific results, release claims, or promote production capability.
+
 ## TASK-0214 execution MCP node admission
 
 - 状态：已完成源码级 `L2_capability_slice`；仅证明执行入口绑定持久权威中的一个已接纳、可执行 TaskGraph 节点，能力仍为候选/工程验证。

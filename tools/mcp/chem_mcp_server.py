@@ -60,6 +60,7 @@ from chem_mcp_shared import (
 )
 from execution_authority import (
     DECISION_CONTEXT_FIELDS,
+    active_decision_authority_receipt,
     active_decision_context,
     authority_error,
     configure_decision_authority_resolver,
@@ -68,6 +69,7 @@ from execution_authority import (
     execution_authority_required,
     internal_execution_scope,
     internal_execution_scope_active,
+    readback_decision_authority,
 )
 from mcp.server import InitializationOptions, NotificationOptions, Server
 from mcp.server.stdio import stdio_server
@@ -604,6 +606,7 @@ def invoke_mcp_tool(
                 expected_fields=mcp_expected_fields(tool.input_schema),
             ),
         }
+    authority_receipt = active_decision_authority_receipt()
     if (
         execution_authority_required(
             server=server,
@@ -612,7 +615,13 @@ def invoke_mcp_tool(
         )
         and not internal_execution_scope_active()
     ):
-        error = authority_error(effective_decision_context, require_readback=True)
+        if active_decision_context() != effective_decision_context or authority_receipt is None:
+            authority_receipt = readback_decision_authority(effective_decision_context)
+        error = authority_error(
+            effective_decision_context,
+            require_readback=True,
+            readback=authority_receipt,
+        )
         if error is not None:
             return {
                 "requested_tool": requested_tool,
@@ -625,7 +634,7 @@ def invoke_mcp_tool(
                 "error": error,
             }
     try:
-        with decision_authority_scope(effective_decision_context):
+        with decision_authority_scope(effective_decision_context, authority_receipt):
             payload = tool.handler(arguments)
     except Exception as exc:
         return {
@@ -1472,6 +1481,7 @@ def chem_compute_call_tool(arguments: JsonDict) -> JsonDict:
     # Internal delegation is carried by the process-local contextvar.  A
     # caller-supplied argument must never be able to forge this trust boundary.
     internal_scope = internal_execution_scope_active()
+    authority_receipt = active_decision_authority_receipt()
     if (
         canonical_target_tool in tools
         and not internal_scope
@@ -1481,7 +1491,13 @@ def chem_compute_call_tool(arguments: JsonDict) -> JsonDict:
             arguments=dict(arguments.get("arguments") or {}),
         )
     ):
-        error = authority_error(effective_decision_context, require_readback=True)
+        if active_decision_context() != effective_decision_context or authority_receipt is None:
+            authority_receipt = readback_decision_authority(effective_decision_context)
+        error = authority_error(
+            effective_decision_context,
+            require_readback=True,
+            readback=authority_receipt,
+        )
         if error is not None:
             outcome = {
                 "requested_tool": raw_tool,
@@ -1504,7 +1520,7 @@ def chem_compute_call_tool(arguments: JsonDict) -> JsonDict:
     scope = (
         internal_execution_scope()
         if internal_scope
-        else decision_authority_scope(effective_decision_context)
+        else decision_authority_scope(effective_decision_context, authority_receipt)
     )
     with scope:
         outcome = invoke_mcp_tool(

@@ -618,16 +618,24 @@ def _router_authority_context() -> dict[str, object]:
 
 def test_compute_router_authority_readback_allows_handler(monkeypatch) -> None:
     mcp_server = load_chem_mcp_server()
+    execution_authority = sys.modules["execution_authority"]
     resolver = _RouterAuthorityFixture()
     task_resolver = _RouterTaskAuthorityFixture(resolver)
     mcp_server.configure_decision_authority_resolver(resolver)
     mcp_server.configure_task_authority_resolver(task_resolver)
     calls: list[dict[str, object]] = []
+
+    def handler(arguments: dict[str, object]) -> dict[str, object]:
+        calls.append(arguments)
+        receipt = execution_authority.active_decision_authority_receipt()
+        assert receipt is not None
+        return {"status": "ok", "authority_receipt": receipt}
+
     tool = mcp_server.ToolSpec(
         name="remote_run_command",
         description="execution fixture",
         input_schema=mcp_server.object_schema(properties={}),
-        handler=lambda arguments: calls.append(arguments) or {"status": "ok"},
+        handler=handler,
     )
     monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
     try:
@@ -644,7 +652,8 @@ def test_compute_router_authority_readback_allows_handler(monkeypatch) -> None:
         mcp_server.configure_task_authority_resolver(None)
     assert payload["status"] == "ok"
     assert payload["handler_executed"] is True
-    assert len(resolver.calls) == 8
+    assert len(resolver.calls) == 4
+    assert payload["result"]["authority_receipt"]["task_node_ref"] == "node-1"
     assert calls == [{}]
 
 
@@ -1118,11 +1127,26 @@ def test_compute_router_reads_real_sqlite_authority_after_resolver_rebuild(
         assert rebuilt_decisions.store is resolver.store
 
         calls: list[dict[str, object]] = []
+
+        def handler(arguments: dict[str, object]) -> dict[str, object]:
+            receipt = execution_authority.active_decision_authority_receipt()
+            assert receipt is not None
+            receipt["decision_consumption"]["method_decision"]["decision_ref"] = "tampered-copy"
+            fresh_receipt = execution_authority.active_decision_authority_receipt()
+            assert fresh_receipt is not None
+            assert (
+                fresh_receipt["decision_consumption"]["method_decision"]["decision_ref"]
+                == method.method_decision_id
+            )
+            receipt = fresh_receipt
+            calls.append({"arguments": arguments, "authority_receipt": receipt})
+            return {"status": "ok"}
+
         tool = mcp_server.ToolSpec(
             name="remote_run_command",
             description="real sqlite authority fixture",
             input_schema=mcp_server.object_schema(properties={}),
-            handler=lambda arguments: calls.append(arguments) or {"status": "ok"},
+            handler=handler,
         )
         monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
         accepted = mcp_server.chem_compute_call_tool(
@@ -1135,6 +1159,13 @@ def test_compute_router_reads_real_sqlite_authority_after_resolver_rebuild(
         )
         assert accepted["handler_executed"] is True
         assert len(calls) == 1
+        consumption = calls[0]["authority_receipt"]["decision_consumption"]
+        assert consumption["research_decision_package"]["decision_ref"] == (
+            package.research_decision_package_id
+        )
+        assert consumption["method_decision"]["content_sha256"] == hashes["method_decision"]
+        assert calls[0]["authority_receipt"]["task_node_ref"] == context["task_node_ref"]
+        assert execution_authority.active_decision_authority_receipt() is None
 
         unknown_node = dict(context)
         unknown_node["task_node_ref"] = "node.unknown"
