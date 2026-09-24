@@ -9,6 +9,7 @@ from chem_compute_core.authorization import (
 )
 from chem_compute_core.contracts import (
     ArtifactRole,
+    CanonicalExecutionContext,
     CollectionPackage,
     ComputeAuthorization,
     DomainRef,
@@ -91,6 +92,7 @@ def _request(
     authorization: ComputeAuthorization | None = None,
     runner_profile: str = "local.fake",
     command_preview: list[str] | None = None,
+    canonical_execution_context: CanonicalExecutionContext | None = None,
 ) -> RunnerSubmitRequest:
     return RunnerSubmitRequest(
         request_id="fake-runner-submit-001",
@@ -116,6 +118,7 @@ def _request(
         ),
         authorization=authorization or _authorization(),
         runner_profile_id=runner_profile,
+        canonical_execution_context=canonical_execution_context,
     )
 
 
@@ -191,6 +194,25 @@ def test_local_fake_runner_replays_queue_logs_and_artifacts_without_writes(tmp_p
     assert artifact.role == ArtifactRole.LOG
     assert artifact.sha256 == sha256(b"submitted\nqueued\nrunning\ncompleted\n").hexdigest()
     assert list(tmp_path.iterdir()) == []
+
+
+def test_local_fake_runner_binds_canonical_execution_context_to_run_handle(tmp_path) -> None:
+    context = CanonicalExecutionContext.issue(
+        research_decision_package_ref=_ref("rdp.fake-runner", "research_decision_package"),
+        task_graph_ref=_ref("task-graph-001", "task_graph"),
+        task_ref=_ref("task-001", "calculation_task"),
+        submission_request_ref=_ref("fake-runner-submit-001", "submission_request"),
+    )
+    request = _request(tmp_path, canonical_execution_context=context)
+    submitted = LocalFakeRunner().submit(request)
+
+    assert submitted.run_handle is not None
+    chain = submitted.run_handle.canonical_execution_chain
+    assert chain is not None
+    assert chain.research_decision_package_ref == context.research_decision_package_ref
+    assert chain.task_graph_ref == context.task_graph_ref
+    assert chain.submission_request_ref == context.submission_request_ref
+    assert chain.run_ref.ref_id == submitted.run_handle.run_id
 
 
 def test_local_fake_runner_cancellation_is_terminal_and_memory_only(tmp_path) -> None:

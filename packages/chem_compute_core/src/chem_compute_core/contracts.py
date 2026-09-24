@@ -1496,6 +1496,17 @@ class CanonicalExecutionContext(BaseModel):
                 )
         return self
 
+    def bind_run(self, run_ref: DomainRef) -> "CanonicalExecutionChain":
+        if run_ref.ref_type not in {"run", "run_handle"}:
+            raise ValueError("run_ref must refer to a run handle")
+        return CanonicalExecutionChain.issue(
+            research_decision_package_ref=self.research_decision_package_ref,
+            task_graph_ref=self.task_graph_ref,
+            task_ref=self.task_ref,
+            submission_request_ref=self.submission_request_ref,
+            run_ref=run_ref,
+        )
+
 
 class CanonicalExecutionChain(BaseModel):
     """Stable identity binding shared by submission, run, parser and qualification.

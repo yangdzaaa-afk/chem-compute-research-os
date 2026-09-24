@@ -345,6 +345,13 @@ class SshSlurmRunner(RunnerPort):
             runner_profile_id=self.profile_id,
             external_id=job_id,
             remote_execution_binding=request.remote_execution_binding,
+            canonical_execution_chain=(
+                request.canonical_execution_context.bind_run(
+                    DomainRef(ref_id=run_id, ref_type="run")
+                )
+                if request.canonical_execution_context is not None
+                else None
+            ),
         )
         self._runs[run_id] = _RemoteRunRecord(
             handle=handle,

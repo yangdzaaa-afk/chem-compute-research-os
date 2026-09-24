@@ -101,6 +101,13 @@ class LocalFakeRunner(RunnerPort):
                 task_id=request.input_bundle.task_id,
                 runner_profile_id=self.profile_id,
                 external_id=f"fake-{_slug(request.input_bundle.task_id)}",
+                canonical_execution_chain=(
+                    request.canonical_execution_context.bind_run(
+                        DomainRef(ref_id=run_id, ref_type="run")
+                    )
+                    if request.canonical_execution_context is not None
+                    else None
+                ),
             )
             record = _FakeRunRecord(
                 handle=handle,

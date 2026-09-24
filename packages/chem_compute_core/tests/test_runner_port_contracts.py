@@ -26,6 +26,7 @@ from chem_compute_core.contracts import (
     RunnerQueueStatus,
     RunnerSubmitRequest,
     RunnerSubmitResult,
+    CanonicalExecutionContext,
 )
 from pydantic import ValidationError
 
@@ -78,6 +79,24 @@ def _submit_request() -> RunnerSubmitRequest:
         ),
         authorization=_authorization(),
         runner_profile_id="local.fake",
+    )
+
+
+def _bound_submit_request() -> RunnerSubmitRequest:
+    request = _submit_request()
+    return request.model_copy(
+        update={
+            "canonical_execution_context": CanonicalExecutionContext.issue(
+                research_decision_package_ref=_ref(
+                    "rdp.runner-contract-001", "research_decision_package"
+                ),
+                task_graph_ref=_ref("task-graph-001", "task_graph"),
+                task_ref=_ref("task-001", "calculation_task"),
+                submission_request_ref=_ref(
+                    "runner-submit-request-001", "submission_request"
+                ),
+            )
+        }
     )
 
 
