@@ -3716,3 +3716,10 @@
 - Implementation: repaired Windows/Codex `skill-stocktake` paths and PowerShell entrypoints; added source/install/new-process MCP parity tooling; aligned the 30-server catalog and `compute`/`mlip` wrappers; made `server_version` source-byte or commit traceable; marked direct domain servers diagnostic-only; generated VASP/Gaussian tool/schema references; added MD/ML runbooks; removed the campaign reverse import; and added a router gate requiring the seven persisted decision/TaskCenter/StateCenter references for execution-facing calls.
 - Validation: source-backed MCP router tests `49 passed`; targeted authority tests `3 passed`; parity tests `5 passed`; Ruff, format, and compile checks passed. Read-only parity against the current local installation reports `drift` (`source_file_count=78`, `installed_file_count=72`, missing new parity/authority/wrapper files, and differing `chem_mcp_server.py`/`README.md`); no installation sync was performed.
 - Boundary: authority gate validates reference shape only and does not perform shared-store readback, scientific validation, claim release, or production promotion. No Codex config, SSH, SLURM, scheduler, engine, object-store, or production database action was performed.
+
+## TASK-0211 installation synchronization closeout
+
+- Status: completed local installation synchronization on 2026-09-24T09:21:44+08:00.
+- Installation: ran `tools/mcp/install_local_codex_mcp.ps1` with `-ConfigProfile router`, the managed B-drive protocol Python, and the existing config SHA-256 as a readback gate. Installed root: `C:\Users\yangz\.codex\mcp\chem-compute-project-mcp`; 29 domain servers and 30 wrappers installed; `config_updated=false`.
+- Verification: source/install parity `match`, 78/78 MCP files byte-identical, source and installed fresh-process probes both returned `0.1.0+sha256.930458f22610`, identical 30-server catalogs and router tool lists, process-version match `true`.
+- Boundary: this proves local MCP installation freshness only. It does not prove scientific success, remote execution, shared authority readback, claim release, or production promotion.

@@ -3549,6 +3549,6 @@ set PYTHONPATH=src && python -c "from chem_compute_core import QueueConsumerPort
 - capability_id: `capability.mcp.skill_stocktake_router_authority`
 - maturity: `L2_engineering_validated` / `candidate`
 - provides: Windows/Codex Skill stocktake execution, source/install/process parity diagnostics, traceable MCP server versions, router-only production entrypoint metadata, wrapper/catalog alignment, generated VASP/Gaussian contract references, MD/ML execution runbook references, and fail-closed execution-context shape checks.
-- downstream_usability: source-backed development and diagnostic validation only; direct domain servers remain diagnostic entrypoints, installation drift remains open, and the authority gate does not establish shared persistence, scientific success, claim release, or production readiness.
+- downstream_usability: source-backed development and fresh local Codex installation diagnostics; direct domain servers remain diagnostic entrypoints, and the authority gate does not establish shared persistence, scientific success, claim release, or production readiness. Installation parity was verified on 2026-09-24.
 - evidence: `TEST-0779`, `TASK-0211`, `tools/mcp/runtime_parity.py`, `tools/mcp/execution_authority.py`.
-- decision: keep as candidate; do not promote to `promoted_production` until installation parity, shared authority readback/recovery, durable artifact/provenance/evidence/report stores, and independent scientific validation are complete.
+- decision: keep as candidate; do not promote to `promoted_production` until shared authority readback/recovery, durable artifact/provenance/evidence/report stores, and independent scientific validation are complete.
