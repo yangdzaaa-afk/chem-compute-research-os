@@ -619,9 +619,7 @@ class _PersistentRouterDecisionResolver:
                     },
                 ),
                 "model": SimpleNamespace(
-                    model_dump=lambda **dump_kwargs: {
-                        "research_decision_package_id": "rdp-1"
-                    }
+                    model_dump=lambda **dump_kwargs: {"research_decision_package_id": "rdp-1"}
                 ),
             },
             "method_decision": {
@@ -676,9 +674,7 @@ class _PersistentRouterTaskAuthority:
                 research_decision_package_ref="rdp-1",
             ),
             research_decision_package=SimpleNamespace(
-                model_dump=lambda **dump_kwargs: {
-                    "research_decision_package_id": "rdp-1"
-                }
+                model_dump=lambda **dump_kwargs: {"research_decision_package_id": "rdp-1"}
             ),
             task_graph=SimpleNamespace(
                 model_dump=lambda **dump_kwargs: {"task_graph_id": self.graph_id}
@@ -768,6 +764,222 @@ def test_compute_router_blocks_real_persistent_composite_authority_drift(monkeyp
     assert payload["handler_executed"] is False
     assert payload["error"]["code"] == "decision_authority_unresolved"
     assert calls == []
+
+
+def test_compute_router_reads_real_sqlite_authority_after_resolver_rebuild(
+    monkeypatch, tmp_path: Path
+) -> None:
+    """Prove the router gate uses durable decision and task/state records."""
+
+    from chem_compute_campaign.research_decision import (
+        MethodDecisionModel,
+        ModelingDecisionModel,
+        ParameterDecisionSetModel,
+        ResearchDecisionPackageModel,
+        compile_campaign_spec_from_research_decision,
+        compile_task_graph_from_research_decision,
+    )
+    from chem_compute_core.state_center import (
+        StateTransitionRequest,
+        build_state_explanation,
+        record_state_transition,
+    )
+    from chem_compute_ops.task_center import (
+        TaskCenterAdmissionRequest,
+        admit_task_graph_to_task_center,
+    )
+
+    from chem_compute_core import SideEffectLevel
+    from chem_compute_ops import (
+        DecisionAuthorityResolver,
+        PersistentExecutionAuthorityResolver,
+        PersistentTaskAuthority,
+        SqliteDurableStateStore,
+        authority_snapshot_ref,
+        decision_content_sha256,
+    )
+
+    fixture_root = Path(__file__).resolve().parents[3] / "fixtures" / "campaign"
+    package = ResearchDecisionPackageModel.model_validate(
+        json.loads(
+            (fixture_root / "research_decision_package_adsorption.json").read_text(encoding="utf-8")
+        )["payload"]
+    )
+    decision_bundle = json.loads(
+        (fixture_root / "method_modeling_parameter_adsorption.json").read_text(encoding="utf-8")
+    )["payload"]
+    method = MethodDecisionModel.model_validate(decision_bundle["method_decision"])
+    modeling = ModelingDecisionModel.model_validate(decision_bundle["modeling_decision"])
+    parameter = ParameterDecisionSetModel.model_validate(decision_bundle["parameter_decision_set"])
+    campaign = compile_campaign_spec_from_research_decision({"research_decision_package": package})
+    task_graph = compile_task_graph_from_research_decision({"research_decision_package": package})
+    domain_node = campaign.domain_nodes[0]
+    admission_request = TaskCenterAdmissionRequest(
+        admission_id="admission.router.sqlite",
+        research_decision_package=package,
+        campaign_spec=campaign,
+        task_graph=task_graph,
+        research_decision_package_ref=package.research_decision_package_id,
+        campaign_ref=campaign.campaign_id,
+        task_graph_ref=task_graph.task_graph_id,
+        task_node_refs=[node.node_id for node in task_graph.nodes if node.is_executable],
+        node_payloads=campaign.domain_nodes,
+        authorization_ticket_refs=["authorization.router.sqlite"],
+        artifact_expectation_refs=domain_node["artifact_expectation_refs"],
+        provenance_expectation_refs=package.provenance_refs,
+        evidence_expectation_refs=domain_node["evidence_expectation_refs"],
+        requested_side_effect_level=SideEffectLevel.P0,
+        qualification_ceiling="engineering_validation_only",
+        operator="operator.router.sqlite",
+    )
+    admission = admit_task_graph_to_task_center(admission_request)
+    transition = record_state_transition(
+        StateTransitionRequest(
+            transition_id="transition.router.sqlite",
+            authoritative_ref=task_graph.task_graph_id,
+            state_family="task_graph",
+            previous_state="validated",
+            current_state="ready_to_dispatch",
+            actor="operator.router.sqlite",
+            next_actions=admission.next_actions,
+            evidence_refs=admission.evidence_expectation_refs,
+            metadata={"admission_id": admission.admission_id},
+        )
+    )
+    explanation = build_state_explanation(transition)
+    database_path = tmp_path / "authority.sqlite3"
+    write_store = SqliteDurableStateStore(database_path=database_path)
+    decision_authority = DecisionAuthorityResolver(store=write_store)
+    for kind, decision in (
+        ("research_decision_package", package),
+        ("method_decision", method),
+        ("modeling_decision", modeling),
+        ("parameter_decision_set", parameter),
+    ):
+        decision_authority.write_decision(
+            decision_kind=kind,
+            decision=decision,
+            version=1,
+            issuer_ref="issuer.router.sqlite",
+            source_refs=[f"fixture:{kind}"],
+        )
+    task_authority = PersistentTaskAuthority(store=write_store)
+    task_authority.write_research_decision_package(package)
+    task_authority.write_task_center_admission(admission_request)
+    task_authority.write_state_transition(transition)
+    task_authority.write_state_explanation(explanation)
+    task_authority.write_authority_snapshot(
+        research_decision_package=package,
+        campaign_spec=campaign,
+        task_graph=task_graph,
+        admission=admission,
+        transition=transition,
+        explanation=explanation,
+    )
+
+    read_store = SqliteDurableStateStore(database_path=database_path)
+    rebuilt_decisions = DecisionAuthorityResolver(store=read_store)
+    rebuilt_tasks = PersistentTaskAuthority(store=read_store)
+    resolver = PersistentExecutionAuthorityResolver(
+        decision_resolver=rebuilt_decisions,
+        task_authority=rebuilt_tasks,
+    )
+    hashes = {
+        kind: decision_content_sha256(
+            kind,
+            getattr(
+                decision,
+                {
+                    "research_decision_package": "research_decision_package_id",
+                    "method_decision": "method_decision_id",
+                    "modeling_decision": "modeling_decision_id",
+                    "parameter_decision_set": "parameter_decision_set_id",
+                }[kind],
+            ),
+            1,
+            decision.model_dump(mode="json"),
+        )
+        for kind, decision in (
+            ("research_decision_package", package),
+            ("method_decision", method),
+            ("modeling_decision", modeling),
+            ("parameter_decision_set", parameter),
+        )
+    }
+    context = {
+        "research_decision_package_ref": package.research_decision_package_id,
+        "research_decision_package_version": 1,
+        "research_decision_package_sha256": hashes["research_decision_package"],
+        "method_decision_ref": method.method_decision_id,
+        "method_decision_version": 1,
+        "method_decision_sha256": hashes["method_decision"],
+        "modeling_decision_ref": modeling.modeling_decision_id,
+        "modeling_decision_version": 1,
+        "modeling_decision_sha256": hashes["modeling_decision"],
+        "parameter_decision_set_refs": [parameter.parameter_decision_set_id],
+        "parameter_decision_set_versions": [1],
+        "parameter_decision_set_sha256": [hashes["parameter_decision_set"]],
+        "task_graph_ref": task_graph.task_graph_id,
+        "task_center_admission_ref": admission.admission_id,
+        "state_center_snapshot_ref": authority_snapshot_ref(admission.admission_id, 1),
+        "state_center_snapshot_sha256": "",  # filled from the durable readback below
+    }
+    snapshot = rebuilt_tasks.read_authority_snapshot(
+        admission.admission_id,
+        package_model_type=ResearchDecisionPackageModel,
+        campaign_model_type=type(campaign),
+        task_graph_model_type=type(task_graph),
+        snapshot_ref=context["state_center_snapshot_ref"],
+    )
+    assert snapshot is not None
+    context["state_center_snapshot_sha256"] = snapshot.payload_sha256
+
+    mcp_server = load_chem_mcp_server()
+    calls: list[dict[str, object]] = []
+    tool = mcp_server.ToolSpec(
+        name="remote_run_command",
+        description="real sqlite authority fixture",
+        input_schema=mcp_server.object_schema(properties={}),
+        handler=lambda arguments: calls.append(arguments) or {"status": "ok"},
+    )
+    monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
+    mcp_server.configure_decision_authority_resolver(resolver.decision_resolver)
+    mcp_server.configure_task_authority_resolver(resolver)
+    try:
+        accepted = mcp_server.chem_compute_call_tool(
+            {
+                "server": "remote-cluster",
+                "tool": tool.name,
+                "decision_context": context,
+                "arguments": {},
+            }
+        )
+        assert accepted["handler_executed"] is True
+        assert len(calls) == 1
+
+        rebuilt_decisions.revoke(
+            decision_kind="method_decision",
+            decision_ref=method.method_decision_id,
+            version=1,
+            reason="fixture revocation",
+            expected_store_revision=1,
+        )
+        rejected = mcp_server.chem_compute_call_tool(
+            {
+                "server": "remote-cluster",
+                "tool": tool.name,
+                "decision_context": context,
+                "arguments": {},
+            }
+        )
+    finally:
+        mcp_server.configure_decision_authority_resolver(None)
+        mcp_server.configure_task_authority_resolver(None)
+
+    assert rejected["status"] == "error"
+    assert rejected["handler_executed"] is False
+    assert rejected["error"]["code"] == "decision_authority_unresolved"
+    assert len(calls) == 1
 
 
 def test_compute_router_preserves_full_json_schema_validation(monkeypatch) -> None:

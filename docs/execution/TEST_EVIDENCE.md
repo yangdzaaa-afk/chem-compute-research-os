@@ -1005,3 +1005,10 @@ B:\Chem_Compute\.venv-main\Scripts\python.exe examples/campaign_queue_replay_dem
 - Result: focused selectors `31 passed`; Ruff, format, compileall, and diff checks passed for the touched files.
 - Coverage: exact byte binding helper; manifest candidate/engine/file-set validation; Gaussian GJF bytes bound to resolver-produced decision context; VASP rendered-file manifest binding; existing VASP preview regression coverage.
 - Evidence ceiling: local source-backed engineering validation only. The checkpoint does not prove POTCAR payload availability, final-input approval, submission, parser-to-qualification continuity, scientific success, claim release, or production readiness.
+
+## TEST-0782 TASK-0212 SQLite authority-to-router integration checkpoint
+
+- Command: `B:\Chem_Compute\.venv-main\Scripts\python.exe tools/run_focused_tests.py packages/chem_compute_core/tests/test_project_mcp_router.py -k real_sqlite_authority`; touched-file Ruff check/format; `git diff --check`.
+- Result: `1 passed, 67 deselected`; Ruff and diff checks passed.
+- Coverage: temporary SQLite persistence of the four decision records and the TaskCenter/StateCenter snapshot; fresh resolver instances read the same records; the current-source MCP router permits a valid context and blocks the handler after persisted `MethodDecision` revocation.
+- Evidence ceiling: local source-backed engineering validation only. This does not prove shared production authority deployment, scientific success, remote execution, claim release, or `promoted_production` readiness.

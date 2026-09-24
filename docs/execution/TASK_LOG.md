@@ -3729,3 +3729,10 @@
 - Implementation: added a core byte-binding helper and wired the existing VASP and Gaussian in-memory renderers to issue `DecisionBoundInputManifest` only when a complete resolver-produced `ScientificDecisionContext` is present. Each manifest records exact UTF-8 bytes, byte length, per-file SHA-256, candidate hash, and manifest hash; receipt validators reject engine, candidate, or file-set drift.
 - Boundary: VASP still binds only rendered POSCAR/INCAR/KPOINTS/POTCAR manifest bytes; it does not expose or invent POTCAR payload bytes. MD and ML remain preview-only and do not claim byte manifests until their materializers have actual bytes. No final-input approval, submission, parser/qualification continuity, scientific success, claim release, or promotion was added.
 - Validation: focused core/Gaussian/VASP selectors passed (`31 passed`); touched Ruff check/format, compileall, and `git diff --check` passed. No remote command or real compute ran.
+
+## TASK-0212 SQLite authority-to-router integration checkpoint
+
+- Status: completed as a no-real-compute integration checkpoint. A temporary SQLite store now has test coverage that writes all four versioned decision records plus the persistent TaskCenter/StateCenter authority snapshot, rebuilds the resolvers from the database, and invokes the current-source MCP router.
+- Outcome: a valid authority context reaches the test handler; revoking the persisted `MethodDecision` causes the same router call to fail closed before handler execution. This proves durable readback and revocation enforcement across resolver reconstruction, not merely reference-shape validation.
+- Boundary: test-only evidence at engineering-validation scope. It does not prove shared production authority deployment, scientific validity, final-input byte equality, remote execution, claim release, or `promoted_production` readiness.
+- Validation: `B:\Chem_Compute\.venv-main\Scripts\python.exe tools/run_focused_tests.py packages/chem_compute_core/tests/test_project_mcp_router.py -k real_sqlite_authority` (`1 passed, 67 deselected`); touched-file Ruff check/format and `git diff --check` passed.
