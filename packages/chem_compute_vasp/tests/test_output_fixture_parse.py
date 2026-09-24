@@ -1,7 +1,15 @@
 from pathlib import Path
 
 import pytest
-from chem_compute_core.contracts import ArtifactReceipt, ArtifactRole, GateStatus
+from chem_compute_core import CanonicalExecutionChain, QualificationResult
+from chem_compute_core.contracts import (
+    ArtifactReceipt,
+    ArtifactRole,
+    ClaimEligibility,
+    DomainRef,
+    EvidenceLevel,
+    GateStatus,
+)
 
 from chem_compute_vasp import (
     VaspOutputFixtureBundleRequest,
@@ -153,3 +161,36 @@ def test_vasp_fixture_analysis_retains_qualification_boundary_for_adsorption_ene
     assert analysis.gate_results[0].status == GateStatus.BLOCKED
     assert "fixture_evidence_not_scientific" in analysis.gate_results[0].blockers
     assert "authorized_real_compute_required" in analysis.gate_results[0].blockers
+
+
+def test_vasp_parser_qualification_binds_canonical_execution_chain() -> None:
+    package = parse_vasp_output_fixture_bundle(_request())
+    qualification = QualificationResult.issue(
+        parser_receipt=package.parser_receipt,
+        qualification_gate_refs=[
+            DomainRef(ref_id=package.parser_quality_gate.gate_id, ref_type="gate_result")
+        ],
+        evidence_ref=package.evidence_record.ref(),
+        evidence_level=EvidenceLevel.PARSER_REPLAY,
+        claim_eligibility_ceiling=ClaimEligibility.ENGINEERING_VALIDATION,
+        status=package.parser_quality_gate.status,
+        limitations=["fixture replay only", "scientific claims remain blocked"],
+    )
+    chain = CanonicalExecutionChain.issue(
+        research_decision_package_ref=DomainRef(
+            ref_id="rdp.vasp.fixture", ref_type="research_decision_package"
+        ),
+        task_graph_ref=DomainRef(ref_id="graph.vasp.fixture", ref_type="task_graph"),
+        task_ref=DomainRef(ref_id=package.parsed_result.task_id, ref_type="calculation_task"),
+        submission_request_ref=DomainRef(
+            ref_id="submit.vasp.fixture", ref_type="submission_request"
+        ),
+        run_ref=DomainRef(ref_id="run.vasp.fixture", ref_type="run"),
+    )
+    bound = chain.bind_parser_receipt(package.parser_receipt).bind_qualification_result(
+        qualification
+    )
+
+    assert bound.parser_receipt_ref == package.parser_receipt.ref()
+    assert bound.qualification_result_ref == qualification.ref()
+    assert qualification.scientific_claims_permitted is False

@@ -2,7 +2,15 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from chem_compute_core.contracts import ArtifactReceipt, ArtifactRole, GateStatus
+from chem_compute_core import CanonicalExecutionChain, QualificationResult
+from chem_compute_core.contracts import (
+    ArtifactReceipt,
+    ArtifactRole,
+    ClaimEligibility,
+    DomainRef,
+    EvidenceLevel,
+    GateStatus,
+)
 
 import chem_compute_gaussian as gaussian
 
@@ -80,3 +88,41 @@ def test_gaussian_log_parser_binds_error_termination_to_evidence() -> None:
     assert "gaussian_failure_marker:link9999" in package.parser_quality_gate.blockers
     assert package.evidence_record.metadata["failure_class"] == "link9999"
     assert package.evidence_record.metadata["parser_blockers"] == package.parser_quality_gate.blockers
+
+
+def test_gaussian_parser_qualification_binds_canonical_execution_chain() -> None:
+    artifact = _artifact(THERMO_LOG, "artifact.fixture.gaussian-chain")
+    package = gaussian.parse_gaussian_log_fixture(
+        task_id="task.gaussian.chain.fixture",
+        artifact=artifact,
+        text=THERMO_LOG.read_text(encoding="utf-8"),
+    )
+    qualification = QualificationResult.issue(
+        parser_receipt=package.parser_receipt,
+        qualification_gate_refs=[
+            DomainRef(ref_id=package.parser_quality_gate.gate_id, ref_type="gate_result")
+        ],
+        evidence_ref=package.evidence_record.ref(),
+        evidence_level=EvidenceLevel.PARSER_REPLAY,
+        claim_eligibility_ceiling=ClaimEligibility.ENGINEERING_VALIDATION,
+        status=package.parser_quality_gate.status,
+        limitations=["fixture replay only", "authorized real compute required"],
+    )
+    chain = CanonicalExecutionChain.issue(
+        research_decision_package_ref=DomainRef(
+            ref_id="rdp.gaussian.fixture", ref_type="research_decision_package"
+        ),
+        task_graph_ref=DomainRef(ref_id="graph.gaussian.fixture", ref_type="task_graph"),
+        task_ref=DomainRef(ref_id=package.parsed_result.task_id, ref_type="calculation_task"),
+        submission_request_ref=DomainRef(
+            ref_id="submit.gaussian.fixture", ref_type="submission_request"
+        ),
+        run_ref=DomainRef(ref_id="run.gaussian.fixture", ref_type="run"),
+    )
+    bound = chain.bind_parser_receipt(package.parser_receipt).bind_qualification_result(
+        qualification
+    )
+
+    assert bound.parser_receipt_ref == package.parser_receipt.ref()
+    assert bound.qualification_result_ref == qualification.ref()
+    assert qualification.scientific_claims_permitted is False
