@@ -427,6 +427,25 @@ def test_execution_marker_takes_precedence_over_read_only_name_marker() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    "tool",
+    [
+        "remote_run_with_modules",
+        "remote_rehome_own_pending_gaussian_job",
+        "vtst_run_script",
+        "vaspkit_run_task",
+        "vaspkit_generate_kpoints",
+        "vaspkit_dos_postprocess",
+        "vaspkit_band_postprocess",
+        "vaspkit_neb_postprocess",
+    ],
+)
+def test_catalogued_execution_tools_require_persistent_authority(tool: str) -> None:
+    load_chem_mcp_server()
+    execution_authority = sys.modules["execution_authority"]
+    assert execution_authority.execution_authority_required(server="compute", tool=tool)
+
+
 class _RouterAuthorityFixture:
     def __init__(self, failure: str | None = None) -> None:
         self.failure = failure

@@ -104,6 +104,16 @@ _EXECUTION_TOOL_NAMES = frozenset(
         "gaussian_render_gjf",
         "gaussian_submit_ready_task",
         "gaussian_submit_ready_batch",
+        # Catalogued remote and engine utilities are execution-facing even
+        # when their names do not contain the generic scheduler markers.
+        "remote_run_with_modules",
+        "remote_rehome_own_pending_gaussian_job",
+        "vtst_run_script",
+        "vaspkit_run_task",
+        "vaspkit_generate_kpoints",
+        "vaspkit_dos_postprocess",
+        "vaspkit_band_postprocess",
+        "vaspkit_neb_postprocess",
     }
 )
 _EXECUTION_MARKERS = (
