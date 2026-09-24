@@ -3,7 +3,14 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from chem_compute_core import CanonicalExecutionChain, DomainRef
+from chem_compute_core import (
+    CanonicalExecutionChain,
+    ClaimEligibility,
+    DomainRef,
+    ParserReceipt,
+    QualificationResult,
+)
+from chem_compute_core.contracts import EngineFamily, EvidenceLevel, GateStatus
 
 
 def _ref(ref_id: str, ref_type: str) -> DomainRef:
@@ -17,6 +24,22 @@ def _chain() -> CanonicalExecutionChain:
         task_ref=_ref("task-1", "calculation_task"),
         submission_request_ref=_ref("submit-1", "submission_request"),
         run_ref=_ref("run-1", "run"),
+    )
+
+
+def _parser_receipt() -> ParserReceipt:
+    return ParserReceipt.issue(
+        engine=EngineFamily.VASP,
+        task_ref=_ref("task-1", "calculation_task"),
+        parsed_result_ref=_ref("parsed-1", "parsed_result"),
+        artifact_refs=[_ref("artifact-1", "artifact")],
+        evidence_ref=_ref("evidence-1", "evidence_record"),
+        gate_ref=_ref("gate-1", "gate_result"),
+        provenance_ref=_ref("provenance-1", "provenance_event"),
+        evidence_level=EvidenceLevel.PARSER_REPLAY,
+        claim_eligibility_ceiling=ClaimEligibility.ENGINEERING_VALIDATION,
+        status=GateStatus.PASS,
+        limitations=["fixture replay only"],
     )
 
 
@@ -90,3 +113,41 @@ def test_canonical_execution_chain_rejects_stage_rebinding() -> None:
         qualified.with_stage(
             qualification_result_ref=_ref("qualification-2", "qualification_result")
         )
+
+
+def test_canonical_execution_chain_binds_typed_receipts_and_qualification() -> None:
+    parser_receipt = _parser_receipt()
+    qualification = QualificationResult.issue(
+        parser_receipt=parser_receipt,
+        qualification_gate_refs=[_ref("qualification-gate-1", "gate_result")],
+        evidence_ref=_ref("evidence-1", "evidence_record"),
+        evidence_level=EvidenceLevel.PARSER_REPLAY,
+        claim_eligibility_ceiling=ClaimEligibility.ENGINEERING_VALIDATION,
+        status=GateStatus.BLOCKED,
+        limitations=["authorized real compute required"],
+    )
+    chain = _chain().bind_parser_receipt(parser_receipt).bind_qualification_result(qualification)
+
+    assert chain.parser_receipt_ref == parser_receipt.ref()
+    assert chain.qualification_result_ref == qualification.ref()
+    assert qualification.scientific_claims_permitted is False
+
+
+def test_qualification_result_rejects_ceiling_above_parser_receipt() -> None:
+    with pytest.raises(ValueError, match="exceeds parser receipt ceiling"):
+        QualificationResult.issue(
+            parser_receipt=_parser_receipt(),
+            qualification_gate_refs=[_ref("qualification-gate-1", "gate_result")],
+            evidence_ref=_ref("evidence-1", "evidence_record"),
+            evidence_level=EvidenceLevel.PARSER_REPLAY,
+            claim_eligibility_ceiling=ClaimEligibility.INTERNAL_REVIEW,
+            status=GateStatus.PASS,
+            limitations=["fixture replay only"],
+        )
+
+
+def test_parser_receipt_rejects_tampered_id() -> None:
+    payload = _parser_receipt().model_dump(mode="python")
+    payload["receipt_id"] = "parser-receipt.tampered"
+    with pytest.raises(ValidationError, match="id mismatch"):
+        ParserReceipt.model_validate(payload)

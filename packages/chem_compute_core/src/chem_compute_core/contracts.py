@@ -1573,6 +1573,21 @@ class CanonicalExecutionChain(BaseModel):
             qualification_result_ref=qualification_result_ref or self.qualification_result_ref,
         )
 
+    def bind_parser_receipt(self, receipt: ParserReceipt) -> CanonicalExecutionChain:
+        if receipt.task_ref != self.task_ref:
+            raise ValueError("parser receipt task does not match canonical execution chain")
+        return self.with_stage(parser_receipt_ref=receipt.ref())
+
+    def bind_qualification_result(
+        self,
+        result: QualificationResult,
+    ) -> CanonicalExecutionChain:
+        if result.task_ref != self.task_ref:
+            raise ValueError("qualification task does not match canonical execution chain")
+        if self.parser_receipt_ref != result.parser_receipt_ref:
+            raise ValueError("qualification parser receipt does not match canonical execution chain")
+        return self.with_stage(qualification_result_ref=result.ref())
+
 
 class RunObservation(BaseModel):
     run_id: str
@@ -2036,6 +2051,156 @@ class ParsedResult(BaseModel):
     parser_id: str
     data: dict[str, Any]
     artifact_refs: list[str] = Field(default_factory=list)
+
+
+class ParserReceipt(BaseModel):
+    """Evidence-bounded receipt for one parsed result."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    receipt_id: str = Field(min_length=1)
+    engine: EngineFamily
+    task_ref: DomainRef
+    parsed_result_ref: DomainRef
+    artifact_refs: tuple[DomainRef, ...] = Field(min_length=1)
+    evidence_ref: DomainRef
+    gate_ref: DomainRef
+    provenance_ref: DomainRef
+    evidence_level: EvidenceLevel
+    claim_eligibility_ceiling: ClaimEligibility
+    status: GateStatus
+    limitations: tuple[str, ...] = Field(min_length=1)
+
+    @classmethod
+    def issue(
+        cls,
+        *,
+        engine: EngineFamily,
+        task_ref: DomainRef,
+        parsed_result_ref: DomainRef,
+        artifact_refs: list[DomainRef] | tuple[DomainRef, ...],
+        evidence_ref: DomainRef,
+        gate_ref: DomainRef,
+        provenance_ref: DomainRef,
+        evidence_level: EvidenceLevel,
+        claim_eligibility_ceiling: ClaimEligibility,
+        status: GateStatus,
+        limitations: list[str] | tuple[str, ...],
+    ) -> ParserReceipt:
+        payload = {
+            "engine": engine,
+            "task_ref": task_ref.model_dump(mode="json"),
+            "parsed_result_ref": parsed_result_ref.model_dump(mode="json"),
+            "artifact_refs": [item.model_dump(mode="json") for item in artifact_refs],
+            "evidence_ref": evidence_ref.model_dump(mode="json"),
+            "gate_ref": gate_ref.model_dump(mode="json"),
+            "provenance_ref": provenance_ref.model_dump(mode="json"),
+            "evidence_level": evidence_level,
+            "claim_eligibility_ceiling": claim_eligibility_ceiling,
+            "status": status,
+            "limitations": list(limitations),
+        }
+        return cls(receipt_id="parser-receipt." + _canonical_payload_sha256(payload), **payload)
+
+    @model_validator(mode="after")
+    def validate_receipt(self) -> ParserReceipt:
+        if self.task_ref.ref_type not in {"calculation_task", "task"}:
+            raise ValueError("parser receipt task_ref must refer to a calculation task")
+        if self.parsed_result_ref.ref_type != "parsed_result":
+            raise ValueError("parser receipt parsed_result_ref must refer to a parsed result")
+        if any(ref.ref_type != "artifact" for ref in self.artifact_refs):
+            raise ValueError("parser receipt artifact refs must refer to artifacts")
+        if self.evidence_ref.ref_type not in {"evidence_record", "evidence_package"}:
+            raise ValueError("parser receipt evidence_ref must refer to evidence")
+        if self.gate_ref.ref_type != "gate_result":
+            raise ValueError("parser receipt gate_ref must refer to a gate result")
+        if self.provenance_ref.ref_type != "provenance_event":
+            raise ValueError("parser receipt provenance_ref must refer to a provenance event")
+        evidence_ceiling = EVIDENCE_LEVEL_CEILING[self.evidence_level]
+        if ELIGIBILITY_RANK[self.claim_eligibility_ceiling] > ELIGIBILITY_RANK[evidence_ceiling]:
+            raise ValueError("parser receipt claim ceiling exceeds evidence level")
+        payload = self.model_dump(mode="json", exclude={"receipt_id"})
+        expected_id = "parser-receipt." + _canonical_payload_sha256(payload)
+        if self.receipt_id != expected_id:
+            raise ValueError("parser receipt id mismatch")
+        return self
+
+    def ref(self) -> DomainRef:
+        return DomainRef(ref_id=self.receipt_id, ref_type="parser_receipt")
+
+
+class QualificationResult(BaseModel):
+    """Evidence-bounded qualification result that cannot bypass parsing."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    result_id: str = Field(min_length=1)
+    engine: EngineFamily
+    task_ref: DomainRef
+    parser_receipt_ref: DomainRef
+    qualification_gate_refs: tuple[DomainRef, ...] = Field(min_length=1)
+    evidence_ref: DomainRef
+    evidence_level: EvidenceLevel
+    claim_eligibility_ceiling: ClaimEligibility
+    status: GateStatus
+    scientific_claims_permitted: Literal[False] = False
+    limitations: tuple[str, ...] = Field(min_length=1)
+
+    @classmethod
+    def issue(
+        cls,
+        *,
+        parser_receipt: ParserReceipt,
+        qualification_gate_refs: list[DomainRef] | tuple[DomainRef, ...],
+        evidence_ref: DomainRef,
+        evidence_level: EvidenceLevel,
+        claim_eligibility_ceiling: ClaimEligibility,
+        status: GateStatus,
+        limitations: list[str] | tuple[str, ...],
+    ) -> QualificationResult:
+        if evidence_level != parser_receipt.evidence_level:
+            raise ValueError("qualification evidence level must match parser receipt")
+        if ELIGIBILITY_RANK[claim_eligibility_ceiling] > ELIGIBILITY_RANK[
+            parser_receipt.claim_eligibility_ceiling
+        ]:
+            raise ValueError("qualification claim ceiling exceeds parser receipt ceiling")
+        payload = {
+            "engine": parser_receipt.engine,
+            "task_ref": parser_receipt.task_ref.model_dump(mode="json"),
+            "parser_receipt_ref": parser_receipt.ref().model_dump(mode="json"),
+            "qualification_gate_refs": [
+                item.model_dump(mode="json") for item in qualification_gate_refs
+            ],
+            "evidence_ref": evidence_ref.model_dump(mode="json"),
+            "evidence_level": evidence_level,
+            "claim_eligibility_ceiling": claim_eligibility_ceiling,
+            "status": status,
+            "scientific_claims_permitted": False,
+            "limitations": list(limitations),
+        }
+        return cls(result_id="qualification-result." + _canonical_payload_sha256(payload), **payload)
+
+    @model_validator(mode="after")
+    def validate_result(self) -> QualificationResult:
+        if self.task_ref.ref_type not in {"calculation_task", "task"}:
+            raise ValueError("qualification task_ref must refer to a calculation task")
+        if self.parser_receipt_ref.ref_type != "parser_receipt":
+            raise ValueError("qualification parser_receipt_ref must refer to a parser receipt")
+        if any(ref.ref_type != "gate_result" for ref in self.qualification_gate_refs):
+            raise ValueError("qualification gate refs must refer to gate results")
+        if self.evidence_ref.ref_type not in {"evidence_record", "evidence_package"}:
+            raise ValueError("qualification evidence_ref must refer to evidence")
+        evidence_ceiling = EVIDENCE_LEVEL_CEILING[self.evidence_level]
+        if ELIGIBILITY_RANK[self.claim_eligibility_ceiling] > ELIGIBILITY_RANK[evidence_ceiling]:
+            raise ValueError("qualification claim ceiling exceeds evidence level")
+        payload = self.model_dump(mode="json", exclude={"result_id"})
+        expected_id = "qualification-result." + _canonical_payload_sha256(payload)
+        if self.result_id != expected_id:
+            raise ValueError("qualification result id mismatch")
+        return self
+
+    def ref(self) -> DomainRef:
+        return DomainRef(ref_id=self.result_id, ref_type="qualification_result")
 
 
 class AnalysisResult(BaseModel):

@@ -63,6 +63,8 @@ from chem_compute_core.contracts import (
     CanonicalExecutionChain,
     CompiledInputFileBinding,
     DecisionBoundInputManifest,
+    ParserReceipt,
+    QualificationResult,
     ScientificDecisionBinding,
     ScientificDecisionConsumption,
     ScientificDecisionContext,
