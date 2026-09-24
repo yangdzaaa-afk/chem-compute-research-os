@@ -12,11 +12,23 @@ from chem_compute_core.contracts import (
     ScientificDecisionBinding,
     ScientificDecisionConsumption,
     ScientificDecisionContext,
+    scientific_decision_content_sha256,
 )
 from pydantic import ValidationError
 
 import chem_compute_core as core
 import chem_compute_ml as ml
+
+
+def _resolved_decision_binding(**fields: Any) -> ScientificDecisionBinding:
+    fields["content_sha256"] = scientific_decision_content_sha256(
+        fields["decision_kind"],
+        fields["decision_ref"],
+        fields["version"],
+        fields["payload"],
+    )
+    return ScientificDecisionBinding(**fields)
+
 
 DATASET_FIXTURE_PATH = (
     Path(__file__).resolve().parents[3] / "fixtures" / "ml" / "minimal_dataset_snapshot.csv"
@@ -103,22 +115,61 @@ def _decision_bound_input_preview(
     context = ScientificDecisionContext(
         research_decision_package_ref="rdp.ml.screen.fixture",
         research_decision_package_version=1,
-        research_decision_package_sha256="a" * 64,
+        research_decision_package_sha256=scientific_decision_content_sha256(
+            "research_decision_package",
+            "rdp.ml.screen.fixture",
+            1,
+            {
+                "research_decision_package_id": "rdp.ml.screen.fixture",
+                "method_decision_ref": "method-decision.ml.screen.fixture",
+                "modeling_decision_ref": "modeling-decision.ml.screen.fixture",
+                "parameter_decision_set_refs": ["parameter-decision-set.ml.screen.fixture"],
+            },
+        ),
         method_decision_ref="method-decision.ml.screen.fixture",
         method_decision_version=1,
-        method_decision_sha256="b" * 64,
+        method_decision_sha256=scientific_decision_content_sha256(
+            "method_decision",
+            "method-decision.ml.screen.fixture",
+            1,
+            {
+                "method_decision_id": "method-decision.ml.screen.fixture",
+                "selected_workflow_ref": "workflow.ml.screen.fixture",
+                "method_profile_ref": "ml.fixture.active-learning.v1@1.0.0",
+            },
+        ),
         modeling_decision_ref="modeling-decision.ml.screen.fixture",
         modeling_decision_version=1,
-        modeling_decision_sha256="c" * 64,
+        modeling_decision_sha256=scientific_decision_content_sha256(
+            "modeling_decision",
+            "modeling-decision.ml.screen.fixture",
+            1,
+            {
+                "modeling_decision_id": "modeling-decision.ml.screen.fixture",
+                "selected_workflow_ref": "workflow.ml.screen.fixture",
+            },
+        ),
         parameter_decision_set_refs=("parameter-decision-set.ml.screen.fixture",),
         parameter_decision_set_versions=(1,),
-        parameter_decision_set_sha256=("d" * 64,),
+        parameter_decision_set_sha256=(
+            scientific_decision_content_sha256(
+                "parameter_decision_set",
+                "parameter-decision-set.ml.screen.fixture",
+                1,
+                {
+                    "parameter_decision_set_id": "parameter-decision-set.ml.screen.fixture",
+                    "selected_workflow_ref": "workflow.ml.screen.fixture",
+                    "domain": "ml",
+                    "parameter_values": {"ml.benchmark_suite_ref": "benchmark-suite.ml.fixture"},
+                },
+            ),
+        ),
         task_graph_ref="task-graph.ml.fixture",
         task_center_admission_ref="admission.ml.fixture",
         state_center_snapshot_ref="research_task_authority:admission.ml.fixture:r1",
         state_center_snapshot_sha256="e" * 64,
         decision_consumption=ScientificDecisionConsumption.issue(
-            research_decision_package=ScientificDecisionBinding(
+            research_decision_package=_resolved_decision_binding(
                 decision_kind="research_decision_package",
                 decision_ref="rdp.ml.screen.fixture",
                 version=1,
@@ -130,7 +181,7 @@ def _decision_bound_input_preview(
                     "parameter_decision_set_refs": ["parameter-decision-set.ml.screen.fixture"],
                 },
             ),
-            method_decision=ScientificDecisionBinding(
+            method_decision=_resolved_decision_binding(
                 decision_kind="method_decision",
                 decision_ref="method-decision.ml.screen.fixture",
                 version=1,
@@ -141,7 +192,7 @@ def _decision_bound_input_preview(
                     "method_profile_ref": "ml.fixture.active-learning.v1@1.0.0",
                 },
             ),
-            modeling_decision=ScientificDecisionBinding(
+            modeling_decision=_resolved_decision_binding(
                 decision_kind="modeling_decision",
                 decision_ref="modeling-decision.ml.screen.fixture",
                 version=1,
@@ -152,7 +203,7 @@ def _decision_bound_input_preview(
                 },
             ),
             parameter_decision_sets=(
-                ScientificDecisionBinding(
+                _resolved_decision_binding(
                     decision_kind="parameter_decision_set",
                     decision_ref="parameter-decision-set.ml.screen.fixture",
                     version=1,
@@ -161,7 +212,9 @@ def _decision_bound_input_preview(
                         "parameter_decision_set_id": "parameter-decision-set.ml.screen.fixture",
                         "selected_workflow_ref": "workflow.ml.screen.fixture",
                         "domain": "ml",
-                        "parameter_values": {"ml.benchmark_suite_ref": "benchmark-suite.ml.fixture"},
+                        "parameter_values": {
+                            "ml.benchmark_suite_ref": "benchmark-suite.ml.fixture"
+                        },
                     },
                 ),
             ),
@@ -208,11 +261,9 @@ def _final_input_approval(
         "ref_type": "ml_input_object_preview",
     }
     if preview.decision_bound_input_manifest is not None:
-        payload["input_candidate_sha256"] = (
-            preview.decision_bound_input_manifest.candidate_sha256
-        )
-        payload["compiled_input_manifest"] = (
-            preview.decision_bound_input_manifest.model_dump(mode="json")
+        payload["input_candidate_sha256"] = preview.decision_bound_input_manifest.candidate_sha256
+        payload["compiled_input_manifest"] = preview.decision_bound_input_manifest.model_dump(
+            mode="json"
         )
     else:
         payload["input_candidate_sha256"] = core.final_input_candidate_sha256(preview)
@@ -220,9 +271,7 @@ def _final_input_approval(
     old_coordinate_ref = payload["coordinate_set_ref"]["ref_id"]
     payload["canonical_object_ref"] = preview.canonical_object_ref.model_dump(mode="json")
     payload["coordinate_set_ref"] = preview.coordinate_set_ref.model_dump(mode="json")
-    payload["research_decision_package_ref"]["ref_id"] = (
-        preview.research_decision_package_ref
-    )
+    payload["research_decision_package_ref"]["ref_id"] = preview.research_decision_package_ref
     payload["method_decision_ref"]["ref_id"] = preview.method_decision_ref
     payload["modeling_decision_ref"] = {
         "ref_id": preview.modeling_decision_ref,
@@ -318,9 +367,7 @@ def _selection_criteria() -> tuple[ml.MlActiveLearningSelectionCriterion, ...]:
             score_field="score",
             uncertainty_field="uncertainty",
             direction="descending",
-            evidence_refs=(
-                _training_preview().metric_evidence_record.evidence_id,
-            ),
+            evidence_refs=(_training_preview().metric_evidence_record.evidence_id,),
             rationale="Select high-scoring candidates with explicit uncertainty evidence.",
         ),
     )

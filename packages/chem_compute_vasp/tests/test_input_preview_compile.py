@@ -18,6 +18,7 @@ from chem_compute_core.contracts import (
     ScientificDecisionConsumption,
     ScientificDecisionContext,
     Severity,
+    scientific_decision_content_sha256,
 )
 from pydantic import ValidationError
 
@@ -42,10 +43,7 @@ from chem_compute_vasp import (
 )
 
 FIXTURE_PATH = (
-    Path(__file__).resolve().parents[3]
-    / "fixtures"
-    / "vasp"
-    / "adsorption_minimal_request.json"
+    Path(__file__).resolve().parents[3] / "fixtures" / "vasp" / "adsorption_minimal_request.json"
 )
 FORBIDDEN_OUTPUTS = {
     "RunHandle",
@@ -92,8 +90,7 @@ def _materialization_authorization(
         allowed_plugins=["vasp.default"],
         allowed_runner_profiles=["local.noop"],
         max_walltime_minutes=0,
-        expires_at=datetime.now(UTC)
-        + (timedelta(hours=-1) if expired else timedelta(hours=1)),
+        expires_at=datetime.now(UTC) + (timedelta(hours=-1) if expired else timedelta(hours=1)),
         allowed_commands=allowed_commands or ["vasp.input.materialize"],
         stop_conditions=["stop before filesystem materialization"],
     )
@@ -110,7 +107,9 @@ def _input_rendering_request() -> VaspInputRenderingRequest:
         cell_ref=DomainRef(ref_id="cell.pt-co.fixture", ref_type="cell"),
         charge=0,
         spin_multiplicity=1,
-        provenance_refs=[DomainRef(ref_id="provenance.structure.fixture", ref_type="provenance_event")],
+        provenance_refs=[
+            DomainRef(ref_id="provenance.structure.fixture", ref_type="provenance_event")
+        ],
         periodic_boundary_flags=(True, True, True),
     )
     coordinates = CoordinateSet(
@@ -159,9 +158,19 @@ def _input_rendering_request() -> VaspInputRenderingRequest:
     )
 
 
+def _resolved_decision_binding(**fields: Any) -> ScientificDecisionBinding:
+    fields["content_sha256"] = scientific_decision_content_sha256(
+        fields["decision_kind"],
+        fields["decision_ref"],
+        fields["version"],
+        fields["payload"],
+    )
+    return ScientificDecisionBinding(**fields)
+
+
 def _decision_context() -> ScientificDecisionContext:
     consumption = ScientificDecisionConsumption.issue(
-        research_decision_package=ScientificDecisionBinding(
+        research_decision_package=_resolved_decision_binding(
             decision_kind="research_decision_package",
             decision_ref="research-decision.fixture",
             version=1,
@@ -173,7 +182,7 @@ def _decision_context() -> ScientificDecisionContext:
                 "parameter_decision_set_refs": ["parameter-decision-set.fixture"],
             },
         ),
-        method_decision=ScientificDecisionBinding(
+        method_decision=_resolved_decision_binding(
             decision_kind="method_decision",
             decision_ref="method-decision.fixture",
             version=1,
@@ -184,7 +193,7 @@ def _decision_context() -> ScientificDecisionContext:
                 "method_profile_ref": "vasp.fixture.profile",
             },
         ),
-        modeling_decision=ScientificDecisionBinding(
+        modeling_decision=_resolved_decision_binding(
             decision_kind="modeling_decision",
             decision_ref="modeling-decision.fixture",
             version=1,
@@ -195,7 +204,7 @@ def _decision_context() -> ScientificDecisionContext:
             },
         ),
         parameter_decision_sets=(
-            ScientificDecisionBinding(
+            _resolved_decision_binding(
                 decision_kind="parameter_decision_set",
                 decision_ref="parameter-decision-set.fixture",
                 version=1,
@@ -216,16 +225,18 @@ def _decision_context() -> ScientificDecisionContext:
     return ScientificDecisionContext(
         research_decision_package_ref="research-decision.fixture",
         research_decision_package_version=1,
-        research_decision_package_sha256="a" * 64,
+        research_decision_package_sha256=consumption.research_decision_package.content_sha256,
         method_decision_ref="method-decision.fixture",
         method_decision_version=1,
-        method_decision_sha256="b" * 64,
+        method_decision_sha256=consumption.method_decision.content_sha256,
         modeling_decision_ref="modeling-decision.fixture",
         modeling_decision_version=1,
-        modeling_decision_sha256="c" * 64,
+        modeling_decision_sha256=consumption.modeling_decision.content_sha256,
         parameter_decision_set_refs=("parameter-decision-set.fixture",),
         parameter_decision_set_versions=(1,),
-        parameter_decision_set_sha256=("d" * 64,),
+        parameter_decision_set_sha256=tuple(
+            item.content_sha256 for item in consumption.parameter_decision_sets
+        ),
         task_graph_ref="task-graph.fixture",
         task_center_admission_ref="admission.fixture",
         state_center_snapshot_ref="snapshot.fixture",
@@ -436,8 +447,7 @@ def test_vasp_materialization_authorization_preview_keeps_final_gates_blocked(
 
     assert isinstance(preview, VaspInputMaterializationAuthorizationPreview)
     assert preview.authorization_preview_id == (
-        "vasp-input-materialization-authorization."
-        "vasp-input-preview.adsorption.fixture"
+        "vasp-input-materialization-authorization.vasp-input-preview.adsorption.fixture"
     )
     assert preview.task_id == readiness.task_id
     assert preview.readiness_id == readiness.readiness_id
@@ -478,6 +488,7 @@ def test_vasp_materialization_authorization_preview_keeps_final_gates_blocked(
     assert "run_directory" not in dumped
     _assert_forbidden_keys_absent(dumped)
 
+
 def test_vasp_final_input_materialization_preflight_packages_preview_chain(
     tmp_path,
 ) -> None:
@@ -496,8 +507,7 @@ def test_vasp_final_input_materialization_preflight_packages_preview_chain(
 
     assert isinstance(preflight, vasp.VaspFinalInputMaterializationPreflight)
     assert preflight.preflight_id == (
-        "vasp-final-input-materialization-preflight."
-        "vasp-input-preview.adsorption.fixture"
+        "vasp-final-input-materialization-preflight.vasp-input-preview.adsorption.fixture"
     )
     assert preflight.preview_receipt_id == receipt.preview_receipt_id
     assert preflight.task_id == receipt.request_id
@@ -661,20 +671,16 @@ def test_render_vasp_input_bundle_is_deterministic_and_profile_traceable() -> No
 
 def test_render_vasp_input_bundle_binds_rendered_bytes_to_decisions() -> None:
     receipt = render_vasp_input_bundle(
-        _input_rendering_request().model_copy(
-            update={"decision_context": _decision_context()}
-        )
+        _input_rendering_request().model_copy(update={"decision_context": _decision_context()})
     )
 
     assert receipt.decision_bound_input_manifest is not None
-    assert {
-        item.relative_path for item in receipt.decision_bound_input_manifest.files
-    } == {item.relative_path for item in receipt.rendered_files}
+    assert {item.relative_path for item in receipt.decision_bound_input_manifest.files} == {
+        item.relative_path for item in receipt.rendered_files
+    }
     for binding in receipt.decision_bound_input_manifest.files:
         rendered = next(
-            item
-            for item in receipt.rendered_files
-            if item.relative_path == binding.relative_path
+            item for item in receipt.rendered_files if item.relative_path == binding.relative_path
         )
         assert binding.content_sha256 == rendered.content_sha256
         assert binding.byte_length == len(rendered.content.encode("utf-8"))
@@ -706,7 +712,9 @@ def _final_input_approval_for_rendered(
         "ref_type": "vasp_rendered_input",
     }
     payload["input_candidate_sha256"] = receipt.decision_bound_input_manifest.candidate_sha256
-    payload["compiled_input_manifest"] = receipt.decision_bound_input_manifest.model_dump(mode="json")
+    payload["compiled_input_manifest"] = receipt.decision_bound_input_manifest.model_dump(
+        mode="json"
+    )
     old_canonical_ref = payload["canonical_object_ref"]["ref_id"]
     old_coordinate_ref = payload["coordinate_set_ref"]["ref_id"]
     payload["canonical_object_ref"] = {
@@ -717,9 +725,7 @@ def _final_input_approval_for_rendered(
         "ref_id": receipt.coordinate_set_ref,
         "ref_type": "coordinate_set",
     }
-    payload["research_decision_package_ref"]["ref_id"] = (
-        receipt.research_decision_package_ref
-    )
+    payload["research_decision_package_ref"]["ref_id"] = receipt.research_decision_package_ref
     payload["method_decision_ref"]["ref_id"] = receipt.method_decision_ref
     payload["modeling_decision_ref"]["ref_id"] = receipt.modeling_decision_ref
     payload["parameter_decision_set_refs"] = [
@@ -762,8 +768,7 @@ def _authorized_materialization_authorization(
         allowed_plugins=["vasp.default"],
         allowed_runner_profiles=[],
         max_walltime_minutes=1,
-        expires_at=datetime.now(UTC)
-        + (timedelta(hours=-1) if expired else timedelta(hours=1)),
+        expires_at=datetime.now(UTC) + (timedelta(hours=-1) if expired else timedelta(hours=1)),
         allowed_commands=["vasp.input.materialize"],
         allowed_actions=["vasp.input.materialize"],
         side_effect_level="P1",
@@ -800,9 +805,7 @@ def _materialization_request(
             severity=Severity.INFO if potcar_status == GateStatus.PASS else Severity.HIGH,
             message="Fixture POTCAR policy authorization.",
             evidence_refs=[rendered.potcar_policy_ref],
-            blockers=[]
-            if potcar_status == GateStatus.PASS
-            else ["potcar_policy_not_approved"],
+            blockers=[] if potcar_status == GateStatus.PASS else ["potcar_policy_not_approved"],
         ),
         authorization=authorization or _authorized_materialization_authorization(),
         workdir=tmp_path / "authorized-vasp-input",
@@ -924,10 +927,7 @@ def test_vasp_final_input_materialization_writes_bounded_files_and_hash_receipt(
     }
     assert (request.workdir / "POTCAR").exists() is False
     assert receipt.materialized_input_bundle.workdir == request.workdir.resolve()
-    assert all(
-        item.would_write is True
-        for item in receipt.materialized_input_bundle.file_manifest
-    )
+    assert all(item.would_write is True for item in receipt.materialized_input_bundle.file_manifest)
     for item in receipt.files:
         data = (request.workdir / item.relative_path).read_bytes()
         assert len(data) == item.byte_size
@@ -943,9 +943,7 @@ def test_vasp_final_input_materialization_does_not_overwrite_existing_namespace(
     sentinel = request.workdir / "sentinel.txt"
     sentinel.write_text("preserve", encoding="utf-8")
 
-    with pytest.raises(
-        QualificationBoundaryError, match="materialization_target_exists"
-    ):
+    with pytest.raises(QualificationBoundaryError, match="materialization_target_exists"):
         materialize_vasp_final_inputs(request)
 
     assert sentinel.read_text(encoding="utf-8") == "preserve"

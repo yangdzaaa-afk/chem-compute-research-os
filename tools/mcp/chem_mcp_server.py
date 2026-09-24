@@ -241,8 +241,18 @@ def _configure_persistent_authority_from_environment() -> None:
     evidence_path = Path(evidence_root).expanduser().resolve()
     if not db_path.is_absolute() or not evidence_path.is_absolute() or not evidence_path.is_dir():
         return
+    from chem_compute_campaign.research_decision import (
+        CampaignSpecModel,
+        MethodDecisionModel,
+        ModelingDecisionModel,
+        ParameterDecisionSetModel,
+        ResearchDecisionPackageModel,
+    )
+    from chem_compute_campaign.task_graph import ResearchDecisionTaskGraphModel
+
     from chem_compute_ops import (
         DecisionAuthorityResolver,
+        PersistentExecutionAuthorityModels,
         PersistentExecutionAuthorityResolver,
         PersistentTaskAuthority,
         SqliteDurableStateStore,
@@ -251,9 +261,18 @@ def _configure_persistent_authority_from_environment() -> None:
     store = SqliteDurableStateStore(database_path=db_path)
     decision_resolver = DecisionAuthorityResolver(store=store)
     task_authority = PersistentTaskAuthority(store=store)
+    models = PersistentExecutionAuthorityModels(
+        research_decision_package=ResearchDecisionPackageModel,
+        method_decision=MethodDecisionModel,
+        modeling_decision=ModelingDecisionModel,
+        parameter_decision_set=ParameterDecisionSetModel,
+        campaign_spec=CampaignSpecModel,
+        task_graph=ResearchDecisionTaskGraphModel,
+    )
     composite = PersistentExecutionAuthorityResolver(
         decision_resolver=decision_resolver,
         task_authority=task_authority,
+        models=models,
     )
     configure_decision_authority_resolver(decision_resolver)
     configure_task_authority_resolver(composite)

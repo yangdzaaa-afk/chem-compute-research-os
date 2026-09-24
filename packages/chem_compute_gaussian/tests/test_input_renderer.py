@@ -1,3 +1,5 @@
+from typing import Any
+
 import pytest
 from pydantic import ValidationError
 
@@ -5,12 +7,23 @@ from chem_compute_core import (
     ScientificDecisionBinding,
     ScientificDecisionConsumption,
     ScientificDecisionContext,
+    scientific_decision_content_sha256,
 )
 from chem_compute_gaussian import (
     GaussianGjfRenderingRequest,
     GaussianResourceDirective,
     render_gaussian_gjf_preview,
 )
+
+
+def _resolved_decision_binding(**fields: Any) -> ScientificDecisionBinding:
+    fields["content_sha256"] = scientific_decision_content_sha256(
+        fields["decision_kind"],
+        fields["decision_ref"],
+        fields["version"],
+        fields["payload"],
+    )
+    return ScientificDecisionBinding(**fields)
 
 
 def _request() -> GaussianGjfRenderingRequest:
@@ -37,7 +50,7 @@ def _request() -> GaussianGjfRenderingRequest:
 
 def _decision_context() -> ScientificDecisionContext:
     consumption = ScientificDecisionConsumption.issue(
-        research_decision_package=ScientificDecisionBinding(
+        research_decision_package=_resolved_decision_binding(
             decision_kind="research_decision_package",
             decision_ref="rdp.gaussian.fixture",
             version=1,
@@ -49,7 +62,7 @@ def _decision_context() -> ScientificDecisionContext:
                 "parameter_decision_set_refs": ["params.gaussian.fixture"],
             },
         ),
-        method_decision=ScientificDecisionBinding(
+        method_decision=_resolved_decision_binding(
             decision_kind="method_decision",
             decision_ref="method.gaussian.fixture",
             version=1,
@@ -60,7 +73,7 @@ def _decision_context() -> ScientificDecisionContext:
                 "method_profile_ref": "gaussian.fixture.profile",
             },
         ),
-        modeling_decision=ScientificDecisionBinding(
+        modeling_decision=_resolved_decision_binding(
             decision_kind="modeling_decision",
             decision_ref="modeling.gaussian.fixture",
             version=1,
@@ -71,7 +84,7 @@ def _decision_context() -> ScientificDecisionContext:
             },
         ),
         parameter_decision_sets=(
-            ScientificDecisionBinding(
+            _resolved_decision_binding(
                 decision_kind="parameter_decision_set",
                 decision_ref="params.gaussian.fixture",
                 version=1,
@@ -93,16 +106,18 @@ def _decision_context() -> ScientificDecisionContext:
     return ScientificDecisionContext(
         research_decision_package_ref="rdp.gaussian.fixture",
         research_decision_package_version=1,
-        research_decision_package_sha256="a" * 64,
+        research_decision_package_sha256=consumption.research_decision_package.content_sha256,
         method_decision_ref="method.gaussian.fixture",
         method_decision_version=1,
-        method_decision_sha256="b" * 64,
+        method_decision_sha256=consumption.method_decision.content_sha256,
         modeling_decision_ref="modeling.gaussian.fixture",
         modeling_decision_version=1,
-        modeling_decision_sha256="c" * 64,
+        modeling_decision_sha256=consumption.modeling_decision.content_sha256,
         parameter_decision_set_refs=("params.gaussian.fixture",),
         parameter_decision_set_versions=(1,),
-        parameter_decision_set_sha256=("d" * 64,),
+        parameter_decision_set_sha256=tuple(
+            item.content_sha256 for item in consumption.parameter_decision_sets
+        ),
         task_graph_ref="graph.gaussian.fixture",
         task_center_admission_ref="admission.gaussian.fixture",
         state_center_snapshot_ref="snapshot.gaussian.fixture",

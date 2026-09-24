@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-import json
 from datetime import UTC, datetime
-from hashlib import sha256
 from typing import Literal
 
+from chem_compute_core.contracts import scientific_decision_content_sha256
 from chem_compute_core.durable_state import (
     DurableStateKey,
     DurableStateStorePort,
@@ -118,9 +117,7 @@ class DecisionAuthorityResolver:
             decision_ref=decision_ref,
             version=version,
             payload=payload,
-            content_sha256=decision_content_sha256(
-                decision_kind, decision_ref, version, payload
-            ),
+            content_sha256=decision_content_sha256(decision_kind, decision_ref, version, payload),
             issuer_ref=issuer_ref,
             source_refs=source_refs,
             supersedes_ref=supersedes_ref,
@@ -248,9 +245,7 @@ class DecisionAuthorityResolver:
                 expected_content_sha256=digest,
                 model_type=parameter_decision_set_model,
             )
-            parameter_items.append(
-                {"record": record, "model": model, "revision": revision}
-            )
+            parameter_items.append({"record": record, "model": model, "revision": revision})
 
         expected_method = getattr(package, "method_decision_ref", None)
         expected_modeling = getattr(package, "modeling_decision_ref", None)
@@ -260,9 +255,7 @@ class DecisionAuthorityResolver:
         if expected_modeling != modeling_decision_ref:
             raise DecisionAuthorityError("research decision package modeling ref mismatch")
         if list(expected_parameters or []) != parameter_decision_set_refs:
-            raise DecisionAuthorityError(
-                "research decision package parameter refs mismatch"
-            )
+            raise DecisionAuthorityError("research decision package parameter refs mismatch")
         expected_workflow_ref = getattr(package, "selected_workflow_ref", None)
         expected_workflow_type = getattr(package, "selected_workflow_type", None)
         if not isinstance(expected_workflow_ref, str) or not expected_workflow_ref:
@@ -276,26 +269,13 @@ class DecisionAuthorityResolver:
         decision_bindings = [
             ("method decision", method),
             ("modeling decision", modeling),
-            *[
-                ("parameter decision set", item["model"])
-                for item in parameter_items
-            ],
+            *[("parameter decision set", item["model"]) for item in parameter_items],
         ]
         for label, decision_model in decision_bindings:
-            if (
-                getattr(decision_model, "selected_workflow_ref", None)
-                != expected_workflow_ref
-            ):
-                raise DecisionAuthorityError(
-                    f"{label} selected workflow ref mismatch"
-                )
-            if (
-                getattr(decision_model, "selected_workflow_type", None)
-                != expected_workflow_type
-            ):
-                raise DecisionAuthorityError(
-                    f"{label} selected workflow type mismatch"
-                )
+            if getattr(decision_model, "selected_workflow_ref", None) != expected_workflow_ref:
+                raise DecisionAuthorityError(f"{label} selected workflow ref mismatch")
+            if getattr(decision_model, "selected_workflow_type", None) != expected_workflow_type:
+                raise DecisionAuthorityError(f"{label} selected workflow type mismatch")
         return {
             "research_decision_package": {
                 "record": package_record,
@@ -366,18 +346,7 @@ def decision_content_sha256(
     version: int,
     payload: dict[str, object],
 ) -> str:
-    canonical = json.dumps(
-        {
-            "decision_kind": decision_kind,
-            "decision_ref": decision_ref,
-            "version": version,
-            "payload": payload,
-        },
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=True,
-    ).encode("utf-8")
-    return sha256(canonical).hexdigest()
+    return scientific_decision_content_sha256(decision_kind, decision_ref, version, payload)
 
 
 def _decision_key(decision_kind: DecisionKind, decision_ref: str, version: int) -> DurableStateKey:

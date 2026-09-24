@@ -16,6 +16,7 @@ from _mcp_test_helpers import (
     write_adsorption_vasp_input_set,
     write_completed_vasp_task,
 )
+from chem_compute_core.contracts import scientific_decision_content_sha256
 
 _CHEM_MCP_SERVER = None
 
@@ -534,20 +535,78 @@ class _RouterTaskAuthorityFixture:
         }
 
 
+def _persistent_router_decision_payloads() -> dict[str, dict[str, object]]:
+    return {
+        "research_decision_package": {
+            "research_decision_package_id": "rdp-1",
+            "method_decision_ref": "method-1",
+            "modeling_decision_ref": "model-1",
+            "parameter_decision_set_refs": ["params-1"],
+        },
+        "method_decision": {
+            "method_decision_id": "method-1",
+            "selected_workflow_ref": "workflow-1",
+            "method_profile_ref": "method-profile-1",
+        },
+        "modeling_decision": {
+            "modeling_decision_id": "model-1",
+            "selected_workflow_ref": "workflow-1",
+        },
+        "parameter_decision_set": {
+            "parameter_decision_set_id": "params-1",
+            "selected_workflow_ref": "workflow-1",
+            "domain": "md",
+        },
+    }
+
+
+def _persistent_authority_models():
+    from chem_compute_campaign.research_decision import (
+        CampaignSpecModel,
+        MethodDecisionModel,
+        ModelingDecisionModel,
+        ParameterDecisionSetModel,
+        ResearchDecisionPackageModel,
+    )
+    from chem_compute_campaign.task_graph import ResearchDecisionTaskGraphModel
+
+    from chem_compute_ops import PersistentExecutionAuthorityModels
+
+    return PersistentExecutionAuthorityModels(
+        research_decision_package=ResearchDecisionPackageModel,
+        method_decision=MethodDecisionModel,
+        modeling_decision=ModelingDecisionModel,
+        parameter_decision_set=ParameterDecisionSetModel,
+        campaign_spec=CampaignSpecModel,
+        task_graph=ResearchDecisionTaskGraphModel,
+    )
+
+
 def _router_authority_context() -> dict[str, object]:
+    payloads = _persistent_router_decision_payloads()
     return {
         "research_decision_package_ref": "rdp-1",
         "research_decision_package_version": 1,
-        "research_decision_package_sha256": "a" * 64,
+        "research_decision_package_sha256": scientific_decision_content_sha256(
+            "research_decision_package", "rdp-1", 1, payloads["research_decision_package"]
+        ),
         "method_decision_ref": "method-1",
         "method_decision_version": 1,
-        "method_decision_sha256": "b" * 64,
+        "method_decision_sha256": scientific_decision_content_sha256(
+            "method_decision", "method-1", 1, payloads["method_decision"]
+        ),
         "modeling_decision_ref": "model-1",
         "modeling_decision_version": 1,
-        "modeling_decision_sha256": "c" * 64,
+        "modeling_decision_sha256": scientific_decision_content_sha256(
+            "modeling_decision", "model-1", 1, payloads["modeling_decision"]
+        ),
         "parameter_decision_set_refs": ["params-1"],
         "parameter_decision_set_versions": [1],
-        "parameter_decision_set_sha256": ["d" * 64],
+        "parameter_decision_set_sha256": [
+            scientific_decision_content_sha256(
+                "parameter_decision_set", "params-1", 1, payloads["parameter_decision_set"]
+            )
+        ],
         "task_graph_ref": "graph-1",
         "task_center_admission_ref": "admission-1",
         "state_center_snapshot_ref": "snapshot-1",
@@ -652,18 +711,19 @@ class _PersistentRouterDecisionResolver:
         self.store = store
 
     def resolve_decision_bundle(self, **kwargs: object) -> dict[str, object]:
+        payloads = _persistent_router_decision_payloads()
         return {
             "research_decision_package": {
                 "record": SimpleNamespace(
                     decision_ref=kwargs["research_decision_package_ref"],
                     version=kwargs["research_decision_package_version"],
-                    content_sha256=kwargs["research_decision_package_sha256"],
-                    payload={
-                        "research_decision_package_id": "rdp-1",
-                        "method_decision_ref": "method-1",
-                        "modeling_decision_ref": "model-1",
-                        "parameter_decision_set_refs": ["params-1"],
-                    },
+                    content_sha256=scientific_decision_content_sha256(
+                        "research_decision_package",
+                        "rdp-1",
+                        1,
+                        payloads["research_decision_package"],
+                    ),
+                    payload=payloads["research_decision_package"],
                 ),
                 "model": SimpleNamespace(
                     model_dump=lambda **dump_kwargs: {"research_decision_package_id": "rdp-1"}
@@ -673,23 +733,20 @@ class _PersistentRouterDecisionResolver:
                 "record": SimpleNamespace(
                     decision_ref="method-1",
                     version=1,
-                    content_sha256="b" * 64,
-                    payload={
-                        "method_decision_id": "method-1",
-                        "selected_workflow_ref": "workflow-1",
-                        "method_profile_ref": "method-profile-1",
-                    },
+                    content_sha256=scientific_decision_content_sha256(
+                        "method_decision", "method-1", 1, payloads["method_decision"]
+                    ),
+                    payload=payloads["method_decision"],
                 )
             },
             "modeling_decision": {
                 "record": SimpleNamespace(
                     decision_ref="model-1",
                     version=1,
-                    content_sha256="c" * 64,
-                    payload={
-                        "modeling_decision_id": "model-1",
-                        "selected_workflow_ref": "workflow-1",
-                    },
+                    content_sha256=scientific_decision_content_sha256(
+                        "modeling_decision", "model-1", 1, payloads["modeling_decision"]
+                    ),
+                    payload=payloads["modeling_decision"],
                 )
             },
             "parameter_decision_sets": [
@@ -697,12 +754,13 @@ class _PersistentRouterDecisionResolver:
                     "record": SimpleNamespace(
                         decision_ref="params-1",
                         version=1,
-                        content_sha256="d" * 64,
-                        payload={
-                            "parameter_decision_set_id": "params-1",
-                            "selected_workflow_ref": "workflow-1",
-                            "domain": "md",
-                        },
+                        content_sha256=scientific_decision_content_sha256(
+                            "parameter_decision_set",
+                            "params-1",
+                            1,
+                            payloads["parameter_decision_set"],
+                        ),
+                        payload=payloads["parameter_decision_set"],
                     )
                 }
             ],
@@ -715,6 +773,7 @@ class _PersistentRouterTaskAuthority:
         self.graph_id = graph_id
 
     def read_authority_snapshot(self, admission_id: str, **kwargs: object) -> object:
+        context = _router_authority_context()
         return SimpleNamespace(
             admission=SimpleNamespace(
                 admission_id=admission_id,
@@ -728,16 +787,16 @@ class _PersistentRouterTaskAuthority:
                     "task_graph_id": self.graph_id,
                     "decision_authority_source": "durable_authority",
                     "research_decision_package_version": 1,
-                    "research_decision_package_sha256": "a" * 64,
+                    "research_decision_package_sha256": context["research_decision_package_sha256"],
                     "method_decision_ref": "method-1",
                     "method_decision_version": 1,
-                    "method_decision_sha256": "b" * 64,
+                    "method_decision_sha256": context["method_decision_sha256"],
                     "modeling_decision_ref": "model-1",
                     "modeling_decision_version": 1,
-                    "modeling_decision_sha256": "c" * 64,
+                    "modeling_decision_sha256": context["modeling_decision_sha256"],
                     "parameter_decision_set_refs": ["params-1"],
                     "parameter_decision_set_versions": [1],
-                    "parameter_decision_set_sha256": ["d" * 64],
+                    "parameter_decision_set_sha256": context["parameter_decision_set_sha256"],
                 }
             ),
             revision=3,
@@ -757,6 +816,7 @@ def _persistent_router_resolver(*, graph_id: str = "graph-1"):
     resolver = PersistentExecutionAuthorityResolver(
         decision_resolver=decision_resolver,
         task_authority=task_authority,
+        models=_persistent_authority_models(),
     )
     context = _router_authority_context()
     context["state_center_snapshot_ref"] = authority_snapshot_ref("admission-1", 3)
@@ -998,6 +1058,7 @@ def test_compute_router_reads_real_sqlite_authority_after_resolver_rebuild(
     resolver = PersistentExecutionAuthorityResolver(
         decision_resolver=rebuilt_decisions,
         task_authority=rebuilt_tasks,
+        models=_persistent_authority_models(),
     )
     context = {
         "research_decision_package_ref": package.research_decision_package_id,
@@ -1115,9 +1176,7 @@ def test_router_authority_to_bytes_to_parser_qualification_chain(monkeypatch) ->
         ),
         task_graph_ref=DomainRef(ref_id="graph-1", ref_type="task_graph"),
         task_ref=DomainRef(ref_id="task-1", ref_type="calculation_task"),
-        submission_request_ref=DomainRef(
-            ref_id="submit-1", ref_type="submission_request"
-        ),
+        submission_request_ref=DomainRef(ref_id="submit-1", ref_type="submission_request"),
         run_ref=DomainRef(ref_id="run-1", ref_type="run"),
     )
     chain = CanonicalExecutionChain.issue(
@@ -1158,17 +1217,19 @@ def test_router_authority_to_bytes_to_parser_qualification_chain(monkeypatch) ->
         name="md_execute_fixture",
         description="fixture-only cross-stage authority chain",
         input_schema=mcp_server.passthrough_object_schema(properties={}),
-        handler=lambda arguments: calls.append(arguments)
-        or {
-            "status": "ok",
-            "decision_to_bytes": {
-                "candidate_sha256": manifest.candidate_sha256,
-                "manifest_sha256": manifest.manifest_sha256,
-            },
-            "parser_receipt_ref": staged_chain.parser_receipt_ref.ref_id,
-            "qualification_result_ref": staged_chain.qualification_result_ref.ref_id,
-            "scientific_claims_permitted": qualification.scientific_claims_permitted,
-        },
+        handler=lambda arguments: (
+            calls.append(arguments)
+            or {
+                "status": "ok",
+                "decision_to_bytes": {
+                    "candidate_sha256": manifest.candidate_sha256,
+                    "manifest_sha256": manifest.manifest_sha256,
+                },
+                "parser_receipt_ref": staged_chain.parser_receipt_ref.ref_id,
+                "qualification_result_ref": staged_chain.qualification_result_ref.ref_id,
+                "scientific_claims_permitted": qualification.scientific_claims_permitted,
+            }
+        ),
     )
     monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
     mcp_server.configure_decision_authority_resolver(resolver.decision_resolver)

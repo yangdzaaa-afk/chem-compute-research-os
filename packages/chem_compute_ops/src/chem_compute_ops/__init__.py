@@ -6,6 +6,14 @@ from chem_compute_ops.artifact_backed_evidence_store import (
 from chem_compute_ops.artifact_backed_provenance_store import (
     ArtifactBackedProvenanceStore,
 )
+from chem_compute_ops.decision_authority import (
+    DECISION_AUTHORITY_SCHEMA,
+    DecisionAuthorityError,
+    DecisionAuthorityRecord,
+    DecisionAuthorityResolver,
+    DecisionKind,
+    decision_content_sha256,
+)
 from chem_compute_ops.event_replay import (
     EventReplayPlanModel,
     EventReplayRequest,
@@ -54,18 +62,11 @@ from chem_compute_ops.openai_structure_reviewer import (
     build_openai_structure_reviewers,
 )
 from chem_compute_ops.persistent_task_authority import (
+    PersistentExecutionAuthorityModels,
+    PersistentExecutionAuthorityResolver,
     PersistentTaskAuthority,
     PersistentTaskAuthorityIntegrityError,
-    PersistentExecutionAuthorityResolver,
     authority_snapshot_ref,
-)
-from chem_compute_ops.decision_authority import (
-    DECISION_AUTHORITY_SCHEMA,
-    DecisionAuthorityError,
-    DecisionAuthorityRecord,
-    DecisionAuthorityResolver,
-    DecisionKind,
-    decision_content_sha256,
 )
 from chem_compute_ops.postgresql_campaign_ledger import (
     CampaignLedgerAppendReceipt,
@@ -153,6 +154,7 @@ from chem_compute_ops.task_center import (
 )
 
 __all__ = [
+    "DECISION_AUTHORITY_SCHEMA",
     "LIFECYCLE_EVENT_CONSUMER_CONTRACT_VERSION",
     "PRODUCTION_ISOLATION_IDENTITY_VERSION",
     "PRODUCTION_SUBMISSION_STAGING_ATTEMPT_VERSION",
@@ -163,6 +165,10 @@ __all__ = [
     "ArtifactBackedProvenanceStore",
     "CampaignLedgerAppendReceipt",
     "CampaignLedgerReadError",
+    "DecisionAuthorityError",
+    "DecisionAuthorityRecord",
+    "DecisionAuthorityResolver",
+    "DecisionKind",
     "DurableLifecycleReplayInvalidMessage",
     "DurableLifecycleReplayReceipt",
     "DurableLifecycleReplayRequest",
@@ -195,18 +201,12 @@ __all__ = [
     "OpenAIStructureReviewerError",
     "OpenSshRemoteCommandExecutor",
     "OpenSshScpUploader",
+    "PersistentExecutionAuthorityModels",
+    "PersistentExecutionAuthorityResolver",
     "PersistentReviewerAuthorityResolver",
     "PersistentStructureReviewRequirementResolver",
     "PersistentTaskAuthority",
     "PersistentTaskAuthorityIntegrityError",
-    "PersistentExecutionAuthorityResolver",
-    "authority_snapshot_ref",
-    "DECISION_AUTHORITY_SCHEMA",
-    "DecisionAuthorityError",
-    "DecisionAuthorityRecord",
-    "DecisionAuthorityResolver",
-    "DecisionKind",
-    "decision_content_sha256",
     "PostgresqlCampaignLedgerAdapter",
     "PostgresqlMetadataStoreAdapter",
     "ProductionIsolationSigningIdentity",
@@ -243,6 +243,7 @@ __all__ = [
     "admit_repair_branch",
     "admit_task_graph_to_task_center",
     "apply_local_metadata_migrations",
+    "authority_snapshot_ref",
     "build_campaign_ledger_read_command",
     "build_campaign_ledger_write_command",
     "build_event_replay_plan",
@@ -254,6 +255,7 @@ __all__ = [
     "build_projection_gap_audit",
     "build_projection_surface_from_dry_run_payload",
     "campaign_ledger_postgresql_migrations",
+    "decision_content_sha256",
     "explain_task_center_admission_state",
     "plan_recovery_admission_events",
     "read_local_metadata_record",

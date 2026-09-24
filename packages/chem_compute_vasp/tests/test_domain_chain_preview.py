@@ -21,6 +21,7 @@ from chem_compute_core.contracts import (
     ScientificDecisionConsumption,
     ScientificDecisionContext,
     Severity,
+    scientific_decision_content_sha256,
 )
 from chem_compute_core.input_manifest import (
     compiled_input_file_binding,
@@ -157,9 +158,19 @@ def _rendering_receipt() -> VaspInputRenderingReceipt:
     )
 
 
+def _resolved_decision_binding(**fields: Any) -> ScientificDecisionBinding:
+    fields["content_sha256"] = scientific_decision_content_sha256(
+        fields["decision_kind"],
+        fields["decision_ref"],
+        fields["version"],
+        fields["payload"],
+    )
+    return ScientificDecisionBinding(**fields)
+
+
 def _decision_context() -> ScientificDecisionContext:
     consumption = ScientificDecisionConsumption.issue(
-        research_decision_package=ScientificDecisionBinding(
+        research_decision_package=_resolved_decision_binding(
             decision_kind="research_decision_package",
             decision_ref="research-decision.vasp.fixture",
             version=1,
@@ -171,7 +182,7 @@ def _decision_context() -> ScientificDecisionContext:
                 "parameter_decision_set_refs": ["parameter-decision-set.vasp.fixture"],
             },
         ),
-        method_decision=ScientificDecisionBinding(
+        method_decision=_resolved_decision_binding(
             decision_kind="method_decision",
             decision_ref="method-decision.vasp.fixture",
             version=1,
@@ -182,7 +193,7 @@ def _decision_context() -> ScientificDecisionContext:
                 "method_profile_ref": "vasp.fixture.explicit.v1@1.0.0",
             },
         ),
-        modeling_decision=ScientificDecisionBinding(
+        modeling_decision=_resolved_decision_binding(
             decision_kind="modeling_decision",
             decision_ref="modeling-decision.vasp.fixture",
             version=1,
@@ -193,7 +204,7 @@ def _decision_context() -> ScientificDecisionContext:
             },
         ),
         parameter_decision_sets=(
-            ScientificDecisionBinding(
+            _resolved_decision_binding(
                 decision_kind="parameter_decision_set",
                 decision_ref="parameter-decision-set.vasp.fixture",
                 version=1,
@@ -210,16 +221,18 @@ def _decision_context() -> ScientificDecisionContext:
     return ScientificDecisionContext(
         research_decision_package_ref="research-decision.vasp.fixture",
         research_decision_package_version=1,
-        research_decision_package_sha256="a" * 64,
+        research_decision_package_sha256=consumption.research_decision_package.content_sha256,
         method_decision_ref="method-decision.vasp.fixture",
         method_decision_version=1,
-        method_decision_sha256="b" * 64,
+        method_decision_sha256=consumption.method_decision.content_sha256,
         modeling_decision_ref="modeling-decision.vasp.fixture",
         modeling_decision_version=1,
-        modeling_decision_sha256="c" * 64,
+        modeling_decision_sha256=consumption.modeling_decision.content_sha256,
         parameter_decision_set_refs=("parameter-decision-set.vasp.fixture",),
         parameter_decision_set_versions=(1,),
-        parameter_decision_set_sha256=("d" * 64,),
+        parameter_decision_set_sha256=tuple(
+            item.content_sha256 for item in consumption.parameter_decision_sets
+        ),
         task_graph_ref="task-graph.vasp.fixture",
         task_center_admission_ref="admission.vasp.fixture",
         state_center_snapshot_ref="snapshot.vasp.fixture",
@@ -238,7 +251,9 @@ def _final_input_approval(
         "ref_type": "vasp_rendered_input",
     }
     payload["input_candidate_sha256"] = receipt.decision_bound_input_manifest.candidate_sha256
-    payload["compiled_input_manifest"] = receipt.decision_bound_input_manifest.model_dump(mode="json")
+    payload["compiled_input_manifest"] = receipt.decision_bound_input_manifest.model_dump(
+        mode="json"
+    )
     old_canonical_ref = payload["canonical_object_ref"]["ref_id"]
     old_coordinate_ref = payload["coordinate_set_ref"]["ref_id"]
     payload["canonical_object_ref"] = {

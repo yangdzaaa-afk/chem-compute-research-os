@@ -19,6 +19,7 @@ from chem_compute_core.contracts import (
     ScientificSystem,
     SystemKind,
     TopologyReviewPacket,
+    scientific_decision_content_sha256,
 )
 
 import chem_compute_core as core
@@ -122,11 +123,21 @@ def _system_preview() -> md.MdSystemPreparationPreview:
     return md.prepare_md_system_preview(_system_preparation_request())
 
 
+def _resolved_decision_binding(**fields: Any) -> ScientificDecisionBinding:
+    fields["content_sha256"] = scientific_decision_content_sha256(
+        fields["decision_kind"],
+        fields["decision_ref"],
+        fields["version"],
+        fields["payload"],
+    )
+    return ScientificDecisionBinding(**fields)
+
+
 def _decision_context(
     *, force_field_ref: str = "forcefield.md.opls.fixture"
 ) -> ScientificDecisionContext:
     consumption = ScientificDecisionConsumption.issue(
-        research_decision_package=ScientificDecisionBinding(
+        research_decision_package=_resolved_decision_binding(
             decision_kind="research_decision_package",
             decision_ref="research-decision.md.fixture",
             version=1,
@@ -138,7 +149,7 @@ def _decision_context(
                 "parameter_decision_set_refs": ["parameter-decision-set.md.fixture"],
             },
         ),
-        method_decision=ScientificDecisionBinding(
+        method_decision=_resolved_decision_binding(
             decision_kind="method_decision",
             decision_ref="method-decision.md.fixture",
             version=1,
@@ -149,7 +160,7 @@ def _decision_context(
                 "method_profile_ref": "md.method.profile.v1",
             },
         ),
-        modeling_decision=ScientificDecisionBinding(
+        modeling_decision=_resolved_decision_binding(
             decision_kind="modeling_decision",
             decision_ref="modeling-decision.md.fixture",
             version=1,
@@ -160,7 +171,7 @@ def _decision_context(
             },
         ),
         parameter_decision_sets=(
-            ScientificDecisionBinding(
+            _resolved_decision_binding(
                 decision_kind="parameter_decision_set",
                 decision_ref="parameter-decision-set.md.fixture",
                 version=1,
@@ -177,16 +188,18 @@ def _decision_context(
     return ScientificDecisionContext(
         research_decision_package_ref="research-decision.md.fixture",
         research_decision_package_version=1,
-        research_decision_package_sha256="a" * 64,
+        research_decision_package_sha256=consumption.research_decision_package.content_sha256,
         method_decision_ref="method-decision.md.fixture",
         method_decision_version=1,
-        method_decision_sha256="b" * 64,
+        method_decision_sha256=consumption.method_decision.content_sha256,
         modeling_decision_ref="modeling-decision.md.fixture",
         modeling_decision_version=1,
-        modeling_decision_sha256="c" * 64,
+        modeling_decision_sha256=consumption.modeling_decision.content_sha256,
         parameter_decision_set_refs=("parameter-decision-set.md.fixture",),
         parameter_decision_set_versions=(1,),
-        parameter_decision_set_sha256=("d" * 64,),
+        parameter_decision_set_sha256=tuple(
+            item.content_sha256 for item in consumption.parameter_decision_sets
+        ),
         task_graph_ref="task-graph.md.fixture",
         task_center_admission_ref="admission.md.fixture",
         state_center_snapshot_ref="research_task_authority:admission.md.fixture:r1",

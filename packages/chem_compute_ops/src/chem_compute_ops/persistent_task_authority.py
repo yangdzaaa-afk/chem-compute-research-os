@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, TypeVar
 
@@ -64,6 +65,16 @@ class PersistentTaskAuthoritySnapshot(BaseModel):
     explanation: StateExplanationModel
     revision: int
     payload_sha256: str
+
+
+@dataclass(frozen=True)
+class PersistentExecutionAuthorityModels:
+    research_decision_package: type[BaseModel]
+    method_decision: type[BaseModel]
+    modeling_decision: type[BaseModel]
+    parameter_decision_set: type[BaseModel]
+    campaign_spec: type[BaseModel]
+    task_graph: type[BaseModel]
 
 
 class PersistentTaskAuthority:
@@ -239,12 +250,17 @@ class PersistentTaskAuthority:
             "StateExplanationModel",
         )
         component_revisions = payload.get("component_revisions")
-        if not isinstance(component_revisions, dict) or set(component_revisions) != {
-            "admission",
-            "transition",
-            "explanation",
-        } or not all(
-            isinstance(value, int) and value >= 1 for value in component_revisions.values()
+        if (
+            not isinstance(component_revisions, dict)
+            or set(component_revisions)
+            != {
+                "admission",
+                "transition",
+                "explanation",
+            }
+            or not all(
+                isinstance(value, int) and value >= 1 for value in component_revisions.values()
+            )
         ):
             raise PersistentTaskAuthorityIntegrityError(
                 "persistent authority component revisions are missing or malformed"
@@ -341,9 +357,7 @@ class PersistentTaskAuthority:
             ),
         }
 
-    def _read_component_revision(
-        self, *, scope: str, entity_id: str, revision: int | None
-    ) -> int:
+    def _read_component_revision(self, *, scope: str, entity_id: str, revision: int | None) -> int:
         record = self._read(
             scope=scope,
             entity_id=entity_id,
@@ -639,27 +653,26 @@ class PersistentExecutionAuthorityResolver:
     authority boundary and are never passed through to execution handlers.
     """
 
-    def __init__(self, *, decision_resolver: Any, task_authority: PersistentTaskAuthority) -> None:
+    def __init__(
+        self,
+        *,
+        decision_resolver: Any,
+        task_authority: PersistentTaskAuthority,
+        models: PersistentExecutionAuthorityModels,
+    ) -> None:
         decision_store = getattr(decision_resolver, "store", None)
         if decision_store is not task_authority.store:
             raise ValueError("decision and task authority must use the same durable state store")
         self.decision_resolver = decision_resolver
         self.task_authority = task_authority
+        self.models = models
 
     @property
     def store(self) -> DurableStateStorePort:
         return self.task_authority.store
 
     def resolve_execution_context(self, context: dict[str, Any]) -> dict[str, object]:
-        from chem_compute_campaign.research_decision import (
-            CampaignSpecModel,
-            MethodDecisionModel,
-            ModelingDecisionModel,
-            ParameterDecisionSetModel,
-            ResearchDecisionPackageModel,
-        )
-        from chem_compute_campaign.task_graph import ResearchDecisionTaskGraphModel
-
+        models = self.models
         decisions = self.decision_resolver.resolve_decision_bundle(
             research_decision_package_ref=context["research_decision_package_ref"],
             research_decision_package_version=context["research_decision_package_version"],
@@ -673,16 +686,16 @@ class PersistentExecutionAuthorityResolver:
             parameter_decision_set_refs=context["parameter_decision_set_refs"],
             parameter_decision_set_versions=context["parameter_decision_set_versions"],
             parameter_decision_set_sha256=context["parameter_decision_set_sha256"],
-            research_decision_package_model=ResearchDecisionPackageModel,
-            method_decision_model=MethodDecisionModel,
-            modeling_decision_model=ModelingDecisionModel,
-            parameter_decision_set_model=ParameterDecisionSetModel,
+            research_decision_package_model=models.research_decision_package,
+            method_decision_model=models.method_decision,
+            modeling_decision_model=models.modeling_decision,
+            parameter_decision_set_model=models.parameter_decision_set,
         )
         snapshot = self.task_authority.read_authority_snapshot(
             context["task_center_admission_ref"],
-            package_model_type=ResearchDecisionPackageModel,
-            campaign_model_type=CampaignSpecModel,
-            task_graph_model_type=ResearchDecisionTaskGraphModel,
+            package_model_type=models.research_decision_package,
+            campaign_model_type=models.campaign_spec,
+            task_graph_model_type=models.task_graph,
             snapshot_ref=context["state_center_snapshot_ref"],
         )
         if snapshot is None:

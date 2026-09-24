@@ -3,7 +3,9 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
+from chem_compute_core.contracts import scientific_decision_content_sha256
 from chem_compute_ops.persistent_task_authority import (
+    PersistentExecutionAuthorityModels,
     PersistentExecutionAuthorityResolver,
     PersistentTaskAuthorityIntegrityError,
     authority_snapshot_ref,
@@ -18,21 +20,16 @@ class _DecisionResolver:
 
     def resolve_decision_bundle(self, **kwargs: object) -> dict[str, object]:
         self.calls += 1
+        payloads = _decision_payloads()
+        hashes = _decision_hashes(payloads)
         record = SimpleNamespace(
             decision_ref=kwargs["research_decision_package_ref"],
             version=kwargs["research_decision_package_version"],
-            content_sha256=kwargs["research_decision_package_sha256"],
-            payload={
-                "research_decision_package_id": kwargs["research_decision_package_ref"],
-                "method_decision_ref": "method-1",
-                "modeling_decision_ref": "model-1",
-                "parameter_decision_set_refs": ["params-1"],
-            },
+            content_sha256=hashes["research_decision_package"],
+            payload=payloads["research_decision_package"],
         )
         model = SimpleNamespace(
-            model_dump=lambda **dump_kwargs: {
-                "research_decision_package_id": self.package_id
-            }
+            model_dump=lambda **dump_kwargs: {"research_decision_package_id": self.package_id}
         )
         return {
             "research_decision_package": {"record": record, "model": model},
@@ -40,23 +37,16 @@ class _DecisionResolver:
                 "record": SimpleNamespace(
                     decision_ref="method-1",
                     version=1,
-                    content_sha256="b" * 64,
-                    payload={
-                        "method_decision_id": "method-1",
-                        "selected_workflow_ref": "workflow-1",
-                        "method_profile_ref": "vasp.profile.v1",
-                    },
+                    content_sha256=hashes["method_decision"],
+                    payload=payloads["method_decision"],
                 )
             },
             "modeling_decision": {
                 "record": SimpleNamespace(
                     decision_ref="model-1",
                     version=1,
-                    content_sha256="c" * 64,
-                    payload={
-                        "modeling_decision_id": "model-1",
-                        "selected_workflow_ref": "workflow-1",
-                    },
+                    content_sha256=hashes["modeling_decision"],
+                    payload=payloads["modeling_decision"],
                 )
             },
             "parameter_decision_sets": [
@@ -64,12 +54,8 @@ class _DecisionResolver:
                     "record": SimpleNamespace(
                         decision_ref="params-1",
                         version=1,
-                        content_sha256="d" * 64,
-                        payload={
-                            "parameter_decision_set_id": "params-1",
-                            "selected_workflow_ref": "workflow-1",
-                            "domain": "vasp",
-                        },
+                        content_sha256=hashes["parameter_decision_set"],
+                        payload=payloads["parameter_decision_set"],
                     )
                 }
             ],
@@ -88,19 +74,20 @@ class _TaskAuthority:
 
 
 def _context(snapshot_ref: str, digest: str) -> dict[str, object]:
+    hashes = _decision_hashes(_decision_payloads())
     return {
         "research_decision_package_ref": "rdp-1",
         "research_decision_package_version": 1,
-        "research_decision_package_sha256": "a" * 64,
+        "research_decision_package_sha256": hashes["research_decision_package"],
         "method_decision_ref": "method-1",
         "method_decision_version": 1,
-        "method_decision_sha256": "b" * 64,
+        "method_decision_sha256": hashes["method_decision"],
         "modeling_decision_ref": "model-1",
         "modeling_decision_version": 1,
-        "modeling_decision_sha256": "c" * 64,
+        "modeling_decision_sha256": hashes["modeling_decision"],
         "parameter_decision_set_refs": ["params-1"],
         "parameter_decision_set_versions": [1],
-        "parameter_decision_set_sha256": ["d" * 64],
+        "parameter_decision_set_sha256": [hashes["parameter_decision_set"]],
         "task_graph_ref": "graph-1",
         "task_center_admission_ref": "admission-1",
         "state_center_snapshot_ref": snapshot_ref,
@@ -110,6 +97,7 @@ def _context(snapshot_ref: str, digest: str) -> dict[str, object]:
 
 def _resolver() -> tuple[PersistentExecutionAuthorityResolver, object]:
     store = object()
+    hashes = _decision_hashes(_decision_payloads())
     snapshot = SimpleNamespace(
         admission=SimpleNamespace(
             admission_id="admission-1",
@@ -123,16 +111,16 @@ def _resolver() -> tuple[PersistentExecutionAuthorityResolver, object]:
                 "task_graph_id": "graph-1",
                 "decision_authority_source": "durable_authority",
                 "research_decision_package_version": 1,
-                "research_decision_package_sha256": "a" * 64,
+                "research_decision_package_sha256": hashes["research_decision_package"],
                 "method_decision_ref": "method-1",
                 "method_decision_version": 1,
-                "method_decision_sha256": "b" * 64,
+                "method_decision_sha256": hashes["method_decision"],
                 "modeling_decision_ref": "model-1",
                 "modeling_decision_version": 1,
-                "modeling_decision_sha256": "c" * 64,
+                "modeling_decision_sha256": hashes["modeling_decision"],
                 "parameter_decision_set_refs": ["params-1"],
                 "parameter_decision_set_versions": [1],
-                "parameter_decision_set_sha256": ["d" * 64],
+                "parameter_decision_set_sha256": [hashes["parameter_decision_set"]],
             }
         ),
         revision=3,
@@ -142,9 +130,48 @@ def _resolver() -> tuple[PersistentExecutionAuthorityResolver, object]:
         PersistentExecutionAuthorityResolver(
             decision_resolver=_DecisionResolver(store),
             task_authority=_TaskAuthority(store, snapshot),
+            models=_authority_models(),
         ),
         snapshot,
     )
+
+
+def _decision_payloads() -> dict[str, dict[str, object]]:
+    return {
+        "research_decision_package": {
+            "research_decision_package_id": "rdp-1",
+            "method_decision_ref": "method-1",
+            "modeling_decision_ref": "model-1",
+            "parameter_decision_set_refs": ["params-1"],
+        },
+        "method_decision": {
+            "method_decision_id": "method-1",
+            "selected_workflow_ref": "workflow-1",
+            "method_profile_ref": "vasp.profile.v1",
+        },
+        "modeling_decision": {
+            "modeling_decision_id": "model-1",
+            "selected_workflow_ref": "workflow-1",
+        },
+        "parameter_decision_set": {
+            "parameter_decision_set_id": "params-1",
+            "selected_workflow_ref": "workflow-1",
+            "domain": "vasp",
+        },
+    }
+
+
+def _decision_hashes(payloads: dict[str, dict[str, object]]) -> dict[str, str]:
+    identity_fields = {
+        "research_decision_package": "research_decision_package_id",
+        "method_decision": "method_decision_id",
+        "modeling_decision": "modeling_decision_id",
+        "parameter_decision_set": "parameter_decision_set_id",
+    }
+    return {
+        kind: scientific_decision_content_sha256(kind, payload[identity_fields[kind]], 1, payload)
+        for kind, payload in payloads.items()
+    }
 
 
 def test_snapshot_reference_is_stable() -> None:
@@ -219,6 +246,7 @@ def test_composite_resolver_rejects_state_binding_drift(field: str) -> None:
 
 def test_composite_resolver_rejects_snapshot_package_content_drift() -> None:
     store = object()
+    hashes = _decision_hashes(_decision_payloads())
     snapshot = SimpleNamespace(
         admission=SimpleNamespace(
             admission_id="admission-1",
@@ -232,16 +260,16 @@ def test_composite_resolver_rejects_snapshot_package_content_drift() -> None:
                 "task_graph_id": "graph-1",
                 "decision_authority_source": "durable_authority",
                 "research_decision_package_version": 1,
-                "research_decision_package_sha256": "a" * 64,
+                "research_decision_package_sha256": hashes["research_decision_package"],
                 "method_decision_ref": "method-1",
                 "method_decision_version": 1,
-                "method_decision_sha256": "b" * 64,
+                "method_decision_sha256": hashes["method_decision"],
                 "modeling_decision_ref": "model-1",
                 "modeling_decision_version": 1,
-                "modeling_decision_sha256": "c" * 64,
+                "modeling_decision_sha256": hashes["modeling_decision"],
                 "parameter_decision_set_refs": ["params-1"],
                 "parameter_decision_set_versions": [1],
-                "parameter_decision_set_sha256": ["d" * 64],
+                "parameter_decision_set_sha256": [hashes["parameter_decision_set"]],
             }
         ),
         revision=3,
@@ -250,10 +278,9 @@ def test_composite_resolver_rejects_snapshot_package_content_drift() -> None:
     resolver = PersistentExecutionAuthorityResolver(
         decision_resolver=_DecisionResolver(store, package_id="rdp-drift"),
         task_authority=_TaskAuthority(store, snapshot),
+        models=_authority_models(),
     )
-    with pytest.raises(
-        PersistentTaskAuthorityIntegrityError, match="package content"
-    ):
+    with pytest.raises(PersistentTaskAuthorityIntegrityError, match="package content"):
         resolver.resolve_execution_context(
             _context(
                 authority_snapshot_ref("admission-1", 3),
@@ -267,4 +294,25 @@ def test_composite_resolver_rejects_split_store() -> None:
         PersistentExecutionAuthorityResolver(
             decision_resolver=_DecisionResolver(object()),
             task_authority=_TaskAuthority(object(), object()),
+            models=_authority_models(),
         )
+
+
+def _authority_models() -> PersistentExecutionAuthorityModels:
+    from chem_compute_campaign.research_decision import (
+        CampaignSpecModel,
+        MethodDecisionModel,
+        ModelingDecisionModel,
+        ParameterDecisionSetModel,
+        ResearchDecisionPackageModel,
+    )
+    from chem_compute_campaign.task_graph import ResearchDecisionTaskGraphModel
+
+    return PersistentExecutionAuthorityModels(
+        research_decision_package=ResearchDecisionPackageModel,
+        method_decision=MethodDecisionModel,
+        modeling_decision=ModelingDecisionModel,
+        parameter_decision_set=ParameterDecisionSetModel,
+        campaign_spec=CampaignSpecModel,
+        task_graph=ResearchDecisionTaskGraphModel,
+    )

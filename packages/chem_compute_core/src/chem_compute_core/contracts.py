@@ -297,7 +297,36 @@ class ScientificDecisionBinding(BaseModel):
         }
         if self.payload.get(identity_fields[self.decision_kind]) != self.decision_ref:
             raise ValueError("scientific decision payload identity mismatch")
+        if self.content_sha256 != scientific_decision_content_sha256(
+            self.decision_kind,
+            self.decision_ref,
+            self.version,
+            self.payload,
+        ):
+            raise ValueError("scientific decision content hash mismatch")
         return self
+
+
+def scientific_decision_content_sha256(
+    decision_kind: Literal[
+        "research_decision_package",
+        "method_decision",
+        "modeling_decision",
+        "parameter_decision_set",
+    ],
+    decision_ref: str,
+    version: int,
+    payload: dict[str, Any],
+) -> str:
+    """Return the canonical content digest shared by decision stores and consumers."""
+    return _canonical_payload_sha256(
+        {
+            "decision_kind": decision_kind,
+            "decision_ref": decision_ref,
+            "version": version,
+            "payload": payload,
+        }
+    )
 
 
 class ScientificDecisionConsumption(BaseModel):
@@ -344,8 +373,7 @@ class ScientificDecisionConsumption(BaseModel):
         if self.modeling_decision.decision_kind != "modeling_decision":
             raise ValueError("modeling_decision binding has the wrong kind")
         if any(
-            item.decision_kind != "parameter_decision_set"
-            for item in self.parameter_decision_sets
+            item.decision_kind != "parameter_decision_set" for item in self.parameter_decision_sets
         ):
             raise ValueError("parameter decision binding has the wrong kind")
         package = self.research_decision_package.payload
@@ -374,7 +402,11 @@ class ScientificDecisionConsumption(BaseModel):
             raise ValueError("scientific decision consumption hash mismatch")
         return self
 
+    def _revalidate_integrity(self) -> None:
+        type(self).model_validate(self.model_dump(mode="python"))
+
     def validate_context(self, context: "ScientificDecisionContext") -> None:
+        self._revalidate_integrity()
         expected = {
             "research_decision_package": context.research_decision_package_ref,
             "method_decision": context.method_decision_ref,
@@ -400,6 +432,7 @@ class ScientificDecisionConsumption(BaseModel):
             raise ValueError("decision consumption parameter versions/hashes mismatch")
 
     def validate_for_engine(self, engine_family: EngineFamily) -> None:
+        self._revalidate_integrity()
         if engine_family.value not in {"vasp", "gaussian", "md", "ml"}:
             raise ValueError("scientific decision consumption is unsupported for this engine")
         method_profile_ref = self.method_decision.payload.get("method_profile_ref")
@@ -411,9 +444,7 @@ class ScientificDecisionConsumption(BaseModel):
             if item.payload.get("domain") in {engine_family.value, "structure"}
         ]
         if not applicable:
-            raise ValueError(
-                f"no parameter decision set applies to {engine_family.value}"
-            )
+            raise ValueError(f"no parameter decision set applies to {engine_family.value}")
 
     def parameter_values_for_engine(self, engine_family: EngineFamily) -> dict[str, object]:
         """Return the authoritative parameter values for one engine.
@@ -1567,9 +1598,7 @@ class CanonicalExecutionChain(BaseModel):
             "submission_request_ref": submission_request_ref.model_dump(mode="json"),
             "run_ref": run_ref.model_dump(mode="json"),
             "parser_receipt_ref": (
-                None
-                if parser_receipt_ref is None
-                else parser_receipt_ref.model_dump(mode="json")
+                None if parser_receipt_ref is None else parser_receipt_ref.model_dump(mode="json")
             ),
             "qualification_result_ref": (
                 None
@@ -1602,9 +1631,7 @@ class CanonicalExecutionChain(BaseModel):
             }:
                 raise ValueError(f"{field_name} has an invalid ref type: {ref.ref_type}")
         if self.qualification_result_ref is not None and self.parser_receipt_ref is None:
-            raise ValueError(
-                "qualification_result_ref requires parser_receipt_ref"
-            )
+            raise ValueError("qualification_result_ref requires parser_receipt_ref")
         payload = self.model_dump(mode="json", exclude={"chain_id"})
         expected_id = "execution-chain." + _canonical_payload_sha256(payload)
         if self.chain_id != expected_id:
@@ -1661,7 +1688,9 @@ class CanonicalExecutionChain(BaseModel):
         if result.task_ref != self.task_ref:
             raise ValueError("qualification task does not match canonical execution chain")
         if self.parser_receipt_ref != result.parser_receipt_ref:
-            raise ValueError("qualification parser receipt does not match canonical execution chain")
+            raise ValueError(
+                "qualification parser receipt does not match canonical execution chain"
+            )
         if result.canonical_execution_context is None or (
             result.canonical_execution_context.research_decision_package_ref
             != self.research_decision_package_ref
@@ -1933,24 +1962,16 @@ class RunnerSubmitResult(BaseModel):
         chain = self.canonical_execution_chain
         if context is not None:
             if context.submission_request_ref.ref_id != self.request_id:
-                raise ValueError(
-                    "runner submit result context submission must match request_id"
-                )
+                raise ValueError("runner submit result context submission must match request_id")
             if context.run_ref is None:
                 raise ValueError("runner submit result context must bind a run_ref")
             if context.run_ref.ref_id != self.queue_status.run_id:
-                raise ValueError(
-                    "runner submit result context run must match queue_status.run_id"
-                )
+                raise ValueError("runner submit result context run must match queue_status.run_id")
         if chain is not None:
             if chain.submission_request_ref.ref_id != self.request_id:
-                raise ValueError(
-                    "runner submit result chain submission must match request_id"
-                )
+                raise ValueError("runner submit result chain submission must match request_id")
             if chain.run_ref.ref_id != self.queue_status.run_id:
-                raise ValueError(
-                    "runner submit result chain run must match queue_status.run_id"
-                )
+                raise ValueError("runner submit result chain run must match queue_status.run_id")
             if context is not None and (
                 context.research_decision_package_ref != chain.research_decision_package_ref
                 or context.task_graph_ref != chain.task_graph_ref
@@ -1958,12 +1979,8 @@ class RunnerSubmitResult(BaseModel):
                 or context.submission_request_ref != chain.submission_request_ref
                 or context.run_ref != chain.run_ref
             ):
-                raise ValueError(
-                    "runner submit result context and chain do not match"
-                )
-            if self.run_handle is not None and (
-                self.run_handle.canonical_execution_chain != chain
-            ):
+                raise ValueError("runner submit result context and chain do not match")
+            if self.run_handle is not None and (self.run_handle.canonical_execution_chain != chain):
                 raise ValueError("runner submit result chain must match run_handle")
         return self
 
@@ -2426,9 +2443,10 @@ class QualificationResult(BaseModel):
     ) -> QualificationResult:
         if evidence_level != parser_receipt.evidence_level:
             raise ValueError("qualification evidence level must match parser receipt")
-        if ELIGIBILITY_RANK[claim_eligibility_ceiling] > ELIGIBILITY_RANK[
-            parser_receipt.claim_eligibility_ceiling
-        ]:
+        if (
+            ELIGIBILITY_RANK[claim_eligibility_ceiling]
+            > ELIGIBILITY_RANK[parser_receipt.claim_eligibility_ceiling]
+        ):
             raise ValueError("qualification claim ceiling exceeds parser receipt ceiling")
         payload = {
             "engine": parser_receipt.engine,
@@ -2449,7 +2467,9 @@ class QualificationResult(BaseModel):
             "scientific_claims_permitted": False,
             "limitations": list(limitations),
         }
-        return cls(result_id="qualification-result." + _canonical_payload_sha256(payload), **payload)
+        return cls(
+            result_id="qualification-result." + _canonical_payload_sha256(payload), **payload
+        )
 
     @model_validator(mode="after")
     def validate_result(self) -> QualificationResult:

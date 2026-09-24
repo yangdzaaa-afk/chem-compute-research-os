@@ -113,6 +113,7 @@ from chem_compute_core.contracts import (
     TopologyDescriptor,
     TopologyReviewPacket,
     resolve_parser_execution_context,
+    scientific_decision_content_sha256,
 )
 from chem_compute_core.durable_state import (
     DURABLE_STATE_CONTRACT_VERSION,
@@ -1091,6 +1092,7 @@ __all__ = [
     "reduce_structure_review",
     "resolve_parser_execution_context",
     "scan_text_inputs_in_workdir",
+    "scientific_decision_content_sha256",
     "structure_review_path_evidence_blockers",
     "structure_review_render_blockers",
     "submission_gate_request_sha256",

@@ -20,6 +20,7 @@ from chem_compute_core.contracts import (
     ScientificDecisionBinding,
     ScientificDecisionConsumption,
     ScientificDecisionContext,
+    scientific_decision_content_sha256,
 )
 from chem_compute_core.input_manifest import (
     compiled_input_file_binding,
@@ -32,10 +33,7 @@ import chem_compute_core as core
 import chem_compute_gaussian as gaussian
 
 FIXTURE_PATH = (
-    Path(__file__).resolve().parents[3]
-    / "fixtures"
-    / "gaussian"
-    / "opt_freq_minimal_request.json"
+    Path(__file__).resolve().parents[3] / "fixtures" / "gaussian" / "opt_freq_minimal_request.json"
 )
 LOG_FIXTURE_PATH = Path(__file__).parent / "fixtures" / "gaussian_opt_freq_minimal.txt"
 FINAL_INPUT_APPROVAL_FIXTURE_PATH = (
@@ -115,9 +113,19 @@ def _input_preview() -> gaussian.GaussianInputPreviewPackage:
     )
 
 
+def _resolved_decision_binding(**fields: Any) -> ScientificDecisionBinding:
+    fields["content_sha256"] = scientific_decision_content_sha256(
+        fields["decision_kind"],
+        fields["decision_ref"],
+        fields["version"],
+        fields["payload"],
+    )
+    return ScientificDecisionBinding(**fields)
+
+
 def _decision_context() -> ScientificDecisionContext:
     consumption = ScientificDecisionConsumption.issue(
-        research_decision_package=ScientificDecisionBinding(
+        research_decision_package=_resolved_decision_binding(
             decision_kind="research_decision_package",
             decision_ref="research-decision.gaussian.fixture",
             version=1,
@@ -129,7 +137,7 @@ def _decision_context() -> ScientificDecisionContext:
                 "parameter_decision_set_refs": ["parameter-decision.gaussian.opt-freq.fixture"],
             },
         ),
-        method_decision=ScientificDecisionBinding(
+        method_decision=_resolved_decision_binding(
             decision_kind="method_decision",
             decision_ref="method-decision.gaussian.opt-freq.fixture",
             version=1,
@@ -140,7 +148,7 @@ def _decision_context() -> ScientificDecisionContext:
                 "method_profile_ref": "gaussian.fixture.explicit.v1@1.0.0",
             },
         ),
-        modeling_decision=ScientificDecisionBinding(
+        modeling_decision=_resolved_decision_binding(
             decision_kind="modeling_decision",
             decision_ref="modeling-decision.gaussian.water.fixture",
             version=1,
@@ -151,7 +159,7 @@ def _decision_context() -> ScientificDecisionContext:
             },
         ),
         parameter_decision_sets=(
-            ScientificDecisionBinding(
+            _resolved_decision_binding(
                 decision_kind="parameter_decision_set",
                 decision_ref="parameter-decision.gaussian.opt-freq.fixture",
                 version=1,
@@ -168,16 +176,18 @@ def _decision_context() -> ScientificDecisionContext:
     return ScientificDecisionContext(
         research_decision_package_ref="research-decision.gaussian.fixture",
         research_decision_package_version=1,
-        research_decision_package_sha256="a" * 64,
+        research_decision_package_sha256=consumption.research_decision_package.content_sha256,
         method_decision_ref="method-decision.gaussian.opt-freq.fixture",
         method_decision_version=1,
-        method_decision_sha256="b" * 64,
+        method_decision_sha256=consumption.method_decision.content_sha256,
         modeling_decision_ref="modeling-decision.gaussian.water.fixture",
         modeling_decision_version=1,
-        modeling_decision_sha256="c" * 64,
+        modeling_decision_sha256=consumption.modeling_decision.content_sha256,
         parameter_decision_set_refs=("parameter-decision.gaussian.opt-freq.fixture",),
         parameter_decision_set_versions=(1,),
-        parameter_decision_set_sha256=("d" * 64,),
+        parameter_decision_set_sha256=tuple(
+            item.content_sha256 for item in consumption.parameter_decision_sets
+        ),
         task_graph_ref="task-graph.gaussian.fixture",
         task_center_admission_ref="admission.gaussian.fixture",
         state_center_snapshot_ref="snapshot.gaussian.fixture",
@@ -196,7 +206,9 @@ def _final_input_approval(
         "ref_type": "gaussian_input_preview",
     }
     payload["input_candidate_sha256"] = preview.decision_bound_input_manifest.candidate_sha256
-    payload["compiled_input_manifest"] = preview.decision_bound_input_manifest.model_dump(mode="json")
+    payload["compiled_input_manifest"] = preview.decision_bound_input_manifest.model_dump(
+        mode="json"
+    )
     old_canonical_ref = payload["canonical_object_ref"]["ref_id"]
     old_coordinate_ref = payload["coordinate_set_ref"]["ref_id"]
     payload["canonical_object_ref"] = {
@@ -207,9 +219,7 @@ def _final_input_approval(
         "ref_id": preview.coordinate_set_ref,
         "ref_type": "coordinate_set",
     }
-    payload["research_decision_package_ref"]["ref_id"] = (
-        preview.research_decision_package_ref
-    )
+    payload["research_decision_package_ref"]["ref_id"] = preview.research_decision_package_ref
     payload["modeling_decision_ref"]["ref_id"] = preview.modeling_decision_ref
     payload["method_decision_ref"]["ref_id"] = preview.method_decision_ref
     payload["parameter_decision_set_refs"] = [
@@ -434,8 +444,7 @@ def test_gaussian_runner_submit_preflight_builds_core_request_without_dispatch(
         == "authorization.gaussian.runner-submit.fixture"
     )
     assert (
-        package.runner_submit_request.input_bundle.task_id
-        == "task.gaussian.runner-submit.fixture"
+        package.runner_submit_request.input_bundle.task_id == "task.gaussian.runner-submit.fixture"
     )
     assert (
         package.runner_submit_request.execution_package.materialized_input_refs[0].ref_id
@@ -461,9 +470,7 @@ def test_gaussian_runner_submit_preflight_blocks_missing_gjf_manifest(
         tmp_path,
         final_input_approval=_final_input_approval(_input_preview()),
     )
-    incomplete_bundle = request.materialized_input_bundle.model_copy(
-        update={"file_manifest": []}
-    )
+    incomplete_bundle = request.materialized_input_bundle.model_copy(update={"file_manifest": []})
 
     package = gaussian.build_gaussian_runner_submit_package(
         request.model_copy(update={"materialized_input_bundle": incomplete_bundle})
