@@ -7,6 +7,7 @@ import xml.etree.ElementTree as ElementTree
 from chem_compute_core.contracts import (
     ArtifactReceipt,
     ArtifactRole,
+    CanonicalExecutionContext,
     ClaimEligibility,
     DomainRef,
     EngineFamily,
@@ -71,12 +72,14 @@ def parse_vasp_oszicar_fixture(
     task_id: str,
     artifact: ArtifactReceipt,
     text: str,
+    canonical_execution_context: CanonicalExecutionContext | None = None,
 ) -> VaspParsedOutputPackage:
     replay = replay_oszicar_fixture(task_id=task_id, artifact=artifact, text=text)
     artifact_ref = DomainRef(ref_id=artifact.artifact_id, ref_type="artifact")
     parser_receipt = ParserReceipt.from_parsed_result(
         engine=EngineFamily.VASP,
         parsed_result=replay.parsed_result,
+        canonical_execution_context=canonical_execution_context,
         artifact_refs=[artifact_ref],
         evidence_ref=replay.evidence_record.ref(),
         gate_ref=DomainRef(ref_id=replay.gate_result.gate_id, ref_type="gate_result"),
@@ -114,6 +117,8 @@ def parse_vasp_oszicar_fixture(
 
 def parse_vasp_output_fixture_bundle(
     request: VaspOutputFixtureBundleRequest,
+    *,
+    canonical_execution_context: CanonicalExecutionContext | None = None,
 ) -> VaspParsedOutputPackage:
     outcar = _parse_outcar_text(request.outcar_text)
     vasprun = _parse_vasprun_text(request.vasprun_text)
@@ -216,6 +221,7 @@ def parse_vasp_output_fixture_bundle(
     parser_receipt = ParserReceipt.from_parsed_result(
         engine=EngineFamily.VASP,
         parsed_result=parsed_result,
+        canonical_execution_context=canonical_execution_context,
         artifact_refs=[
             DomainRef(ref_id=artifact.artifact_id, ref_type="artifact")
             for artifact in artifact_receipts

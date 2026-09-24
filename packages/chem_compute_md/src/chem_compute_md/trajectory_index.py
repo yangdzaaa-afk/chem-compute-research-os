@@ -4,6 +4,7 @@ from typing import Any
 
 from chem_compute_core.contracts import (
     ArtifactReceipt,
+    CanonicalExecutionContext,
     ClaimEligibility,
     DomainRef,
     EngineFamily,
@@ -62,6 +63,7 @@ def index_md_trajectory_fixture(
     task_id: str,
     artifact: ArtifactReceipt,
     metrics_payload: dict[str, Any],
+    canonical_execution_context: CanonicalExecutionContext | None = None,
 ) -> MdTrajectoryIndexPackage:
     parsed_result = ParsedResult(
         task_id=task_id,
@@ -112,6 +114,7 @@ def index_md_trajectory_fixture(
     parser_receipt = ParserReceipt.from_parsed_result(
         engine=EngineFamily.MD,
         parsed_result=parsed_result,
+        canonical_execution_context=canonical_execution_context,
         artifact_refs=[DomainRef(ref_id=artifact.artifact_id, ref_type="artifact")],
         evidence_ref=evidence.ref(),
         gate_ref=DomainRef(ref_id=gate.gate_id, ref_type="gate_result"),

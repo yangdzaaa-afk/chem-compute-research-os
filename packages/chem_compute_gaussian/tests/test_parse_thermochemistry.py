@@ -6,6 +6,7 @@ from chem_compute_core import CanonicalExecutionChain
 from chem_compute_core.contracts import (
     ArtifactReceipt,
     ArtifactRole,
+    CanonicalExecutionContext,
     DomainRef,
     GateStatus,
 )
@@ -90,23 +91,27 @@ def test_gaussian_log_parser_binds_error_termination_to_evidence() -> None:
 
 def test_gaussian_parser_qualification_binds_canonical_execution_chain() -> None:
     artifact = _artifact(THERMO_LOG, "artifact.fixture.gaussian-chain")
-    package = gaussian.parse_gaussian_log_fixture(
-        task_id="task.gaussian.chain.fixture",
-        artifact=artifact,
-        text=THERMO_LOG.read_text(encoding="utf-8"),
-    )
-    qualification = package.qualification_result
-    chain = CanonicalExecutionChain.issue(
+    context = CanonicalExecutionContext.issue(
         research_decision_package_ref=DomainRef(
             ref_id="rdp.gaussian.fixture", ref_type="research_decision_package"
         ),
         task_graph_ref=DomainRef(ref_id="graph.gaussian.fixture", ref_type="task_graph"),
-        task_ref=DomainRef(ref_id=package.parsed_result.task_id, ref_type="calculation_task"),
+        task_ref=DomainRef(
+            ref_id="task.gaussian.chain.fixture", ref_type="calculation_task"
+        ),
         submission_request_ref=DomainRef(
             ref_id="submit.gaussian.fixture", ref_type="submission_request"
         ),
         run_ref=DomainRef(ref_id="run.gaussian.fixture", ref_type="run"),
     )
+    package = gaussian.parse_gaussian_log_fixture(
+        task_id="task.gaussian.chain.fixture",
+        artifact=artifact,
+        text=THERMO_LOG.read_text(encoding="utf-8"),
+        canonical_execution_context=context,
+    )
+    qualification = package.qualification_result
+    chain = context.bind_run(context.run_ref)
     bound = chain.bind_parser_receipt(package.parser_receipt).bind_qualification_result(
         qualification
     )

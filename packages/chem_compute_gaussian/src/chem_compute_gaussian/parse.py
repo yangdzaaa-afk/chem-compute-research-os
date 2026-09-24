@@ -4,6 +4,7 @@ import re
 
 from chem_compute_core.contracts import (
     ArtifactReceipt,
+    CanonicalExecutionContext,
     ClaimEligibility,
     DomainRef,
     EngineFamily,
@@ -56,6 +57,7 @@ def parse_gaussian_log_fixture(
     task_id: str,
     artifact: ArtifactReceipt,
     text: str,
+    canonical_execution_context: CanonicalExecutionContext | None = None,
 ) -> GaussianParsedOutputPackage:
     parsed = parse_gaussian_text(text, source=artifact.uri)
     parsed.update(_parse_gaussian_log_text(text, source=artifact.uri))
@@ -112,6 +114,7 @@ def parse_gaussian_log_fixture(
     parser_receipt = ParserReceipt.from_parsed_result(
         engine=EngineFamily.GAUSSIAN,
         parsed_result=parsed_result,
+        canonical_execution_context=canonical_execution_context,
         artifact_refs=[DomainRef(ref_id=artifact.artifact_id, ref_type="artifact")],
         evidence_ref=evidence.ref(),
         gate_ref=DomainRef(ref_id=gate.gate_id, ref_type="gate_result"),

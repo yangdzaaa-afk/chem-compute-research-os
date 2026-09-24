@@ -22,6 +22,7 @@ from typing import Any
 
 from chem_compute_core.contracts import (
     ArtifactReceipt,
+    CanonicalExecutionContext,
     ClaimEligibility,
     DomainRef,
     EngineFamily,
@@ -297,6 +298,7 @@ def parse_external_evaluation_package(
     task_id: str,
     artifact: ArtifactReceipt,
     evaluation: ExternalEvaluationPackage,
+    canonical_execution_context: CanonicalExecutionContext | None = None,
 ) -> MlExternalEvaluationParsedPackage:
     """Bind an external evaluation artifact to the shared parser/qualification chain.
 
@@ -371,6 +373,7 @@ def parse_external_evaluation_package(
     parser_receipt = ParserReceipt.from_parsed_result(
         engine=EngineFamily.ML,
         parsed_result=parsed_result,
+        canonical_execution_context=canonical_execution_context,
         artifact_refs=[DomainRef(ref_id=artifact.artifact_id, ref_type="artifact")],
         evidence_ref=evidence.ref(),
         gate_ref=DomainRef(ref_id=gate.gate_id, ref_type="gate_result"),

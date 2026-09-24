@@ -6,6 +6,7 @@ from chem_compute_core import CanonicalExecutionChain
 from chem_compute_core.contracts import (
     ArtifactReceipt,
     ArtifactRole,
+    CanonicalExecutionContext,
     ClaimEligibility,
     DomainRef,
     EvidenceLevel,
@@ -587,12 +588,7 @@ def test_external_evaluation_binds_canonical_parser_and_qualification_chain():
         role=ArtifactRole.RAW_OUTPUT,
     )
 
-    parsed = parse_external_evaluation_package(
-        task_id="task.ml.external.chain",
-        artifact=artifact,
-        evaluation=evaluation,
-    )
-    chain = CanonicalExecutionChain.issue(
+    context = CanonicalExecutionContext.issue(
         research_decision_package_ref=DomainRef(
             ref_id="rdp.ml.external.chain", ref_type="research_decision_package"
         ),
@@ -603,6 +599,13 @@ def test_external_evaluation_binds_canonical_parser_and_qualification_chain():
         ),
         run_ref=DomainRef(ref_id="run.ml.external.chain", ref_type="run"),
     )
+    parsed = parse_external_evaluation_package(
+        task_id="task.ml.external.chain",
+        artifact=artifact,
+        evaluation=evaluation,
+        canonical_execution_context=context,
+    )
+    chain = context.bind_run(context.run_ref)
     bound = chain.bind_parser_receipt(parsed.parser_receipt).bind_qualification_result(
         parsed.qualification_result
     )

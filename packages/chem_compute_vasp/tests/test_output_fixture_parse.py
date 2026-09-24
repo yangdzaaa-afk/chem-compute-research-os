@@ -5,6 +5,7 @@ from chem_compute_core import CanonicalExecutionChain
 from chem_compute_core.contracts import (
     ArtifactReceipt,
     ArtifactRole,
+    CanonicalExecutionContext,
     DomainRef,
     GateStatus,
 )
@@ -162,19 +163,24 @@ def test_vasp_fixture_analysis_retains_qualification_boundary_for_adsorption_ene
 
 
 def test_vasp_parser_qualification_binds_canonical_execution_chain() -> None:
-    package = parse_vasp_output_fixture_bundle(_request())
-    qualification = package.qualification_result
-    chain = CanonicalExecutionChain.issue(
+    context = CanonicalExecutionContext.issue(
         research_decision_package_ref=DomainRef(
             ref_id="rdp.vasp.fixture", ref_type="research_decision_package"
         ),
         task_graph_ref=DomainRef(ref_id="graph.vasp.fixture", ref_type="task_graph"),
-        task_ref=DomainRef(ref_id=package.parsed_result.task_id, ref_type="calculation_task"),
+        task_ref=DomainRef(
+            ref_id="task.vasp.output-fixture", ref_type="calculation_task"
+        ),
         submission_request_ref=DomainRef(
             ref_id="submit.vasp.fixture", ref_type="submission_request"
         ),
         run_ref=DomainRef(ref_id="run.vasp.fixture", ref_type="run"),
     )
+    package = parse_vasp_output_fixture_bundle(
+        _request(), canonical_execution_context=context
+    )
+    qualification = package.qualification_result
+    chain = context.bind_run(context.run_ref)
     bound = chain.bind_parser_receipt(package.parser_receipt).bind_qualification_result(
         qualification
     )
