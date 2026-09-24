@@ -523,8 +523,8 @@ class DecisionBoundInputManifest(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    contract_version: Literal["chem_compute_core.decision_bound_input_manifest.v1"] = (
-        "chem_compute_core.decision_bound_input_manifest.v1"
+    contract_version: Literal["chem_compute_core.decision_bound_input_manifest.v2"] = (
+        "chem_compute_core.decision_bound_input_manifest.v2"
     )
     engine_family: EngineFamily
     candidate_ref: str = Field(min_length=1)
@@ -545,9 +545,16 @@ class DecisionBoundInputManifest(BaseModel):
         potcar_content_sha256: str | None = None,
     ) -> "DecisionBoundInputManifest":
         file_payload = [item.model_dump(mode="json") for item in files]
-        candidate_sha256 = _canonical_payload_sha256(file_payload)
+        candidate_payload = {
+            "engine_family": engine_family.value,
+            "candidate_ref": candidate_ref,
+            "decision_context": decision_context.model_dump(mode="json"),
+            "files": file_payload,
+            "potcar_content_sha256": potcar_content_sha256,
+        }
+        candidate_sha256 = _canonical_payload_sha256(candidate_payload)
         payload = {
-            "contract_version": "chem_compute_core.decision_bound_input_manifest.v1",
+            "contract_version": "chem_compute_core.decision_bound_input_manifest.v2",
             "engine_family": engine_family.value,
             "candidate_ref": candidate_ref,
             "decision_context": decision_context.model_dump(mode="json"),
@@ -567,7 +574,13 @@ class DecisionBoundInputManifest(BaseModel):
             raise ValueError("compiled input manifest paths must be unique")
         payload = self.model_dump(mode="json", exclude={"manifest_sha256"})
         expected_candidate = _canonical_payload_sha256(
-            [item.model_dump(mode="json") for item in self.files]
+            {
+                "engine_family": self.engine_family.value,
+                "candidate_ref": self.candidate_ref,
+                "decision_context": self.decision_context.model_dump(mode="json"),
+                "files": [item.model_dump(mode="json") for item in self.files],
+                "potcar_content_sha256": self.potcar_content_sha256,
+            }
         )
         if self.candidate_sha256 != expected_candidate:
             raise ValueError("compiled input candidate hash mismatch")

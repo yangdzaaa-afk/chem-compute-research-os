@@ -1061,3 +1061,10 @@ B:\Chem_Compute\.venv-main\Scripts\python.exe examples/campaign_queue_replay_dem
 - Result: `5 passed`; caller-supplied `_internal_execution_scope=True` is rejected before handler execution, while persistent composite authority and parser/qualification fail-closed cases remain green.
 - Coverage: the public router cannot forge the trusted internal delegation scope; the only internal delegation path uses the process-local context manager.
 - Evidence ceiling: local source-backed security/authority validation only. This does not prove remote execution, scientific success, claim release, or production promotion.
+
+## TEST-0790 TASK-0212 decision-bound candidate identity checkpoint
+
+- Commands: `B:\Chem_Compute\.venv-main\Scripts\python.exe tools/run_focused_tests.py --no-install packages/chem_compute_core/tests/test_decision_bound_input_manifest.py packages/chem_compute_vasp/tests/test_input_preview_compile.py packages/chem_compute_gaussian/tests/test_domain_chain_preview.py packages/chem_compute_md/tests/test_domain_chain_preview.py packages/chem_compute_ml/tests/test_domain_chain_preview.py`; `B:\Chem_Compute\.venv-main\Scripts\python.exe tools/run_focused_tests.py --no-install packages/chem_compute_core/tests/test_final_input_approval.py packages/chem_compute_core/tests/test_final_input_approval_v2.py packages/chem_compute_core/tests/test_submission_gate_v3.py`; touched Ruff/format checks; touched-source compile; `git diff --check`.
+- Result: input/manifest suites `63 passed`; final-input/submission suites `52 passed`; changing decision version or POTCAR digest changes `candidate_sha256`; all four engine preview suites remain green.
+- Coverage: candidate identity now binds decision context and exact file bindings under manifest contract `v2`, and optional POTCAR content digest participates in the candidate hash.
+- Evidence ceiling: local engineering contract validation only. It does not prove mandatory authority dereference at every compiler entrypoint, real POTCAR byte readback, scientific success, claim release, or production promotion.

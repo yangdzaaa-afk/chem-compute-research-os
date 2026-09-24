@@ -87,6 +87,35 @@ def test_manifest_rejects_file_hash_and_duplicate_path_tampering() -> None:
         DecisionBoundInputManifest.model_validate(duplicate.model_dump(mode="python"))
 
 
+def test_manifest_candidate_hash_changes_with_decision_or_potcar_binding() -> None:
+    context = _context()
+    baseline = DecisionBoundInputManifest.issue(
+        engine_family=EngineFamily.VASP,
+        candidate_ref="vasp.input.001",
+        decision_context=context,
+        files=_files(),
+        potcar_content_sha256="f" * 64,
+    )
+    changed_context = context.model_copy(update={"method_decision_version": 2})
+    changed_decision = DecisionBoundInputManifest.issue(
+        engine_family=EngineFamily.VASP,
+        candidate_ref="vasp.input.001",
+        decision_context=changed_context,
+        files=_files(),
+        potcar_content_sha256="f" * 64,
+    )
+    changed_potcar = DecisionBoundInputManifest.issue(
+        engine_family=EngineFamily.VASP,
+        candidate_ref="vasp.input.001",
+        decision_context=context,
+        files=_files(),
+        potcar_content_sha256="a" * 64,
+    )
+
+    assert changed_decision.candidate_sha256 != baseline.candidate_sha256
+    assert changed_potcar.candidate_sha256 != baseline.candidate_sha256
+
+
 def test_byte_binding_uses_exact_bytes_and_shared_manifest_contract() -> None:
     binding = compiled_input_file_binding(
         relative_path="input.in",
