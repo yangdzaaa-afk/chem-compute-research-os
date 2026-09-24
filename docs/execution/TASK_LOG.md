@@ -3757,3 +3757,10 @@
 - Outcome: a method/basis/solvent/job-keyword drift is rejected before GJF bytes and the decision-bound manifest are issued; an unbound fixture request retains its existing explicit-input behavior.
 - Boundary: this validates decision-to-GJF consistency only. It does not establish Gaussian ensemble/high-basis real validation, checkpoint execution, scientific success, claim release, or production readiness.
 - Validation: Gaussian renderer suite passed (`4 passed`); touched Ruff and `git diff --check` passed.
+
+## TASK-0212 canonical submission result binding checkpoint
+
+- Status: completed as a no-real-compute core/runner contract checkpoint.
+- Implementation: `RunnerSubmitResult` now carries the immutable canonical execution context and full chain returned by LocalFakeRunner and SSH/Slurm runner paths. Validators reject request, queue/run, context/chain, or run-handle chain mismatches.
+- Validation: canonical chain, runner port, LocalFakeRunner, and SSH/Slurm selectors passed (`57 passed`); targeted Ruff, compileall, and `git diff --check` passed. Pre-existing `UP037` findings in `contracts.py` were not broadened or changed.
+- Boundary: this closes one submission-result identity edge at engineering-validation level. It does not make canonical context mandatory for every legacy fixture, and does not establish parser/scientific qualification continuity, shared production authority, claim release, or `promoted_production` readiness.

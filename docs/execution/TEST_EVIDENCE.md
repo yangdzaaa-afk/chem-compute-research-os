@@ -1033,3 +1033,10 @@ B:\Chem_Compute\.venv-main\Scripts\python.exe examples/campaign_queue_replay_dem
 - Result: `4 passed`; Ruff and diff checks passed.
 - Coverage: Gaussian method, basis, solvent, and job-keyword fields are checked against `ScientificDecisionConsumption.parameter_values_for_engine`; a method drift is rejected before GJF rendering.
 - Evidence ceiling: local engineering validation only. No Gaussian ensemble/high-basis real execution, scientific success, claim release, or production promotion is established.
+
+## TEST-0786 TASK-0212 canonical submission result binding checkpoint
+
+- Commands: `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py --no-install packages\chem_compute_core\tests\test_canonical_execution_chain.py packages\chem_compute_core\tests\test_runner_port_contracts.py packages\chem_compute_ops\tests\test_local_fake_runner.py packages\chem_compute_ops\tests\test_ssh_slurm_runner.py`; targeted Ruff checks; touched-source compileall; `git diff --check`.
+- Result: `57 passed`; runner/test E/F/I checks passed; touched-source compileall and diff check passed. Existing `UP037` findings in the large core contracts module remain outside this checkpoint.
+- Coverage: `RunnerSubmitResult` now retains immutable canonical execution context and chain, checks request/run/queue identity and run-handle agreement, and both LocalFakeRunner and SSH/Slurm runner return the bound fields. A tampered TaskGraph chain is rejected before result acceptance.
+- Evidence ceiling: local engineering contract validation only. This does not prove real scheduler execution, parser/science continuity, durable shared authority, scientific success, claim release, or production promotion.

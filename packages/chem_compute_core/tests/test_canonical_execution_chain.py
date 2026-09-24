@@ -1,17 +1,29 @@
 from __future__ import annotations
 
 import pytest
+from chem_compute_core.contracts import (
+    ComputeAuthorization,
+    EngineFamily,
+    EvidenceLevel,
+    ExecutionPackage,
+    GateStatus,
+    MaterializedInputBundle,
+    RunHandle,
+    RunnerQueueState,
+    RunnerQueueStatus,
+    RunnerSubmitRequest,
+    RunnerSubmitResult,
+)
 from pydantic import ValidationError
 
 from chem_compute_core import (
-    CanonicalExecutionContext,
     CanonicalExecutionChain,
+    CanonicalExecutionContext,
     ClaimEligibility,
     DomainRef,
     ParserReceipt,
     QualificationResult,
 )
-from chem_compute_core.contracts import EngineFamily, EvidenceLevel, GateStatus
 
 
 def _ref(ref_id: str, ref_type: str) -> DomainRef:
@@ -97,13 +109,6 @@ def test_canonical_execution_chain_rejects_tampered_id() -> None:
 
 def test_canonical_execution_context_binds_runner_submission_identity() -> None:
     from datetime import UTC, datetime, timedelta
-    from chem_compute_core.contracts import (
-        ComputeAuthorization,
-        ExecutionPackage,
-        MaterializedInputBundle,
-        RunHandle,
-        RunnerSubmitRequest,
-    )
 
     context = CanonicalExecutionContext.issue(
         research_decision_package_ref=_ref("rdp-1", "research_decision_package"),
@@ -172,6 +177,48 @@ def test_canonical_execution_context_binds_runner_submission_identity() -> None:
     with pytest.raises(ValidationError, match="run_id must match"):
         RunHandle.model_validate(
             handle.model_dump(mode="python") | {"run_id": "run-other"}
+        )
+
+
+def test_runner_submit_result_retains_one_canonical_submission_chain() -> None:
+    context = CanonicalExecutionContext.issue(
+        research_decision_package_ref=_ref("rdp-1", "research_decision_package"),
+        task_graph_ref=_ref("graph-1", "task_graph"),
+        task_ref=_ref("task-1", "calculation_task"),
+        submission_request_ref=_ref("submit-1", "submission_request"),
+    )
+    run_ref = _ref("run-1", "run")
+    bound_context = context.with_run(run_ref)
+    chain = context.bind_run(run_ref)
+    handle = RunHandle(
+        run_id="run-1",
+        task_id="task-1",
+        runner_profile_id="local.fake",
+        canonical_execution_context=bound_context,
+        canonical_execution_chain=chain,
+    )
+    result = RunnerSubmitResult(
+        request_id="submit-1",
+        queue_status=RunnerQueueStatus(run_id="run-1", state=RunnerQueueState.SUBMITTED),
+        run_handle=handle,
+        canonical_execution_context=bound_context,
+        canonical_execution_chain=chain,
+    )
+
+    assert result.canonical_execution_context == bound_context
+    assert result.canonical_execution_chain == chain
+
+    drifted_chain = CanonicalExecutionChain.issue(
+        research_decision_package_ref=_ref("rdp-1", "research_decision_package"),
+        task_graph_ref=_ref("graph-other", "task_graph"),
+        task_ref=_ref("task-1", "calculation_task"),
+        submission_request_ref=_ref("submit-1", "submission_request"),
+        run_ref=run_ref,
+    )
+    with pytest.raises(ValidationError, match="context and chain do not match"):
+        RunnerSubmitResult.model_validate(
+            result.model_dump(mode="python")
+            | {"canonical_execution_chain": drifted_chain}
         )
 
 

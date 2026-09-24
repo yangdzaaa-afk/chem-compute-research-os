@@ -1860,11 +1860,49 @@ class RunnerSubmitResult(BaseModel):
     run_handle: RunHandle | None = None
     failure: RunnerFailure | None = None
     authorization_receipt_ref: DomainRef | None = None
+    canonical_execution_context: CanonicalExecutionContext | None = None
+    canonical_execution_chain: CanonicalExecutionChain | None = None
 
     @model_validator(mode="after")
     def validate_run_identity(self) -> RunnerSubmitResult:
         if self.run_handle is not None and self.queue_status.run_id != self.run_handle.run_id:
             raise ValueError("queue_status.run_id must match run_handle.run_id")
+        context = self.canonical_execution_context
+        chain = self.canonical_execution_chain
+        if context is not None:
+            if context.submission_request_ref.ref_id != self.request_id:
+                raise ValueError(
+                    "runner submit result context submission must match request_id"
+                )
+            if context.run_ref is None:
+                raise ValueError("runner submit result context must bind a run_ref")
+            if context.run_ref.ref_id != self.queue_status.run_id:
+                raise ValueError(
+                    "runner submit result context run must match queue_status.run_id"
+                )
+        if chain is not None:
+            if chain.submission_request_ref.ref_id != self.request_id:
+                raise ValueError(
+                    "runner submit result chain submission must match request_id"
+                )
+            if chain.run_ref.ref_id != self.queue_status.run_id:
+                raise ValueError(
+                    "runner submit result chain run must match queue_status.run_id"
+                )
+            if context is not None and (
+                context.research_decision_package_ref != chain.research_decision_package_ref
+                or context.task_graph_ref != chain.task_graph_ref
+                or context.task_ref != chain.task_ref
+                or context.submission_request_ref != chain.submission_request_ref
+                or context.run_ref != chain.run_ref
+            ):
+                raise ValueError(
+                    "runner submit result context and chain do not match"
+                )
+            if self.run_handle is not None and (
+                self.run_handle.canonical_execution_chain != chain
+            ):
+                raise ValueError("runner submit result chain must match run_handle")
         return self
 
 

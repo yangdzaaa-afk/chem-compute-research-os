@@ -132,6 +132,8 @@ class LocalFakeRunner(RunnerPort):
                 authorization_receipt_ref=decision.receipt_ref,
             ),
             authorization_receipt_ref=decision.receipt_ref,
+            canonical_execution_context=record.handle.canonical_execution_context,
+            canonical_execution_chain=record.handle.canonical_execution_chain,
         )
 
     def poll(self, request: RunnerPollRequest) -> RunnerQueueStatus:
