@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import math
+
 from chem_compute_core.contracts import (
     DomainRef,
     EngineFamily,
@@ -260,6 +262,9 @@ def validate_md_decision_inputs(
     method_profile_ref: str,
     force_field_ref: str,
     topology_asset_refs: list[str],
+    backend_profile_ref: str | None = None,
+    temperature_k: float | None = None,
+    duration_ps: float | None = None,
 ) -> None:
     if consumption.method_decision.payload.get("method_profile_ref") != method_profile_ref:
         raise MdQualificationBoundaryError(
@@ -290,6 +295,47 @@ def validate_md_decision_inputs(
         raise MdQualificationBoundaryError(
             "MD force_field_ref does not match authoritative parameter decisions"
         )
+
+    if (
+        backend_profile_ref is not None
+        and parameter_values.get("parameter.md.backend") != backend_profile_ref
+    ):
+        raise MdQualificationBoundaryError(
+            "MD backend profile does not match authoritative parameter decisions"
+        )
+    if temperature_k is not None and _authoritative_quantity_value(
+        parameter_values, "parameter.md.temperature", "K"
+    ) != temperature_k:
+        raise MdQualificationBoundaryError(
+            "MD temperature does not match authoritative parameter decisions"
+        )
+    if duration_ps is not None and _authoritative_quantity_value(
+        parameter_values, "parameter.md.production_length", "ps"
+    ) != duration_ps:
+        raise MdQualificationBoundaryError(
+            "MD duration does not match authoritative parameter decisions"
+        )
+
+
+def _authoritative_quantity_value(
+    parameter_values: dict[str, object], parameter_ref: str, expected_unit: str
+) -> float:
+    value = parameter_values.get(parameter_ref)
+    if not isinstance(value, dict):
+        raise MdQualificationBoundaryError(
+            f"{parameter_ref} must provide an explicit value and unit"
+        )
+    quantity_value = value.get("value")
+    if (
+        not isinstance(quantity_value, (int, float))
+        or isinstance(quantity_value, bool)
+        or not math.isfinite(float(quantity_value))
+        or value.get("unit") != expected_unit
+    ):
+        raise MdQualificationBoundaryError(
+            f"{parameter_ref} must use a finite numeric value in {expected_unit}"
+        )
+    return float(quantity_value)
 
 
 def _topology_complete(topology: TopologyReviewPacket) -> bool:

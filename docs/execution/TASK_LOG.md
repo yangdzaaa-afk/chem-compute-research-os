@@ -1,5 +1,12 @@
 # Task Log
 
+## TASK-0212 MD protocol parameter binding checkpoint
+
+- Status: completed as a no-real-compute MD decision-to-preview byte-binding checkpoint.
+- Implementation: the decision-bound protocol path now checks the selected backend profile and explicit `parameter.md.temperature` in K plus `parameter.md.production_length` in ps against the compiled request. Backend profile and selected backend are part of the hashed protocol bytes and are retained so final-input approval can recompute the same manifest.
+- Validation: `TEST-0797` records 30 MD domain-chain/materialization tests, Ruff, test formatting, source compilation, text hygiene, and diff checks.
+- Boundary: timestep, thermostat/barostat, pressure, equilibration length, sampling frequency, final filesystem materialization/readback, long-sampling statistics, scientific validation, and production promotion remain open.
+
 ## TASK-0212 MD three-decision input binding checkpoint
 
 - Status: completed as a no-real-compute MD input-contract checkpoint.

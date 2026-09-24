@@ -120,6 +120,7 @@ def _minimal_protocol_preview() -> MdProtocolPreviewPackage:
         task_graph_ref="test-task-graph-001",
         task_family="MD-equilibration",
         selected_backend="GROMACS",
+        backend_profile_ref="md.backend.gromacs.local.v1",
         force_field_ref="test-ff-amber99sb",
         ensemble="NVT",
         temperature_k=300.0,

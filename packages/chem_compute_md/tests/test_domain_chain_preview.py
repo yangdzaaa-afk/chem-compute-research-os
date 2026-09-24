@@ -139,7 +139,15 @@ def _decision_context(
     method_profile_ref: str = "md.method.profile.v1",
     modeling_force_field_ref: str = "forcefield.md.opls.fixture",
     modeling_topology_ref: str = "artifact.fixture.md.system.top",
+    parameter_values_overrides: dict[str, object] | None = None,
 ) -> ScientificDecisionContext:
+    parameter_values: dict[str, object] = {
+        "parameter.md.force_field": force_field_ref,
+        "parameter.md.backend": "md.backend.openmm.local.v1",
+        "parameter.md.temperature": {"value": 298.15, "unit": "K"},
+        "parameter.md.production_length": {"value": 50.0, "unit": "ps"},
+    }
+    parameter_values.update(parameter_values_overrides or {})
     consumption = ScientificDecisionConsumption.issue(
         research_decision_package=_resolved_decision_binding(
             decision_kind="research_decision_package",
@@ -188,7 +196,7 @@ def _decision_context(
                     "parameter_decision_set_id": "parameter-decision-set.md.fixture",
                     "selected_workflow_ref": "workflow.md.diffusion.fixture",
                     "domain": "md",
-                    "parameter_values": {"parameter.md.force_field": force_field_ref},
+                    "parameter_values": parameter_values,
                 },
             ),
         ),
@@ -258,10 +266,14 @@ def _protocol_preview() -> md.MdProtocolPreviewPackage:
     )
 
 
-def _protocol_preview_with_manifest() -> tuple[
-    md.MdSystemPreparationPreview, md.MdProtocolPreviewPackage
-]:
-    context = _decision_context()
+def _protocol_preview_with_manifest(
+    *,
+    context: ScientificDecisionContext | None = None,
+    backend_preview: md.MdBackendPreview | None = None,
+    temperature_k: float = 298.15,
+    duration_ps: float = 50.0,
+) -> tuple[md.MdSystemPreparationPreview, md.MdProtocolPreviewPackage]:
+    context = context or _decision_context()
     system = md.prepare_md_system_preview(
         _system_preparation_request(
             method_decision_ref=context.method_decision_ref,
@@ -274,12 +286,12 @@ def _protocol_preview_with_manifest() -> tuple[
         md.MdProtocolPreviewRequest(
             request_id="md-protocol.manifest.fixture",
             system_preparation_preview=system,
-            backend_preview=_backend_preview(),
+            backend_preview=backend_preview or _backend_preview(),
             force_field_ref="forcefield.md.opls.fixture",
             ensemble="NVT",
-            temperature_k=298.15,
+            temperature_k=temperature_k,
             timestep_fs=2.0,
-            duration_ps=50.0,
+            duration_ps=duration_ps,
             resource_envelope=md.MdResourceEnvelope(
                 runner_profile_ref="runner.md.openmm.local.v1",
                 node_count=1,
@@ -905,6 +917,35 @@ def test_md_input_consumes_authoritative_force_field_parameter() -> None:
             ],
             decision_context=context,
         )
+
+
+@pytest.mark.parametrize(
+    ("parameter_overrides", "message"),
+    [
+        (
+            {"parameter.md.backend": "md.backend.gromacs.local.v1"},
+            "backend profile does not match authoritative parameter decisions",
+        ),
+        (
+            {"parameter.md.temperature": {"value": 300.0, "unit": "K"}},
+            "temperature does not match authoritative parameter decisions",
+        ),
+        (
+            {"parameter.md.temperature": {"value": 298.15, "unit": "C"}},
+            "must use a finite numeric value in K",
+        ),
+        (
+            {"parameter.md.production_length": {"value": 100.0, "unit": "ps"}},
+            "duration does not match authoritative parameter decisions",
+        ),
+    ],
+)
+def test_md_protocol_rejects_authoritative_parameter_drift(
+    parameter_overrides: dict[str, object], message: str
+) -> None:
+    context = _decision_context(parameter_values_overrides=parameter_overrides)
+    with pytest.raises(ValueError, match=message):
+        _protocol_preview_with_manifest(context=context)
 
 
 def test_md_input_rejects_authoritative_method_or_modeling_drift() -> None:

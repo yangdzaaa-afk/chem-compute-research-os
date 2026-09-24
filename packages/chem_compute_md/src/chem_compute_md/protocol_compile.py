@@ -204,6 +204,9 @@ class MdProtocolPreviewRequest(BaseModel):
                 method_profile_ref=self.system_preparation_preview.method_profile_ref,
                 force_field_ref=self.force_field_ref,
                 topology_asset_refs=self.system_preparation_preview.topology_asset_refs,
+                backend_profile_ref=self.backend_preview.backend_profile_ref,
+                temperature_k=self.temperature_k,
+                duration_ps=self.duration_ps,
             )
         return self
 
@@ -217,6 +220,7 @@ class MdProtocolPreviewPackage(BaseModel):
     task_graph_ref: str
     task_family: str
     selected_backend: str | None
+    backend_profile_ref: str | None
     force_field_ref: str
     ensemble: str
     temperature_k: float
@@ -344,6 +348,7 @@ def compile_md_protocol_preview(
         task_graph_ref=request.backend_preview.task_graph_ref,
         task_family=request.system_preparation_preview.task_family,
         selected_backend=selected_backend,
+        backend_profile_ref=request.backend_preview.backend_profile_ref,
         force_field_ref=request.force_field_ref,
         ensemble=request.ensemble,
         temperature_k=request.temperature_k,
@@ -391,13 +396,30 @@ def _compiled_input_bytes(
     request: MdProtocolPreviewRequest,
     *,
     system_preview: MdSystemPreparationPreview | None = None,
+    backend_profile_ref: str | None = None,
+    selected_backend: str | None = None,
 ) -> bytes:
+    backend_preview = request.backend_preview
     return json.dumps(
         {
             "system_preview": (
                 system_preview or request.system_preparation_preview
             ).model_dump(mode="json"),
             "protocol": {
+                "backend_profile_ref": (
+                    backend_profile_ref
+                    if backend_profile_ref is not None
+                    else backend_preview.backend_profile_ref
+                    if backend_preview is not None
+                    else None
+                ),
+                "selected_backend": (
+                    selected_backend
+                    if selected_backend is not None
+                    else backend_preview.selected_backend
+                    if backend_preview is not None
+                    else None
+                ),
                 "force_field_ref": request.force_field_ref,
                 "ensemble": request.ensemble,
                 "temperature_k": request.temperature_k,
@@ -447,7 +469,12 @@ def decision_bound_manifest_for_protocol(
             compiled_input_file_binding(
                 relative_path="md-protocol-preview.json",
                 role="md_compiled_protocol",
-                content=_compiled_input_bytes(request, system_preview=system_preview),
+                content=_compiled_input_bytes(
+                    request,
+                    system_preview=system_preview,
+                    backend_profile_ref=protocol_preview.backend_profile_ref,
+                    selected_backend=protocol_preview.selected_backend,
+                ),
             ),
         ),
     )
