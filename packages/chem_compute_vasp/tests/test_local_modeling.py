@@ -11,9 +11,13 @@ from chem_compute_core.contracts import (
 )
 from chem_compute_vasp.modeling import (
     AdsorbateModelingRequest,
+    CalculatorRegistry,
+    CalculatorSpec,
+    CandidateRankingRequest,
     DefectFormationEnergyRequest,
     DefectModelingRequest,
     ElasticStrainRequest,
+    GeometryOptimizationRequest,
     LocalStructureSnapshot,
     NebInterpolationRequest,
     PhononDisplacementRequest,
@@ -29,7 +33,9 @@ from chem_compute_vasp.modeling import (
     enumerate_defect_candidates,
     enumerate_slab_candidates,
     interpolate_neb_candidates,
+    optimize_geometry_candidate,
     place_adsorbate_candidate,
+    rank_candidates,
 )
 
 
@@ -309,3 +315,54 @@ def test_defect_formation_energy_requires_reference_and_charge_evidence() -> Non
             reference_state_refs=("bulk-cu-1",),
             charge_state=1,
         )
+
+
+def test_ase_optimization_requires_explicit_calculator_and_ranks_deterministically() -> None:
+    context = _context()
+    from ase.calculators.emt import EMT
+
+    calculator_spec = CalculatorSpec(
+        calculator_ref="ase.EMT",
+        distribution="ase",
+        version="3.29.0",
+    )
+    registry = CalculatorRegistry()
+    registry.register(calculator_spec, lambda: EMT())
+    optimized = optimize_geometry_candidate(
+        GeometryOptimizationRequest(
+            request_id="opt-1",
+            decision_context=context,
+            source_structure=_cu_bulk(),
+            calculator_spec=calculator_spec,
+            max_steps=2,
+        ),
+        calculator=registry.resolve(calculator_spec),
+    )
+    assert optimized.metadata["calculator_ref"] == "ase.EMT"
+    assert optimized.metadata["steps"] <= 2
+    with pytest.raises(ValueError, match="registered identity"):
+        registry.resolve(calculator_spec.model_copy(update={"version": "0.0.0"}))
+    with pytest.raises(ValueError, match="calculator instance"):
+        optimize_geometry_candidate(
+            GeometryOptimizationRequest(
+                request_id="opt-missing",
+                decision_context=context,
+                source_structure=_cu_bulk(),
+                calculator_spec=CalculatorSpec(
+                    calculator_ref="ase.EMT",
+                    distribution="ase",
+                    version="3.29.0",
+                ),
+                max_steps=1,
+            ),
+            calculator=None,
+        )
+    ranked = rank_candidates(
+        CandidateRankingRequest(
+            request_id="rank-1",
+            decision_context=context,
+            candidate_scores_ev={"b": 1.0, "a": 1.0, "c": 2.0},
+            ranking_policy_ref="policy-1",
+        )
+    )
+    assert ranked == (("a", 1.0), ("b", 1.0), ("c", 2.0))

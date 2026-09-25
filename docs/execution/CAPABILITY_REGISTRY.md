@@ -3592,3 +3592,13 @@ set PYTHONPATH=src && python -c "from chem_compute_core import QueueConsumerPort
 - mock_dry_run_debt: no phase-stability region, finite-size convergence, correction-method validation, real VASP energies, persistent artifact/evidence store, or independent scientific review
 - evidence: `TEST-0804`, `packages/chem_compute_vasp/src/chem_compute_vasp/modeling/formation_energy.py`
 - decision: keep as candidate and block promotion until real energy evidence and correction review are complete
+
+### TASK-0219 ASE preoptimization and calculator registry
+
+- capability_id: `capability.vasp.local_geometry_preoptimization`
+- maturity: `L2_engineering_validated` / `candidate`
+- provides: registered calculator identity/version checks, explicit ASE BFGS/LBFGS/FIRE preoptimization, and deterministic candidate score ranking
+- downstream_usability: local preconditioning and screening only; output must be re-evaluated by the approved VASP path
+- mock_dry_run_debt: no persistent calculator/model-weight registry, CHGNet/MACE/MatGL adapters, pyxtal/ASE-GA search generation, VASP re-evaluation, or independent scientific validation
+- evidence: `TEST-0805`, `packages/chem_compute_vasp/src/chem_compute_vasp/modeling/optimization.py`
+- decision: keep as candidate and block promotion until calculator provenance and VASP evidence are bound

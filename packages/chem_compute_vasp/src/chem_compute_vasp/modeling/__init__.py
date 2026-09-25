@@ -15,6 +15,14 @@ from chem_compute_vasp.modeling.formation_energy import (
     calculate_defect_formation_energy,
 )
 from chem_compute_vasp.modeling.neb import NebInterpolationRequest, interpolate_neb_candidates
+from chem_compute_vasp.modeling.optimization import (
+    CalculatorRegistry,
+    CalculatorSpec,
+    CandidateRankingRequest,
+    GeometryOptimizationRequest,
+    optimize_geometry_candidate,
+    rank_candidates,
+)
 from chem_compute_vasp.modeling.phonon import PhononDisplacementRequest, build_phonon_displacements
 from chem_compute_vasp.modeling.slab import (
     SlabModelingRequest,
@@ -31,10 +39,14 @@ __all__ = [
     "AdsorbateModelingRequest",
     "AdsorptionEnumeration",
     "AdsorptionSite",
+    "CalculatorRegistry",
+    "CalculatorSpec",
+    "CandidateRankingRequest",
     "DefectFormationEnergyRequest",
     "DefectFormationEnergyResult",
     "DefectModelingRequest",
     "ElasticStrainRequest",
+    "GeometryOptimizationRequest",
     "LocalModelCandidate",
     "LocalStructureSnapshot",
     "ModelingRequestBase",
@@ -52,5 +64,7 @@ __all__ = [
     "enumerate_defect_candidates",
     "enumerate_slab_candidates",
     "interpolate_neb_candidates",
+    "optimize_geometry_candidate",
     "place_adsorbate_candidate",
+    "rank_candidates",
 ]

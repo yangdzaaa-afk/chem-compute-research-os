@@ -3903,3 +3903,9 @@
 - Implementation: added neutral/charged formation-energy request/result DTOs. Requests require aligned atom-count and chemical-potential terms, reference-state refs, and for charged defects Fermi/VBM values plus correction evidence refs; results carry deterministic input hashes and engineering-only ceilings.
 - Validation: `TEST-0804` records 6 focused modeling tests passed; Ruff, format, compile, repository contracts, text checks, and diff checks passed.
 - Boundary: this is a formula and evidence contract, not converged defect energetics; chemical-potential phase stability, charge corrections, finite-size convergence, real VASP energies, and scientific qualification remain open. The optional `pymatgen-analysis-defects` install was attempted but its image-analysis dependency download stalled and was stopped without a partial install.
+## TASK-0219 ASE preoptimization and calculator registry
+
+- Status: completed as a no-real-compute capability slice.
+- Implementation: added `CalculatorSpec` and process-local registry with distribution-version verification; local ASE BFGS/LBFGS/FIRE optimization now requires an injected registered calculator and records optimizer/calculator metadata. Added deterministic candidate score ranking and optional `ml-relax`/`search` extras without installing heavyweight backends.
+- Validation: `TEST-0805` records 7 focused modeling tests passed; Ruff, format, compile, repository contracts, text checks, and diff checks passed.
+- Boundary: ASE/EMT output is only a preconditioner candidate; CHGNet/MACE/MatGL/pyxtal adapters, model-weight provenance, VASP re-evaluation, search generation, scientific validation, and promotion remain open.

@@ -61,4 +61,5 @@ These are not automatically accepted dependencies. They are preferred candidates
 | pymatgen-analysis-defects | defect generation/analysis | vasp / analysis | vacancy, substitution, charge-state and correction workflows | optional `defects` extra | candidate; requires scientific chemical-potential policy |
 | pyxtal / ASE genetic algorithm | structure search | vasp / campaign | bounded candidate generation and search behavior reference | optional `search` extra | candidate; no production search loop |
 | CHGNet / MACE / MatGL | ML geometry pre-relaxation | vasp / ml | candidate pre-optimization and ranking only | optional `ml-relax` extra | candidate; never final VASP evidence |
+| pyxtal | crystal structure search | vasp / campaign | bounded crystal candidate generation | optional `search` extra | candidate; not installed or validated |
 | Vault / cloud secret managers | secrets | ops / core refs | production secret resolution behind `SecretRef` | future adapter | candidate |

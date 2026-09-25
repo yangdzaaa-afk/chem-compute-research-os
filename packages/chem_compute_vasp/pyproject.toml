@@ -21,6 +21,14 @@ defects = [
 phonon = [
   "phonopy>=2.30,<3",
 ]
+ml-relax = [
+  "chgnet>=0.3,<1",
+  "mace-torch>=0.3,<1",
+  "matgl>=1.2,<2",
+]
+search = [
+  "pyxtal>=0.6,<1",
+]
 structure-review = [
   "ase>=3.29,<4",
   "ovito>=3.15.5,<3.16",
