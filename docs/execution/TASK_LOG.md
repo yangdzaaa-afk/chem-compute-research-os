@@ -3800,6 +3800,13 @@
 - Boundary: VASP `ModelingDecision` structure/surface values, KPOINTS policy, complete parameter-to-INCAR mapping, POTCAR source bytes, and final materialization remain open. This does not validate a VASP calculation or science.
 - Validation: `test_input_preview_compile.py` VASP suite, touched Ruff/compile, repository contracts, and diff check recorded in the commit.
 
+## TASK-0212 VASP decision-derived input fields checkpoint
+
+- Status: completed as a no-real-compute VASP input contract repair. Byte rendering requires resolved scientific decisions, binds the selected canonical structure to ModelingDecision, and derives supported `ENCUT`, `KPOINTS`, `IMAGES`, and `SPRING` values from the resolved ParameterDecisionSet; conflicting caller values fail, and unmapped authoritative values block compilation.
+- Outcome: omitting caller INCAR/KPOINTS values allows the compiler to generate them from the decision payload. The decision-bound manifest continues to cover each exact rendered file byte and the verified decision context.
+- Boundary: exchange-correlation and slab-vacuum decisions remain unmapped and are rejected. POTCAR bytes, final materialization/readback, authorized calculation, parser/qualification continuity, scientific validation, claim release, and production promotion remain open.
+- Validation: VASP `test_input_preview_compile.py` (`32 passed`), touched Ruff/compile, repository contracts, and diff check recorded in the commit.
+
 ## TASK-0212 Gaussian authoritative parameter consumption checkpoint
 
 - Status: completed as a no-real-compute input contract repair. Gaussian GJF rendering now compares declared method, basis, solvent, and job-keyword values against the resolved Gaussian parameter decision when a full decision context is present.

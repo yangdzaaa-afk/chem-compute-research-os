@@ -58,8 +58,7 @@ _REQUIRED_TASK_FAMILY_INPUTS = {
     "method_profile",
 }
 _PREVIEW_LIMITATION = (
-    "Preview only: no final VASP input approval, file write, or execution approval "
-    "is implied."
+    "Preview only: no final VASP input approval, file write, or execution approval is implied."
 )
 _MATERIALIZATION_BLOCKERS = [
     "final_input_approval_required_before_materialization",
@@ -107,9 +106,7 @@ class VaspPotcarPolicyManifest(BaseModel):
     @model_validator(mode="after")
     def validate_manifest(self) -> VaspPotcarPolicyManifest:
         _require_non_empty(self.policy_ref, "potcar_policy.policy_ref")
-        if not (
-            len(self.element_order) == len(self.potential_refs) == len(self.content_hashes)
-        ):
+        if not (len(self.element_order) == len(self.potential_refs) == len(self.content_hashes)):
             raise ValueError(
                 "potcar_policy element_order, potential_refs, and content_hashes must align"
             )
@@ -156,10 +153,10 @@ class VaspInputRenderingRequest(BaseModel):
     coordinate_mode: Literal["direct", "cartesian"]
     selective_dynamics_flags: list[tuple[bool, bool, bool]] = Field(min_length=1)
     method_profile: MethodProfile
-    incar_tags: dict[str, str | int | float | bool] = Field(min_length=1)
-    kpoints: VaspKpointsSpec
+    incar_tags: dict[str, str | int | float | bool] = Field(default_factory=dict)
+    kpoints: VaspKpointsSpec | None = None
     potcar_policy: VaspPotcarPolicyManifest
-    decision_context: ScientificDecisionContext | None = None
+    decision_context: ScientificDecisionContext
 
     @model_validator(mode="after")
     def validate_render_request(self) -> VaspInputRenderingRequest:
@@ -192,7 +189,8 @@ class VaspInputRenderingRequest(BaseModel):
         element_order = _ordered_element_labels(self.coordinate_set.atom_labels)
         if self.potcar_policy.element_order != element_order:
             raise ValueError("potcar_policy.element_order must match grouped structure elements")
-        _validate_incar_tags(self.incar_tags)
+        if self.decision_context is None:
+            raise ValueError("VASP input rendering requires resolved scientific decisions")
         if self.decision_context is not None:
             self.decision_context.validate_engine_bindings(
                 research_decision_package_ref=self.research_decision_package_ref,
@@ -208,19 +206,42 @@ class VaspInputRenderingRequest(BaseModel):
                 f"{self.method_profile.profile_id}@{self.method_profile.version}"
             )
             if authoritative_method_profile != requested_method_profile:
+                raise ValueError("VASP method profile does not match authoritative method decision")
+            modeling_payload = consumption.modeling_decision.payload
+            structure_refs = modeling_payload.get("structure_refs")
+            if not isinstance(structure_refs, list) or not structure_refs:
+                raise ValueError("VASP ModelingDecision must bind its selected structure refs")
+            if self.canonical_structure.canonical_object_id not in structure_refs:
                 raise ValueError(
-                    "VASP method profile does not match authoritative method decision"
+                    "VASP canonical structure does not match authoritative ModelingDecision"
                 )
             authoritative_values = consumption.parameter_values_for_engine(EngineFamily.VASP)
-            authoritative_incar = {
-                key.removeprefix("vasp.incar.").removeprefix("incar.").upper(): value
-                for key, value in authoritative_values.items()
-                if key.startswith(("vasp.incar.", "incar."))
+            authoritative_incar, authoritative_kpoints = _authoritative_vasp_input_values(
+                authoritative_values
+            )
+            mismatched_incar = {
+                tag
+                for tag, value in authoritative_incar.items()
+                if tag in self.incar_tags and self.incar_tags[tag] != value
             }
-            if authoritative_incar and {
-                key: self.incar_tags[key] for key in authoritative_incar if key in self.incar_tags
-            } != authoritative_incar:
-                raise ValueError("VASP INCAR tags do not match authoritative parameter decisions")
+            if mismatched_incar:
+                raise ValueError(
+                    "VASP INCAR tags do not match authoritative parameter decisions: "
+                    + ", ".join(sorted(mismatched_incar))
+                )
+            unbound_incar = set(self.incar_tags) - set(authoritative_incar)
+            if unbound_incar:
+                raise ValueError(
+                    "VASP INCAR tags have no authoritative parameter decision: "
+                    + ", ".join(sorted(unbound_incar))
+                )
+            if authoritative_kpoints is None:
+                raise ValueError("VASP KPOINTS require an authoritative parameter decision")
+            if self.kpoints is not None and self.kpoints != authoritative_kpoints:
+                raise ValueError("VASP KPOINTS do not match authoritative parameter decisions")
+            self.incar_tags = dict(authoritative_incar)
+            self.kpoints = authoritative_kpoints
+        _validate_incar_tags(self.incar_tags)
         return self
 
 
@@ -267,7 +288,9 @@ class VaspInputRenderingReceipt(BaseModel):
             "KPOINTS",
             "POTCAR.manifest.json",
         }:
-            raise ValueError("rendered VASP inputs must include POSCAR, INCAR, KPOINTS, and POTCAR manifest")
+            raise ValueError(
+                "rendered VASP inputs must include POSCAR, INCAR, KPOINTS, and POTCAR manifest"
+            )
         potcar_manifest = next(
             item for item in self.rendered_files if item.relative_path == "POTCAR.manifest.json"
         )
@@ -311,7 +334,9 @@ def render_vasp_input_bundle(
     request: VaspInputRenderingRequest,
 ) -> VaspInputRenderingReceipt:
     element_order = _ordered_element_labels(request.coordinate_set.atom_labels)
-    element_counts = [request.coordinate_set.atom_labels.count(element) for element in element_order]
+    element_counts = [
+        request.coordinate_set.atom_labels.count(element) for element in element_order
+    ]
     rendered_files = [
         _rendered_input_file(
             relative_path="POSCAR",
@@ -385,20 +410,14 @@ class VaspInputPreviewRequest(BaseModel):
     @model_validator(mode="after")
     def validate_preview_request(self) -> VaspInputPreviewRequest:
         _require_non_empty(self.request_id, "request_id")
-        _require_non_empty(
-            self.research_decision_package_ref, "research_decision_package_ref"
-        )
+        _require_non_empty(self.research_decision_package_ref, "research_decision_package_ref")
         _require_non_empty(self.task_graph_ref, "task_graph_ref")
         _require_non_empty(self.method_decision_ref, "method_decision_ref")
         _require_non_empty(self.modeling_decision_ref, "modeling_decision_ref")
-        _require_non_empty(
-            self.authorization_ticket_ref, "authorization_ticket_ref"
-        )
+        _require_non_empty(self.authorization_ticket_ref, "authorization_ticket_ref")
         _require_non_empty(self.periodic_structure_ref, "periodic_structure_ref")
         _require_non_empty(self.method_profile_ref, "method_profile_ref")
-        _require_non_empty_list(
-            self.parameter_decision_set_refs, "parameter_decision_set_refs"
-        )
+        _require_non_empty_list(self.parameter_decision_set_refs, "parameter_decision_set_refs")
         _enforce_task_family_boundary(self.task_family_decision)
         return self
 
@@ -451,9 +470,7 @@ class VaspInputMaterializationReadiness(BaseModel):
     required_inputs: list[str]
     file_manifest: list[MaterializedInputFile]
     blockers: list[str] = Field(default_factory=lambda: list(_MATERIALIZATION_BLOCKERS))
-    next_actions: list[str] = Field(
-        default_factory=lambda: list(_MATERIALIZATION_NEXT_ACTIONS)
-    )
+    next_actions: list[str] = Field(default_factory=lambda: list(_MATERIALIZATION_NEXT_ACTIONS))
     materialization_permitted: bool = False
     filesystem_materialized: bool = False
     writes_files: bool = False
@@ -484,9 +501,7 @@ class VaspInputMaterializationReadiness(BaseModel):
                 "VASP materialization readiness manifest must match required inputs"
             )
         if any(item.would_write for item in self.file_manifest):
-            raise ForbiddenSideEffectError(
-                "VASP materialization readiness manifest must not write"
-            )
+            raise ForbiddenSideEffectError("VASP materialization readiness manifest must not write")
         potcar = next(item for item in self.file_manifest if item.relative_path == "POTCAR")
         if potcar.write_mode != "selection_required":
             raise QualificationBoundaryError(
@@ -509,9 +524,7 @@ class VaspInputMaterializationReadiness(BaseModel):
                 "VASP materialization readiness must not materialize files"
             )
         if self.writes_files:
-            raise ForbiddenSideEffectError(
-                "VASP materialization readiness must not write files"
-            )
+            raise ForbiddenSideEffectError("VASP materialization readiness must not write files")
         if self.creates_run_directory:
             raise ForbiddenSideEffectError(
                 "VASP materialization readiness must not create a run directory"
@@ -533,13 +546,9 @@ class VaspInputMaterializationReadiness(BaseModel):
                 "VASP materialization readiness cannot exceed fixture_validated_only"
             )
         if self.side_effect_level != "P0":
-            raise ForbiddenSideEffectError(
-                "VASP materialization readiness must stay at P0"
-            )
+            raise ForbiddenSideEffectError("VASP materialization readiness must stay at P0")
         if self.evidence_level != "dry_run":
-            raise QualificationBoundaryError(
-                "VASP materialization readiness must remain dry_run"
-            )
+            raise QualificationBoundaryError("VASP materialization readiness must remain dry_run")
         if set(self.forbidden_outputs) != _FORBIDDEN_OUTPUTS:
             raise ForbiddenSideEffectError("forbidden_outputs boundary changed")
         if set(self.forbidden_side_effects) != _FORBIDDEN_SIDE_EFFECTS:
@@ -708,15 +717,11 @@ class VaspFinalInputMaterializationPreflight(BaseModel):
         _require_non_empty(self.preflight_id, "preflight_id")
         _require_non_empty(self.task_id, "task_id")
         _require_non_empty(self.preview_receipt_id, "preview_receipt_id")
-        _require_non_empty(
-            self.research_decision_package_ref, "research_decision_package_ref"
-        )
+        _require_non_empty(self.research_decision_package_ref, "research_decision_package_ref")
         _require_non_empty(self.task_graph_ref, "task_graph_ref")
         _require_non_empty(self.method_decision_ref, "method_decision_ref")
         _require_non_empty(self.modeling_decision_ref, "modeling_decision_ref")
-        _require_non_empty_list(
-            self.parameter_decision_set_refs, "parameter_decision_set_refs"
-        )
+        _require_non_empty_list(self.parameter_decision_set_refs, "parameter_decision_set_refs")
         _require_non_empty(self.authorization_ticket_ref, "authorization_ticket_ref")
         if self.required_inputs != ["INCAR", "KPOINTS", "POSCAR", "POTCAR"]:
             raise QualificationBoundaryError(
@@ -751,9 +756,7 @@ class VaspFinalInputMaterializationPreflight(BaseModel):
                 "VASP final input preflight manifest must match required inputs"
             )
         if any(item.would_write for item in self.file_manifest):
-            raise ForbiddenSideEffectError(
-                "VASP final input preflight manifest must not write"
-            )
+            raise ForbiddenSideEffectError("VASP final input preflight manifest must not write")
         if self.file_manifest[3].write_mode != "selection_required":
             raise QualificationBoundaryError(
                 "POTCAR must remain selection_required in final input preflight"
@@ -786,13 +789,9 @@ class VaspFinalInputMaterializationPreflight(BaseModel):
                 "VASP final input preflight cannot permit materialization"
             )
         if self.filesystem_materialized:
-            raise ForbiddenSideEffectError(
-                "VASP final input preflight must not materialize files"
-            )
+            raise ForbiddenSideEffectError("VASP final input preflight must not materialize files")
         if self.writes_files:
-            raise ForbiddenSideEffectError(
-                "VASP final input preflight must not write files"
-            )
+            raise ForbiddenSideEffectError("VASP final input preflight must not write files")
         if self.creates_run_directory:
             raise ForbiddenSideEffectError(
                 "VASP final input preflight must not create a run directory"
@@ -816,9 +815,7 @@ class VaspFinalInputMaterializationPreflight(BaseModel):
         if self.side_effect_level != "P0":
             raise ForbiddenSideEffectError("VASP final input preflight must stay at P0")
         if self.evidence_level != "dry_run":
-            raise QualificationBoundaryError(
-                "VASP final input preflight must remain dry_run"
-            )
+            raise QualificationBoundaryError("VASP final input preflight must remain dry_run")
         if set(self.forbidden_outputs) != _FORBIDDEN_OUTPUTS:
             raise ForbiddenSideEffectError("forbidden_outputs boundary changed")
         if set(self.forbidden_side_effects) != _FORBIDDEN_SIDE_EFFECTS:
@@ -869,17 +866,11 @@ class VaspInputPreviewReceipt(BaseModel):
         if self.writes_files:
             raise ForbiddenSideEffectError("VASP input preview must not write files")
         if self.creates_run_directory:
-            raise ForbiddenSideEffectError(
-                "VASP input preview must not create a run directory"
-            )
+            raise ForbiddenSideEffectError("VASP input preview must not create a run directory")
         if self.final_input_approved:
-            raise QualificationBoundaryError(
-                "VASP input preview cannot approve final inputs"
-            )
+            raise QualificationBoundaryError("VASP input preview cannot approve final inputs")
         if self.rejected_remote_execution is not True:
-            raise ForbiddenSideEffectError(
-                "VASP input preview must reject remote execution"
-            )
+            raise ForbiddenSideEffectError("VASP input preview must reject remote execution")
         if set(self.forbidden_outputs) != _FORBIDDEN_OUTPUTS:
             raise ForbiddenSideEffectError("forbidden_outputs boundary changed")
         if set(self.forbidden_side_effects) != _FORBIDDEN_SIDE_EFFECTS:
@@ -947,13 +938,9 @@ def build_vasp_preview_materialized_input_bundle(
     if receipt.writes_files:
         raise ForbiddenSideEffectError("VASP preview bundle must not write files")
     if receipt.creates_run_directory:
-        raise ForbiddenSideEffectError(
-            "VASP preview bundle must not create a run directory"
-        )
+        raise ForbiddenSideEffectError("VASP preview bundle must not create a run directory")
     if receipt.final_input_approved:
-        raise QualificationBoundaryError(
-            "VASP preview bundle cannot approve final inputs"
-        )
+        raise QualificationBoundaryError("VASP preview bundle cannot approve final inputs")
     return MaterializedInputBundle(
         task_id=receipt.request_id,
         workdir=Path(workdir),
@@ -969,8 +956,7 @@ def build_vasp_preview_materialized_input_bundle(
             "runner dispatch not allowed",
         ],
         file_manifest=[
-            input_role.model_copy(deep=True)
-            for input_role in receipt.input_role_previews
+            input_role.model_copy(deep=True) for input_role in receipt.input_role_previews
         ],
     )
 
@@ -1027,9 +1013,7 @@ def preview_vasp_input_materialization_authorization(
         next_actions.append("refresh_materialization_compute_authorization")
 
     return VaspInputMaterializationAuthorizationPreview(
-        authorization_preview_id=(
-            f"vasp-input-materialization-authorization.{readiness.task_id}"
-        ),
+        authorization_preview_id=(f"vasp-input-materialization-authorization.{readiness.task_id}"),
         task_id=readiness.task_id,
         readiness_id=readiness.readiness_id,
         authorization_id=authorization.authorization_id,
@@ -1069,9 +1053,7 @@ def build_vasp_final_input_materialization_preflight(
         readiness,
         authorization,
     )
-    blockers = list(
-        dict.fromkeys([*readiness.blockers, *authorization_preview.blockers])
-    )
+    blockers = list(dict.fromkeys([*readiness.blockers, *authorization_preview.blockers]))
     next_actions = list(
         dict.fromkeys(
             [
@@ -1144,9 +1126,7 @@ def _filesystem_authorization_gate(
     if "compute_authorization_expired" in blockers:
         recommendations.append("Create a fresh ComputeAuthorization.")
     if "materialization_command_not_authorized" in blockers:
-        recommendations.append(
-            f"Add {_MATERIALIZATION_AUTHORIZATION_COMMAND} to allowed_commands."
-        )
+        recommendations.append(f"Add {_MATERIALIZATION_AUTHORIZATION_COMMAND} to allowed_commands.")
     return GateResult(
         gate_id="vasp.input_materialization.filesystem_authorization",
         status=GateStatus.PASS if not blockers else GateStatus.FAIL,
@@ -1295,13 +1275,10 @@ def _enforce_task_family_boundary(decision: VaspTaskFamilyDecision) -> None:
         VaspTaskFamily.REVIEW_REQUIRED,
         VaspTaskFamily.UNSUPPORTED,
     }:
-        raise QualificationBoundaryError(
-            "VASP input preview requires a supported task family"
-        )
+        raise QualificationBoundaryError("VASP input preview requires a supported task family")
     if not _REQUIRED_TASK_FAMILY_INPUTS.issubset(set(decision.required_inputs)):
         raise QualificationBoundaryError(
-            "VASP input preview requires task_family, periodic_structure, and "
-            "method_profile inputs"
+            "VASP input preview requires task_family, periodic_structure, and method_profile inputs"
         )
     if decision.rejected_remote_execution is not True:
         raise ForbiddenSideEffectError(
@@ -1310,9 +1287,7 @@ def _enforce_task_family_boundary(decision: VaspTaskFamilyDecision) -> None:
     if decision.side_effect_level != "P0":
         raise ForbiddenSideEffectError("VASP input preview must stay at P0")
     if decision.qualification_ceiling != "fixture_validated_only":
-        raise QualificationBoundaryError(
-            "VASP input preview cannot exceed fixture_validated_only"
-        )
+        raise QualificationBoundaryError("VASP input preview cannot exceed fixture_validated_only")
 
 
 def _require_non_empty(value: str | None, field_name: str) -> None:
@@ -1350,6 +1325,63 @@ def _validate_incar_tags(tags: Mapping[str, str | int | float | bool]) -> None:
             raise ValueError(f"incar_tags.{name} must be finite")
 
 
+def _authoritative_vasp_input_values(
+    values: Mapping[str, object],
+) -> tuple[dict[str, object], VaspKpointsSpec | None]:
+    incar: dict[str, object] = {}
+    kpoints: VaspKpointsSpec | None = None
+    unsupported: list[str] = []
+    direct_incar = ("vasp.incar.", "incar.")
+    parameter_tags = {
+        "parameter.vasp.energy_cutoff": "ENCUT",
+        "parameter.vasp.neb_images": "IMAGES",
+        "parameter.vasp.spring_constant": "SPRING",
+    }
+    for key, value in values.items():
+        if key.startswith(direct_incar):
+            tag = key.removeprefix("vasp.incar.").removeprefix("incar.").upper()
+        elif key in parameter_tags:
+            tag = parameter_tags[key]
+        elif key == "parameter.vasp.kpoints":
+            kpoints = VaspKpointsSpec.model_validate(value)
+            continue
+        else:
+            unsupported.append(key)
+            continue
+        if not isinstance(value, (str, int, float, bool)):
+            raise ValueError(f"authoritative VASP INCAR value for {tag} is not scalar")
+        if isinstance(value, float) and not math.isfinite(value):
+            raise ValueError(f"authoritative VASP INCAR value for {tag} must be finite")
+        if isinstance(value, str) and ("\n" in value or "\r" in value):
+            raise ValueError(f"authoritative VASP INCAR value for {tag} must be one line")
+        if key == "parameter.vasp.energy_cutoff" and (
+            isinstance(value, bool)
+            or not isinstance(value, int | float)
+            or not math.isfinite(value)
+            or value <= 0
+        ):
+            raise ValueError("parameter.vasp.energy_cutoff must be a positive finite number")
+        if key == "parameter.vasp.neb_images" and (
+            isinstance(value, bool) or not isinstance(value, int) or value < 1
+        ):
+            raise ValueError("parameter.vasp.neb_images must be a positive integer")
+        if key == "parameter.vasp.spring_constant" and (
+            isinstance(value, bool)
+            or not isinstance(value, int | float)
+            or not math.isfinite(value)
+        ):
+            raise ValueError("parameter.vasp.spring_constant must be a finite number")
+        if tag in incar and incar[tag] != value:
+            raise ValueError(f"conflicting authoritative VASP values for INCAR {tag}")
+        incar[tag] = value
+    if unsupported:
+        raise ValueError(
+            "VASP input compiler cannot consume authoritative parameter decisions: "
+            + ", ".join(sorted(unsupported))
+        )
+    return incar, kpoints
+
+
 def _ordered_element_labels(atom_labels: list[str]) -> list[str]:
     element_order: list[str] = []
     closed_elements: set[str] = set()
@@ -1376,7 +1408,10 @@ def _render_poscar(
     lines = [
         f"Chem Compute VASP input: {request.render_id}",
         "1.0",
-        *[" ".join(_format_number(value) for value in vector) for vector in request.lattice_vectors_angstrom],
+        *[
+            " ".join(_format_number(value) for value in vector)
+            for vector in request.lattice_vectors_angstrom
+        ],
         " ".join(element_order),
         " ".join(str(count) for count in element_counts),
         "Selective dynamics",
@@ -1392,9 +1427,7 @@ def _render_poscar(
 
 
 def _render_incar(tags: Mapping[str, str | int | float | bool]) -> str:
-    return "\n".join(
-        f"{name} = {_format_incar_value(tags[name])}" for name in sorted(tags)
-    )
+    return "\n".join(f"{name} = {_format_incar_value(tags[name])}" for name in sorted(tags))
 
 
 def _render_kpoints(request: VaspInputRenderingRequest) -> str:
@@ -1427,9 +1460,7 @@ def _render_potcar_manifest(policy: VaspPotcarPolicyManifest) -> str:
     )
 
 
-def _rendered_input_file(
-    *, relative_path: str, role: str, content: str
-) -> VaspRenderedInputFile:
+def _rendered_input_file(*, relative_path: str, role: str, content: str) -> VaspRenderedInputFile:
     return VaspRenderedInputFile(
         relative_path=relative_path,
         role=role,

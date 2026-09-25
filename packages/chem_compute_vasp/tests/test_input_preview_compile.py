@@ -155,6 +155,7 @@ def _input_rendering_request() -> VaspInputRenderingRequest:
                 "sha256:o-fixture",
             ],
         },
+        decision_context=_decision_context(),
     )
 
 
@@ -168,7 +169,11 @@ def _resolved_decision_binding(**fields: Any) -> ScientificDecisionBinding:
     return ScientificDecisionBinding(**fields)
 
 
-def _decision_context() -> ScientificDecisionContext:
+def _decision_context(
+    *,
+    parameter_values: dict[str, Any] | None = None,
+    modeling_structure_refs: list[str] | None = None,
+) -> ScientificDecisionContext:
     consumption = ScientificDecisionConsumption.issue(
         research_decision_package=_resolved_decision_binding(
             decision_kind="research_decision_package",
@@ -190,7 +195,7 @@ def _decision_context() -> ScientificDecisionContext:
             payload={
                 "method_decision_id": "method-decision.fixture",
                 "selected_workflow_ref": "workflow.vasp.fixture",
-                "method_profile_ref": "vasp.fixture.profile",
+                "method_profile_ref": "vasp.fixture.explicit.v1@1.0.0",
             },
         ),
         modeling_decision=_resolved_decision_binding(
@@ -201,6 +206,7 @@ def _decision_context() -> ScientificDecisionContext:
             payload={
                 "modeling_decision_id": "modeling-decision.fixture",
                 "selected_workflow_ref": "workflow.vasp.fixture",
+                "structure_refs": modeling_structure_refs or ["structure.pt-co.fixture"],
             },
         ),
         parameter_decision_sets=(
@@ -213,10 +219,16 @@ def _decision_context() -> ScientificDecisionContext:
                     "parameter_decision_set_id": "parameter-decision-set.fixture",
                     "selected_workflow_ref": "workflow.vasp.fixture",
                     "domain": "vasp",
-                    "parameter_values": {
+                    "parameter_values": parameter_values
+                    or {
                         "incar.ENCUT": 400,
                         "incar.EDIFF": 0.00001,
                         "incar.ISMEAR": 0,
+                        "parameter.vasp.kpoints": {
+                            "mode": "gamma",
+                            "mesh": [3, 3, 1],
+                            "shift": [0.0, 0.0, 0.0],
+                        },
                     },
                 },
             ),
@@ -693,6 +705,93 @@ def test_vasp_rendering_rejects_method_profile_drift_from_authoritative_decision
 
     with pytest.raises(ValidationError, match="method profile does not match authoritative"):
         VaspInputRenderingRequest.model_validate(payload)
+
+
+def test_vasp_rendering_requires_resolved_scientific_decisions() -> None:
+    payload = _input_rendering_request().model_dump(mode="python")
+    del payload["decision_context"]
+
+    with pytest.raises(ValidationError, match="decision_context"):
+        VaspInputRenderingRequest.model_validate(payload)
+
+
+def test_vasp_rendering_consumes_authoritative_energy_cutoff_parameter() -> None:
+    payload = _input_rendering_request().model_dump(mode="python")
+    payload["decision_context"] = _decision_context(
+        parameter_values={"parameter.vasp.energy_cutoff": 520}
+    )
+
+    with pytest.raises(ValidationError, match=r"INCAR tags do not match authoritative.*ENCUT"):
+        VaspInputRenderingRequest.model_validate(payload)
+
+
+def test_vasp_rendering_consumes_authoritative_kpoints_parameter() -> None:
+    payload = _input_rendering_request().model_dump(mode="python")
+    payload["incar_tags"] = {}
+    payload["decision_context"] = _decision_context(
+        parameter_values={
+            "parameter.vasp.kpoints": {
+                "mode": "gamma",
+                "mesh": [4, 4, 1],
+                "shift": [0.0, 0.0, 0.0],
+            }
+        }
+    )
+
+    with pytest.raises(ValidationError, match="KPOINTS do not match authoritative"):
+        VaspInputRenderingRequest.model_validate(payload)
+
+
+def test_vasp_rendering_blocks_unmapped_authoritative_parameters() -> None:
+    payload = _input_rendering_request().model_dump(mode="python")
+    payload["incar_tags"] = {}
+    payload["kpoints"] = None
+    payload["decision_context"] = _decision_context(
+        parameter_values={"parameter.vasp.slab_vacuum": 15.0}
+    )
+
+    with pytest.raises(ValidationError, match="cannot consume authoritative parameter decisions"):
+        VaspInputRenderingRequest.model_validate(payload)
+
+
+def test_vasp_rendering_rejects_structure_outside_modeling_decision() -> None:
+    payload = _input_rendering_request().model_dump(mode="python")
+    payload["decision_context"] = _decision_context(
+        modeling_structure_refs=["structure.pt-co.other"]
+    )
+
+    with pytest.raises(ValidationError, match="does not match authoritative ModelingDecision"):
+        VaspInputRenderingRequest.model_validate(payload)
+
+
+def test_vasp_rendering_generates_inputs_from_authoritative_parameters() -> None:
+    payload = _input_rendering_request().model_dump(mode="python")
+    payload["incar_tags"] = {}
+    payload["kpoints"] = None
+    payload["decision_context"] = _decision_context(
+        parameter_values={
+            "parameter.vasp.energy_cutoff": 520,
+            "parameter.vasp.kpoints": {
+                "mode": "monkhorst",
+                "mesh": [4, 4, 2],
+                "shift": [0.5, 0.5, 0.0],
+            },
+        }
+    )
+
+    request = VaspInputRenderingRequest.model_validate(payload)
+    receipt = render_vasp_input_bundle(request)
+    rendered = {item.relative_path: item.content for item in receipt.rendered_files}
+
+    assert request.incar_tags == {"ENCUT": 520}
+    assert request.kpoints is not None
+    assert request.kpoints.model_dump(mode="json") == {
+        "mode": "monkhorst",
+        "mesh": [4, 4, 2],
+        "shift": [0.5, 0.5, 0.0],
+    }
+    assert "ENCUT = 520" in rendered["INCAR"]
+    assert rendered["KPOINTS"].splitlines()[3:] == ["4 4 2", "0.5 0.5 0"]
 
 
 def test_vasp_input_rendering_rejects_missing_potcar_policy() -> None:
