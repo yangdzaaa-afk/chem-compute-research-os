@@ -3935,3 +3935,10 @@
 - Implementation: added a decision-bound `PhononAnalysisRequest` and `PhononAnalysisResult`. The analyzer regenerates the phonopy displacement dataset, rejects force/image/atom shape drift, produces force constants and mesh frequencies through public phonopy APIs, counts negative frequencies with an explicit tolerance, and records thermal properties with phonopy units and input hash.
 - Validation: `TEST-0809` records 10 focused modeling tests passed; Ruff, format, compile, repository contracts, and diff checks passed.
 - Boundary: supplied force sets may be synthetic or locally collected; no VASP force execution, displacement/q-mesh convergence, ASR review, persistent evidence, stability decision, claim release, or production promotion is established.
+
+## TASK-0224 pymatgen elastic stress-strain fitting candidates
+
+- Status: completed as a no-real-compute capability slice.
+- Implementation: added `ElasticAnalysisRequest` and `ElasticAnalysisResult`. The analyzer requires six independent strain directions, aligned symmetric stress tensors in GPa, fits `pymatgen.core.elasticity.ElasticTensor`, records the Voigt stiffness matrix, bulk/shear/Young moduli, fit RMSE, algorithm version, and input hash.
+- Validation: `TEST-0810` records 11 focused modeling tests passed; Ruff, format, compile, repository contracts, and diff checks passed. Pymatgen emits its expected pseudo-inverse fitting warning.
+- Boundary: stress sets may be synthetic or locally collected; no VASP stress execution, strain/volume convergence, Born stability decision, persistent evidence, claim release, or production promotion is established.

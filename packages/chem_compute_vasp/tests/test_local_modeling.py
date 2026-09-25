@@ -17,6 +17,7 @@ from chem_compute_vasp.modeling import (
     CrystalSearchRequest,
     DefectFormationEnergyRequest,
     DefectModelingRequest,
+    ElasticAnalysisRequest,
     ElasticStrainRequest,
     GeometryOptimizationRequest,
     LocalStructureSnapshot,
@@ -26,6 +27,7 @@ from chem_compute_vasp.modeling import (
     PhononDisplacementRequest,
     SlabModelingRequest,
     SupercellModelingRequest,
+    analyze_elastic_stress_strain,
     analyze_phonon_force_set,
     build_elastic_strain_candidates,
     build_phonon_displacements,
@@ -374,6 +376,45 @@ def test_defect_formation_energy_requires_reference_and_charge_evidence() -> Non
             chemical_potential_set_ref="mu-1",
             reference_state_refs=("bulk-cu-1",),
             charge_state=1,
+        )
+
+
+def test_elastic_stress_strain_analysis_requires_independent_directions() -> None:
+    context = _context()
+    strains = []
+    stresses = []
+    for index in range(6):
+        strain = [[0.0, 0.0, 0.0] for _ in range(3)]
+        if index < 3:
+            strain[index][index] = 0.01
+        else:
+            first, second = ((1, 2), (0, 2), (0, 1))[index - 3]
+            strain[first][second] = 0.005
+            strain[second][first] = 0.005
+        strains.append(tuple(tuple(row) for row in strain))
+        stresses.append(tuple(tuple(2.0 * value for value in row) for row in strain))
+    result = analyze_elastic_stress_strain(
+        ElasticAnalysisRequest(
+            request_id="elastic-analysis-1",
+            decision_context=context,
+            source_structure=_cu_bulk(),
+            strain_matrices=tuple(strains),
+            stress_tensors=tuple(stresses),
+        )
+    )
+    assert len(result.voigt_stiffness_gpa) == 6
+    assert result.young_modulus_gpa == pytest.approx(2.0)
+    assert result.fit_rmse_gpa == pytest.approx(0.0)
+    assert len(result.input_sha256) == 64
+    with pytest.raises(ValueError, match="six independent"):
+        analyze_elastic_stress_strain(
+            ElasticAnalysisRequest(
+                request_id="elastic-analysis-rank-fail",
+                decision_context=context,
+                source_structure=_cu_bulk(),
+                strain_matrices=tuple([*strains[:5], strains[0]]),
+                stress_tensors=tuple([*stresses[:5], stresses[0]]),
+            )
         )
 
 

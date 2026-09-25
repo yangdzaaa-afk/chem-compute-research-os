@@ -8,7 +8,13 @@ from chem_compute_vasp.modeling.adsorption import (
 )
 from chem_compute_vasp.modeling.common import LocalModelCandidate, ModelingRequestBase
 from chem_compute_vasp.modeling.defects import DefectModelingRequest, enumerate_defect_candidates
-from chem_compute_vasp.modeling.elastic import ElasticStrainRequest, build_elastic_strain_candidates
+from chem_compute_vasp.modeling.elastic import (
+    ElasticAnalysisRequest,
+    ElasticAnalysisResult,
+    ElasticStrainRequest,
+    analyze_elastic_stress_strain,
+    build_elastic_strain_candidates,
+)
 from chem_compute_vasp.modeling.formation_energy import (
     DefectFormationEnergyRequest,
     DefectFormationEnergyResult,
@@ -58,6 +64,8 @@ __all__ = [
     "DefectFormationEnergyRequest",
     "DefectFormationEnergyResult",
     "DefectModelingRequest",
+    "ElasticAnalysisRequest",
+    "ElasticAnalysisResult",
     "ElasticStrainRequest",
     "GeometryOptimizationRequest",
     "LocalModelCandidate",
@@ -70,6 +78,7 @@ __all__ = [
     "PhononDisplacementRequest",
     "SlabModelingRequest",
     "SupercellModelingRequest",
+    "analyze_elastic_stress_strain",
     "analyze_phonon_force_set",
     "build_elastic_strain_candidates",
     "build_phonon_displacements",

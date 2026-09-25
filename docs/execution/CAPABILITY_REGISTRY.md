@@ -3642,3 +3642,13 @@ set PYTHONPATH=src && python -c "from chem_compute_core import QueueConsumerPort
 - mock_dry_run_debt: no authorized VASP force artifacts, force/displacement/q-mesh convergence, ASR/non-analytic correction review, uncertainty, persistent evidence store, or independent scientific review
 - evidence: `TEST-0809`, `packages/chem_compute_vasp/src/chem_compute_vasp/modeling/phonon.py`
 - decision: keep as candidate and block promotion until real force evidence and phonon qualification gates close
+
+### TASK-0224 pymatgen elastic stress-strain fitting candidates
+
+- capability_id: `capability.vasp.elastic_stress_strain_analysis`
+- maturity: `L2_engineering_validated` / `candidate`
+- provides: decision-bound independent-strain and symmetric-stress validation, pymatgen Voigt stiffness fitting, unit-labeled bulk/shear/Young modulus candidates, fit RMSE, and deterministic input hash
+- downstream_usability: analysis input to later evidence assembly only; not an elastic tensor qualification, Born stability decision, claim release, or production dependency
+- mock_dry_run_debt: no authorized VASP stress artifacts, strain/volume convergence, uncertainty, Born stability policy, persistent evidence store, or independent scientific review
+- evidence: `TEST-0810`, `packages/chem_compute_vasp/src/chem_compute_vasp/modeling/elastic.py`
+- decision: keep as candidate and block promotion until real stress evidence and elastic qualification gates close
