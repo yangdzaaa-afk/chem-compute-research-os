@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import posixpath
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -16,7 +17,11 @@ from chem_mcp_shared import (
     run_remote_process,
 )
 
+from servers.authorization import validate_authorization_ticket_scope
+
 REMOTE_RUNTIME_ROOT = os.environ.get("CHEM_MLIP_RUNTIME_ROOT", "/home/gengzi/yzw/mlip_runtime")
+REMOTE_PROJECT_ROOT = os.environ.get("CHEM_REMOTE_PROJECT_ROOT", "/home/gengzi/yzw")
+REMOTE_MLIP_ROOT = os.environ.get("CHEM_MLIP_REMOTE_ROOT", f"{REMOTE_PROJECT_ROOT}/mlip")
 EVIDENCE_BOUNDARY = (
     "MLIP prescreen/developer-tool evidence only; never final DFT, product artifact "
     "promotion, accepted scientific result, or claim-release evidence."
@@ -418,6 +423,9 @@ def mlip_prepare_batch_manifest(arguments: JsonDict) -> JsonDict:
         return selection
     structures = [str(item) for item in arguments.get("structures") or []]
     manifest_path = str(arguments["manifest_path"])
+    path_check = _validate_mlip_paths([manifest_path, *structures])
+    if path_check:
+        return path_check
     manifest = {
         "schema_version": "chem_mlip_batch_manifest.v1",
         "created_at": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
@@ -656,32 +664,38 @@ def _bounded_float(value: Any, *, default: float, minimum: float, maximum: float
     return max(minimum, min(maximum, parsed))
 
 
-def _validate_mlip_authorization(arguments: JsonDict, *, action: str) -> JsonDict:
+def _validate_mlip_authorization(
+    arguments: JsonDict, *, action: str, remote_paths: list[str] | None = None
+) -> JsonDict:
     token = optional_string(arguments.get("authorization_ticket"))
     ticket_path = optional_string(arguments.get("authorization_ticket_path"))
     if token:
         return {
-            "status": "authorized",
+            "status": "denied",
             "mode": "inline",
             "action": action,
-            "ticket_ref": "inline:redacted",
+            "blockers": ["authorization_ticket_path_required"],
         }
     if ticket_path:
         path = Path(ticket_path).resolve()
         if path.exists():
-            return {
-                "status": "authorized",
-                "mode": "file",
-                "action": action,
-                "ticket_path": str(path),
-            }
+            checked = validate_authorization_ticket_scope(
+                ticket_path=str(path),
+                command_candidates=[action, "mlip", "python3"],
+                target=optional_string(arguments.get("target")),
+                remote_paths=remote_paths or [],
+            )
+            checked["action"] = action
+            return checked
     return {"status": "missing", "action": action}
 
 
 def _mlip_authorization_block(
-    arguments: JsonDict, *, action: str, side_effect_level: str
+    arguments: JsonDict, *, action: str, side_effect_level: str, remote_paths: list[str]
 ) -> JsonDict | None:
-    authorization = _validate_mlip_authorization(arguments, action=action)
+    authorization = _validate_mlip_authorization(
+        arguments, action=action, remote_paths=remote_paths
+    )
     if authorization.get("status") == "authorized":
         return None
     return {
@@ -706,7 +720,8 @@ def _run_mlip_remote_tool(
     selection: JsonDict | None,
 ) -> JsonDict:
     remote_command = "bash -lc " + quote_linux(
-        "set -euo pipefail; " + quote_linux_args(command_args)
+        f"set -euo pipefail; cd {quote_linux(REMOTE_MLIP_ROOT)} && "
+        + quote_linux_args(command_args)
     )
     return _run_mlip_remote_command(
         arguments=arguments,
@@ -727,7 +742,9 @@ def _run_mlip_remote_shell_script(
     side_effect_level: str,
     selection: JsonDict | None,
 ) -> JsonDict:
-    remote_command = "bash -lc " + quote_linux(script)
+    remote_command = "bash -lc " + quote_linux(
+        f"set -euo pipefail; cd {quote_linux(REMOTE_MLIP_ROOT)}; " + script
+    )
     return _run_mlip_remote_command(
         arguments=arguments,
         remote_command=remote_command,
@@ -747,12 +764,39 @@ def _run_mlip_remote_command(
     side_effect_level: str,
     selection: JsonDict | None,
 ) -> JsonDict:
+    remote_paths = _mlip_requested_paths(arguments)
+    path_check = _validate_mlip_paths(remote_paths)
+    guard_lines = [
+        "set -euo pipefail",
+        f"root=$(readlink -f -- {quote_linux(REMOTE_MLIP_ROOT)})",
+    ]
+    for path in remote_paths:
+        guard_lines.extend(
+            [
+                f"resolved=$(readlink -m -- {quote_linux(path)})",
+                '[ "$resolved" = "$root" ] || case "$resolved" in "$root"/*) ;; *) echo REMOTE_PATH_OUTSIDE_ROOT >&2; exit 64;; esac',
+            ]
+        )
+    guard_lines.append(f"cd {quote_linux(REMOTE_MLIP_ROOT)}")
+    guarded_command = "bash -lc " + quote_linux("; ".join(guard_lines) + "; " + remote_command)
+    if path_check:
+        path_check.update(
+            {
+                "tool_id": tool_id,
+                "side_effect_level": side_effect_level,
+                "command_preview": guarded_command,
+                "selection": selection,
+                "evidence_boundary": EVIDENCE_BOUNDARY,
+                "can_promote_to_success": False,
+            }
+        )
+        return path_check
     if arguments.get("dry_run"):
         return {
             "status": "dry_run",
             "tool_id": tool_id,
             "target": optional_string(arguments.get("target")) or "yzw-cluster",
-            "command_preview": remote_command,
+            "command_preview": guarded_command,
             "timeout_seconds": timeout_seconds,
             "side_effect_level": side_effect_level,
             "remote_execution": None,
@@ -761,16 +805,16 @@ def _run_mlip_remote_command(
             "can_promote_to_success": False,
         }
     block = _mlip_authorization_block(
-        arguments, action=tool_id, side_effect_level=side_effect_level
+        arguments, action=tool_id, side_effect_level=side_effect_level, remote_paths=remote_paths
     )
     if block:
-        block["command_preview"] = remote_command
+        block["command_preview"] = guarded_command
         block["target"] = optional_string(arguments.get("target")) or "yzw-cluster"
         block["selection"] = selection
         return block
     result = run_remote_process(
         target=optional_string(arguments.get("target")),
-        remote_command=remote_command,
+        remote_command=guarded_command,
         timeout_seconds=timeout_seconds,
         tool_id=tool_id,
         side_effect_level=side_effect_level,
@@ -788,6 +832,41 @@ def _wrap_remote_result(result: JsonDict, selection: JsonDict | None) -> JsonDic
         "evidence_boundary": EVIDENCE_BOUNDARY,
         "can_promote_to_success": False,
     }
+
+
+def _mlip_requested_paths(arguments: JsonDict) -> list[str]:
+    values = []
+    for key in ("structure", "output", "manifest_path"):
+        value = optional_string(arguments.get(key))
+        if value:
+            values.append(value)
+    return values
+
+
+def _validate_mlip_paths(paths: list[str]) -> JsonDict | None:
+    root = posixpath.normpath(REMOTE_MLIP_ROOT)
+    for value in paths:
+        if (
+            "\\" in value
+            or not value.startswith("/")
+            or any(part in {".", ".."} for part in value.split("/"))
+        ):
+            return {
+                "status": "BLOCK",
+                "failure_class": "remote_path_invalid",
+                "blockers": ["remote_path_must_be_absolute_posix"],
+                "remote_path": value,
+            }
+        resolved = posixpath.normpath(value)
+        if not (resolved == root or resolved.startswith(root + "/")):
+            return {
+                "status": "BLOCK",
+                "failure_class": "remote_path_out_of_scope",
+                "blockers": ["remote_path_outside_controlled_mlip_root"],
+                "remote_path": value,
+                "controlled_root": root,
+            }
+    return None
 
 
 def _parse_remote_json_result(result: JsonDict) -> Any:

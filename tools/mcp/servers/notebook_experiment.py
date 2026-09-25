@@ -86,6 +86,7 @@ print(output_path)
 """
     return run_process(
         command=[MAIN_PYTHON, "-c", script, str(output_path), code],
+        workdir=str(output_path.parent),
         timeout_seconds=60,
         expected_outputs=[str(output_path)],
         tool_id="nbformat-create",
@@ -114,6 +115,7 @@ print(output_path)
 """
     return run_process(
         command=[MAIN_PYTHON, "-c", script, str(input_path), str(output_path)],
+        workdir=str(output_path.parent),
         timeout_seconds=int(arguments.get("timeout_seconds") or 120),
         expected_outputs=[str(output_path)],
         tool_id="nbclient-execute",
@@ -138,6 +140,7 @@ print(output_path)
 """
     return run_process(
         command=[MAIN_PYTHON, "-c", script, str(input_path), str(output_path)],
+        workdir=str(output_path.parent),
         timeout_seconds=120,
         expected_outputs=[str(output_path)],
         tool_id="nbconvert-html",

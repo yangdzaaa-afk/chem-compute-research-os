@@ -161,10 +161,14 @@ def test_mlip_remote_operations_require_authorization_and_preview(monkeypatch: A
 
     blocked = mlip.mlip_score_structure({"structure": "/remote/input.cif"})
     assert blocked["status"] == "BLOCK"
-    assert blocked["failure_class"] == "authorization_required"
-    assert blocked["side_effect_level"] == "P3_remote_read"
+    assert blocked["failure_class"] == "remote_path_out_of_scope"
 
-    preview = mlip.mlip_score_structure({"structure": "/remote/input.cif", "dry_run": True})
+    missing_ticket = mlip.mlip_score_structure({"structure": "/home/gengzi/yzw/mlip/input.cif"})
+    assert missing_ticket["status"] == "BLOCK"
+    assert missing_ticket["failure_class"] == "authorization_required"
+    assert missing_ticket["side_effect_level"] == "P3_remote_read"
+
+    preview = mlip.mlip_score_structure({"structure": "/home/gengzi/yzw/mlip/input.cif", "dry_run": True})
     assert preview["status"] == "dry_run"
     assert preview["remote_execution"] is None
     assert preview["selection"]["status"] == "ok"

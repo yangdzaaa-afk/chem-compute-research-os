@@ -92,6 +92,7 @@ print(output_path)
 """
     return run_process(
         command=[MAIN_PYTHON, "-c", code, str(input_path), str(output_path)],
+        workdir=str(output_path.parent),
         timeout_seconds=120,
         expected_outputs=[str(output_path)],
         tool_id="markdown-it-py",
@@ -123,6 +124,7 @@ def report_render_latex_smoke(arguments: JsonDict) -> JsonDict:
         env_id="windows-command",
         side_effect_level="P2_local_file_write",
         expected_outputs=[str(pdf_path)],
+        workdir=str(workdir),
         qualification_boundary="pdflatex minimal compile result only",
     )
     result["workdir"] = str(workdir)
@@ -144,6 +146,7 @@ print(output_path)
 """
     return run_process(
         command=[MAIN_PYTHON, "-c", code, str(output_path), title],
+        workdir=str(output_path.parent),
         timeout_seconds=120,
         expected_outputs=[str(output_path)],
         tool_id="reportlab",

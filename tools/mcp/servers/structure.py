@@ -2115,6 +2115,7 @@ def structure_handoff_gate_status(status: str) -> str:
 def structure_python_probe(arguments: JsonDict) -> JsonDict:
     result = run_process(
         command=[MAIN_PYTHON, "-c", PYTHON_SNIPPET],
+        workdir=tempfile.gettempdir(),
         timeout_seconds=int(arguments.get("timeout_seconds") or 60),
         tool_id="python-structure-probe",
         env_id="main-python",
@@ -2137,6 +2138,7 @@ print(f"converted {len(atoms)} atoms")
 """
     input_format = str(arguments.get("input_format") or "")
     output_format = str(arguments.get("output_format") or "")
+    workdir = str(Path(str(arguments["output_path"])).resolve().parent)
     return run_process(
         command=[
             MAIN_PYTHON,
@@ -2149,6 +2151,7 @@ print(f"converted {len(atoms)} atoms")
         ],
         timeout_seconds=int(arguments.get("timeout_seconds") or 120),
         expected_outputs=[str(arguments["output_path"])],
+        workdir=workdir,
         tool_id="ase-convert",
         env_id="main-python",
         side_effect_level="P2_local_file_write",
@@ -2166,6 +2169,7 @@ atoms = bulk(symbol, crystalstructure or "fcc", a=float(a_text) if a_text else N
 write(output_path, atoms, format=output_format or None)
 print(f"built {symbol} {crystalstructure or 'fcc'} atoms={len(atoms)}")
 """
+    workdir = str(Path(str(arguments["output_path"])).resolve().parent)
     return run_process(
         command=[
             MAIN_PYTHON,
@@ -2179,6 +2183,7 @@ print(f"built {symbol} {crystalstructure or 'fcc'} atoms={len(atoms)}")
         ],
         timeout_seconds=int(arguments.get("timeout_seconds") or 120),
         expected_outputs=[str(arguments["output_path"])],
+        workdir=workdir,
         tool_id="ase-build-bulk",
         env_id="main-python",
         side_effect_level="P2_local_file_write",
@@ -2577,6 +2582,7 @@ print(f"slab atoms={len(slab)} miller={miller}")
         ],
         timeout_seconds=int(arguments.get("timeout_seconds") or 120),
         expected_outputs=[str(output_path)],
+        workdir=str(output_path.parent),
         tool_id="ase-surface",
         env_id="main-python",
         side_effect_level="P2_local_file_write",
@@ -3750,6 +3756,18 @@ except Exception as exc:
 """
     result = run_process(
         command=[MAIN_PYTHON, "-c", code, payload],
+        workdir=str(
+            Path(
+                str(
+                    arguments.get("output_path")
+                    or arguments.get("target_path")
+                    or arguments.get("input_path")
+                    or tempfile.gettempdir()
+                )
+            )
+            .resolve()
+            .parent
+        ),
         timeout_seconds=int(arguments.get("timeout_seconds") or 120),
         expected_outputs=[str(arguments["output_path"])] if arguments.get("output_path") else [],
         tool_id=f"rdkit-{action}",

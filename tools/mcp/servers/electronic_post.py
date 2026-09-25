@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+import tempfile
 from pathlib import Path
 
 from chem_mcp_shared import (
@@ -174,6 +175,7 @@ print(json.dumps(mods, ensure_ascii=False))
 """
     main_result = run_process(
         command=[MAIN_PYTHON, "-c", code, "phonopy", "sumo", "pymatgen"],
+        workdir=tempfile.gettempdir(),
         timeout_seconds=int(arguments.get("timeout_seconds") or 60),
         tool_id="electronic-python-probe-main",
         env_id="main-python",
@@ -182,6 +184,7 @@ print(json.dumps(mods, ensure_ascii=False))
     )
     pyprocar_result = run_process(
         command=[PYPROCAR_PYTHON, "-c", code, "pyprocar", "pyvista", "vtk", "numpy"],
+        workdir=tempfile.gettempdir(),
         timeout_seconds=int(arguments.get("timeout_seconds") or 60),
         tool_id="electronic-python-probe-pyprocar",
         env_id="pyprocar",

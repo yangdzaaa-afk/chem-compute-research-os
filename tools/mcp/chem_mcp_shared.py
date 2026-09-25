@@ -446,7 +446,13 @@ def run_process(
 ) -> JsonDict:
     if stdin_text is not None and stdin_path is not None:
         raise ValueError("stdin_text and stdin_path are mutually exclusive")
-    cwd = Path(workdir) if workdir else PROJECT_ROOT
+    if not workdir:
+        raise ValueError("workdir is required; refusing to execute with an implicit project-root cwd")
+    cwd = Path(workdir)
+    if not cwd.is_absolute():
+        raise ValueError("workdir must be an absolute path")
+    if not cwd.exists() or not cwd.is_dir():
+        raise ValueError(f"workdir must be an existing directory: {cwd}")
     started = time.time()
 
     def finalize(payload: JsonDict) -> JsonDict:

@@ -1654,8 +1654,7 @@ def test_generate_potcar_default_remote_write_requires_authorization(
     )
 
     assert payload["status"] == "blocked"
-    assert "authorization_ticket_required" in payload["blockers"]
-    assert payload["authorization"]["status"] == "missing"
+    assert "canonical_vasp_submission_service_required" in payload["blockers"]
     assert payload["side_effect_level"] == "P4_remote_write"
     assert called == []
 
@@ -2378,6 +2377,6 @@ def test_vasp_submit_tool_describes_unique_locator_ref_service_boundary() -> Non
     tool = next(spec for spec in vasp.tools() if spec.name == "submit_canonical_vasp_task")
 
     assert "locator/ref-bound" in tool.description
-    assert "submission service" in tool.description
+    assert "submission" in tool.description
     assert "not atomic" not in tool.description
     assert "TASK-0163" not in tool.description

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -80,6 +81,7 @@ print(json.dumps({"mlflow": getattr(mlflow, "__version__", "unknown")}))
 """
     return run_process(
         command=[MAIN_PYTHON, "-c", code],
+        workdir=tempfile.gettempdir(),
         timeout_seconds=int(arguments.get("timeout_seconds") or 60),
         tool_id="mlflow",
         env_id="main-python",

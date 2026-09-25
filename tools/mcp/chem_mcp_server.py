@@ -243,6 +243,8 @@ def _configure_persistent_authority_from_environment() -> None:
     evidence_path = Path(evidence_root).expanduser().resolve()
     if not db_path.is_absolute() or not evidence_path.is_absolute() or not evidence_path.is_dir():
         return
+    if not db_path.is_relative_to(evidence_path):
+        return
     from chem_compute_campaign.research_decision import (
         CampaignSpecModel,
         MethodDecisionModel,
@@ -13758,7 +13760,13 @@ def run_process(
     stdin_text: str | None = None,
     qualification_boundary: str = "local tool execution result only; not final scientific success",
 ) -> JsonDict:
-    cwd = Path(workdir) if workdir else PROJECT_ROOT
+    if not workdir:
+        raise ValueError("workdir is required; refusing to execute with an implicit project-root cwd")
+    cwd = Path(workdir)
+    if not cwd.is_absolute():
+        raise ValueError("workdir must be an absolute path")
+    if not cwd.exists() or not cwd.is_dir():
+        raise ValueError(f"workdir must be an existing directory: {cwd}")
     started = time.time()
     run_kwargs: dict[str, Any] = {
         "cwd": str(cwd),

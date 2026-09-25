@@ -140,7 +140,7 @@ _EXECUTION_MARKERS = (
     "run_tool",
     "run_python_env",
 )
-_READ_ONLY_TOOL_NAMES = frozenset({"ml_train_profile", "vasp_restart_plan"})
+_READ_ONLY_TOOL_NAMES = frozenset({"ml_train_profile", "vasp_restart_plan", "prepare_vasp_restart"})
 _READ_ONLY_MARKERS = (
     "profile",
     "select",
@@ -172,6 +172,18 @@ def execution_authority_required(
 
     canonical_server = server.strip().lower()
     canonical_tool = tool.strip().lower()
+    # Diagnostics and explicit dry-run previews inspect existing files only;
+    # they do not cross the execution authority boundary until a caller asks
+    # for a write, transfer, or submission.
+    if canonical_tool.startswith("diagnose_") or canonical_tool.startswith("audit_"):
+        return False
+    if (
+        canonical_tool == "prepare_vasp_restart"
+        and arguments is not None
+        and not arguments.get("write")
+        and arguments.get("dry_run", False)
+    ):
+        return False
     if canonical_tool in _READ_ONLY_TOOL_NAMES:
         return False
     if canonical_server in {"authorization", "design-kb", "legacy-reuse"}:

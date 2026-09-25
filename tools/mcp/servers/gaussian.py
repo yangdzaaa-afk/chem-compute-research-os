@@ -1,15 +1,16 @@
 from __future__ import annotations
 
 import os
+import posixpath
 import re
 import sys
 import tempfile
-import time
 from datetime import UTC, datetime
 from pathlib import Path
 
 from chem_compute_core.text_hygiene import write_text_lf
 from chem_mcp_shared import (
+    REMOTE_PROJECT_ROOT,
     JsonDict,
     ToolSpec,
     local_command_path,
@@ -50,6 +51,25 @@ def load_gaussian_product():
 
 
 gaussian_product = load_gaussian_product()
+
+
+def _gaussian_remote_path_blocker(path: str | None) -> str | None:
+    """Require an absolute task directory below the configured remote root."""
+    raw = optional_string(path)
+    root = optional_string(os.environ.get("CHEM_REMOTE_PROJECT_ROOT")) or REMOTE_PROJECT_ROOT
+    if not raw:
+        return "remote_workdir_required"
+    if "\x00" in raw or "\\" in raw or "$" in raw or "~" in raw:
+        return "remote_path_must_be_literal_posix"
+    if not raw.startswith("/") or not root.startswith("/"):
+        return "remote_path_outside_configured_root"
+    normalized_root = posixpath.normpath(root).rstrip("/") or "/"
+    normalized = posixpath.normpath(raw)
+    if normalized != normalized_root and not normalized.startswith(normalized_root + "/"):
+        return "remote_path_outside_configured_root"
+    if any(part in {".", ".."} for part in raw.split("/")):
+        return "remote_path_traversal_forbidden"
+    return None
 
 
 RENDER_TOOLS = {
@@ -1047,9 +1067,22 @@ def gaussian_remote_slurm_smoke(arguments: JsonDict) -> JsonDict:
     job_name = optional_string(arguments.get("job_name")) or "g16_mcp_smoke"
     timeout_seconds = int(arguments.get("timeout_seconds") or 180)
     poll_seconds = int(arguments.get("poll_seconds") or min(120, timeout_seconds))
-    workdir = optional_string(arguments.get("workdir")) or (
-        f"/home/$USER/chem_compute_gaussian_slurm_smoke_{int(time.time())}"
-    )
+    workdir = optional_string(arguments.get("workdir"))
+    workdir_blocker = _gaussian_remote_path_blocker(workdir)
+    if workdir_blocker:
+        return toolkit.boundary_payload(
+            {
+                "blockers": [
+                    workdir_blocker,
+                    "legacy_gaussian_smoke_requires_canonical_task_layout",
+                ],
+                "policy": "Gaussian smoke requires an explicit task workdir below CHEM_REMOTE_PROJECT_ROOT.",
+            },
+            status="BLOCK",
+            scheduler_completed=False,
+            scientific_gate_status="not_evaluated",
+            side_effect_level="P5_remote_scheduler_write",
+        )
     script = "\n".join(
         [
             "set -euo pipefail",
@@ -1088,7 +1121,7 @@ def gaussian_remote_slurm_smoke(arguments: JsonDict) -> JsonDict:
             "test -w /tmp && echo TMP_WRITE=ok || echo TMP_WRITE=fail",
             f"{executable} < smoke.gjf > smoke.log",
             "SBATCH",
-            "jid=$(sbatch --parsable gaussian_mcp_smoke.sbatch)",
+            'jid=$(sbatch --parsable --chdir="$workdir" gaussian_mcp_smoke.sbatch)',
             'echo "JOB_ID=$jid"',
             f"deadline=$((SECONDS + {poll_seconds}))",
             'while [ "$SECONDS" -lt "$deadline" ]; do',
@@ -1618,6 +1651,9 @@ def remote_submit_gaussian_batch_from_manifest(arguments: JsonDict) -> JsonDict:
             "target": target,
             "authorization_ticket_path": arguments.get("authorization_ticket_path"),
             "intended_actions": ["sinfo", "squeue", "mkdir", "scp", "sbatch"],
+            "remote_paths": [
+                str(task.get("remote_dir")) for task in selected_tasks if task.get("remote_dir")
+            ],
             "intended_nodes": [
                 str(task.get("node")) for task in selected_tasks if task.get("node")
             ],
@@ -1646,6 +1682,9 @@ def remote_submit_gaussian_batch_from_manifest(arguments: JsonDict) -> JsonDict:
         partition = optional_string(task.get("partition"))
         remote_dir = optional_string(task.get("remote_dir"))
         task_blockers = []
+        remote_path_blocker = _gaussian_remote_path_blocker(remote_dir)
+        if remote_path_blocker:
+            task_blockers.append(remote_path_blocker)
         if molecule_readiness["status"] != "PASS":
             task_blockers.extend(
                 molecule_readiness.get("blockers") or ["molecule_readiness_refs_missing"]
@@ -2147,14 +2186,27 @@ def stage_and_submit_gaussian_manifest_task(
     timeout_seconds: int,
 ) -> JsonDict:
     remote_dir = optional_string(task.get("remote_dir"))
-    if not remote_dir:
-        return {"status": "failed", "failure_class": "missing_remote_dir", "job_id": None}
+    path_blocker = _gaussian_remote_path_blocker(remote_dir)
+    if path_blocker:
+        return {"status": "failed", "failure_class": path_blocker, "job_id": None}
+    remote_root = optional_string(os.environ.get("CHEM_REMOTE_PROJECT_ROOT")) or REMOTE_PROJECT_ROOT
     with tempfile.TemporaryDirectory(prefix="chem_compute_gaussian_submit_") as temp_dir:
         script_path = Path(temp_dir) / "chem_compute_gaussian_submit.sbatch"
         write_text_lf(script_path, script_text)
+        guard_script = "\n".join(
+            [
+                "set -euo pipefail",
+                f"root=$(readlink -f -- {quote_linux(remote_root)})",
+                f"path=$(readlink -m -- {quote_linux(remote_dir)})",
+                '[ "$path" = "$root" ] || case "$path" in "$root"/*) ;; *) echo REMOTE_PATH_OUTSIDE_ROOT >&2; exit 64;; esac',
+                'mkdir -p -- "$path"',
+                'resolved=$(readlink -f -- "$path")',
+                '[ "$resolved" = "$root" ] || case "$resolved" in "$root"/*) ;; *) echo REMOTE_PATH_RESOLUTION_OUTSIDE_ROOT >&2; exit 64;; esac',
+            ]
+        )
         mkdir_result = run_remote_process(
             target=target,
-            remote_command=f"mkdir -p {quote_linux(remote_dir)}",
+            remote_command="bash -lc " + quote_linux(guard_script),
             timeout_seconds=timeout_seconds,
             tool_id="mkdir",
             side_effect_level="P4_remote_file_write",
@@ -2169,6 +2221,7 @@ def stage_and_submit_gaussian_manifest_task(
                 f"{target}:{remote_dir.rstrip('/')}/",
             ],
             timeout_seconds=timeout_seconds,
+            workdir=temp_dir,
             tool_id="scp",
             env_id=f"remote:{target}",
             side_effect_level="P4_remote_file_write",
@@ -2179,8 +2232,8 @@ def stage_and_submit_gaussian_manifest_task(
         submit_result = run_remote_process(
             target=target,
             remote_command=(
-                f"cd {quote_linux(remote_dir)} && "
-                "sbatch --parsable chem_compute_gaussian_submit.sbatch"
+                f"sbatch --parsable --chdir={quote_linux(remote_dir)} "
+                "chem_compute_gaussian_submit.sbatch"
             ),
             timeout_seconds=timeout_seconds,
             tool_id="sbatch",
@@ -2494,7 +2547,7 @@ def _gaussian_file_utility(
         )
     result = run_process(
         command=[executable, *local_args],
-        workdir=optional_string(arguments.get("workdir")),
+        workdir=optional_string(arguments.get("workdir")) or tempfile.gettempdir(),
         timeout_seconds=int(arguments.get("timeout_seconds") or 300),
         expected_outputs=outputs,
         tool_id=utility,

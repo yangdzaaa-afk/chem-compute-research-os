@@ -84,6 +84,15 @@ def start_mcp_server(
         + ([existing_pythonpath] if existing_pythonpath else [])
     )
     env.update(env_overrides or {})
+    # Authorization tests historically supplied only a ticket root. The
+    # runtime now requires every ticket root to live under an explicit
+    # evidence root, so derive a per-test parent solely for this fixture.
+    if env.get("CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT") and not env.get(
+        "CHEM_COMPUTE_EVIDENCE_ROOT"
+    ):
+        env["CHEM_COMPUTE_EVIDENCE_ROOT"] = str(
+            Path(env["CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT"]).resolve().parent
+        )
     return subprocess.Popen(
         [
             sys.executable,

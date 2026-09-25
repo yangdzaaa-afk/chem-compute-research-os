@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -81,6 +82,7 @@ def ml_data_profile(_arguments: JsonDict) -> JsonDict:
 def ml_data_dvc_version(arguments: JsonDict) -> JsonDict:
     return run_process(
         command=[local_command_path("dvc"), "--version"],
+        workdir=tempfile.gettempdir(),
         timeout_seconds=int(arguments.get("timeout_seconds") or 60),
         tool_id="dvc",
         env_id="main-python",
@@ -97,6 +99,7 @@ print(json.dumps({"dpdata": getattr(dpdata, "__version__", "unknown")}))
 """
     return run_process(
         command=[MAIN_PYTHON, "-c", code],
+        workdir=tempfile.gettempdir(),
         timeout_seconds=int(arguments.get("timeout_seconds") or 60),
         tool_id="dpdata",
         env_id="main-python",

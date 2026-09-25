@@ -2056,6 +2056,21 @@ def test_posix_run_process_starts_isolated_process_session(
     assert killed == [42]
 
 
+def test_run_process_rejects_implicit_workdir() -> None:
+    mcp_path = str(ROOT / "tools" / "mcp")
+    if mcp_path not in sys.path:
+        sys.path.insert(0, mcp_path)
+    import chem_mcp_shared as shared
+
+    with pytest.raises(ValueError, match="workdir is required"):
+        shared.run_process(
+            command=["fake"],
+            tool_id="fake",
+            env_id="test",
+            side_effect_level="P0_readonly",
+        )
+
+
 def test_remote_process_replaces_client_workdir_with_remote_transport_receipt(
     monkeypatch: Any,
 ) -> None:

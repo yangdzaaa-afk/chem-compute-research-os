@@ -184,9 +184,14 @@ def repair_verify_bundle(arguments: JsonDict) -> JsonDict:
 
 
 def run_command(command: list[str], arguments: JsonDict, tool_id: str) -> JsonDict:
+    workdir = optional_string(arguments.get("workdir"))
+    if not workdir:
+        raise ValueError(
+            "workdir is required; refusing to execute with an implicit project-root cwd"
+        )
     return run_process(
         command=command,
-        workdir=str(PROJECT_ROOT),
+        workdir=workdir,
         timeout_seconds=int(arguments.get("timeout_seconds") or 300),
         tool_id=tool_id,
         env_id="repo",

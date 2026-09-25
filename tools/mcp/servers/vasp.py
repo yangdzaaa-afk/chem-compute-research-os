@@ -5364,39 +5364,19 @@ def generate_remote_potcar_default(arguments: JsonDict) -> JsonDict:
             "command_preview": command,
             "write_required_for_execution": True,
         }
-    authorization = validate_vasp_mutation_authorization(
-        arguments,
-        action="generate_potcar_default",
-        expected_artifacts=["POTCAR"],
-    )
-    if authorization["status"] != "authorized":
-        return {
-            "status": "blocked",
-            "backend": "remote",
-            "target": optional_string(arguments.get("target")) or "default",
-            "profile": profile,
-            "workdir": workdir,
-            "command_preview": command,
-            "authorization": authorization,
-            "blockers": ["authorization_ticket_required"],
-            "side_effect_level": "P4_remote_write",
-        }
-    result = run_remote_process(
-        target=optional_string(arguments.get("target")),
-        remote_command="bash -lc " + quote_linux(command),
-        timeout_seconds=int(arguments.get("timeout_seconds") or 120),
-        tool_id="vaspkit-potcar",
-        side_effect_level="P4_remote_write",
-    )
+    # This legacy helper is a diagnostic preview only. Remote POTCAR writes
+    # must be materialized by the canonical VASP submission service so that
+    # task layout, provenance, and final-input approval cannot be bypassed.
     return {
-        "status": "written" if result.get("status") == "completed" else "failed",
+        "status": "blocked",
         "backend": "remote",
         "target": optional_string(arguments.get("target")) or "default",
         "profile": profile,
         "workdir": workdir,
-        "authorization": authorization,
+        "command_preview": command,
+        "blockers": ["canonical_vasp_submission_service_required"],
         "side_effect_level": "P4_remote_write",
-        "execution": result,
+        "can_promote_to_success": False,
     }
 
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import tempfile
 
 from chem_mcp_shared import (
     B_DRIVE_DEFECTS_PYTHON,
@@ -90,6 +91,7 @@ print(json.dumps(mods, ensure_ascii=False))
 """
     result = run_process(
         command=[DEFECTS_PYTHON, "-c", code],
+        workdir=tempfile.gettempdir(),
         timeout_seconds=int(arguments.get("timeout_seconds") or 60),
         tool_id="defects-python-probe",
         env_id="defects",
@@ -108,7 +110,7 @@ def defect_run_tool(arguments: JsonDict) -> JsonDict:
         raise ValueError(f"unsupported defect tool: {tool_id}")
     return run_process(
         command=[local_command_path(tool_id), *[str(arg) for arg in arguments.get("args") or []]],
-        workdir=arguments.get("workdir"),
+        workdir=str(arguments.get("workdir") or tempfile.gettempdir()),
         timeout_seconds=int(arguments.get("timeout_seconds") or 120),
         expected_outputs=[str(path) for path in arguments.get("expected_outputs") or []],
         tool_id=tool_id,
@@ -124,7 +126,7 @@ def defect_run_sxdefectalign(arguments: JsonDict) -> JsonDict:
         raise ValueError("mode must be sxdefectalign or sxdefectalign2d")
     return run_process(
         command=[local_command_path(mode), *[str(arg) for arg in arguments.get("args") or []]],
-        workdir=arguments.get("workdir"),
+        workdir=str(arguments.get("workdir") or tempfile.gettempdir()),
         timeout_seconds=int(arguments.get("timeout_seconds") or 120),
         expected_outputs=[str(path) for path in arguments.get("expected_outputs") or []],
         tool_id=mode,

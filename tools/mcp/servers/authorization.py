@@ -28,8 +28,8 @@ except ImportError:  # Installed MCP imports servers as top-level modules.
     )
 
 DEFAULT_TICKET_ROOT = PROJECT_ROOT / "examples" / "compute_authorizations"
-COMPUTE_RUN_REGISTRY = PROJECT_ROOT / "docs" / "execution" / "COMPUTE_RUN_REGISTRY.md"
 AUTHORIZATION_TICKET_ROOT_ENV = "CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT"
+EVIDENCE_ROOT_ENV = "CHEM_COMPUTE_EVIDENCE_ROOT"
 TICKET_ROOT_POLICY_VERSION = "authorization-ticket-root.v1"
 
 
@@ -139,16 +139,16 @@ def authorization_profile(_arguments: JsonDict) -> JsonDict:
             "ticket_root_exists": False,
             "ticket_root_policy_id": None,
             "blockers": ["authorization_ticket_root_not_configured"],
-            "compute_run_registry": str(COMPUTE_RUN_REGISTRY),
-            "compute_run_registry_exists": COMPUTE_RUN_REGISTRY.exists(),
+            "compute_run_registry": None,
+            "compute_run_registry_exists": False,
         }
     return {
         "status": "ok",
         "ticket_root": str(ticket_root),
         "ticket_root_exists": ticket_root.exists(),
         "ticket_root_policy_id": ticket_root_policy_id,
-        "compute_run_registry": str(COMPUTE_RUN_REGISTRY),
-        "compute_run_registry_exists": COMPUTE_RUN_REGISTRY.exists(),
+        "compute_run_registry": str(compute_run_registry_path(ticket_root)),
+        "compute_run_registry_exists": compute_run_registry_path(ticket_root).exists(),
         "required_fields": [
             "purpose",
             "operator",
@@ -443,19 +443,35 @@ def validate_ticket_root_binding(
 
 
 def configured_approved_ticket_root() -> tuple[Path, str]:
+    evidence_root_value = optional_string(os.environ.get(EVIDENCE_ROOT_ENV))
+    if not evidence_root_value:
+        raise AuthorizationTicketRootPolicyError("evidence_root_not_configured")
+    evidence_root = Path(evidence_root_value)
+    if not evidence_root.is_absolute() or ".." in evidence_root.parts:
+        raise AuthorizationTicketRootPolicyError("evidence_root_invalid")
+    evidence_root = evidence_root.resolve()
+    if not evidence_root.exists() or not evidence_root.is_dir():
+        raise AuthorizationTicketRootPolicyError("evidence_root_missing")
+    if path_is_reparse_point(evidence_root):
+        raise AuthorizationTicketRootPolicyError("evidence_root_reparse_forbidden")
     configured_root = optional_string(os.environ.get(AUTHORIZATION_TICKET_ROOT_ENV))
-    if not configured_root and optional_string(os.environ.get("CHEM_COMPUTE_INSTALL_ROOT")):
-        raise AuthorizationTicketRootPolicyError("authorization_ticket_root_not_configured")
-    root = Path(configured_root) if configured_root else DEFAULT_TICKET_ROOT
+    root = Path(configured_root) if configured_root else evidence_root / "authorization_tickets"
     if not root.is_absolute() or ".." in root.parts:
         raise AuthorizationTicketRootPolicyError("authorization_ticket_root_invalid")
     resolved = root.resolve()
+    if not resolved.is_relative_to(evidence_root):
+        raise AuthorizationTicketRootPolicyError("authorization_ticket_root_outside_evidence_root")
     if not resolved.exists() or not resolved.is_dir():
         raise AuthorizationTicketRootPolicyError("authorization_ticket_root_missing")
     if path_is_reparse_point(resolved):
         raise AuthorizationTicketRootPolicyError("authorization_ticket_root_reparse_forbidden")
     policy_digest = hashlib.sha256(os.path.normcase(str(resolved)).encode("utf-8")).hexdigest()[:16]
     return resolved, f"{TICKET_ROOT_POLICY_VERSION}:{policy_digest}"
+
+
+def compute_run_registry_path(ticket_root: Path) -> Path:
+    """Return the evidence-local execution registry; never write into the source tree."""
+    return ticket_root.parent / "COMPUTE_RUN_REGISTRY.md"
 
 
 def resolve_requested_ticket_root(value: object) -> tuple[Path, str]:
@@ -727,5 +743,7 @@ def append_compute_registry(record: JsonDict) -> None:
         f"| {record['command']} | {record['recorded_at']} | {record['recorded_at']} | "
         f"{record['status']} | {','.join(record['artifact_ids'])} | MCP recorded execution |\n"
     )
-    with COMPUTE_RUN_REGISTRY.open("a", encoding="utf-8") as handle:
+    registry_path = compute_run_registry_path(Path(record["ticket_root"]))
+    registry_path.parent.mkdir(parents=True, exist_ok=True)
+    with registry_path.open("a", encoding="utf-8") as handle:
         handle.write(line)

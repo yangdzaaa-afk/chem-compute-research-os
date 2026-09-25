@@ -4,6 +4,7 @@ import csv
 import json
 import math
 import re
+import tempfile
 from pathlib import Path
 
 from chem_mcp_shared import (
@@ -122,6 +123,7 @@ print(json.dumps(mods, ensure_ascii=False))
 """
     result = run_process(
         command=[MAIN_PYTHON, "-c", code],
+        workdir=tempfile.gettempdir(),
         timeout_seconds=int(arguments.get("timeout_seconds") or 60),
         tool_id="md-analysis-python-probe",
         env_id="main-python",

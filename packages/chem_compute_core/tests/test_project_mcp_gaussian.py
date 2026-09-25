@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import pytest
 from _mcp_test_helpers import (
     call_mcp_tool,
     initialize_mcp,
@@ -87,6 +88,26 @@ def import_gaussian_server():
     if mcp_path not in sys.path:
         sys.path.insert(0, mcp_path)
     return __import__("tools.mcp.servers.gaussian", fromlist=["gaussian"])
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "relative/task",
+        "/home/gengzi/other-project/task",
+        "/home/gengzi/yzw/gaussian/../escape",
+        r"D:\\home\\gengzi\\yzw\\gaussian\\task",
+        "/home/$USER/yzw/gaussian/task",
+    ],
+)
+def test_gaussian_legacy_remote_path_policy_rejects_noncanonical_paths(path: str) -> None:
+    gaussian = import_gaussian_server()
+    assert gaussian._gaussian_remote_path_blocker(path) is not None
+
+
+def test_gaussian_legacy_remote_path_policy_accepts_literal_controlled_child() -> None:
+    gaussian = import_gaussian_server()
+    assert gaussian._gaussian_remote_path_blocker("/home/gengzi/yzw/gaussian/task") is None
 
 
 def test_gaussian_parameter_reason_coverage_blocks_missing_method_reason() -> None:

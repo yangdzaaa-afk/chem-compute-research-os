@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import tempfile
+from pathlib import Path
+
 from chem_mcp_shared import (
     B_DRIVE_MAIN_PYTHON,
     JsonDict,
@@ -104,6 +107,7 @@ print(f"rendered atoms={len(atoms)}")
         ],
         timeout_seconds=int(arguments.get("timeout_seconds") or 120),
         expected_outputs=[str(arguments["output_path"])],
+        workdir=str(Path(str(arguments["output_path"])).resolve().parent),
         tool_id="ase-matplotlib-render",
         env_id="main-python",
         side_effect_level="P2_local_file_write",
@@ -142,6 +146,7 @@ print(f"rendered points={len(x)}")
         ],
         timeout_seconds=int(arguments.get("timeout_seconds") or 120),
         expected_outputs=[str(arguments["output_path"])],
+        workdir=str(Path(str(arguments["output_path"])).resolve().parent),
         tool_id="matplotlib-xy-render",
         env_id="main-python",
         side_effect_level="P2_local_file_write",
@@ -160,6 +165,7 @@ def visualization_vesta_entrypoint(arguments: JsonDict) -> JsonDict:
         }
     return run_process(
         command=[command, *[str(arg) for arg in arguments.get("args") or []]],
+        workdir=str(arguments.get("workdir") or tempfile.gettempdir()),
         timeout_seconds=int(arguments.get("timeout_seconds") or 10),
         tool_id="vesta",
         env_id="windows-gui",

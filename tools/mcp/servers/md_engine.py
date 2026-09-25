@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import tempfile
+
 from chem_mcp_shared import (
     B_DRIVE_MAIN_PYTHON,
     JsonDict,
@@ -105,18 +107,22 @@ def md_engine_profile(_arguments: JsonDict) -> JsonDict:
 def md_engine_openmm_probe(arguments: JsonDict) -> JsonDict:
     code = """
 import json
+import tempfile
 import openmm
 print(json.dumps({"openmm": getattr(openmm, "__version__", "unknown")}))
 """
     result = run_process(
         command=[MAIN_PYTHON, "-c", code],
+        workdir=tempfile.gettempdir(),
         timeout_seconds=int(arguments.get("timeout_seconds") or 60),
         tool_id="openmm-probe",
         env_id="main-python",
         side_effect_level="P1_local_process",
         qualification_boundary="OpenMM import/version probe only",
     )
-    return md_engine_boundary_payload(result, evidence_ceiling="developer_tool_md_import_probe_only")
+    return md_engine_boundary_payload(
+        result, evidence_ceiling="developer_tool_md_import_probe_only"
+    )
 
 
 def md_system_preflight(arguments: JsonDict) -> JsonDict:
@@ -196,7 +202,9 @@ def remote_engine_probe(
         tool_id=executable,
         side_effect_level="P3_remote_probe",
     )
-    return md_engine_boundary_payload(result, evidence_ceiling="developer_tool_md_remote_probe_only")
+    return md_engine_boundary_payload(
+        result, evidence_ceiling="developer_tool_md_remote_probe_only"
+    )
 
 
 def md_engine_boundary_payload(
