@@ -8,10 +8,177 @@ import re
 import sqlite3
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[3]
+
+
+def persistent_authority_fixture(root: Path) -> tuple[Path, dict[str, object]]:
+    """Create the durable four-decision/TaskCenter/StateCenter fixture used by MCP subprocesses."""
+    from chem_compute_campaign.research_decision import (
+        MethodDecisionModel,
+        ModelingDecisionModel,
+        ParameterDecisionSetModel,
+        ResearchDecisionPackageModel,
+        compile_campaign_spec_from_research_decision,
+        compile_task_graph_from_research_decision,
+    )
+    from chem_compute_core.state_center import (
+        StateTransitionRequest,
+        build_state_explanation,
+        record_state_transition,
+    )
+    from chem_compute_ops.task_center import (
+        TaskCenterAdmissionRequest,
+        admit_task_graph_to_task_center,
+    )
+
+    from chem_compute_core import SideEffectLevel
+    from chem_compute_ops import (
+        DecisionAuthorityResolver,
+        PersistentTaskAuthority,
+        SqliteDurableStateStore,
+        authority_snapshot_ref,
+        decision_content_sha256,
+    )
+
+    fixture_root = ROOT / "fixtures" / "campaign"
+    package = ResearchDecisionPackageModel.model_validate(
+        json.loads(
+            (fixture_root / "research_decision_package_adsorption.json").read_text(encoding="utf-8")
+        )["payload"]
+    )
+    bundle = json.loads(
+        (fixture_root / "method_modeling_parameter_adsorption.json").read_text(encoding="utf-8")
+    )["payload"]
+    method = MethodDecisionModel.model_validate(bundle["method_decision"])
+    modeling = ModelingDecisionModel.model_validate(bundle["modeling_decision"])
+    parameter = ParameterDecisionSetModel.model_validate(bundle["parameter_decision_set"])
+    decisions = {
+        "research_decision_package": package,
+        "method_decision": method,
+        "modeling_decision": modeling,
+        "parameter_decision_set": parameter,
+    }
+    id_fields = {
+        "research_decision_package": "research_decision_package_id",
+        "method_decision": "method_decision_id",
+        "modeling_decision": "modeling_decision_id",
+        "parameter_decision_set": "parameter_decision_set_id",
+    }
+    hashes = {
+        kind: decision_content_sha256(
+            kind, getattr(model, id_fields[kind]), 1, model.model_dump(mode="json")
+        )
+        for kind, model in decisions.items()
+    }
+    campaign = compile_campaign_spec_from_research_decision({"research_decision_package": package})
+    bindings = {
+        kind: {
+            "decision_kind": kind,
+            "decision_ref": getattr(model, id_fields[kind]),
+            "version": 1,
+            "content_sha256": hashes[kind],
+        }
+        for kind, model in decisions.items()
+    }
+    graph = compile_task_graph_from_research_decision(
+        {
+            "research_decision_package": package,
+            "decision_authority_bindings": bindings
+            | {"parameter_decision_sets": [bindings["parameter_decision_set"]]},
+        }
+    )
+    node = next(item for item in graph.nodes if item.is_executable)
+    domain_node = campaign.domain_nodes[0]
+    request = TaskCenterAdmissionRequest(
+        admission_id="admission.mcp.gaussian.fixture",
+        research_decision_package=package,
+        campaign_spec=campaign,
+        task_graph=graph,
+        research_decision_package_ref=package.research_decision_package_id,
+        campaign_ref=campaign.campaign_id,
+        task_graph_ref=graph.task_graph_id,
+        task_node_refs=[node.node_id],
+        node_payloads=campaign.domain_nodes,
+        authorization_ticket_refs=["authorization.mcp.gaussian.fixture"],
+        artifact_expectation_refs=domain_node["artifact_expectation_refs"],
+        provenance_expectation_refs=package.provenance_refs,
+        evidence_expectation_refs=domain_node["evidence_expectation_refs"],
+        requested_side_effect_level=SideEffectLevel.P0,
+        qualification_ceiling="engineering_validation_only",
+        operator="operator.mcp.gaussian.fixture",
+    )
+    admission = admit_task_graph_to_task_center(request)
+    transition = record_state_transition(
+        StateTransitionRequest(
+            transition_id="transition.mcp.gaussian.fixture",
+            authoritative_ref=graph.task_graph_id,
+            state_family="task_graph",
+            previous_state="validated",
+            current_state="ready_to_dispatch",
+            actor=request.operator,
+            next_actions=admission.next_actions,
+            evidence_refs=admission.evidence_expectation_refs,
+            metadata={"admission_id": admission.admission_id},
+        )
+    )
+    explanation = build_state_explanation(transition)
+    root.mkdir(parents=True, exist_ok=True)
+    database = root / "authority.sqlite3"
+    store = SqliteDurableStateStore(database_path=database)
+    authority = DecisionAuthorityResolver(store=store)
+    for kind, model in decisions.items():
+        authority.write_decision(
+            decision_kind=kind,
+            decision=model,
+            version=1,
+            issuer_ref="issuer.mcp.fixture",
+            source_refs=[f"fixture:{kind}"],
+        )
+    tasks = PersistentTaskAuthority(store=store)
+    tasks.write_research_decision_package(package)
+    tasks.write_task_center_admission(request)
+    tasks.write_state_transition(transition)
+    tasks.write_state_explanation(explanation)
+    tasks.write_authority_snapshot(
+        research_decision_package=package,
+        campaign_spec=campaign,
+        task_graph=graph,
+        admission=admission,
+        transition=transition,
+        explanation=explanation,
+    )
+    snapshot = tasks.read_authority_snapshot(
+        admission.admission_id,
+        package_model_type=ResearchDecisionPackageModel,
+        campaign_model_type=type(campaign),
+        task_graph_model_type=type(graph),
+        snapshot_ref=authority_snapshot_ref(admission.admission_id, 1),
+    )
+    assert snapshot is not None
+    context = {
+        "research_decision_package_ref": package.research_decision_package_id,
+        "research_decision_package_version": 1,
+        "research_decision_package_sha256": hashes["research_decision_package"],
+        "method_decision_ref": method.method_decision_id,
+        "method_decision_version": 1,
+        "method_decision_sha256": hashes["method_decision"],
+        "modeling_decision_ref": modeling.modeling_decision_id,
+        "modeling_decision_version": 1,
+        "modeling_decision_sha256": hashes["modeling_decision"],
+        "parameter_decision_set_refs": [parameter.parameter_decision_set_id],
+        "parameter_decision_set_versions": [1],
+        "parameter_decision_set_sha256": [hashes["parameter_decision_set"]],
+        "task_graph_ref": graph.task_graph_id,
+        "task_node_ref": node.node_id,
+        "task_center_admission_ref": admission.admission_id,
+        "state_center_snapshot_ref": authority_snapshot_ref(admission.admission_id, 1),
+        "state_center_snapshot_sha256": snapshot.payload_sha256,
+    }
+    return database, context
 
 
 def mcp_request(process: subprocess.Popen[bytes], request: dict[str, Any]) -> dict[str, Any]:
@@ -56,6 +223,22 @@ def initialize_mcp(process: subprocess.Popen[bytes]) -> dict[str, Any]:
 def call_mcp_tool(
     process: subprocess.Popen[bytes], name: str, arguments: dict[str, Any], request_id: int = 1
 ) -> dict[str, Any]:
+    authority_context = getattr(process, "_chem_authority_context", None)
+    execution_tools = {
+        "remote_submit_gaussian_slurm",
+        "remote_submit_canonical_gaussian_task",
+        "remote_submit_gaussian_batch_from_manifest",
+        "gaussian_submit_ready_task",
+        "gaussian_prepare_and_submit_missing_tasks",
+        "remote_rehome_own_pending_gaussian_job",
+        "remote_task_materialize_dirs",
+    }
+    if (
+        authority_context is not None
+        and name in execution_tools
+        and "decision_context" not in arguments
+    ):
+        arguments = {**arguments, "decision_context": authority_context}
     response = mcp_request(
         process,
         {
@@ -84,6 +267,14 @@ def start_mcp_server(
         + ([existing_pythonpath] if existing_pythonpath else [])
     )
     env.update(env_overrides or {})
+    authority_context: dict[str, object] | None = None
+    if server in {"gaussian", "remote-cluster"} and not env.get("CHEM_COMPUTE_AUTHORITY_DB"):
+        fixture_dir = Path(tempfile.mkdtemp(prefix="chem-mcp-authority-"))
+        evidence_root = fixture_dir / "evidence"
+        evidence_root.mkdir()
+        database_path, authority_context = persistent_authority_fixture(evidence_root)
+        env["CHEM_COMPUTE_AUTHORITY_DB"] = str(database_path)
+        env["CHEM_COMPUTE_EVIDENCE_ROOT"] = str(evidence_root)
     # Authorization tests historically supplied only a ticket root. The
     # runtime now requires every ticket root to live under an explicit
     # evidence root, so derive a per-test parent solely for this fixture.
@@ -93,7 +284,7 @@ def start_mcp_server(
         env["CHEM_COMPUTE_EVIDENCE_ROOT"] = str(
             Path(env["CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT"]).resolve().parent
         )
-    return subprocess.Popen(
+    process = subprocess.Popen(
         [
             sys.executable,
             str(ROOT / "tools" / "mcp" / "chem_mcp_server.py"),
@@ -106,6 +297,9 @@ def start_mcp_server(
         cwd=ROOT,
         env=env,
     )
+    if authority_context is not None:
+        process._chem_authority_context = authority_context  # type: ignore[attr-defined]
+    return process
 
 
 def import_structure_server() -> Any:
