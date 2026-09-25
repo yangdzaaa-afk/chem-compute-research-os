@@ -11,6 +11,7 @@ from chem_compute_core.contracts import (
 )
 from chem_compute_vasp.modeling import (
     AdsorbateModelingRequest,
+    DefectFormationEnergyRequest,
     DefectModelingRequest,
     ElasticStrainRequest,
     LocalStructureSnapshot,
@@ -22,6 +23,7 @@ from chem_compute_vasp.modeling import (
     build_phonon_displacements,
     build_slab_candidate,
     build_supercell_candidate,
+    calculate_defect_formation_energy,
     enumerate_adsorbate_candidates,
     enumerate_adsorption_sites,
     enumerate_defect_candidates,
@@ -276,3 +278,34 @@ def test_elastic_strain_candidates_and_phonon_dependency_gate() -> None:
             build_phonon_displacements(request)
     else:
         assert build_phonon_displacements(request)
+
+
+def test_defect_formation_energy_requires_reference_and_charge_evidence() -> None:
+    context = _context()
+    result = calculate_defect_formation_energy(
+        DefectFormationEnergyRequest(
+            request_id="formation-1",
+            decision_context=context,
+            defect_candidate_ref="defect-1",
+            defect_total_energy_ev=-9.2,
+            pristine_total_energy_ev=-10.0,
+            atom_count_deltas={"Cu": -1},
+            chemical_potentials_ev={"Cu": -3.0},
+            chemical_potential_set_ref="mu-1",
+            reference_state_refs=("bulk-cu-1",),
+        )
+    )
+    assert result.formation_energy_ev == pytest.approx(-2.2)
+    with pytest.raises(ValueError, match="charged defect"):
+        DefectFormationEnergyRequest(
+            request_id="formation-charged",
+            decision_context=context,
+            defect_candidate_ref="defect-1",
+            defect_total_energy_ev=-9.2,
+            pristine_total_energy_ev=-10.0,
+            atom_count_deltas={"Cu": -1},
+            chemical_potentials_ev={"Cu": -3.0},
+            chemical_potential_set_ref="mu-1",
+            reference_state_refs=("bulk-cu-1",),
+            charge_state=1,
+        )

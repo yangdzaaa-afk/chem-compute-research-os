@@ -3897,3 +3897,9 @@
 - Implementation: added optional `phonon` extra and a phonopy adapter for displacement supercells; added NumPy strain candidate generation with positive-volume validation. Both paths require the full VASP decision context and retain explicit downstream evidence warnings.
 - Validation: `TEST-0803` records 5 focused modeling tests passed with managed-environment `phonopy 2.48.0`; Ruff, format, compile, repository contracts, text checks, and diff checks passed.
 - Boundary: no force/stress calculations, force-constant fit, phonon frequencies, thermodynamic quantities, elastic tensor fit, persistent artifacts, real VASP execution, scientific qualification, or promotion.
+## TASK-0218 defect formation-energy contract
+
+- Status: completed as a no-real-compute capability slice.
+- Implementation: added neutral/charged formation-energy request/result DTOs. Requests require aligned atom-count and chemical-potential terms, reference-state refs, and for charged defects Fermi/VBM values plus correction evidence refs; results carry deterministic input hashes and engineering-only ceilings.
+- Validation: `TEST-0804` records 6 focused modeling tests passed; Ruff, format, compile, repository contracts, text checks, and diff checks passed.
+- Boundary: this is a formula and evidence contract, not converged defect energetics; chemical-potential phase stability, charge corrections, finite-size convergence, real VASP energies, and scientific qualification remain open. The optional `pymatgen-analysis-defects` install was attempted but its image-analysis dependency download stalled and was stopped without a partial install.

@@ -9,6 +9,11 @@ from chem_compute_vasp.modeling.adsorption import (
 from chem_compute_vasp.modeling.common import LocalModelCandidate, ModelingRequestBase
 from chem_compute_vasp.modeling.defects import DefectModelingRequest, enumerate_defect_candidates
 from chem_compute_vasp.modeling.elastic import ElasticStrainRequest, build_elastic_strain_candidates
+from chem_compute_vasp.modeling.formation_energy import (
+    DefectFormationEnergyRequest,
+    DefectFormationEnergyResult,
+    calculate_defect_formation_energy,
+)
 from chem_compute_vasp.modeling.neb import NebInterpolationRequest, interpolate_neb_candidates
 from chem_compute_vasp.modeling.phonon import PhononDisplacementRequest, build_phonon_displacements
 from chem_compute_vasp.modeling.slab import (
@@ -26,6 +31,8 @@ __all__ = [
     "AdsorbateModelingRequest",
     "AdsorptionEnumeration",
     "AdsorptionSite",
+    "DefectFormationEnergyRequest",
+    "DefectFormationEnergyResult",
     "DefectModelingRequest",
     "ElasticStrainRequest",
     "LocalModelCandidate",
@@ -39,6 +46,7 @@ __all__ = [
     "build_phonon_displacements",
     "build_slab_candidate",
     "build_supercell_candidate",
+    "calculate_defect_formation_energy",
     "enumerate_adsorbate_candidates",
     "enumerate_adsorption_sites",
     "enumerate_defect_candidates",

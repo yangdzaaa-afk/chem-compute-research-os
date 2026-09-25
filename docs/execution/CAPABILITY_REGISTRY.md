@@ -3582,3 +3582,13 @@ set PYTHONPATH=src && python -c "from chem_compute_core import QueueConsumerPort
 - mock_dry_run_debt: no force-constant reconstruction, acoustic-sum-rule checks, stress fitting, uncertainty, persistent evidence, or backend validation
 - evidence: `TEST-0803`, `packages/chem_compute_vasp/src/chem_compute_vasp/modeling/phonon.py`, `packages/chem_compute_vasp/src/chem_compute_vasp/modeling/elastic.py`
 - decision: keep as candidate; require authorized VASP force/stress evidence and independent analysis review before promotion
+
+### TASK-0218 defect formation-energy contract
+
+- capability_id: `capability.vasp.defect_formation_energy_contract`
+- maturity: `L2_engineering_validated` / `candidate`
+- provides: decision-bound neutral/charged formation-energy calculation with chemical-potential, reference-state, Fermi/VBM, correction-evidence, and input-hash requirements
+- downstream_usability: evidence-bound local calculation only; not a converged defect result, claim, or production promotion
+- mock_dry_run_debt: no phase-stability region, finite-size convergence, correction-method validation, real VASP energies, persistent artifact/evidence store, or independent scientific review
+- evidence: `TEST-0804`, `packages/chem_compute_vasp/src/chem_compute_vasp/modeling/formation_energy.py`
+- decision: keep as candidate and block promotion until real energy evidence and correction review are complete
