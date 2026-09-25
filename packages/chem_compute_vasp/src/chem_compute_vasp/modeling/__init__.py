@@ -24,6 +24,7 @@ from chem_compute_vasp.modeling.optimization import (
     rank_candidates,
 )
 from chem_compute_vasp.modeling.phonon import PhononDisplacementRequest, build_phonon_displacements
+from chem_compute_vasp.modeling.search import CrystalSearchRequest, generate_crystal_candidates
 from chem_compute_vasp.modeling.slab import (
     SlabModelingRequest,
     build_slab_candidate,
@@ -42,6 +43,7 @@ __all__ = [
     "CalculatorRegistry",
     "CalculatorSpec",
     "CandidateRankingRequest",
+    "CrystalSearchRequest",
     "DefectFormationEnergyRequest",
     "DefectFormationEnergyResult",
     "DefectModelingRequest",
@@ -63,6 +65,7 @@ __all__ = [
     "enumerate_adsorption_sites",
     "enumerate_defect_candidates",
     "enumerate_slab_candidates",
+    "generate_crystal_candidates",
     "interpolate_neb_candidates",
     "optimize_geometry_candidate",
     "place_adsorbate_candidate",

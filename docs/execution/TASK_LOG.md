@@ -3909,3 +3909,9 @@
 - Implementation: added `CalculatorSpec` and process-local registry with distribution-version verification; local ASE BFGS/LBFGS/FIRE optimization now requires an injected registered calculator and records optimizer/calculator metadata. Added deterministic candidate score ranking and optional `ml-relax`/`search` extras without installing heavyweight backends.
 - Validation: `TEST-0805` records 7 focused modeling tests passed; Ruff, format, compile, repository contracts, text checks, and diff checks passed.
 - Boundary: ASE/EMT output is only a preconditioner candidate; CHGNet/MACE/MatGL/pyxtal adapters, model-weight provenance, VASP re-evaluation, search generation, scientific validation, and promotion remain open.
+## TASK-0220 bounded pyxtal crystal search
+
+- Status: completed as a no-real-compute capability slice.
+- Implementation: added seeded, bounded `pyxtal` candidate generation with `StructureMatcher` deduplication, composition/space-group validation, algorithm version metadata, and explicit engineering-only warnings. Installed `pyxtal 0.6.7`; pinned managed `setuptools 80.10.2` for its deprecated `pkg_resources` import.
+- Validation: `TEST-0806` records 8 focused modeling tests passed; Ruff, format, compile, repository contracts, text checks, and diff checks passed.
+- Boundary: generated crystals are search candidates only; no calculator optimization, VASP re-evaluation, structure stability, scientific ranking, or production promotion.

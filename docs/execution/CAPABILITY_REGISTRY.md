@@ -3602,3 +3602,13 @@ set PYTHONPATH=src && python -c "from chem_compute_core import QueueConsumerPort
 - mock_dry_run_debt: no persistent calculator/model-weight registry, CHGNet/MACE/MatGL adapters, pyxtal/ASE-GA search generation, VASP re-evaluation, or independent scientific validation
 - evidence: `TEST-0805`, `packages/chem_compute_vasp/src/chem_compute_vasp/modeling/optimization.py`
 - decision: keep as candidate and block promotion until calculator provenance and VASP evidence are bound
+
+### TASK-0220 bounded pyxtal crystal search
+
+- capability_id: `capability.vasp.bounded_crystal_search_candidates`
+- maturity: `L2_engineering_validated` / `candidate`
+- provides: seeded, bounded pyxtal crystal candidates with composition/space-group validation, StructureMatcher deduplication, and decision/hash binding
+- downstream_usability: search candidate input to calculator preoptimization only; no stability, energy ranking, VASP evidence, or claim release
+- mock_dry_run_debt: no production search policy, persistent candidate store, calculator/weight provenance, VASP re-evaluation, or independent scientific validation; pyxtal `pkg_resources` deprecation remains
+- evidence: `TEST-0806`, `packages/chem_compute_vasp/src/chem_compute_vasp/modeling/search.py`
+- decision: keep as candidate and block promotion until downstream optimization and VASP evidence exist

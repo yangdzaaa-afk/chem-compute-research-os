@@ -14,6 +14,7 @@ from chem_compute_vasp.modeling import (
     CalculatorRegistry,
     CalculatorSpec,
     CandidateRankingRequest,
+    CrystalSearchRequest,
     DefectFormationEnergyRequest,
     DefectModelingRequest,
     ElasticStrainRequest,
@@ -32,6 +33,7 @@ from chem_compute_vasp.modeling import (
     enumerate_adsorption_sites,
     enumerate_defect_candidates,
     enumerate_slab_candidates,
+    generate_crystal_candidates,
     interpolate_neb_candidates,
     optimize_geometry_candidate,
     place_adsorbate_candidate,
@@ -366,3 +368,19 @@ def test_ase_optimization_requires_explicit_calculator_and_ranks_deterministical
         )
     )
     assert ranked == (("a", 1.0), ("b", 1.0), ("c", 2.0))
+
+
+def test_pyxtal_search_is_bounded_and_keeps_engineering_ceiling() -> None:
+    candidates = generate_crystal_candidates(
+        CrystalSearchRequest(
+            request_id="search-1",
+            decision_context=_context(),
+            species=("Si",),
+            atom_counts=(2,),
+            space_group=1,
+            candidate_count=2,
+            random_seed=7,
+        )
+    )
+    assert candidates
+    assert all(item.qualification_ceiling == "engineering_validation" for item in candidates)
