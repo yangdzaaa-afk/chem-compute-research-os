@@ -37,6 +37,7 @@ from chem_compute_vasp.modeling import (
     AdsorbateModelingRequest,
     AdsorptionEnumeration,
     AdsorptionSite,
+    DefectModelingRequest,
     LocalModelCandidate,
     LocalStructureSnapshot,
     NebInterpolationRequest,
@@ -44,7 +45,10 @@ from chem_compute_vasp.modeling import (
     SupercellModelingRequest,
     build_slab_candidate,
     build_supercell_candidate,
+    enumerate_adsorbate_candidates,
+    enumerate_defect_candidates,
     enumerate_adsorption_sites,
+    enumerate_slab_candidates,
     interpolate_neb_candidates,
     place_adsorbate_candidate,
 )

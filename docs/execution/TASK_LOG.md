@@ -3885,3 +3885,9 @@
 - Implementation: added decision-bound, deterministic-hash DTOs and local ASE/pymatgen adapters for slab/vacuum generation, adsorption-site enumeration and placement, supercell transforms, and NEB initial interpolation. Candidate outputs retain an `engineering_validation` ceiling and explicit scientific-review warnings.
 - Validation: `TEST-0801` records `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_vasp/tests/test_local_modeling.py` (`3 passed`); compile passed.
 - Boundary: this does not implement defect chemistry, coverage policy, path optimization, geometry relaxation, phonons, elastic tensors, formation energies, persistent artifacts, real VASP execution, scientific qualification, or promotion.
+## TASK-0216 surface, coverage, and defect geometry candidates
+
+- Status: completed as a no-real-compute capability slice.
+- Implementation: slab generation now retains all raw terminations, shift/symmetry metadata, and broken-bond metrics; adsorption supports bounded surface supercell and site-combination coverage candidates with `StructureMatcher` deduplication; vacancy/substitution geometry candidates are generated through pymatgen structure editing.
+- Validation: `TEST-0802` records 4 focused modeling tests passed; Ruff, format, compile, repository contracts, text checks, and diff checks passed.
+- Boundary: coverage remains a bounded site-count proxy requiring surface-area normalization and collision/orientation review; defect formation energies, charge states, chemical potentials, finite-size corrections, persistent evidence, real VASP execution, and promotion remain open.

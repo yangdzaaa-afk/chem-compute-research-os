@@ -2,12 +2,18 @@ from chem_compute_vasp.modeling.adsorption import (
     AdsorbateModelingRequest,
     AdsorptionEnumeration,
     AdsorptionSite,
+    enumerate_adsorbate_candidates,
     enumerate_adsorption_sites,
     place_adsorbate_candidate,
 )
 from chem_compute_vasp.modeling.common import LocalModelCandidate, ModelingRequestBase
+from chem_compute_vasp.modeling.defects import DefectModelingRequest, enumerate_defect_candidates
 from chem_compute_vasp.modeling.neb import NebInterpolationRequest, interpolate_neb_candidates
-from chem_compute_vasp.modeling.slab import SlabModelingRequest, build_slab_candidate
+from chem_compute_vasp.modeling.slab import (
+    SlabModelingRequest,
+    build_slab_candidate,
+    enumerate_slab_candidates,
+)
 from chem_compute_vasp.modeling.structures import LocalStructureSnapshot
 from chem_compute_vasp.modeling.transforms import (
     SupercellModelingRequest,
@@ -18,6 +24,7 @@ __all__ = [
     "AdsorbateModelingRequest",
     "AdsorptionEnumeration",
     "AdsorptionSite",
+    "DefectModelingRequest",
     "LocalModelCandidate",
     "LocalStructureSnapshot",
     "ModelingRequestBase",
@@ -26,7 +33,10 @@ __all__ = [
     "SupercellModelingRequest",
     "build_slab_candidate",
     "build_supercell_candidate",
+    "enumerate_adsorbate_candidates",
     "enumerate_adsorption_sites",
+    "enumerate_defect_candidates",
+    "enumerate_slab_candidates",
     "interpolate_neb_candidates",
     "place_adsorbate_candidate",
 ]

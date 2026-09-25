@@ -3562,3 +3562,13 @@ set PYTHONPATH=src && python -c "from chem_compute_core import QueueConsumerPort
 - mock_dry_run_debt: no defect chemistry policy, coverage/surface termination evidence, path optimization, relaxation, phonon/elastic/formation-energy analysis, persistent artifact/provenance store, or authorized backend run
 - evidence: `TEST-0801`, `packages/chem_compute_vasp/tests/test_local_modeling.py`
 - decision: keep as candidate; next dependencies are defect/phonon/derived-analysis contracts and persistence/evidence binding before any production promotion
+
+### TASK-0216 surface, coverage, and defect geometry candidates
+
+- capability_id: `capability.vasp.surface_adsorption_defect_candidates`
+- maturity: `L2_engineering_validated` / `candidate`
+- provides: all raw slab terminations with metadata, bounded supercell/site coverage combinations, StructureMatcher-based candidate deduplication, and vacancy/substitution geometry candidates
+- downstream_usability: local candidate generation only; coverage is not a thermodynamic quantity and defect geometry is not formation-energy evidence
+- mock_dry_run_debt: no physical coverage normalization, collision/orientation validation, charge-state and chemical-potential authority, finite-size corrections, phonon/elastic/formation-energy analysis, persistent artifact/evidence store, or authorized VASP backend run
+- evidence: `TEST-0802`, `packages/chem_compute_vasp/tests/test_local_modeling.py`
+- decision: keep as candidate and block promotion until scientific policy and backend evidence are complete

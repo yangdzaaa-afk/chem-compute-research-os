@@ -40,6 +40,7 @@ class LocalModelCandidate(BaseModel):
     input_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     output_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     warnings: tuple[str, ...] = ()
+    metadata: dict[str, Any] = Field(default_factory=dict)
     qualification_ceiling: str = "engineering_validation"
 
     @classmethod
@@ -55,6 +56,7 @@ class LocalModelCandidate(BaseModel):
         algorithm_version: str,
         input_payload: dict[str, Any],
         warnings: tuple[str, ...] = (),
+        metadata: dict[str, Any] | None = None,
     ) -> LocalModelCandidate:
         input_sha256 = _hash(input_payload)
         output_sha256 = _hash(structure.payload())
@@ -69,6 +71,7 @@ class LocalModelCandidate(BaseModel):
             input_sha256=input_sha256,
             output_sha256=output_sha256,
             warnings=warnings,
+            metadata={} if metadata is None else metadata,
         )
 
 

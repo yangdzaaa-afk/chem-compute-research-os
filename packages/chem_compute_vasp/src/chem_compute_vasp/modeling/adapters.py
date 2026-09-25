@@ -55,3 +55,30 @@ def snapshot_from_ase(atoms: Any, *, structure_id: str) -> LocalStructureSnapsho
 
 def validate_modeling_request(request: ModelingRequestBase) -> None:
     request.validate_decisions()
+
+
+def deduplicate_snapshots(
+    snapshots: list[LocalStructureSnapshot] | tuple[LocalStructureSnapshot, ...],
+) -> tuple[LocalStructureSnapshot, ...]:
+    """Keep the first representative of each pymatgen-equivalent structure."""
+    require_dependency("pymatgen", "pymatgen")
+    from pymatgen.analysis.structure_matcher import StructureMatcher
+
+    matcher = StructureMatcher(
+        ltol=0.2,
+        stol=0.3,
+        angle_tol=5,
+        primitive_cell=False,
+        scale=False,
+        attempt_supercell=False,
+        allow_subset=False,
+    )
+    unique: list[LocalStructureSnapshot] = []
+    unique_structures: list[Any] = []
+    for snapshot in snapshots:
+        structure = snapshot_to_pymatgen(snapshot)
+        if any(matcher.fit(existing, structure) for existing in unique_structures):
+            continue
+        unique.append(snapshot)
+        unique_structures.append(structure)
+    return tuple(unique)

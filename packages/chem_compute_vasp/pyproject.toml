@@ -15,6 +15,9 @@ modeling = [
   "scipy>=1.15,<2",
   "spglib>=2.6,<3",
 ]
+defects = [
+  "pymatgen-analysis-defects>=2024.1,<2027",
+]
 structure-review = [
   "ase>=3.29,<4",
   "ovito>=3.15.5,<3.16",

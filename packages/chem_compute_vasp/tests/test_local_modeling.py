@@ -9,13 +9,17 @@ from chem_compute_core.contracts import (
 )
 from chem_compute_vasp.modeling import (
     AdsorbateModelingRequest,
+    DefectModelingRequest,
     LocalStructureSnapshot,
     NebInterpolationRequest,
     SlabModelingRequest,
     SupercellModelingRequest,
     build_slab_candidate,
     build_supercell_candidate,
+    enumerate_adsorbate_candidates,
     enumerate_adsorption_sites,
+    enumerate_defect_candidates,
+    enumerate_slab_candidates,
     interpolate_neb_candidates,
     place_adsorbate_candidate,
 )
@@ -150,6 +154,58 @@ def test_slab_adsorption_and_supercell_are_hashed_candidates() -> None:
         )
     )
     assert len(supercell.structure.species) == len(slab.structure.species) * 4
+
+
+def test_surface_terminations_coverage_and_defects_are_bounded_candidates() -> None:
+    context = _context()
+    bulk = _cu_bulk()
+    terminations = enumerate_slab_candidates(
+        SlabModelingRequest(
+            request_id="terminations-1",
+            decision_context=context,
+            source_structure=bulk,
+            miller_index=(1, 1, 1),
+            min_slab_size_angstrom=4,
+            min_vacuum_size_angstrom=12,
+        )
+    )
+    assert terminations
+    assert all("termination_index" in candidate.metadata for candidate in terminations)
+
+    adsorbate = LocalStructureSnapshot.from_payload(
+        structure_id="h-atom",
+        species=["H"],
+        lattice_angstrom=[[10, 0, 0], [0, 10, 0], [0, 0, 10]],
+        fractional_coordinates=[[0.5, 0.5, 0.5]],
+        pbc=(False, False, False),
+    )
+    coverage_request = AdsorbateModelingRequest(
+        request_id="coverage-1",
+        decision_context=context,
+        slab=terminations[0].structure,
+        adsorbate=adsorbate,
+        distance_angstrom=2,
+        site_kinds=("ontop",),
+        surface_supercell=(2, 1, 1),
+        coverage_fractions=(0.5,),
+        max_configurations=2,
+    )
+    coverage_candidates = enumerate_adsorbate_candidates(coverage_request)
+    assert coverage_candidates
+    assert all(candidate.metadata["coverage_fraction"] == 0.5 for candidate in coverage_candidates)
+
+    defects = enumerate_defect_candidates(
+        DefectModelingRequest(
+            request_id="defect-1",
+            decision_context=context,
+            source_structure=bulk,
+            defect_kind="substitution",
+            target_species="Cu",
+            substitute_species="Ag",
+        )
+    )
+    assert len(defects) == 1
+    assert defects[0].structure.species == ("Ag",)
 
 
 def test_neb_interpolation_preserves_endpoints_and_image_count() -> None:
