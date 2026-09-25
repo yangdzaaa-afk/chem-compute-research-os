@@ -14,7 +14,12 @@ from chem_compute_vasp.modeling.formation_energy import (
     DefectFormationEnergyResult,
     calculate_defect_formation_energy,
 )
-from chem_compute_vasp.modeling.neb import NebInterpolationRequest, interpolate_neb_candidates
+from chem_compute_vasp.modeling.neb import (
+    NebInterpolationRequest,
+    NebOptimizationRequest,
+    interpolate_neb_candidates,
+    optimize_neb_path,
+)
 from chem_compute_vasp.modeling.optimization import (
     CalculatorRegistry,
     CalculatorSpec,
@@ -53,6 +58,7 @@ __all__ = [
     "LocalStructureSnapshot",
     "ModelingRequestBase",
     "NebInterpolationRequest",
+    "NebOptimizationRequest",
     "PhononDisplacementRequest",
     "SlabModelingRequest",
     "SupercellModelingRequest",
@@ -68,6 +74,7 @@ __all__ = [
     "generate_crystal_candidates",
     "interpolate_neb_candidates",
     "optimize_geometry_candidate",
+    "optimize_neb_path",
     "place_adsorbate_candidate",
     "rank_candidates",
 ]

@@ -3921,3 +3921,10 @@
 - Implementation: defect enumeration now uses `VacancyGenerator` and `SubstitutionGenerator` from `pymatgen-analysis-defects 2026.3.20`, retaining generator identity/version and defect-site metadata; a clear structure-edit fallback remains when the optional package cannot import.
 - Validation: `TEST-0807` records 8 focused modeling tests passed; Ruff, format, compile, repository contracts, text checks, and diff checks passed.
 - Boundary: geometry candidates do not establish charge-state energetics, chemical-potential stability, finite-size corrections, formation-energy convergence, or production readiness.
+
+## TASK-0222 local ASE NEB path optimization candidates
+
+- Status: completed as a no-real-compute capability slice.
+- Implementation: added decision-bound endpoint interpolation plus optional `ase.mep.NEB`/`ase.optimize.BFGS` optimization. Every image receives an independent calculator instance; callers may provide a calculator factory when deep-copy is not supported. Candidate metadata records calculator identity/version, optimizer steps, method, and convergence flag.
+- Validation: `TEST-0808` records 9 focused modeling tests passed; Ruff, format, compile, repository contracts, and diff checks passed.
+- Boundary: this is a local preconditioning candidate only. It does not prove a transition state, barrier, VASP force convergence, endpoint consistency after relaxation, or production readiness.

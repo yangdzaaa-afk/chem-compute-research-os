@@ -3557,11 +3557,21 @@ set PYTHONPATH=src && python -c "from chem_compute_core import QueueConsumerPort
 
 - capability_id: `capability.vasp.local_modeling_candidates`
 - maturity: `L2_engineering_validated` / `candidate`
-- provides: decision-bound local DTOs and ASE/pymatgen adapters for slab/vacuum generation, adsorption-site enumeration and placement, supercell transforms, and NEB initial interpolation with deterministic input/output hashes
+- provides: decision-bound local DTOs and ASE/pymatgen adapters for slab/vacuum generation, adsorption-site enumeration and placement, supercell transforms, NEB interpolation, and local NEB path optimization with deterministic input/output hashes
 - downstream_usability: local candidate generation and fixture replay only; not final-input approval, geometry optimization, scientific qualification, claim release, or `promoted_production`
-- mock_dry_run_debt: no defect chemistry policy, coverage/surface termination evidence, path optimization, relaxation, phonon/elastic/formation-energy analysis, persistent artifact/provenance store, or authorized backend run
+- mock_dry_run_debt: no persistent artifact/provenance store, authorized backend run, endpoint-relaxed NEB evidence, transition-state/barrier qualification, or scientific promotion; downstream defect/phonon/elastic/formation-energy contracts remain engineering-only
 - evidence: `TEST-0801`, `packages/chem_compute_vasp/tests/test_local_modeling.py`
 - decision: keep as candidate; next dependencies are defect/phonon/derived-analysis contracts and persistence/evidence binding before any production promotion
+
+### TASK-0222 local ASE NEB path optimization candidates
+
+- capability_id: `capability.vasp.local_neb_path_optimization`
+- maturity: `L2_engineering_validated` / `candidate`
+- provides: decision-bound ASE NEB interpolation and local BFGS band optimization with explicit calculator identity, independent per-image calculator instances, candidate hashes, and convergence metadata
+- downstream_usability: local path preconditioning and candidate inspection only; not a transition-state, barrier, VASP-force, scientific-qualification, claim-release, or production dependency
+- mock_dry_run_debt: no endpoint relaxation/revalidation, force and energy provenance from VASP, climbing-image or saddle-point qualification, barrier uncertainty, persistent artifact/evidence store, or authorized backend run
+- evidence: `TEST-0808`, `packages/chem_compute_vasp/src/chem_compute_vasp/modeling/neb.py`
+- decision: keep as candidate and block promotion until VASP NEB input/materialization, authorized execution, parser/qualification, and independent review evidence exist
 
 ### TASK-0216 surface, coverage, and defect geometry candidates
 

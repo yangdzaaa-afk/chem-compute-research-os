@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import Callable
+from copy import deepcopy
+
 from pydantic import Field
 
 from chem_compute_vasp.modeling.adapters import snapshot_from_ase, snapshot_to_ase
@@ -8,6 +11,7 @@ from chem_compute_vasp.modeling.common import (
     ModelingRequestBase,
     dependency_version,
 )
+from chem_compute_vasp.modeling.optimization import CalculatorSpec
 from chem_compute_vasp.modeling.structures import LocalStructureSnapshot
 
 
@@ -16,6 +20,13 @@ class NebInterpolationRequest(ModelingRequestBase):
     final_structure: LocalStructureSnapshot
     intermediate_image_count: int = Field(ge=1, le=99)
     mic: bool = False
+
+
+class NebOptimizationRequest(NebInterpolationRequest):
+    calculator_spec: CalculatorSpec
+    fmax_ev_per_angstrom: float = Field(default=0.1, gt=0, le=1)
+    max_steps: int = Field(default=100, ge=1, le=10000)
+    neb_method: str = "improvedtangent"
 
 
 def interpolate_neb_candidates(request: NebInterpolationRequest) -> tuple[LocalModelCandidate, ...]:
@@ -46,6 +57,74 @@ def interpolate_neb_candidates(request: NebInterpolationRequest) -> tuple[LocalM
                 algorithm_version=dependency_version("ase"),
                 input_payload=request.model_dump(mode="json", exclude={"decision_context"}),
                 warnings=("interpolation_is_not_path_optimization_or_transition_state_evidence",),
+            )
+        )
+    return tuple(candidates)
+
+
+def optimize_neb_path(
+    request: NebOptimizationRequest,
+    *,
+    calculator: object,
+    calculator_factory: Callable[[], object] | None = None,
+) -> tuple[LocalModelCandidate, ...]:
+    """Locally optimize an interpolated band with an explicit ASE calculator."""
+    request.validate_decisions()
+    if calculator is None:
+        raise ValueError("an explicit calculator instance is required")
+    from ase.mep import NEB
+    from ase.optimize import BFGS
+
+    initial = snapshot_to_ase(request.initial_structure)
+    final = snapshot_to_ase(request.final_structure)
+    images = [initial]
+    images.extend(
+        snapshot_to_ase(request.initial_structure) for _ in range(request.intermediate_image_count)
+    )
+    images.append(final)
+    from ase.mep import interpolate
+
+    interpolate(images, mic=request.mic, use_scaled_coord=True)
+    if calculator_factory is not None:
+        calculators = [calculator_factory() for _ in images]
+    else:
+        try:
+            calculators = [deepcopy(calculator) for _ in images]
+        except Exception as exc:
+            raise ValueError(
+                "calculator must be independently copyable; provide calculator_factory"
+            ) from exc
+    if any(item is calculator for item in calculators):
+        raise ValueError("calculator_factory must return independent calculator instances")
+    for image, image_calculator in zip(images, calculators, strict=True):
+        image.calc = image_calculator
+    band = NEB(images, method=request.neb_method)
+    optimizer = BFGS(band, logfile=None)
+    converged = bool(optimizer.run(fmax=request.fmax_ev_per_angstrom, steps=request.max_steps))
+    candidates: list[LocalModelCandidate] = []
+    for index, image in enumerate(images[1:-1], start=1):
+        snapshot = snapshot_from_ase(
+            image, structure_id=f"{request.request_id}.optimized-{index:02d}"
+        )
+        candidates.append(
+            LocalModelCandidate.issue(
+                candidate_id=f"{snapshot.structure_id}.candidate",
+                operation="neb_local_optimization",
+                source_structure_ref=request.initial_structure.structure_id,
+                structure=snapshot,
+                decision_context=request.decision_context,
+                algorithm_id="ase.mep.NEB+ase.optimize.BFGS",
+                algorithm_version=dependency_version("ase"),
+                input_payload=request.model_dump(mode="json", exclude={"decision_context"}),
+                warnings=("local_band_optimization_is_not_transition_state_or_barrier_evidence",),
+                metadata={
+                    "calculator_ref": request.calculator_spec.calculator_ref,
+                    "calculator_version": request.calculator_spec.version,
+                    "converged": converged,
+                    "steps": int(getattr(optimizer, "nsteps", 0)),
+                    "neb_method": request.neb_method,
+                    "image_index": index,
+                },
             )
         )
     return tuple(candidates)

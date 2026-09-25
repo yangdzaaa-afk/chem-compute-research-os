@@ -21,6 +21,7 @@ from chem_compute_vasp.modeling import (
     GeometryOptimizationRequest,
     LocalStructureSnapshot,
     NebInterpolationRequest,
+    NebOptimizationRequest,
     PhononDisplacementRequest,
     SlabModelingRequest,
     SupercellModelingRequest,
@@ -36,6 +37,7 @@ from chem_compute_vasp.modeling import (
     generate_crystal_candidates,
     interpolate_neb_candidates,
     optimize_geometry_candidate,
+    optimize_neb_path,
     place_adsorbate_candidate,
     rank_candidates,
 )
@@ -245,6 +247,32 @@ def test_neb_interpolation_preserves_endpoints_and_image_count() -> None:
     assert len(images) == 3
     assert all(item.structure.species == ("Cu",) for item in images)
     assert images[0].structure.fractional_coordinates[0][0] == pytest.approx(0.025)
+
+
+def test_neb_local_optimization_requires_explicit_calculator() -> None:
+    from ase.calculators.emt import EMT
+
+    context = _context()
+    spec = CalculatorSpec(calculator_ref="ase.EMT", distribution="ase", version="3.29.0")
+    result = optimize_neb_path(
+        NebOptimizationRequest(
+            request_id="neb-opt-1",
+            decision_context=context,
+            initial_structure=_cu_bulk(),
+            final_structure=LocalStructureSnapshot.from_payload(
+                structure_id="cu-neb-final",
+                species=["Cu"],
+                lattice_angstrom=[[3.61, 0, 0], [0, 3.61, 0], [0, 0, 3.61]],
+                fractional_coordinates=[[0.1, 0, 0]],
+            ),
+            intermediate_image_count=1,
+            calculator_spec=spec,
+            max_steps=1,
+        ),
+        calculator=EMT(),
+    )
+    assert len(result) == 1
+    assert result[0].metadata["calculator_ref"] == "ase.EMT"
 
 
 def test_modeling_requires_resolved_four_decision_context() -> None:
