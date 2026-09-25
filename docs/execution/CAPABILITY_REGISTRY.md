@@ -3632,3 +3632,13 @@ set PYTHONPATH=src && python -c "from chem_compute_core import QueueConsumerPort
 - mock_dry_run_debt: no charge-state generation policy, chemical-potential stability, correction validation, finite-size convergence, persistent evidence, or authorized backend energies
 - evidence: `TEST-0807`, `packages/chem_compute_vasp/src/chem_compute_vasp/modeling/defects.py`
 - decision: keep as candidate and block promotion until formation-energy evidence gates close
+
+### TASK-0223 phonopy force-set analysis and phonon thermodynamic candidates
+
+- capability_id: `capability.vasp.phonon_force_set_analysis`
+- maturity: `L2_engineering_validated` / `candidate`
+- provides: decision-bound phonopy force-set shape validation, force-constant construction, q-point/weight-preserving mesh frequencies, explicit imaginary-mode counting, and unit-labeled thermal-property candidates
+- downstream_usability: analysis input to later evidence assembly only; not a stability decision, converged phonon result, claim release, or production dependency
+- mock_dry_run_debt: no authorized VASP force artifacts, force/displacement/q-mesh convergence, ASR/non-analytic correction review, uncertainty, persistent evidence store, or independent scientific review
+- evidence: `TEST-0809`, `packages/chem_compute_vasp/src/chem_compute_vasp/modeling/phonon.py`
+- decision: keep as candidate and block promotion until real force evidence and phonon qualification gates close

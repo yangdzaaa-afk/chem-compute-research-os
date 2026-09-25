@@ -22,9 +22,11 @@ from chem_compute_vasp.modeling import (
     LocalStructureSnapshot,
     NebInterpolationRequest,
     NebOptimizationRequest,
+    PhononAnalysisRequest,
     PhononDisplacementRequest,
     SlabModelingRequest,
     SupercellModelingRequest,
+    analyze_phonon_force_set,
     build_elastic_strain_candidates,
     build_phonon_displacements,
     build_slab_candidate,
@@ -314,6 +316,34 @@ def test_elastic_strain_candidates_and_phonon_dependency_gate() -> None:
             build_phonon_displacements(request)
     else:
         assert build_phonon_displacements(request)
+
+
+def test_phonon_force_set_analysis_is_shape_checked_and_hash_bound() -> None:
+    context = _context()
+    request = PhononAnalysisRequest(
+        request_id="phonon-analysis-1",
+        decision_context=context,
+        source_structure=_cu_bulk(),
+        supercell_matrix=((1, 0, 0), (0, 1, 0), (0, 0, 1)),
+        forces=(((0.0, 0.0, 0.0),),),
+        mesh=(2, 2, 2),
+        temperatures_k=(300.0,),
+    )
+    if importlib.util.find_spec("phonopy") is None:
+        with pytest.raises(RuntimeError, match="phonopy"):
+            analyze_phonon_force_set(request)
+    else:
+        result = analyze_phonon_force_set(request)
+        assert result.frequencies_cm1
+        assert result.qpoints
+        assert result.weights
+        assert len(result.thermal_temperatures_k) == 1
+        assert len(result.input_sha256) == 64
+        assert result.qualification_ceiling == "engineering_validation"
+        with pytest.raises(ValueError, match=r"force.*image"):
+            analyze_phonon_force_set(
+                request.model_copy(update={"forces": (((0.0, 0.0, 0.0), (0.0, 0.0, 0.0)),)})
+            )
 
 
 def test_defect_formation_energy_requires_reference_and_charge_evidence() -> None:

@@ -28,7 +28,13 @@ from chem_compute_vasp.modeling.optimization import (
     optimize_geometry_candidate,
     rank_candidates,
 )
-from chem_compute_vasp.modeling.phonon import PhononDisplacementRequest, build_phonon_displacements
+from chem_compute_vasp.modeling.phonon import (
+    PhononAnalysisRequest,
+    PhononAnalysisResult,
+    PhononDisplacementRequest,
+    analyze_phonon_force_set,
+    build_phonon_displacements,
+)
 from chem_compute_vasp.modeling.search import CrystalSearchRequest, generate_crystal_candidates
 from chem_compute_vasp.modeling.slab import (
     SlabModelingRequest,
@@ -59,9 +65,12 @@ __all__ = [
     "ModelingRequestBase",
     "NebInterpolationRequest",
     "NebOptimizationRequest",
+    "PhononAnalysisRequest",
+    "PhononAnalysisResult",
     "PhononDisplacementRequest",
     "SlabModelingRequest",
     "SupercellModelingRequest",
+    "analyze_phonon_force_set",
     "build_elastic_strain_candidates",
     "build_phonon_displacements",
     "build_slab_candidate",

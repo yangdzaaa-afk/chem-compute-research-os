@@ -3928,3 +3928,10 @@
 - Implementation: added decision-bound endpoint interpolation plus optional `ase.mep.NEB`/`ase.optimize.BFGS` optimization. Every image receives an independent calculator instance; callers may provide a calculator factory when deep-copy is not supported. Candidate metadata records calculator identity/version, optimizer steps, method, and convergence flag.
 - Validation: `TEST-0808` records 9 focused modeling tests passed; Ruff, format, compile, repository contracts, and diff checks passed.
 - Boundary: this is a local preconditioning candidate only. It does not prove a transition state, barrier, VASP force convergence, endpoint consistency after relaxation, or production readiness.
+
+## TASK-0223 phonopy force-set analysis and phonon thermodynamic candidates
+
+- Status: completed as a no-real-compute capability slice.
+- Implementation: added a decision-bound `PhononAnalysisRequest` and `PhononAnalysisResult`. The analyzer regenerates the phonopy displacement dataset, rejects force/image/atom shape drift, produces force constants and mesh frequencies through public phonopy APIs, counts negative frequencies with an explicit tolerance, and records thermal properties with phonopy units and input hash.
+- Validation: `TEST-0809` records 10 focused modeling tests passed; Ruff, format, compile, repository contracts, and diff checks passed.
+- Boundary: supplied force sets may be synthetic or locally collected; no VASP force execution, displacement/q-mesh convergence, ASR review, persistent evidence, stability decision, claim release, or production promotion is established.
