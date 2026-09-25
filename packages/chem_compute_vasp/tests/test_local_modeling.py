@@ -1,0 +1,187 @@
+from __future__ import annotations
+
+import pytest
+from chem_compute_core.contracts import (
+    ScientificDecisionBinding,
+    ScientificDecisionConsumption,
+    ScientificDecisionContext,
+    scientific_decision_content_sha256,
+)
+from chem_compute_vasp.modeling import (
+    AdsorbateModelingRequest,
+    LocalStructureSnapshot,
+    NebInterpolationRequest,
+    SlabModelingRequest,
+    SupercellModelingRequest,
+    build_slab_candidate,
+    build_supercell_candidate,
+    enumerate_adsorption_sites,
+    interpolate_neb_candidates,
+    place_adsorbate_candidate,
+)
+
+
+def _binding(kind: str, ref: str, payload: dict) -> ScientificDecisionBinding:
+    return ScientificDecisionBinding(
+        decision_kind=kind,
+        decision_ref=ref,
+        version=1,
+        content_sha256=scientific_decision_content_sha256(kind, ref, 1, payload),
+        payload=payload,
+    )
+
+
+def _context() -> ScientificDecisionContext:
+    workflow = "workflow-1"
+    method = _binding(
+        "method_decision",
+        "method-1",
+        {
+            "method_decision_id": "method-1",
+            "selected_workflow_ref": workflow,
+            "method_profile_ref": "pbe",
+        },
+    )
+    modeling = _binding(
+        "modeling_decision",
+        "modeling-1",
+        {"modeling_decision_id": "modeling-1", "selected_workflow_ref": workflow},
+    )
+    parameter = _binding(
+        "parameter_decision_set",
+        "parameter-1",
+        {
+            "parameter_decision_set_id": "parameter-1",
+            "selected_workflow_ref": workflow,
+            "domain": "structure",
+            "parameter_values": {"surface_model": "candidate"},
+        },
+    )
+    research = _binding(
+        "research_decision_package",
+        "rdp-1",
+        {
+            "research_decision_package_id": "rdp-1",
+            "method_decision_ref": method.decision_ref,
+            "modeling_decision_ref": modeling.decision_ref,
+            "parameter_decision_set_refs": [parameter.decision_ref],
+        },
+    )
+    consumption = ScientificDecisionConsumption.issue(
+        research_decision_package=research,
+        method_decision=method,
+        modeling_decision=modeling,
+        parameter_decision_sets=[parameter],
+    )
+    return ScientificDecisionContext(
+        research_decision_package_ref=research.decision_ref,
+        method_decision_ref=method.decision_ref,
+        modeling_decision_ref=modeling.decision_ref,
+        parameter_decision_set_refs=(parameter.decision_ref,),
+        research_decision_package_version=research.version,
+        research_decision_package_sha256=research.content_sha256,
+        method_decision_version=method.version,
+        method_decision_sha256=method.content_sha256,
+        modeling_decision_version=modeling.version,
+        modeling_decision_sha256=modeling.content_sha256,
+        parameter_decision_set_versions=(parameter.version,),
+        parameter_decision_set_sha256=(parameter.content_sha256,),
+        task_graph_ref="graph-1",
+        task_center_admission_ref="admission-1",
+        state_center_snapshot_ref="state-1",
+        state_center_snapshot_sha256="a" * 64,
+        decision_consumption=consumption,
+    )
+
+
+def _cu_bulk() -> LocalStructureSnapshot:
+    return LocalStructureSnapshot.from_payload(
+        structure_id="cu-bulk",
+        species=["Cu"],
+        lattice_angstrom=[[3.61, 0, 0], [0, 3.61, 0], [0, 0, 3.61]],
+        fractional_coordinates=[[0, 0, 0]],
+    )
+
+
+def test_slab_adsorption_and_supercell_are_hashed_candidates() -> None:
+    context = _context()
+    slab = build_slab_candidate(
+        SlabModelingRequest(
+            request_id="slab-1",
+            decision_context=context,
+            source_structure=_cu_bulk(),
+            miller_index=(1, 1, 1),
+            min_slab_size_angstrom=4,
+            min_vacuum_size_angstrom=12,
+        )
+    )
+    assert slab.qualification_ceiling == "engineering_validation"
+    assert (
+        slab.structure.content_sha256
+        == slab.structure.model_validate(slab.structure.model_dump()).content_sha256
+    )
+    assert slab.structure.lattice_angstrom[2][2] >= 12
+
+    adsorbate = LocalStructureSnapshot.from_payload(
+        structure_id="h-atom",
+        species=["H"],
+        lattice_angstrom=[[10, 0, 0], [0, 10, 0], [0, 0, 10]],
+        fractional_coordinates=[[0.5, 0.5, 0.5]],
+        pbc=(False, False, False),
+    )
+    request = AdsorbateModelingRequest(
+        request_id="ads-1",
+        decision_context=context,
+        slab=slab.structure,
+        adsorbate=adsorbate,
+        distance_angstrom=2,
+    )
+    sites = enumerate_adsorption_sites(request)
+    assert sites.sites
+    placed = place_adsorbate_candidate(request, sites.sites[0])
+    assert len(placed.structure.species) == len(slab.structure.species) + 1
+
+    supercell = build_supercell_candidate(
+        SupercellModelingRequest(
+            request_id="sc-1",
+            decision_context=context,
+            source_structure=slab.structure,
+            scaling_matrix=((2, 0, 0), (0, 2, 0), (0, 0, 1)),
+        )
+    )
+    assert len(supercell.structure.species) == len(slab.structure.species) * 4
+
+
+def test_neb_interpolation_preserves_endpoints_and_image_count() -> None:
+    context = _context()
+    initial = _cu_bulk()
+    final = LocalStructureSnapshot.from_payload(
+        structure_id="cu-final",
+        species=["Cu"],
+        lattice_angstrom=[[3.61, 0, 0], [0, 3.61, 0], [0, 0, 3.61]],
+        fractional_coordinates=[[0.1, 0, 0]],
+    )
+    images = interpolate_neb_candidates(
+        NebInterpolationRequest(
+            request_id="neb-1",
+            decision_context=context,
+            initial_structure=initial,
+            final_structure=final,
+            intermediate_image_count=3,
+        )
+    )
+    assert len(images) == 3
+    assert all(item.structure.species == ("Cu",) for item in images)
+    assert images[0].structure.fractional_coordinates[0][0] == pytest.approx(0.025)
+
+
+def test_modeling_requires_resolved_four_decision_context() -> None:
+    with pytest.raises(ValueError, match="decision_context"):
+        SlabModelingRequest(
+            request_id="missing-context",
+            decision_context=None,
+            source_structure=_cu_bulk(),
+            miller_index=(1, 0, 0),
+            min_slab_size_angstrom=4,
+            min_vacuum_size_angstrom=10,
+        )

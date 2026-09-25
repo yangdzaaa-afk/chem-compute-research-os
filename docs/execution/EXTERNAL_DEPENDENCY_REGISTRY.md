@@ -57,4 +57,8 @@ These are not automatically accepted dependencies. They are preferred candidates
 | PubChem / NCBI clients | molecule/literature | lit / knowledge | molecule and metadata retrieval | adapter | candidate |
 | RCSB PDB APIs | structure/biomolecular | lit / knowledge | biomolecular structure retrieval | adapter | candidate |
 | OpenAPI-generated clients | provider adapters | package-specific | typed provider clients when official specs are available | optional generated adapter | candidate |
+| phonopy | phonon/force constants | vasp / analysis | displacement supercells and phonon post-processing | optional `phonon` extra | candidate; not installed or validated |
+| pymatgen-analysis-defects | defect generation/analysis | vasp / analysis | vacancy, substitution, charge-state and correction workflows | optional `defects` extra | candidate; requires scientific chemical-potential policy |
+| pyxtal / ASE genetic algorithm | structure search | vasp / campaign | bounded candidate generation and search behavior reference | optional `search` extra | candidate; no production search loop |
+| CHGNet / MACE / MatGL | ML geometry pre-relaxation | vasp / ml | candidate pre-optimization and ranking only | optional `ml-relax` extra | candidate; never final VASP evidence |
 | Vault / cloud secret managers | secrets | ops / core refs | production secret resolution behind `SecretRef` | future adapter | candidate |

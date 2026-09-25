@@ -3552,3 +3552,13 @@ set PYTHONPATH=src && python -c "from chem_compute_core import QueueConsumerPort
 - downstream_usability: source-backed development and fresh local Codex installation diagnostics; direct domain servers remain diagnostic entrypoints, and the authority gate does not establish shared persistence, scientific success, claim release, or production readiness. Installation parity was verified on 2026-09-24.
 - evidence: `TEST-0779`, `TASK-0211`, `tools/mcp/runtime_parity.py`, `tools/mcp/execution_authority.py`.
 - decision: keep as candidate; do not promote to `promoted_production` until shared authority readback/recovery, durable artifact/provenance/evidence/report stores, and independent scientific validation are complete.
+
+### TASK-0215 local VASP modeling adapters
+
+- capability_id: `capability.vasp.local_modeling_candidates`
+- maturity: `L2_engineering_validated` / `candidate`
+- provides: decision-bound local DTOs and ASE/pymatgen adapters for slab/vacuum generation, adsorption-site enumeration and placement, supercell transforms, and NEB initial interpolation with deterministic input/output hashes
+- downstream_usability: local candidate generation and fixture replay only; not final-input approval, geometry optimization, scientific qualification, claim release, or `promoted_production`
+- mock_dry_run_debt: no defect chemistry policy, coverage/surface termination evidence, path optimization, relaxation, phonon/elastic/formation-energy analysis, persistent artifact/provenance store, or authorized backend run
+- evidence: `TEST-0801`, `packages/chem_compute_vasp/tests/test_local_modeling.py`
+- decision: keep as candidate; next dependencies are defect/phonon/derived-analysis contracts and persistence/evidence binding before any production promotion

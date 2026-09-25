@@ -1,0 +1,46 @@
+from __future__ import annotations
+
+from pydantic import Field
+
+from chem_compute_vasp.modeling.adapters import snapshot_from_pymatgen, snapshot_to_pymatgen
+from chem_compute_vasp.modeling.common import (
+    LocalModelCandidate,
+    ModelingRequestBase,
+    dependency_version,
+)
+from chem_compute_vasp.modeling.structures import LocalStructureSnapshot
+
+
+class SlabModelingRequest(ModelingRequestBase):
+    source_structure: LocalStructureSnapshot
+    miller_index: tuple[int, int, int]
+    min_slab_size_angstrom: float = Field(gt=0)
+    min_vacuum_size_angstrom: float = Field(gt=0)
+    center_slab: bool = True
+    primitive: bool = True
+
+
+def build_slab_candidate(request: SlabModelingRequest) -> LocalModelCandidate:
+    request.validate_decisions()
+    from pymatgen.core.surface import SlabGenerator
+
+    slab = SlabGenerator(
+        snapshot_to_pymatgen(request.source_structure),
+        request.miller_index,
+        min_slab_size=request.min_slab_size_angstrom,
+        min_vacuum_size=request.min_vacuum_size_angstrom,
+        center_slab=request.center_slab,
+        primitive=request.primitive,
+    ).get_slabs()[0]
+    snapshot = snapshot_from_pymatgen(slab, structure_id=f"{request.request_id}.slab")
+    return LocalModelCandidate.issue(
+        candidate_id=f"{request.request_id}.candidate",
+        operation="slab_generation",
+        source_structure_ref=request.source_structure.structure_id,
+        structure=snapshot,
+        decision_context=request.decision_context,
+        algorithm_id="pymatgen.SlabGenerator",
+        algorithm_version=dependency_version("pymatgen"),
+        input_payload=request.model_dump(mode="json", exclude={"decision_context"}),
+        warnings=("surface_termination_is_a_candidate_and_requires_scientific_review",),
+    )

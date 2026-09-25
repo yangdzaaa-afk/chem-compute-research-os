@@ -3879,3 +3879,9 @@
 - Implementation: decision-bound final-input approval now requires the ResearchDecisionPackage, MethodDecision, and ModelingDecision refs to be present and match the manifest context. ParameterDecisionSet refs were already required and checked against the manifest.
 - Validation: four missing-ref regressions passed; cross-engine final-input approval selectors passed (`34 passed`) across core, VASP, Gaussian, MD, and ML.
 - Boundary: this closes approval-reference completeness only. It does not prove that compilers resolve authority themselves, that all engines materialize native final bytes, that parser/qualification share canonical run identity, or that scientific backends are validated.
+## TASK-0215 local VASP modeling adapters
+
+- Status: completed as a no-real-compute capability slice.
+- Implementation: added decision-bound, deterministic-hash DTOs and local ASE/pymatgen adapters for slab/vacuum generation, adsorption-site enumeration and placement, supercell transforms, and NEB initial interpolation. Candidate outputs retain an `engineering_validation` ceiling and explicit scientific-review warnings.
+- Validation: `TEST-0801` records `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_vasp/tests/test_local_modeling.py` (`3 passed`); compile passed.
+- Boundary: this does not implement defect chemistry, coverage policy, path optimization, geometry relaxation, phonons, elastic tensors, formation energies, persistent artifacts, real VASP execution, scientific qualification, or promotion.
