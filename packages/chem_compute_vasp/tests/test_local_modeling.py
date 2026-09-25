@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import importlib.util
+
 import pytest
 from chem_compute_core.contracts import (
     ScientificDecisionBinding,
@@ -10,10 +12,14 @@ from chem_compute_core.contracts import (
 from chem_compute_vasp.modeling import (
     AdsorbateModelingRequest,
     DefectModelingRequest,
+    ElasticStrainRequest,
     LocalStructureSnapshot,
     NebInterpolationRequest,
+    PhononDisplacementRequest,
     SlabModelingRequest,
     SupercellModelingRequest,
+    build_elastic_strain_candidates,
+    build_phonon_displacements,
     build_slab_candidate,
     build_supercell_candidate,
     enumerate_adsorbate_candidates,
@@ -241,3 +247,32 @@ def test_modeling_requires_resolved_four_decision_context() -> None:
             min_slab_size_angstrom=4,
             min_vacuum_size_angstrom=10,
         )
+
+
+def test_elastic_strain_candidates_and_phonon_dependency_gate() -> None:
+    context = _context()
+    strained = build_elastic_strain_candidates(
+        ElasticStrainRequest(
+            request_id="elastic-1",
+            decision_context=context,
+            source_structure=_cu_bulk(),
+            strain_matrices=(
+                ((1.01, 0, 0), (0, 1, 0), (0, 0, 1)),
+                ((1, 0, 0), (0, 0.99, 0), (0, 0, 1)),
+            ),
+        )
+    )
+    assert len(strained) == 2
+    assert strained[0].warnings
+
+    request = PhononDisplacementRequest(
+        request_id="phonon-1",
+        decision_context=context,
+        source_structure=_cu_bulk(),
+        supercell_matrix=((1, 0, 0), (0, 1, 0), (0, 0, 1)),
+    )
+    if importlib.util.find_spec("phonopy") is None:
+        with pytest.raises(RuntimeError, match="phonopy"):
+            build_phonon_displacements(request)
+    else:
+        assert build_phonon_displacements(request)

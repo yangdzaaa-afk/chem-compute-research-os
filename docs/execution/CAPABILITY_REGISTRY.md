@@ -3572,3 +3572,13 @@ set PYTHONPATH=src && python -c "from chem_compute_core import QueueConsumerPort
 - mock_dry_run_debt: no physical coverage normalization, collision/orientation validation, charge-state and chemical-potential authority, finite-size corrections, phonon/elastic/formation-energy analysis, persistent artifact/evidence store, or authorized VASP backend run
 - evidence: `TEST-0802`, `packages/chem_compute_vasp/tests/test_local_modeling.py`
 - decision: keep as candidate and block promotion until scientific policy and backend evidence are complete
+
+### TASK-0217 phonon displacement and elastic strain preparation
+
+- capability_id: `capability.vasp.phonon_elastic_candidate_preparation`
+- maturity: `L2_engineering_validated` / `candidate`
+- provides: phonopy displacement-supercell candidates and positive-volume NumPy strain candidates with decision and hash binding
+- downstream_usability: preparation for authorized force/stress jobs only; no phonon frequencies, thermodynamics, elastic tensors, or scientific claims
+- mock_dry_run_debt: no force-constant reconstruction, acoustic-sum-rule checks, stress fitting, uncertainty, persistent evidence, or backend validation
+- evidence: `TEST-0803`, `packages/chem_compute_vasp/src/chem_compute_vasp/modeling/phonon.py`, `packages/chem_compute_vasp/src/chem_compute_vasp/modeling/elastic.py`
+- decision: keep as candidate; require authorized VASP force/stress evidence and independent analysis review before promotion

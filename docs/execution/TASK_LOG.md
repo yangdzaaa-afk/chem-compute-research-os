@@ -3891,3 +3891,9 @@
 - Implementation: slab generation now retains all raw terminations, shift/symmetry metadata, and broken-bond metrics; adsorption supports bounded surface supercell and site-combination coverage candidates with `StructureMatcher` deduplication; vacancy/substitution geometry candidates are generated through pymatgen structure editing.
 - Validation: `TEST-0802` records 4 focused modeling tests passed; Ruff, format, compile, repository contracts, text checks, and diff checks passed.
 - Boundary: coverage remains a bounded site-count proxy requiring surface-area normalization and collision/orientation review; defect formation energies, charge states, chemical potentials, finite-size corrections, persistent evidence, real VASP execution, and promotion remain open.
+## TASK-0217 phonon displacement and elastic strain preparation
+
+- Status: completed as a no-real-compute capability slice.
+- Implementation: added optional `phonon` extra and a phonopy adapter for displacement supercells; added NumPy strain candidate generation with positive-volume validation. Both paths require the full VASP decision context and retain explicit downstream evidence warnings.
+- Validation: `TEST-0803` records 5 focused modeling tests passed with managed-environment `phonopy 2.48.0`; Ruff, format, compile, repository contracts, text checks, and diff checks passed.
+- Boundary: no force/stress calculations, force-constant fit, phonon frequencies, thermodynamic quantities, elastic tensor fit, persistent artifacts, real VASP execution, scientific qualification, or promotion.
