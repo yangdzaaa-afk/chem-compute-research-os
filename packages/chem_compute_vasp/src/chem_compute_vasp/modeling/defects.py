@@ -19,6 +19,7 @@ class DefectModelingRequest(ModelingRequestBase):
     target_species: str = Field(min_length=1)
     substitute_species: str | None = None
     max_candidates: int = Field(default=128, ge=1, le=10000)
+    charge_states: tuple[int, ...] = (0,)
 
     @model_validator(mode="after")
     def validate_substitution(self) -> DefectModelingRequest:
@@ -26,6 +27,12 @@ class DefectModelingRequest(ModelingRequestBase):
             raise ValueError("substitute_species is required for substitution")
         if self.defect_kind == "vacancy" and self.substitute_species is not None:
             raise ValueError("substitute_species is not used for vacancy")
+        if not self.charge_states:
+            raise ValueError("charge_states must contain at least one state")
+        if len(set(self.charge_states)) != len(self.charge_states):
+            raise ValueError("charge_states must not contain duplicates")
+        if any(abs(state) > 10 for state in self.charge_states):
+            raise ValueError("charge_states must be bounded between -10 and 10")
         return self
 
 
@@ -77,32 +84,38 @@ def enumerate_defect_candidates(
             generated_structures.append((candidate_structure, index, request.defect_kind))
     candidates: list[LocalModelCandidate] = []
     for index, (candidate_structure, site_index, defect_name) in enumerate(generated_structures):
-        snapshot = snapshot_from_pymatgen(
-            candidate_structure,
-            structure_id=f"{request.request_id}.{request.defect_kind}-{index}",
-        )
-        candidates.append(
-            LocalModelCandidate.issue(
-                candidate_id=f"{snapshot.structure_id}.candidate",
-                operation=f"{request.defect_kind}_enumeration",
-                source_structure_ref=request.source_structure.structure_id,
-                structure=snapshot,
-                decision_context=request.decision_context,
-                algorithm_id=generator_name,
-                algorithm_version=dependency_version(
-                    "pymatgen-analysis-defects"
-                    if generator_name.startswith("pymatgen-analysis-defects")
-                    else "pymatgen"
-                ),
-                input_payload=request.model_dump(mode="json", exclude={"decision_context"}),
-                warnings=(
-                    "defect_formation_energy_requires_chemical_potentials_charge_corrections_and_reference_states",
-                ),
-                metadata={
-                    "site_index": site_index,
-                    "defect_name": defect_name,
-                    "target_species": request.target_species,
-                },
+        for charge_state in request.charge_states:
+            charge_suffix = "" if charge_state == 0 else f".q{charge_state:+d}"
+            snapshot = snapshot_from_pymatgen(
+                candidate_structure,
+                structure_id=f"{request.request_id}.{request.defect_kind}-{index}{charge_suffix}",
             )
-        )
+            candidates.append(
+                LocalModelCandidate.issue(
+                    candidate_id=f"{snapshot.structure_id}.candidate",
+                    operation=f"{request.defect_kind}_enumeration",
+                    source_structure_ref=request.source_structure.structure_id,
+                    structure=snapshot,
+                    decision_context=request.decision_context,
+                    algorithm_id=generator_name,
+                    algorithm_version=dependency_version(
+                        "pymatgen-analysis-defects"
+                        if generator_name.startswith("pymatgen-analysis-defects")
+                        else "pymatgen"
+                    ),
+                    input_payload=request.model_dump(mode="json", exclude={"decision_context"}),
+                    warnings=(
+                        "defect_formation_energy_requires_chemical_potentials_charge_corrections_and_reference_states",
+                    ),
+                    metadata={
+                        "site_index": site_index,
+                        "defect_name": defect_name,
+                        "target_species": request.target_species,
+                        "charge_state": charge_state,
+                        "charge_state_policy": "explicit_enumeration_only",
+                    },
+                )
+            )
+            if len(candidates) >= request.max_candidates:
+                return tuple(candidates)
     return tuple(candidates)

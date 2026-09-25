@@ -3662,3 +3662,13 @@ set PYTHONPATH=src && python -c "from chem_compute_core import QueueConsumerPort
 - mock_dry_run_debt: no conformer/orientation search, reconstruction policy, VASP relaxation/energy artifacts, thermodynamic reference states, persistent evidence store, or independent review
 - evidence: `TEST-0811`, `packages/chem_compute_vasp/src/chem_compute_vasp/modeling/adsorption.py`
 - decision: keep as candidate and block promotion until relaxation and thermodynamic evidence gates close
+
+### TASK-0226 explicit defect charge-state candidate enumeration
+
+- capability_id: `capability.vasp.defect_charge_state_candidates`
+- maturity: `L2_engineering_validated` / `candidate`
+- provides: bounded, duplicate-free charge-state expansion for vacancy/substitution geometry candidates with deterministic charge-labelled IDs and metadata
+- downstream_usability: charged-defect candidate input to formation-energy preparation only; no charged energy or qualification claim
+- mock_dry_run_debt: no Fermi/VBM authority, chemical-potential phase stability, finite-size/electrostatic correction validation, charged VASP evidence, persistent evidence store, or independent scientific review
+- evidence: `TEST-0812`, `packages/chem_compute_vasp/src/chem_compute_vasp/modeling/defects.py`
+- decision: keep as candidate and block promotion until charged-defect evidence gates close

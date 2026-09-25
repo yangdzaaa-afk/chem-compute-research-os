@@ -3949,3 +3949,10 @@
 - Implementation: added periodic distance-matrix collision rejection for single and multi-adsorbate placement, a configurable minimum distance, and explicit surface area, site count, and adsorbates-per-nm2 metadata while retaining bounded `StructureMatcher` deduplication.
 - Validation: `TEST-0811` records 11 focused modeling tests passed; Ruff, format, compile, repository contracts, and diff checks passed.
 - Boundary: this remains a geometry candidate gate. It does not search orientations or conformers, relax structures, calculate adsorption energies, establish coverage thermodynamics, or promote a claim.
+
+## TASK-0226 explicit defect charge-state candidate enumeration
+
+- Status: completed as a no-real-compute capability slice.
+- Implementation: vacancy and substitution requests now accept an explicit bounded, duplicate-free `charge_states` tuple. Each generated candidate carries the charge state in its deterministic structure/candidate identifier and metadata; the default neutral state preserves existing behavior.
+- Validation: `TEST-0812` records 11 focused local-modeling tests passed; Ruff check/format, source compile, repository contracts, and diff checks passed.
+- Boundary: charge-state labels are candidate inputs only. Fermi/VBM references, chemical-potential stability, finite-size and electrostatic corrections, charged VASP energies, persistent evidence, and scientific qualification remain open.

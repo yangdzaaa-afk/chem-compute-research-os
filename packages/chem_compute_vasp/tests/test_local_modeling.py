@@ -239,6 +239,28 @@ def test_surface_terminations_coverage_and_defects_are_bounded_candidates() -> N
     )
     assert len(defects) == 1
     assert defects[0].structure.species == ("Ag",)
+    charged_defects = enumerate_defect_candidates(
+        DefectModelingRequest(
+            request_id="defect-charge-1",
+            decision_context=context,
+            source_structure=bulk,
+            defect_kind="substitution",
+            target_species="Cu",
+            substitute_species="Ag",
+            charge_states=(-1, 0, 1),
+        )
+    )
+    assert [candidate.metadata["charge_state"] for candidate in charged_defects] == [-1, 0, 1]
+    assert charged_defects[0].structure.structure_id.endswith("q-1")
+    with pytest.raises(ValueError, match="duplicates"):
+        DefectModelingRequest(
+            request_id="defect-charge-duplicate",
+            decision_context=context,
+            source_structure=bulk,
+            defect_kind="vacancy",
+            target_species="Cu",
+            charge_states=(0, 0),
+        )
 
 
 def test_neb_interpolation_preserves_endpoints_and_image_count() -> None:
