@@ -49,11 +49,12 @@ IMMUTABLE_VASP_STAGING_CONTRACT_VERSION = "chem_compute_vasp.immutable_staging.v
 
 _MATERIALIZATION_ACTION = "vasp.input.materialize"
 _VASP_PLUGIN_ID = "vasp.default"
-_FILE_ORDER = ("POSCAR", "INCAR", "KPOINTS", "POTCAR.manifest.json")
+_RENDERED_FILE_ORDER = ("POSCAR", "INCAR", "KPOINTS", "POTCAR.manifest.json")
+_FILE_ORDER = (*_RENDERED_FILE_ORDER, "POTCAR")
 _FILE_SET = frozenset(_FILE_ORDER)
 _STAGING_PREFIX = ".authorized-vasp-input.staging-"
 _MINIMUM_SIDE_EFFECT_LEVEL = SideEffectLevel.P1
-_MANIFEST_CONTENT_MODE = "not_performed"
+_MANIFEST_CONTENT_MODE = "digest_bound_not_embedded"
 
 
 class VaspFinalInputMaterializationRequest(BaseModel):
@@ -65,6 +66,7 @@ class VaspFinalInputMaterializationRequest(BaseModel):
     rendered_input: VaspInputRenderingReceipt
     final_input_approval: FinalInputApprovalDecision | None = None
     potcar_policy_gate: GateResult
+    potcar_source_files: list[Path] = Field(min_length=1)
     authorization: ComputeAuthorization
     workdir: Path
     authorized_workdir: Path
@@ -420,6 +422,8 @@ class VaspFinalInputMaterializationReceipt(BaseModel):
     rendered_input_ref: str
     final_input_approval_ref: DomainRef
     potcar_policy_ref: str
+    potcar_content_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    potcar_byte_length: int = Field(gt=0)
     authorization_ref: DomainRef
     authorization_receipt_ref: DomainRef
     files: list[VaspMaterializedInputFile] = Field(min_length=1)
@@ -433,7 +437,7 @@ class VaspFinalInputMaterializationReceipt(BaseModel):
     writes_files: bool = True
     creates_run_directory: bool = True
     final_input_approved: bool = True
-    potcar_content_rendered: bool = False
+    potcar_content_rendered: bool = True
     runner_dispatch_permitted: bool = False
     remote_mutation_permitted: bool = False
     scientific_success: bool = False
@@ -446,7 +450,7 @@ class VaspFinalInputMaterializationReceipt(BaseModel):
     limitations: list[str] = Field(
         default_factory=lambda: [
             "Local filesystem materialization only; no VASP executable was invoked.",
-            "POTCAR content was not read, selected, copied, or rendered.",
+            "POTCAR bytes were copied only after ordered policy hash checks and verified by readback.",
             "The receipt is not a durable artifact or provenance-store record.",
             "No runner dispatch, remote mutation, scientific qualification, claim release, or promotion occurred.",
         ]
@@ -468,13 +472,13 @@ class VaspFinalInputMaterializationReceipt(BaseModel):
             raise ValueError("authorization_receipt_ref must be an authorization_receipt ref")
         if {item.relative_path for item in self.files} != _FILE_SET:
             raise QualificationBoundaryError(
-                "VASP materialization receipt must contain exactly the four safe files"
+                "VASP materialization receipt must contain exactly the four rendered files and POTCAR"
             )
         if [item.relative_path for item in self.materialized_input_bundle.file_manifest] != list(
             _FILE_ORDER
         ):
             raise QualificationBoundaryError(
-                "VASP materialized bundle manifest must use the canonical file order"
+                "VASP rendered-file bundle manifest must use the canonical file order"
             )
         if self.materialized_input_bundle.workdir != self.workdir:
             raise ValueError("materialized bundle workdir must match receipt workdir")
@@ -486,10 +490,6 @@ class VaspFinalInputMaterializationReceipt(BaseModel):
             expected_path = self.workdir / item.relative_path
             if item.absolute_path != expected_path:
                 raise ValueError("materialized file path does not match workdir")
-        if any(item.relative_path == "POTCAR" for item in self.files):
-            raise QualificationBoundaryError(
-                "POTCAR content must not be materialized by this boundary"
-            )
         if self.final_input_gate.status != GateStatus.PASS:
             raise QualificationBoundaryError(
                 "a materialization receipt requires a passing final-input gate"
@@ -510,7 +510,7 @@ class VaspFinalInputMaterializationReceipt(BaseModel):
             raise QualificationBoundaryError(
                 "a materialization receipt must record the completed local write"
             )
-        if not self.final_input_approved or self.potcar_content_rendered:
+        if not self.final_input_approved or not self.potcar_content_rendered:
             raise QualificationBoundaryError(
                 "materialization receipt boundary flags are inconsistent"
             )
@@ -548,11 +548,22 @@ def build_vasp_final_input_materialization_admission(
         rendered,
         checked_request.final_input_approval,
     ).model_copy(update={"gate_id": "vasp.input_materialization.final_input_approval"})
-    potcar_gate = _potcar_policy_gate(rendered, checked_request.potcar_policy_gate)
     authorization_gate = _authorization_gate(
         checked_request.authorization,
         rendered,
         now=now,
+    )
+    potcar_gate = _potcar_policy_gate(
+        rendered,
+        checked_request.potcar_policy_gate,
+        checked_request.potcar_source_files,
+        source_read_permitted=(
+            final_input_gate.status == GateStatus.PASS
+            and authorization_gate.status == GateStatus.PASS
+            and checked_request.potcar_policy_gate.status == GateStatus.PASS
+            and not checked_request.potcar_policy_gate.blockers
+            and rendered.potcar_policy_ref in checked_request.potcar_policy_gate.evidence_refs
+        ),
     )
     filesystem_gate = _filesystem_gate(checked_request, rendered)
     blockers = list(
@@ -580,8 +591,8 @@ def build_vasp_final_input_materialization_admission(
     ]
     if permitted:
         next_actions = [
-            "write_only_the_four_safe_rendered_files",
-            "verify_readback_hashes_before_returning_the_receipt",
+            "write_the_approved_rendered_files_and_policy_bound_POTCAR",
+            "verify_every_materialized_file_hash_before_returning_the_receipt",
             "route_any_future_execution_through_the_shared_runner_port",
         ]
     return VaspFinalInputMaterializationAdmission(
@@ -616,18 +627,25 @@ def materialize_vasp_final_inputs(
         )
 
     rendered = _checked_rendered_input(checked_request.rendered_input)
+    potcar_bytes = _read_ordered_potcar_sources(
+        rendered,
+        checked_request.potcar_source_files,
+    )
     target = _resolved_workdir(checked_request.workdir)
     parent = target.parent
     staging: Path | None = None
     try:
         staging = Path(tempfile.mkdtemp(prefix=_STAGING_PREFIX, dir=str(parent)))
-        for relative_path in _FILE_ORDER:
+        for relative_path in _RENDERED_FILE_ORDER:
             rendered_file = next(
                 item for item in rendered.rendered_files if item.relative_path == relative_path
             )
             destination = staging / relative_path
             destination.write_bytes(rendered_file.content.encode("utf-8"))
             _fsync_file(destination)
+        potcar_destination = staging / "POTCAR"
+        potcar_destination.write_bytes(potcar_bytes)
+        _fsync_file(potcar_destination)
         if target.exists() or target.is_symlink():
             raise QualificationBoundaryError("materialization_target_exists")
         os.replace(staging, target)
@@ -677,6 +695,8 @@ def materialize_vasp_final_inputs(
         rendered_input_ref=rendered.render_id,
         final_input_approval_ref=checked_request.final_input_approval.ref(),
         potcar_policy_ref=rendered.potcar_policy_ref,
+        potcar_content_sha256=rendered.potcar_content_sha256,
+        potcar_byte_length=rendered.potcar_byte_length,
         authorization_ref=checked_request.authorization.ref(),
         authorization_receipt_ref=authorization_receipt.ref(),
         files=materialized_files,
@@ -705,7 +725,7 @@ def _checked_rendered_input(
     except (AttributeError, TypeError, ValidationError, ValueError) as exc:
         raise QualificationBoundaryError("invalid_vasp_rendered_input_candidate") from exc
     paths = [item.relative_path for item in checked.rendered_files]
-    if len(paths) != len(set(paths)) or set(paths) != _FILE_SET:
+    if len(paths) != len(set(paths)) or set(paths) != frozenset(_RENDERED_FILE_ORDER):
         raise QualificationBoundaryError("rendered_input_file_set_invalid")
     for relative_path in paths:
         path = Path(relative_path)
@@ -733,12 +753,21 @@ def _checked_rendered_input(
         raise QualificationBoundaryError("invalid_potcar_policy_manifest") from exc
     if policy.policy_ref != checked.potcar_policy_ref:
         raise QualificationBoundaryError("potcar_manifest_policy_ref_mismatch")
+    if (
+        manifest.get("potcar_content_sha256") != checked.potcar_content_sha256
+        or manifest.get("potcar_byte_length") != checked.potcar_byte_length
+        or policy.content_hashes != manifest.get("content_hashes")
+    ):
+        raise QualificationBoundaryError("potcar_manifest_content_binding_mismatch")
     return checked
 
 
 def _potcar_policy_gate(
     rendered: VaspInputRenderingReceipt,
     supplied_gate: GateResult,
+    source_files: list[Path],
+    *,
+    source_read_permitted: bool,
 ) -> GateResult:
     blockers: list[str] = []
     if supplied_gate.status != GateStatus.PASS:
@@ -747,6 +776,13 @@ def _potcar_policy_gate(
         blockers.extend(supplied_gate.blockers)
     if rendered.potcar_policy_ref not in supplied_gate.evidence_refs:
         blockers.append("potcar_policy_gate_policy_ref_mismatch")
+    if source_read_permitted:
+        try:
+            _read_ordered_potcar_sources(rendered, source_files)
+        except QualificationBoundaryError as exc:
+            blockers.append(str(exc))
+    else:
+        blockers.append("potcar_source_verification_requires_approval_gates")
     blockers = list(dict.fromkeys(blockers))
     return GateResult(
         gate_id="vasp.input_materialization.potcar_policy",
@@ -763,6 +799,46 @@ def _potcar_policy_gate(
         blockers=blockers,
         recommendations=[] if not blockers else ["resolve_potcar_policy_gate"],
     )
+
+
+def _read_ordered_potcar_sources(
+    rendered: VaspInputRenderingReceipt,
+    source_files: list[Path],
+) -> bytes:
+    policy = VaspPotcarPolicyManifest.model_validate(
+        json.loads(
+            next(
+                item.content
+                for item in rendered.rendered_files
+                if item.relative_path == "POTCAR.manifest.json"
+            )
+        )
+    )
+    if len(source_files) != len(policy.content_hashes):
+        raise QualificationBoundaryError("potcar_source_count_mismatch")
+    contents: list[bytes] = []
+    for path, expected in zip(source_files, policy.content_hashes, strict=True):
+        candidate = Path(path).expanduser().absolute()
+        if (
+            not candidate.is_file()
+            or _path_contains_symlink(candidate)
+            or _path_is_link_or_reparse(candidate)
+        ):
+            raise QualificationBoundaryError("potcar_source_missing_or_unsafe")
+        try:
+            content = candidate.read_bytes()
+        except OSError as exc:
+            raise QualificationBoundaryError("potcar_source_read_failed") from exc
+        if sha256(content).hexdigest() != expected.removeprefix("sha256:"):
+            raise QualificationBoundaryError("potcar_source_hash_mismatch")
+        contents.append(content)
+    combined = b"".join(contents)
+    if (
+        len(combined) != rendered.potcar_byte_length
+        or sha256(combined).hexdigest() != rendered.potcar_content_sha256
+    ):
+        raise QualificationBoundaryError("potcar_combined_hash_mismatch")
+    return combined
 
 
 def _authorization_gate(
@@ -1064,20 +1140,29 @@ def _readback_files(
 ) -> list[VaspMaterializedInputFile]:
     records: list[VaspMaterializedInputFile] = []
     for relative_path in _FILE_ORDER:
-        rendered_file = next(
-            item for item in rendered.rendered_files if item.relative_path == relative_path
-        )
         path = workdir / relative_path
+        if _path_is_link_or_reparse(path):
+            raise QualificationBoundaryError(f"materialized_file_link_or_reparse:{relative_path}")
         data = path.read_bytes()
         digest = sha256(data).hexdigest()
-        expected_digest = sha256(rendered_file.content.encode("utf-8")).hexdigest()
-        if digest != expected_digest:
+        if relative_path == "POTCAR":
+            expected_digest = rendered.potcar_content_sha256
+            expected_size = rendered.potcar_byte_length
+            role = "pseudopotential_input"
+        else:
+            rendered_file = next(
+                item for item in rendered.rendered_files if item.relative_path == relative_path
+            )
+            expected_digest = sha256(rendered_file.content.encode("utf-8")).hexdigest()
+            expected_size = len(rendered_file.content.encode("utf-8"))
+            role = rendered_file.role
+        if digest != expected_digest or len(data) != expected_size:
             raise QualificationBoundaryError(f"materialized_file_hash_mismatch:{relative_path}")
         records.append(
             VaspMaterializedInputFile(
                 relative_path=relative_path,
                 absolute_path=path,
-                role=rendered_file.role,
+                role=role,
                 content_sha256=digest,
                 byte_size=len(data),
             )
@@ -1096,13 +1181,17 @@ def _build_materialized_bundle(
         artifact_refs=[],
         command_preview=[
             f"authorized-local-materialization: {rendered.render_id}",
-            "POTCAR content: not rendered; only POTCAR.manifest.json is present",
+            "POTCAR content: copied from ordered policy-bound sources and hash-verified",
             "runner dispatch: forbidden at this boundary",
         ],
         file_manifest=[
             MaterializedInputFile(
                 relative_path=relative_path,
-                role=rendered_by_path[relative_path].role,
+                role=(
+                    rendered_by_path[relative_path].role
+                    if relative_path in rendered_by_path
+                    else "pseudopotential_input"
+                ),
                 description=(
                     "VASP input materialized under an explicit final-input approval "
                     "and ticket-backed local authorization."

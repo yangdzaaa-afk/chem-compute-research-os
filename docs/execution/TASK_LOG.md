@@ -1,5 +1,12 @@
 # Task Log
 
+## TASK-0212 VASP POTCAR byte-binding and local materialization checkpoint
+
+- Status: completed as local engineering validation; no real compute, remote action, or installed runtime was used.
+- Implementation: rendered-input candidate and final-input approval bind POTCAR SHA-256 and byte length. Local admission reads policy-ordered source bytes only after final-input approval, POTCAR policy approval, and ticket-backed local authorization pass; materialization writes the concatenated bytes in the bounded staging directory and verifies exact hashes and lengths after readback. Source paths and bytes are not emitted in receipts or blockers.
+- Validation: `TEST-0800` records 47 passing input-compilation/domain-chain tests and one symlink test skipped because Windows denied symlink creation. The combined selector's submission-service tests passed; its first run exposed stale hand-built test receipts, updated before the focused green rerun. Closeout includes Ruff, format, compile, repository-contract, text-hygiene, and diff checks.
+- Boundary: no VASP executable or licensed installed POTCAR files were accessed. Gaussian/MD/ML final-input materialization, submission/parser/qualification continuity, durable production authority, scientific qualification, claim release, and production promotion remain unproven.
+
 ## TASK-0212 MD complete protocol decision binding checkpoint
 
 - Status: completed as a no-real-compute MD decision-to-bytes engineering checkpoint.

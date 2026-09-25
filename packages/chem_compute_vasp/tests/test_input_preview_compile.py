@@ -1,5 +1,6 @@
 import json
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
@@ -61,6 +62,7 @@ FORBIDDEN_SIDE_EFFECTS = {
     "claim_release",
     "capability_registry_promotion",
 }
+POTCAR_PARTS = (b"Pt-potential-fixture\n", b"C-potential-fixture\n", b"O-potential-fixture\n")
 
 
 def _fixture_payload() -> dict[str, Any]:
@@ -149,12 +151,10 @@ def _input_rendering_request() -> VaspInputRenderingRequest:
             "policy_ref": "potcar-policy.fixture",
             "element_order": ["Pt", "C", "O"],
             "potential_refs": ["potcar.pt.fixture", "potcar.c.fixture", "potcar.o.fixture"],
-            "content_hashes": [
-                "sha256:pt-fixture",
-                "sha256:c-fixture",
-                "sha256:o-fixture",
-            ],
+            "content_hashes": [f"sha256:{sha256(content).hexdigest()}" for content in POTCAR_PARTS],
         },
+        potcar_content_sha256=sha256(b"".join(POTCAR_PARTS)).hexdigest(),
+        potcar_byte_length=len(b"".join(POTCAR_PARTS)),
         decision_context=_decision_context(),
     )
 
@@ -688,14 +688,21 @@ def test_render_vasp_input_bundle_binds_rendered_bytes_to_decisions() -> None:
 
     assert receipt.decision_bound_input_manifest is not None
     assert {item.relative_path for item in receipt.decision_bound_input_manifest.files} == {
-        item.relative_path for item in receipt.rendered_files
+        *(item.relative_path for item in receipt.rendered_files),
+        "POTCAR",
     }
     for binding in receipt.decision_bound_input_manifest.files:
-        rendered = next(
-            item for item in receipt.rendered_files if item.relative_path == binding.relative_path
-        )
-        assert binding.content_sha256 == rendered.content_sha256
-        assert binding.byte_length == len(rendered.content.encode("utf-8"))
+        if binding.relative_path == "POTCAR":
+            assert binding.content_sha256 == receipt.potcar_content_sha256
+            assert binding.byte_length == receipt.potcar_byte_length
+        else:
+            rendered = next(
+                item
+                for item in receipt.rendered_files
+                if item.relative_path == binding.relative_path
+            )
+            assert binding.content_sha256 == rendered.content_sha256
+            assert binding.byte_length == len(rendered.content.encode("utf-8"))
 
 
 def test_vasp_rendering_rejects_method_profile_drift_from_authoritative_decision() -> None:
@@ -896,6 +903,13 @@ def _materialization_request(
     authorized_workdir: Path | None = None,
     runner_dispatch_requested: bool = False,
 ) -> VaspFinalInputMaterializationRequest:
+    potcar_source_dir = tmp_path / "potcar-sources"
+    potcar_source_dir.mkdir(exist_ok=True)
+    potcar_source_files = []
+    for index, content in enumerate(POTCAR_PARTS):
+        source_file = potcar_source_dir / f"potential-{index}.bin"
+        source_file.write_bytes(content)
+        potcar_source_files.append(source_file)
     rendered = render_vasp_input_bundle(
         _input_rendering_request().model_copy(update={"decision_context": _decision_context()})
     )
@@ -915,6 +929,7 @@ def _materialization_request(
             evidence_refs=[rendered.potcar_policy_ref],
             blockers=[] if potcar_status == GateStatus.PASS else ["potcar_policy_not_approved"],
         ),
+        potcar_source_files=potcar_source_files,
         authorization=authorization or _authorized_materialization_authorization(),
         workdir=tmp_path / "authorized-vasp-input",
         authorized_workdir=authorized_workdir or tmp_path / "authorized-vasp-input",
@@ -1024,7 +1039,7 @@ def test_vasp_final_input_materialization_writes_bounded_files_and_hash_receipt(
 
     assert receipt.filesystem_materialized is True
     assert receipt.writes_files is True
-    assert receipt.potcar_content_rendered is False
+    assert receipt.potcar_content_rendered is True
     assert receipt.runner_dispatch_permitted is False
     assert receipt.remote_mutation_permitted is False
     assert {item.relative_path for item in receipt.files} == {
@@ -1032,8 +1047,9 @@ def test_vasp_final_input_materialization_writes_bounded_files_and_hash_receipt(
         "INCAR",
         "KPOINTS",
         "POTCAR.manifest.json",
+        "POTCAR",
     }
-    assert (request.workdir / "POTCAR").exists() is False
+    assert (request.workdir / "POTCAR").read_bytes() == b"".join(POTCAR_PARTS)
     assert receipt.materialized_input_bundle.workdir == request.workdir.resolve()
     assert all(item.would_write is True for item in receipt.materialized_input_bundle.file_manifest)
     for item in receipt.files:
@@ -1041,6 +1057,71 @@ def test_vasp_final_input_materialization_writes_bounded_files_and_hash_receipt(
         assert len(data) == item.byte_size
         assert core_hash(data) == item.content_sha256
     assert not list(tmp_path.glob(".authorized-vasp-input.staging-*"))
+
+
+def test_vasp_materialization_rejects_potcar_source_hash_mismatch(tmp_path: Path) -> None:
+    request = _materialization_request(tmp_path)
+    request.potcar_source_files[0].write_bytes(b"different-potential-bytes")
+
+    admission = build_vasp_final_input_materialization_admission(request)
+
+    assert admission.materialization_permitted is False
+    assert "potcar_source_hash_mismatch" in admission.blockers
+    assert str(request.potcar_source_files[0]) not in " ".join(admission.blockers)
+    with pytest.raises(QualificationBoundaryError, match="potcar_source_hash_mismatch"):
+        materialize_vasp_final_inputs(request)
+    assert request.workdir.exists() is False
+
+
+def test_vasp_materialization_rejects_potcar_source_order_mismatch(tmp_path: Path) -> None:
+    request = _materialization_request(tmp_path)
+    request = request.model_copy(
+        update={"potcar_source_files": list(reversed(request.potcar_source_files))}
+    )
+
+    admission = build_vasp_final_input_materialization_admission(request)
+
+    assert admission.materialization_permitted is False
+    assert "potcar_source_hash_mismatch" in admission.blockers
+    assert request.workdir.exists() is False
+
+
+def test_vasp_materialization_rejects_missing_potcar_source(tmp_path: Path) -> None:
+    request = _materialization_request(tmp_path)
+    request = request.model_copy(
+        update={
+            "potcar_source_files": [
+                request.potcar_source_files[0],
+                tmp_path / "missing-potential.bin",
+                request.potcar_source_files[2],
+            ]
+        }
+    )
+
+    admission = build_vasp_final_input_materialization_admission(request)
+
+    assert admission.materialization_permitted is False
+    assert "potcar_source_missing_or_unsafe" in admission.blockers
+    assert request.workdir.exists() is False
+
+
+def test_vasp_materialization_rejects_potcar_symlink_source(tmp_path: Path) -> None:
+    request = _materialization_request(tmp_path)
+    source = request.potcar_source_files[0]
+    link = source.with_name("potential-link.bin")
+    try:
+        link.symlink_to(source)
+    except OSError as exc:
+        pytest.skip(f"file symlinks unavailable in this environment: {exc}")
+    request = request.model_copy(
+        update={"potcar_source_files": [link, *request.potcar_source_files[1:]]}
+    )
+
+    admission = build_vasp_final_input_materialization_admission(request)
+
+    assert admission.materialization_permitted is False
+    assert "potcar_source_missing_or_unsafe" in admission.blockers
+    assert request.workdir.exists() is False
 
 
 def test_vasp_final_input_materialization_does_not_overwrite_existing_namespace(

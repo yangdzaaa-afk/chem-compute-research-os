@@ -54,18 +54,33 @@ def validate_vasp_final_input_approval(
     if gate.status != GateStatus.PASS or decision is None:
         return gate
     try:
+        potcar_binding = next(
+            (item for item in manifest.files if item.relative_path == "POTCAR"),
+            None,
+        )
+        if (
+            potcar_binding is None
+            or potcar_binding.role != "pseudopotential_input"
+            or potcar_binding.content_sha256 != checked_input.potcar_content_sha256
+            or potcar_binding.byte_length != checked_input.potcar_byte_length
+        ):
+            return _binding_gate(["vasp_compiled_potcar_binding_mismatch"], base_gate=gate)
         expected_manifest = issue_decision_bound_input_manifest(
             engine_family=EngineFamily.VASP,
             candidate_ref=checked_input.render_id,
             decision_context=manifest.decision_context,
             files=(
-                compiled_input_file_binding(
-                    relative_path=item.relative_path,
-                    role=item.role,
-                    content=item.content.encode("utf-8"),
-                )
-                for item in checked_input.rendered_files
+                *(
+                    compiled_input_file_binding(
+                        relative_path=item.relative_path,
+                        role=item.role,
+                        content=item.content.encode("utf-8"),
+                    )
+                    for item in checked_input.rendered_files
+                ),
+                potcar_binding,
             ),
+            potcar_content_sha256=checked_input.potcar_content_sha256,
         )
     except (TypeError, ValueError):
         return _binding_gate(["vasp_compiled_input_manifest_unrecomputable"], base_gate=gate)

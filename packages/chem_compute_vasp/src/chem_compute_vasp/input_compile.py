@@ -10,6 +10,7 @@ from typing import Literal
 
 from chem_compute_core.contracts import (
     CanonicalStructure,
+    CompiledInputFileBinding,
     ComputeAuthorization,
     CoordinateSet,
     DecisionBoundInputManifest,
@@ -156,6 +157,8 @@ class VaspInputRenderingRequest(BaseModel):
     incar_tags: dict[str, str | int | float | bool] = Field(default_factory=dict)
     kpoints: VaspKpointsSpec | None = None
     potcar_policy: VaspPotcarPolicyManifest
+    potcar_content_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    potcar_byte_length: int = Field(gt=0)
     decision_context: ScientificDecisionContext
 
     @model_validator(mode="after")
@@ -257,6 +260,8 @@ class VaspInputRenderingReceipt(BaseModel):
     method_profile_engine_family: EngineFamily
     method_profile_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     potcar_policy_ref: str
+    potcar_content_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    potcar_byte_length: int = Field(gt=0)
     rendered_files: list[VaspRenderedInputFile]
     decision_bound_input_manifest: DecisionBoundInputManifest | None = None
     filesystem_materialized: bool = False
@@ -267,7 +272,7 @@ class VaspInputRenderingReceipt(BaseModel):
     limitations: list[str] = Field(
         default_factory=lambda: [
             "In-memory rendering only; filesystem materialization requires later authorization.",
-            "POTCAR content is not selected, read, written, or exposed by this renderer.",
+            "POTCAR bytes are not exposed by this renderer; the local materializer must verify the bound digest against policy-ordered source files.",
             "Rendered inputs do not approve execution or establish a scientific result.",
         ]
     )
@@ -319,9 +324,25 @@ class VaspInputRenderingReceipt(BaseModel):
                 item.relative_path for item in self.decision_bound_input_manifest.files
             }
             rendered_paths = {item.relative_path for item in self.rendered_files}
-            if manifest_paths != rendered_paths:
+            expected_paths = rendered_paths | {"POTCAR"}
+            if manifest_paths != expected_paths:
                 raise QualificationBoundaryError(
-                    "VASP input manifest must cover every rendered file"
+                    "VASP input manifest must cover every rendered file and POTCAR"
+                )
+            binding = next(
+                item
+                for item in self.decision_bound_input_manifest.files
+                if item.relative_path == "POTCAR"
+            )
+            if (
+                binding.role != "pseudopotential_input"
+                or binding.content_sha256 != self.potcar_content_sha256
+                or binding.byte_length != self.potcar_byte_length
+                or self.decision_bound_input_manifest.potcar_content_sha256
+                != self.potcar_content_sha256
+            ):
+                raise QualificationBoundaryError(
+                    "VASP POTCAR binding must match the rendered input receipt"
                 )
         if self.qualification_ceiling != "engineering_validation":
             raise QualificationBoundaryError(
@@ -356,7 +377,11 @@ def render_vasp_input_bundle(
         _rendered_input_file(
             relative_path="POTCAR.manifest.json",
             role="pseudopotential_manifest",
-            content=_render_potcar_manifest(request.potcar_policy),
+            content=_render_potcar_manifest(
+                request.potcar_policy,
+                content_sha256=request.potcar_content_sha256,
+                byte_length=request.potcar_byte_length,
+            ),
         ),
     ]
     decision_bound_input_manifest = None
@@ -366,13 +391,22 @@ def render_vasp_input_bundle(
             candidate_ref=request.render_id,
             decision_context=request.decision_context,
             files=(
-                compiled_input_file_binding(
-                    relative_path=item.relative_path,
-                    role=item.role,
-                    content=item.content.encode("utf-8"),
-                )
-                for item in rendered_files
+                *(
+                    compiled_input_file_binding(
+                        relative_path=item.relative_path,
+                        role=item.role,
+                        content=item.content.encode("utf-8"),
+                    )
+                    for item in rendered_files
+                ),
+                CompiledInputFileBinding(
+                    relative_path="POTCAR",
+                    role="pseudopotential_input",
+                    byte_length=request.potcar_byte_length,
+                    content_sha256=request.potcar_content_sha256,
+                ),
             ),
+            potcar_content_sha256=request.potcar_content_sha256,
         )
     return VaspInputRenderingReceipt(
         render_id=request.render_id,
@@ -386,6 +420,8 @@ def render_vasp_input_bundle(
         method_profile_engine_family=request.method_profile.engine_family,
         method_profile_sha256=method_profile_sha256(request.method_profile),
         potcar_policy_ref=request.potcar_policy.policy_ref,
+        potcar_content_sha256=request.potcar_content_sha256,
+        potcar_byte_length=request.potcar_byte_length,
         rendered_files=rendered_files,
         decision_bound_input_manifest=decision_bound_input_manifest,
     )
@@ -1445,11 +1481,18 @@ def _render_kpoints(request: VaspInputRenderingRequest) -> str:
     )
 
 
-def _render_potcar_manifest(policy: VaspPotcarPolicyManifest) -> str:
+def _render_potcar_manifest(
+    policy: VaspPotcarPolicyManifest,
+    *,
+    content_sha256: str,
+    byte_length: int,
+) -> str:
     return json.dumps(
         {
-            "content_rendering": "not_performed",
+            "content_rendering": "digest_bound_not_embedded",
             "content_hashes": policy.content_hashes,
+            "potcar_content_sha256": content_sha256,
+            "potcar_byte_length": byte_length,
             "element_order": policy.element_order,
             "policy_ref": policy.policy_ref,
             "potential_refs": policy.potential_refs,

@@ -9,6 +9,7 @@ from chem_compute_core.contracts import (
     ArtifactReceipt,
     ArtifactRole,
     CanonicalStructure,
+    CompiledInputFileBinding,
     ComputeAuthorization,
     DomainRef,
     EngineFamily,
@@ -108,6 +109,9 @@ def _input_preflight(tmp_path):
 
 
 def _rendering_receipt() -> VaspInputRenderingReceipt:
+    potcar_content = b"domain-fixture-potcar"
+    potcar_digest = sha256(potcar_content).hexdigest()
+
     def rendered_file(relative_path: str, role: str, content: str) -> VaspRenderedInputFile:
         return VaspRenderedInputFile(
             relative_path=relative_path,
@@ -128,6 +132,8 @@ def _rendering_receipt() -> VaspInputRenderingReceipt:
         method_profile_engine_family=EngineFamily.VASP,
         method_profile_sha256=METHOD_PROFILE_SHA256,
         potcar_policy_ref="potcar-policy.vasp.fixture",
+        potcar_content_sha256=potcar_digest,
+        potcar_byte_length=len(potcar_content),
         rendered_files=[
             rendered_file("POSCAR", "structure_input", "poscar"),
             rendered_file("INCAR", "parameter_input", "incar"),
@@ -135,7 +141,17 @@ def _rendering_receipt() -> VaspInputRenderingReceipt:
             rendered_file(
                 "POTCAR.manifest.json",
                 "pseudopotential_manifest",
-                json.dumps({"policy_ref": "potcar-policy.vasp.fixture"}),
+                json.dumps(
+                    {
+                        "policy_ref": "potcar-policy.vasp.fixture",
+                        "content_rendering": "digest_bound_not_embedded",
+                        "content_hashes": ["sha256:" + "1" * 64],
+                        "potcar_content_sha256": potcar_digest,
+                        "potcar_byte_length": len(potcar_content),
+                        "element_order": ["Pt"],
+                        "potential_refs": ["potcar.pt.fixture"],
+                    }
+                ),
             ),
         ],
     )
@@ -146,13 +162,22 @@ def _rendering_receipt() -> VaspInputRenderingReceipt:
                 candidate_ref=receipt.render_id,
                 decision_context=_decision_context(),
                 files=(
-                    compiled_input_file_binding(
-                        relative_path=item.relative_path,
-                        role=item.role,
-                        content=item.content.encode("utf-8"),
-                    )
-                    for item in receipt.rendered_files
+                    *(
+                        compiled_input_file_binding(
+                            relative_path=item.relative_path,
+                            role=item.role,
+                            content=item.content.encode("utf-8"),
+                        )
+                        for item in receipt.rendered_files
+                    ),
+                    CompiledInputFileBinding(
+                        relative_path="POTCAR",
+                        role="pseudopotential_input",
+                        byte_length=len(potcar_content),
+                        content_sha256=potcar_digest,
+                    ),
                 ),
+                potcar_content_sha256=potcar_digest,
             )
         }
     )
