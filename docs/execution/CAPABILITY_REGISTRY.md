@@ -3612,3 +3612,13 @@ set PYTHONPATH=src && python -c "from chem_compute_core import QueueConsumerPort
 - mock_dry_run_debt: no production search policy, persistent candidate store, calculator/weight provenance, VASP re-evaluation, or independent scientific validation; pyxtal `pkg_resources` deprecation remains
 - evidence: `TEST-0806`, `packages/chem_compute_vasp/src/chem_compute_vasp/modeling/search.py`
 - decision: keep as candidate and block promotion until downstream optimization and VASP evidence exist
+
+### TASK-0221 pymatgen defect generator integration
+
+- capability_id: `capability.vasp.pymatgen_defect_geometry_generation`
+- maturity: `L2_engineering_validated` / `candidate`
+- provides: official vacancy/substitution geometry generators with versioned algorithm metadata and a controlled optional-dependency fallback
+- downstream_usability: defect candidate input to formation-energy and VASP workflows only; no charged-defect or energetic claim
+- mock_dry_run_debt: no charge-state generation policy, chemical-potential stability, correction validation, finite-size convergence, persistent evidence, or authorized backend energies
+- evidence: `TEST-0807`, `packages/chem_compute_vasp/src/chem_compute_vasp/modeling/defects.py`
+- decision: keep as candidate and block promotion until formation-energy evidence gates close

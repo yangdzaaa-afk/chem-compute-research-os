@@ -58,7 +58,7 @@ These are not automatically accepted dependencies. They are preferred candidates
 | RCSB PDB APIs | structure/biomolecular | lit / knowledge | biomolecular structure retrieval | adapter | candidate |
 | OpenAPI-generated clients | provider adapters | package-specific | typed provider clients when official specs are available | optional generated adapter | candidate |
 | phonopy | phonon/force constants | vasp / analysis | displacement supercells and phonon post-processing | optional `phonon` extra | installed `2.48.0`; displacement adapter validated, force/stress analysis unvalidated |
-| pymatgen-analysis-defects | defect generation/analysis | vasp / analysis | vacancy, substitution, charge-state and correction workflows | optional `defects` extra | candidate; requires scientific chemical-potential policy |
+| pymatgen-analysis-defects | defect generation/analysis | vasp / analysis | vacancy, substitution, charge-state and correction workflows | optional `defects` extra | installed `2026.3.20`; vacancy/substitution adapter validated; charge/correction workflows unvalidated |
 | pyxtal / ASE genetic algorithm | structure search | vasp / campaign | bounded candidate generation and search behavior reference | optional `search` extra | candidate; no production search loop |
 | CHGNet / MACE / MatGL | ML geometry pre-relaxation | vasp / ml | candidate pre-optimization and ranking only | optional `ml-relax` extra | candidate; never final VASP evidence |
 | pyxtal | crystal structure search | vasp / campaign | bounded crystal candidate generation | optional `search` extra | installed `0.6.7`; adapter validated; requires setuptools<81 compatibility pin and downstream VASP review |

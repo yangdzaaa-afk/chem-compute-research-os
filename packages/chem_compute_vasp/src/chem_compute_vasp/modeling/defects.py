@@ -35,18 +35,48 @@ def enumerate_defect_candidates(
     """Generate geometry candidates; formation energies remain outside this adapter."""
     request.validate_decisions()
     structure = snapshot_to_pymatgen(request.source_structure)
-    matching_indices = [
-        index
-        for index, site in enumerate(structure.sites)
-        if str(site.specie) == request.target_species
-    ][: request.max_candidates]
-    candidates: list[LocalModelCandidate] = []
-    for index in matching_indices:
-        candidate_structure = structure.copy()
+    generator_name = "pymatgen.StructureEditor"
+    generated_structures: list[tuple[object, int | None, str]] = []
+    try:
+        from pymatgen.analysis.defects.generators import (
+            SubstitutionGenerator,
+            VacancyGenerator,
+        )
+
         if request.defect_kind == "vacancy":
-            candidate_structure.remove_sites([index])
+            defects = VacancyGenerator().generate(structure, [request.target_species])
+            generator_name = "pymatgen-analysis-defects.VacancyGenerator"
         else:
-            candidate_structure.replace(index, request.substitute_species)
+            defects = SubstitutionGenerator().generate(
+                structure,
+                {request.target_species: request.substitute_species},
+            )
+            generator_name = "pymatgen-analysis-defects.SubstitutionGenerator"
+        for defect in defects:
+            generated_structures.append(
+                (
+                    defect.defect_structure,
+                    getattr(defect, "defect_site_index", None),
+                    str(getattr(defect, "name", request.defect_kind)),
+                )
+            )
+            if len(generated_structures) >= request.max_candidates:
+                break
+    except ImportError:
+        matching_indices = [
+            index
+            for index, site in enumerate(structure.sites)
+            if str(site.specie) == request.target_species
+        ][: request.max_candidates]
+        for index in matching_indices:
+            candidate_structure = structure.copy()
+            if request.defect_kind == "vacancy":
+                candidate_structure.remove_sites([index])
+            else:
+                candidate_structure.replace(index, request.substitute_species)
+            generated_structures.append((candidate_structure, index, request.defect_kind))
+    candidates: list[LocalModelCandidate] = []
+    for index, (candidate_structure, site_index, defect_name) in enumerate(generated_structures):
         snapshot = snapshot_from_pymatgen(
             candidate_structure,
             structure_id=f"{request.request_id}.{request.defect_kind}-{index}",
@@ -58,13 +88,21 @@ def enumerate_defect_candidates(
                 source_structure_ref=request.source_structure.structure_id,
                 structure=snapshot,
                 decision_context=request.decision_context,
-                algorithm_id="pymatgen.StructureEditor",
-                algorithm_version=dependency_version("pymatgen"),
+                algorithm_id=generator_name,
+                algorithm_version=dependency_version(
+                    "pymatgen-analysis-defects"
+                    if generator_name.startswith("pymatgen-analysis-defects")
+                    else "pymatgen"
+                ),
                 input_payload=request.model_dump(mode="json", exclude={"decision_context"}),
                 warnings=(
                     "defect_formation_energy_requires_chemical_potentials_charge_corrections_and_reference_states",
                 ),
-                metadata={"site_index": index, "target_species": request.target_species},
+                metadata={
+                    "site_index": site_index,
+                    "defect_name": defect_name,
+                    "target_species": request.target_species,
+                },
             )
         )
     return tuple(candidates)

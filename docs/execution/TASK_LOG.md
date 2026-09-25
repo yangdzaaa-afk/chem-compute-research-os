@@ -3915,3 +3915,9 @@
 - Implementation: added seeded, bounded `pyxtal` candidate generation with `StructureMatcher` deduplication, composition/space-group validation, algorithm version metadata, and explicit engineering-only warnings. Installed `pyxtal 0.6.7`; pinned managed `setuptools 80.10.2` for its deprecated `pkg_resources` import.
 - Validation: `TEST-0806` records 8 focused modeling tests passed; Ruff, format, compile, repository contracts, text checks, and diff checks passed.
 - Boundary: generated crystals are search candidates only; no calculator optimization, VASP re-evaluation, structure stability, scientific ranking, or production promotion.
+## TASK-0221 pymatgen defect generator integration
+
+- Status: completed as a no-real-compute capability slice.
+- Implementation: defect enumeration now uses `VacancyGenerator` and `SubstitutionGenerator` from `pymatgen-analysis-defects 2026.3.20`, retaining generator identity/version and defect-site metadata; a clear structure-edit fallback remains when the optional package cannot import.
+- Validation: `TEST-0807` records 8 focused modeling tests passed; Ruff, format, compile, repository contracts, text checks, and diff checks passed.
+- Boundary: geometry candidates do not establish charge-state energetics, chemical-potential stability, finite-size corrections, formation-energy convergence, or production readiness.
