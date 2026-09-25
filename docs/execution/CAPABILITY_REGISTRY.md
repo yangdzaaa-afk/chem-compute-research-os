@@ -3652,3 +3652,13 @@ set PYTHONPATH=src && python -c "from chem_compute_core import QueueConsumerPort
 - mock_dry_run_debt: no authorized VASP stress artifacts, strain/volume convergence, uncertainty, Born stability policy, persistent evidence store, or independent scientific review
 - evidence: `TEST-0810`, `packages/chem_compute_vasp/src/chem_compute_vasp/modeling/elastic.py`
 - decision: keep as candidate and block promotion until real stress evidence and elastic qualification gates close
+
+### TASK-0225 adsorption collision gates and surface-area coverage metadata
+
+- capability_id: `capability.vasp.adsorption_geometry_collision_screen`
+- maturity: `L2_engineering_validated` / `candidate`
+- provides: decision-bound pymatgen adsorption placement with periodic minimum-distance rejection and surface-area/site-count/adsorbates-per-nm2 metadata for bounded coverage candidates
+- downstream_usability: collision-screened geometry input to preoptimization only; not orientation, relaxation, adsorption-energy, coverage-thermodynamics, claim-release, or production evidence
+- mock_dry_run_debt: no conformer/orientation search, reconstruction policy, VASP relaxation/energy artifacts, thermodynamic reference states, persistent evidence store, or independent review
+- evidence: `TEST-0811`, `packages/chem_compute_vasp/src/chem_compute_vasp/modeling/adsorption.py`
+- decision: keep as candidate and block promotion until relaxation and thermodynamic evidence gates close

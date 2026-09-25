@@ -166,6 +166,13 @@ def test_slab_adsorption_and_supercell_are_hashed_candidates() -> None:
     assert sites.sites
     placed = place_adsorbate_candidate(request, sites.sites[0])
     assert len(placed.structure.species) == len(slab.structure.species) + 1
+    assert placed.metadata["surface_area_angstrom2"] > 0
+    assert placed.metadata["adsorbates_per_nm2"] > 0
+    with pytest.raises(ValueError, match="minimum interatomic distance"):
+        place_adsorbate_candidate(
+            request.model_copy(update={"min_interatomic_distance_angstrom": 3.0}),
+            sites.sites[0],
+        )
 
     supercell = build_supercell_candidate(
         SupercellModelingRequest(
@@ -215,6 +222,10 @@ def test_surface_terminations_coverage_and_defects_are_bounded_candidates() -> N
     coverage_candidates = enumerate_adsorbate_candidates(coverage_request)
     assert coverage_candidates
     assert all(candidate.metadata["coverage_fraction"] == 0.5 for candidate in coverage_candidates)
+    assert all(
+        candidate.metadata["surface_area_angstrom2"] > 0 for candidate in coverage_candidates
+    )
+    assert all(candidate.metadata["adsorbates_per_nm2"] >= 0 for candidate in coverage_candidates)
 
     defects = enumerate_defect_candidates(
         DefectModelingRequest(

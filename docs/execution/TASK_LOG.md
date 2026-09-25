@@ -3942,3 +3942,10 @@
 - Implementation: added `ElasticAnalysisRequest` and `ElasticAnalysisResult`. The analyzer requires six independent strain directions, aligned symmetric stress tensors in GPa, fits `pymatgen.core.elasticity.ElasticTensor`, records the Voigt stiffness matrix, bulk/shear/Young moduli, fit RMSE, algorithm version, and input hash.
 - Validation: `TEST-0810` records 11 focused modeling tests passed; Ruff, format, compile, repository contracts, and diff checks passed. Pymatgen emits its expected pseudo-inverse fitting warning.
 - Boundary: stress sets may be synthetic or locally collected; no VASP stress execution, strain/volume convergence, Born stability decision, persistent evidence, claim release, or production promotion is established.
+
+## TASK-0225 adsorption collision gates and surface-area coverage metadata
+
+- Status: completed as a no-real-compute capability slice.
+- Implementation: added periodic distance-matrix collision rejection for single and multi-adsorbate placement, a configurable minimum distance, and explicit surface area, site count, and adsorbates-per-nm2 metadata while retaining bounded `StructureMatcher` deduplication.
+- Validation: `TEST-0811` records 11 focused modeling tests passed; Ruff, format, compile, repository contracts, and diff checks passed.
+- Boundary: this remains a geometry candidate gate. It does not search orientations or conformers, relax structures, calculate adsorption energies, establish coverage thermodynamics, or promote a claim.

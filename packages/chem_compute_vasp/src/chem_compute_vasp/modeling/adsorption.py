@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from itertools import combinations, islice
 
+import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from chem_compute_vasp.modeling.adapters import (
@@ -28,6 +29,7 @@ class AdsorbateModelingRequest(ModelingRequestBase):
     surface_supercell: tuple[int, int, int] = (1, 1, 1)
     coverage_fractions: tuple[float, ...] = (1.0,)
     max_configurations: int = Field(default=128, ge=1, le=10000)
+    min_interatomic_distance_angstrom: float = Field(default=0.7, gt=0, le=3)
 
     @field_validator("coverage_fractions")
     @classmethod
@@ -113,6 +115,11 @@ def place_adsorbate_candidate(
     finder = AdsorbateSiteFinder(slab)
     coordinate = slab.lattice.get_cartesian_coords(site.fractional_coordinates)
     placed = finder.add_adsorbate(adsorbate, coordinate)
+    _validate_adsorbate_collisions(
+        placed,
+        base_atom_count=len(slab),
+        minimum_distance=request.min_interatomic_distance_angstrom,
+    )
     snapshot = snapshot_from_pymatgen(placed, structure_id=f"{request.request_id}.{site.site_id}")
     return LocalModelCandidate.issue(
         candidate_id=f"{request.request_id}.{site.site_id}.candidate",
@@ -127,7 +134,14 @@ def place_adsorbate_candidate(
             "site": site.model_dump(mode="json"),
             "coverage_fraction": coverage_fraction,
         },
-        warnings=("coverage_is_an_enumeration_label_and_requires_supercell_normalization",),
+        warnings=("adsorbate_orientation_and_relaxation_review_required",),
+        metadata={
+            "coverage_fraction": coverage_fraction,
+            "coverage_site_count": 1,
+            "surface_area_angstrom2": _surface_area_angstrom2(slab),
+            "adsorbates_per_nm2": 100.0 / _surface_area_angstrom2(slab),
+            "minimum_interatomic_distance_angstrom": request.min_interatomic_distance_angstrom,
+        },
     )
 
 
@@ -162,9 +176,15 @@ def enumerate_adsorbate_candidates(
             selected_sites = [sites[index] for index in selected_indices]
             for site in selected_sites:
                 finder = AdsorbateSiteFinder(current)
+                base_atom_count = len(current)
                 current = finder.add_adsorbate(
                     adsorbate,
                     current.lattice.get_cartesian_coords(site.fractional_coordinates),
+                )
+                _validate_adsorbate_collisions(
+                    current,
+                    base_atom_count=base_atom_count,
+                    minimum_distance=request.min_interatomic_distance_angstrom,
                 )
             snapshot = snapshot_from_pymatgen(
                 current,
@@ -188,12 +208,18 @@ def enumerate_adsorbate_candidates(
                     },
                     warnings=(
                         "coverage_is_bounded_site_count_and_requires_surface_area_normalization",
-                        "adsorbate_collision_and_orientation_review_required",
+                        "adsorbate_orientation_and_relaxation_review_required",
                     ),
                     metadata={
                         "coverage_fraction": coverage_fraction,
+                        "coverage_site_count": target,
+                        "surface_area_angstrom2": _surface_area_angstrom2(slab),
+                        "adsorbates_per_nm2": (target * 100.0 / _surface_area_angstrom2(slab)),
                         "site_ids": [site.site_id for site in selected_sites],
                         "surface_supercell": list(request.surface_supercell),
+                        "minimum_interatomic_distance_angstrom": (
+                            request.min_interatomic_distance_angstrom
+                        ),
                     },
                 )
             )
@@ -204,3 +230,25 @@ def enumerate_adsorbate_candidates(
         for candidate in candidates
         if candidate.structure.structure_id in unique_structure_ids
     )
+
+
+def _validate_adsorbate_collisions(
+    placed: object,
+    *,
+    base_atom_count: int,
+    minimum_distance: float,
+) -> None:
+    distances = placed.distance_matrix[:base_atom_count, base_atom_count:]
+    if distances.size and float(distances.min()) < minimum_distance:
+        raise ValueError(
+            "adsorbate placement violates the periodic minimum interatomic distance "
+            f"({minimum_distance:.3f} angstrom)"
+        )
+
+
+def _surface_area_angstrom2(structure: object) -> float:
+    lattice = structure.lattice.matrix
+    area = float(np.linalg.norm(np.cross(lattice[0], lattice[1])))
+    if area <= 0:
+        raise ValueError("surface lattice vectors must define a positive area")
+    return area
