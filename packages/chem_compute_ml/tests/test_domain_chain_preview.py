@@ -71,57 +71,62 @@ def _dataset_snapshot() -> ml.DatasetSnapshot:
 
 
 def _input_preview() -> ml.MlInputObjectPreview:
-    return ml.prepare_ml_input_object_preview(
-        ml.MlInputObjectPreviewRequest(
-            request_id="ml-input.screen.fixture",
-            research_decision_package_ref="rdp.ml.screen.fixture",
-            research_question_ref="rq.ml.screen.fixture",
-            task_graph_ref="task-graph.ml.fixture",
-            task_family_decision="active_learning",
-            canonical_object_ref=DomainRef(
-                ref_id="canonical-structure.ml.screen.fixture",
-                ref_type="canonical_structure",
-            ),
-            coordinate_set_ref=DomainRef(
-                ref_id="coordinates.ml.screen.fixture",
-                ref_type="coordinate_set",
-            ),
-            method_decision_ref="method-decision.ml.screen.fixture",
-            method_profile_ref="ml.fixture.active-learning.v1@1.0.0",
-            method_profile_sha256="a" * 64,
-            dataset_snapshot=_dataset_snapshot(),
-            target_spec={
-                "column": "target",
-                "unit": "eV",
-                "optimization_direction": "minimize",
-            },
-            feature_spec={
-                "feature_family": "scalar_fixture",
-                "columns": ["feature"],
-            },
-            split_spec={
-                "strategy": "fixed_column",
-                "split_refs": _dataset_snapshot().split_refs,
-            },
-            benchmark_suite_ref="benchmark-suite.ml.fixture",
-            source_refs=["DESIGN-DOC-0075", "PLAN-B011"],
-        )
-    )
+    return _decision_bound_input_preview(request_id="ml-input.screen.fixture")
 
 
 def _decision_bound_input_preview(
     *,
+    request_id: str = "ml-input.manifest.fixture",
     benchmark_suite_ref: str = "benchmark-suite.ml.fixture",
+    authoritative_benchmark_suite_ref: str = "benchmark-suite.ml.fixture",
     modeling_data_model: dict[str, object] | None = None,
     method_profile_ref: str = "ml.fixture.active-learning.v1@1.0.0",
+    parameter_value_overrides: dict[str, object] | None = None,
 ) -> ml.MlInputObjectPreview:
+    dataset_snapshot = _dataset_snapshot()
+    target_spec = {
+        "column": "target",
+        "unit": "eV",
+        "optimization_direction": "minimize",
+    }
+    feature_spec = {"feature_family": "scalar_fixture", "columns": ["feature"]}
+    split_spec = {
+        "strategy": dataset_snapshot.split_strategy.strategy,
+        "split_column": dataset_snapshot.split_strategy.split_column,
+        "method_profile_ref": dataset_snapshot.split_strategy.method_profile_ref,
+        "seed": dataset_snapshot.split_strategy.seed,
+        "split_refs": dataset_snapshot.split_ref_map,
+    }
+    parameter_values: dict[str, object] = {
+        "parameter.ml.dataset": {
+            "dataset_ref": dataset_snapshot.dataset_id,
+            "content_hash": dataset_snapshot.content_hash,
+        },
+        "parameter.ml.features": {
+            "target_spec": target_spec,
+            "feature_spec": feature_spec,
+        },
+        "parameter.ml.split": {
+            "split_strategy_ref": dataset_snapshot.split_strategy.strategy_id,
+            **split_spec,
+        },
+        "ml.benchmark_suite_ref": authoritative_benchmark_suite_ref,
+    }
+    parameter_values.update(parameter_value_overrides or {})
+    parameter_payload = {
+        "parameter_decision_set_id": "parameter-decision-set.ml.screen.fixture",
+        "selected_workflow_ref": "workflow.ml.screen.fixture",
+        "domain": "ml",
+        "parameter_values": parameter_values,
+    }
     modeling_payload = {
         "modeling_decision_id": "modeling-decision.ml.screen.fixture",
         "selected_workflow_ref": "workflow.ml.screen.fixture",
         "ml_data_model": modeling_data_model
         or {
-            "dataset_ref": "dataset.ml.screen.fixture",
-            "split_ref": "split.ml.screen.fixture",
+            "dataset_ref": dataset_snapshot.dataset_id,
+            "feature_recipe_ref": dataset_snapshot.feature_recipe.recipe_id,
+            "split_strategy_ref": dataset_snapshot.split_strategy.strategy_id,
         },
     }
     context = ScientificDecisionContext(
@@ -165,12 +170,7 @@ def _decision_bound_input_preview(
                 "parameter_decision_set",
                 "parameter-decision-set.ml.screen.fixture",
                 1,
-                {
-                    "parameter_decision_set_id": "parameter-decision-set.ml.screen.fixture",
-                    "selected_workflow_ref": "workflow.ml.screen.fixture",
-                    "domain": "ml",
-                    "parameter_values": {"ml.benchmark_suite_ref": "benchmark-suite.ml.fixture"},
-                },
+                parameter_payload,
             ),
         ),
         task_graph_ref="task-graph.ml.fixture",
@@ -214,21 +214,14 @@ def _decision_bound_input_preview(
                     decision_ref="parameter-decision-set.ml.screen.fixture",
                     version=1,
                     content_sha256="d" * 64,
-                    payload={
-                        "parameter_decision_set_id": "parameter-decision-set.ml.screen.fixture",
-                        "selected_workflow_ref": "workflow.ml.screen.fixture",
-                        "domain": "ml",
-                        "parameter_values": {
-                            "ml.benchmark_suite_ref": "benchmark-suite.ml.fixture"
-                        },
-                    },
+                    payload=parameter_payload,
                 ),
             ),
         ),
     )
     return ml.prepare_ml_input_object_preview(
         ml.MlInputObjectPreviewRequest(
-            request_id="ml-input.manifest.fixture",
+            request_id=request_id,
             research_decision_package_ref="rdp.ml.screen.fixture",
             research_question_ref="rq.ml.screen.fixture",
             task_graph_ref="task-graph.ml.fixture",
@@ -246,10 +239,10 @@ def _decision_bound_input_preview(
             parameter_decision_set_refs=["parameter-decision-set.ml.screen.fixture"],
             method_profile_ref=method_profile_ref,
             method_profile_sha256="a" * 64,
-            dataset_snapshot=_dataset_snapshot(),
-            target_spec={"column": "target", "unit": "eV", "optimization_direction": "minimize"},
-            feature_spec={"feature_family": "scalar_fixture", "columns": ["feature"]},
-            split_spec={"strategy": "fixed_column", "split_refs": _dataset_snapshot().split_refs},
+            dataset_snapshot=dataset_snapshot,
+            target_spec=target_spec,
+            feature_spec=feature_spec,
+            split_spec=split_spec,
             benchmark_suite_ref=benchmark_suite_ref,
             source_refs=["source.ml.fixture"],
             decision_context=context,
@@ -654,14 +647,14 @@ def test_ml_final_input_approval_consumes_only_bound_core_decisions() -> None:
     assert mismatched.status == GateStatus.FAIL
     assert "invalid_ml_input_candidate" in mismatched.blockers
     assert changed_content.status == GateStatus.FAIL
-    assert "ml_compiled_input_manifest_content_mismatch" in changed_content.blockers
+    assert "ml_compiled_input_manifest_unrecomputable" in changed_content.blockers
     assert changed_dataset.status == GateStatus.FAIL
-    assert "ml_compiled_input_manifest_content_mismatch" in changed_dataset.blockers
+    assert "ml_compiled_input_manifest_unrecomputable" in changed_dataset.blockers
 
     unbound_preview = _input_preview()
     unbound = ml.validate_ml_final_input_approval(unbound_preview, None)
-    assert unbound.status == GateStatus.FAIL
-    assert "ml_compiled_input_manifest_required" in unbound.blockers
+    assert unbound.status == GateStatus.BLOCKED
+    assert "final_input_approval_required" in unbound.blockers
 
 
 def test_ml_decision_bound_manifest_is_required_when_preview_is_decision_bound() -> None:
@@ -698,7 +691,7 @@ def test_ml_decision_bound_manifest_is_required_when_preview_is_decision_bound()
 
 
 def test_ml_input_consumes_authoritative_benchmark_parameter() -> None:
-    with pytest.raises(ValidationError, match="benchmark_suite_ref does not match authoritative"):
+    with pytest.raises(ValidationError, match=r"ml\.benchmark_suite_ref parameter does not match"):
         _decision_bound_input_preview(benchmark_suite_ref="benchmark-suite.ml.other")
 
 
@@ -707,17 +700,77 @@ def test_ml_input_rejects_method_profile_drift_from_authoritative_decision() -> 
         _decision_bound_input_preview(method_profile_ref="ml.fixture.other.v1@1.0.0")
 
 
+def test_ml_input_requires_durable_scientific_decision_context() -> None:
+    payload = _input_preview().model_dump(mode="python")
+    payload["task_family_decision"] = payload.pop("task_family")
+
+    with pytest.raises(ValidationError, match="decision_context"):
+        ml.MlInputObjectPreviewRequest.model_validate(payload)
+
+
+def test_ml_input_binds_modeling_dataset_feature_and_split_refs() -> None:
+    with pytest.raises(ValidationError, match="ml_data_model does not match the frozen dataset"):
+        _decision_bound_input_preview(
+            modeling_data_model={
+                "dataset_ref": "dataset.ml.other",
+                "feature_recipe_ref": "feature.ml.screen.fixture.scalar.v1",
+                "split_strategy_ref": "split.ml.screen.fixture.fixed.v1",
+            }
+        )
+
+
+@pytest.mark.parametrize(
+    ("parameter_key", "parameter_value", "error_text"),
+    [
+        (
+            "parameter.ml.dataset",
+            {"dataset_ref": "dataset.ml.screen.fixture", "content_hash": "0" * 64},
+            "parameter.ml.dataset parameter does not match",
+        ),
+        (
+            "parameter.ml.features",
+            {
+                "target_spec": {"column": "other"},
+                "feature_spec": {"feature_family": "scalar_fixture", "columns": ["feature"]},
+            },
+            "parameter.ml.features parameter does not match",
+        ),
+        (
+            "parameter.ml.split",
+            {
+                "split_strategy_ref": "split.ml.screen.fixture.fixed.v1",
+                "strategy": "random",
+                "split_column": "split",
+                "method_profile_ref": "method.ml.split.fixed_column.fixture.v1",
+                "seed": None,
+                "split_refs": {"train": "split.ml.screen.fixture.train"},
+            },
+            "parameter.ml.split parameter does not match",
+        ),
+    ],
+)
+def test_ml_input_binds_dataset_feature_and_split_parameters(
+    parameter_key: str,
+    parameter_value: object,
+    error_text: str,
+) -> None:
+    with pytest.raises(ValidationError, match=error_text):
+        _decision_bound_input_preview(
+            parameter_value_overrides={
+                parameter_key: parameter_value,
+            }
+        )
+
+
 def test_ml_compiled_input_bytes_bind_full_scientific_decision_consumption() -> None:
     original = _decision_bound_input_preview()
-    changed_modeling = _decision_bound_input_preview(
-        modeling_data_model={
-            "dataset_ref": "dataset.ml.screen.fixture",
-            "split_ref": "split.ml.screen.changed",
-        }
+    changed_decision = _decision_bound_input_preview(
+        benchmark_suite_ref="benchmark-suite.ml.changed",
+        authoritative_benchmark_suite_ref="benchmark-suite.ml.changed",
     )
 
     original_manifest = original.decision_bound_input_manifest
-    changed_manifest = changed_modeling.decision_bound_input_manifest
+    changed_manifest = changed_decision.decision_bound_input_manifest
     assert original_manifest is not None
     assert changed_manifest is not None
     assert original_manifest.files[0].content_sha256 != changed_manifest.files[0].content_sha256

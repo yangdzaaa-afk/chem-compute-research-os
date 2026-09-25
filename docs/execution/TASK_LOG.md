@@ -3840,6 +3840,12 @@
 - Validation: `B:\Chem_Compute\.venv-main\Scripts\python.exe tools/run_focused_tests.py --no-install packages/chem_compute_core/tests/test_project_mcp_router.py -k "forged_internal_scope or real_persistent_composite_authority or parser_and_qualification_without_persistent_authority"` (`5 passed`); touched Ruff check/format and `git diff --check` passed.
 - Boundary: this closes an authority-bypass path at engineering-validation level. It does not establish remote execution, scientific success, claim release, or production promotion.
 
+## TASK-0212 ML data-model-to-input binding checkpoint
+
+- Status: completed as a no-real-compute ML input contract repair. ML input compilation now requires the resolved four-decision context; ModelingDecision dataset/feature/split refs and ParameterDecisionSet dataset hash, feature/target specification, split specification, and benchmark suite must match the frozen snapshot and compiled request before bytes or a decision-bound manifest are issued.
+- Validation: ML package tests passed (`65 passed`); touched Ruff and format checks, touched-source compile, repository contracts, and `git diff --check` passed.
+- Boundary: this binds local preview input contracts only. It does not run ML training or independent external evaluation, prove shared production persistence, establish scientific success, release a claim, or promote capability.
+
 ## TASK-0212 decision-bound candidate identity checkpoint
 
 - Status: completed as a no-real-compute core contract repair. `DecisionBoundInputManifest` now uses contract `v2`; its candidate hash covers the engine, candidate reference, complete scientific decision context, ordered file byte bindings, and optional POTCAR content hash, so decision or POTCAR changes cannot reuse the same candidate identity.

@@ -1094,3 +1094,9 @@ B:\Chem_Compute\.venv-main\Scripts\python.exe examples/campaign_queue_replay_dem
 - Result: four targeted missing-ref cases passed; cross-engine final-input approval selectors passed (`34 passed`). Ruff check, repository contracts, text hygiene, and diff checks passed. Ruff format check reports the two touched Core files would reformat; this matches the pre-task `HEAD` baseline, and unrelated formatter-only changes were not retained.
 - Coverage: decision-bound approvals reject absent RDP, MethodDecision, or ModelingDecision refs; ParameterDecisionSet remains required by the existing shared gate and is validated against the manifest.
 - Evidence ceiling: local fixture/contract validation only. It does not prove authority dereference at every compiler entrypoint, native MD/ML byte materialization, real engine execution, scientific success, or promotion.
+## TEST-0799 TASK-0212 ML decision-to-input data binding
+
+- Commands: `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_ml`; touched-file Ruff check and format check; touched-source `compileall`; `tools\verify_repo_contracts.py`; `git diff --check`.
+- Result: ML package suite `65 passed`; Ruff, format, compile, repository contracts, and diff checks passed.
+- Coverage: compiler rejects missing decision context, mismatched ModelingDecision dataset/feature/split refs, and mismatched authoritative dataset hash, target/features, split, or benchmark values; accepted decision consumption remains included in the compiled-input manifest bytes.
+- Evidence ceiling: local engineering validation only. It does not prove real ML training, independent external validation, shared production persistence, scientific success, claim release, or promotion.
