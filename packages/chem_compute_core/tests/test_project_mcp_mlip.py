@@ -57,6 +57,38 @@ def test_mlip_selects_ready_default_weights_and_blocks_missing_public_refs() -> 
         process.kill()
 
 
+def test_mlip_exposes_new_runtime_root_and_blocks_unverified_mace_matgl() -> None:
+    process = start_mcp_server("mlip")
+    try:
+        initialize_mcp(process)
+        profile = call_mcp_tool(process, "mlip_runtime_profile", {}, 1)
+        assert profile["runtime_root"] == "/home/gengzi/apps/mlip_runtime"
+        assert profile["python_runtimes"]["mace"].endswith("/envs/mace/bin/python")
+        assert profile["python_runtimes"]["matgl"].endswith("/envs/matgl/bin/python")
+
+        mace = call_mcp_tool(
+            process,
+            "mlip_select_model_weight",
+            {"model": "mace", "weight_ref": "mace-mp-0"},
+            2,
+        )
+        assert mace["status"] == "blocked"
+        assert mace["failure_class"] == "weight_not_ready"
+        assert mace["weight_status"] == "pending_runtime_probe"
+
+        m3gnet = call_mcp_tool(
+            process,
+            "mlip_select_model_weight",
+            {"model": "m3gnet"},
+            3,
+        )
+        assert m3gnet["status"] == "blocked"
+        assert m3gnet["model"] == "matgl"
+        assert m3gnet["weight_ref"] == "m3gnet-mp-2021.2.8-pes"
+    finally:
+        process.kill()
+
+
 def test_mcp_runtime_schema_blocks_invalid_tool_arguments() -> None:
     process = start_mcp_server("mlip")
     try:
@@ -168,7 +200,9 @@ def test_mlip_remote_operations_require_authorization_and_preview(monkeypatch: A
     assert missing_ticket["failure_class"] == "authorization_required"
     assert missing_ticket["side_effect_level"] == "P3_remote_read"
 
-    preview = mlip.mlip_score_structure({"structure": "/home/gengzi/yzw/mlip/input.cif", "dry_run": True})
+    preview = mlip.mlip_score_structure(
+        {"structure": "/home/gengzi/yzw/mlip/input.cif", "dry_run": True}
+    )
     assert preview["status"] == "dry_run"
     assert preview["remote_execution"] is None
     assert preview["selection"]["status"] == "ok"

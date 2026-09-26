@@ -19,7 +19,7 @@ from chem_mcp_shared import (
 
 from servers.authorization import validate_authorization_ticket_scope
 
-REMOTE_RUNTIME_ROOT = os.environ.get("CHEM_MLIP_RUNTIME_ROOT", "/home/gengzi/yzw/mlip_runtime")
+REMOTE_RUNTIME_ROOT = os.environ.get("CHEM_MLIP_RUNTIME_ROOT", "/home/gengzi/apps/mlip_runtime")
 REMOTE_PROJECT_ROOT = os.environ.get("CHEM_REMOTE_PROJECT_ROOT", "/home/gengzi/yzw")
 REMOTE_MLIP_ROOT = os.environ.get("CHEM_MLIP_REMOTE_ROOT", f"{REMOTE_PROJECT_ROOT}/mlip")
 EVIDENCE_BOUNDARY = (
@@ -30,11 +30,18 @@ MODEL_DEFAULTS = {
     "chgnet": "chgnet-r2scan",
     "sevennet": "7net-omni-i12",
     "mattersim": "mattersim-v1.0.0-5M",
+    # Keep unverified additions blocked until the new runtime is probed.
+    "mace": "mace-mp-0",
+    "matgl": "m3gnet-mp-2021.2.8-pes",
 }
 MODEL_PYTHONS = {
     "chgnet": f"{REMOTE_RUNTIME_ROOT}/envs/chgnet-0.4.2/bin/python",
     "sevennet": f"{REMOTE_RUNTIME_ROOT}/envs/sevennet-0.12.1/bin/python",
     "mattersim": f"{REMOTE_RUNTIME_ROOT}/envs/mattersim-1.2.3/bin/python",
+    "mace": os.environ.get("CHEM_MLIP_MACE_PYTHON", f"{REMOTE_RUNTIME_ROOT}/envs/mace/bin/python"),
+    "matgl": os.environ.get(
+        "CHEM_MLIP_MATGL_PYTHON", f"{REMOTE_RUNTIME_ROOT}/envs/matgl/bin/python"
+    ),
 }
 
 
@@ -146,6 +153,22 @@ WEIGHTS: dict[str, dict[str, JsonDict]] = {
             "notes": "Do not schedule; this is not an installed public runtime checkpoint.",
         },
     },
+    "mace": {
+        "mace-mp-0": {
+            "status": "pending_runtime_probe",
+            "loader_ref": "MACE-MP-0",
+            "source": "MACE official foundation-model registry",
+            "notes": "Enable only after the new runtime root has a verified MACE package and checkpoint.",
+        },
+    },
+    "matgl": {
+        "m3gnet-mp-2021.2.8-pes": {
+            "status": "pending_runtime_probe",
+            "loader_ref": "M3GNet-MP-2021.2.8-PES",
+            "source": "MatGL official pretrained model registry",
+            "notes": "MatGL is the framework; M3GNet is the selected model. Verify the loader and weights before enabling.",
+        },
+    },
 }
 
 
@@ -170,7 +193,7 @@ def tools() -> list[ToolSpec]:
         ToolSpec(
             name="mlip_select_model_weight",
             description=(
-                "Select a CHGNet, SevenNet, or MatterSim model/weight for a generic MLIP task. "
+                "Select a CHGNet, SevenNet, MatterSim, MACE, or MatGL/M3GNet model/weight for a generic MLIP task. "
                 "Explicit model and weight_ref override automatic task-hint selection."
             ),
             input_schema=object_schema(
@@ -316,6 +339,7 @@ def mlip_runtime_profile(arguments: JsonDict) -> JsonDict:
         "target": optional_string(arguments.get("target")) or "yzw-cluster",
         "runtime_root": REMOTE_RUNTIME_ROOT,
         "defaults": MODEL_DEFAULTS,
+        "python_runtimes": MODEL_PYTHONS,
         "weights": WEIGHTS,
         "batch_mode": "remote CPU process, no Slurm submission",
         "evidence_boundary": EVIDENCE_BOUNDARY,
@@ -480,6 +504,8 @@ def mlip_submit_batch(arguments: JsonDict) -> JsonDict:
             f"  chgnet) py={quote_linux(MODEL_PYTHONS['chgnet'])} ;;",
             f"  sevennet) py={quote_linux(MODEL_PYTHONS['sevennet'])} ;;",
             f"  mattersim) py={quote_linux(MODEL_PYTHONS['mattersim'])} ;;",
+            f"  mace) py={quote_linux(MODEL_PYTHONS['mace'])} ;;",
+            f"  matgl) py={quote_linux(MODEL_PYTHONS['matgl'])} ;;",
             '  *) echo "{\\"status\\":\\"failed\\",\\"failure_class\\":\\"unknown_model_in_manifest\\"}"; exit 2 ;;',
             "esac",
             f'"$py" {quote_linux(REMOTE_RUNTIME_ROOT + "/scripts/mlip_batch.py")} run {quote_linux(manifest_path)}',
@@ -577,11 +603,18 @@ def _normalize_model(model: str) -> str:
         "sevenn": "sevennet",
         "seven-net": "sevennet",
         "matter-sim": "mattersim",
+        "mace-mp": "mace",
+        "m3gnet": "matgl",
+        "mat-gl": "matgl",
     }
     return aliases.get(key, key)
 
 
 def _select_model_from_task(task: str, preference: str) -> str:
+    if "mace" in task:
+        return "mace"
+    if "m3gnet" in task or "matgl" in task:
+        return "matgl"
     if "r2scan" in task or "chg" in task or "charge" in task:
         return "chgnet"
     if "fast" in task or "light" in task or preference == "fast":
