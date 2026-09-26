@@ -15,6 +15,15 @@ from chem_compute_vasp.modeling.elastic import (
     analyze_elastic_stress_strain,
     build_elastic_strain_candidates,
 )
+from chem_compute_vasp.modeling.genetic_search import (
+    GeneticCandidateRecord,
+    GeneticSearchRequest,
+    GeneticSearchSession,
+    deserialize_genetic_search_session,
+    persist_genetic_search_session,
+    run_genetic_search,
+    serialize_genetic_search_session,
+)
 from chem_compute_vasp.modeling.formation_energy import (
     DefectFormationEnergyRequest,
     DefectFormationEnergyResult,
@@ -68,6 +77,9 @@ __all__ = [
     "ElasticAnalysisResult",
     "ElasticStrainRequest",
     "GeometryOptimizationRequest",
+    "GeneticCandidateRecord",
+    "GeneticSearchRequest",
+    "GeneticSearchSession",
     "LocalModelCandidate",
     "LocalStructureSnapshot",
     "ModelingRequestBase",
@@ -95,4 +107,8 @@ __all__ = [
     "optimize_neb_path",
     "place_adsorbate_candidate",
     "rank_candidates",
+    "deserialize_genetic_search_session",
+    "persist_genetic_search_session",
+    "run_genetic_search",
+    "serialize_genetic_search_session",
 ]

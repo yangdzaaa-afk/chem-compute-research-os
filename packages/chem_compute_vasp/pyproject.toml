@@ -28,6 +28,7 @@ ml-relax = [
 ]
 search = [
   "pyxtal>=0.6,<1",
+  "ase-ga>=1,<2",
 ]
 structure-review = [
   "ase>=3.29,<4",

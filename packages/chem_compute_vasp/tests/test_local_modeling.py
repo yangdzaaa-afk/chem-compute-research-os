@@ -19,6 +19,7 @@ from chem_compute_vasp.modeling import (
     DefectModelingRequest,
     ElasticAnalysisRequest,
     ElasticStrainRequest,
+    GeneticSearchRequest,
     GeometryOptimizationRequest,
     LocalStructureSnapshot,
     NebInterpolationRequest,
@@ -34,6 +35,7 @@ from chem_compute_vasp.modeling import (
     build_slab_candidate,
     build_supercell_candidate,
     calculate_defect_formation_energy,
+    deserialize_genetic_search_session,
     enumerate_adsorbate_candidates,
     enumerate_adsorption_sites,
     enumerate_defect_candidates,
@@ -44,6 +46,8 @@ from chem_compute_vasp.modeling import (
     optimize_neb_path,
     place_adsorbate_candidate,
     rank_candidates,
+    run_genetic_search,
+    serialize_genetic_search_session,
 )
 
 
@@ -516,3 +520,80 @@ def test_pyxtal_search_is_bounded_and_keeps_engineering_ceiling() -> None:
     )
     assert candidates
     assert all(item.qualification_ceiling == "engineering_validation" for item in candidates)
+
+
+def test_ase_genetic_search_is_seeded_resumable_and_model_provenance_bound() -> None:
+    first = LocalStructureSnapshot.from_payload(
+        structure_id="cu-bulk-1",
+        species=["Cu", "O"],
+        lattice_angstrom=[[3.8, 0, 0], [0, 3.8, 0], [0, 0, 3.8]],
+        fractional_coordinates=[[0, 0, 0], [0.5, 0.5, 0.5]],
+    )
+    second = LocalStructureSnapshot.from_payload(
+        structure_id="cu-bulk-2",
+        species=["Cu", "O"],
+        lattice_angstrom=[[3.8, 0, 0], [0, 3.8, 0], [0, 0, 3.8]],
+        fractional_coordinates=[[0.1, 0.1, 0.1], [0.6, 0.6, 0.6]],
+    )
+    request = GeneticSearchRequest(
+        request_id="ga-1",
+        decision_context=_context(),
+        initial_structures=(first, second),
+        population_size=2,
+        generations=1,
+        random_seed=11,
+        fitness_calculator_ref="mace-mpa-0",
+        fitness_calculator_version="0.3.16",
+        fitness_model_ref="MACE-MPA-0",
+        fitness_model_version="2024.01",
+        fitness_model_sha256="a" * 64,
+    )
+    def score(snapshot: LocalStructureSnapshot) -> float:
+        return float(snapshot.fractional_coordinates[0][0])
+    session = run_genetic_search(request, fitness=score)
+    restored = deserialize_genetic_search_session(serialize_genetic_search_session(session))
+    assert restored.checkpoint_sha256 == session.checkpoint_sha256
+    assert restored.model_provenance["weights_sha256"] == "a" * 64
+    assert any(item.generation == 1 for item in restored.candidates)
+    assert all(item.parent_candidate_ids for item in restored.candidates if item.generation == 1)
+    assert restored.qualification_ceiling == "engineering_validation"
+
+    extended = request.model_copy(update={"generations": 2})
+    resumed = run_genetic_search(extended, fitness=score, resume_from=restored)
+    assert resumed.current_generation == 2
+    assert any(item.generation == 2 for item in resumed.candidates)
+
+
+def test_ase_genetic_search_rejects_tampered_checkpoint() -> None:
+    first = LocalStructureSnapshot.from_payload(
+        structure_id="cu-bulk-1",
+        species=["Cu", "O"],
+        lattice_angstrom=[[3.8, 0, 0], [0, 3.8, 0], [0, 0, 3.8]],
+        fractional_coordinates=[[0, 0, 0], [0.5, 0.5, 0.5]],
+    )
+    second = LocalStructureSnapshot.from_payload(
+        structure_id="cu-bulk-2",
+        species=["Cu", "O"],
+        lattice_angstrom=[list(row) for row in first.lattice_angstrom],
+        fractional_coordinates=[[0.2, 0.2, 0.2], [0.7, 0.7, 0.7]],
+    )
+    request = GeneticSearchRequest(
+        request_id="ga-2",
+        decision_context=_context(),
+        initial_structures=(first, second),
+        population_size=2,
+        generations=1,
+        fitness_calculator_ref="mace-mpa-0",
+        fitness_calculator_version="0.3.16",
+        fitness_model_ref="MACE-MPA-0",
+        fitness_model_version="2024.01",
+        fitness_model_sha256="b" * 64,
+    )
+    import json
+
+    payload = json.loads(
+        serialize_genetic_search_session(run_genetic_search(request, fitness=lambda _: 0.0))
+    )
+    payload["model_provenance"]["model_ref"] = "tampered"
+    with pytest.raises(ValueError, match="checkpoint hash mismatch"):
+        deserialize_genetic_search_session(json.dumps(payload).encode("utf-8"))
