@@ -65,6 +65,7 @@ from servers.authorization import (
     resolve_bound_ticket,
     validate_authorization_ticket_scope,
 )
+from servers.vasp_modeling_tools import vasp_modeling_tools
 from servers.vasp_remote_audit import remote_path_name, safe_snapshot_dir_name
 from servers.vasp_text import (
     collect_outcar_error_markers,
@@ -245,6 +246,7 @@ def vasp_neb_parser_schema_properties() -> JsonDict:
 
 def tools() -> list[ToolSpec]:
     return [
+        *vasp_modeling_tools(),
         ToolSpec(
             name="vasp_profile",
             description="Return audited VASP, parser, and helper-tool availability.",

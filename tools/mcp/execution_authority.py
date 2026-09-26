@@ -123,6 +123,26 @@ _EXECUTION_TOOL_NAMES = frozenset(
         "vaspkit_dos_postprocess",
         "vaspkit_band_postprocess",
         "vaspkit_neb_postprocess",
+        # Local VASP modeling adapters consume the same persisted scientific
+        # decisions before producing candidate structures or derived evidence.
+        "vasp_modeling_slab_candidates",
+        "vasp_modeling_adsorption_sites",
+        "vasp_modeling_adsorbate_candidates",
+        "vasp_modeling_supercell",
+        "vasp_modeling_defect_candidates",
+        "vasp_modeling_neb_interpolate",
+        "vasp_modeling_geometry_preoptimize",
+        "vasp_modeling_neb_optimize",
+        "vasp_modeling_phonon_displacements",
+        "vasp_modeling_phonon_analyze",
+        "vasp_modeling_elastic_strains",
+        "vasp_modeling_elastic_analyze",
+        "vasp_modeling_defect_formation_energy",
+        "vasp_modeling_pyxtal_candidates",
+        "vasp_modeling_genetic_search",
+        "vasp_modeling_preoptimize_candidates",
+        "vasp_modeling_rank_candidates",
+        "vasp_modeling_reevaluation_render",
     }
 )
 _EXECUTION_MARKERS = (

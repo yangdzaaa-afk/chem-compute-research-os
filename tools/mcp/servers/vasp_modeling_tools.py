@@ -1,0 +1,501 @@
+"""MCP adapters for the local VASP modeling package.
+
+This module is deliberately only a tool adapter.  The MCP server, router,
+authority gate, and local installation remain the existing ``chem-vasp``
+implementation.  The handlers do not submit jobs or materialize files.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections.abc import Callable
+from typing import Any, TypeVar
+
+from chem_compute_core.contracts import MethodProfile, ScientificDecisionContext
+from chem_compute_vasp.input_compile import (
+    VaspKpointsSpec,
+    VaspPotcarPolicyManifest,
+    render_vasp_input_bundle,
+)
+from chem_compute_vasp.modeling import (
+    AdsorbateModelingRequest,
+    CandidateRankingRequest,
+    CrystalSearchRequest,
+    DefectFormationEnergyRequest,
+    DefectModelingRequest,
+    ElasticAnalysisRequest,
+    ElasticStrainRequest,
+    GeneticSearchRequest,
+    GeometryOptimizationRequest,
+    LocalASEPreoptimizationBackend,
+    LocalModelCandidate,
+    LocalStructureSnapshot,
+    NebInterpolationRequest,
+    NebOptimizationRequest,
+    PhononAnalysisRequest,
+    PhononDisplacementRequest,
+    PreoptimizationRecord,
+    PreoptimizationRequest,
+    SlabModelingRequest,
+    SupercellModelingRequest,
+    analyze_elastic_stress_strain,
+    analyze_phonon_force_set,
+    build_elastic_strain_candidates,
+    build_phonon_displacements,
+    build_supercell_candidate,
+    build_vasp_reevaluation_rendering_request,
+    calculate_defect_formation_energy,
+    enumerate_adsorbate_candidates,
+    enumerate_adsorption_sites,
+    enumerate_defect_candidates,
+    enumerate_slab_candidates,
+    generate_crystal_candidates,
+    interpolate_neb_candidates,
+    optimize_geometry_candidate,
+    optimize_neb_path,
+    preoptimize_candidates,
+    rank_candidates,
+    run_genetic_search,
+)
+from chem_mcp_shared import JsonDict, ToolSpec
+from execution_authority import active_decision_authority_receipt
+
+T = TypeVar("T")
+
+
+def _schema(model: type[Any]) -> JsonDict:
+    """Publish the Pydantic request contract; the router adds authority fields."""
+
+    return model.model_json_schema()
+
+
+def _context(arguments: JsonDict) -> ScientificDecisionContext:
+    raw = arguments.get("decision_context")
+    if not isinstance(raw, dict):
+        raise ValueError("decision_context is required")
+    receipt = active_decision_authority_receipt()
+    consumption = receipt.get("decision_consumption") if receipt else None
+    if consumption is not None and "decision_consumption" not in raw:
+        raw = {**raw, "decision_consumption": consumption}
+    return ScientificDecisionContext.model_validate(raw)
+
+
+def _request(model: type[T], arguments: JsonDict, **updates: Any) -> T:
+    payload = dict(arguments)
+    payload.pop("calculator_backend", None)
+    payload.pop("resume_session", None)
+    payload.update(updates)
+    payload["decision_context"] = _context(arguments)
+    return model.model_validate(payload)
+
+
+def _hash(payload: Any) -> str:
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _dump(value: Any) -> Any:
+    if hasattr(value, "model_dump"):
+        return value.model_dump(mode="json")
+    if isinstance(value, tuple):
+        return [_dump(item) for item in value]
+    if isinstance(value, list):
+        return [_dump(item) for item in value]
+    if isinstance(value, dict):
+        return {str(key): _dump(item) for key, item in value.items()}
+    return value
+
+
+def _candidate_result(operation: str, candidates: tuple[LocalModelCandidate, ...]) -> JsonDict:
+    payload = [_dump(item) for item in candidates]
+    return {
+        "status": "ok",
+        "operation": operation,
+        "candidate_count": len(candidates),
+        "candidates": payload,
+        "input_sha256": _hash([item.input_sha256 for item in candidates]),
+        "output_sha256": _hash([item.output_sha256 for item in candidates]),
+        "qualification_ceiling": "engineering_validation",
+        "warnings": sorted({warning for item in candidates for warning in item.warnings}),
+        "limitations": [
+            "local modeling output is candidate or engineering-validation evidence",
+            "MCP tool success does not establish scientific success or production readiness",
+        ],
+    }
+
+
+def _calculator(arguments: JsonDict) -> Any:
+    backend = str(arguments.get("calculator_backend") or "ase_emt").strip().lower()
+    if backend != "ase_emt":
+        raise ValueError("only calculator_backend=ase_emt is available in the chem-vasp adapter")
+    from ase.calculators.emt import EMT
+
+    return EMT()
+
+
+def vasp_modeling_profile(arguments: JsonDict) -> JsonDict:
+    del arguments
+    distributions = {
+        "pymatgen": "pymatgen",
+        "ase": "ase",
+        "spglib": "spglib",
+        "numpy": "numpy",
+        "scipy": "scipy",
+        "phonopy": "phonopy",
+        "pyxtal": "pyxtal",
+        "ase-ga": "ase-ga",
+    }
+    availability: dict[str, JsonDict] = {}
+    from importlib.metadata import PackageNotFoundError, version
+
+    for name in distributions:
+        try:
+            availability[name] = {"status": "available", "version": version(name)}
+        except PackageNotFoundError:
+            availability[name] = {"status": "unavailable"}
+    return {
+        "status": "ok",
+        "server": "chem-vasp",
+        "capability": "local_vasp_modeling",
+        "qualification_ceiling": "engineering_validation",
+        "dependencies": availability,
+        "delegated_capabilities": {
+            "chgnet": "chem-mlip",
+            "mace": "chem-mlip",
+            "matgl_m3gnet": "chem-mlip",
+            "vasp_reevaluation_submission": "chem-vasp canonical submission service",
+        },
+        "limitations": [
+            "no handler in this adapter submits a job or writes a remote workdir",
+            "USPEX/CALYPSO/AIRSS are not registered because they are not implemented",
+        ],
+    }
+
+
+def vasp_modeling_slab_candidates(arguments: JsonDict) -> JsonDict:
+    request = _request(SlabModelingRequest, arguments)
+    return _candidate_result("slab_generation", enumerate_slab_candidates(request))
+
+
+def vasp_modeling_adsorption_sites(arguments: JsonDict) -> JsonDict:
+    request = _request(AdsorbateModelingRequest, arguments)
+    result = enumerate_adsorption_sites(request)
+    sites = _dump(result.sites)
+    return {
+        "status": "ok",
+        "operation": "adsorption_site_enumeration",
+        "site_count": len(sites),
+        "sites": sites,
+        "coverage_fraction": result.coverage_fraction,
+        "qualification_ceiling": "engineering_validation",
+        "warnings": ["site ranking and adsorption relaxation require scientific review"],
+    }
+
+
+def vasp_modeling_adsorbate_candidates(arguments: JsonDict) -> JsonDict:
+    request = _request(AdsorbateModelingRequest, arguments)
+    return _candidate_result(
+        "adsorbate_coverage_enumeration", enumerate_adsorbate_candidates(request)
+    )
+
+
+def vasp_modeling_supercell(arguments: JsonDict) -> JsonDict:
+    request = _request(SupercellModelingRequest, arguments)
+    return _candidate_result("supercell_transform", (build_supercell_candidate(request),))
+
+
+def vasp_modeling_defect_candidates(arguments: JsonDict) -> JsonDict:
+    request = _request(DefectModelingRequest, arguments)
+    return _candidate_result("defect_enumeration", enumerate_defect_candidates(request))
+
+
+def vasp_modeling_neb_interpolate(arguments: JsonDict) -> JsonDict:
+    request = _request(NebInterpolationRequest, arguments)
+    return _candidate_result("neb_initial_interpolation", interpolate_neb_candidates(request))
+
+
+def vasp_modeling_geometry_preoptimize(arguments: JsonDict) -> JsonDict:
+    request = _request(GeometryOptimizationRequest, arguments)
+    result = optimize_geometry_candidate(request, calculator=_calculator(arguments))
+    return _candidate_result("geometry_preoptimization", (result,))
+
+
+def vasp_modeling_neb_optimize(arguments: JsonDict) -> JsonDict:
+    request = _request(NebOptimizationRequest, arguments)
+    results = optimize_neb_path(request, calculator=_calculator(arguments))
+    return _candidate_result("neb_local_optimization", results)
+
+
+def vasp_modeling_phonon_displacements(arguments: JsonDict) -> JsonDict:
+    request = _request(PhononDisplacementRequest, arguments)
+    return _candidate_result("phonon_displacement_supercell", build_phonon_displacements(request))
+
+
+def vasp_modeling_phonon_analyze(arguments: JsonDict) -> JsonDict:
+    request = _request(PhononAnalysisRequest, arguments)
+    result = analyze_phonon_force_set(request)
+    return {"status": "ok", "operation": "phonon_analysis", **_dump(result)}
+
+
+def vasp_modeling_elastic_strains(arguments: JsonDict) -> JsonDict:
+    request = _request(ElasticStrainRequest, arguments)
+    return _candidate_result("elastic_strain_generation", build_elastic_strain_candidates(request))
+
+
+def vasp_modeling_elastic_analyze(arguments: JsonDict) -> JsonDict:
+    request = _request(ElasticAnalysisRequest, arguments)
+    result = analyze_elastic_stress_strain(request)
+    return {"status": "ok", "operation": "elastic_analysis", **_dump(result)}
+
+
+def vasp_modeling_defect_formation_energy(arguments: JsonDict) -> JsonDict:
+    request = _request(DefectFormationEnergyRequest, arguments)
+    result = calculate_defect_formation_energy(request)
+    return {"status": "ok", "operation": "defect_formation_energy", **_dump(result)}
+
+
+def vasp_modeling_pyxtal_candidates(arguments: JsonDict) -> JsonDict:
+    request = _request(CrystalSearchRequest, arguments)
+    return _candidate_result(
+        "crystal_structure_search_candidate", generate_crystal_candidates(request)
+    )
+
+
+def vasp_modeling_genetic_search(arguments: JsonDict) -> JsonDict:
+    request = _request(GeneticSearchRequest, arguments)
+    from chem_compute_vasp.modeling.adapters import snapshot_to_ase
+
+    def fitness(snapshot: LocalStructureSnapshot) -> float:
+        atoms = snapshot_to_ase(snapshot)
+        atoms.calc = _calculator(arguments)
+        return float(atoms.get_potential_energy())
+
+    session = run_genetic_search(request, fitness=fitness)
+    return {
+        "status": "ok",
+        "operation": "ase_genetic_search",
+        "session": _dump(session),
+        "candidate_count": len(session.candidates),
+        "input_sha256": session.input_sha256,
+        "output_sha256": session.checkpoint_sha256,
+        "qualification_ceiling": session.qualification_ceiling,
+        "warnings": ["ASE-GA fitness is prescreening evidence and requires VASP re-evaluation"],
+    }
+
+
+def vasp_modeling_preoptimize_candidates(arguments: JsonDict) -> JsonDict:
+    request = _request(PreoptimizationRequest, arguments)
+    backend = LocalASEPreoptimizationBackend(lambda: _calculator(arguments))
+    records = preoptimize_candidates(request, backend=backend)
+    return {
+        "status": "ok",
+        "operation": "mlip_or_calculator_preoptimization",
+        "record_count": len(records),
+        "records": _dump(records),
+        "output_sha256": _hash(_dump(records)),
+        "qualification_ceiling": "engineering_validation",
+        "warnings": ["preoptimization is candidate screening and not VASP evidence"],
+    }
+
+
+def vasp_modeling_rank_candidates(arguments: JsonDict) -> JsonDict:
+    request = _request(CandidateRankingRequest, arguments)
+    ranking = rank_candidates(request)
+    return {
+        "status": "ok",
+        "operation": "candidate_ranking",
+        "ranking": [[candidate, score] for candidate, score in ranking],
+        "qualification_ceiling": "engineering_validation",
+        "warnings": ["ranking does not establish scientific validity"],
+    }
+
+
+def vasp_modeling_reevaluation_render(arguments: JsonDict) -> JsonDict:
+    context = _context(arguments)
+    record = PreoptimizationRecord.model_validate(arguments.get("record"))
+    if record.decision_context.model_dump(mode="json") != context.model_dump(mode="json"):
+        raise ValueError("record decision_context does not match the active authority context")
+    method_profile = MethodProfile.model_validate(arguments.get("method_profile"))
+    potcar_policy = VaspPotcarPolicyManifest.model_validate(arguments.get("potcar_policy"))
+    kpoints_payload = arguments.get("kpoints")
+    kpoints = VaspKpointsSpec.model_validate(kpoints_payload) if kpoints_payload else None
+    request = build_vasp_reevaluation_rendering_request(
+        record=record,
+        render_id=str(arguments["render_id"]),
+        method_profile=method_profile,
+        potcar_policy=potcar_policy,
+        potcar_content_sha256=str(arguments["potcar_content_sha256"]),
+        potcar_byte_length=int(arguments["potcar_byte_length"]),
+        incar_tags=dict(arguments.get("incar_tags") or {}),
+        kpoints=kpoints,
+        canonical_object_id=arguments.get("canonical_object_id"),
+    )
+    receipt = render_vasp_input_bundle(request)
+    return {
+        "status": "ok",
+        "operation": "vasp_reevaluation_render",
+        "render_receipt": _dump(receipt),
+        "qualification_ceiling": "engineering_validation",
+        "warnings": [
+            "rendering creates an in-memory input receipt only",
+            "final-input approval, materialization, POTCAR verification, and submission remain separate gates",
+        ],
+    }
+
+
+def _spec(
+    name: str,
+    description: str,
+    model: type[Any],
+    handler: Callable[[JsonDict], JsonDict],
+) -> ToolSpec:
+    return ToolSpec(
+        name=name, description=description, input_schema=_schema(model), handler=handler
+    )
+
+
+def vasp_modeling_tools() -> list[ToolSpec]:
+    return [
+        ToolSpec(
+            name="vasp_modeling_profile",
+            description="Report the local VASP modeling adapters and dependency availability.",
+            input_schema={
+                "type": "object",
+                "properties": {},
+                "required": [],
+                "additionalProperties": False,
+            },
+            handler=vasp_modeling_profile,
+        ),
+        _spec(
+            "vasp_modeling_slab_candidates",
+            "Enumerate pymatgen slab and surface termination candidates.",
+            SlabModelingRequest,
+            vasp_modeling_slab_candidates,
+        ),
+        _spec(
+            "vasp_modeling_adsorption_sites",
+            "Enumerate adsorption sites on a slab.",
+            AdsorbateModelingRequest,
+            vasp_modeling_adsorption_sites,
+        ),
+        _spec(
+            "vasp_modeling_adsorbate_candidates",
+            "Enumerate bounded adsorbate coverage candidates.",
+            AdsorbateModelingRequest,
+            vasp_modeling_adsorbate_candidates,
+        ),
+        _spec(
+            "vasp_modeling_supercell",
+            "Build a pymatgen supercell candidate.",
+            SupercellModelingRequest,
+            vasp_modeling_supercell,
+        ),
+        _spec(
+            "vasp_modeling_defect_candidates",
+            "Enumerate vacancy or substitution candidates.",
+            DefectModelingRequest,
+            vasp_modeling_defect_candidates,
+        ),
+        _spec(
+            "vasp_modeling_neb_interpolate",
+            "Generate ASE NEB intermediate images.",
+            NebInterpolationRequest,
+            vasp_modeling_neb_interpolate,
+        ),
+        _spec(
+            "vasp_modeling_geometry_preoptimize",
+            "Run bounded ASE geometry preoptimization with the explicit EMT development calculator.",
+            GeometryOptimizationRequest,
+            vasp_modeling_geometry_preoptimize,
+        ),
+        _spec(
+            "vasp_modeling_neb_optimize",
+            "Run bounded local ASE NEB optimization with the explicit EMT development calculator.",
+            NebOptimizationRequest,
+            vasp_modeling_neb_optimize,
+        ),
+        _spec(
+            "vasp_modeling_phonon_displacements",
+            "Generate phonopy displacement supercells.",
+            PhononDisplacementRequest,
+            vasp_modeling_phonon_displacements,
+        ),
+        _spec(
+            "vasp_modeling_phonon_analyze",
+            "Analyze a supplied phonopy force set.",
+            PhononAnalysisRequest,
+            vasp_modeling_phonon_analyze,
+        ),
+        _spec(
+            "vasp_modeling_elastic_strains",
+            "Generate elastic strain candidates.",
+            ElasticStrainRequest,
+            vasp_modeling_elastic_strains,
+        ),
+        _spec(
+            "vasp_modeling_elastic_analyze",
+            "Fit an elastic tensor from supplied stress data.",
+            ElasticAnalysisRequest,
+            vasp_modeling_elastic_analyze,
+        ),
+        _spec(
+            "vasp_modeling_defect_formation_energy",
+            "Calculate a decision-bound defect formation energy from supplied evidence.",
+            DefectFormationEnergyRequest,
+            vasp_modeling_defect_formation_energy,
+        ),
+        _spec(
+            "vasp_modeling_pyxtal_candidates",
+            "Generate bounded pyxtal crystal candidates.",
+            CrystalSearchRequest,
+            vasp_modeling_pyxtal_candidates,
+        ),
+        _spec(
+            "vasp_modeling_genetic_search",
+            "Run bounded ASE genetic candidate search with the explicit EMT prescreen calculator.",
+            GeneticSearchRequest,
+            vasp_modeling_genetic_search,
+        ),
+        _spec(
+            "vasp_modeling_preoptimize_candidates",
+            "Preoptimize existing candidates with the explicit EMT development calculator.",
+            PreoptimizationRequest,
+            vasp_modeling_preoptimize_candidates,
+        ),
+        _spec(
+            "vasp_modeling_rank_candidates",
+            "Rank candidate scores deterministically.",
+            CandidateRankingRequest,
+            vasp_modeling_rank_candidates,
+        ),
+        ToolSpec(
+            name="vasp_modeling_reevaluation_render",
+            description="Render a VASP reevaluation input receipt from an authority-bound preoptimization record.",
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "record": {"type": "object"},
+                    "render_id": {"type": "string", "minLength": 1},
+                    "method_profile": {"type": "object"},
+                    "potcar_policy": {"type": "object"},
+                    "potcar_content_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+                    "potcar_byte_length": {"type": "integer", "minimum": 1},
+                    "incar_tags": {"type": "object"},
+                    "kpoints": {"type": ["object", "null"]},
+                    "canonical_object_id": {"type": ["string", "null"]},
+                },
+                "required": [
+                    "record",
+                    "render_id",
+                    "method_profile",
+                    "potcar_policy",
+                    "potcar_content_sha256",
+                    "potcar_byte_length",
+                ],
+                "additionalProperties": False,
+            },
+            handler=vasp_modeling_reevaluation_render,
+        ),
+    ]
