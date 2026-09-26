@@ -3956,3 +3956,10 @@
 - Implementation: vacancy and substitution requests now accept an explicit bounded, duplicate-free `charge_states` tuple. Each generated candidate carries the charge state in its deterministic structure/candidate identifier and metadata; the default neutral state preserves existing behavior.
 - Validation: `TEST-0812` records 11 focused local-modeling tests passed; Ruff check/format, source compile, repository contracts, and diff checks passed.
 - Boundary: charge-state labels are candidate inputs only. Fermi/VBM references, chemical-potential stability, finite-size and electrostatic corrections, charged VASP energies, persistent evidence, and scientific qualification remain open.
+
+## TASK-0229 calculator preoptimization to VASP reevaluation
+
+- Status: source bridge completed; real VASP execution remains blocked before transport.
+- Implementation: preoptimization records now retain the resolved scientific decision context; periodic snapshots convert to canonical VASP structure/coordinate contracts; the rendering request builder consumes those same decision refs and structure hashes.
+- Validation: `TEST-0817` records the source `submit_canonical_vasp_task` preflight blocked by `structure_review_runtime_config_invalid` with no SSH/SLURM attempt. Local modeling validation remains `16 passed`; commits `70c4a7d` and `52a0926` are cleanly committed.
+- Boundary: MACE/MatGL results remain MLIP prescreen evidence. A current signed `vasp-submission-runtime` config, matching installed source/identity, fresh TaskCenter/StateCenter-backed VASP authority, final-input approval, POTCAR and full input byte hashes are still required before real submission, parsing, qualification, or any scientific claim.
