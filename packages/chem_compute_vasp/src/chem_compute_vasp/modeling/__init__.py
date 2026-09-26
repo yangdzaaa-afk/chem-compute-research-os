@@ -1,3 +1,7 @@
+from chem_compute_vasp.modeling.adapters import (
+    VaspStructureInputs,
+    snapshot_to_vasp_structure_inputs,
+)
 from chem_compute_vasp.modeling.adsorption import (
     AdsorbateModelingRequest,
     AdsorptionEnumeration,
@@ -7,10 +11,6 @@ from chem_compute_vasp.modeling.adsorption import (
     place_adsorbate_candidate,
 )
 from chem_compute_vasp.modeling.common import LocalModelCandidate, ModelingRequestBase
-from chem_compute_vasp.modeling.adapters import (
-    VaspStructureInputs,
-    snapshot_to_vasp_structure_inputs,
-)
 from chem_compute_vasp.modeling.defects import DefectModelingRequest, enumerate_defect_candidates
 from chem_compute_vasp.modeling.elastic import (
     ElasticAnalysisRequest,
@@ -60,6 +60,7 @@ from chem_compute_vasp.modeling.preoptimization import (
     PreoptimizationRequest,
     VaspReevaluationHandoff,
     build_vasp_reevaluation_handoff,
+    build_vasp_reevaluation_rendering_request,
     preoptimize_candidates,
 )
 from chem_compute_vasp.modeling.search import CrystalSearchRequest, generate_crystal_candidates
@@ -114,6 +115,7 @@ __all__ = [
     "build_slab_candidate",
     "build_supercell_candidate",
     "build_vasp_reevaluation_handoff",
+    "build_vasp_reevaluation_rendering_request",
     "calculate_defect_formation_energy",
     "deserialize_genetic_search_session",
     "enumerate_adsorbate_candidates",

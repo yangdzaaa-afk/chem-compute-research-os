@@ -3,9 +3,19 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from typing import Any, Protocol
 
+from chem_compute_core.contracts import (
+    EngineFamily,
+    MethodProfile,
+    ScientificDecisionContext,
+)
 from pydantic import BaseModel, ConfigDict, Field
 
-from chem_compute_vasp.modeling.adapters import snapshot_to_ase
+from chem_compute_vasp.input_compile import (
+    VaspInputRenderingRequest,
+    VaspKpointsSpec,
+    VaspPotcarPolicyManifest,
+)
+from chem_compute_vasp.modeling.adapters import snapshot_to_ase, snapshot_to_vasp_structure_inputs
 from chem_compute_vasp.modeling.common import LocalModelCandidate, ModelingRequestBase
 from chem_compute_vasp.modeling.optimization import (
     CalculatorSpec,
@@ -29,6 +39,7 @@ class PreoptimizationRecord(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     candidate_id: str = Field(min_length=1)
+    decision_context: ScientificDecisionContext
     source_structure_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     optimized_structure: LocalStructureSnapshot
     optimized_structure_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
@@ -83,6 +94,7 @@ class LocalASEPreoptimizationBackend:
             candidate_id=next(
                 item.candidate_id for item in request.candidates if item.structure == snapshot
             ),
+            decision_context=request.decision_context,
             source_structure_sha256=snapshot.content_sha256,
             optimized_structure=result.structure,
             optimized_structure_sha256=result.structure.content_sha256,
@@ -131,6 +143,49 @@ class VaspReevaluationHandoff(BaseModel):
     admission_status: str = "blocked"
     blockers: tuple[str, ...] = ()
     qualification_ceiling: str = "engineering_validation"
+
+
+def build_vasp_reevaluation_rendering_request(
+    *,
+    record: PreoptimizationRecord,
+    render_id: str,
+    method_profile: MethodProfile,
+    potcar_policy: VaspPotcarPolicyManifest,
+    potcar_content_sha256: str,
+    potcar_byte_length: int,
+    incar_tags: dict[str, str | int | float | bool],
+    kpoints: VaspKpointsSpec,
+    canonical_object_id: str | None = None,
+) -> VaspInputRenderingRequest:
+    """Create a decision-bound VASP rendering request from a preopt record."""
+
+    if method_profile.engine_family != EngineFamily.VASP:
+        raise ValueError("VASP reevaluation requires a VASP method profile")
+    structure = snapshot_to_vasp_structure_inputs(
+        record.optimized_structure,
+        canonical_object_id=canonical_object_id,
+    )
+    context = record.decision_context
+    context.require_decision_consumption(EngineFamily.VASP)
+    return VaspInputRenderingRequest(
+        render_id=render_id,
+        research_decision_package_ref=context.research_decision_package_ref,
+        method_decision_ref=context.method_decision_ref,
+        modeling_decision_ref=context.modeling_decision_ref,
+        parameter_decision_set_refs=list(context.parameter_decision_set_refs),
+        canonical_structure=structure.canonical_structure,
+        coordinate_set=structure.coordinate_set,
+        lattice_vectors_angstrom=[tuple(row) for row in structure.lattice_vectors_angstrom],
+        coordinate_mode=structure.coordinate_mode,
+        selective_dynamics_flags=list(structure.selective_dynamics_flags),
+        method_profile=method_profile,
+        incar_tags=dict(incar_tags),
+        kpoints=kpoints,
+        potcar_policy=potcar_policy,
+        potcar_content_sha256=potcar_content_sha256,
+        potcar_byte_length=potcar_byte_length,
+        decision_context=context,
+    )
 
 
 def build_vasp_reevaluation_handoff(

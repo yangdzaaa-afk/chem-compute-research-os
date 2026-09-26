@@ -635,6 +635,7 @@ def test_calculator_preoptimization_records_model_provenance_and_vasp_handoff_ga
     )
     assert records[0].model_weights_sha256 == "c" * 64
     assert records[0].qualification_ceiling == "engineering_validation"
+    assert records[0].decision_context == request.decision_context
     blocked = build_vasp_reevaluation_handoff(
         record=records[0],
         vasp_render_id="render-1",
