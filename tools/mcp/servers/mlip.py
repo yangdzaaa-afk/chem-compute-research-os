@@ -155,18 +155,32 @@ WEIGHTS: dict[str, dict[str, JsonDict]] = {
     },
     "mace": {
         "mace-mp-0": {
-            "status": "pending_runtime_probe",
+            "status": "ready",
             "loader_ref": "MACE-MP-0",
+            "package_version": "mace-torch==0.3.16",
+            "path": (
+                f"{REMOTE_RUNTIME_ROOT}/models/mace/mace-mp-0/"
+                "mace-mpa-0-medium.model"
+            ),
+            "sha256": "75428afe3a1d7d8062e19bcaabd5c433623cabf308242ec9fb493e38604fb638",
             "source": "MACE official foundation-model registry",
-            "notes": "Enable only after the new runtime root has a verified MACE package and checkpoint.",
+            "notes": "Package, checkpoint load, and CPU single-structure smoke verified on yzw-cluster.",
         },
     },
     "matgl": {
         "m3gnet-mp-2021.2.8-pes": {
-            "status": "pending_runtime_probe",
+            "status": "ready",
             "loader_ref": "M3GNet-MP-2021.2.8-PES",
+            "package_version": "matgl==1.0.0; dgl==2.4.0",
+            "path": f"{REMOTE_RUNTIME_ROOT}/models/matgl/m3gnet-mp-2021.2.8-pes",
+            "files_sha256": {
+                "model.pt": "d4922ab730f066764d461886903756533841264a4ea633fc2e7d47b0eede4e21",
+                "state.pt": "a9aa723705bd1a242ec8749332f137811c4a94e17995a564f8f94a9aca68061b",
+                "model.json": "0408617094914af6ad42419ec5a5a61c1940a9326191a660989871c824c857f0",
+            },
+            "runtime_env": {"LD_LIBRARY_PATH": "/opt/pub/toolkits/anaconda3/lib"},
             "source": "MatGL official pretrained model registry",
-            "notes": "MatGL is the framework; M3GNet is the selected model. Verify the loader and weights before enabling.",
+            "notes": "Package, DGL loader, checkpoint load, and CPU single-structure smoke verified on yzw-cluster.",
         },
     },
 }
@@ -385,7 +399,7 @@ def mlip_score_structure(arguments: JsonDict) -> JsonDict:
     selection = mlip_select_model_weight(arguments)
     if selection["status"] != "ok":
         return selection
-    script = f"{REMOTE_RUNTIME_ROOT}/scripts/mlip_score.py"
+    script = f"{REMOTE_RUNTIME_ROOT}/scripts/mlip_score_dispatch.py"
     remote_args = [
         MODEL_PYTHONS[selection["model"]],
         script,
@@ -501,14 +515,14 @@ def mlip_submit_batch(arguments: JsonDict) -> JsonDict:
             "PY",
             ")",
             'case "$model" in',
-            f"  chgnet) py={quote_linux(MODEL_PYTHONS['chgnet'])} ;;",
-            f"  sevennet) py={quote_linux(MODEL_PYTHONS['sevennet'])} ;;",
-            f"  mattersim) py={quote_linux(MODEL_PYTHONS['mattersim'])} ;;",
-            f"  mace) py={quote_linux(MODEL_PYTHONS['mace'])} ;;",
-            f"  matgl) py={quote_linux(MODEL_PYTHONS['matgl'])} ;;",
+            f"  chgnet) py={quote_linux(MODEL_PYTHONS['chgnet'])}; env_prefix='' ;;",
+            f"  sevennet) py={quote_linux(MODEL_PYTHONS['sevennet'])}; env_prefix='' ;;",
+            f"  mattersim) py={quote_linux(MODEL_PYTHONS['mattersim'])}; env_prefix='' ;;",
+            f"  mace) py={quote_linux(MODEL_PYTHONS['mace'])}; env_prefix='' ;;",
+            f"  matgl) py={quote_linux(MODEL_PYTHONS['matgl'])}; env_prefix='LD_LIBRARY_PATH=/opt/pub/toolkits/anaconda3/lib' ;;",
             '  *) echo "{\\"status\\":\\"failed\\",\\"failure_class\\":\\"unknown_model_in_manifest\\"}"; exit 2 ;;',
             "esac",
-            f'"$py" {quote_linux(REMOTE_RUNTIME_ROOT + "/scripts/mlip_batch.py")} run {quote_linux(manifest_path)}',
+            f'$env_prefix "$py" {quote_linux(REMOTE_RUNTIME_ROOT + "/scripts/mlip_batch.py")} run {quote_linux(manifest_path)}',
         ]
     )
     return _run_mlip_remote_shell_script(
@@ -752,6 +766,12 @@ def _run_mlip_remote_tool(
     side_effect_level: str,
     selection: JsonDict | None,
 ) -> JsonDict:
+    if selection and selection.get("model") == "matgl":
+        command_args = [
+            "env",
+            "LD_LIBRARY_PATH=/opt/pub/toolkits/anaconda3/lib",
+            *command_args,
+        ]
     remote_command = "bash -lc " + quote_linux(
         f"set -euo pipefail; cd {quote_linux(REMOTE_MLIP_ROOT)} && "
         + quote_linux_args(command_args)

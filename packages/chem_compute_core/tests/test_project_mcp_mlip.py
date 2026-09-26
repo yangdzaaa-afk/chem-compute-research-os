@@ -57,7 +57,7 @@ def test_mlip_selects_ready_default_weights_and_blocks_missing_public_refs() -> 
         process.kill()
 
 
-def test_mlip_exposes_new_runtime_root_and_blocks_unverified_mace_matgl() -> None:
+def test_mlip_exposes_new_runtime_root_and_reports_verified_mace_matgl() -> None:
     process = start_mcp_server("mlip")
     try:
         initialize_mcp(process)
@@ -72,9 +72,8 @@ def test_mlip_exposes_new_runtime_root_and_blocks_unverified_mace_matgl() -> Non
             {"model": "mace", "weight_ref": "mace-mp-0"},
             2,
         )
-        assert mace["status"] == "blocked"
-        assert mace["failure_class"] == "weight_not_ready"
-        assert mace["weight_status"] == "pending_runtime_probe"
+        assert mace["status"] == "ok"
+        assert mace["weight_record"]["status"] == "ready"
 
         m3gnet = call_mcp_tool(
             process,
@@ -82,7 +81,7 @@ def test_mlip_exposes_new_runtime_root_and_blocks_unverified_mace_matgl() -> Non
             {"model": "m3gnet"},
             3,
         )
-        assert m3gnet["status"] == "blocked"
+        assert m3gnet["status"] == "ok"
         assert m3gnet["model"] == "matgl"
         assert m3gnet["weight_ref"] == "m3gnet-mp-2021.2.8-pes"
     finally:
