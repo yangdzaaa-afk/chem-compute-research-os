@@ -7,6 +7,10 @@ from chem_compute_vasp.modeling.adsorption import (
     place_adsorbate_candidate,
 )
 from chem_compute_vasp.modeling.common import LocalModelCandidate, ModelingRequestBase
+from chem_compute_vasp.modeling.adapters import (
+    VaspStructureInputs,
+    snapshot_to_vasp_structure_inputs,
+)
 from chem_compute_vasp.modeling.defects import DefectModelingRequest, enumerate_defect_candidates
 from chem_compute_vasp.modeling.elastic import (
     ElasticAnalysisRequest,
@@ -102,6 +106,7 @@ __all__ = [
     "SlabModelingRequest",
     "SupercellModelingRequest",
     "VaspReevaluationHandoff",
+    "VaspStructureInputs",
     "analyze_elastic_stress_strain",
     "analyze_phonon_force_set",
     "build_elastic_strain_candidates",
@@ -125,4 +130,5 @@ __all__ = [
     "rank_candidates",
     "run_genetic_search",
     "serialize_genetic_search_session",
+    "snapshot_to_vasp_structure_inputs",
 ]

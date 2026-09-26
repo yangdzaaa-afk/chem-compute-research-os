@@ -53,6 +53,7 @@ from chem_compute_vasp.modeling import (
     rank_candidates,
     run_genetic_search,
     serialize_genetic_search_session,
+    snapshot_to_vasp_structure_inputs,
 )
 
 
@@ -659,3 +660,24 @@ def test_calculator_preoptimization_records_model_provenance_and_vasp_handoff_ga
         preflight_passed=True,
     )
     assert ready.admission_status == "ready_for_submission_service"
+
+
+def test_preoptimized_snapshot_binds_to_vasp_structure_contracts() -> None:
+    source = _cu_bulk()
+    inputs = snapshot_to_vasp_structure_inputs(source)
+
+    assert inputs.coordinate_mode == "direct"
+    assert inputs.coordinate_set.source_ref == inputs.canonical_structure.ref()
+    assert inputs.coordinate_set.coordinate_set_id == f"coordinates.vasp.{source.content_sha256}"
+    assert inputs.canonical_structure.source_metadata["source_structure_sha256"] == (
+        source.content_sha256
+    )
+    assert len(inputs.selective_dynamics_flags) == len(source.species)
+    assert all(flag == (True, True, True) for flag in inputs.selective_dynamics_flags)
+
+
+def test_preoptimized_snapshot_rejects_nonperiodic_vasp_re_evaluation() -> None:
+    source = _cu_bulk().model_copy(update={"pbc": (True, True, False)})
+
+    with pytest.raises(ValueError, match="fully periodic"):
+        snapshot_to_vasp_structure_inputs(source)
