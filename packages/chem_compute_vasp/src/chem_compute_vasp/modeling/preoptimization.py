@@ -107,7 +107,10 @@ class LocalASEPreoptimizationBackend:
             max_force_ev_per_angstrom=float(abs(forces).max()) if len(forces) else 0.0,
             converged=bool(result.metadata.get("converged", False)),
             steps=int(result.metadata.get("steps", 0)),
-            warnings=(*result.warnings, "preoptimization_is_candidate_screening_and_not_vasp_evidence"),
+            warnings=(
+                *result.warnings,
+                "preoptimization_is_candidate_screening_and_not_vasp_evidence",
+            ),
         )
 
 
@@ -119,10 +122,17 @@ def preoptimize_candidates(
     request.validate_decisions()
     if backend is None:
         raise ValueError("an explicit preoptimization backend is required")
-    records = tuple(backend.optimize(candidate.structure, request) for candidate in request.candidates)
+    records = tuple(
+        backend.optimize(candidate.structure, request) for candidate in request.candidates
+    )
     if any(record.model_weights_sha256 != request.model_weights_sha256 for record in records):
         raise ValueError("preoptimization backend returned mismatched model provenance")
-    return tuple(sorted(records, key=lambda item: (item.energy_ev is None, item.energy_ev or 0.0, item.candidate_id)))
+    return tuple(
+        sorted(
+            records,
+            key=lambda item: (item.energy_ev is None, item.energy_ev or 0.0, item.candidate_id),
+        )
+    )
 
 
 class VaspReevaluationHandoff(BaseModel):
@@ -202,6 +212,15 @@ def build_vasp_reevaluation_handoff(
     submission_ref: str | None = None,
     preflight_passed: bool = False,
 ) -> VaspReevaluationHandoff:
+    context = record.decision_context
+    context.require_decision_consumption(EngineFamily.VASP)
+    context.validate_engine_bindings(
+        research_decision_package_ref=research_decision_package_ref,
+        method_decision_ref=method_decision_ref,
+        modeling_decision_ref=modeling_decision_ref,
+        parameter_decision_set_refs=parameter_decision_set_refs,
+        task_graph_ref=task_graph_ref,
+    )
     blockers: list[str] = []
     if not preflight_passed:
         blockers.append("vasp_final_input_preflight_required")

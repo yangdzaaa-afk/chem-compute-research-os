@@ -4,6 +4,8 @@ import importlib.util
 
 import pytest
 from chem_compute_core.contracts import (
+    EngineFamily,
+    MethodProfile,
     ScientificDecisionBinding,
     ScientificDecisionConsumption,
     ScientificDecisionContext,
@@ -38,6 +40,7 @@ from chem_compute_vasp.modeling import (
     build_slab_candidate,
     build_supercell_candidate,
     build_vasp_reevaluation_handoff,
+    build_vasp_reevaluation_rendering_request,
     calculate_defect_formation_energy,
     deserialize_genetic_search_session,
     enumerate_adsorbate_candidates,
@@ -56,6 +59,8 @@ from chem_compute_vasp.modeling import (
     snapshot_to_vasp_structure_inputs,
 )
 
+from chem_compute_vasp import VaspKpointsSpec, VaspPotcarPolicyManifest, render_vasp_input_bundle
+
 
 def _binding(kind: str, ref: str, payload: dict) -> ScientificDecisionBinding:
     return ScientificDecisionBinding(
@@ -67,7 +72,13 @@ def _binding(kind: str, ref: str, payload: dict) -> ScientificDecisionBinding:
     )
 
 
-def _context() -> ScientificDecisionContext:
+def _context(
+    *,
+    method_profile_ref: str = "pbe",
+    modeling_structure_refs: list[str] | None = None,
+    parameter_domain: str = "structure",
+    parameter_values: dict[str, object] | None = None,
+) -> ScientificDecisionContext:
     workflow = "workflow-1"
     method = _binding(
         "method_decision",
@@ -75,13 +86,17 @@ def _context() -> ScientificDecisionContext:
         {
             "method_decision_id": "method-1",
             "selected_workflow_ref": workflow,
-            "method_profile_ref": "pbe",
+            "method_profile_ref": method_profile_ref,
         },
     )
     modeling = _binding(
         "modeling_decision",
         "modeling-1",
-        {"modeling_decision_id": "modeling-1", "selected_workflow_ref": workflow},
+        {
+            "modeling_decision_id": "modeling-1",
+            "selected_workflow_ref": workflow,
+            **({"structure_refs": modeling_structure_refs} if modeling_structure_refs else {}),
+        },
     )
     parameter = _binding(
         "parameter_decision_set",
@@ -89,8 +104,8 @@ def _context() -> ScientificDecisionContext:
         {
             "parameter_decision_set_id": "parameter-1",
             "selected_workflow_ref": workflow,
-            "domain": "structure",
-            "parameter_values": {"surface_model": "candidate"},
+            "domain": parameter_domain,
+            "parameter_values": parameter_values or {"surface_model": "candidate"},
         },
     )
     research = _binding(
@@ -554,8 +569,10 @@ def test_ase_genetic_search_is_seeded_resumable_and_model_provenance_bound() -> 
         fitness_model_version="2024.01",
         fitness_model_sha256="a" * 64,
     )
+
     def score(snapshot: LocalStructureSnapshot) -> float:
         return float(snapshot.fractional_coordinates[0][0])
+
     session = run_genetic_search(request, fitness=score)
     restored = deserialize_genetic_search_session(serialize_genetic_search_session(session))
     assert restored.checkpoint_sha256 == session.checkpoint_sha256
@@ -621,7 +638,9 @@ def test_calculator_preoptimization_records_model_provenance_and_vasp_handoff_ga
         request_id="preopt-1",
         decision_context=_context(),
         candidates=(candidate,),
-        calculator_spec=CalculatorSpec(calculator_ref="ase.EMT", distribution="ase", version="3.29.0"),
+        calculator_spec=CalculatorSpec(
+            calculator_ref="ase.EMT", distribution="ase", version="3.29.0"
+        ),
         model_ref="ase-emt-test",
         model_version="3.29.0",
         model_weights_sha256="c" * 64,
@@ -661,6 +680,153 @@ def test_calculator_preoptimization_records_model_provenance_and_vasp_handoff_ga
         preflight_passed=True,
     )
     assert ready.admission_status == "ready_for_submission_service"
+
+
+def test_vasp_reevaluation_rendering_binds_preoptimized_bytes_and_decisions() -> None:
+    source = _cu_bulk()
+    candidate = LocalModelCandidate.issue(
+        candidate_id="candidate-reeval",
+        operation="ga",
+        source_structure_ref="ga-reeval",
+        structure=source,
+        decision_context=_context(),
+        algorithm_id="test",
+        algorithm_version="1",
+        input_payload={"source": source.payload()},
+    )
+    preopt_request = PreoptimizationRequest(
+        request_id="preopt-reeval",
+        decision_context=_context(),
+        candidates=(candidate,),
+        calculator_spec=CalculatorSpec(
+            calculator_ref="ase.EMT", distribution="ase", version="3.29.0"
+        ),
+        model_ref="ase-emt-test",
+        model_version="3.29.0",
+        model_weights_sha256="d" * 64,
+        max_steps=1,
+    )
+    from ase.calculators.emt import EMT
+
+    record = preoptimize_candidates(
+        preopt_request,
+        backend=LocalASEPreoptimizationBackend(EMT),
+    )[0]
+    canonical_id = f"canonical.vasp.{record.optimized_structure.content_sha256}"
+    decision_context = _context(
+        method_profile_ref="vasp.test@1.0.0",
+        modeling_structure_refs=[canonical_id],
+        parameter_domain="vasp",
+        parameter_values={
+            "incar.ENCUT": 400,
+            "parameter.vasp.kpoints": {
+                "mode": "gamma",
+                "mesh": [1, 1, 1],
+                "shift": [0.0, 0.0, 0.0],
+            },
+        },
+    )
+    record = record.model_copy(update={"decision_context": decision_context})
+    method_profile = MethodProfile(
+        profile_id="vasp.test",
+        version="1.0.0",
+        engine_family=EngineFamily.VASP,
+        software_versions=["fixture"],
+        parameters={"functional": "PBE"},
+        convergence={"energy": "fixture"},
+        validator_gate_ids=["fixture"],
+        citation_refs=["fixture"],
+        known_limitations=["fixture"],
+    )
+    request = build_vasp_reevaluation_rendering_request(
+        record=record,
+        render_id="vasp-reeval.render-1",
+        method_profile=method_profile,
+        potcar_policy=VaspPotcarPolicyManifest(
+            policy_ref="potcar.fixture",
+            element_order=["Cu"],
+            potential_refs=["Cu.fixture"],
+            content_hashes=["sha256:" + "e" * 64],
+        ),
+        potcar_content_sha256="f" * 64,
+        potcar_byte_length=1,
+        incar_tags={},
+        kpoints=VaspKpointsSpec(mode="gamma", mesh=(1, 1, 1), shift=(0.0, 0.0, 0.0)),
+        canonical_object_id=canonical_id,
+    )
+    receipt = render_vasp_input_bundle(request)
+
+    assert request.decision_context == decision_context
+    assert receipt.decision_bound_input_manifest is not None
+    bindings = {item.relative_path: item for item in receipt.decision_bound_input_manifest.files}
+    for rendered in receipt.rendered_files:
+        binding = bindings[rendered.relative_path]
+        assert binding.content_sha256 == rendered.content_sha256
+        assert binding.byte_length == len(rendered.content.encode("utf-8"))
+    assert bindings["POSCAR"].content_sha256 == next(
+        item.content_sha256 for item in receipt.rendered_files if item.relative_path == "POSCAR"
+    )
+    assert bindings["POTCAR"].content_sha256 == "f" * 64
+    assert bindings["POTCAR"].byte_length == 1
+
+    tampered = request.model_copy(
+        update={"potcar_content_sha256": "0" * 64, "potcar_byte_length": 2}
+    )
+    tampered_receipt = render_vasp_input_bundle(tampered)
+    assert tampered_receipt.decision_bound_input_manifest is not None
+    assert (
+        tampered_receipt.decision_bound_input_manifest.candidate_sha256
+        != receipt.decision_bound_input_manifest.candidate_sha256
+    )
+
+
+def test_vasp_reevaluation_handoff_rejects_decision_reference_drift() -> None:
+    source = _cu_bulk()
+    candidate = LocalModelCandidate.issue(
+        candidate_id="candidate-drift",
+        operation="ga",
+        source_structure_ref="ga-drift",
+        structure=source,
+        decision_context=_context(),
+        algorithm_id="test",
+        algorithm_version="1",
+        input_payload={"source": source.payload()},
+    )
+    request = PreoptimizationRequest(
+        request_id="preopt-drift",
+        decision_context=_context(),
+        candidates=(candidate,),
+        calculator_spec=CalculatorSpec(
+            calculator_ref="ase.EMT", distribution="ase", version="3.29.0"
+        ),
+        model_ref="ase-emt-test",
+        model_version="3.29.0",
+        model_weights_sha256="1" * 64,
+        max_steps=1,
+    )
+    from ase.calculators.emt import EMT
+
+    record = preoptimize_candidates(request, backend=LocalASEPreoptimizationBackend(EMT))[0]
+    with pytest.raises(ValueError, match="decision_context research package does not match"):
+        build_vasp_reevaluation_handoff(
+            record=record,
+            vasp_render_id="render-drift",
+            task_graph_ref="graph-1",
+            research_decision_package_ref="tampered-rdp",
+            method_decision_ref="method-1",
+            modeling_decision_ref="modeling-1",
+            parameter_decision_set_refs=("parameter-1",),
+        )
+    with pytest.raises(ValueError, match="decision_context task graph does not match"):
+        build_vasp_reevaluation_handoff(
+            record=record,
+            vasp_render_id="render-drift",
+            task_graph_ref="tampered-graph",
+            research_decision_package_ref="rdp-1",
+            method_decision_ref="method-1",
+            modeling_decision_ref="modeling-1",
+            parameter_decision_set_refs=("parameter-1",),
+        )
 
 
 def test_preoptimized_snapshot_binds_to_vasp_structure_contracts() -> None:
