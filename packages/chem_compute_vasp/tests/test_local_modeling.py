@@ -21,11 +21,14 @@ from chem_compute_vasp.modeling import (
     ElasticStrainRequest,
     GeneticSearchRequest,
     GeometryOptimizationRequest,
+    LocalASEPreoptimizationBackend,
+    LocalModelCandidate,
     LocalStructureSnapshot,
     NebInterpolationRequest,
     NebOptimizationRequest,
     PhononAnalysisRequest,
     PhononDisplacementRequest,
+    PreoptimizationRequest,
     SlabModelingRequest,
     SupercellModelingRequest,
     analyze_elastic_stress_strain,
@@ -34,6 +37,7 @@ from chem_compute_vasp.modeling import (
     build_phonon_displacements,
     build_slab_candidate,
     build_supercell_candidate,
+    build_vasp_reevaluation_handoff,
     calculate_defect_formation_energy,
     deserialize_genetic_search_session,
     enumerate_adsorbate_candidates,
@@ -45,6 +49,7 @@ from chem_compute_vasp.modeling import (
     optimize_geometry_candidate,
     optimize_neb_path,
     place_adsorbate_candidate,
+    preoptimize_candidates,
     rank_candidates,
     run_genetic_search,
     serialize_genetic_search_session,
@@ -597,3 +602,60 @@ def test_ase_genetic_search_rejects_tampered_checkpoint() -> None:
     payload["model_provenance"]["model_ref"] = "tampered"
     with pytest.raises(ValueError, match="checkpoint hash mismatch"):
         deserialize_genetic_search_session(json.dumps(payload).encode("utf-8"))
+
+
+def test_calculator_preoptimization_records_model_provenance_and_vasp_handoff_gate() -> None:
+    source = _cu_bulk()
+    candidate = LocalModelCandidate.issue(
+        candidate_id="candidate-1",
+        operation="ga",
+        source_structure_ref="ga-1",
+        structure=source,
+        decision_context=_context(),
+        algorithm_id="test",
+        algorithm_version="1",
+        input_payload={"source": source.payload()},
+    )
+    request = PreoptimizationRequest(
+        request_id="preopt-1",
+        decision_context=_context(),
+        candidates=(candidate,),
+        calculator_spec=CalculatorSpec(calculator_ref="ase.EMT", distribution="ase", version="3.29.0"),
+        model_ref="ase-emt-test",
+        model_version="3.29.0",
+        model_weights_sha256="c" * 64,
+        max_steps=2,
+    )
+    from ase.calculators.emt import EMT
+
+    records = preoptimize_candidates(
+        request,
+        backend=LocalASEPreoptimizationBackend(EMT),
+    )
+    assert records[0].model_weights_sha256 == "c" * 64
+    assert records[0].qualification_ceiling == "engineering_validation"
+    blocked = build_vasp_reevaluation_handoff(
+        record=records[0],
+        vasp_render_id="render-1",
+        task_graph_ref="graph-1",
+        research_decision_package_ref="rdp-1",
+        method_decision_ref="method-1",
+        modeling_decision_ref="modeling-1",
+        parameter_decision_set_refs=("parameter-1",),
+    )
+    assert blocked.admission_status == "blocked"
+    assert "vasp_final_input_preflight_required" in blocked.blockers
+    ready = build_vasp_reevaluation_handoff(
+        record=records[0],
+        vasp_render_id="render-1",
+        task_graph_ref="graph-1",
+        research_decision_package_ref="rdp-1",
+        method_decision_ref="method-1",
+        modeling_decision_ref="modeling-1",
+        parameter_decision_set_refs=("parameter-1",),
+        final_input_approval_ref="approval-1",
+        submission_locator="/controlled/task-1",
+        submission_ref="submission-1",
+        preflight_passed=True,
+    )
+    assert ready.admission_status == "ready_for_submission_service"

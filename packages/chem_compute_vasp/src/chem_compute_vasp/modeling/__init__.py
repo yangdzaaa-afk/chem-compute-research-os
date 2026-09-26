@@ -15,6 +15,11 @@ from chem_compute_vasp.modeling.elastic import (
     analyze_elastic_stress_strain,
     build_elastic_strain_candidates,
 )
+from chem_compute_vasp.modeling.formation_energy import (
+    DefectFormationEnergyRequest,
+    DefectFormationEnergyResult,
+    calculate_defect_formation_energy,
+)
 from chem_compute_vasp.modeling.genetic_search import (
     GeneticCandidateRecord,
     GeneticSearchRequest,
@@ -23,11 +28,6 @@ from chem_compute_vasp.modeling.genetic_search import (
     persist_genetic_search_session,
     run_genetic_search,
     serialize_genetic_search_session,
-)
-from chem_compute_vasp.modeling.formation_energy import (
-    DefectFormationEnergyRequest,
-    DefectFormationEnergyResult,
-    calculate_defect_formation_energy,
 )
 from chem_compute_vasp.modeling.neb import (
     NebInterpolationRequest,
@@ -49,6 +49,14 @@ from chem_compute_vasp.modeling.phonon import (
     PhononDisplacementRequest,
     analyze_phonon_force_set,
     build_phonon_displacements,
+)
+from chem_compute_vasp.modeling.preoptimization import (
+    LocalASEPreoptimizationBackend,
+    PreoptimizationRecord,
+    PreoptimizationRequest,
+    VaspReevaluationHandoff,
+    build_vasp_reevaluation_handoff,
+    preoptimize_candidates,
 )
 from chem_compute_vasp.modeling.search import CrystalSearchRequest, generate_crystal_candidates
 from chem_compute_vasp.modeling.slab import (
@@ -76,10 +84,11 @@ __all__ = [
     "ElasticAnalysisRequest",
     "ElasticAnalysisResult",
     "ElasticStrainRequest",
-    "GeometryOptimizationRequest",
     "GeneticCandidateRecord",
     "GeneticSearchRequest",
     "GeneticSearchSession",
+    "GeometryOptimizationRequest",
+    "LocalASEPreoptimizationBackend",
     "LocalModelCandidate",
     "LocalStructureSnapshot",
     "ModelingRequestBase",
@@ -88,15 +97,20 @@ __all__ = [
     "PhononAnalysisRequest",
     "PhononAnalysisResult",
     "PhononDisplacementRequest",
+    "PreoptimizationRecord",
+    "PreoptimizationRequest",
     "SlabModelingRequest",
     "SupercellModelingRequest",
+    "VaspReevaluationHandoff",
     "analyze_elastic_stress_strain",
     "analyze_phonon_force_set",
     "build_elastic_strain_candidates",
     "build_phonon_displacements",
     "build_slab_candidate",
     "build_supercell_candidate",
+    "build_vasp_reevaluation_handoff",
     "calculate_defect_formation_energy",
+    "deserialize_genetic_search_session",
     "enumerate_adsorbate_candidates",
     "enumerate_adsorption_sites",
     "enumerate_defect_candidates",
@@ -105,10 +119,10 @@ __all__ = [
     "interpolate_neb_candidates",
     "optimize_geometry_candidate",
     "optimize_neb_path",
-    "place_adsorbate_candidate",
-    "rank_candidates",
-    "deserialize_genetic_search_session",
     "persist_genetic_search_session",
+    "place_adsorbate_candidate",
+    "preoptimize_candidates",
+    "rank_candidates",
     "run_genetic_search",
     "serialize_genetic_search_session",
 ]

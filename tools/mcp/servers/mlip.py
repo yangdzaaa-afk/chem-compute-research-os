@@ -21,7 +21,7 @@ from servers.authorization import validate_authorization_ticket_scope
 
 REMOTE_RUNTIME_ROOT = os.environ.get("CHEM_MLIP_RUNTIME_ROOT", "/home/gengzi/apps/mlip_runtime")
 REMOTE_PROJECT_ROOT = os.environ.get("CHEM_REMOTE_PROJECT_ROOT", "/home/gengzi/yzw")
-REMOTE_MLIP_ROOT = os.environ.get("CHEM_MLIP_REMOTE_ROOT", f"{REMOTE_PROJECT_ROOT}/mlip")
+REMOTE_MLIP_ROOT = os.environ.get("CHEM_MLIP_REMOTE_ROOT", f"{REMOTE_RUNTIME_ROOT}/runs")
 EVIDENCE_BOUNDARY = (
     "MLIP prescreen/developer-tool evidence only; never final DFT, product artifact "
     "promotion, accepted scientific result, or claim-release evidence."
@@ -425,7 +425,11 @@ def mlip_relax_short(arguments: JsonDict) -> JsonDict:
     selection = mlip_select_model_weight(arguments)
     if selection["status"] != "ok":
         return selection
-    script = f"{REMOTE_RUNTIME_ROOT}/scripts/mlip_relax_short.py"
+    script = (
+        f"{REMOTE_RUNTIME_ROOT}/scripts/mlip_relax_dispatch.py"
+        if selection["model"] in {"mace", "matgl"}
+        else f"{REMOTE_RUNTIME_ROOT}/scripts/mlip_relax_short.py"
+    )
     steps = _bounded_int(arguments.get("steps"), default=20, minimum=0, maximum=50)
     fmax = _bounded_float(arguments.get("fmax"), default=0.08, minimum=0.001, maximum=1.0)
     remote_args = [
