@@ -1,0 +1,4 @@
+interface:
+  display_name: "Chem Real Compute"
+  short_description: "Coordinate Chem Compute real execution through authorization, lifecycle, remote, artifact, parser, and qualification gates."
+  default_prompt: "Use Chem real-compute orchestration to plan or audit this execution path and list missing MCP gates instead of bypassing them."

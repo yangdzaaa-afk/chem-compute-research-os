@@ -1,0 +1,167 @@
+---
+name: chem-real-compute-orchestration
+description: Use when coordinating Chem Compute real execution across MCP tools, SSH, SLURM, remote transfer, VASP, Gaussian, MD, ML, or authorization boundaries.
+---
+
+# Chem Real Compute Orchestration
+
+## Core Rule
+
+Use this skill to coordinate real compute across Chem Compute MCP tools. It is the cross-engine guardrail that prevents skills, MCP calls, shell commands, parser results, and scheduler states from bypassing authorization, provenance, evidence, or scientific acceptance boundaries.
+
+Normal invocation is through the `chem-compute` router. Direct domain MCP servers are diagnostic-only entrypoints. Every execution path must carry a durable authority context with `ResearchDecisionPackage`, `MethodDecision`, `ModelingDecision`, `ParameterDecisionSet`, `TaskCenter` admission, and `StateCenter` snapshot/hash references. Missing or unreadable persisted authority is a hard blocker.
+
+The router `decision_context` must include `research_decision_package_ref`, `method_decision_ref`, `modeling_decision_ref`, non-empty `parameter_decision_set_refs`, `task_center_admission_ref`, `state_center_snapshot_ref`, and a 64-hex `state_center_snapshot_sha256`.
+
+This skill applies before any real:
+
+- SSH command
+- SLURM/PBS submit, cancel, or cleanup
+- VASP, Gaussian, MD, ML training, or queue execution
+- remote file mutation or artifact transfer
+- database, object-store, vector-store, or queue-worker side effect
+
+## Mandatory Authorization Packet
+
+Before side effects, require a record with:
+
+| Field | Requirement |
+|---|---|
+| purpose | Why this run is needed |
+| operator | Human/operator identity |
+| code version | commit or explicit working-tree state |
+| runner profile | local/remote/cluster target |
+| allowed commands | exact commands or templates |
+| resource budget | walltime, CPU/GPU/node/storage limits |
+| expected artifacts | files and roles |
+| stop condition | budget, safety, error, or scope cutoff |
+| audit destination | registry or authorization record |
+
+Use `chem-authorization.authorization_create_ticket`, `authorization_check_ticket`, `authorization_side_effect_preview`, and `authorization_record_execution` when available.
+
+## Cross-Engine Lifecycle
+
+Every real run must move through this lifecycle:
+
+```text
+planned
+prepared
+authorized
+staged
+submitted
+running
+scheduler_completed
+collected
+parsed
+qualified
+recorded
+blocked
+failed
+cancelled
+```
+
+The lifecycle is a developer/operator coordination view, not product TaskCenter/StateCenter.
+
+## Required MCP Pattern
+
+| Stage | Required behavior | Common MCP surfaces |
+|---|---|---|
+| plan | Identify engine, family, decision refs, expected artifacts, budget | `chem-compute` router, engine profile tools |
+| prepare | Run engine-specific source/input/readiness gates | `chem-structure`, `chem-vasp`, `chem-gaussian`, `chem-md-engine`, `chem-mlip` |
+| authorize | Create/check ticket and preview side effects | `chem-authorization` |
+| stage | Package and transfer inputs with manifests | `chem-remote-transfer` |
+| submit | Use engine-specific authorized submit only | `chem-vasp`, `chem-remote-cluster`, Gaussian submit tools |
+| monitor | Check scheduler plus engine progress files | `chem-remote-cluster` |
+| collect | Collect artifacts with hashes/manifests | `chem-remote-transfer` |
+| parse | Use engine parser tools or mature parser adapters | engine MCP tools |
+| qualify | Run result/scientific gates separate from parsing | engine qualification tools |
+| record | Record commands, job IDs, artifacts, status, usage, outcome | `chem-authorization`, compute run registry |
+
+## Missing MCP Means Acceptance Gap
+
+When a runbook needs a tool or gate that does not exist, do not work around it. Emit this shape:
+
+```json
+{
+  "gap_type": "mcp_acceptance_gap",
+  "engine": "vasp|gaussian|md|ml",
+  "lifecycle_stage": "prepared|authorized|submitted|collected|parsed|qualified",
+  "missing_tool_or_gate": "tool_name",
+  "required_behavior": "Concrete behavior needed before this step can be considered safe.",
+  "candidate_test": "test_name"
+}
+```
+
+These gaps define the next MCP optimization batch. A skill can mention future tools, but it must not pretend those tools already exist.
+
+## Engine-Specific Entry Skills
+
+Use the engine runbook after this cross-engine skill:
+
+| Engine | Use skill |
+|---|---|
+| VASP | `chem-vasp-real-compute-runbook` |
+| Gaussian | `chem-gaussian-real-compute-runbook` |
+| MD | Use this orchestration skill plus current `chem-md-engine` / `chem-md-analysis` readiness gates |
+| ML/MLIP | Use this orchestration skill plus `chem-mlip`; predictions remain screening evidence |
+
+## Real-Compute Stop Conditions
+
+Stop immediately when any of these appear:
+
+- no authorization ticket
+- command outside ticket scope
+- remote target/account/project mismatch
+- budget or walltime exceeded
+- requested operation deletes artifacts, cleans scratch, cancels jobs, or mutates shared data without explicit authorization
+- missing decision refs for final-ish scientific inputs
+- missing artifact manifest or checksum after transfer
+- parser success being used as scientific acceptance
+- POTCAR content exposure
+- credentials or secrets appear in output
+
+## Status Language
+
+Use precise status language:
+
+| Do say | Do not say |
+|---|---|
+| `scheduler_completed` | `scientifically successful` |
+| `parser_success=true` | `validated result` |
+| `result_qualification_gate=PASS` | `publication ready` |
+| `mlip_screening` | `final DFT evidence` |
+| `authorization_ticket_valid=true` | `safe forever` |
+
+Default final statement for real-compute tool results:
+
+```text
+This is MCP/operator execution evidence only. It does not promote capability maturity, release a scientific claim, or make the result publication-ready.
+```
+
+## Recommended First MCP Optimization Targets
+
+Use gaps from runbooks to drive implementation order:
+
+1. `vasp_parameter_reason_coverage`
+2. `gaussian_parameter_reason_coverage`
+3. `chem_compute_real_run_plan`
+4. `chem_compute_real_run_preflight`
+5. `chem_compute_real_run_status`
+6. `vasp_neb_input_consistency_gate`
+7. parser backend receipts with `pymatgen`, `py4vasp`, or `cclib`
+8. optional backend probes for `atomate2/jobflow/custodian`
+9. isolated MLIP backend profiles for MACE, MatGL, and FairChem
+
+## Output Standard
+
+When using this skill, return:
+
+- selected engine and task family
+- lifecycle stage reached
+- authorization ticket status
+- side effects executed or blocked
+- MCP tools called or missing
+- artifact/manifest/hash status
+- parser and qualification status
+- explicit remaining gaps
+- explicit statement that no claim release or capability promotion occurred unless product gates prove it

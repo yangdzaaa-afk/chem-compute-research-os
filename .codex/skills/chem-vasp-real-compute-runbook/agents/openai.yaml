@@ -1,0 +1,4 @@
+interface:
+  display_name: "Chem VASP Runbook"
+  short_description: "Gate VASP real compute through Chem Compute MCP authorization, input, monitor, collect, parse, and qualification steps."
+  default_prompt: "Use the Chem VASP real-compute runbook to prepare or audit this VASP run without bypassing authorization or evidence gates."
