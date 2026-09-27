@@ -372,7 +372,7 @@ def test_source_entrypoint_configures_one_persistent_authority_profile(
 
     evidence_root = tmp_path / "evidence"
     evidence_root.mkdir()
-    authority_db = tmp_path / "authority.sqlite3"
+    authority_db = evidence_root / "authority.sqlite3"
     monkeypatch.setenv("CHEM_COMPUTE_AUTHORITY_DB", str(authority_db))
     monkeypatch.setenv("CHEM_COMPUTE_EVIDENCE_ROOT", str(evidence_root))
     mcp_server.configure_decision_authority_resolver(None)
@@ -1051,7 +1051,9 @@ def test_compute_router_reads_real_sqlite_authority_after_resolver_rebuild(
         )
     )
     explanation = build_state_explanation(transition)
-    database_path = tmp_path / "authority.sqlite3"
+    evidence_root = tmp_path / "evidence"
+    evidence_root.mkdir()
+    database_path = evidence_root / "authority.sqlite3"
     write_store = SqliteDurableStateStore(database_path=database_path)
     decision_authority = DecisionAuthorityResolver(store=write_store)
     for kind, decision in (
@@ -1116,8 +1118,6 @@ def test_compute_router_reads_real_sqlite_authority_after_resolver_rebuild(
     import execution_authority
 
     try:
-        evidence_root = tmp_path / "evidence"
-        evidence_root.mkdir()
         monkeypatch.setenv("CHEM_COMPUTE_AUTHORITY_DB", str(database_path))
         monkeypatch.setenv("CHEM_COMPUTE_EVIDENCE_ROOT", str(evidence_root))
         mcp_server.configure_decision_authority_resolver(None)
