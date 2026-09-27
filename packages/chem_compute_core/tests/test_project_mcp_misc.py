@@ -172,6 +172,7 @@ def test_authorization_mcp_rejects_unconfigured_installed_default_root(tmp_path:
         "authorization",
         env_overrides={
             "CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT": "",
+            "CHEM_COMPUTE_PROJECT_ROOT": "",
             "CHEM_COMPUTE_INSTALL_ROOT": str(runtime_root),
         },
     )
@@ -368,7 +369,9 @@ def test_authorization_profile_returns_structured_missing_root_error(tmp_path: P
         process.kill()
 
 
-def test_authorization_default_ticket_root_is_initialized_under_evidence_root(tmp_path: Path) -> None:
+def test_authorization_default_ticket_root_is_initialized_under_evidence_root(
+    tmp_path: Path,
+) -> None:
     evidence_root = tmp_path / "evidence"
     evidence_root.mkdir()
     process = start_mcp_server(
@@ -399,6 +402,41 @@ def test_authorization_default_ticket_root_is_initialized_under_evidence_root(tm
         assert created["status"] == "ok"
     finally:
         process.kill()
+
+
+def test_authorization_implicit_roots_are_isolated_by_project_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tools.mcp.servers import authorization
+
+    project_a = tmp_path / "project-a"
+    project_b = tmp_path / "project-b"
+    project_a.mkdir()
+    project_b.mkdir()
+    monkeypatch.delenv("CHEM_COMPUTE_EVIDENCE_ROOT", raising=False)
+    monkeypatch.delenv("CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT", raising=False)
+    monkeypatch.setenv("CHEM_COMPUTE_PROJECT_ROOT", str(project_a))
+
+    root_a, policy_a = authorization.configured_approved_ticket_root()
+    assert root_a == project_a / ".chem-compute" / "evidence" / "authorization_tickets"
+    assert policy_a
+    created = authorization.authorization_create_ticket(
+        ticket_arguments(root_a, ticket_id="PROJECT-A-TICKET")
+    )
+    ticket_path = Path(str(created["ticket_path"]))
+
+    monkeypatch.setenv("CHEM_COMPUTE_PROJECT_ROOT", str(project_b))
+    root_b, policy_b = authorization.configured_approved_ticket_root()
+    assert root_b == project_b / ".chem-compute" / "evidence" / "authorization_tickets"
+    assert policy_b != policy_a
+    with pytest.raises(authorization.AuthorizationTicketRootPolicyError) as error:
+        authorization.authorization_check_ticket(
+            {
+                "ticket_path": str(ticket_path),
+                "command": "hostname",
+            }
+        )
+    assert error.value.code == "authorization_ticket_path_out_of_scope"
 
 
 def test_authorization_record_execution_rejects_expired_ticket(tmp_path: Path) -> None:

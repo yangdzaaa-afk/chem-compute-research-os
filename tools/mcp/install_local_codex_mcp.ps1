@@ -3,8 +3,8 @@ param(
     [string]$RepoRoot = "",
     [string]$ConfigPath = (Join-Path -Path $env:USERPROFILE -ChildPath ".codex\config.toml"),
     [string]$ProtocolPython = "",
-    [string]$EvidenceRoot = $env:CHEM_COMPUTE_EVIDENCE_ROOT,
-    [string]$AuthorizationTicketRoot = $env:CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT,
+    [string]$EvidenceRoot = "",
+    [string]$AuthorizationTicketRoot = "",
     [string]$ExpectedConfigSha256 = "",
     [ValidateSet("full", "router", "hybrid")]
     [string]$ConfigProfile = "router",
@@ -341,6 +341,36 @@ if ($ExpectedConfigSha256) {
     }
 }
 
+$ConfiguredAuthorizationTicketRoot = ""
+$ConfiguredEvidenceRoot = ""
+if ($EvidenceRoot) {
+    $ConfiguredEvidenceRoot = [System.IO.Path]::GetFullPath($EvidenceRoot)
+    if (-not (Test-Path -LiteralPath $ConfiguredEvidenceRoot -PathType Container)) {
+        throw "Evidence root must be an existing directory: $ConfiguredEvidenceRoot"
+    }
+    $evidenceRootItem = Get-Item -LiteralPath $ConfiguredEvidenceRoot -Force
+    if ($evidenceRootItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+        throw "Evidence root must not be a reparse point: $ConfiguredEvidenceRoot"
+    }
+}
+if ($AuthorizationTicketRoot) {
+    if (-not $EvidenceRoot) {
+        throw "Authorization ticket root requires an explicit EvidenceRoot so project roots cannot be shared accidentally"
+    }
+    $ConfiguredAuthorizationTicketRoot = [System.IO.Path]::GetFullPath($AuthorizationTicketRoot)
+    if (-not (Test-Path -LiteralPath $ConfiguredAuthorizationTicketRoot -PathType Container)) {
+        throw "Authorization ticket root must be an existing directory: $ConfiguredAuthorizationTicketRoot"
+    }
+    $authorizationRootItem = Get-Item -LiteralPath $ConfiguredAuthorizationTicketRoot -Force
+    if ($authorizationRootItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+        throw "Authorization ticket root must not be a reparse point: $ConfiguredAuthorizationTicketRoot"
+    }
+    $evidenceRootPrefix = $ConfiguredEvidenceRoot.TrimEnd('\') + '\'
+    if (-not $ConfiguredAuthorizationTicketRoot.StartsWith($evidenceRootPrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "Authorization ticket root must be inside EvidenceRoot: $ConfiguredAuthorizationTicketRoot"
+    }
+}
+
 [System.IO.Directory]::CreateDirectory($CodexMcpRoot) | Out-Null
 [System.IO.Directory]::CreateDirectory($RuntimeRoot) | Out-Null
 Remove-LegacyBridgeLayout -Root $RuntimeRoot
@@ -392,29 +422,6 @@ if ($ProtocolPython) {
         throw "CHEM_COMPUTE_PROTOCOL_PYTHON does not exist"
     }
     $WrapperProtocolPythonExe = [System.IO.Path]::GetFullPath($env:CHEM_COMPUTE_PROTOCOL_PYTHON)
-}
-
-$ConfiguredAuthorizationTicketRoot = ""
-$ConfiguredEvidenceRoot = ""
-if ($EvidenceRoot) {
-    $ConfiguredEvidenceRoot = [System.IO.Path]::GetFullPath($EvidenceRoot)
-    if (-not (Test-Path -LiteralPath $ConfiguredEvidenceRoot -PathType Container)) {
-        throw "Evidence root must be an existing directory: $ConfiguredEvidenceRoot"
-    }
-    $evidenceRootItem = Get-Item -LiteralPath $ConfiguredEvidenceRoot -Force
-    if ($evidenceRootItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
-        throw "Evidence root must not be a reparse point: $ConfiguredEvidenceRoot"
-    }
-}
-if ($AuthorizationTicketRoot) {
-    $ConfiguredAuthorizationTicketRoot = [System.IO.Path]::GetFullPath($AuthorizationTicketRoot)
-    if (-not (Test-Path -LiteralPath $ConfiguredAuthorizationTicketRoot -PathType Container)) {
-        throw "Authorization ticket root must be an existing directory: $ConfiguredAuthorizationTicketRoot"
-    }
-    $authorizationRootItem = Get-Item -LiteralPath $ConfiguredAuthorizationTicketRoot -Force
-    if ($authorizationRootItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
-        throw "Authorization ticket root must not be a reparse point: $ConfiguredAuthorizationTicketRoot"
-    }
 }
 
 foreach ($server in $AllServers) {

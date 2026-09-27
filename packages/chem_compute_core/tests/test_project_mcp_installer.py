@@ -76,6 +76,8 @@ def test_local_codex_mcp_installer_router_profile_preserves_all_wrappers(
     assert "chem_mcp_server.py" in config_text
     assert "startup_timeout_sec = 120" in config_text
     assert "tool_timeout_sec = 300" in config_text
+    assert "CHEM_COMPUTE_EVIDENCE_ROOT" not in config_text
+    assert "CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT" not in config_text
     assert "enabled = false" not in config_text
     assert "[mcp_servers.chem-gaussian]" not in config_text
     assert "[mcp_servers.chem-vasp]" not in config_text
@@ -151,6 +153,52 @@ def test_local_codex_mcp_installer_defaults_to_router_profile(
     assert "startup_timeout_sec = 120" in config_text
     assert "tool_timeout_sec = 300" in config_text
     assert "enabled = false" not in config_text
+
+
+def test_local_codex_mcp_installer_rejects_ticket_root_outside_evidence_root(
+    tmp_path: Path,
+) -> None:
+    codex_mcp_root = tmp_path / "codex-mcp"
+    config_path = tmp_path / "config.toml"
+    evidence_root = tmp_path / "project-a" / "evidence"
+    ticket_root = tmp_path / "project-b" / "authorizations"
+    evidence_root.mkdir(parents=True)
+    ticket_root.mkdir(parents=True)
+    config_path.write_text("", encoding="utf-8")
+    protocol_python = _write_protocol_python(tmp_path)
+
+    result = subprocess.run(
+        [
+            "powershell.exe",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(ROOT / "tools" / "mcp" / "install_local_codex_mcp.ps1"),
+            "-CodexMcpRoot",
+            str(codex_mcp_root),
+            "-RepoRoot",
+            str(ROOT),
+            "-ConfigPath",
+            str(config_path),
+            "-ProtocolPython",
+            str(protocol_python),
+            "-EvidenceRoot",
+            str(evidence_root),
+            "-AuthorizationTicketRoot",
+            str(ticket_root),
+            "-UpdateConfig",
+        ],
+        cwd=ROOT,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    assert result.returncode != 0
+    assert "must be inside EvidenceRoot" in result.stderr
+    assert not (codex_mcp_root / "chem-compute-project-mcp").exists()
+    assert config_path.read_text(encoding="utf-8") == ""
 
 
 def test_local_codex_mcp_installer_embeds_protocol_python_in_wrappers(

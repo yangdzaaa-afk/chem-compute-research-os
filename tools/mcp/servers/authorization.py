@@ -30,6 +30,7 @@ except ImportError:  # Installed MCP imports servers as top-level modules.
 DEFAULT_TICKET_ROOT = PROJECT_ROOT / "examples" / "compute_authorizations"
 AUTHORIZATION_TICKET_ROOT_ENV = "CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT"
 EVIDENCE_ROOT_ENV = "CHEM_COMPUTE_EVIDENCE_ROOT"
+PROJECT_ROOT_ENV = "CHEM_COMPUTE_PROJECT_ROOT"
 TICKET_ROOT_POLICY_VERSION = "authorization-ticket-root.v1"
 
 
@@ -41,9 +42,14 @@ class AuthorizationTicketRootPolicyError(ValueError):
 
 
 _AUTHORIZATION_ROOT_ERROR_MESSAGES = {
+    "project_root_not_configured": "Chem Compute project root is not configured.",
+    "project_root_invalid": "Chem Compute project root is invalid.",
+    "project_root_missing": "Chem Compute project root does not exist.",
+    "project_root_reparse_forbidden": "Chem Compute project root cannot be a reparse point.",
     "evidence_root_not_configured": "Authorization evidence root is not configured.",
     "evidence_root_invalid": "Authorization evidence root is invalid.",
     "evidence_root_missing": "Authorization evidence root does not exist.",
+    "evidence_root_unavailable": "Authorization evidence root could not be initialized.",
     "evidence_root_reparse_forbidden": "Authorization evidence root cannot be a reparse point.",
     "authorization_ticket_root_invalid": "Authorization ticket root is invalid.",
     "authorization_ticket_root_missing": "Authorization ticket root does not exist.",
@@ -520,10 +526,22 @@ def validate_ticket_root_binding(
 
 
 def configured_approved_ticket_root() -> tuple[Path, str]:
+    evidence_env_present = EVIDENCE_ROOT_ENV in os.environ
     evidence_root_value = optional_string(os.environ.get(EVIDENCE_ROOT_ENV))
-    if not evidence_root_value:
+    if evidence_env_present and not evidence_root_value:
         raise AuthorizationTicketRootPolicyError("evidence_root_not_configured")
-    evidence_root = Path(evidence_root_value)
+    if evidence_root_value:
+        evidence_root = Path(evidence_root_value)
+    else:
+        project_root = resolve_project_root()
+        evidence_root = project_root / ".chem-compute" / "evidence"
+        try:
+            evidence_root.mkdir(parents=True, exist_ok=True)
+        except OSError as error:
+            raise AuthorizationTicketRootPolicyError(
+                "evidence_root_unavailable",
+                details={"os_error": type(error).__name__},
+            ) from error
     if not evidence_root.is_absolute() or ".." in evidence_root.parts:
         raise AuthorizationTicketRootPolicyError("evidence_root_invalid")
     evidence_root = evidence_root.resolve()
@@ -552,6 +570,42 @@ def configured_approved_ticket_root() -> tuple[Path, str]:
         raise AuthorizationTicketRootPolicyError("authorization_ticket_root_reparse_forbidden")
     policy_digest = hashlib.sha256(os.path.normcase(str(resolved)).encode("utf-8")).hexdigest()[:16]
     return resolved, f"{TICKET_ROOT_POLICY_VERSION}:{policy_digest}"
+
+
+def resolve_project_root() -> Path:
+    """Resolve the isolated project identity used by implicit local authority roots."""
+    configured = optional_string(os.environ.get(PROJECT_ROOT_ENV))
+    if configured:
+        project_root = Path(configured)
+    elif PROJECT_ROOT_ENV in os.environ:
+        raise AuthorizationTicketRootPolicyError("project_root_not_configured")
+    else:
+        project_root = Path.cwd()
+        repository_root = optional_string(os.environ.get("CHEM_COMPUTE_REPO_ROOT"))
+        if repository_root:
+            try:
+                if project_root.resolve().is_relative_to(Path(repository_root).resolve()):
+                    raise AuthorizationTicketRootPolicyError("project_root_not_configured")
+            except FileNotFoundError:
+                raise AuthorizationTicketRootPolicyError("project_root_invalid") from None
+        install_root = optional_string(os.environ.get("CHEM_COMPUTE_INSTALL_ROOT"))
+        if install_root:
+            try:
+                if project_root.resolve() == Path(install_root).resolve():
+                    raise AuthorizationTicketRootPolicyError("project_root_not_configured")
+            except FileNotFoundError:
+                raise AuthorizationTicketRootPolicyError("project_root_invalid") from None
+    if not project_root.is_absolute() or ".." in project_root.parts:
+        raise AuthorizationTicketRootPolicyError("project_root_invalid")
+    try:
+        resolved = project_root.resolve(strict=True)
+    except FileNotFoundError as error:
+        raise AuthorizationTicketRootPolicyError("project_root_missing") from error
+    if not resolved.is_dir():
+        raise AuthorizationTicketRootPolicyError("project_root_invalid")
+    if path_is_reparse_point(resolved):
+        raise AuthorizationTicketRootPolicyError("project_root_reparse_forbidden")
+    return resolved
 
 
 def compute_run_registry_path(ticket_root: Path) -> Path:
