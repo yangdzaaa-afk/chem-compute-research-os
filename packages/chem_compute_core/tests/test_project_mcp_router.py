@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import os
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -169,6 +170,8 @@ def write_router_authorization_ticket(
     ticket_root: Path | None = None,
 ) -> Path:
     resolved_ticket_root = (ticket_root or path.parent).resolve()
+    os.environ["CHEM_COMPUTE_EVIDENCE_ROOT"] = str(resolved_ticket_root.parent)
+    os.environ["CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT"] = str(resolved_ticket_root)
     ticket_root_policy_id = (
         "authorization-ticket-root.v1:"
         + hashlib.sha256(str(resolved_ticket_root).casefold().encode("utf-8")).hexdigest()[:16]
@@ -2476,10 +2479,19 @@ def test_compute_router_real_run_gaussian_preflight_requires_authorized_remote_e
     assert delegated_tools == []
 
     ticket_path = tmp_path / "gaussian-preflight-auth.yaml"
+    ticket_root = tmp_path.resolve()
+    ticket_policy_id = (
+        "authorization-ticket-root.v1:"
+        + hashlib.sha256(str(ticket_root).casefold().encode("utf-8")).hexdigest()[:16]
+    )
+    monkeypatch.setenv("CHEM_COMPUTE_EVIDENCE_ROOT", str(ticket_root.parent))
+    monkeypatch.setenv("CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT", str(ticket_root))
     ticket_path.write_text(
         "\n".join(
             [
                 "authorization_id: auth.gaussian-preflight",
+                f"ticket_root: {ticket_root}",
+                f"ticket_root_policy_id: {ticket_policy_id}",
                 "purpose: fixture-only Gaussian preflight",
                 "operator: assistant",
                 "target: yzw-cluster",

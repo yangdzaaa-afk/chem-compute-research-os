@@ -73,7 +73,12 @@ from execution_authority import (
 )
 from mcp.server import InitializationOptions, NotificationOptions, Server
 from mcp.server.stdio import stdio_server
-from servers.authorization import path_in_scope, validate_authorization_ticket_scope
+from servers.authorization import (
+    AuthorizationTicketRootPolicyError,
+    authorization_root_error_payload,
+    path_in_scope,
+    validate_authorization_ticket_scope,
+)
 from servers.remote_monitor_snapshot import MONITOR_MAX_JOB_IDS, MONITOR_MAX_WORKDIRS
 
 from mcp import types as mcp_types
@@ -638,6 +643,22 @@ def invoke_mcp_tool(
     try:
         with decision_authority_scope(effective_decision_context, authority_receipt):
             payload = tool.handler(arguments)
+    except AuthorizationTicketRootPolicyError as exc:
+        error = authorization_root_error_payload(exc)
+        error["details"] = {
+            **dict(error.get("details") or {}),
+            "exception_type": type(exc).__name__,
+        }
+        return {
+            "requested_tool": requested_tool,
+            "canonical_tool": canonical_tool,
+            "compatibility_alias_used": requested_tool != canonical_tool,
+            "handler_executed": True,
+            "call_status": "error",
+            "result_status": "failed",
+            "payload": None,
+            "error": error,
+        }
     except Exception as exc:
         return {
             "requested_tool": requested_tool,

@@ -3,6 +3,7 @@ param(
     [string]$RepoRoot = "",
     [string]$ConfigPath = (Join-Path -Path $env:USERPROFILE -ChildPath ".codex\config.toml"),
     [string]$ProtocolPython = "",
+    [string]$EvidenceRoot = $env:CHEM_COMPUTE_EVIDENCE_ROOT,
     [string]$AuthorizationTicketRoot = $env:CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT,
     [string]$ExpectedConfigSha256 = "",
     [ValidateSet("full", "router", "hybrid")]
@@ -150,9 +151,11 @@ function New-ChemMcpWrapperContent {
     param(
         [string]$ServerArgument,
         [string]$ProtocolPythonExe,
+        [string]$ConfiguredEvidenceRoot = "",
         [string]$ConfiguredAuthorizationTicketRoot = ""
     )
     $configuredProtocolPython = $ProtocolPythonExe.Replace("'", "''")
+    $configuredEvidenceRoot = $ConfiguredEvidenceRoot.Replace("'", "''")
     $configuredAuthorizationTicketRoot = $ConfiguredAuthorizationTicketRoot.Replace("'", "''")
     return @"
 `$ErrorActionPreference = "Stop"
@@ -178,6 +181,9 @@ if (`$InstalledPackageRoots.Count -eq 0) {
 }
 `$env:CHEM_COMPUTE_INSTALL_ROOT = `$RuntimeRoot
 `$env:PYTHONPATH = (@(`$InstalledPackageRoots) + `$RuntimeRoot) -join [System.IO.Path]::PathSeparator
+if ('$configuredEvidenceRoot') {
+    `$env:CHEM_COMPUTE_EVIDENCE_ROOT = '$configuredEvidenceRoot'
+}
 if ('$configuredAuthorizationTicketRoot') {
     `$env:CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT = '$configuredAuthorizationTicketRoot'
 }
@@ -389,6 +395,17 @@ if ($ProtocolPython) {
 }
 
 $ConfiguredAuthorizationTicketRoot = ""
+$ConfiguredEvidenceRoot = ""
+if ($EvidenceRoot) {
+    $ConfiguredEvidenceRoot = [System.IO.Path]::GetFullPath($EvidenceRoot)
+    if (-not (Test-Path -LiteralPath $ConfiguredEvidenceRoot -PathType Container)) {
+        throw "Evidence root must be an existing directory: $ConfiguredEvidenceRoot"
+    }
+    $evidenceRootItem = Get-Item -LiteralPath $ConfiguredEvidenceRoot -Force
+    if ($evidenceRootItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+        throw "Evidence root must not be a reparse point: $ConfiguredEvidenceRoot"
+    }
+}
 if ($AuthorizationTicketRoot) {
     $ConfiguredAuthorizationTicketRoot = [System.IO.Path]::GetFullPath($AuthorizationTicketRoot)
     if (-not (Test-Path -LiteralPath $ConfiguredAuthorizationTicketRoot -PathType Container)) {
@@ -402,7 +419,7 @@ if ($AuthorizationTicketRoot) {
 
 foreach ($server in $AllServers) {
     $serverArgument = Get-ChemMcpServerArgument -ServerName $server.Name -ExplicitArgument $server.Argument
-    $wrapperContent = New-ChemMcpWrapperContent -ServerArgument $serverArgument -ProtocolPythonExe $WrapperProtocolPythonExe -ConfiguredAuthorizationTicketRoot $ConfiguredAuthorizationTicketRoot
+    $wrapperContent = New-ChemMcpWrapperContent -ServerArgument $serverArgument -ProtocolPythonExe $WrapperProtocolPythonExe -ConfiguredEvidenceRoot $ConfiguredEvidenceRoot -ConfiguredAuthorizationTicketRoot $ConfiguredAuthorizationTicketRoot
     Write-Utf8Document -Path (Join-Path -Path $CodexMcpRoot -ChildPath $server.Script) -Text $wrapperContent
     Write-Utf8Document -Path (Join-Path -Path $RuntimeWrappers -ChildPath $server.Script) -Text $wrapperContent
 }
@@ -445,6 +462,11 @@ if ($UpdateConfig) {
         $escapedServer = $serverScriptPath.Replace("'", "''")
         $escapedPythonPath = $configPythonPath.Replace("'", "''")
         $authorizationTicketRootLine = ""
+        $evidenceRootLine = ""
+        if ($ConfiguredEvidenceRoot) {
+            $escapedEvidenceRoot = $ConfiguredEvidenceRoot.Replace("'", "''")
+            $evidenceRootLine = "CHEM_COMPUTE_EVIDENCE_ROOT = '$escapedEvidenceRoot'`n"
+        }
         if ($ConfiguredAuthorizationTicketRoot) {
             $escapedAuthorizationTicketRoot = $ConfiguredAuthorizationTicketRoot.Replace("'", "''")
             $authorizationTicketRootLine = "CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT = '$escapedAuthorizationTicketRoot'`n"
@@ -461,6 +483,7 @@ tool_timeout_sec = 300
 [mcp_servers.$name.env]
 CHEM_COMPUTE_INSTALL_ROOT = '$RuntimeRoot'
 PYTHONPATH = '$escapedPythonPath'
+$evidenceRootLine
 $authorizationTicketRootLine
 "@
         $configText += $block

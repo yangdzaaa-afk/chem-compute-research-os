@@ -34,7 +34,49 @@ TICKET_ROOT_POLICY_VERSION = "authorization-ticket-root.v1"
 
 
 class AuthorizationTicketRootPolicyError(ValueError):
-    pass
+    def __init__(self, code: str, *, details: JsonDict | None = None) -> None:
+        self.code = code
+        self.details = dict(details or {})
+        super().__init__(code)
+
+
+_AUTHORIZATION_ROOT_ERROR_MESSAGES = {
+    "evidence_root_not_configured": "Authorization evidence root is not configured.",
+    "evidence_root_invalid": "Authorization evidence root is invalid.",
+    "evidence_root_missing": "Authorization evidence root does not exist.",
+    "evidence_root_reparse_forbidden": "Authorization evidence root cannot be a reparse point.",
+    "authorization_ticket_root_invalid": "Authorization ticket root is invalid.",
+    "authorization_ticket_root_missing": "Authorization ticket root does not exist.",
+    "authorization_ticket_root_unavailable": "Authorization ticket root could not be initialized.",
+    "authorization_ticket_root_outside_evidence_root": "Authorization ticket root must be inside the evidence root.",
+    "authorization_ticket_root_reparse_forbidden": "Authorization ticket root cannot be a reparse point.",
+    "authorization_ticket_path_invalid": "Authorization ticket path is invalid.",
+    "authorization_ticket_path_out_of_scope": "Authorization ticket path is outside the approved root.",
+    "authorization_ticket_path_reparse_forbidden": "Authorization ticket path cannot cross a reparse point.",
+    "authorization_ticket_root_not_directory": "Authorization ticket root is not a directory.",
+    "authorization_ticket_path_not_file": "Authorization ticket path is not a file.",
+    "authorization_ticket_invalid": "Authorization ticket is invalid.",
+    "authorization_ticket_root_binding_missing": "Authorization ticket root binding is missing.",
+    "authorization_ticket_root_policy_mismatch": "Authorization ticket root policy does not match.",
+    "authorization_ticket_root_binding_mismatch": "Authorization ticket root binding does not match.",
+}
+
+
+def authorization_root_error_payload(error: AuthorizationTicketRootPolicyError) -> JsonDict:
+    return {
+        "contract_version": "chem.mcp.authorization.error.v1",
+        "code": error.code,
+        "message": _AUTHORIZATION_ROOT_ERROR_MESSAGES.get(
+            error.code, "Authorization root policy rejected the request."
+        ),
+        "retryable": False,
+        "details": {
+            "configured_root": optional_string(os.environ.get(AUTHORIZATION_TICKET_ROOT_ENV)),
+            "evidence_root": optional_string(os.environ.get(EVIDENCE_ROOT_ENV)),
+            "policy_loaded": False,
+            **error.details,
+        },
+    }
 
 
 def tools() -> list[ToolSpec]:
@@ -111,6 +153,7 @@ def tools() -> list[ToolSpec]:
                     "run_id": {"type": "string"},
                     "command": {"type": "string"},
                     "status": {"type": "string"},
+                    "target": {"type": "string"},
                     "job_id": {"type": "string"},
                     "job_ids": {"type": "array", "items": {"type": "string"}},
                     "return_code": {"type": "integer"},
@@ -132,13 +175,14 @@ def tools() -> list[ToolSpec]:
 def authorization_profile(_arguments: JsonDict) -> JsonDict:
     try:
         ticket_root, ticket_root_policy_id = configured_approved_ticket_root()
-    except AuthorizationTicketRootPolicyError:
+    except AuthorizationTicketRootPolicyError as error:
         return {
             "status": "blocked",
             "ticket_root": None,
             "ticket_root_exists": False,
             "ticket_root_policy_id": None,
-            "blockers": ["authorization_ticket_root_not_configured"],
+            "blockers": [error.code],
+            "error": authorization_root_error_payload(error),
             "compute_run_registry": None,
             "compute_run_registry_exists": False,
         }
@@ -238,15 +282,25 @@ def validate_authorization_ticket_scope(
     require_stop_condition: bool = True,
     require_exact_command: bool = False,
 ) -> JsonDict:
-    path = Path(ticket_path).resolve()
-    if not path.exists():
+    try:
+        path, _root, _policy_id, ticket = resolve_bound_ticket({"ticket_path": ticket_path})
+    except FileNotFoundError:
+        path = Path(ticket_path).resolve()
         return {
             "status": "missing",
             "mode": "file",
             "ticket_path": str(path),
             "blockers": ["authorization_ticket_path_missing"],
         }
-    ticket = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    except AuthorizationTicketRootPolicyError as error:
+        path = Path(ticket_path).resolve()
+        return {
+            "status": "denied",
+            "mode": "file",
+            "ticket_path": str(path),
+            "blockers": [error.code],
+            "error": authorization_root_error_payload(error),
+        }
     now = datetime.now(UTC)
     expires_at = parse_timestamp(str(ticket.get("expires_at", "")))
     expired = expires_at is not None and now > expires_at
@@ -341,6 +395,29 @@ def authorization_side_effect_preview(arguments: JsonDict) -> JsonDict:
 
 def authorization_record_execution(arguments: JsonDict) -> JsonDict:
     ticket_path, root, ticket_root_policy_id, _ticket = resolve_bound_ticket(arguments)
+    authorization = authorization_check_ticket(
+        {
+            "ticket_path": str(ticket_path),
+            "command": str(arguments["command"]),
+            "target": arguments.get("target"),
+        }
+    )
+    if authorization.get("status") != "authorized":
+        blockers = []
+        if authorization.get("expired"):
+            blockers.append("authorization_ticket_expired")
+        if not authorization.get("command_allowed"):
+            blockers.append("authorization_command_not_allowed")
+        if not authorization.get("target_allowed"):
+            blockers.append("authorization_target_mismatch")
+        return {
+            "status": "denied",
+            "ticket_path": str(ticket_path),
+            "ticket_root": str(root),
+            "ticket_root_policy_id": ticket_root_policy_id,
+            "blockers": blockers,
+            "authorization": authorization,
+        }
     record = {
         "run_id": str(arguments["run_id"]),
         "ticket_path": str(ticket_path),
@@ -461,6 +538,14 @@ def configured_approved_ticket_root() -> tuple[Path, str]:
     resolved = root.resolve()
     if not resolved.is_relative_to(evidence_root):
         raise AuthorizationTicketRootPolicyError("authorization_ticket_root_outside_evidence_root")
+    if not resolved.exists() and not configured_root:
+        try:
+            resolved.mkdir(parents=True, exist_ok=True)
+        except OSError as error:
+            raise AuthorizationTicketRootPolicyError(
+                "authorization_ticket_root_unavailable",
+                details={"os_error": type(error).__name__},
+            ) from error
     if not resolved.exists() or not resolved.is_dir():
         raise AuthorizationTicketRootPolicyError("authorization_ticket_root_missing")
     if path_is_reparse_point(resolved):

@@ -343,6 +343,101 @@ def test_authorization_mcp_rejects_ticket_path_outside_requested_subroot(tmp_pat
         process.kill()
 
 
+def test_authorization_profile_returns_structured_missing_root_error(tmp_path: Path) -> None:
+    process = start_mcp_server(
+        "authorization",
+        env_overrides={
+            "CHEM_COMPUTE_EVIDENCE_ROOT": "",
+            "CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT": "",
+        },
+    )
+    try:
+        initialize_mcp(process)
+        payload = call_tool(
+            process,
+            request_id=1,
+            name="authorization_profile",
+            arguments={},
+        )
+        assert payload["status"] == "blocked"
+        assert payload["blockers"] == ["evidence_root_not_configured"]
+        assert payload["error"]["code"] == "evidence_root_not_configured"
+        assert payload["error"]["retryable"] is False
+        assert payload["error"]["details"]["policy_loaded"] is False
+    finally:
+        process.kill()
+
+
+def test_authorization_default_ticket_root_is_initialized_under_evidence_root(tmp_path: Path) -> None:
+    evidence_root = tmp_path / "evidence"
+    evidence_root.mkdir()
+    process = start_mcp_server(
+        "authorization",
+        env_overrides={
+            "CHEM_COMPUTE_EVIDENCE_ROOT": str(evidence_root),
+            "CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT": "",
+        },
+    )
+    try:
+        initialize_mcp(process)
+        profile = call_tool(
+            process,
+            request_id=1,
+            name="authorization_profile",
+            arguments={},
+        )
+        ticket_root = evidence_root / "authorization_tickets"
+        assert profile["status"] == "ok"
+        assert Path(str(profile["ticket_root"])) == ticket_root
+        assert ticket_root.is_dir()
+        created = call_tool(
+            process,
+            request_id=2,
+            name="authorization_create_ticket",
+            arguments=ticket_arguments(ticket_root, ticket_id="TEST-AUTH-DEFAULT-ROOT"),
+        )
+        assert created["status"] == "ok"
+    finally:
+        process.kill()
+
+
+def test_authorization_record_execution_rejects_expired_ticket(tmp_path: Path) -> None:
+    approved_root = tmp_path / "approved"
+    approved_root.mkdir()
+    process = start_mcp_server(
+        "authorization",
+        env_overrides={"CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT": str(approved_root)},
+    )
+    try:
+        initialize_mcp(process)
+        created = call_tool(
+            process,
+            request_id=1,
+            name="authorization_create_ticket",
+            arguments=ticket_arguments(approved_root, ticket_id="TEST-AUTH-EXPIRED"),
+        )
+        ticket_path = Path(str(created["ticket_path"]))
+        ticket = yaml.safe_load(ticket_path.read_text(encoding="utf-8"))
+        ticket["expires_at"] = "2000-01-01T00:00:00Z"
+        ticket_path.write_text(yaml.safe_dump(ticket, sort_keys=False), encoding="utf-8")
+        payload = call_tool(
+            process,
+            request_id=2,
+            name="authorization_record_execution",
+            arguments={
+                "ticket_path": str(ticket_path),
+                "run_id": "expired-run",
+                "command": "hostname",
+                "status": "completed",
+            },
+        )
+        assert payload["status"] == "denied"
+        assert "authorization_ticket_expired" in payload["blockers"]
+        assert not ticket_path.with_suffix(".execution.jsonl").exists()
+    finally:
+        process.kill()
+
+
 def test_repair_verify_mcp_classifies_pytest_failure() -> None:
     process = start_mcp_server("repair-verify")
     try:
