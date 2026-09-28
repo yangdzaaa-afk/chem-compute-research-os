@@ -6465,6 +6465,15 @@ def select_vasp_submit_node(
     arguments: JsonDict, *, backend: str, target: str | None, family: str
 ) -> JsonDict:
     resource_policy = vasp_submit_resource_policy(family)
+    resources = dict(arguments.get("resources") or {})
+    requested_cpus = positive_int(resources.get("ntasks") or resources.get("cores"), default=0)
+    requested_nodes = positive_int(resources.get("nodes"), default=1)
+    required_cpus_per_node = (requested_cpus + requested_nodes - 1) // requested_nodes
+    resource_policy["recommended_min_cpus"] = resource_policy["min_cpus"]
+    resource_policy["requested_cpus"] = requested_cpus or None
+    resource_policy["requested_nodes"] = requested_nodes
+    resource_policy["hard_min_cpus_per_node"] = required_cpus_per_node or None
+    resource_policy["hard_partition"] = optional_string(resources.get("partition"))
     authorized_nodes = [str(node) for node in arguments.get("authorized_nodes") or [] if str(node)]
     if not authorized_nodes:
         return {
@@ -6492,9 +6501,17 @@ def select_vasp_submit_node(
         if any(blocked in state for blocked in ["down", "drain", "fail", "alloc"]):
             continue
         cpus = positive_int(row.get("cpus"), default=0)
+        if required_cpus_per_node and cpus < required_cpus_per_node:
+            continue
+        requested_partition = optional_string(resources.get("partition"))
+        row_partitions = {
+            str(item) for item in row.get("eligible_partitions", row.get("partitions", [])) or []
+        }
+        if requested_partition and row_partitions and requested_partition not in row_partitions:
+            continue
         state_score = 0 if "idle" in state else 1 if "mix" in state else 2
         queue_penalty = active_by_node.get(node, 0)
-        cpu_shortfall = max(0, int(resource_policy["min_cpus"]) - cpus)
+        cpu_shortfall = max(0, int(resource_policy["recommended_min_cpus"]) - cpus)
         if resource_policy["prefer_high_cpu"]:
             cpu_score = -cpus * 2
         else:
@@ -6511,12 +6528,17 @@ def select_vasp_submit_node(
                 + cpu_score,
                 "active_jobs": queue_penalty,
                 "cpu_shortfall": cpu_shortfall,
+                "eligible_partitions": sorted(row_partitions),
             }
         )
     if not candidates:
         return {
             "status": "blocked",
-            "blockers": ["no_authorized_idle_or_mixed_node"],
+            "blockers": [
+                "no_authorized_node_satisfies_explicit_resources"
+                if requested_cpus or optional_string(resources.get("partition"))
+                else "no_authorized_idle_or_mixed_node"
+            ],
             "authorized_nodes": authorized_nodes,
             "nodes": node_rows,
             "queue": queue_rows,
@@ -6525,10 +6547,20 @@ def select_vasp_submit_node(
         }
     selected = sorted(candidates, key=lambda row: (row["score"], str(row["node"])))[0]
     partition = select_vasp_partition(arguments, selected, family)
+    if not partition:
+        return {
+            "status": "blocked",
+            "blockers": ["no_partition_satisfies_explicit_resources"],
+            "authorized_nodes": authorized_nodes,
+            "candidates": candidates,
+            "resource_policy": resource_policy,
+            "execution": execution,
+        }
     return {
         "status": "ok",
         "node": selected["node"],
         "partition": partition,
+        "cpus": selected["cpus"],
         "authorized_nodes": authorized_nodes,
         "candidates": candidates,
         "resource_policy": resource_policy,
@@ -6710,14 +6742,16 @@ def vasp_submit_resource_policy(family: str) -> JsonDict:
 def select_vasp_partition(arguments: JsonDict, selected: JsonDict, family: str) -> str:
     resources = dict(arguments.get("resources") or {})
     if resources.get("partition"):
-        return str(resources["partition"])
+        partition = str(resources["partition"])
+        cpus = positive_int(selected.get("cpus"), default=0)
+        return partition if partition_matches_node_cpus(partition, cpus) else ""
     candidates = [str(partition) for partition in arguments.get("partition_candidates") or []]
     if candidates:
         cpus = positive_int(selected.get("cpus"), default=0)
         for partition in candidates:
             if partition_matches_node_cpus(partition, cpus):
                 return partition
-        return candidates[0]
+        return ""
     policy = vasp_submit_resource_policy(family)
     for partition in policy["partition_preferences"]:
         if partition_matches_node_cpus(partition, positive_int(selected.get("cpus"), default=0)):
@@ -6742,7 +6776,7 @@ def build_vasp_submit_runtime(
 ) -> JsonDict:
     resources = dict(arguments.get("resources") or {})
     policy = vasp_submit_resource_policy(family)
-    cpus = positive_int((node_strategy.get("candidates") or [{}])[0].get("cpus"), default=32)
+    cpus = positive_int(node_strategy.get("cpus"), default=32)
     return {
         "nodes": positive_int(resources.get("nodes"), default=int(policy["default_nodes"])),
         "ntasks": positive_int(resources.get("ntasks") or resources.get("cores"), default=cpus),
@@ -7414,6 +7448,7 @@ def vasp_parse_oszicar(arguments: JsonDict) -> JsonDict:
     lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
     steps: list[JsonDict] = []
     electronic_steps = 0
+    last_electronic_step: JsonDict | None = None
     for line in lines:
         if re.match(r"^\s*\d+\s+F=", line):
             step_match = re.match(r"^\s*(\d+)", line)
@@ -7431,6 +7466,18 @@ def vasp_parse_oszicar(arguments: JsonDict) -> JsonDict:
             )
         elif re.match(r"^\s*(DAV|RMM|CG)\s*:", line):
             electronic_steps += 1
+            match = re.match(
+                r"^\s*(?:DAV|RMM|CG)\s*:\s*\d+\s+\S+\s+"
+                r"([+-]?(?:\d+\.\d+|\.\d+|\d+)(?:[Ee][+-]?\d+)?)\s+"
+                r"([+-]?(?:\d+\.\d+|\.\d+|\d+)(?:[Ee][+-]?\d+)?)",
+                line,
+            )
+            if match:
+                last_electronic_step = {
+                    "delta_energy_ev": float(match.group(1)),
+                    "delta_eigenvalue_ev": float(match.group(2)),
+                    "raw": line.strip(),
+                }
     return project_local_vasp_parser_result(
         {
             "status": "ok",
@@ -7438,6 +7485,7 @@ def vasp_parse_oszicar(arguments: JsonDict) -> JsonDict:
             "ionic_steps": steps,
             "ionic_step_count": len(steps),
             "electronic_step_count": electronic_steps,
+            "last_electronic_step": last_electronic_step,
             "last_free_energy": steps[-1]["free_energy"] if steps else None,
         },
         raw_path=raw_path,
@@ -8216,6 +8264,13 @@ def vasp_diagnose_convergence(arguments: JsonDict) -> JsonDict:
     stderr_summary = parse_vasp_stderr(err_path) if err_path.exists() else None
     contcar_summary = parse_poscar_summary(contcar_path) if contcar_path.exists() else None
     runbook_summary = parse_runbook_summary(runbook_path) if runbook_path.exists() else None
+    incar = parse_incar(Path(workdir) / "INCAR") if workdir else {}
+    convergence = classify_vasp_convergence(
+        task_type=optional_string(arguments.get("task_type")),
+        incar=incar,
+        oszicar_summary=oszicar or {},
+        outcar_summary=outcar or {},
+    )
     failure_class = "unknown"
     action = "inspect OUTCAR/OSZICAR and rerun parser with full files"
     if stderr_summary and stderr_summary["markers"]:
@@ -8227,15 +8282,18 @@ def vasp_diagnose_convergence(arguments: JsonDict) -> JsonDict:
     elif outcar and outcar["nelm_reached"]:
         failure_class = "electronic_nonconvergence"
         action = "inspect NELM/ALGO/MIXING/EDIFF settings and restart policy"
-    elif outcar and outcar["reached_required_accuracy"] and outcar["completed"]:
+    elif convergence["status"] == "converged" and outcar and outcar["completed"]:
         failure_class = "converged"
         action = "collect final artifacts and run acceptance check"
         if not contcar_summary:
             failure_class = "converged_missing_contcar"
             action = "verify final structure artifact before accepting the run"
-    elif outcar and outcar["completed"]:
+    elif outcar and outcar["completed"] and convergence["status"] == "not_converged":
         failure_class = "completed_without_required_accuracy"
         action = "inspect convergence criteria and final ionic/electronic state"
+    elif outcar and outcar["completed"]:
+        failure_class = "convergence_unknown"
+        action = "collect the missing convergence evidence before qualification"
     elif oszicar and oszicar["ionic_step_count"] > 0:
         failure_class = "partial_progress"
         action = "check NELM/EDIFF/geometry settings before restart"
@@ -8245,12 +8303,95 @@ def vasp_diagnose_convergence(arguments: JsonDict) -> JsonDict:
     return {
         "status": "ok",
         "failure_class": failure_class,
+        "convergence": convergence,
         "suggested_next_action": action,
         "oszicar_summary": oszicar,
         "outcar_summary": outcar,
         "stderr_summary": stderr_summary,
         "contcar_summary": contcar_summary,
         "runbook_summary": runbook_summary,
+    }
+
+
+def classify_vasp_convergence(
+    *,
+    task_type: str | None,
+    incar: dict[str, str],
+    oszicar_summary: JsonDict,
+    outcar_summary: JsonDict,
+) -> JsonDict:
+    """Classify electronic and ionic convergence using task-appropriate evidence."""
+
+    normalized_task = normalize_profile(task_type) if task_type else ""
+    nsw = positive_int(incar.get("NSW"), default=-1)
+    is_static = normalized_task in {"static", "single_point", "singlepoint"} or nsw == 0
+    ediff = float_or_none(incar.get("EDIFF"))
+    ionic_marker = bool(outcar_summary.get("reached_required_accuracy"))
+    completed = bool(outcar_summary.get("completed"))
+    if ionic_marker and completed:
+        return {
+            "status": "converged",
+            "mode": "ionic_and_electronic",
+            "criterion": "OUTCAR reached required accuracy marker",
+            "thresholds": {"EDIFF": ediff, "EDIFFG": float_or_none(incar.get("EDIFFG"))},
+            "evidence": {"outcar_completed": True, "reached_required_accuracy": True},
+            "reason": "VASP emitted its required-accuracy completion marker.",
+        }
+    if bool(outcar_summary.get("nelm_reached")):
+        return {
+            "status": "not_converged",
+            "mode": "electronic",
+            "criterion": "electronic iteration limit or eigensolver failure",
+            "thresholds": {"EDIFF": ediff},
+            "evidence": {"nelm_reached": True},
+            "reason": "OUTCAR reports that electronic convergence did not finish normally.",
+        }
+    if is_static and ediff is not None and ediff > 0:
+        last_step = oszicar_summary.get("last_electronic_step")
+        if isinstance(last_step, dict):
+            delta_energy = float_or_none(str(last_step.get("delta_energy_ev")))
+            delta_eigenvalue = float_or_none(str(last_step.get("delta_eigenvalue_ev")))
+            evidence = {
+                "outcar_completed": completed,
+                "nelm_reached": False,
+                "electronic_step_count": oszicar_summary.get("electronic_step_count"),
+                "last_delta_energy_ev": delta_energy,
+                "last_delta_eigenvalue_ev": delta_eigenvalue,
+            }
+            if (
+                completed
+                and delta_energy is not None
+                and delta_eigenvalue is not None
+                and abs(delta_energy) < ediff
+                and abs(delta_eigenvalue) < ediff
+            ):
+                return {
+                    "status": "converged",
+                    "mode": "electronic_only",
+                    "criterion": "both final OSZICAR electronic energy changes are below EDIFF",
+                    "thresholds": {"EDIFF": ediff},
+                    "evidence": evidence,
+                    "reason": "Static task has no ionic relaxation; both final electronic changes satisfy EDIFF.",
+                }
+            return {
+                "status": "unknown",
+                "mode": "electronic_only",
+                "criterion": "both final OSZICAR electronic energy changes must be below EDIFF",
+                "thresholds": {"EDIFF": ediff},
+                "evidence": evidence,
+                "reason": "Available output does not prove the static electronic stopping criterion.",
+            }
+    return {
+        "status": "unknown",
+        "mode": "ionic" if not is_static else "electronic_only",
+        "criterion": "task-specific convergence evidence",
+        "thresholds": {"EDIFF": ediff, "EDIFFG": float_or_none(incar.get("EDIFFG"))},
+        "evidence": {
+            "outcar_completed": completed,
+            "reached_required_accuracy": ionic_marker,
+            "nelm_reached": bool(outcar_summary.get("nelm_reached")),
+        },
+        "reason": "Required task-specific convergence evidence is incomplete.",
     }
 
 
@@ -8284,6 +8425,11 @@ def vasp_acceptance_check(arguments: JsonDict) -> JsonDict:
         local_arguments = dict(arguments)
         local_arguments["backend"] = "local"
         local_arguments["workdir"] = str(snapshot["local_workdir"])
+        local_arguments["remote_file_metadata"] = {
+            str(item.get("name")): dict(item)
+            for item in snapshot.get("files", [])
+            if item.get("name")
+        }
         result = vasp_acceptance_check(local_arguments)
         result["backend"] = "remote"
         result["target"] = target
@@ -8299,9 +8445,18 @@ def vasp_acceptance_check(arguments: JsonDict) -> JsonDict:
     workdir = Path(str(arguments["workdir"])).resolve()
     require_contcar = bool(arguments.get("require_contcar", True))
     task_type = optional_string(arguments.get("task_type"))
-    input_summary = vasp_validate_input_set({"workdir": str(workdir)})
+    input_summary = vasp_validate_input_set(
+        {
+            "workdir": str(workdir),
+            "remote_file_metadata": arguments.get("remote_file_metadata"),
+        }
+    )
     diagnosis = vasp_diagnose_convergence(
-        {"workdir": str(workdir), "runbook": arguments.get("runbook")}
+        {
+            "workdir": str(workdir),
+            "runbook": arguments.get("runbook"),
+            "task_type": task_type,
+        }
     )
     profile_summary = (
         vasp_validate_incar_profile(
@@ -8323,9 +8478,8 @@ def vasp_acceptance_check(arguments: JsonDict) -> JsonDict:
         "required_outputs_present": not missing_outputs,
         "stderr_clean": not (diagnosis.get("stderr_summary") or {}).get("markers"),
         "outcar_completed": bool((diagnosis.get("outcar_summary") or {}).get("completed")),
-        "required_accuracy": bool(
-            (diagnosis.get("outcar_summary") or {}).get("reached_required_accuracy")
-        ),
+        "required_accuracy": (diagnosis.get("convergence") or {}).get("status")
+        == "converged",
         "no_outcar_errors": not (diagnosis.get("outcar_summary") or {}).get("error_markers"),
         "no_nelm_reached": not (diagnosis.get("outcar_summary") or {}).get("nelm_reached"),
         "contcar_parseable": bool(diagnosis.get("contcar_summary")) if require_contcar else True,

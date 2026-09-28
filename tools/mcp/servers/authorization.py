@@ -41,6 +41,14 @@ class AuthorizationTicketRootPolicyError(ValueError):
         super().__init__(code)
 
 
+def authorization_context_schema() -> dict[str, object]:
+    return {
+        "project_root": {"type": "string"},
+        "evidence_root": {"type": "string"},
+        "ticket_root": {"type": "string"},
+    }
+
+
 _AUTHORIZATION_ROOT_ERROR_MESSAGES = {
     "project_root_not_configured": "Chem Compute project root is not configured.",
     "project_root_invalid": "Chem Compute project root is invalid.",
@@ -68,7 +76,10 @@ _AUTHORIZATION_ROOT_ERROR_MESSAGES = {
 }
 
 
-def authorization_root_error_payload(error: AuthorizationTicketRootPolicyError) -> JsonDict:
+def authorization_root_error_payload(
+    error: AuthorizationTicketRootPolicyError, arguments: JsonDict | None = None
+) -> JsonDict:
+    arguments = arguments or {}
     return {
         "contract_version": "chem.mcp.authorization.error.v1",
         "code": error.code,
@@ -77,8 +88,17 @@ def authorization_root_error_payload(error: AuthorizationTicketRootPolicyError) 
         ),
         "retryable": False,
         "details": {
-            "configured_root": optional_string(os.environ.get(AUTHORIZATION_TICKET_ROOT_ENV)),
-            "evidence_root": optional_string(os.environ.get(EVIDENCE_ROOT_ENV)),
+            "configured_root": optional_string(arguments.get("ticket_root"))
+            or optional_string(os.environ.get(AUTHORIZATION_TICKET_ROOT_ENV)),
+            "evidence_root": optional_string(arguments.get("evidence_root"))
+            or optional_string(os.environ.get(EVIDENCE_ROOT_ENV)),
+            "project_root": optional_string(arguments.get("project_root"))
+            or optional_string(os.environ.get(PROJECT_ROOT_ENV)),
+            "configuration_source": (
+                "request"
+                if any(optional_string(arguments.get(name)) for name in authorization_context_schema())
+                else "environment"
+            ),
             "policy_loaded": False,
             **error.details,
         },
@@ -90,7 +110,7 @@ def tools() -> list[ToolSpec]:
         ToolSpec(
             name="authorization_profile",
             description="Return authorization ticket locations and policy defaults.",
-            input_schema=object_schema({}),
+            input_schema=object_schema(authorization_context_schema()),
             handler=authorization_profile,
         ),
         ToolSpec(
@@ -109,6 +129,7 @@ def tools() -> list[ToolSpec]:
                     "expected_artifacts": {"type": "array", "items": {"type": "string"}},
                     "stop_condition": {"type": "string"},
                     "ttl_seconds": {"type": "integer", "minimum": 1, "maximum": 604800},
+                    **authorization_context_schema(),
                 },
                 required=[
                     "purpose",
@@ -132,6 +153,7 @@ def tools() -> list[ToolSpec]:
                     "ticket_root": {"type": "string"},
                     "command": {"type": "string"},
                     "target": {"type": "string"},
+                    **authorization_context_schema(),
                 }
             ),
             handler=authorization_check_ticket,
@@ -170,6 +192,7 @@ def tools() -> list[ToolSpec]:
                     "resource_usage_summary": {"type": "string"},
                     "qualification_status": {"type": "string"},
                     "append_registry": {"type": "boolean"},
+                    **authorization_context_schema(),
                 },
                 required=["ticket_path", "run_id", "command", "status"],
             ),
@@ -178,9 +201,10 @@ def tools() -> list[ToolSpec]:
     ]
 
 
-def authorization_profile(_arguments: JsonDict) -> JsonDict:
+def authorization_profile(arguments: JsonDict) -> JsonDict:
     try:
-        ticket_root, ticket_root_policy_id = configured_approved_ticket_root()
+        context = configured_authorization_context(arguments)
+        ticket_root, ticket_root_policy_id = configured_approved_ticket_root(arguments)
     except AuthorizationTicketRootPolicyError as error:
         return {
             "status": "blocked",
@@ -188,13 +212,16 @@ def authorization_profile(_arguments: JsonDict) -> JsonDict:
             "ticket_root_exists": False,
             "ticket_root_policy_id": None,
             "blockers": [error.code],
-            "error": authorization_root_error_payload(error),
+            "error": authorization_root_error_payload(error, arguments),
             "compute_run_registry": None,
             "compute_run_registry_exists": False,
         }
     return {
         "status": "ok",
         "ticket_root": str(ticket_root),
+        "project_root": str(context["project_root"]) if context["project_root"] else None,
+        "evidence_root": str(context["evidence_root"]),
+        "configuration_source": context["configuration_source"],
         "ticket_root_exists": ticket_root.exists(),
         "ticket_root_policy_id": ticket_root_policy_id,
         "compute_run_registry": str(compute_run_registry_path(ticket_root)),
@@ -215,7 +242,9 @@ def authorization_profile(_arguments: JsonDict) -> JsonDict:
 
 
 def authorization_create_ticket(arguments: JsonDict) -> JsonDict:
-    root, ticket_root_policy_id = resolve_requested_ticket_root(arguments.get("ticket_root"))
+    root, ticket_root_policy_id = resolve_requested_ticket_root(
+        arguments.get("ticket_root"), arguments
+    )
     root.mkdir(parents=True, exist_ok=True)
     assert_confined_ticket_path(root, approved_root=root, require_directory=True)
     ticket_id = optional_string(arguments.get("ticket_id")) or "auth." + datetime.now(UTC).strftime(
@@ -470,11 +499,11 @@ def resolve_ticket_with_policy(arguments: JsonDict) -> tuple[Path, Path, str]:
 
 
 def resolve_bound_ticket(arguments: JsonDict) -> tuple[Path, Path, str, JsonDict]:
-    approved_root, ticket_root_policy_id = configured_approved_ticket_root()
+    approved_root, ticket_root_policy_id = configured_approved_ticket_root(arguments)
     if path := optional_string(arguments.get("ticket_path")):
         candidate = assert_confined_ticket_path(Path(path), approved_root=approved_root)
     else:
-        root, _policy_id = resolve_requested_ticket_root(arguments.get("ticket_root"))
+        root, _policy_id = resolve_requested_ticket_root(arguments.get("ticket_root"), arguments)
         ticket_id = str(arguments["ticket_id"])
         candidate = assert_confined_ticket_path(
             root / f"{safe_filename(ticket_id)}.yaml",
@@ -493,6 +522,7 @@ def resolve_bound_ticket(arguments: JsonDict) -> tuple[Path, Path, str, JsonDict
         approved_root=approved_root,
         requested_root=arguments.get("ticket_root"),
         ticket_root_policy_id=ticket_root_policy_id,
+        context_arguments=arguments,
     )
     return candidate, root, ticket_root_policy_id, ticket
 
@@ -504,6 +534,7 @@ def validate_ticket_root_binding(
     approved_root: Path,
     requested_root: object,
     ticket_root_policy_id: str,
+    context_arguments: JsonDict | None = None,
 ) -> Path:
     stored_root_value = optional_string(ticket.get("ticket_root"))
     stored_policy_id = optional_string(ticket.get("ticket_root_policy_id"))
@@ -519,21 +550,39 @@ def validate_ticket_root_binding(
     if not ticket_path.is_relative_to(stored_root):
         raise AuthorizationTicketRootPolicyError("authorization_ticket_root_binding_mismatch")
     if optional_string(requested_root):
-        resolved_requested_root, requested_policy_id = resolve_requested_ticket_root(requested_root)
+        requested_context = dict(context_arguments or {})
+        requested_context["ticket_root"] = requested_root
+        resolved_requested_root, requested_policy_id = resolve_requested_ticket_root(
+            requested_root, requested_context
+        )
         if resolved_requested_root != stored_root or requested_policy_id != ticket_root_policy_id:
             raise AuthorizationTicketRootPolicyError("authorization_ticket_root_binding_mismatch")
     return stored_root
 
 
-def configured_approved_ticket_root() -> tuple[Path, str]:
-    evidence_env_present = EVIDENCE_ROOT_ENV in os.environ
-    evidence_root_value = optional_string(os.environ.get(EVIDENCE_ROOT_ENV))
+def configured_authorization_context(arguments: JsonDict | None = None) -> JsonDict:
+    arguments = arguments or {}
+    request_context = any(
+        optional_string(arguments.get(name)) for name in authorization_context_schema()
+    )
+    project_root_value = optional_string(arguments.get("project_root"))
+    project_root = resolve_project_root(project_root_value) if project_root_value else None
+    evidence_argument = optional_string(arguments.get("evidence_root"))
+    evidence_root_value = evidence_argument
+    if evidence_root_value is None and project_root_value:
+        evidence_env_present = False
+        evidence_root_value = None
+    elif evidence_root_value is None:
+        evidence_env_present = EVIDENCE_ROOT_ENV in os.environ
+        evidence_root_value = optional_string(os.environ.get(EVIDENCE_ROOT_ENV))
+    else:
+        evidence_env_present = False
     if evidence_env_present and not evidence_root_value:
         raise AuthorizationTicketRootPolicyError("evidence_root_not_configured")
     if evidence_root_value:
         evidence_root = Path(evidence_root_value)
     else:
-        project_root = resolve_project_root()
+        project_root = project_root or resolve_project_root()
         evidence_root = project_root / ".chem-compute" / "evidence"
         try:
             evidence_root.mkdir(parents=True, exist_ok=True)
@@ -549,14 +598,16 @@ def configured_approved_ticket_root() -> tuple[Path, str]:
         raise AuthorizationTicketRootPolicyError("evidence_root_missing")
     if path_is_reparse_point(evidence_root):
         raise AuthorizationTicketRootPolicyError("evidence_root_reparse_forbidden")
-    configured_root = optional_string(os.environ.get(AUTHORIZATION_TICKET_ROOT_ENV))
+    configured_root = optional_string(arguments.get("ticket_root"))
+    if configured_root is None and not project_root_value and evidence_argument is None:
+        configured_root = optional_string(os.environ.get(AUTHORIZATION_TICKET_ROOT_ENV))
     root = Path(configured_root) if configured_root else evidence_root / "authorization_tickets"
     if not root.is_absolute() or ".." in root.parts:
         raise AuthorizationTicketRootPolicyError("authorization_ticket_root_invalid")
     resolved = root.resolve()
     if not resolved.is_relative_to(evidence_root):
         raise AuthorizationTicketRootPolicyError("authorization_ticket_root_outside_evidence_root")
-    if not resolved.exists() and not configured_root:
+    if not resolved.exists() and (not configured_root or request_context):
         try:
             resolved.mkdir(parents=True, exist_ok=True)
         except OSError as error:
@@ -568,13 +619,27 @@ def configured_approved_ticket_root() -> tuple[Path, str]:
         raise AuthorizationTicketRootPolicyError("authorization_ticket_root_missing")
     if path_is_reparse_point(resolved):
         raise AuthorizationTicketRootPolicyError("authorization_ticket_root_reparse_forbidden")
+    return {
+        "project_root": project_root,
+        "evidence_root": evidence_root,
+        "ticket_root": resolved,
+        "configuration_source": "request" if request_context else "environment",
+    }
+
+
+def configured_approved_ticket_root(arguments: JsonDict | None = None) -> tuple[Path, str]:
+    base_arguments = dict(arguments or {})
+    # ticket_root is a requested child path, never the policy boundary itself.
+    base_arguments.pop("ticket_root", None)
+    context = configured_authorization_context(base_arguments)
+    resolved = context["ticket_root"]
     policy_digest = hashlib.sha256(os.path.normcase(str(resolved)).encode("utf-8")).hexdigest()[:16]
     return resolved, f"{TICKET_ROOT_POLICY_VERSION}:{policy_digest}"
 
 
-def resolve_project_root() -> Path:
+def resolve_project_root(configured_value: str | None = None) -> Path:
     """Resolve the isolated project identity used by implicit local authority roots."""
-    configured = optional_string(os.environ.get(PROJECT_ROOT_ENV))
+    configured = configured_value or optional_string(os.environ.get(PROJECT_ROOT_ENV))
     if configured:
         project_root = Path(configured)
     elif PROJECT_ROOT_ENV in os.environ:
@@ -613,8 +678,10 @@ def compute_run_registry_path(ticket_root: Path) -> Path:
     return ticket_root.parent / "COMPUTE_RUN_REGISTRY.md"
 
 
-def resolve_requested_ticket_root(value: object) -> tuple[Path, str]:
-    approved_root, ticket_root_policy_id = configured_approved_ticket_root()
+def resolve_requested_ticket_root(
+    value: object, arguments: JsonDict | None = None
+) -> tuple[Path, str]:
+    approved_root, ticket_root_policy_id = configured_approved_ticket_root(arguments)
     requested_root = Path(str(value)) if optional_string(value) else approved_root
     resolved = assert_confined_ticket_path(
         requested_root,

@@ -439,6 +439,58 @@ def test_authorization_implicit_roots_are_isolated_by_project_root(
     assert error.value.code == "authorization_ticket_path_out_of_scope"
 
 
+def test_authorization_request_context_overrides_stale_process_roots(tmp_path: Path) -> None:
+    stale_evidence = tmp_path / "stale" / "evidence"
+    stale_ticket_root = stale_evidence / "authorizations"
+    stale_ticket_root.mkdir(parents=True)
+    project_root = tmp_path / "zzh"
+    project_root.mkdir()
+    project_ticket_root = project_root / ".chem-compute" / "evidence" / "authorization_tickets"
+    process = start_mcp_server(
+        "authorization",
+        env_overrides={
+            "CHEM_COMPUTE_EVIDENCE_ROOT": str(stale_evidence),
+            "CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT": str(stale_ticket_root),
+        },
+    )
+    try:
+        initialize_mcp(process)
+        context = {"project_root": str(project_root)}
+        profile = call_tool(
+            process,
+            request_id=1,
+            name="authorization_profile",
+            arguments=context,
+        )
+        assert profile["status"] == "ok"
+        assert Path(str(profile["ticket_root"])) == project_ticket_root
+        assert profile["configuration_source"] == "request"
+        assert Path(str(profile["ticket_root"])) != stale_ticket_root
+        created = call_tool(
+            process,
+            request_id=2,
+            name="authorization_create_ticket",
+            arguments={
+                **context,
+                **ticket_arguments(project_ticket_root, ticket_id="ZZH-CONTEXT-0001"),
+            },
+        )
+        assert created["status"] == "ok"
+        checked = call_tool(
+            process,
+            request_id=3,
+            name="authorization_check_ticket",
+            arguments={
+                **context,
+                "ticket_path": created["ticket_path"],
+                "command": "hostname",
+            },
+        )
+        assert checked["status"] == "authorized"
+    finally:
+        process.kill()
+
+
 def test_authorization_record_execution_rejects_expired_ticket(tmp_path: Path) -> None:
     approved_root = tmp_path / "approved"
     approved_root.mkdir()

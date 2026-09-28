@@ -1046,9 +1046,47 @@ def test_vasp_acceptance_check_remote_snapshot_uses_remote_backend(
         assert payload["workdir"] == str(tmp_path)
         assert payload["failure_class"] == "converged"
         assert payload["missing_outputs"] == []
+        assert payload["input_summary"]["status"] == "ok"
+        assert payload["remote"]["files"]
         assert "D:\\home" not in payload["snapshot_workdir"]
     finally:
         process.kill()
+
+
+def test_vasp_convergence_classifies_static_scf_and_unknown_ionic_evidence(
+    tmp_path: Path,
+) -> None:
+    tools_mcp = str(ROOT / "tools" / "mcp")
+    if tools_mcp not in sys.path:
+        sys.path.insert(0, tools_mcp)
+    vasp_module = importlib.import_module("servers.vasp")
+    static = tmp_path / "static"
+    static.mkdir()
+    (static / "INCAR").write_text("NSW=0\nEDIFF=1E-6\n", encoding="utf-8")
+    (static / "OSZICAR").write_text(
+        "DAV: 51 -0.132364192631E+04 -0.48481E-06 0.10103E-06 720 0.140E-04\n",
+        encoding="utf-8",
+    )
+    (static / "OUTCAR").write_text(
+        "General timing and accounting informations for this job:\n", encoding="utf-8"
+    )
+    static_result = vasp_module.vasp_diagnose_convergence(
+        {"workdir": str(static), "task_type": "static"}
+    )
+    assert static_result["convergence"]["status"] == "converged"
+    assert static_result["convergence"]["mode"] == "electronic_only"
+    assert static_result["convergence"]["thresholds"]["EDIFF"] == 1e-6
+
+    ionic = tmp_path / "ionic"
+    ionic.mkdir()
+    (ionic / "INCAR").write_text("NSW=100\nEDIFF=1E-6\nEDIFFG=-0.03\n", encoding="utf-8")
+    (ionic / "OSZICAR").write_text(" 1 F= -1.0 E0= -1.0 d E =-.1\n", encoding="utf-8")
+    (ionic / "OUTCAR").write_text(
+        "General timing and accounting informations for this job:\n", encoding="utf-8"
+    )
+    ionic_result = vasp_module.vasp_diagnose_convergence({"workdir": str(ionic)})
+    assert ionic_result["convergence"]["status"] == "unknown"
+    assert ionic_result["failure_class"] == "convergence_unknown"
 
 
 def test_vasp_acceptance_check_auto_remote_for_posix_workdir(

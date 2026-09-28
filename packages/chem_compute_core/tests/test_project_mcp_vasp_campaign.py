@@ -733,6 +733,44 @@ def test_preflight_vasp_submission_strategy_family_resource_policy_controls_node
         process.kill()
 
 
+def test_preflight_vasp_submission_strategy_honors_explicit_48_cpu_request(
+    tmp_path: Path,
+) -> None:
+    workdir = tmp_path / "campaign" / "phonon_child"
+    write_minimal_vasp_input_set(workdir)
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "preflight_vasp_submission_strategy",
+            {
+                "backend": "local",
+                "workdir": str(workdir),
+                "campaign_root": str(workdir.parent),
+                "logical_task_id": "phonon_child",
+                "task_family": "phonon",
+                "authorized_nodes": ["cn3", "cn4"],
+                "partition_candidates": ["48cores"],
+                "resources": {"nodes": 1, "ntasks": 48, "walltime": "48:00:00"},
+                "fixture_sinfo_stdout": "cn3|idle|48|0/48/0/48|\ncn4|idle|48|0/48/0/48|\n",
+            },
+        )
+
+        strategy = payload["node_strategy"]
+        assert strategy["status"] == "ok"
+        assert strategy["node"] in {"cn3", "cn4"}
+        assert strategy["partition"] == "48cores"
+        assert strategy["resource_policy"]["recommended_min_cpus"] == 64
+        assert strategy["resource_policy"]["hard_min_cpus_per_node"] == 48
+        assert "no_authorized_node_satisfies_explicit_resources" not in payload[
+            "blocking_reasons"
+        ]
+        assert payload["can_submit"] is False
+    finally:
+        process.kill()
+
+
 def test_preflight_vasp_submission_strategy_allows_fresh_remote_static_child(
     tmp_path: Path,
 ) -> None:

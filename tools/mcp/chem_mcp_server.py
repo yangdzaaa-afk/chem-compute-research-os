@@ -660,6 +660,22 @@ def invoke_mcp_tool(
             "error": error,
         }
     except Exception as exc:
+        if getattr(exc, "code", None):
+            error = authorization_root_error_payload(exc, arguments)  # type: ignore[arg-type]
+            error["details"] = {
+                **dict(error.get("details") or {}),
+                "exception_type": type(exc).__name__,
+            }
+            return {
+                "requested_tool": requested_tool,
+                "canonical_tool": canonical_tool,
+                "compatibility_alias_used": requested_tool != canonical_tool,
+                "handler_executed": True,
+                "call_status": "error",
+                "result_status": "failed",
+                "payload": None,
+                "error": error,
+            }
         return {
             "requested_tool": requested_tool,
             "canonical_tool": canonical_tool,
@@ -671,7 +687,10 @@ def invoke_mcp_tool(
             "error": canonical_mcp_error(
                 code="handler_exception",
                 message="The MCP tool handler raised an exception.",
-                details={"exception_type": type(exc).__name__},
+                details={
+                    "exception_type": type(exc).__name__,
+                    "exception_code": getattr(exc, "code", None),
+                },
             ),
         }
     if not isinstance(payload, dict):
