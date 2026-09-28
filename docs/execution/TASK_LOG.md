@@ -3885,6 +3885,13 @@
 - Implementation: added decision-bound, deterministic-hash DTOs and local ASE/pymatgen adapters for slab/vacuum generation, adsorption-site enumeration and placement, supercell transforms, and NEB initial interpolation. Candidate outputs retain an `engineering_validation` ceiling and explicit scientific-review warnings.
 - Validation: `TEST-0801` records `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_vasp/tests/test_local_modeling.py` (`3 passed`); compile passed.
 - Boundary: this does not implement defect chemistry, coverage policy, path optimization, geometry relaxation, phonons, elastic tensors, formation energies, persistent artifacts, real VASP execution, scientific qualification, or promotion.
+
+## TASK-0230 remote VASPKIT probing and POTCAR materialization
+
+- Status: completed as a bounded remote-tool capability slice; scientific and production promotion remain separate.
+- Implementation: `vaspkit_vtst_profile` now performs an explicit SSH probe when requested and reports availability source; `generate_potcar_default` now uses the shared remote-process contract, enforces the configured project root and authorization ticket, runs remote `VASPKIT/1.4.0` task 103, and returns only POTCAR size/SHA-256 metadata.
+- Validation: source VASPKIT/VASP selectors passed; installed MCP synchronized (`29` servers, `30` wrappers); fresh installed-process probe on `yzw-cluster` reported `vaspkit_seen=true`, module status `0`, and `/opt/pub/softwares/vaspkit.1.4.0/bin/vaspkit`; the `zzh` ticket-authorized write completed with a `1,456,732` byte POTCAR and redacted SHA-256 recorded under the external evidence root. No scheduler or VASP submission occurred.
+- Boundary: this proves remote executable availability and bounded input-file materialization only. It does not prove VASP completion, POTCAR scientific suitability for a method profile, parser qualification, claim release, or production promotion.
 ## TASK-0216 surface, coverage, and defect geometry candidates
 
 - Status: completed as a no-real-compute capability slice.

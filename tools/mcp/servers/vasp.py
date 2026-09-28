@@ -45,6 +45,7 @@ from chem_compute_vasp.submission_service import VaspSubmissionLocatorRequest
 from chem_mcp_shared import (
     DEFAULT_AUDIT_ROOT,
     PROJECT_ROOT,
+    REMOTE_PROJECT_ROOT,
     JsonDict,
     ToolSpec,
     normalize_remote_target,
@@ -5366,17 +5367,123 @@ def generate_remote_potcar_default(arguments: JsonDict) -> JsonDict:
             "command_preview": command,
             "write_required_for_execution": True,
         }
-    # This legacy helper is a diagnostic preview only. Remote POTCAR writes
-    # must be materialized by the canonical VASP submission service so that
-    # task layout, provenance, and final-input approval cannot be bypassed.
+    remote_path = PurePosixPath(workdir)
+    remote_root = PurePosixPath(REMOTE_PROJECT_ROOT)
+    if (
+        not remote_path.is_absolute()
+        or ".." in remote_path.parts
+        or not remote_path.is_relative_to(remote_root)
+        or remote_path == remote_root
+    ):
+        return {
+            "status": "blocked",
+            "backend": "remote",
+            "target": optional_string(arguments.get("target")) or "default",
+            "profile": profile,
+            "workdir": workdir,
+            "command_preview": command,
+            "blockers": ["remote_workdir_outside_project_root"],
+            "side_effect_level": "P4_remote_write",
+            "can_promote_to_success": False,
+        }
+    authorization = validate_vasp_mutation_authorization(
+        arguments,
+        action="generate_potcar_default",
+        expected_artifacts=["POTCAR"],
+    )
+    if authorization.get("status") != "authorized":
+        return {
+            "status": "blocked",
+            "backend": "remote",
+            "target": optional_string(arguments.get("target")) or "default",
+            "profile": profile,
+            "workdir": workdir,
+            "command_preview": command,
+            "authorization": authorization,
+            "blockers": ["authorization_ticket_required"],
+            "side_effect_level": "P4_remote_write",
+            "can_promote_to_success": False,
+        }
+    remote_script = "\n".join(
+        [
+            "set -e",
+            "if command -v module >/dev/null 2>&1; then module load VASPKIT/1.4.0 >/dev/null 2>&1 || true; fi",
+            f"cd {quote_linux(workdir)}",
+            "test -s POSCAR",
+            "vaspkit -task 103",
+            "test -s POTCAR",
+            "size=$(stat -c '%s' POTCAR)",
+            "sha256=$(sha256sum POTCAR | awk '{print $1}')",
+            'printf \'__CHEM_POTCAR_RESULT__|size=%s|sha256=%s\\n\' "$size" "$sha256"',
+        ]
+    )
+    execution = run_remote_process(
+        target=optional_string(arguments.get("target")),
+        remote_command="bash -lc " + quote_linux(remote_script),
+        timeout_seconds=int(arguments.get("timeout_seconds") or 600),
+        tool_id="generate-potcar-default",
+        side_effect_level="P4_remote_write",
+    )
+    marker = next(
+        (
+            line.strip()
+            for line in str(execution.get("stdout") or "").splitlines()
+            if line.startswith("__CHEM_POTCAR_RESULT__|")
+        ),
+        None,
+    )
+    fields = {
+        key: value
+        for key, value in (
+            item.split("=", 1) for item in (marker or "").split("|")[1:] if "=" in item
+        )
+    }
+    safe_execution = {
+        key: execution.get(key)
+        for key in ("status", "exit_code", "duration_seconds", "target", "tool_id", "env_id")
+        if key in execution
+    }
+    size_text = str(fields.get("size") or "")
+    sha256 = str(fields.get("sha256") or "")
+    if (
+        execution.get("status") != "completed"
+        or not marker
+        or not size_text.isdigit()
+        or not re.fullmatch(r"[0-9a-fA-F]{64}", sha256)
+        or int(size_text) <= 0
+    ):
+        return {
+            "status": "blocked",
+            "backend": "remote",
+            "target": optional_string(arguments.get("target")) or "default",
+            "profile": profile,
+            "workdir": workdir,
+            "authorization": authorization,
+            "execution": safe_execution,
+            "blockers": [
+                "remote_vaspkit_potcar_generation_failed"
+                if execution.get("status") != "completed" or not marker
+                else "remote_vaspkit_potcar_verification_incomplete"
+            ],
+            "side_effect_level": "P4_remote_write",
+            "can_promote_to_success": False,
+        }
     return {
-        "status": "blocked",
+        "status": "written",
         "backend": "remote",
         "target": optional_string(arguments.get("target")) or "default",
         "profile": profile,
         "workdir": workdir,
-        "command_preview": command,
-        "blockers": ["canonical_vasp_submission_service_required"],
+        "authorization": authorization,
+        "execution": safe_execution,
+        "output_path": f"{workdir}/POTCAR",
+        "remote_verification": {
+            "status": "ok",
+            "byte_size": int(size_text),
+            "sha256": sha256.lower(),
+            "content_redacted": True,
+            "order_source": "VASPKIT task 103 using remote POSCAR element order",
+        },
         "side_effect_level": "P4_remote_write",
         "can_promote_to_success": False,
     }
@@ -8478,8 +8585,7 @@ def vasp_acceptance_check(arguments: JsonDict) -> JsonDict:
         "required_outputs_present": not missing_outputs,
         "stderr_clean": not (diagnosis.get("stderr_summary") or {}).get("markers"),
         "outcar_completed": bool((diagnosis.get("outcar_summary") or {}).get("completed")),
-        "required_accuracy": (diagnosis.get("convergence") or {}).get("status")
-        == "converged",
+        "required_accuracy": (diagnosis.get("convergence") or {}).get("status") == "converged",
         "no_outcar_errors": not (diagnosis.get("outcar_summary") or {}).get("error_markers"),
         "no_nelm_reached": not (diagnosis.get("outcar_summary") or {}).get("nelm_reached"),
         "contcar_parseable": bool(diagnosis.get("contcar_summary")) if require_contcar else True,

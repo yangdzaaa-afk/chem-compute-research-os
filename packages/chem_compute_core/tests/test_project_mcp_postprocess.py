@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
+from typing import Any
 
 from _mcp_test_helpers import (
+    ROOT,
     call_mcp_tool,
     initialize_mcp,
     mcp_request,
@@ -134,11 +137,33 @@ def test_vaspkit_vtst_mcp_returns_profile_without_running_tools() -> None:
         payload = json.loads(response["result"]["content"][0]["text"])
 
         assert payload["status"] == "ok"
-        assert payload["remote"]["vaspkit_seen"] is True
+        assert payload["remote"]["vaspkit_seen"] is None
+        assert payload["remote"]["vaspkit_availability"] == "not_requested"
+        assert payload["remote"]["vaspkit_availability_source"] == "static_audit_or_unverified"
         assert "vtstscripts/1029" in payload["remote"]["module_hints"]
         assert "not VASP completion" in payload["boundary"]
     finally:
         process.kill()
+
+
+def test_vaspkit_vtst_profile_remote_probe_reports_executable(monkeypatch: Any) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    from chem_mcp_server import vaspkit_vtst_profile
+
+    monkeypatch.setattr(
+        "chem_mcp_server.run_remote_process",
+        lambda **_kwargs: {
+            "status": "completed",
+            "stdout": "__CHEM_VASPKIT_PROBE__|module_status=0|path=/opt/vaspkit/vaspkit|version=VASPKIT 1.4.0\n",
+        },
+    )
+
+    payload = vaspkit_vtst_profile({"probe_remote": True, "target": "yzw-cluster"})
+
+    assert payload["remote"]["vaspkit_seen"] is True
+    assert payload["remote"]["vaspkit_availability"] == "available"
+    assert payload["remote"]["vaspkit_availability_source"] == "remote_probe"
+    assert payload["remote"]["vaspkit_probe"]["path"] == "/opt/vaspkit/vaspkit"
 
 
 def test_vaspkit_vtst_required_postprocess_tools_parse_fixtures(tmp_path: Path) -> None:

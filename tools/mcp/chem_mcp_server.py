@@ -6639,9 +6639,15 @@ def vaspkit_vtst_tools() -> list[ToolSpec]:
     return [
         ToolSpec(
             name="vaspkit_vtst_profile",
-            description="Return audited VASPKIT/VTST availability across WSL and the remote cluster.",
-            input_schema=object_schema({}),
-            handler=lambda _arguments: vaspkit_vtst_profile(),
+            description="Return audited VASPKIT/VTST availability and optionally probe the remote executable.",
+            input_schema=object_schema(
+                {
+                    "probe_remote": {"type": "boolean"},
+                    "target": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
+                }
+            ),
+            handler=vaspkit_vtst_profile,
         ),
         ToolSpec(
             name="vaspkit_run_task",
@@ -13225,7 +13231,8 @@ def collect_named_or_glob_artifacts(
     )
 
 
-def vaspkit_vtst_profile() -> JsonDict:
+def vaspkit_vtst_profile(arguments: JsonDict | None = None) -> JsonDict:
+    arguments = arguments or {}
     wsl_registry = wsl_command_registry()
     audit_text = read_audit_text("cluster-yzw-audit.txt", max_chars=30000)
     vtst_tools = [
@@ -13236,6 +13243,63 @@ def vaspkit_vtst_profile() -> JsonDict:
         "nebconverge.pl",
         "chgsum.pl",
     ]
+    probe: JsonDict = {
+        "requested": bool(arguments.get("probe_remote")),
+        "status": "not_requested",
+        "available": None,
+        "path": None,
+        "version": None,
+    }
+    if arguments.get("probe_remote"):
+        probe_script = "\n".join(
+            [
+                "set +e",
+                "module_status=not_available",
+                "if command -v module >/dev/null 2>&1; then module load VASPKIT/1.4.0 >/dev/null 2>&1; module_status=$?; fi",
+                "vaspkit_path=$(command -v vaspkit 2>/dev/null || true)",
+                "vaspkit_version=",
+                'if [ -n "$vaspkit_path" ]; then vaspkit_version=$(vaspkit -version 2>&1 | head -n 1); fi',
+                'printf \'__CHEM_VASPKIT_PROBE__|module_status=%s|path=%s|version=%s\\n\' "$module_status" "$vaspkit_path" "$vaspkit_version"',
+            ]
+        )
+        execution = run_remote_process(
+            target=optional_string(arguments.get("target")),
+            remote_command="bash -lc " + quote_linux(probe_script),
+            timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+            expected_outputs=[],
+            tool_id="vaspkit-capability-probe",
+            side_effect_level="P3_remote_probe",
+        )
+        marker = next(
+            (
+                line.strip()
+                for line in str(execution.get("stdout") or "").splitlines()
+                if line.startswith("__CHEM_VASPKIT_PROBE__|")
+            ),
+            None,
+        )
+        fields = {
+            key: value
+            for key, value in (
+                item.split("=", 1) for item in (marker or "").split("|")[1:] if "=" in item
+            )
+        }
+        path = optional_string(fields.get("path"))
+        available = bool(path)
+        probe = {
+            "requested": True,
+            "status": "available" if available else "unavailable",
+            "available": available,
+            "path": path,
+            "version": optional_string(fields.get("version")),
+            "module_status": fields.get("module_status"),
+            "execution": execution,
+        }
+        if execution.get("status") != "completed":
+            probe["status"] = "failed"
+            probe["available"] = None
+    audit_seen = "vaspkit" in audit_text
+    seen = probe["available"] if probe["requested"] else (True if audit_seen else None)
     return {
         "status": "ok",
         "wsl": {
@@ -13246,7 +13310,12 @@ def vaspkit_vtst_profile() -> JsonDict:
         },
         "remote": {
             "target": REMOTE_DEFAULT_TARGET,
-            "vaspkit_seen": "vaspkit" in audit_text,
+            "vaspkit_seen": seen,
+            "vaspkit_availability": probe["status"],
+            "vaspkit_availability_source": "remote_probe"
+            if probe["requested"]
+            else "static_audit_or_unverified",
+            "vaspkit_probe": probe,
             "vtst_tools_seen": [tool for tool in vtst_tools if tool in audit_text],
             "module_hints": ["VASPKIT/1.4.0", "vtstscripts/1029"],
         },
@@ -13801,7 +13870,9 @@ def run_process(
     qualification_boundary: str = "local tool execution result only; not final scientific success",
 ) -> JsonDict:
     if not workdir:
-        raise ValueError("workdir is required; refusing to execute with an implicit project-root cwd")
+        raise ValueError(
+            "workdir is required; refusing to execute with an implicit project-root cwd"
+        )
     cwd = Path(workdir)
     if not cwd.is_absolute():
         raise ValueError("workdir must be an absolute path")

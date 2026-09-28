@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -763,9 +764,7 @@ def test_preflight_vasp_submission_strategy_honors_explicit_48_cpu_request(
         assert strategy["partition"] == "48cores"
         assert strategy["resource_policy"]["recommended_min_cpus"] == 64
         assert strategy["resource_policy"]["hard_min_cpus_per_node"] == 48
-        assert "no_authorized_node_satisfies_explicit_resources" not in payload[
-            "blocking_reasons"
-        ]
+        assert "no_authorized_node_satisfies_explicit_resources" not in payload["blocking_reasons"]
         assert payload["can_submit"] is False
     finally:
         process.kill()
@@ -1686,15 +1685,55 @@ def test_generate_potcar_default_remote_write_requires_authorization(
         {
             "backend": "ssh",
             "target": "default",
-            "workdir": "/home/example/task",
+            "workdir": "/home/gengzi/yzw/example/task",
             "write": True,
         }
     )
 
     assert payload["status"] == "blocked"
-    assert "canonical_vasp_submission_service_required" in payload["blockers"]
+    assert "authorization_ticket_required" in payload["blockers"]
+    assert payload["authorization"]["status"] == "missing"
     assert payload["side_effect_level"] == "P4_remote_write"
     assert called == []
+
+
+def test_generate_potcar_default_remote_write_runs_authorized_vaspkit(
+    monkeypatch: Any,
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    from servers import vasp
+
+    monkeypatch.setattr(
+        vasp,
+        "validate_vasp_mutation_authorization",
+        lambda *_args, **_kwargs: {"status": "authorized", "ticket_path": "fixture"},
+    )
+    monkeypatch.setattr(
+        vasp,
+        "run_remote_process",
+        lambda **_kwargs: {
+            "status": "completed",
+            "stdout": "__CHEM_POTCAR_RESULT__|size=1456732|sha256=" + "a" * 64 + "\n",
+            "target": "yzw-cluster",
+            "tool_id": "generate-potcar-default",
+        },
+    )
+
+    payload = vasp.generate_potcar_default(
+        {
+            "backend": "ssh",
+            "target": "yzw-cluster",
+            "workdir": "/home/gengzi/yzw/example/task",
+            "write": True,
+            "authorization_ticket_path": "/evidence/ticket.yaml",
+        }
+    )
+
+    assert payload["status"] == "written"
+    assert payload["remote_verification"]["status"] == "ok"
+    assert payload["remote_verification"]["byte_size"] == 1456732
+    assert payload["remote_verification"]["sha256"] == "a" * 64
+    assert payload["remote_verification"]["content_redacted"] is True
 
 
 def test_generate_potcar_default_local_profile_writes_ordered_entries(tmp_path: Path) -> None:
@@ -1723,11 +1762,19 @@ def test_generate_potcar_default_local_profile_writes_ordered_entries(tmp_path: 
     (potcar_root / "H").mkdir(parents=True)
     (potcar_root / "Pt" / "POTCAR").write_text("VRHFIN =Pt: d9s1\n", encoding="utf-8")
     (potcar_root / "H" / "POTCAR").write_text("VRHFIN =H: s1\n", encoding="utf-8")
-    ticket_path = tmp_path / "potcar-write-authorization.yaml"
+    evidence_root = tmp_path / "evidence"
+    ticket_root = evidence_root / "authorization_tickets"
+    ticket_root.mkdir(parents=True)
+    ticket_path = ticket_root / "potcar-write-authorization.yaml"
     ticket_path.write_text(
         "\n".join(
             [
                 "authorization_id: auth.test-potcar-write",
+                f"ticket_root: {ticket_root.as_posix()}",
+                "ticket_root_policy_id: authorization-ticket-root.v1:"
+                + hashlib.sha256(
+                    os.path.normcase(str(ticket_root.resolve())).encode("utf-8")
+                ).hexdigest()[:16],
                 "purpose: fixture-only local POTCAR materialization",
                 "operator: assistant",
                 "target: any",
@@ -1745,7 +1792,14 @@ def test_generate_potcar_default_local_profile_writes_ordered_entries(tmp_path: 
         ),
         encoding="utf-8",
     )
-    process = start_mcp_server("vasp")
+    process = start_mcp_server(
+        "vasp",
+        env_overrides={
+            "CHEM_COMPUTE_PROJECT_ROOT": str(tmp_path),
+            "CHEM_COMPUTE_EVIDENCE_ROOT": str(evidence_root),
+            "CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT": str(ticket_root),
+        },
+    )
     try:
         initialize_mcp(process)
         payload = call_mcp_tool(
@@ -1759,7 +1813,6 @@ def test_generate_potcar_default_local_profile_writes_ordered_entries(tmp_path: 
                 "authorization_ticket_path": str(ticket_path),
             },
         )
-
         assert payload["status"] == "written"
         assert payload["symbols"] == ["Pt", "H"]
         assert payload["verification"]["status"] == "ok"
