@@ -57,6 +57,16 @@ This repository is a development workspace. Real compute authorization, executio
 - When this variable is not set, real execution entrypoints must refuse to run before any side effect.
 - All authorization tickets, execution records, precheck hashes, runner logs, collected artifacts, and parser receipts must be written to the external evidence root, never to the source repository.
 
+## Project developer validation lane
+
+The Chem Compute authorization, `ResearchDecisionPackage`, `TaskGraph`, and evidence controls are product behavior. They govern calculations launched through the product and claims made from their results; they do not gate the developer agent's own inspection, debugging, or integration validation.
+
+- The developer agent may directly inspect and test installed software, source entrypoints, independent MCPs, cluster tools, and adapters to establish whether they actually work. Do not create a product ticket, `ResearchDecisionPackage`, task graph, or production evidence bundle solely to check tool availability or debug an adapter.
+- For remote writes or test calculations, use a project/target and scope specified by the user, plus an isolated test location and the smallest useful resource/time scope. That instruction is sufficient developer authorization; do not ask again just to satisfy a product-side ticket flow. If no target or scope was specified, keep the check read-only or local. Do not alter unrelated projects, users' files/jobs, or shared production data.
+- Keep transient diagnostics in a temporary location. Store durable test outputs outside the repository and record only the commands, target, and observed result needed to reproduce the check.
+- Developer validation proves only the tested behavior. It does not by itself qualify scientific results, satisfy product authorization, or promote a capability to production.
+- If the task is specifically to validate the product authorization/evidence path or execute a formal research calculation, exercise the product controls and applicable scientific gates as the behavior under test.
+
 ## Fast lane for focused repairs
 
 When the user reports a concrete operational bug and the fix is limited to one existing behavior path, use the fast lane instead of the full capability-batch workflow.
@@ -140,9 +150,9 @@ Systematic redesign of scientific workflows is allowed, but every scientific def
 
 Reject literature sources classified as Editorial, Comment, News & Views, feature introduction, perspective without original results, or magazine/news item unless an explicitly approved task is about non-primary-source context. Primary research, methods papers, datasets, official software documentation, and official standards are preferred.
 
-## Real compute rules
+## Formal compute and shared infrastructure rules
 
-Before running VASP, Gaussian, MD, ML training, SSH, SLURM, object-store writes, database migrations, or queue consumers against real infrastructure, create or update a file under `examples/compute_authorizations/` or `docs/execution/COMPUTE_RUN_REGISTRY.md` with:
+Before launching a formal scientific calculation or mutating shared/persistent infrastructure (including shared SSH/SLURM workflows, object-store writes, database migrations, or queue consumers), create or update a file under `examples/compute_authorizations/` or `docs/execution/COMPUTE_RUN_REGISTRY.md` with:
 
 - purpose
 - operator
@@ -154,7 +164,7 @@ Before running VASP, Gaussian, MD, ML training, SSH, SLURM, object-store writes,
 - expected artifacts
 - rollback/stop condition
 
-After execution, append actual commands, run IDs, artifact IDs, logs, cost/resource usage, and outcome.
+After execution, append actual commands, run IDs, artifact IDs, logs, cost/resource usage, and outcome. The project developer validation lane above covers bounded diagnostics and isolated integration tests; those checks do not require the product's authorization-ticket workflow unless that workflow itself is being tested.
 
 Authorization timeline evidence must use one clock domain for ordering. Before
 the first side effect, preflight must verify that the ticket's declared
