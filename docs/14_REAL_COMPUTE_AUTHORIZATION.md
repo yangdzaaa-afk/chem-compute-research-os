@@ -2,7 +2,14 @@
 
 ## Principle
 
-Real compute is allowed in this repository, including VASP, Gaussian, MD, ML training, SSH, SLURM, object-store writes, database migrations, and queue workers. It is not unmanaged. Every real execution must be authorized, budgeted, and logged.
+Real compute is allowed in this repository, including VASP, Gaussian, MD, ML training, SSH, SLURM, object-store writes, database migrations, and queue workers. Product runs and persistent shared-infrastructure mutations are not unmanaged: they must be authorized, budgeted, and logged. Bounded developer validation follows `ADR-0018` and uses a concise external validation receipt instead of a product authorization ticket.
+
+The developer agent has standing project-owner authorization to run bounded
+checks against user-owned local and remote infrastructure. Use an isolated
+validation namespace or user-named project, the smallest useful resource and
+walltime scope, and do not alter unrelated projects, users' jobs, or shared
+production data. This lane proves implementation and backend behavior; it does
+not create product claims or promotion evidence.
 
 ## ComputeAuthorization
 
@@ -24,7 +31,7 @@ A compute authorization must declare:
 - stop conditions
 - audit destination
 
-## Required gates before execution
+## Required gates before product execution
 
 - schema gate
 - authorization gate
@@ -32,6 +39,11 @@ A compute authorization must declare:
 - secret redaction gate
 - artifact destination gate
 - runner readiness gate
+
+For developer validation, replace the product authorization gate with a
+developer validation receipt containing the target, command, code/version,
+material input summary, observed output, resource scope, and conclusion. Keep
+the other technical checks proportional to the validation being run.
 
 ## Pre-side-effect harness preflight
 
@@ -50,7 +62,7 @@ Prefer a parameterized helper and structured configuration. Do not create a fina
 
 A failed staging-only preflight is not a compute run and may be repaired in place. After the final authorized namespace is created or the first external side effect occurs, the attempt becomes immutable execution evidence: preserve its logs and receipts, record the failure, and use a fresh authorized namespace for another attempt. The final orchestrator must execute or verify the complete preflight exactly once immediately before its first side effect and record its result or hash.
 
-## Required records after execution
+## Required records after product execution
 
 - command or job submission descriptor
 - scheduler job ID if any
@@ -61,6 +73,10 @@ A failed staging-only preflight is not a compute run and may be repaired in plac
 - resource usage if available
 - error classification if failed
 - recovery proposal if applicable
+
+Developer validation records only the concise receipt above, stored outside the
+source repository. If the authorization or evidence path is the feature under
+test, use the full product records as the test subject.
 
 ## Dangerous operations
 

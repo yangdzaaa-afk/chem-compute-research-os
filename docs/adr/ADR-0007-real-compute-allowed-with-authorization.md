@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted for product execution; superseded for developer validation by ADR-0018
 
 ## Title
 
@@ -18,8 +18,12 @@ The user wants Codex to be able to run real compute during reconstruction, but r
 
 ## Consequences
 
-All real compute requires ComputeAuthorization and ComputeRun registry updates.
+All Chem Compute product runs and persistent shared-infrastructure mutations
+require `ComputeAuthorization` and `ComputeRun` registry updates. Bounded
+developer validation is governed by ADR-0018 and uses an external concise
+validation receipt.
 
 ## Codex instruction
 
-Do not re-litigate this decision in ordinary implementation tasks. If a task discovers strong evidence that this ADR is wrong, create a new ADR that supersedes it and record the reason in `docs/execution/DECISION_LOG.md`.
+Do not re-litigate this decision in ordinary product-execution tasks. ADR-0018
+defines the developer-validation exception and its evidence boundary.

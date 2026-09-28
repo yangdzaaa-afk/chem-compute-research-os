@@ -36,6 +36,32 @@ Always include these conditional documents when applicable:
 - `docs/23_OPEN_SOURCE_REUSE_POLICY.md` before implementing any non-trivial feature.
 - `docs/14_REAL_COMPUTE_AUTHORIZATION.md` before real compute, SSH, SLURM, queue consumers, object-store writes, or database migrations.
 
+## Developer validation authority
+
+The project developer agent has standing authorization from the project owner
+to use user-owned local and remote infrastructure for bounded development and
+scientific workflow validation. Do not treat product authorization tickets,
+`ResearchDecisionPackage`, `TaskGraph`, capability promotion, or claim-release
+status as developer permission checks.
+
+- Directly probe installed software, MCPs, runners, schedulers, remote paths,
+  and scientific executables when that establishes actual behavior.
+- For a remote write or computation, use the user-named project or an isolated
+  validation namespace, the smallest useful resource and walltime scope, and
+  do not touch unrelated projects, users' jobs, or shared production data.
+- Record a concise developer validation receipt outside the repository: target,
+  command, code/version, material input summary, output/observation, resource
+  scope, and conclusion. It is not a product execution record or a scientific
+  claim.
+- When a capability touches a remote backend, a source-backed test or dry-run
+  is insufficient by itself if the relevant behavior can be tested on the
+  available backend. Run the narrowest credible live smoke and report its
+  actual result.
+- Product execution, persistent shared-infrastructure mutations, and released
+  scientific claims continue to use their product authorization, evidence, and
+  qualification controls. Test those controls when they are the feature under
+  development.
+
 ## Development directory boundary
 
 This repository is a development workspace. Real compute authorization, execution records, precheck reports, installation readback, and remote run artifacts must not be created here.
@@ -128,7 +154,7 @@ If a fast-lane repair later proves to affect architecture, public contracts, aut
 6. Production packages must not import from `scripts`, `tools`, tests, notebooks, examples, or deployment folders.
 7. CLI behavior must be exposed only through the `chem-compute` command family.
 8. No hard-coded secrets, credentials, hosts, project names, HPC accounts, database passwords, object-store keys, or API tokens.
-9. Real computation is allowed only when a valid compute authorization record exists and is logged before execution.
+9. Product computation is allowed only when a valid compute authorization record exists and is logged before execution. Developer validation follows the developer validation authority above.
 10. Every completed capability batch or PR must update the execution ledgers.
 11. Any reuse of legacy tools must be recorded in `docs/execution/LEGACY_REUSE_LEDGER.md`.
 12. Before implementing any non-trivial feature, search for mature open-source implementations and record the decision in `docs/execution/OSS_REUSE_LEDGER.md`.
@@ -140,9 +166,12 @@ Systematic redesign of scientific workflows is allowed, but every scientific def
 
 Reject literature sources classified as Editorial, Comment, News & Views, feature introduction, perspective without original results, or magazine/news item unless an explicitly approved task is about non-primary-source context. Primary research, methods papers, datasets, official software documentation, and official standards are preferred.
 
-## Real compute rules
+## Product execution and developer validation
 
-Before running VASP, Gaussian, MD, ML training, SSH, SLURM, object-store writes, database migrations, or queue consumers against real infrastructure, create or update a file under `examples/compute_authorizations/` or `docs/execution/COMPUTE_RUN_REGISTRY.md` with:
+Before a Chem Compute product run, a persistent shared-infrastructure mutation,
+or a formal scientific result, create or update a file under
+`examples/compute_authorizations/` or `docs/execution/COMPUTE_RUN_REGISTRY.md`
+with:
 
 - purpose
 - operator
@@ -154,9 +183,12 @@ Before running VASP, Gaussian, MD, ML training, SSH, SLURM, object-store writes,
 - expected artifacts
 - rollback/stop condition
 
-After execution, append actual commands, run IDs, artifact IDs, logs, cost/resource usage, and outcome.
+After product execution, append actual commands, run IDs, artifact IDs, logs,
+cost/resource usage, and outcome. Bounded developer validation is governed by
+the concise receipt above, unless the product authorization/evidence path is
+the behavior being tested.
 
-Authorization timeline evidence must use one clock domain for ordering. Before
+Product authorization timeline evidence must use one clock domain for ordering. Before
 the first side effect, preflight must verify that the ticket's declared
 `created_at` is not later than the same-host preflight time and must bind the
 ticket hash. Preserve scheduler and remote-host timestamps as raw evidence, but
@@ -186,7 +218,8 @@ For every task or capability milestone batch:
 - Mock or dry-run success cannot be used as promotion evidence unless the promotion target explicitly allows that level.
 - Capability promotion is required before a capability can be treated as a dependable upstream.
 - Receipt-field or metadata-only tasks are not mainline unless they reduce closed-loop distance or unblock a capability acceptance test.
-- If a task is blocked, Codex may only do `analysis_only`, `design_only`, or `scaffold_only` work.
+- A blocked product dependency blocks promotion or release, not implementation,
+  repair, or bounded developer validation of the affected capability.
 
 For each non-trivial task or capability milestone batch, Codex must:
 
@@ -294,7 +327,14 @@ Before creating an authorization-scoped final run directory, broker store, remot
 
 For containerized database validation, the no-side-effect preflight must also inspect the pinned image's runtime configuration, including version, immutable digest, data-directory environment, and declared volumes. Mount ephemeral storage at the image-declared root, keep automatic container removal disabled until logs and sanitized runtime state are preserved, and validate the exact engine-normalized inspect shape with a pure checker shared by preflight and execution. Docker may report tmpfs only through `HostConfig.Tmpfs` while leaving `Mounts` empty; tests must use the observed representation instead of assuming duplicate metadata surfaces.
 
-Before accepting a stored preflight hash for a final orchestrator, run the disposable no-side-effect preflight twice and require byte-identical reports and SHA-256 values. Keep hashed preflight payloads deterministic: resolve short Git refs to full commits, preserve raw porcelain status columns, bind planned timestamps to the authorization/configuration, and exclude wall-clock defaults, random IDs, or other per-run values. A mismatch must stop before the final local evidence root, execution record, SSH connection, scheduler/API call, or remote namespace is created.
+Use one disposable no-side-effect preflight before a developer validation or a
+product run. Repeat it and require byte-identical reports only when diagnosing
+non-determinism or accepting a persisted product preflight artifact. Keep
+persisted hashed payloads deterministic: resolve short Git refs to full commits,
+preserve raw porcelain status columns, bind planned timestamps to the
+authorization/configuration, and exclude wall-clock defaults, random IDs, or
+other per-run values. A diagnosed mismatch blocks the affected product run,
+not unrelated developer investigation.
 
 A failed no-side-effect staging preflight is not a compute run and may be repaired in place without creating a new authorization version. After an authorization-scoped final namespace is created, a broker/service is started, a scheduler/API command is sent, or a database/object/vector-store write occurs, preserve the failed evidence and use a fresh authorized namespace for the next attempt. The final orchestrator must run or verify the complete preflight exactly once immediately before its first real side effect and record the preflight hash/result.
 

@@ -68,7 +68,7 @@ Historical task status is not enough to determine readiness. Each future ready o
 
 ## Current Priority Lane
 
-Until a newer ready task row explicitly supersedes this lane, the default mainline is a no-real-compute VASP preview batch: `ResearchDecisionPackage`-gated VASP task preview work that passes through TaskCenter/StateCenter, authorization checks, artifact/provenance receipts, evidence records, and one inspectable CLI/API/MCP surface only when that surface exposes or unblocks the slice. `TASK-0051` completed the current VASP renderer file-manifest slice in `INIT-0117`; the next mainline batch must be selected by the next startup context rather than by stale task history.
+Until a newer ready task row explicitly supersedes this lane, the default mainline is a VASP closed-loop validation batch. It must use current source, construct/render one bounded input, run the narrowest credible validation on the available user-owned backend, collect and parse the result, and perform task-family-specific scientific checks. Product `ResearchDecisionPackage`, TaskCenter/StateCenter, authorization, artifact, and evidence paths remain separate integration targets; their unfinished state does not block developer validation. `TASK-0051` completed the current VASP renderer file-manifest slice in `INIT-0117`; the next mainline batch must be selected by the next startup context rather than by stale task history.
 
 Do not start broad MCP completeness work, UI/API/report projection, engine expansion, design-tree maintenance, or ledger-only cleanup ahead of this lane unless the task row names it as the blocker. The next mainline task must state the closure level before and after, one dominant risk, one observable acceptance path, and the narrowest validation command.
 

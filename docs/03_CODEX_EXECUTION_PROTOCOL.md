@@ -27,9 +27,29 @@ Use the lightest protocol level that still protects architecture, evidence, and 
 | `L0_trivial` | Typo, comment, formatting, prompt-only answer, or read-only investigation | `git status --short`; relevant file read | State no code change, or run only the directly relevant check | Commit message only |
 | `L1_repair` | Focused bug fix, test fix, MCP wrapper repair, fixture repair, source-backed MCP test, pure model definition, or local developer-tool repair that does not change product contracts | `git status --short`; `AGENTS.md`; exact affected files/tests; design KB only if design intent is unclear | Affected tests plus directly relevant static checks; no new task row unless no existing row covers it | Commit message only; no TASK_LOG/PR_LEDGER/CAPABILITY_REGISTRY/TEST_EVIDENCE unless real side effects, public contract change, authorization/security change, or scientific default change |
 | `L2_capability_slice` | New or changed product capability, public interface, package contract, parser/renderer/provider/runner/campaign/knowledge behavior, or MCP tool with product-development impact | Full substantial-task protocol below; use capability milestone batch mode when the checkpoints qualify | Affected tests and static checks during development; broader validation only at batch/package closeout or when crossing public boundaries | No side effects: commit message + concise TASK_LOG entry; with side effects: add PR_LEDGER; CAPABILITY_REGISTRY only when capability status or usable boundary actually changes |
-| `L3_real_compute_or_infra` | SSH/SLURM, real VASP/Gaussian/MD/ML, queue consumers, database/object-store/vector-store writes, credentials, or shared infrastructure | Full protocol plus real-compute authorization pack; evidence must go to external CHEM_COMPUTE_EVIDENCE_ROOT, never to source repository | Authorization ticket, execution record, artifact manifest, parser receipt in external evidence root; commit message + TASK_LOG + PR_LEDGER + affected capability status; TEST_EVIDENCE only for new validation facts | All ledgers when applicable; authorization/execution records and artifacts stay in external evidence root with manifest/hash only |
+| `L3_real_compute_or_infra` | Chem Compute product runs, formal scientific results, or persistent shared-infrastructure mutations | Full protocol plus product authorization/evidence controls; durable evidence must stay outside the source repository | Product execution record, artifact manifest, parser receipt, and applicable task closeout | Required records for the product run or shared mutation |
 
 Do not escalate a task to a heavier level just to satisfy process. Do escalate immediately if a supposedly small task changes public contracts, cross-package boundaries, capability maturity, scientific defaults, real infrastructure, or authorization behavior.
+
+## Developer direct validation
+
+The developer agent has standing project-owner authorization to run bounded
+local and remote validation against user-owned infrastructure. Product
+authorization tickets, research-decision records, task-graph admission, and
+promotion gates govern Chem Compute product behavior; they are not permission
+checks for developer diagnosis or integration testing.
+
+Use a user-named project or isolated validation namespace, the smallest useful
+resource/time scope, and a concise external validation receipt containing the
+target, command, code/version, input summary, observed result, and conclusion.
+Remote-capable behavior requires a narrow live smoke when the relevant backend
+is available; dry-run, parser replay, scheduler completion, and hash equality
+cannot replace it. Do not alter unrelated projects, users' jobs, or shared
+production data.
+
+Developer validation establishes only the behavior tested. It does not by
+itself establish scientific success, product authorization, claim release, or
+production promotion. Those product outcomes use the relevant product controls.
 
 ## 用户可见汇报语言（User-Facing Reporting Language）
 
@@ -51,7 +71,7 @@ For every `L2_capability_slice` or `L3_real_compute_or_infra` task or capability
 11. Search existing internal abstractions before adding new ones.
 12. Determine whether legacy code, open-source reuse, provider/source governance, or real compute rules apply.
 13. Identify required ledger updates before editing, and whether they are checkpoint-local or batch-closeout records.
-14. If the task or batch can generate a TaskGraph executable node, final VASP/Gaussian/MD/ML input, real execution path, or scientific route/parameter decision, verify that the path goes through `ResearchDecisionPackage`; if not, stop and do the C2 research-decision task first.
+14. For product code that generates a TaskGraph executable node, final VASP/Gaussian/MD/ML input, product execution path, or scientific route/parameter decision, verify that the product path goes through `ResearchDecisionPackage`; if not, implement that missing product capability. This does not prohibit direct developer validation of the code path.
 
 Do not default to reading every architecture document. The fast-start context, design KB retrieval result, code graph context, and the task registry's required reading pack are the primary context budget controls. Developer-local design KB, code graph, Serena, and MCP results are navigation aids; after they point to relevant documents or symbols, read the original source documents or symbol bodies before changing product behavior.
 
@@ -102,13 +122,17 @@ Codex must not jump directly from a task title to implementation. For `L2_capabi
 
 ### 0. Research Decision Gate
 
-Chem Compute is an automatic research decision program, not a template runner. Before any implementation that can affect route selection, method selection, modeling assumptions, parameter selection, TaskGraph executable nodes, final domain input compilation, or real VASP/Gaussian/MD/ML execution, Codex must prove one of these is true:
+Chem Compute is an automatic research decision program, not a template runner. Before a product path can affect route selection, method selection, modeling assumptions, parameter selection, TaskGraph executable nodes, final domain input compilation, or product VASP/Gaussian/MD/ML execution, Codex must prove one of these is true:
 
 - the task implements one of the C2 research-decision capabilities;
 - the task consumes `ResearchDecisionPackage`, `MethodDecision`, `ModelingDecision`, and `ParameterDecisionSet` refs;
 - the task is explicitly `manual_reproduction_mode`, with user-supplied parameter refs, parameter source refs, qualification ceiling, and forbidden auto-upgrade fields.
 
-If none is true, the task is not `implementation_allowed`. MCP tools, parser replay, dry-run previews, model predictions, literature metadata, CLI specs, web forms, or fixed engine templates cannot replace this gate.
+If none is true, the product path is not ready for product promotion. Implement,
+repair, and directly validate the affected component in an isolated developer
+lane; do not use MCP tools, parser replay, dry-run previews, model predictions,
+literature metadata, CLI specs, web forms, or fixed engine templates to claim
+that the product research-decision gate is satisfied.
 
 ### 1. Task Readiness Report
 
@@ -194,7 +218,9 @@ Every non-trivial task must be classified into exactly one allowed action mode b
 - `promotion_allowed`
 - `repair_allowed`
 
-Blocked downstream tasks may not be treated as `implementation_allowed`.
+Blocked downstream tasks may not be promoted as product-ready, but may be
+implemented, repaired, and directly validated when doing so reduces the
+blocker.
 
 ### 7. Verification Plan
 
