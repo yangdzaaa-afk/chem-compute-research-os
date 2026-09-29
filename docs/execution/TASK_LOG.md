@@ -40,7 +40,10 @@
 - 状态：已完成源码级 `L2_capability_slice`；仅证明执行入口绑定持久权威中的一个已接纳、可执行 TaskGraph 节点，能力仍为候选/工程验证。
 - 实现：执行上下文必须提供 `task_node_ref`；同一 authority snapshot 中必须唯一存在该节点、TaskCenter 必须接纳它，且节点的 ResearchDecisionPackage、MethodDecision、ModelingDecision、ParameterDecisionSet 引用必须与调用上下文完全一致，否则在 handler 前拒绝。成功回执带回节点任务、引擎和 owner 引用。
 - 验证：`TEST-0794` 记录 16 个持久授权及路由器针对性测试通过；Ruff、格式、文本卫生、仓库契约与 diff 检查通过。
-- 边界：只使用本地持久化测试夹具和 fake handler；没有远程命令、调度器或引擎执行、共享存储写入、科学判定、claim release 或能力晋升。MCP 动作与节点语义映射、持久 submit/run/parser/qualification 连续性和真实后端验证仍待完成。
+- 历史边界：以上 `TEST-0794` 只证明节点准入；当时尚未证明 MCP 动作与节点语义映射、持久执行阶段记录和真实后端行为。
+- R-03 后续修复：提交 `8de57a8` 在同一持久 SQLite 权威中绑定 MCP 执行动作与 TaskGraph 节点，并记录、恢复和校验 `prepare → submit → observe → collect → parse → qualification` 生命周期；缺少绑定、写入能力或阶段顺序错误时，在调用处理器前拒绝。
+- 后续验证：`TEST-0821` 记录路由器与持久 authority 两组测试 `81 passed`，以及 3 项定向生命周期回归通过；Ruff、Python 编译和 `git diff --check` 通过。既有 `chem_compute_core/__init__.py` 的 Ruff `RUF022` 已在 R-03 前基线上复现，未纳入本次修复。
+- 后续边界：仅本机隔离 SQLite 和 fake handler 工程验证；未连接集群、未写远端文件、未提交 VASP/Gaussian/MD 作业，也未证明科学资格、共享生产权威或生产可用性。
 
 ## PROM-T0034 Gaussian thermochemistry evidence package
 

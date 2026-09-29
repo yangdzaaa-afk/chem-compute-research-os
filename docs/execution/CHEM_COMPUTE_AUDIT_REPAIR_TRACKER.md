@@ -21,7 +21,7 @@
 - 没有通用 `production_ready` 能力，也不允许晋级 `promoted_production`。
 - VASP、Gaussian 有窄范围真实执行证据；MD 只有 10 步玩具轨迹；ML/MLIP 只有 prescreen/developer-tool 边界。
 - 结构建模能够生成候选和执行部分 preflight，但尚未形成候选到真实后端复算的科学闭环。
-- ResearchDecisionPackage -> TaskGraph -> TaskCenter/StateCenter 的本地工程链路存在；TaskGraph 节点尚未绑定具体 MCP action，也没有完整持久化 submit/run/collect/parse/qualification 生命周期。
+- ResearchDecisionPackage -> TaskGraph -> TaskCenter/StateCenter 的本地工程链路存在；R-03 已在本机持久化 MCP action 与节点的执行过程，但共享生产权威、集群执行和科研资格仍未验证。
 - 报告 projection 仍来自 dry-run，明确禁止发布科研结论和 claim-release。
 
 ## 能力基线矩阵
@@ -85,9 +85,9 @@
 
 - [x] 状态：已完成（MCP execution action 已与持久 TaskGraph 节点及生命周期记录绑定）
 - 严重级别：阻塞
-- 当前问题：TaskGraph 能保存决策引用和哈希，但没有把具体 MCP action、attempt、submission、job、artifact、parser、qualification 持久绑定到节点。
-- 证据：`TASK-0214` 和 `TEST-0794` 明确说明只完成节点级 admission，未完成 action mapping 和生命周期持久化。
-- 拟议关闭条件：每个 execution action 必须绑定 `task_node_ref`，并在同一持久权威中记录完整生命周期；重建 authority 后可以 replay 和拒绝漂移。
+- 修复前问题：TaskGraph 能保存决策引用和哈希，但没有把具体 MCP action、attempt、submission、job、artifact、parser、qualification 持久绑定到节点。
+- 证据：原始 `TASK-0214` / `TEST-0794` 只证明节点级 admission；后续提交 `8de57a8` 和 `TEST-0821` 补齐 MCP action 与节点绑定、生命周期持久化、重建恢复和漂移拒绝。
+- 关闭条件：每个 execution action 绑定 `task_node_ref`，在同一持久权威中记录完整生命周期；重建 authority 后可以 replay 并拒绝漂移。已由本地工程测试验证，不代表集群或科研结果验证。
 - 用户确认：`[x]` 2026-09-29；用户确认开始修改 R-03，并明确 VASP/Gaussian/MD 大型计算只提交集群，本机只做轻量开发验证。
 - 修复验证：`[x]` 2026-09-29
 - 修改内容：
@@ -100,19 +100,19 @@
   - 3 项定向回归测试通过：只读工具的 `decision_context` 不传给处理器；授权读回成功但缺少生命周期写入能力时拒绝执行；持久 authority 中没有执行记录写入接口时拒绝执行。
   - 覆盖缺少 execution binding、错误阶段顺序、绑定漂移、完整六阶段生命周期、SQLite 重启后历史恢复、错误节点拒绝和 scheduler job 冲突拒绝。
   - `B:\Chem_Compute\.venv-main\Scripts\ruff.exe check packages/chem_compute_core/src/chem_compute_core/execution_lifecycle.py packages/chem_compute_ops/src/chem_compute_ops/persistent_task_authority.py packages/chem_compute_ops/src/chem_compute_ops/__init__.py packages/chem_compute_ops/tests/test_persistent_task_authority.py tools/mcp/chem_mcp_server.py packages/chem_compute_core/tests/test_project_mcp_router.py`：通过。
-  - `chem_compute_core/__init__.py` 的 Ruff `RUF022` 在当前文件和 `HEAD` 原始文件上都可复现，确认是本项改动前已存在的排序问题；本项未整理无关导出顺序。
+  - `chem_compute_core/__init__.py` 的 Ruff `RUF022` 在当前文件和 R-03 修复前基线 `8de57a8^` 上都可复现，确认是本项改动前已存在的排序问题；本项未整理无关导出顺序。
   - `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall -q packages/chem_compute_core/src/chem_compute_core/execution_lifecycle.py packages/chem_compute_ops/src/chem_compute_ops/persistent_task_authority.py tools/mcp/chem_mcp_server.py packages/chem_compute_core/tests/test_project_mcp_router.py packages/chem_compute_ops/tests/test_persistent_task_authority.py`：通过。
   - `git diff --check`：通过。
 - 证据位置：`packages/chem_compute_core/src/chem_compute_core/execution_lifecycle.py`；`packages/chem_compute_ops/src/chem_compute_ops/persistent_task_authority.py`；`tools/mcp/chem_mcp_server.py`；`packages/chem_compute_core/tests/test_project_mcp_router.py`；`packages/chem_compute_ops/tests/test_persistent_task_authority.py`。
 - 证据等级与边界：本轮是本机隔离 SQLite 的工程验证，没有 SSH、SLURM、远端写入或科研作业；不证明 VASP/Gaussian/MD 科学结果、集群后端可用性、生产权威部署或 `promoted_production`。`chem_compute_core/__init__.py` 中原有的 `RUF022 __all__` 排序问题仍未纳入本项修复。
 
-### R-04 VASP/Gaussian final-input materialization 和远端读回
+### R-04 Gaussian 决策绑定输入写入集群并读回核验
 
 - [ ] 状态：待方案确认
 - 严重级别：阻塞
-- 当前问题：VASP 仍存在 no-write preview；Gaussian/MD/ML final-input materialization/readback 尚未完整接入。
-- 证据：[TASK_REGISTRY.md](D:/SYSTEM/Desktop/chem_compute_codex_workspace/docs/execution/TASK_REGISTRY.md:118)；VASP plugin 为 `dry_run_no_write`，Gaussian/MD/ML plugin 为 stub。
-- 拟议关闭条件：决策引用、输入字节、远端目录、上传后文件和读回哈希全部持久绑定；未授权、路径越界、字节漂移必须 fail-closed。
+- 当前问题：VASP 已有且仅有两原子 Si `relax` 的窄范围证据，证明受控输入物化、集群作业使用对应输入及远端哈希核对；不能外推到其他体系或任务族。Gaussian 有一项 H2O 集群计算记录，但项目内决策绑定的最终输入文件落盘/读回路径仍未闭合；MD/ML 的输入物化/读回也仍未完成。
+- 证据：`INTERFACE_REGISTRY.md` 的 IF-0157、`PRODUCTION_GAP_LEDGER.md` 的 GAP-009 及 PROM-T0029/PROM-T0031 仅覆盖两原子 Si `relax`；`TASK_REGISTRY.md` 的 TASK-0212 与 `TEST-0776` 分别记录 Gaussian 输入物化/读回仍开放，以及已有 H2O 集群运行但不能证明该项目输入链闭合。
+- 拟议关闭条件：本项只补 Gaussian 决策绑定的最终输入链。在用户确认的具体集群隔离目录中写入已批准输入，逐文件读回并核对文件清单、字节长度和 SHA-256；路径越界、缺文件或内容不一致时停止。使用项目受控传输/运行接口，不直接绕过到通用远程命令；不调用 Gaussian、不提交作业。MD/ML 和 VASP 其他任务族仍单独列为未完成。
 - 用户确认：`[ ]`  
 - 修复验证：`[ ]`  
 - 证据位置：
