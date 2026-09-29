@@ -62,6 +62,10 @@ from chem_compute_ops.openai_structure_reviewer import (
     build_openai_structure_reviewers,
 )
 from chem_compute_ops.persistent_task_authority import (
+    EXECUTION_ATTEMPT_SCHEMA,
+    EXECUTION_ATTEMPT_SCOPE,
+    EXECUTION_JOB_BINDING_SCHEMA,
+    EXECUTION_JOB_BINDING_SCOPE,
     PersistentExecutionAuthorityModels,
     PersistentExecutionAuthorityResolver,
     PersistentTaskAuthority,
@@ -155,6 +159,10 @@ from chem_compute_ops.task_center import (
 
 __all__ = [
     "DECISION_AUTHORITY_SCHEMA",
+    "EXECUTION_ATTEMPT_SCHEMA",
+    "EXECUTION_ATTEMPT_SCOPE",
+    "EXECUTION_JOB_BINDING_SCHEMA",
+    "EXECUTION_JOB_BINDING_SCOPE",
     "LIFECYCLE_EVENT_CONSUMER_CONTRACT_VERSION",
     "PRODUCTION_ISOLATION_IDENTITY_VERSION",
     "PRODUCTION_SUBMISSION_STAGING_ATTEMPT_VERSION",

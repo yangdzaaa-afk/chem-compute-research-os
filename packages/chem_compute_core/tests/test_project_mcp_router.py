@@ -394,30 +394,21 @@ def test_compute_router_strips_decision_context_before_target_handler(monkeypatc
     calls: list[dict[str, object]] = []
 
     tool = mcp_server.ToolSpec(
-        name="remote_run_command",
-        description="execution fixture",
+        name="remote_targets",
+        description="read-only fixture",
         input_schema=mcp_server.object_schema(properties={}),
         handler=lambda arguments: calls.append(arguments) or {"status": "ok"},
     )
     monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
-    resolver = _RouterAuthorityFixture()
-    task_resolver = _RouterTaskAuthorityFixture(resolver)
-    mcp_server.configure_decision_authority_resolver(resolver)
-    mcp_server.configure_task_authority_resolver(task_resolver)
-    try:
-        payload = mcp_server.chem_compute_call_tool(
-            {
-                "server": "remote-cluster",
-                "tool": "remote_run_command",
-                "decision_context": _router_authority_context(),
-                "arguments": {},
-            }
-        )
-    finally:
-        mcp_server.configure_decision_authority_resolver(None)
-        mcp_server.configure_task_authority_resolver(None)
+    payload = mcp_server.chem_compute_call_tool(
+        {
+            "server": "remote-cluster",
+            "tool": tool.name,
+            "arguments": {"decision_context": _router_authority_context()},
+        }
+    )
 
-    assert payload["status"] == "ok"
+    assert payload["status"] == "ok", payload
     assert calls == [{}]
     assert "decision_context" not in calls[0]
 
@@ -619,26 +610,20 @@ def _router_authority_context() -> dict[str, object]:
     }
 
 
-def test_compute_router_authority_readback_allows_handler(monkeypatch) -> None:
+def test_compute_router_authority_readback_requires_lifecycle_writer_before_handler(
+    monkeypatch,
+) -> None:
     mcp_server = load_chem_mcp_server()
-    execution_authority = sys.modules["execution_authority"]
     resolver = _RouterAuthorityFixture()
     task_resolver = _RouterTaskAuthorityFixture(resolver)
     mcp_server.configure_decision_authority_resolver(resolver)
     mcp_server.configure_task_authority_resolver(task_resolver)
     calls: list[dict[str, object]] = []
-
-    def handler(arguments: dict[str, object]) -> dict[str, object]:
-        calls.append(arguments)
-        receipt = execution_authority.active_decision_authority_receipt()
-        assert receipt is not None
-        return {"status": "ok", "authority_receipt": receipt}
-
     tool = mcp_server.ToolSpec(
         name="remote_run_command",
-        description="execution fixture",
+        description="lifecycle writer unavailable fixture",
         input_schema=mcp_server.object_schema(properties={}),
-        handler=handler,
+        handler=lambda arguments: calls.append(arguments) or {"status": "ok"},
     )
     monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
     try:
@@ -648,16 +633,28 @@ def test_compute_router_authority_readback_allows_handler(monkeypatch) -> None:
                 "tool": tool.name,
                 "decision_context": _router_authority_context(),
                 "arguments": {},
+                "execution_binding": {
+                    "attempt_ref": "attempt.authority-without-writer",
+                    "action_kind": "prepare",
+                    "authorization_ref": {
+                        "ref_id": "authorization.authority-without-writer",
+                        "ref_type": "authorization_ticket",
+                    },
+                    "input_refs": [
+                        {"ref_id": "input.authority-without-writer", "ref_type": "artifact"}
+                    ],
+                    "input_sha256": "1" * 64,
+                },
             }
         )
     finally:
         mcp_server.configure_decision_authority_resolver(None)
         mcp_server.configure_task_authority_resolver(None)
-    assert payload["status"] == "ok"
-    assert payload["handler_executed"] is True
+    assert payload["status"] == "error"
+    assert payload["handler_executed"] is False
+    assert payload["error"]["code"] == "execution_lifecycle_authority_unavailable"
     assert len(resolver.calls) == 4
-    assert payload["result"]["authority_receipt"]["task_node_ref"] == "node-1"
-    assert calls == [{}]
+    assert calls == []
 
 
 @pytest.mark.parametrize(
@@ -793,6 +790,7 @@ class _PersistentRouterTaskAuthority:
                 admission_id=admission_id,
                 research_decision_package_ref="rdp-1",
                 task_node_refs=["node-1"],
+                authorization_ticket_refs=["authorization.router.sqlite"],
             ),
             research_decision_package=SimpleNamespace(
                 model_dump=lambda **dump_kwargs: {"research_decision_package_id": "rdp-1"}
@@ -859,9 +857,9 @@ def test_compute_router_uses_real_persistent_composite_authority(monkeypatch) ->
     resolver, context = _persistent_router_resolver()
     calls: list[dict[str, object]] = []
     tool = mcp_server.ToolSpec(
-        name="remote_run_command",
+        name="remote_targets",
         description="persistent authority fixture",
-        input_schema=mcp_server.object_schema(properties={}),
+        input_schema=mcp_server.passthrough_object_schema(properties={}),
         handler=lambda arguments: calls.append(arguments) or {"status": "ok"},
     )
     monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
@@ -880,9 +878,53 @@ def test_compute_router_uses_real_persistent_composite_authority(monkeypatch) ->
         mcp_server.configure_decision_authority_resolver(None)
         mcp_server.configure_task_authority_resolver(None)
 
-    assert payload["status"] == "ok"
+    assert payload["status"] == "ok", payload
     assert payload["handler_executed"] is True
     assert calls == [{}]
+
+
+def test_compute_router_blocks_execution_without_lifecycle_write_authority(monkeypatch) -> None:
+    mcp_server = load_chem_mcp_server()
+    resolver, context = _persistent_router_resolver()
+    calls: list[dict[str, object]] = []
+    tool = mcp_server.ToolSpec(
+        name="remote_run_command",
+        description="lifecycle write authority fixture",
+        input_schema=mcp_server.passthrough_object_schema(properties={}),
+        handler=lambda arguments: calls.append(arguments) or {"status": "ok"},
+    )
+    monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
+    mcp_server.configure_decision_authority_resolver(resolver.decision_resolver)
+    mcp_server.configure_task_authority_resolver(resolver)
+    try:
+        payload = mcp_server.chem_compute_call_tool(
+            {
+                "server": "remote-cluster",
+                "tool": tool.name,
+                "decision_context": context,
+                "arguments": {},
+                "execution_binding": {
+                    "attempt_ref": "attempt.without-writer",
+                    "action_kind": "prepare",
+                    "authorization_ref": {
+                        "ref_id": "authorization.without-writer",
+                        "ref_type": "authorization_ticket",
+                    },
+                    "input_refs": [
+                        {"ref_id": "input.without-writer", "ref_type": "artifact"}
+                    ],
+                    "input_sha256": "1" * 64,
+                },
+            }
+        )
+    finally:
+        mcp_server.configure_decision_authority_resolver(None)
+        mcp_server.configure_task_authority_resolver(None)
+
+    assert payload["status"] == "error", payload
+    assert payload["handler_executed"] is False
+    assert payload["error"]["code"] == "execution_lifecycle_authority_unavailable"
+    assert calls == []
 
 
 def test_compute_router_blocks_real_persistent_composite_authority_drift(monkeypatch) -> None:
@@ -1143,7 +1185,25 @@ def test_compute_router_reads_real_sqlite_authority_after_resolver_rebuild(
             )
             receipt = fresh_receipt
             calls.append({"arguments": arguments, "authority_receipt": receipt})
-            return {"status": "ok"}
+            return {
+                "status": "ok",
+                "run_ref": {"ref_id": "run.router.sqlite", "ref_type": "run"},
+                "scheduler_job_ref": {
+                    "ref_id": "job.router.sqlite",
+                    "ref_type": "scheduler_job",
+                },
+                "artifact_refs": [
+                    {"ref_id": "artifact.router.sqlite", "ref_type": "artifact"}
+                ],
+                "parser_receipt_ref": {
+                    "ref_id": "parser.router.sqlite",
+                    "ref_type": "parser_receipt",
+                },
+                "qualification_result_ref": {
+                    "ref_id": "qualification.router.sqlite",
+                    "ref_type": "qualification_result",
+                },
+            }
 
         tool = mcp_server.ToolSpec(
             name="remote_run_command",
@@ -1158,10 +1218,142 @@ def test_compute_router_reads_real_sqlite_authority_after_resolver_rebuild(
                 "tool": tool.name,
                 "decision_context": context,
                 "arguments": {},
+                "execution_binding": {
+                    "attempt_ref": "attempt.router.sqlite",
+                    "action_kind": "prepare",
+                    "authorization_ref": {
+                        "ref_id": "authorization.router.sqlite",
+                        "ref_type": "authorization_ticket",
+                    },
+                    "input_refs": [
+                        {"ref_id": "input.router.sqlite", "ref_type": "artifact"}
+                    ],
+                    "input_sha256": "1" * 64,
+                },
             }
         )
-        assert accepted["handler_executed"] is True
+        missing_binding = mcp_server.chem_compute_call_tool(
+            {
+                "server": "remote-cluster",
+                "tool": tool.name,
+                "decision_context": context,
+                "arguments": {},
+            }
+        )
+        assert missing_binding["status"] == "error"
+        assert missing_binding["handler_executed"] is False
+        assert missing_binding["error"]["code"] == "execution_lifecycle_binding_required"
+        assert [
+            item.stage.value
+            for item in resolver.task_authority.read_execution_attempt_history(
+                "attempt.router.sqlite"
+            )
+        ] == ["prepared"]
         assert len(calls) == 1
+
+        out_of_order = mcp_server.chem_compute_call_tool(
+            {
+                "server": "remote-cluster",
+                "tool": tool.name,
+                "decision_context": context,
+                "arguments": {},
+                "execution_binding": {
+                    "attempt_ref": "attempt.router.sqlite",
+                    "action_kind": "observe",
+                    "authorization_ref": {
+                        "ref_id": "authorization.router.sqlite",
+                        "ref_type": "authorization_ticket",
+                    },
+                    "input_refs": [
+                        {"ref_id": "input.router.sqlite", "ref_type": "artifact"}
+                    ],
+                    "input_sha256": "1" * 64,
+                },
+            }
+        )
+        assert out_of_order["status"] == "error"
+        assert out_of_order["handler_executed"] is False
+        assert out_of_order["error"]["code"] == "execution_lifecycle_transition_invalid"
+        assert len(calls) == 1
+
+        drifted_binding = mcp_server.chem_compute_call_tool(
+            {
+                "server": "remote-cluster",
+                "tool": tool.name,
+                "decision_context": context,
+                "arguments": {},
+                "execution_binding": {
+                    "attempt_ref": "attempt.router.sqlite",
+                    "action_kind": "prepare",
+                    "authorization_ref": {
+                        "ref_id": "authorization.router.sqlite",
+                        "ref_type": "authorization_ticket",
+                    },
+                    "input_refs": [
+                        {"ref_id": "input.router.sqlite", "ref_type": "artifact"}
+                    ],
+                    "input_sha256": "2" * 64,
+                },
+            }
+        )
+        assert drifted_binding["status"] == "error"
+        assert drifted_binding["handler_executed"] is False
+        assert drifted_binding["error"]["code"] == "execution_lifecycle_binding_drift"
+        assert len(calls) == 1
+
+        assert accepted["handler_executed"] is True, accepted
+        lifecycle = accepted["result"].get("execution_lifecycle")
+        assert lifecycle["stage"] == "prepared"
+        assert [
+            item.stage.value
+            for item in resolver.task_authority.read_execution_attempt_history(
+                "attempt.router.sqlite"
+            )
+        ] == ["prepared"]
+
+        lifecycle_binding = {
+            "attempt_ref": "attempt.router.sqlite",
+            "authorization_ref": {
+                "ref_id": "authorization.router.sqlite",
+                "ref_type": "authorization_ticket",
+            },
+            "input_refs": [
+                {"ref_id": "input.router.sqlite", "ref_type": "artifact"}
+            ],
+            "input_sha256": "1" * 64,
+        }
+        for action_kind in ("submit", "observe", "collect", "parse", "qualification"):
+            advanced = mcp_server.chem_compute_call_tool(
+                {
+                    "server": "remote-cluster",
+                    "tool": tool.name,
+                    "decision_context": context,
+                    "arguments": {},
+                    "execution_binding": {
+                        **lifecycle_binding,
+                        "action_kind": action_kind,
+                    },
+                }
+            )
+            assert advanced["status"] == "ok", advanced
+            assert advanced["handler_executed"] is True, advanced
+
+        assert [
+            item.stage.value
+            for item in resolver.task_authority.read_execution_attempt_history(
+                "attempt.router.sqlite"
+            )
+        ] == ["prepared", "submitted", "observed", "collected", "parsed", "qualified"]
+        restarted_authority = PersistentTaskAuthority(
+            store=SqliteDurableStateStore(database_path=database_path)
+        )
+        assert [
+            item.stage.value
+            for item in restarted_authority.read_execution_attempt_history(
+                "attempt.router.sqlite"
+            )
+        ] == ["prepared", "submitted", "observed", "collected", "parsed", "qualified"]
+        assert len(calls) == 6
         consumption = calls[0]["authority_receipt"]["decision_consumption"]
         assert consumption["research_decision_package"]["decision_ref"] == (
             package.research_decision_package_id
@@ -1183,7 +1375,7 @@ def test_compute_router_reads_real_sqlite_authority_after_resolver_rebuild(
         assert rejected_node["status"] == "error"
         assert rejected_node["handler_executed"] is False
         assert rejected_node["error"]["code"] == "decision_authority_unresolved"
-        assert len(calls) == 1
+        assert len(calls) == 6
 
         rebuilt_decisions.revoke(
             decision_kind="method_decision",
@@ -1193,7 +1385,7 @@ def test_compute_router_reads_real_sqlite_authority_after_resolver_rebuild(
             expected_store_revision=1,
         )
         assert accepted["handler_executed"] is True
-        assert len(calls) == 1
+        assert len(calls) == 6
 
         rejected = mcp_server.chem_compute_call_tool(
             {
@@ -1206,7 +1398,7 @@ def test_compute_router_reads_real_sqlite_authority_after_resolver_rebuild(
         assert rejected["status"] == "error"
         assert rejected["handler_executed"] is False
         assert rejected["error"]["code"] == "decision_authority_unresolved"
-        assert len(calls) == 1
+        assert len(calls) == 6
     finally:
         mcp_server.configure_decision_authority_resolver(None)
         mcp_server.configure_task_authority_resolver(None)

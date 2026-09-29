@@ -25,6 +25,13 @@ from typing import Any
 import anyio
 import jsonschema
 import yaml
+from chem_compute_core.contracts import DomainRef
+from chem_compute_core.execution_lifecycle import (
+    ExecutionActionKind,
+    ExecutionAttemptRecord,
+    ExecutionLifecycleStage,
+    lifecycle_transition_allowed,
+)
 from chem_compute_core.monitor_snapshot import MonitorSnapshotReceipt
 from chem_compute_core.text_hygiene import (
     RESULT_OR_BINARY_NAMES,
@@ -65,6 +72,7 @@ from execution_authority import (
     authority_error,
     configure_decision_authority_resolver,
     configure_task_authority_resolver,
+    configured_task_authority_resolver,
     decision_authority_scope,
     execution_authority_required,
     internal_execution_scope,
@@ -583,11 +591,437 @@ def mcp_business_result_status(payload: JsonDict) -> str:
     return "unknown"
 
 
+def _execution_lifecycle_authority() -> tuple[object, object] | None:
+    resolver = configured_task_authority_resolver()
+    task_authority = getattr(resolver, "task_authority", None)
+    if resolver is None or not callable(getattr(task_authority, "write_execution_attempt", None)):
+        return None
+    return resolver, task_authority
+
+
+def _lifecycle_ref(value: object, *, default_type: str | None = None) -> DomainRef | None:
+    if isinstance(value, DomainRef):
+        return value
+    if isinstance(value, str) and default_type and value.strip():
+        return DomainRef(ref_id=value.strip(), ref_type=default_type)
+    if isinstance(value, dict):
+        ref_id = str(value.get("ref_id") or "").strip()
+        ref_type = str(value.get("ref_type") or "").strip()
+        if ref_id and ref_type:
+            return DomainRef(ref_id=ref_id, ref_type=ref_type)
+    return None
+
+
+def _lifecycle_refs(value: object, *, default_type: str) -> tuple[DomainRef, ...]:
+    if not isinstance(value, (list, tuple)):
+        return ()
+    refs: list[DomainRef] = []
+    for item in value:
+        ref = _lifecycle_ref(item, default_type=default_type)
+        if ref is not None:
+            refs.append(ref)
+    return tuple(refs)
+
+
+def _lifecycle_payload_sources(payload: object) -> tuple[JsonDict, ...]:
+    if not isinstance(payload, dict):
+        return ()
+    nested = payload.get("result")
+    if isinstance(nested, dict):
+        return payload, nested
+    return (payload,)
+
+
+def _lifecycle_payload_ref(
+    payload: object,
+    names: tuple[str, ...],
+    *,
+    default_type: str,
+) -> DomainRef | None:
+    for source in _lifecycle_payload_sources(payload):
+        for name in names:
+            ref = _lifecycle_ref(source.get(name), default_type=default_type)
+            if ref is not None:
+                return ref
+    return None
+
+
+def _lifecycle_payload_refs(
+    payload: object,
+    names: tuple[str, ...],
+    *,
+    default_type: str,
+) -> tuple[DomainRef, ...]:
+    for source in _lifecycle_payload_sources(payload):
+        for name in names:
+            refs = _lifecycle_refs(source.get(name), default_type=default_type)
+            if refs:
+                return refs
+            if isinstance(source.get(name), str) and str(source[name]).strip():
+                return (DomainRef(ref_id=str(source[name]).strip(), ref_type=default_type),)
+    return ()
+
+
+def _lifecycle_error_outcome(
+    *,
+    requested_tool: str,
+    canonical_tool: str,
+    compatibility_alias_used: bool,
+    code: str,
+    message: str,
+    details: JsonDict,
+    handler_executed: bool = False,
+) -> JsonDict:
+    return {
+        "requested_tool": requested_tool,
+        "canonical_tool": canonical_tool,
+        "compatibility_alias_used": compatibility_alias_used,
+        "handler_executed": handler_executed,
+        "call_status": "error",
+        "result_status": "failed",
+        "payload": None,
+        "error": canonical_mcp_error(code=code, message=message, details=details),
+    }
+
+
+def _handler_exception_details(
+    exc: Exception, lifecycle_error: JsonDict | None
+) -> JsonDict:
+    details: JsonDict = {"exception_type": type(exc).__name__}
+    exception_code = getattr(exc, "code", None)
+    if exception_code is not None:
+        details["exception_code"] = exception_code
+    if lifecycle_error is not None:
+        details["execution_lifecycle"] = lifecycle_error
+    return details
+
+
+def _prepare_execution_lifecycle(
+    *,
+    resolver: object,
+    task_authority: object,
+    context: object,
+    authority_receipt: JsonDict | None,
+    binding: object,
+    canonical_tool: str,
+) -> tuple[dict[str, object] | None, JsonDict | None]:
+    if not isinstance(context, dict) or not isinstance(authority_receipt, dict):
+        return None, {
+            "code": "execution_lifecycle_authority_missing",
+            "message": "Execution lifecycle binding requires a durable authority receipt.",
+            "details": {"authority_readback_performed": False},
+        }
+    if not isinstance(binding, dict):
+        return None, {
+            "code": "execution_lifecycle_binding_required",
+            "message": "Execution-facing MCP calls require an execution binding.",
+            "details": {
+                "required_fields": [
+                    "attempt_ref",
+                    "action_kind",
+                    "authorization_ref",
+                    "input_refs",
+                    "input_sha256",
+                ]
+            },
+        }
+    required = (
+        "attempt_ref",
+        "action_kind",
+        "authorization_ref",
+        "input_refs",
+        "input_sha256",
+    )
+    missing = [field for field in required if binding.get(field) in (None, "", [], ())]
+    if missing:
+        return None, {
+            "code": "execution_lifecycle_binding_required",
+            "message": "Execution-facing MCP calls require complete execution identity bindings.",
+            "details": {"missing_fields": missing},
+        }
+    try:
+        action_kind = ExecutionActionKind(str(binding["action_kind"]))
+    except (TypeError, ValueError):
+        return None, {
+            "code": "execution_lifecycle_action_invalid",
+            "message": "The execution binding contains an unsupported action kind.",
+            "details": {"action_kind": binding.get("action_kind")},
+        }
+    attempt_ref = _lifecycle_ref(binding.get("attempt_ref"), default_type="execution_attempt")
+    authorization_ref = _lifecycle_ref(
+        binding.get("authorization_ref"), default_type="authorization_ticket"
+    )
+    input_refs = _lifecycle_refs(binding.get("input_refs"), default_type="input_manifest")
+    input_sha256 = str(binding.get("input_sha256") or "").lower()
+    input_hash_valid = bool(re.fullmatch(r"[0-9a-f]{64}", input_sha256))
+    if attempt_ref is None or authorization_ref is None or not input_refs or not input_hash_valid:
+        return None, {
+            "code": "execution_lifecycle_binding_invalid",
+            "message": "The execution binding contains malformed references or an input hash.",
+            "details": {
+                "attempt_ref_valid": attempt_ref is not None,
+                "authorization_ref_valid": authorization_ref is not None,
+                "input_refs_valid": bool(input_refs),
+                "input_sha256_valid": input_hash_valid,
+            },
+        }
+    task_ref_id = str(authority_receipt.get("task_ref_id") or "").strip()
+    if not task_ref_id:
+        return None, {
+            "code": "execution_lifecycle_task_ref_missing",
+            "message": "The durable authority receipt did not identify the admitted task.",
+            "details": {"task_node_ref": context.get("task_node_ref")},
+        }
+    task_ref_type = str(authority_receipt.get("task_ref_type") or "calculation_task")
+    task_graph_ref = _lifecycle_ref(context.get("task_graph_ref"), default_type="task_graph")
+    task_node_ref = _lifecycle_ref(context.get("task_node_ref"), default_type="task_node")
+    task_ref = DomainRef(ref_id=task_ref_id, ref_type=task_ref_type)
+    decision_package_ref = _lifecycle_ref(
+        context.get("research_decision_package_ref"),
+        default_type="research_decision_package",
+    )
+    snapshot_ref = str(authority_receipt.get("state_center_snapshot_ref") or "").strip()
+    snapshot_sha256 = str(authority_receipt.get("state_center_snapshot_sha256") or "").lower()
+    if task_graph_ref is None or task_node_ref is None or decision_package_ref is None or not snapshot_ref:
+        return None, {
+            "code": "execution_lifecycle_authority_incomplete",
+            "message": "The durable authority receipt is missing task or snapshot bindings.",
+            "details": {
+                "task_graph_ref": context.get("task_graph_ref"),
+                "task_node_ref": context.get("task_node_ref"),
+                "state_center_snapshot_ref": snapshot_ref,
+            },
+        }
+    attempt_number = binding.get("attempt_number", 1)
+    try:
+        attempt_number = int(attempt_number)
+    except (TypeError, ValueError):
+        attempt_number = 0
+    if attempt_number < 1:
+        return None, {
+            "code": "execution_lifecycle_attempt_number_invalid",
+            "message": "The execution attempt number must be a positive integer.",
+            "details": {"attempt_number": binding.get("attempt_number")},
+        }
+    base = {
+        "attempt_ref": attempt_ref,
+        "action_id": str(binding.get("action_id") or f"{attempt_ref.ref_id}:{canonical_tool}"),
+        "attempt_number": attempt_number,
+        "task_graph_ref": task_graph_ref,
+        "task_node_ref": task_node_ref,
+        "task_ref": task_ref,
+        "decision_package_ref": decision_package_ref,
+        "authority_snapshot_ref": snapshot_ref,
+        "authority_snapshot_sha256": snapshot_sha256,
+        "authorization_ref": authorization_ref,
+        "input_refs": input_refs,
+        "input_sha256": input_sha256,
+        "idempotency_key": str(binding.get("idempotency_key") or attempt_ref.ref_id),
+    }
+    current = task_authority.read_execution_attempt(attempt_ref.ref_id)
+    history = task_authority.read_execution_attempt_history(attempt_ref.ref_id)
+    if current is None:
+        prepared = ExecutionAttemptRecord.issue(
+            **base,
+            action_kind=ExecutionActionKind.PREPARE,
+            action_name=f"{canonical_tool}:prepare",
+            stage=ExecutionLifecycleStage.PREPARED,
+        )
+        receipt = task_authority.write_execution_attempt(prepared, expected_revision=0)
+        if receipt.record is None:
+            raise ValueError("execution lifecycle prepare write returned no record")
+        current = prepared
+        history = (*history, prepared)
+    immutable_fields = (
+        "attempt_ref",
+        "attempt_number",
+        "task_graph_ref",
+        "task_node_ref",
+        "task_ref",
+        "decision_package_ref",
+        "authority_snapshot_ref",
+        "authority_snapshot_sha256",
+        "authorization_ref",
+        "input_refs",
+        "input_sha256",
+        "idempotency_key",
+    )
+    for field_name in immutable_fields:
+        if getattr(current, field_name) != base[field_name]:
+            return None, {
+                "code": "execution_lifecycle_binding_drift",
+                "message": "The execution binding does not match the persisted attempt identity.",
+                "details": {"field": field_name, "attempt_ref": attempt_ref.ref_id},
+            }
+    target_stage = {
+        ExecutionActionKind.PREPARE: ExecutionLifecycleStage.PREPARED,
+        ExecutionActionKind.SUBMIT: ExecutionLifecycleStage.SUBMITTED,
+        ExecutionActionKind.OBSERVE: ExecutionLifecycleStage.OBSERVED,
+        ExecutionActionKind.COLLECT: ExecutionLifecycleStage.COLLECTED,
+        ExecutionActionKind.PARSE: ExecutionLifecycleStage.PARSED,
+        ExecutionActionKind.QUALIFY: ExecutionLifecycleStage.QUALIFIED,
+        ExecutionActionKind.FAIL: ExecutionLifecycleStage.FAILED,
+        ExecutionActionKind.CANCEL: ExecutionLifecycleStage.CANCELLED,
+        ExecutionActionKind.BLOCK: ExecutionLifecycleStage.BLOCKED,
+    }[action_kind]
+    if not lifecycle_transition_allowed(current.stage, target_stage) and current.stage != target_stage:
+        return None, {
+            "code": "execution_lifecycle_transition_invalid",
+            "message": "The MCP action is out of order for this execution attempt.",
+            "details": {
+                "current_stage": current.stage.value,
+                "requested_stage": target_stage.value,
+                "attempt_ref": attempt_ref.ref_id,
+            },
+        }
+    return {
+        "resolver": resolver,
+        "task_authority": task_authority,
+        "base": base,
+        "binding": binding,
+        "current": current,
+        "history_revision": len(history),
+        "action_kind": action_kind,
+        "target_stage": target_stage,
+        "canonical_tool": canonical_tool,
+    }, None
+
+
+def _record_execution_lifecycle(
+    state: dict[str, object],
+    *,
+    payload: object,
+    failure_reason: str | None = None,
+) -> JsonDict:
+    current = state["current"]
+    if not isinstance(current, ExecutionAttemptRecord):
+        raise ValueError("execution lifecycle current record is missing")
+    binding = state["binding"]
+    if not isinstance(binding, dict):
+        raise ValueError("execution lifecycle binding is missing")
+    action_kind = state["action_kind"]
+    if not isinstance(action_kind, ExecutionActionKind):
+        raise ValueError("execution lifecycle action kind is missing")
+    result_status = mcp_business_result_status(payload) if failure_reason is None else "failed"
+    if failure_reason is not None:
+        actual_kind = ExecutionActionKind.FAIL
+    elif result_status == "blocked":
+        actual_kind = ExecutionActionKind.BLOCK
+    elif result_status == "failed":
+        actual_kind = ExecutionActionKind.FAIL
+    else:
+        actual_kind = action_kind
+    target_stage = {
+        ExecutionActionKind.PREPARE: ExecutionLifecycleStage.PREPARED,
+        ExecutionActionKind.SUBMIT: ExecutionLifecycleStage.SUBMITTED,
+        ExecutionActionKind.OBSERVE: ExecutionLifecycleStage.OBSERVED,
+        ExecutionActionKind.COLLECT: ExecutionLifecycleStage.COLLECTED,
+        ExecutionActionKind.PARSE: ExecutionLifecycleStage.PARSED,
+        ExecutionActionKind.QUALIFY: ExecutionLifecycleStage.QUALIFIED,
+        ExecutionActionKind.FAIL: ExecutionLifecycleStage.FAILED,
+        ExecutionActionKind.CANCEL: ExecutionLifecycleStage.CANCELLED,
+        ExecutionActionKind.BLOCK: ExecutionLifecycleStage.BLOCKED,
+    }[actual_kind]
+    if not lifecycle_transition_allowed(current.stage, target_stage) and current.stage != target_stage:
+        raise ValueError(
+            f"execution lifecycle transition is invalid: {current.stage.value} -> {target_stage.value}"
+        )
+    if actual_kind == ExecutionActionKind.PREPARE and current.stage == target_stage:
+        return {
+            "status": "idempotent_replay",
+            "revision": int(state["history_revision"]),
+            "stage": target_stage.value,
+            "attempt_ref": current.attempt_ref.ref_id,
+            "task_node_ref": current.task_node_ref.ref_id,
+            "action_name": current.action_name,
+        }
+    run_ref = current.run_ref or _lifecycle_ref(binding.get("run_ref"), default_type="run")
+    run_ref = run_ref or _lifecycle_payload_ref(payload, ("run_ref", "run_id"), default_type="run")
+    scheduler_job_ref = current.scheduler_job_ref or _lifecycle_ref(
+        binding.get("scheduler_job_ref"), default_type="scheduler_job"
+    )
+    scheduler_job_ref = scheduler_job_ref or _lifecycle_payload_ref(
+        payload, ("scheduler_job_ref", "job_id"), default_type="scheduler_job"
+    )
+    artifact_refs = current.artifact_refs
+    if not artifact_refs:
+        artifact_refs = _lifecycle_refs(binding.get("artifact_refs"), default_type="artifact")
+    if not artifact_refs:
+        artifact_refs = _lifecycle_payload_refs(
+            payload, ("artifact_refs", "artifact_ids"), default_type="artifact"
+        )
+    parser_ref = current.parser_receipt_ref or _lifecycle_ref(
+        binding.get("parser_receipt_ref"), default_type="parser_receipt"
+    )
+    parser_ref = parser_ref or _lifecycle_payload_ref(
+        payload, ("parser_receipt_ref",), default_type="parser_receipt"
+    )
+    qualification_ref = current.qualification_result_ref or _lifecycle_ref(
+        binding.get("qualification_result_ref"), default_type="qualification_result"
+    )
+    qualification_ref = qualification_ref or _lifecycle_payload_ref(
+        payload, ("qualification_result_ref",), default_type="qualification_result"
+    )
+    if target_stage in {
+        ExecutionLifecycleStage.SUBMITTED,
+        ExecutionLifecycleStage.OBSERVED,
+        ExecutionLifecycleStage.COLLECTED,
+        ExecutionLifecycleStage.PARSED,
+        ExecutionLifecycleStage.QUALIFIED,
+    } and run_ref is None:
+        raise ValueError("execution lifecycle result did not provide a run reference")
+    if target_stage in {
+        ExecutionLifecycleStage.COLLECTED,
+        ExecutionLifecycleStage.PARSED,
+        ExecutionLifecycleStage.QUALIFIED,
+    } and not artifact_refs:
+        raise ValueError("execution lifecycle result did not provide artifact references")
+    if target_stage in {ExecutionLifecycleStage.PARSED, ExecutionLifecycleStage.QUALIFIED} and parser_ref is None:
+        raise ValueError("execution lifecycle result did not provide a parser receipt reference")
+    if target_stage == ExecutionLifecycleStage.QUALIFIED and qualification_ref is None:
+        raise ValueError("execution lifecycle result did not provide a qualification reference")
+    failure_ref = _lifecycle_ref(binding.get("failure_ref"), default_type="failure_event")
+    failure_text = failure_reason or str(binding.get("failure_reason") or "").strip() or None
+    record_values: dict[str, object] = {
+        **state["base"],
+        "action_kind": actual_kind,
+        "action_name": str(state["canonical_tool"]),
+        "previous_stage": current.stage,
+        "stage": target_stage,
+        "run_ref": run_ref,
+        "scheduler_job_ref": scheduler_job_ref,
+        "artifact_refs": artifact_refs,
+        "parser_receipt_ref": parser_ref,
+        "qualification_result_ref": qualification_ref,
+        "failure_ref": failure_ref,
+        "failure_reason": failure_text,
+    }
+    if current.stage == target_stage:
+        record_values["recorded_at"] = current.recorded_at
+    record = ExecutionAttemptRecord.issue(**record_values)
+    task_authority = state["task_authority"]
+    receipt = task_authority.write_execution_attempt(
+        record,
+        expected_revision=int(state["history_revision"]),
+    )
+    if receipt.record is None:
+        raise ValueError("execution lifecycle write returned no record")
+    return {
+        "status": receipt.status.value,
+        "revision": receipt.current_revision,
+        "stage": target_stage.value,
+        "attempt_ref": record.attempt_ref.ref_id,
+        "task_node_ref": record.task_node_ref.ref_id,
+        "action_name": record.action_name,
+    }
+
+
 def invoke_mcp_tool(
     server: str,
     requested_tool: str,
     tools: dict[str, ToolSpec],
     arguments: JsonDict,
+    execution_binding: JsonDict | None = None,
 ) -> JsonDict:
     canonical_tool = normalize_tool_call_name(server, requested_tool, tools)
     if canonical_tool not in tools:
@@ -664,14 +1098,72 @@ def invoke_mcp_tool(
                 "payload": None,
                 "error": error,
             }
+    lifecycle_state: dict[str, object] | None = None
+    lifecycle_required = (
+        not internal_execution_scope_active()
+        and execution_authority_required(
+            server=server,
+            tool=canonical_tool,
+            arguments=arguments,
+        )
+    )
+    lifecycle_authority = _execution_lifecycle_authority() if lifecycle_required else None
+    if lifecycle_required and lifecycle_authority is None:
+        return _lifecycle_error_outcome(
+            requested_tool=requested_tool,
+            canonical_tool=canonical_tool,
+            compatibility_alias_used=requested_tool != canonical_tool,
+            code="execution_lifecycle_authority_unavailable",
+            message="Execution-facing MCP calls require persistent execution-record storage.",
+            details={"persistent_execution_record_available": False},
+        )
+    if lifecycle_authority is not None:
+        lifecycle_resolver, lifecycle_task_authority = lifecycle_authority
+        try:
+            lifecycle_state, lifecycle_error = _prepare_execution_lifecycle(
+                resolver=lifecycle_resolver,
+                task_authority=lifecycle_task_authority,
+                context=effective_decision_context,
+                authority_receipt=authority_receipt,
+                binding=execution_binding,
+                canonical_tool=canonical_tool,
+            )
+        except Exception as exc:
+            return _lifecycle_error_outcome(
+                requested_tool=requested_tool,
+                canonical_tool=canonical_tool,
+                compatibility_alias_used=requested_tool != canonical_tool,
+                code="execution_lifecycle_prepare_failed",
+                message="The execution lifecycle could not be prepared before the handler ran.",
+                details={"exception_type": type(exc).__name__},
+            )
+        if lifecycle_error is not None:
+            return _lifecycle_error_outcome(
+                requested_tool=requested_tool,
+                canonical_tool=canonical_tool,
+                compatibility_alias_used=requested_tool != canonical_tool,
+                code=str(lifecycle_error.get("code") or "execution_lifecycle_prepare_failed"),
+                message=str(lifecycle_error.get("message") or "Execution lifecycle preparation failed."),
+                details=dict(lifecycle_error.get("details") or {}),
+            )
     try:
         with decision_authority_scope(effective_decision_context, authority_receipt):
             payload = tool.handler(arguments)
     except AuthorizationTicketRootPolicyError as exc:
         error = authorization_root_error_payload(exc)
+        lifecycle_error: JsonDict | None = None
+        if lifecycle_state is not None:
+            try:
+                lifecycle_error = _record_execution_lifecycle(
+                    lifecycle_state,
+                    payload={"status": "failed"},
+                    failure_reason=type(exc).__name__,
+                )
+            except Exception as lifecycle_exc:
+                lifecycle_error = {"status": "persistence_failed", "exception_type": type(lifecycle_exc).__name__}
         error["details"] = {
             **dict(error.get("details") or {}),
-            "exception_type": type(exc).__name__,
+            **_handler_exception_details(exc, lifecycle_error),
         }
         return {
             "requested_tool": requested_tool,
@@ -686,9 +1178,19 @@ def invoke_mcp_tool(
     except Exception as exc:
         if getattr(exc, "code", None):
             error = authorization_root_error_payload(exc, arguments)  # type: ignore[arg-type]
+            lifecycle_error: JsonDict | None = None
+            if lifecycle_state is not None:
+                try:
+                    lifecycle_error = _record_execution_lifecycle(
+                        lifecycle_state,
+                        payload={"status": "failed"},
+                        failure_reason=type(exc).__name__,
+                    )
+                except Exception as lifecycle_exc:
+                    lifecycle_error = {"status": "persistence_failed", "exception_type": type(lifecycle_exc).__name__}
             error["details"] = {
                 **dict(error.get("details") or {}),
-                "exception_type": type(exc).__name__,
+                **_handler_exception_details(exc, lifecycle_error),
             }
             return {
                 "requested_tool": requested_tool,
@@ -700,6 +1202,16 @@ def invoke_mcp_tool(
                 "payload": None,
                 "error": error,
             }
+        lifecycle_error: JsonDict | None = None
+        if lifecycle_state is not None:
+            try:
+                lifecycle_error = _record_execution_lifecycle(
+                    lifecycle_state,
+                    payload={"status": "failed"},
+                    failure_reason=type(exc).__name__,
+                )
+            except Exception as lifecycle_exc:
+                lifecycle_error = {"status": "persistence_failed", "exception_type": type(lifecycle_exc).__name__}
         return {
             "requested_tool": requested_tool,
             "canonical_tool": canonical_tool,
@@ -711,14 +1223,29 @@ def invoke_mcp_tool(
             "error": canonical_mcp_error(
                 code="handler_exception",
                 message="The MCP tool handler raised an exception.",
-                details={
-                    "exception_type": type(exc).__name__,
-                    "exception_code": getattr(exc, "code", None),
-                },
+                details=_handler_exception_details(exc, lifecycle_error),
             ),
         }
     if not isinstance(payload, dict):
         payload = {"status": "ok", "result": payload}
+    if lifecycle_state is not None:
+        try:
+            lifecycle_receipt = _record_execution_lifecycle(lifecycle_state, payload=payload)
+        except Exception as exc:
+            return _lifecycle_error_outcome(
+                requested_tool=requested_tool,
+                canonical_tool=canonical_tool,
+                compatibility_alias_used=requested_tool != canonical_tool,
+                code="execution_lifecycle_persist_failed",
+                message="The handler ran, but its execution lifecycle could not be persisted.",
+                details={
+                    "handler_executed": True,
+                    "exception_type": type(exc).__name__,
+                    "side_effects_may_have_occurred": True,
+                },
+                handler_executed=True,
+            )
+        payload = {**payload, "execution_lifecycle": lifecycle_receipt}
     return {
         "requested_tool": requested_tool,
         "canonical_tool": canonical_tool,
@@ -987,6 +1514,57 @@ def compute_router_tools() -> list[ToolSpec]:
                     "tool": {"type": "string"},
                     "arguments": {"type": "object"},
                     "decision_context": {"type": "object"},
+                    "execution_binding": {
+                        "type": "object",
+                        "properties": {
+                            "attempt_ref": {"type": "string"},
+                            "action_id": {"type": "string"},
+                            "action_kind": {
+                                "type": "string",
+                                "enum": [item.value for item in ExecutionActionKind],
+                            },
+                            "attempt_number": {"type": "integer", "minimum": 1},
+                            "authorization_ref": {
+                                "type": "object",
+                                "properties": {
+                                    "ref_id": {"type": "string"},
+                                    "ref_type": {"type": "string"},
+                                },
+                                "required": ["ref_id", "ref_type"],
+                                "additionalProperties": False,
+                            },
+                            "input_refs": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "ref_id": {"type": "string"},
+                                        "ref_type": {"type": "string"},
+                                    },
+                                    "required": ["ref_id", "ref_type"],
+                                    "additionalProperties": False,
+                                },
+                                "minItems": 1,
+                            },
+                            "input_sha256": {"type": "string", "pattern": "^[0-9a-fA-F]{64}$"},
+                            "idempotency_key": {"type": "string"},
+                            "run_ref": {"type": "object"},
+                            "scheduler_job_ref": {"type": "object"},
+                            "artifact_refs": {"type": "array"},
+                            "parser_receipt_ref": {"type": "object"},
+                            "qualification_result_ref": {"type": "object"},
+                            "failure_ref": {"type": "object"},
+                            "failure_reason": {"type": "string"},
+                        },
+                        "required": [
+                            "attempt_ref",
+                            "action_kind",
+                            "authorization_ref",
+                            "input_refs",
+                            "input_sha256",
+                        ],
+                        "additionalProperties": False,
+                    },
                 },
                 required=["server", "tool"],
             ),
@@ -1583,6 +2161,7 @@ def chem_compute_call_tool(arguments: JsonDict) -> JsonDict:
             )
     target_arguments = dict(arguments.get("arguments") or {})
     target_arguments.pop("decision_context", None)
+    execution_binding = arguments.get("execution_binding")
     scope = (
         internal_execution_scope()
         if internal_scope
@@ -1594,6 +2173,7 @@ def chem_compute_call_tool(arguments: JsonDict) -> JsonDict:
             requested_tool=raw_tool,
             tools=tools,
             arguments=target_arguments,
+            execution_binding=execution_binding if isinstance(execution_binding, dict) else None,
         )
     return mcp_invocation_envelope(
         outcome,

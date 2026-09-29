@@ -83,14 +83,28 @@
 
 ### R-03 持久 TaskGraph 节点到 MCP action 的绑定
 
-- [ ] 状态：待方案确认
+- [x] 状态：已完成（MCP execution action 已与持久 TaskGraph 节点及生命周期记录绑定）
 - 严重级别：阻塞
 - 当前问题：TaskGraph 能保存决策引用和哈希，但没有把具体 MCP action、attempt、submission、job、artifact、parser、qualification 持久绑定到节点。
 - 证据：`TASK-0214` 和 `TEST-0794` 明确说明只完成节点级 admission，未完成 action mapping 和生命周期持久化。
 - 拟议关闭条件：每个 execution action 必须绑定 `task_node_ref`，并在同一持久权威中记录完整生命周期；重建 authority 后可以 replay 和拒绝漂移。
-- 用户确认：`[ ]`  
-- 修复验证：`[ ]`  
-- 证据位置：
+- 用户确认：`[x]` 2026-09-29；用户确认开始修改 R-03，并明确 VASP/Gaussian/MD 大型计算只提交集群，本机只做轻量开发验证。
+- 修复验证：`[x]` 2026-09-29
+- 修改内容：
+  - 新增 `ExecutionAttemptRecord`、执行动作类型和阶段转换规则，记录 `prepare → submit → observe → collect → parse → qualification`，并允许明确记录 `fail`、`cancel`、`block`。
+  - `PersistentTaskAuthority` 在同一 SQLite 权威存储中保存执行尝试历史、TaskGraph 节点、授权、输入哈希、运行号、调度作业号、artifact、parser receipt 和 qualification 引用；重建数据库连接后仍可恢复历史，并拒绝节点、授权、输入、阶段顺序、作业号和绑定漂移。
+  - MCP router 在 execution-facing action 调用处理器前要求完整 execution binding 和持久执行记录写入能力；缺少记录能力、缺少绑定、错误阶段或持久绑定不一致时不运行处理器。处理器完成后才写入对应生命周期阶段；生命周期无法持久化时返回明确错误，不伪装为成功。
+  - 错误详情只在确实存在时返回 `exception_code` 和生命周期信息，保持原有错误响应的兼容性。
+- 验证命令与结果：
+  - `B:\Chem_Compute\.venv-main\Scripts\python.exe tools/run_focused_tests.py packages/chem_compute_core/tests/test_project_mcp_router.py packages/chem_compute_ops/tests/test_persistent_task_authority.py`：`81 passed`。
+  - 3 项定向回归测试通过：只读工具的 `decision_context` 不传给处理器；授权读回成功但缺少生命周期写入能力时拒绝执行；持久 authority 中没有执行记录写入接口时拒绝执行。
+  - 覆盖缺少 execution binding、错误阶段顺序、绑定漂移、完整六阶段生命周期、SQLite 重启后历史恢复、错误节点拒绝和 scheduler job 冲突拒绝。
+  - `B:\Chem_Compute\.venv-main\Scripts\ruff.exe check packages/chem_compute_core/src/chem_compute_core/execution_lifecycle.py packages/chem_compute_ops/src/chem_compute_ops/persistent_task_authority.py packages/chem_compute_ops/src/chem_compute_ops/__init__.py packages/chem_compute_ops/tests/test_persistent_task_authority.py tools/mcp/chem_mcp_server.py packages/chem_compute_core/tests/test_project_mcp_router.py`：通过。
+  - `chem_compute_core/__init__.py` 的 Ruff `RUF022` 在当前文件和 `HEAD` 原始文件上都可复现，确认是本项改动前已存在的排序问题；本项未整理无关导出顺序。
+  - `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall -q packages/chem_compute_core/src/chem_compute_core/execution_lifecycle.py packages/chem_compute_ops/src/chem_compute_ops/persistent_task_authority.py tools/mcp/chem_mcp_server.py packages/chem_compute_core/tests/test_project_mcp_router.py packages/chem_compute_ops/tests/test_persistent_task_authority.py`：通过。
+  - `git diff --check`：通过。
+- 证据位置：`packages/chem_compute_core/src/chem_compute_core/execution_lifecycle.py`；`packages/chem_compute_ops/src/chem_compute_ops/persistent_task_authority.py`；`tools/mcp/chem_mcp_server.py`；`packages/chem_compute_core/tests/test_project_mcp_router.py`；`packages/chem_compute_ops/tests/test_persistent_task_authority.py`。
+- 证据等级与边界：本轮是本机隔离 SQLite 的工程验证，没有 SSH、SLURM、远端写入或科研作业；不证明 VASP/Gaussian/MD 科学结果、集群后端可用性、生产权威部署或 `promoted_production`。`chem_compute_core/__init__.py` 中原有的 `RUF022 __all__` 排序问题仍未纳入本项修复。
 
 ### R-04 VASP/Gaussian final-input materialization 和远端读回
 

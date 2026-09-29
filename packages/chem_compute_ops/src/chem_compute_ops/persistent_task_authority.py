@@ -13,6 +13,11 @@ from chem_compute_core.durable_state import (
     DurableStateWriteRequest,
     durable_state_payload_sha256,
 )
+from chem_compute_core.execution_lifecycle import (
+    EXECUTION_ATTEMPT_CONTRACT_VERSION,
+    ExecutionAttemptRecord,
+    ExecutionLifecycleStage,
+)
 from chem_compute_core.state_center import (
     StateExplanationModel,
     StateTransitionRecordModel,
@@ -40,6 +45,10 @@ STATE_TRANSITION_SCHEMA = "chem_compute_core.state_transition.v1"
 STATE_EXPLANATION_SCHEMA = "chem_compute_core.state_explanation.v1"
 TASK_AUTHORITY_SNAPSHOT_SCOPE = "research_task_authority"
 TASK_AUTHORITY_SNAPSHOT_SCHEMA = "chem_compute_ops.research_task_authority.v1"
+EXECUTION_ATTEMPT_SCOPE = "execution_attempt"
+EXECUTION_ATTEMPT_SCHEMA = EXECUTION_ATTEMPT_CONTRACT_VERSION
+EXECUTION_JOB_BINDING_SCOPE = "execution_job_binding"
+EXECUTION_JOB_BINDING_SCHEMA = "chem_compute_ops.execution_job_binding.v1"
 
 
 def authority_snapshot_ref(admission_id: str, revision: int) -> str:
@@ -581,6 +590,282 @@ class PersistentTaskAuthority:
             identity_value=entity_id.rsplit(":", 1)[0],
         )
 
+    def write_execution_attempt(
+        self,
+        attempt: ExecutionAttemptRecord,
+        *,
+        expected_revision: int = 0,
+        recorded_at: datetime | None = None,
+    ) -> DurableStateWriteReceipt:
+        """Persist one action revision after checking its durable node authority."""
+
+        attempt = ExecutionAttemptRecord.model_validate(attempt.model_dump(mode="python"))
+        self._validate_execution_attempt_authority(attempt)
+        current_record = self._read(
+            scope=EXECUTION_ATTEMPT_SCOPE,
+            entity_id=attempt.attempt_ref.ref_id,
+            schema_ref=EXECUTION_ATTEMPT_SCHEMA,
+            object_type="ExecutionAttemptRecord",
+        )
+        current = None if current_record is None else _execution_attempt_from_record(current_record)
+        if current is not None and current != attempt:
+            self._validate_execution_attempt_update(current, attempt)
+        self._reserve_scheduler_job(attempt)
+        return self._write(
+            scope=EXECUTION_ATTEMPT_SCOPE,
+            entity_id=attempt.attempt_ref.ref_id,
+            schema_ref=EXECUTION_ATTEMPT_SCHEMA,
+            object_type="ExecutionAttemptRecord",
+            payload=attempt.model_dump(mode="json"),
+            expected_revision=expected_revision,
+            recorded_at=recorded_at,
+        )
+
+    def read_execution_attempt(
+        self,
+        attempt_id: str,
+        *,
+        revision: int | None = None,
+    ) -> ExecutionAttemptRecord | None:
+        record = self._read(
+            scope=EXECUTION_ATTEMPT_SCOPE,
+            entity_id=attempt_id,
+            schema_ref=EXECUTION_ATTEMPT_SCHEMA,
+            object_type="ExecutionAttemptRecord",
+            revision=revision,
+        )
+        if record is None:
+            return None
+        attempt = _execution_attempt_from_record(record)
+        self._validate_execution_attempt_authority(attempt)
+        return attempt
+
+    def read_execution_attempt_history(
+        self,
+        attempt_id: str,
+    ) -> tuple[ExecutionAttemptRecord, ...]:
+        latest = self._read(
+            scope=EXECUTION_ATTEMPT_SCOPE,
+            entity_id=attempt_id,
+            schema_ref=EXECUTION_ATTEMPT_SCHEMA,
+            object_type="ExecutionAttemptRecord",
+        )
+        if latest is None:
+            return ()
+        read_revision = getattr(self.store, "read_revision", None)
+        if not callable(read_revision):
+            raise PersistentTaskAuthorityIntegrityError(
+                "persistent authority store cannot read execution attempt history"
+            )
+        history: list[ExecutionAttemptRecord] = []
+        for revision in range(1, latest.revision + 1):
+            record = self._read(
+                scope=EXECUTION_ATTEMPT_SCOPE,
+                entity_id=attempt_id,
+                schema_ref=EXECUTION_ATTEMPT_SCHEMA,
+                object_type="ExecutionAttemptRecord",
+                revision=revision,
+            )
+            if record is None:
+                raise PersistentTaskAuthorityIntegrityError(
+                    "execution attempt history has a missing revision"
+                )
+            attempt = _execution_attempt_from_record(record)
+            self._validate_execution_attempt_authority(attempt)
+            history.append(attempt)
+        return tuple(history)
+
+    def _validate_execution_attempt_authority(self, attempt: ExecutionAttemptRecord) -> None:
+        admission_id, revision = _parse_authority_snapshot_reference(
+            attempt.authority_snapshot_ref
+        )
+        snapshot = self._read(
+            scope=TASK_AUTHORITY_SNAPSHOT_SCOPE,
+            entity_id=admission_id,
+            schema_ref=TASK_AUTHORITY_SNAPSHOT_SCHEMA,
+            object_type="PersistentTaskAuthoritySnapshot",
+            revision=revision,
+        )
+        if snapshot is None:
+            raise PersistentTaskAuthorityIntegrityError(
+                "execution attempt authority snapshot is missing"
+            )
+        if attempt.authority_snapshot_sha256 != snapshot.payload_sha256:
+            raise PersistentTaskAuthorityIntegrityError(
+                "execution attempt authority snapshot hash mismatch"
+            )
+        payload = snapshot.payload.get("object")
+        if not isinstance(payload, dict):
+            raise PersistentTaskAuthorityIntegrityError(
+                "execution attempt authority snapshot object is malformed"
+            )
+        graph = payload.get("task_graph")
+        admission = payload.get("admission")
+        package = payload.get("research_decision_package")
+        if (
+            not isinstance(graph, dict)
+            or not isinstance(admission, dict)
+            or not isinstance(package, dict)
+        ):
+            raise PersistentTaskAuthorityIntegrityError(
+                "execution attempt authority snapshot components are malformed"
+            )
+        if graph.get("task_graph_id") != attempt.task_graph_ref.ref_id:
+            raise PersistentTaskAuthorityIntegrityError(
+                "execution attempt task graph reference mismatch"
+            )
+        if admission.get("admission_id") != admission_id:
+            raise PersistentTaskAuthorityIntegrityError(
+                "execution attempt admission reference mismatch"
+            )
+        if admission.get("admission_state") != "admitted":
+            raise PersistentTaskAuthorityIntegrityError(
+                "execution attempt requires an admitted TaskGraph"
+            )
+        if admission.get("task_graph_ref") != attempt.task_graph_ref.ref_id:
+            raise PersistentTaskAuthorityIntegrityError(
+                "execution attempt admission graph reference mismatch"
+            )
+        if attempt.task_node_ref.ref_id not in admission.get("task_node_refs", []):
+            raise PersistentTaskAuthorityIntegrityError(
+                "execution attempt node is not admitted by TaskCenter"
+            )
+        nodes = graph.get("nodes")
+        if not isinstance(nodes, list):
+            raise PersistentTaskAuthorityIntegrityError(
+                "execution attempt TaskGraph nodes are missing"
+            )
+        matching_nodes = [
+            node
+            for node in nodes
+            if isinstance(node, dict) and node.get("node_id") == attempt.task_node_ref.ref_id
+        ]
+        if len(matching_nodes) != 1:
+            raise PersistentTaskAuthorityIntegrityError(
+                "execution attempt TaskGraph node is missing or ambiguous"
+            )
+        node = matching_nodes[0]
+        if node.get("is_executable") is not True:
+            raise PersistentTaskAuthorityIntegrityError(
+                "execution attempt TaskGraph node is not executable"
+            )
+        if node.get("task_ref_id") != attempt.task_ref.ref_id:
+            raise PersistentTaskAuthorityIntegrityError(
+                "execution attempt task reference does not match TaskGraph node"
+            )
+        if graph.get("research_decision_package_ref") != attempt.decision_package_ref.ref_id:
+            raise PersistentTaskAuthorityIntegrityError(
+                "execution attempt decision package does not match TaskGraph"
+            )
+        if package.get("research_decision_package_id") != attempt.decision_package_ref.ref_id:
+            raise PersistentTaskAuthorityIntegrityError(
+                "execution attempt decision package is not the persisted package"
+            )
+        authorization_refs = admission.get("authorization_ticket_refs", [])
+        if authorization_refs and attempt.authorization_ref.ref_id not in authorization_refs:
+            raise PersistentTaskAuthorityIntegrityError(
+                "execution attempt authorization is not admitted by TaskCenter"
+            )
+
+    def _validate_execution_attempt_update(
+        self,
+        current: ExecutionAttemptRecord,
+        updated: ExecutionAttemptRecord,
+    ) -> None:
+        invariant_fields = (
+            "attempt_ref",
+            "attempt_number",
+            "task_graph_ref",
+            "task_node_ref",
+            "task_ref",
+            "decision_package_ref",
+            "authority_snapshot_ref",
+            "authority_snapshot_sha256",
+            "authorization_ref",
+            "input_refs",
+            "input_sha256",
+        )
+        for field_name in invariant_fields:
+            if getattr(current, field_name) != getattr(updated, field_name):
+                raise PersistentTaskAuthorityIntegrityError(
+                    f"execution attempt {field_name} cannot drift"
+                )
+        if updated.previous_stage != current.stage:
+            raise PersistentTaskAuthorityIntegrityError(
+                "execution attempt previous_stage does not match durable current stage"
+            )
+        if current.run_ref is not None and updated.run_ref != current.run_ref:
+            raise PersistentTaskAuthorityIntegrityError("execution attempt run_ref cannot drift")
+        if (
+            current.scheduler_job_ref is not None
+            and updated.scheduler_job_ref != current.scheduler_job_ref
+        ):
+            raise PersistentTaskAuthorityIntegrityError(
+                "execution attempt scheduler job cannot drift"
+            )
+        if any(ref not in updated.artifact_refs for ref in current.artifact_refs):
+            raise PersistentTaskAuthorityIntegrityError(
+                "execution attempt artifact refs cannot be removed"
+            )
+        if (
+            current.parser_receipt_ref is not None
+            and updated.parser_receipt_ref != current.parser_receipt_ref
+        ):
+            raise PersistentTaskAuthorityIntegrityError(
+                "execution attempt parser receipt cannot drift"
+            )
+        if (
+            current.qualification_result_ref is not None
+            and updated.qualification_result_ref != current.qualification_result_ref
+        ):
+            raise PersistentTaskAuthorityIntegrityError(
+                "execution attempt qualification result cannot drift"
+            )
+        if current.stage in {
+            ExecutionLifecycleStage.QUALIFIED,
+            ExecutionLifecycleStage.FAILED,
+            ExecutionLifecycleStage.CANCELLED,
+            ExecutionLifecycleStage.BLOCKED,
+        } and current != updated:
+            raise PersistentTaskAuthorityIntegrityError(
+                "terminal execution attempt cannot advance"
+            )
+
+    def _reserve_scheduler_job(self, attempt: ExecutionAttemptRecord) -> None:
+        if attempt.scheduler_job_ref is None:
+            return
+        payload = {
+            "scheduler_job_ref": attempt.scheduler_job_ref.model_dump(mode="json"),
+            "task_node_ref": attempt.task_node_ref.model_dump(mode="json"),
+            "attempt_ref": attempt.attempt_ref.model_dump(mode="json"),
+            "attempt_number": attempt.attempt_number,
+        }
+        existing = self._read(
+            scope=EXECUTION_JOB_BINDING_SCOPE,
+            entity_id=attempt.scheduler_job_ref.ref_id,
+            schema_ref=EXECUTION_JOB_BINDING_SCHEMA,
+            object_type="ExecutionJobBinding",
+        )
+        if existing is not None:
+            if existing.payload.get("object") != payload:
+                raise PersistentTaskAuthorityIntegrityError(
+                    "scheduler job is already bound to another execution attempt"
+                )
+            return
+        receipt = self._write(
+            scope=EXECUTION_JOB_BINDING_SCOPE,
+            entity_id=attempt.scheduler_job_ref.ref_id,
+            schema_ref=EXECUTION_JOB_BINDING_SCHEMA,
+            object_type="ExecutionJobBinding",
+            payload=payload,
+            expected_revision=0,
+            recorded_at=None,
+        )
+        if receipt.status.value == "conflict":
+            raise PersistentTaskAuthorityIntegrityError(
+                "scheduler job binding was concurrently claimed"
+            )
+
     def _write(
         self,
         *,
@@ -835,9 +1120,11 @@ class PersistentExecutionAuthorityResolver:
             "task_graph_ref": graph_id,
             "task_node_ref": task_node_ref,
             "task_ref_id": task_node.get("task_ref_id"),
+            "task_ref_type": task_node.get("task_ref_type", "calculation_task"),
             "engine_family": task_node.get("engine_family"),
             "owner_package": task_node.get("owner_package"),
             "task_center_admission_ref": snapshot.admission.admission_id,
+            "authorization_ticket_refs": list(snapshot.admission.authorization_ticket_refs),
             "state_center_snapshot_ref": expected_ref,
             "state_center_snapshot_sha256": snapshot.payload_sha256,
             "task_authority_revision": snapshot.revision,
@@ -1095,7 +1382,53 @@ def _model_payload_without_fields(model: BaseModel, fields: set[str]) -> dict[st
     return payload
 
 
+def _parse_authority_snapshot_reference(reference: str) -> tuple[str, int]:
+    prefix, separator, revision_text = reference.rpartition(":r")
+    if (
+        not separator
+        or not prefix.startswith(f"{TASK_AUTHORITY_SNAPSHOT_SCOPE}:")
+        or not revision_text.isdigit()
+    ):
+        raise PersistentTaskAuthorityIntegrityError(
+            "execution attempt authority snapshot reference is malformed"
+        )
+    admission_id = prefix.split(":", 1)[1]
+    revision = int(revision_text)
+    if (
+        not admission_id
+        or revision < 1
+        or reference != authority_snapshot_ref(admission_id, revision)
+    ):
+        raise PersistentTaskAuthorityIntegrityError(
+            "execution attempt authority snapshot reference is malformed"
+        )
+    return admission_id, revision
+
+
+def _execution_attempt_from_record(record: DurableStateRecord) -> ExecutionAttemptRecord:
+    payload = record.payload.get("object")
+    if not isinstance(payload, dict):
+        raise PersistentTaskAuthorityIntegrityError(
+            "persistent execution attempt object is not a mapping"
+        )
+    try:
+        attempt = ExecutionAttemptRecord.model_validate(payload)
+    except (ValidationError, TypeError, ValueError) as exc:
+        raise PersistentTaskAuthorityIntegrityError(
+            "persistent execution attempt failed canonical validation"
+        ) from exc
+    if attempt.attempt_ref.ref_id != record.key.entity_id:
+        raise PersistentTaskAuthorityIntegrityError(
+            "persistent execution attempt identity mismatch"
+        )
+    return attempt
+
+
 __all__ = [
+    "EXECUTION_ATTEMPT_SCHEMA",
+    "EXECUTION_ATTEMPT_SCOPE",
+    "EXECUTION_JOB_BINDING_SCHEMA",
+    "EXECUTION_JOB_BINDING_SCOPE",
     "RESEARCH_DECISION_PACKAGE_SCOPE",
     "STATE_EXPLANATION_SCOPE",
     "STATE_TRANSITION_SCOPE",

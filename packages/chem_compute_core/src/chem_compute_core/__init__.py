@@ -154,6 +154,13 @@ from chem_compute_core.evidence_store import (
     evidence_package_sha256,
     project_evidence_package,
 )
+from chem_compute_core.execution_lifecycle import (
+    EXECUTION_ATTEMPT_CONTRACT_VERSION,
+    ExecutionActionKind,
+    ExecutionAttemptRecord,
+    ExecutionLifecycleStage,
+    lifecycle_transition_allowed,
+)
 from chem_compute_core.fenced_lease import (
     FENCED_LEASE_CONTRACT_VERSION,
     FencedLeaseAcquireRequest,
@@ -696,6 +703,11 @@ __all__ = [
     "DurableStateWriteReceipt",
     "DurableStateWriteRequest",
     "DurableStateWriteStatus",
+    "EXECUTION_ATTEMPT_CONTRACT_VERSION",
+    "ExecutionActionKind",
+    "ExecutionAttemptRecord",
+    "ExecutionLifecycleStage",
+    "lifecycle_transition_allowed",
     "EvidenceInvalidError",
     "EvidenceLineageQueryResult",
     "EvidenceNotFoundError",

@@ -22,7 +22,13 @@ from chem_compute_ops.task_center import (
     admit_task_graph_to_task_center,
 )
 
-from chem_compute_core import SideEffectLevel
+from chem_compute_core import (
+    DomainRef,
+    ExecutionActionKind,
+    ExecutionAttemptRecord,
+    ExecutionLifecycleStage,
+    SideEffectLevel,
+)
 from chem_compute_ops import (
     DurableStateIntegrityError,
     PersistentTaskAuthority,
@@ -323,3 +329,218 @@ def test_authority_snapshot_ref_restores_immutable_revision_history(tmp_path) ->
     assert revision_one.revision == 1
     assert revision_two.revision == 2
     assert revision_one.admission.entered_at != revision_two.admission.entered_at
+
+
+def _execution_attempt_common(task_graph, package, admission, node, snapshot_receipt):
+    assert snapshot_receipt.record is not None
+    return {
+        "attempt_ref": DomainRef(ref_id="attempt.r03.fixture", ref_type="execution_attempt"),
+        "action_name": "chem_compute_real_run",
+        "attempt_number": 1,
+        "task_graph_ref": DomainRef(ref_id=task_graph.task_graph_id, ref_type="task_graph"),
+        "task_node_ref": DomainRef(ref_id=node.node_id, ref_type="task_node"),
+        "task_ref": DomainRef(ref_id=node.task_ref_id, ref_type=node.task_ref_type),
+        "decision_package_ref": DomainRef(
+            ref_id=package.research_decision_package_id,
+            ref_type="research_decision_package",
+        ),
+        "authority_snapshot_ref": authority_snapshot_ref(
+            admission.admission_id, snapshot_receipt.current_revision
+        ),
+        "authority_snapshot_sha256": snapshot_receipt.record.payload_sha256,
+        "authorization_ref": DomainRef(
+            ref_id=admission.authorization_ticket_refs[0], ref_type="authorization_ticket"
+        ),
+        "input_refs": (DomainRef(ref_id="artifact.input.r03", ref_type="artifact"),),
+        "input_sha256": "1" * 64,
+    }
+
+
+def test_execution_attempt_lifecycle_is_bound_and_reconstructed_across_instances(tmp_path) -> None:
+    database_path = tmp_path / "authority.sqlite3"
+    authority = PersistentTaskAuthority(
+        store=SqliteDurableStateStore(database_path=database_path)
+    )
+    package, campaign, task_graph, admission, transition, explanation = _bundle()
+    authority.write_research_decision_package(package)
+    snapshot_receipt = _write_snapshot(
+        authority, package, campaign, task_graph, admission, transition, explanation
+    )
+    node = next(node for node in task_graph.nodes if node.is_executable)
+    common = _execution_attempt_common(task_graph, package, admission, node, snapshot_receipt)
+
+    prepare = ExecutionAttemptRecord.issue(
+        **common,
+        action_kind=ExecutionActionKind.PREPARE,
+        action_id="action.r03.fixture.prepare",
+        idempotency_key="action.r03.fixture.prepare",
+        stage=ExecutionLifecycleStage.PREPARED,
+    )
+    first = authority.write_execution_attempt(prepare)
+    assert first.current_revision == 1
+    assert authority.write_execution_attempt(prepare).status.value == "idempotent_replay"
+
+    run_ref = DomainRef(ref_id="run.r03.fixture", ref_type="run")
+    job_ref = DomainRef(ref_id="job.r03.fixture", ref_type="scheduler_job")
+    submit = ExecutionAttemptRecord.issue(
+        **common,
+        action_kind=ExecutionActionKind.SUBMIT,
+        action_id="action.r03.fixture.submit",
+        idempotency_key="action.r03.fixture.submit",
+        previous_stage=ExecutionLifecycleStage.PREPARED,
+        stage=ExecutionLifecycleStage.SUBMITTED,
+        run_ref=run_ref,
+        scheduler_job_ref=job_ref,
+    )
+    authority.write_execution_attempt(submit, expected_revision=1)
+    second_common = common | {
+        "attempt_ref": DomainRef(ref_id="attempt.r03.other", ref_type="execution_attempt")
+    }
+    second_prepare = ExecutionAttemptRecord.issue(
+        **second_common,
+        action_kind=ExecutionActionKind.PREPARE,
+        action_id="action.r03.other.prepare",
+        idempotency_key="action.r03.other.prepare",
+        stage=ExecutionLifecycleStage.PREPARED,
+    )
+    authority.write_execution_attempt(second_prepare)
+    second_submit = ExecutionAttemptRecord.issue(
+        **second_common,
+        action_kind=ExecutionActionKind.SUBMIT,
+        action_id="action.r03.other.submit",
+        idempotency_key="action.r03.other.submit",
+        previous_stage=ExecutionLifecycleStage.PREPARED,
+        stage=ExecutionLifecycleStage.SUBMITTED,
+        run_ref=DomainRef(ref_id="run.r03.other", ref_type="run"),
+        scheduler_job_ref=job_ref,
+    )
+    with pytest.raises(
+        PersistentTaskAuthorityIntegrityError,
+        match="scheduler job is already bound",
+    ):
+        authority.write_execution_attempt(second_submit, expected_revision=1)
+    observe = ExecutionAttemptRecord.issue(
+        **common,
+        action_kind=ExecutionActionKind.OBSERVE,
+        action_id="action.r03.fixture.observe",
+        idempotency_key="action.r03.fixture.observe",
+        previous_stage=ExecutionLifecycleStage.SUBMITTED,
+        stage=ExecutionLifecycleStage.OBSERVED,
+        run_ref=run_ref,
+        scheduler_job_ref=job_ref,
+    )
+    authority.write_execution_attempt(observe, expected_revision=2)
+    artifact_ref = DomainRef(ref_id="artifact.output.r03", ref_type="artifact")
+    collect = ExecutionAttemptRecord.issue(
+        **common,
+        action_kind=ExecutionActionKind.COLLECT,
+        action_id="action.r03.fixture.collect",
+        idempotency_key="action.r03.fixture.collect",
+        previous_stage=ExecutionLifecycleStage.OBSERVED,
+        stage=ExecutionLifecycleStage.COLLECTED,
+        run_ref=run_ref,
+        scheduler_job_ref=job_ref,
+        artifact_refs=(artifact_ref,),
+    )
+    authority.write_execution_attempt(collect, expected_revision=3)
+    parser_ref = DomainRef(ref_id="parser.r03.fixture", ref_type="parser_receipt")
+    parse = ExecutionAttemptRecord.issue(
+        **common,
+        action_kind=ExecutionActionKind.PARSE,
+        action_id="action.r03.fixture.parse",
+        idempotency_key="action.r03.fixture.parse",
+        previous_stage=ExecutionLifecycleStage.COLLECTED,
+        stage=ExecutionLifecycleStage.PARSED,
+        run_ref=run_ref,
+        scheduler_job_ref=job_ref,
+        artifact_refs=(artifact_ref,),
+        parser_receipt_ref=parser_ref,
+    )
+    authority.write_execution_attempt(parse, expected_revision=4)
+    qualify = ExecutionAttemptRecord.issue(
+        **common,
+        action_kind=ExecutionActionKind.QUALIFY,
+        action_id="action.r03.fixture.qualify",
+        idempotency_key="action.r03.fixture.qualify",
+        previous_stage=ExecutionLifecycleStage.PARSED,
+        stage=ExecutionLifecycleStage.QUALIFIED,
+        run_ref=run_ref,
+        scheduler_job_ref=job_ref,
+        artifact_refs=(artifact_ref,),
+        parser_receipt_ref=parser_ref,
+        qualification_result_ref=DomainRef(
+            ref_id="qualification.r03.fixture", ref_type="qualification_result"
+        ),
+    )
+    authority.write_execution_attempt(qualify, expected_revision=5)
+
+    restored = PersistentTaskAuthority(
+        store=SqliteDurableStateStore(database_path=database_path)
+    )
+    history = restored.read_execution_attempt_history("attempt.r03.fixture")
+    assert [item.stage for item in history] == [
+        ExecutionLifecycleStage.PREPARED,
+        ExecutionLifecycleStage.SUBMITTED,
+        ExecutionLifecycleStage.OBSERVED,
+        ExecutionLifecycleStage.COLLECTED,
+        ExecutionLifecycleStage.PARSED,
+        ExecutionLifecycleStage.QUALIFIED,
+    ]
+    current = restored.read_execution_attempt("attempt.r03.fixture")
+    assert current is not None
+    assert current.qualification_result_ref == qualify.qualification_result_ref
+
+
+def test_execution_attempt_rejects_node_drift_and_out_of_order_stage(tmp_path) -> None:
+    authority = PersistentTaskAuthority(
+        store=SqliteDurableStateStore(database_path=tmp_path / "authority.sqlite3")
+    )
+    package, campaign, task_graph, admission, transition, explanation = _bundle()
+    authority.write_research_decision_package(package)
+    snapshot_receipt = _write_snapshot(
+        authority, package, campaign, task_graph, admission, transition, explanation
+    )
+    node = next(node for node in task_graph.nodes if node.is_executable)
+    common = _execution_attempt_common(task_graph, package, admission, node, snapshot_receipt)
+    authority.write_execution_attempt(
+        ExecutionAttemptRecord.issue(
+            **common,
+            action_kind=ExecutionActionKind.PREPARE,
+            action_id="action.r03.fixture.prepare",
+            idempotency_key="action.r03.fixture.prepare",
+            stage=ExecutionLifecycleStage.PREPARED,
+        )
+    )
+    with pytest.raises(ValueError, match="stage transition"):
+        ExecutionAttemptRecord.issue(
+            **(
+                common
+                | {
+                    "action_kind": ExecutionActionKind.PARSE,
+                    "action_id": "action.r03.fixture.bad-parse",
+                    "idempotency_key": "action.r03.fixture.bad-parse",
+                    "previous_stage": ExecutionLifecycleStage.PREPARED,
+                    "stage": ExecutionLifecycleStage.PARSED,
+                    "run_ref": DomainRef(ref_id="run.r03.bad", ref_type="run"),
+                    "artifact_refs": (
+                        DomainRef(ref_id="artifact.output.r03", ref_type="artifact"),
+                    ),
+                    "parser_receipt_ref": DomainRef(
+                        ref_id="parser.r03.bad", ref_type="parser_receipt"
+                    ),
+                }
+            )
+        )
+    forged = common | {
+        "task_node_ref": DomainRef(ref_id="qualification_boundary", ref_type="task_node"),
+    }
+    with pytest.raises(PersistentTaskAuthorityIntegrityError, match="not admitted"):
+        authority.write_execution_attempt(
+            ExecutionAttemptRecord.issue(
+                **forged,
+                action_kind=ExecutionActionKind.PREPARE,
+                action_id="action.r03.fixture.forged",
+                idempotency_key="action.r03.fixture.forged",
+                stage=ExecutionLifecycleStage.PREPARED,
+            )
+        )
