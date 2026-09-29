@@ -63,14 +63,23 @@
 
 ### R-02 禁止模拟 runner 进入真实派发
 
-- [ ] 状态：待方案确认
+- [x] 状态：已完成（已阻止模拟状态/证据进入真实派发路径）
 - 严重级别：阻塞
 - 当前问题：`ssh_slurm_runner_adapter.py:173` 将状态写成 `RUNNING`；`postgresql_runner_registry.py:280` 仍传 `ticket=None`。
 - 证据：代码注释为 `Would come from actual poll` 和 `TODO: Resolve request.authorization_ref`。
 - 拟议关闭条件：真实派发路径拒绝该 adapter；授权票据由请求引用解析；submit/status/logs/collect/cancel 均来自真实后端或明确的开发验证 executor；禁止伪造 evidence refs。
-- 用户确认：`[ ]`  
-- 修复验证：`[ ]`  
-- 证据位置：
+- 用户确认：`[x]` 2026-09-29；用户确认开始修改 R-02，并明确 VASP/Gaussian/MD 大型计算在集群执行，本机只做轻量开发验证。
+- 修复验证：`[x]`
+- 修改内容：
+  - `packages/chem_compute_campaign/src/chem_compute_campaign/ssh_slurm_runner_adapter.py` 不再自行创建授权、执行包、输入包、运行状态或证据引用；只接受已经解析的授权和完整的 `ExecutionPackage`、`MaterializedInputBundle`、`CollectionPackage`，并把提交、状态、日志、取消和收集全部委托给底层 `RunnerPort`。
+  - 适配器现在保存真实 `RunHandle` 和最后一次真实状态；容量只统计尚未结束的作业；文件收集只返回底层返回的真实 `artifact_id`。
+  - `packages/chem_compute_core/src/chem_compute_core/postgresql_runner_registry.py` 新增授权票据解析入口。引用无法解析时，在数据库查询和 runner 调用前直接拒绝；解析成功后校验 `run.submit`、目标环境、runner profile 和资源提示，并把由票据生成的授权传给 runner。
+- 验证命令与结果：
+  - `B:\Chem_Compute\.venv-main\Scripts\python.exe tools/run_focused_tests.py packages/chem_compute_campaign/tests/test_ssh_slurm_runner_adapter.py packages/chem_compute_core/tests/test_postgresql_runner_registry_authority.py -q`：`4 passed`。
+  - `B:\Chem_Compute\.venv-main\Scripts\python.exe tools/run_focused_tests.py packages/chem_compute_ops/tests/test_ssh_slurm_runner.py -q`：`22 passed`；既有底层 SSH/SLURM runner 的真实接口契约未回归。
+  - `B:\Chem_Compute\.venv-main\Scripts\ruff.exe check packages/chem_compute_campaign/src/chem_compute_campaign/ssh_slurm_runner_adapter.py packages/chem_compute_campaign/tests/test_ssh_slurm_runner_adapter.py packages/chem_compute_core/src/chem_compute_core/postgresql_runner_registry.py packages/chem_compute_core/tests/test_postgresql_runner_registry_authority.py`：通过。
+  - `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall -q packages/chem_compute_campaign/src/chem_compute_campaign/ssh_slurm_runner_adapter.py packages/chem_compute_core/src/chem_compute_core/postgresql_runner_registry.py`：通过。
+- 证据等级与边界：本轮为本地工程验证，底层 runner 使用内存记录 executor 测试调用方向；没有连接集群、没有提交作业、没有产生远端文件，也没有证明 VASP/Gaussian/MD 的科学结果或生产可用性。
 
 ### R-03 持久 TaskGraph 节点到 MCP action 的绑定
 

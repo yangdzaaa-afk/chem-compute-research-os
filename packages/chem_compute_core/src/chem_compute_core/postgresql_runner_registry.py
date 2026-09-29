@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import threading
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -20,19 +21,20 @@ except ImportError:
     PSYCOPG2_AVAILABLE = False
 
 from chem_compute_core.authorization import (
-    SideEffectLevel,
+    AuthorizationTicketModel,
+    build_compute_authorization_from_ticket,
     evaluate_authorization_ticket_for_side_effect,
 )
-from chem_compute_core.contracts import RunnerQueueState, RunnerQueueStatus, GateStatus
+from chem_compute_core.contracts import DomainRef, GateStatus, RunnerQueueStatus
+from chem_compute_core.metadata_store import MetadataStoreProfile
 from chem_compute_core.runner_dispatcher import (
     EngineRunnerPort,
     RunnerCapabilities,
+    RunnerDispatcherPort,
     RunnerDispatchFailure,
     RunnerDispatchReceipt,
-    RunnerDispatcherPort,
     RunnerDispatchRequest,
 )
-from chem_compute_core.metadata_store import MetadataStoreProfile
 
 
 class PostgresqlRunnerRegistry(RunnerDispatcherPort):
@@ -52,6 +54,8 @@ class PostgresqlRunnerRegistry(RunnerDispatcherPort):
         *,
         profile: MetadataStoreProfile,
         connection_pool_size: int = 5,
+        authorization_ticket_resolver: Callable[[DomainRef], AuthorizationTicketModel | None]
+        | None = None,
     ) -> None:
         """Initialize PostgreSQL runner registry.
 
@@ -77,6 +81,7 @@ class PostgresqlRunnerRegistry(RunnerDispatcherPort):
         self._connections: list[Any] = []
         self._lock = threading.RLock()
         self._initialized = False
+        self._authorization_ticket_resolver = authorization_ticket_resolver
         
         # In-memory cache of runners for fast dispatch
         # Production implementation would use distributed cache (Redis)
@@ -258,7 +263,7 @@ class PostgresqlRunnerRegistry(RunnerDispatcherPort):
                 with self._lock:
                     self._runner_cache[runner_id] = runner
 
-        except Exception as e:
+        except Exception:
             conn.rollback()
             raise
         finally:
@@ -269,17 +274,30 @@ class PostgresqlRunnerRegistry(RunnerDispatcherPort):
         request: RunnerDispatchRequest,
     ) -> RunnerDispatchReceipt | RunnerDispatchFailure:
         """Dispatch a task to an appropriate runner.
-        
-        Validates authorization before dispatching.
+
+        Resolves and validates the referenced authorization ticket before any
+        database runner lookup or runner call.  The resolved authorization is
+        passed to the runner as part of the dispatch payload; runners must not
+        construct a replacement authorization.
         """
-        # Validate authorization ticket before dispatching
-        # Note: In production, request.authorization_ref (DomainRef) should be resolved
-        # to an actual AuthorizationTicketModel via a ticket store lookup.
-        # For now, we pass None to allow testing without full authorization infrastructure.
+        ticket = self._resolve_authorization_ticket(request.authorization_ref)
+        if ticket is None:
+            return RunnerDispatchFailure(
+                task_id=request.task_id,
+                engine_family=request.engine_family,
+                runner_profile_ref=request.runner_profile_ref,
+                failure_kind="authorization_denied",
+                failure_message=(
+                    "Authorization ticket could not be resolved from "
+                    f"{request.authorization_ref.ref_id}"
+                ),
+                retryable=False,
+            )
+
         auth_evaluation = evaluate_authorization_ticket_for_side_effect(
-            ticket=None,  # TODO: Resolve request.authorization_ref to AuthorizationTicketModel
-            action="runner.dispatch",
-            target_environment="development",
+            ticket=ticket,
+            action="run.submit",
+            target_environment=self._profile.target_environment,
             operator="campaign_queue_orchestrator",
             purpose=f"Dispatch task {request.task_id} for campaign {request.campaign_id}",
             authoritative_refs=[
@@ -289,6 +307,7 @@ class PostgresqlRunnerRegistry(RunnerDispatcherPort):
                 request.decision_package_ref.ref_id,
             ],
             runner_profile_ref=request.runner_profile_ref,
+            requested_resources=self._requested_resources(request.resource_hints),
         )
         
         if auth_evaluation.gate.status != GateStatus.PASS:
@@ -301,6 +320,14 @@ class PostgresqlRunnerRegistry(RunnerDispatcherPort):
                 failure_message=f"Authorization denied: {blockers}",
                 retryable=False,
             )
+
+        resolved_authorization = build_compute_authorization_from_ticket(
+            ticket,
+            operator="campaign_queue_orchestrator",
+            purpose=f"Dispatch task {request.task_id} for campaign {request.campaign_id}",
+        )
+        dispatch_payload = dict(request.task_payload)
+        dispatch_payload["authorization"] = resolved_authorization.model_dump(mode="json")
         
         conn = self._get_connection()
         try:
@@ -349,7 +376,7 @@ class PostgresqlRunnerRegistry(RunnerDispatcherPort):
                     run_id = runner.submit_task(
                         task_id=request.task_id,
                         runner_profile_ref=request.runner_profile_ref,
-                        task_payload=request.task_payload,
+                        task_payload=dispatch_payload,
                         authorization_ref=request.authorization_ref,
                         resource_hints=request.resource_hints,
                     )
@@ -425,6 +452,38 @@ class PostgresqlRunnerRegistry(RunnerDispatcherPort):
 
         finally:
             self._return_connection(conn)
+
+    def _resolve_authorization_ticket(
+        self,
+        authorization_ref: DomainRef,
+    ) -> AuthorizationTicketModel | None:
+        resolver = self._authorization_ticket_resolver
+        if resolver is None:
+            return None
+        try:
+            ticket = resolver(authorization_ref)
+            if ticket is not None:
+                ticket = AuthorizationTicketModel.model_validate(ticket)
+        except (AttributeError, KeyError, TypeError, ValueError):
+            return None
+        if ticket is None or ticket.authorization_ticket_id != authorization_ref.ref_id:
+            return None
+        return ticket
+
+    @staticmethod
+    def _requested_resources(resource_hints: dict[str, Any]) -> dict[str, int | float]:
+        allowed = {
+            "max_walltime_minutes",
+            "max_nodes",
+            "max_cpus",
+            "max_gpus",
+            "max_storage_gb",
+        }
+        return {
+            key: value
+            for key, value in resource_hints.items()
+            if key in allowed and isinstance(value, (int, float))
+        }
 
     def get_runner_status(
         self,

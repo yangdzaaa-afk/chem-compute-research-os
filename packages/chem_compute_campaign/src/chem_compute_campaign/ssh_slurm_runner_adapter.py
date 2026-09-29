@@ -7,16 +7,25 @@ RunnerPort from PROM-P006) to work with the Campaign queue orchestration system
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
 from chem_compute_core.contracts import (
-    ArtifactBundle,
+    CollectionPackage,
     ComputeAuthorization,
     DomainRef,
     ExecutionPackage,
+    MaterializedInputBundle,
+    RemoteExecutionBindingV1,
+    RunHandle,
+    RunnerArtifactCollectionRequest,
+    RunnerCancelRequest,
+    RunnerLogChunk,
+    RunnerLogStreamKind,
+    RunnerLogStreamRequest,
+    RunnerPollRequest,
     RunnerPort,
-    RunnerQueueState,
     RunnerQueueStatus,
     RunnerSubmitRequest,
 )
@@ -26,6 +35,17 @@ from chem_compute_core.runner_dispatcher import (
 )
 
 
+@dataclass
+class _ActiveRun:
+    """State required to delegate later lifecycle calls to the real runner."""
+
+    task_id: str
+    authorization: ComputeAuthorization
+    run_handle: RunHandle
+    collection_package: CollectionPackage
+    last_status: RunnerQueueStatus
+
+
 class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
     """Adapter to use SshSlurmRunner as an EngineRunnerPort.
 
@@ -33,12 +53,9 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
     objects with authorization, execution packages, and artifact bundles) to the
     simpler EngineRunnerPort interface (which uses task payloads and basic status).
 
-    The adapter handles:
-    - Converting simple task payloads to full RunnerSubmitRequest objects
-    - Extracting authorization from payload and converting to ComputeAuthorization
-    - Creating minimal ExecutionPackage and ArtifactBundle wrappers
-    - Mapping RunnerPort status to EngineRunnerPort status
-    - Tracking run state and capabilities
+    The adapter only accepts a fully materialized execution payload.  It does not
+    invent authorization, execution packages, input bundles, status, or evidence.
+    Every lifecycle call is delegated to the underlying ``RunnerPort``.
     """
 
     def __init__(
@@ -61,7 +78,7 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
         self._engine_family = engine_family
         self._supported_profiles = supported_profiles
         self._max_concurrent = max_concurrent
-        self._active_runs: dict[str, dict[str, Any]] = {}  # run_id -> payload
+        self._active_runs: dict[str, _ActiveRun] = {}
 
     def submit_task(
         self,
@@ -93,29 +110,35 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
         if len(self._active_runs) >= self._max_concurrent:
             raise ValueError("No available capacity")
 
-        # Extract authorization from task payload or create minimal one
-        # In production, this would come from the queue consumer's authorization_ref
-        authorization = self._extract_authorization(task_payload, authorization_ref)
-
-        # Create minimal execution package wrapper
-        execution_package = ExecutionPackage(
-            execution_package_id=f"exec_pkg.{task_id}",
-            task_id=task_id,
-            method_profile_ref=task_payload.get("method_profile_ref", "default"),
-            structure_refs=tuple(task_payload.get("structure_refs", [])),
-            evidence_refs=tuple(task_payload.get("evidence_refs", [])),
-            parameter_decision_refs=tuple(task_payload.get("parameter_decision_refs", [])),
+        authorization = self._resolve_authorization(task_payload, authorization_ref)
+        execution_package = self._payload_model(
+            task_payload,
+            "execution_package",
+            ExecutionPackage,
         )
+        input_bundle = self._payload_model(
+            task_payload,
+            "input_bundle",
+            MaterializedInputBundle,
+        )
+        collection_package = self._payload_model(
+            task_payload,
+            "collection_package",
+            CollectionPackage,
+        )
+        if input_bundle.task_id != task_id:
+            raise ValueError("input_bundle.task_id must match task_id")
+        if execution_package.runner_profile_ref != runner_profile_ref:
+            raise ValueError("execution_package.runner_profile_ref must match runner_profile_ref")
+        if execution_package.authorization_ticket_ref.ref_id != authorization_ref.ref_id:
+            raise ValueError(
+                "execution_package.authorization_ticket_ref must match authorization_ref"
+            )
 
-        # Create minimal artifact bundle wrapper
-        # The actual command and input staging would come from the engine-specific
-        # task rendering logic
-        artifact_bundle = ArtifactBundle(
-            task_id=task_id,
-            command_preview=tuple(task_payload.get("command", [])),
-            primary_input_artifacts=tuple(task_payload.get("input_artifacts", [])),
-            secondary_input_artifacts=(),
-            expected_output_patterns=tuple(task_payload.get("output_patterns", [])),
+        remote_execution_binding = self._optional_payload_model(
+            task_payload,
+            "remote_execution_binding",
+            RemoteExecutionBindingV1,
         )
 
         # Create RunnerSubmitRequest
@@ -123,11 +146,15 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
             request_id=f"submit_req.{task_id}",
             runner_profile_id=runner_profile_ref,
             execution_package=execution_package,
-            input_bundle=artifact_bundle,
-            input_materialization_receipt=None,  # Optional in real scenarios
+            input_bundle=input_bundle,
             authorization=authorization,
-            requested_at=datetime.now(UTC),
-            remote_execution_binding=None,  # Optional binding
+            requested_at=task_payload.get("requested_at", datetime.now(UTC)),
+            remote_execution_binding=remote_execution_binding,
+            canonical_execution_context=self._optional_payload_model(
+                task_payload,
+                "canonical_execution_context",
+                self._canonical_execution_context_type(),
+            ),
         )
 
         # Submit to underlying runner
@@ -136,15 +163,20 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
         if result.failure is not None:
             raise ValueError(f"Submission rejected: {result.failure.failure_message}")
 
-        # Extract run_id from result
-        run_id = result.queue_status.run_id
+        if result.run_handle is None:
+            raise ValueError("Submission returned no real run handle")
+        run_id = result.run_handle.run_id
+        if result.queue_status.run_id != run_id:
+            raise ValueError("Submission returned inconsistent run identity")
 
-        # Track active run
-        self._active_runs[run_id] = {
-            "task_id": task_id,
-            "payload": task_payload,
-            "submitted_at": datetime.now(UTC),
-        }
+        # Track the real handle and the declared collection plan for later calls.
+        self._active_runs[run_id] = _ActiveRun(
+            task_id=task_id,
+            authorization=authorization,
+            run_handle=result.run_handle,
+            collection_package=collection_package,
+            last_status=result.queue_status,
+        )
 
         return run_id
 
@@ -163,16 +195,18 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
         if run_id not in self._active_runs:
             raise ValueError(f"Run {run_id} not found")
 
-        # Poll underlying runner
-        # In production, this would use RunnerPollRequest
-        # For now, we'll return a simple status
-        # The actual implementation would call self._runner.poll()
-
-        return RunnerQueueStatus(
-            run_id=run_id,
-            state=RunnerQueueState.RUNNING,  # Would come from actual poll
-            observed_at=datetime.now(UTC),
+        record = self._active_runs[run_id]
+        status = self._runner.poll(
+            RunnerPollRequest(
+                run_handle=record.run_handle,
+                authorization=record.authorization,
+                requested_at=datetime.now(UTC),
+            )
         )
+        if status.run_id != run_id:
+            raise ValueError("Runner returned a status for a different run")
+        record.last_status = status
+        return status
 
     def cancel(self, run_id: str) -> RunnerQueueStatus:
         """Cancel execution.
@@ -189,14 +223,20 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
         if run_id not in self._active_runs:
             raise ValueError(f"Run {run_id} not found")
 
-        # In production, this would use RunnerCancelRequest
-        # and call self._runner.cancel()
-
-        return RunnerQueueStatus(
-            run_id=run_id,
-            state=RunnerQueueState.CANCELLED,
-            observed_at=datetime.now(UTC),
+        record = self._active_runs[run_id]
+        result = self._runner.cancel(
+            RunnerCancelRequest(
+                request_id=f"cancel_req.{run_id}",
+                run_handle=record.run_handle,
+                authorization=record.authorization,
+                reason="campaign dispatcher cancellation",
+                requested_at=datetime.now(UTC),
+            )
         )
+        if result.queue_status.run_id != run_id:
+            raise ValueError("Runner returned a cancellation status for a different run")
+        record.last_status = result.queue_status
+        return result.queue_status
 
     def collect_artifacts(self, run_id: str) -> tuple[str, ...]:
         """Collect artifacts from completed execution.
@@ -213,13 +253,46 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
         if run_id not in self._active_runs:
             raise ValueError(f"Run {run_id} not found")
 
-        # In production, this would use RunnerArtifactCollectionRequest
-        # and call self._runner.collect_artifacts()
+        record = self._active_runs[run_id]
+        status = self.get_status(run_id)
+        if not status.is_terminal:
+            raise ValueError(f"Run {run_id} is not in a terminal state")
+        collection_package = record.collection_package.model_copy(
+            update={"execution_attempt_ref": DomainRef(ref_id=run_id, ref_type="run")}
+        )
+        result = self._runner.collect_artifacts(
+            RunnerArtifactCollectionRequest(
+                request_id=f"collect_req.{run_id}",
+                run_handle=record.run_handle,
+                authorization=record.authorization,
+                collection_package=collection_package,
+            )
+        )
+        if result.failure is not None:
+            raise ValueError(f"Artifact collection rejected: {result.failure.message}")
+        artifact_refs = tuple(artifact.artifact_id for artifact in result.artifact_bundle.artifacts)
+        if not artifact_refs:
+            raise ValueError("Artifact collection returned no real artifacts")
+        return artifact_refs
 
-        # Return mock evidence refs for now
-        return (
-            f"evidence.{self._engine_family}.{run_id}.output1",
-            f"evidence.{self._engine_family}.{run_id}.output2",
+    def stream_logs(
+        self,
+        run_id: str,
+        *,
+        stream: RunnerLogStreamKind = RunnerLogStreamKind.COMBINED,
+        max_bytes: int = 65536,
+    ) -> tuple[RunnerLogChunk, ...]:
+        """Read logs through the underlying runner; no synthetic log is returned."""
+        record = self._active_run(run_id)
+        return tuple(
+            self._runner.stream_logs(
+                RunnerLogStreamRequest(
+                    run_handle=record.run_handle,
+                    authorization=record.authorization,
+                    stream=stream,
+                    max_bytes=max_bytes,
+                )
+            )
         )
 
     def get_capabilities(self) -> RunnerCapabilities:
@@ -228,7 +301,9 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
         Returns:
             Capabilities including supported profiles and capacity
         """
-        active_count = len(self._active_runs)
+        active_count = sum(
+            not record.last_status.is_terminal for record in self._active_runs.values()
+        )
 
         return RunnerCapabilities(
             engine_family=self._engine_family,
@@ -240,41 +315,67 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
             observed_at=datetime.now(UTC),
         )
 
-    def _extract_authorization(
+    def _resolve_authorization(
         self,
         task_payload: dict[str, Any],
         authorization_ref: DomainRef,
     ) -> ComputeAuthorization:
-        """Extract or create authorization from task payload.
+        """Require the authorization already resolved by the dispatch authority."""
+        raw_authorization = task_payload.get("authorization")
+        if raw_authorization is None:
+            raise ValueError(
+                "task payload requires an authority-resolved 'authorization' before dispatch"
+            )
+        try:
+            authorization = (
+                raw_authorization
+                if isinstance(raw_authorization, ComputeAuthorization)
+                else ComputeAuthorization.model_validate(raw_authorization)
+            )
+        except (TypeError, ValueError) as exc:
+            raise ValueError("task payload contains an invalid resolved authorization") from exc
+        if authorization.authorization_id != authorization_ref.ref_id:
+            raise ValueError("resolved authorization does not match authorization_ref")
+        if authorization.authorization_ticket_ref != authorization_ref.ref_id:
+            raise ValueError("resolved authorization is not backed by authorization_ref")
+        return authorization
 
-        In production, this would:
-        1. Look up the authorization ticket using authorization_ref
-        2. Validate the ticket against the current task
-        3. Convert to ComputeAuthorization
+    @staticmethod
+    def _payload_model(task_payload: dict[str, Any], key: str, model_type: Any) -> Any:
+        value = task_payload.get(key)
+        if value is None:
+            raise ValueError(f"task payload requires '{key}' for real runner dispatch")
+        try:
+            return value if isinstance(value, model_type) else model_type.model_validate(value)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"task payload contains an invalid '{key}'") from exc
 
-        For now, we create a minimal authorization object.
+    @classmethod
+    def _optional_payload_model(
+        cls,
+        task_payload: dict[str, Any],
+        key: str,
+        model_type: Any,
+    ) -> Any:
+        value = task_payload.get(key)
+        if value is None:
+            return None
+        try:
+            return value if isinstance(value, model_type) else model_type.model_validate(value)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"task payload contains an invalid '{key}'") from exc
 
-        Args:
-            task_payload: Task payload that may contain authorization data
-            authorization_ref: Reference to authorization ticket
+    @staticmethod
+    def _canonical_execution_context_type() -> Any:
+        from chem_compute_core.contracts import CanonicalExecutionContext
 
-        Returns:
-            ComputeAuthorization object
-        """
-        # In production, this would integrate with PROM-P001 authorization validation
-        # For now, create a minimal authorization
-        return ComputeAuthorization(
-            authorization_ref=authorization_ref,
-            authorized_action="compute.run",
-            authorized_target=task_payload.get("task_id", "unknown"),
-            operator="system",
-            purpose="campaign_execution",
-            authorized_at=datetime.now(UTC),
-            expires_at=None,  # Would come from ticket
-            runner_profile_refs=(task_payload.get("runner_profile_ref", ""),),
-            resource_ceiling={},  # Would come from ticket
-            stop_conditions=[],  # Would come from ticket
-        )
+        return CanonicalExecutionContext
+
+    def _active_run(self, run_id: str) -> _ActiveRun:
+        try:
+            return self._active_runs[run_id]
+        except KeyError as exc:
+            raise ValueError(f"Run {run_id} not found") from exc
 
 
 def create_ssh_slurm_engine_runner(
