@@ -73,7 +73,7 @@ The installer copies the MCP runtime to `C:\Users\<you>\.codex\mcp\chem-compute-
 
 By design, the recommended Codex Desktop registration is `-ConfigProfile router`: Codex registers only the lightweight `chem-compute` router MCP. The router is the stable operator entrypoint for Chem Compute MCP work; it keeps the active Codex tool surface small while routing to domain MCP tools through governed calls.
 
-Codex starts each registered MCP server with the Python selected by `-ProtocolPython`, falling back to `B:\Chem_Compute\.venv-main\Scripts\python.exe`, and `startup_timeout_sec = 120`. The generated `chem-*.ps1` wrappers use `CHEM_COMPUTE_PROTOCOL_PYTHON`, then the installed `-ProtocolPython` value, then the B-drive main environment fallback. This only stabilizes the MCP protocol process. Scientific backends still reuse the audited B-drive capability environments and wrappers, for example main-python, `md-post`, `defects`, `pyprocar`, WSL wrappers, Windows wrappers, and remote modules. Do not duplicate heavy scientific dependencies into the protocol Python just because an MCP tool calls them.
+Codex starts each registered MCP server with the Python selected by `-ProtocolPython`, `CHEM_COMPUTE_PROTOCOL_PYTHON`, or the first `python` found in the current computer's `PATH`. The generated `chem-*.ps1` wrappers embed that local choice so a new process does not depend on the project installation directory. This only stabilizes the MCP protocol process. Scientific backends use the local environment variables and tools configured on that computer; no machine-specific drive or username is a project default. Do not duplicate heavy scientific dependencies into the protocol Python just because an MCP tool calls them.
 
 Use the router profile for normal local installation:
 
@@ -99,7 +99,7 @@ scientific side effects:
 ```powershell
 $repo = "D:\SYSTEM\Desktop\chem_compute_codex_workspace"
 $installed = "C:\Users\<you>\.codex\mcp\chem-compute-project-mcp\tools\mcp"
-& "B:\Chem_Compute\.venv-main\Scripts\python.exe" `
+python `
   "$repo\tools\mcp\runtime_parity.py" `
   "$repo\tools\mcp" $installed
 ```

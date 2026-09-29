@@ -147,6 +147,47 @@ function Get-InstalledPackageSourceRoots {
     })
 }
 
+function Resolve-LocalProtocolPython {
+    param([string]$ExplicitPath = "")
+    if ($ExplicitPath) {
+        if (-not (Test-Path -LiteralPath $ExplicitPath -PathType Leaf)) {
+            throw "MCP protocol Python not found: $ExplicitPath"
+        }
+        return [System.IO.Path]::GetFullPath($ExplicitPath)
+    }
+    if ($env:CHEM_COMPUTE_PROTOCOL_PYTHON) {
+        if (-not (Test-Path -LiteralPath $env:CHEM_COMPUTE_PROTOCOL_PYTHON -PathType Leaf)) {
+            throw "CHEM_COMPUTE_PROTOCOL_PYTHON does not exist"
+        }
+        return [System.IO.Path]::GetFullPath($env:CHEM_COMPUTE_PROTOCOL_PYTHON)
+    }
+    $pythonCommand = Get-Command python -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($pythonCommand -and $pythonCommand.Source -and (Test-Path -LiteralPath $pythonCommand.Source -PathType Leaf)) {
+        $candidate = [System.IO.Path]::GetFullPath($pythonCommand.Source)
+        if ([System.IO.Path]::GetExtension($candidate).ToLowerInvariant() -in @(".cmd", ".bat")) {
+            $launcherText = Get-Content -LiteralPath $candidate -Raw
+            $match = [regex]::Match($launcherText, '(?m)^\s*"(?<path>[^"\r\n]*python(?:\.exe)?)"\s+%\*\s*$')
+            if (-not $match.Success) {
+                throw "Local Python launcher does not expose a real interpreter path: $candidate"
+            }
+            $candidate = $match.Groups["path"].Value
+            if (-not [System.IO.Path]::IsPathRooted($candidate)) {
+                $candidate = Join-Path -Path (Split-Path -Parent $candidate) -ChildPath (Split-Path -Leaf $candidate)
+            }
+            $candidate = [System.IO.Path]::GetFullPath($candidate)
+        }
+        if (-not (Test-Path -LiteralPath $candidate -PathType Leaf)) {
+            throw "Local Python launcher points to a missing interpreter: $candidate"
+        }
+        $versionOutput = & $candidate --version 2>&1
+        if ($LASTEXITCODE -ne 0) {
+            throw "Local Python found in PATH but it could not start: $candidate"
+        }
+        return $candidate
+    }
+    throw "No local Python was found. Configure CHEM_COMPUTE_PROTOCOL_PYTHON or pass -ProtocolPython."
+}
+
 function New-ChemMcpWrapperContent {
     param(
         [string]$ServerArgument,
@@ -411,18 +452,7 @@ foreach ($metadataFile in @("pyproject.toml", "uv.lock")) {
 }
 Reset-InstalledDirectory -Path $RuntimeWrappers -Root $RuntimeRoot
 
-$WrapperProtocolPythonExe = ""
-if ($ProtocolPython) {
-    if (-not (Test-Path -LiteralPath $ProtocolPython -PathType Leaf)) {
-        throw "MCP protocol Python not found: $ProtocolPython"
-    }
-    $WrapperProtocolPythonExe = [System.IO.Path]::GetFullPath($ProtocolPython)
-} elseif ($env:CHEM_COMPUTE_PROTOCOL_PYTHON) {
-    if (-not (Test-Path -LiteralPath $env:CHEM_COMPUTE_PROTOCOL_PYTHON -PathType Leaf)) {
-        throw "CHEM_COMPUTE_PROTOCOL_PYTHON does not exist"
-    }
-    $WrapperProtocolPythonExe = [System.IO.Path]::GetFullPath($env:CHEM_COMPUTE_PROTOCOL_PYTHON)
-}
+$WrapperProtocolPythonExe = Resolve-LocalProtocolPython -ExplicitPath $ProtocolPython
 
 foreach ($server in $AllServers) {
     $serverArgument = Get-ChemMcpServerArgument -ServerName $server.Name -ExplicitArgument $server.Argument
@@ -440,9 +470,6 @@ $configPythonPath = (@($installedPackageSourceRoots) + $RuntimeRoot) -join [Syst
 
 $ProtocolPythonExe = $WrapperProtocolPythonExe
 if ($UpdateConfig) {
-    if (-not $ProtocolPythonExe) {
-        throw "Pass -ProtocolPython or set CHEM_COMPUTE_PROTOCOL_PYTHON when updating Codex config"
-    }
     if ($ExpectedConfigSha256) {
         $CurrentConfigSha256 = Get-ConfigSha256Hex -Path $ConfigPath
         if ($CurrentConfigSha256 -ne $ObservedConfigSha256) {

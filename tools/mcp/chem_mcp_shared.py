@@ -7,6 +7,7 @@ import os
 import posixpath
 import re
 import subprocess
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -48,18 +49,42 @@ class ToolSpec:
 PROJECT_ROOT = Path(
     os.environ.get("CHEM_COMPUTE_REPO_ROOT") or Path(__file__).resolve().parents[2]
 ).resolve()
-B_DRIVE_RUNTIME_ROOT = Path(
-    os.environ.get("CHEM_COMPUTE_RUNTIME_ROOT")
-    or os.environ.get("CHEM_COMPUTE_HOME")
-    or PROJECT_ROOT
-).resolve()
-B_DRIVE_TOOLS_BIN = B_DRIVE_RUNTIME_ROOT / ".tools" / "bin"
-B_DRIVE_MAIN_PYTHON = Path(
-    os.environ.get(
-        "CHEM_COMPUTE_MAIN_PYTHON",
-        str(B_DRIVE_RUNTIME_ROOT / ".venv-main" / "Scripts" / "python.exe"),
+
+
+def _local_runtime_root() -> Path:
+    """Find the local scientific environment without using the install tree."""
+    configured = os.environ.get("CHEM_COMPUTE_RUNTIME_ROOT") or os.environ.get("CHEM_COMPUTE_HOME")
+    if configured:
+        runtime_root = Path(configured).expanduser().resolve()
+        if not runtime_root.is_dir():
+            raise RuntimeError(
+                "Configured CHEM_COMPUTE_RUNTIME_ROOT/CHEM_COMPUTE_HOME does not exist: "
+                f"{runtime_root}"
+            )
+        return runtime_root
+
+    python_path = (
+        Path(os.environ.get("CHEM_COMPUTE_MAIN_PYTHON") or sys.executable).expanduser().resolve()
     )
+    for ancestor in python_path.parents:
+        if any((ancestor / marker).exists() for marker in (".venv-main", ".venvs", ".tools")):
+            return ancestor
+    raise RuntimeError(
+        "No local scientific runtime was identified. Configure "
+        "CHEM_COMPUTE_RUNTIME_ROOT or CHEM_COMPUTE_HOME for this computer."
+    )
+
+
+B_DRIVE_RUNTIME_ROOT = _local_runtime_root()
+B_DRIVE_TOOLS_BIN = B_DRIVE_RUNTIME_ROOT / ".tools" / "bin"
+_configured_main_python = (
+    Path(os.environ.get("CHEM_COMPUTE_MAIN_PYTHON") or sys.executable).expanduser().resolve()
 )
+if not _configured_main_python.is_file():
+    raise RuntimeError(
+        f"Configured CHEM_COMPUTE_MAIN_PYTHON does not exist: {_configured_main_python}"
+    )
+B_DRIVE_MAIN_PYTHON = _configured_main_python
 B_DRIVE_MAIN_SCRIPTS = B_DRIVE_MAIN_PYTHON.parent
 B_DRIVE_DEFECTS_PYTHON = Path(
     os.environ.get(
@@ -447,7 +472,9 @@ def run_process(
     if stdin_text is not None and stdin_path is not None:
         raise ValueError("stdin_text and stdin_path are mutually exclusive")
     if not workdir:
-        raise ValueError("workdir is required; refusing to execute with an implicit project-root cwd")
+        raise ValueError(
+            "workdir is required; refusing to execute with an implicit project-root cwd"
+        )
     cwd = Path(workdir)
     if not cwd.is_absolute():
         raise ValueError("workdir must be an absolute path")

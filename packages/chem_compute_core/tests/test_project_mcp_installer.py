@@ -246,6 +246,47 @@ def test_local_codex_mcp_installer_embeds_protocol_python_in_wrappers(
     assert "$env:PYTHONPATH =" in wrapper_text
 
 
+def test_local_codex_mcp_installer_discovers_python_from_path(
+    tmp_path: Path,
+) -> None:
+    codex_mcp_root = tmp_path / "codex-mcp"
+    config_path = tmp_path / "config.toml"
+    config_path.write_text("", encoding="utf-8")
+    environment = os.environ.copy()
+    environment.pop("CHEM_COMPUTE_PROTOCOL_PYTHON", None)
+
+    result = subprocess.run(
+        [
+            "powershell.exe",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(ROOT / "tools" / "mcp" / "install_local_codex_mcp.ps1"),
+            "-CodexMcpRoot",
+            str(codex_mcp_root),
+            "-RepoRoot",
+            str(ROOT),
+            "-ConfigPath",
+            str(config_path),
+        ],
+        cwd=ROOT,
+        env=environment,
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+
+    payload = json.loads(result.stdout)
+    discovered_python = payload["wrapper_protocol_python"]
+    assert discovered_python
+    assert Path(discovered_python).is_file()
+    assert Path(discovered_python).suffix.lower() == ".exe"
+    wrapper_text = (codex_mcp_root / "chem-compute-mcp.ps1").read_text(encoding="utf-8-sig")
+    assert f"$ConfiguredProtocolPython = '{discovered_python}'" in wrapper_text
+    assert str(ROOT) not in discovered_python
+
+
 def test_local_codex_mcp_installer_full_profile_requires_explicit_selection(
     tmp_path: Path,
 ) -> None:
