@@ -103,6 +103,8 @@ def test_local_codex_mcp_installer_defaults_to_router_profile(
                 "",
                 "[mcp_servers.chem-compute.env]",
                 "CHEM_COMPUTE_REPO_ROOT = 'old-root'",
+                "CHEM_COMPUTE_EVIDENCE_ROOT = 'D:\\SYSTEM\\Desktop\\tmp\\zrt\\gaussian_automation_workfiles'",
+                "CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT = 'D:\\SYSTEM\\Desktop\\tmp\\zrt\\gaussian_automation_workfiles\\authorization_tickets'",
                 "",
             ]
         ),
@@ -155,7 +157,7 @@ def test_local_codex_mcp_installer_defaults_to_router_profile(
     assert "enabled = false" not in config_text
 
 
-def test_local_codex_mcp_installer_rejects_ticket_root_outside_evidence_root(
+def test_local_codex_mcp_installer_rejects_project_scoped_roots(
     tmp_path: Path,
 ) -> None:
     codex_mcp_root = tmp_path / "codex-mcp"
@@ -196,7 +198,7 @@ def test_local_codex_mcp_installer_rejects_ticket_root_outside_evidence_root(
     )
 
     assert result.returncode != 0
-    assert "must be inside EvidenceRoot" in result.stderr
+    assert "project-scoped" in result.stderr
     assert not (codex_mcp_root / "chem-compute-project-mcp").exists()
     assert config_path.read_text(encoding="utf-8") == ""
 

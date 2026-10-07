@@ -225,6 +225,11 @@ def call_mcp_tool(
 ) -> dict[str, Any]:
     authority_context = getattr(process, "_chem_authority_context", None)
     execution_tools = {
+        "remote_submit_short_smoke_job",
+        "remote_collect_vasp_artifacts",
+        "remote_collect_gaussian_outputs",
+        "transfer_collect_task_artifacts_with_hash",
+        "remote_stage_gaussian_bundle",
         "remote_submit_gaussian_slurm",
         "remote_submit_canonical_gaussian_task",
         "remote_submit_gaussian_batch_from_manifest",
@@ -233,12 +238,27 @@ def call_mcp_tool(
         "remote_rehome_own_pending_gaussian_job",
         "remote_task_materialize_dirs",
     }
-    if (
-        authority_context is not None
-        and name in execution_tools
-        and "decision_context" not in arguments
-    ):
-        arguments = {**arguments, "decision_context": authority_context}
+    if authority_context is not None and name in execution_tools:
+        arguments = {
+            **arguments,
+            "decision_context": arguments.get("decision_context", authority_context),
+            "execution_binding": arguments.get(
+                "execution_binding",
+                {
+                    "attempt_ref": f"test-execution-{name}-{request_id}",
+                    "action_id": f"test-action-{name}-{request_id}",
+                    "action_kind": "prepare",
+                    "attempt_number": 1,
+                    "authorization_ref": {
+                        "ref_id": "authorization.mcp.gaussian.fixture",
+                        "ref_type": "authorization_ticket",
+                    },
+                    "input_refs": [{"ref_id": "input.mcp.fixture", "ref_type": "input_manifest"}],
+                    "input_sha256": "0" * 64,
+                    "idempotency_key": f"test-idempotency-{name}-{request_id}",
+                },
+            ),
+        }
     response = mcp_request(
         process,
         {
@@ -268,7 +288,8 @@ def start_mcp_server(
     )
     env.update(env_overrides or {})
     authority_context: dict[str, object] | None = None
-    if server in {"gaussian", "remote-cluster"} and not env.get("CHEM_COMPUTE_AUTHORITY_DB"):
+    explicit_authority = env_overrides and "CHEM_COMPUTE_AUTHORITY_DB" in env_overrides
+    if server in {"gaussian", "remote-cluster", "remote-transfer"} and not explicit_authority:
         fixture_dir = Path(tempfile.mkdtemp(prefix="chem-mcp-authority-"))
         evidence_root = fixture_dir / "evidence"
         evidence_root.mkdir()

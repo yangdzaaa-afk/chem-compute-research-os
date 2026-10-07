@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
@@ -664,4 +665,189 @@ def test_gaussian_runner_submit_preflight_rejects_tampered_core_approval(
         _gaussian_runner_submit_preflight_request(
             tmp_path,
             final_input_approval=tampered,
+        )
+
+
+def _rendered_gaussian_input(
+    preview: gaussian.GaussianInputPreviewPackage,
+) -> gaussian.GaussianGjfRenderingReceipt:
+    gjf_text = (
+        "%chk=water.fixture.chk\n"
+        "%mem=1024MB\n"
+        "%nprocshared=2\n"
+        "#p hf/sto-3g sp\n\n"
+        "Water fixture\n\n"
+        "0 1\n"
+        "O 0.000000 0.000000 0.000000\n"
+        "H 0.000000 0.000000 0.960000\n\n"
+    )
+    manifest = issue_decision_bound_input_manifest(
+        engine_family=EngineFamily.GAUSSIAN,
+        candidate_ref=preview.input_preview_id,
+        decision_context=_decision_context(),
+        files=(
+            compiled_input_file_binding(
+                relative_path="input.gjf",
+                role="gaussian_input",
+                content=gjf_text.encode("utf-8"),
+            ),
+        ),
+    )
+    return gaussian.GaussianGjfRenderingReceipt(
+        render_id="gaussian-gjf-render.materialization.fixture",
+        input_preview_ref=preview.input_preview_id,
+        method_profile_ref=preview.method_profile_ref,
+        route_line="#p hf/sto-3g sp",
+        gjf_text=gjf_text,
+        compiled_bytes_sha256=sha256(gjf_text.encode("utf-8")).hexdigest(),
+        decision_bound_input_manifest=manifest,
+    )
+
+
+def _materialization_authorization(*, allowed: bool = True) -> ComputeAuthorization:
+    return ComputeAuthorization(
+        authorization_id="authorization.gaussian.materialization.fixture",
+        operator="codex-test",
+        purpose="Gaussian final input materialization fixture.",
+        allowed_plugins=["gaussian.default"],
+        allowed_runner_profiles=[],
+        max_walltime_minutes=10,
+        expires_at=datetime.now(UTC) + timedelta(hours=1),
+        allowed_commands=["gaussian.input.materialize"] if allowed else [],
+        stop_conditions=["stop on filesystem mismatch"],
+        authorization_ticket_ref="authorization.gaussian.materialization.fixture",
+        approval_decision_ref="approval.gaussian.materialization.fixture",
+        side_effect_level="P2",
+        allowed_actions=["gaussian.input.materialize"] if allowed else [],
+        target_environment="local",
+    )
+
+
+def _materialization_request(
+    tmp_path: Path,
+    *,
+    rendered: gaussian.GaussianGjfRenderingReceipt,
+    approval: core.FinalInputApprovalDecision | None,
+    authorization: ComputeAuthorization,
+) -> gaussian.GaussianInputMaterializationRequest:
+    authorized_root = tmp_path / "authorized"
+    authorized_root.mkdir()
+    return gaussian.GaussianInputMaterializationRequest(
+        materialization_id="gaussian-materialization.fixture",
+        input_preview=_input_preview(),
+        rendered_input=rendered,
+        final_input_approval=approval,
+        authorization=authorization,
+        workdir=authorized_root / "task-0001",
+        authorized_workdir=authorized_root,
+    )
+
+
+def test_gaussian_final_input_materialization_writes_and_reads_back_approved_bytes(
+    tmp_path: Path,
+) -> None:
+    preview = _input_preview()
+    rendered = _rendered_gaussian_input(preview)
+    approval = _final_input_approval(preview).request.model_copy(
+        update={
+            "input_candidate_sha256": rendered.decision_bound_input_manifest.candidate_sha256,
+            "compiled_input_manifest": rendered.decision_bound_input_manifest,
+        }
+    )
+    decision = core.evaluate_final_input_approval(approval)
+
+    receipt = gaussian.materialize_gaussian_final_input(
+        _materialization_request(
+            tmp_path,
+            rendered=rendered,
+            approval=decision,
+            authorization=_materialization_authorization(),
+        )
+    )
+
+    path = receipt.workdir / "input.gjf"
+    data = path.read_bytes()
+    assert data == rendered.gjf_text.encode("utf-8")
+    assert receipt.readback_verified is True
+    assert receipt.files[0].byte_size == len(data)
+    assert receipt.files[0].content_sha256 == sha256(data).hexdigest()
+    assert receipt.runner_dispatch_permitted is False
+
+
+def test_gaussian_final_input_materialization_rejects_existing_target(
+    tmp_path: Path,
+) -> None:
+    preview = _input_preview()
+    rendered = _rendered_gaussian_input(preview)
+    approval_request = _final_input_approval(preview).request.model_copy(
+        update={
+            "input_candidate_sha256": rendered.decision_bound_input_manifest.candidate_sha256,
+            "compiled_input_manifest": rendered.decision_bound_input_manifest,
+        }
+    )
+    authorized_root = tmp_path / "authorized"
+    target = authorized_root / "task-0001"
+    target.mkdir(parents=True)
+    with pytest.raises(
+        gaussian.GaussianQualificationBoundaryError, match="materialization_target_exists"
+    ):
+        gaussian.materialize_gaussian_final_input(
+            gaussian.GaussianInputMaterializationRequest(
+                materialization_id="gaussian-materialization.existing",
+                input_preview=preview,
+                rendered_input=rendered,
+                final_input_approval=core.evaluate_final_input_approval(approval_request),
+                authorization=_materialization_authorization(),
+                workdir=target,
+                authorized_workdir=authorized_root,
+            )
+        )
+
+
+def test_gaussian_final_input_materialization_rejects_manifest_mismatch(
+    tmp_path: Path,
+) -> None:
+    preview = _input_preview()
+    rendered = _rendered_gaussian_input(preview)
+    mismatched_approval = _final_input_approval(preview).request.model_copy(
+        update={
+            "input_candidate_sha256": rendered.decision_bound_input_manifest.candidate_sha256,
+        }
+    )
+    with pytest.raises(
+        gaussian.GaussianQualificationBoundaryError,
+        match="compiled_input_manifest_candidate_sha256_mismatch",
+    ):
+        gaussian.materialize_gaussian_final_input(
+            _materialization_request(
+                tmp_path,
+                rendered=rendered,
+                approval=core.evaluate_final_input_approval(mismatched_approval),
+                authorization=_materialization_authorization(),
+            )
+        )
+
+
+def test_gaussian_final_input_materialization_rejects_missing_authorization(
+    tmp_path: Path,
+) -> None:
+    preview = _input_preview()
+    rendered = _rendered_gaussian_input(preview)
+    approval_request = _final_input_approval(preview).request.model_copy(
+        update={
+            "input_candidate_sha256": rendered.decision_bound_input_manifest.candidate_sha256,
+            "compiled_input_manifest": rendered.decision_bound_input_manifest,
+        }
+    )
+    with pytest.raises(
+        gaussian.GaussianQualificationBoundaryError,
+        match="action_not_authorized",
+    ):
+        gaussian.materialize_gaussian_final_input(
+            _materialization_request(
+                tmp_path,
+                rendered=rendered,
+                approval=core.evaluate_final_input_approval(approval_request),
+                authorization=_materialization_authorization(allowed=False),
+            )
         )

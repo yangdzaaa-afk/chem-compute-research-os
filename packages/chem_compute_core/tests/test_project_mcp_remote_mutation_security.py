@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import sys
 import tarfile
 from pathlib import Path
@@ -34,6 +36,12 @@ def write_ticket(
     expires_at: str = "2099-01-01T00:00:00Z",
 ) -> Path:
     commands = [command] if isinstance(command, str) else command
+    ticket_root = path.parent.resolve()
+    policy_digest = hashlib.sha256(os.path.normcase(str(ticket_root)).encode("utf-8")).hexdigest()[
+        :16
+    ]
+    os.environ["CHEM_COMPUTE_EVIDENCE_ROOT"] = str(ticket_root)
+    os.environ["CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT"] = str(ticket_root)
     path.write_text(
         "\n".join(
             [
@@ -50,6 +58,8 @@ def write_ticket(
                 f"stop_condition: stop if path outside {scope}",
                 "created_at: '2026-07-19T00:00:00Z'",
                 f"expires_at: '{expires_at}'",
+                f"ticket_root: {ticket_root}",
+                f"ticket_root_policy_id: authorization-ticket-root.v1:{policy_digest}",
                 "",
             ]
         ),
@@ -112,14 +122,17 @@ def test_remote_stage_uses_outer_wildcard_ticket_without_low_level_put_authoriza
         "resolve_remote_transfer_destination",
         lambda _target, path, *, timeout_seconds: {"status": "completed", "path": path},
     )
-    monkeypatch.setattr(
-        server,
-        "run_remote_process",
-        lambda **kwargs: (
-            remote_calls.append(kwargs)
-            or {"status": "completed", "stdout": "", "stderr": "", "exit_code": 0}
-        ),
-    )
+
+    def fake_remote_process(**kwargs: Any) -> dict[str, Any]:
+        remote_calls.append(kwargs)
+        if kwargs["tool_id"] == "remote-gaussian-stage-readback":
+            path = bundle / "h2.gjf"
+            stdout = f"h2.gjf\t{path.stat().st_size}\t{server.file_sha256(path)}\n"
+        else:
+            stdout = ""
+        return {"status": "completed", "stdout": stdout, "stderr": "", "exit_code": 0}
+
+    monkeypatch.setattr(server, "run_remote_process", fake_remote_process)
     monkeypatch.setattr(
         server,
         "run_process",
@@ -148,10 +161,12 @@ def test_remote_stage_uses_outer_wildcard_ticket_without_low_level_put_authoriza
         f"remote-{'gaussian-' if engine == 'gaussian' else ''}stage-mkdir",
         f"remote-{'gaussian-' if engine == 'gaussian' else ''}stage-"
         + ("unpack" if engine == "gaussian" else "vasp-input-bundle"),
+        "remote-gaussian-stage-readback",
     ]
     if engine == "gaussian":
-        assert "set -euo pipefail" in remote_calls[-1]["remote_command"]
-        assert "rm -f --" in remote_calls[-1]["remote_command"]
+        assert "set -euo pipefail" in remote_calls[1]["remote_command"]
+        assert "rm -f --" in remote_calls[1]["remote_command"]
+        assert "sha256sum" in remote_calls[2]["remote_command"]
 
 
 @pytest.mark.parametrize("engine", ["gaussian"])
@@ -1587,11 +1602,29 @@ def test_hash_collection_wrapper_gates_and_forwards_remote_archive_authorization
         scope=source_dir,
         expected_artifacts=artifact_names,
     )
+    local_artifact = local_dir / "OUTCAR"
+    local_artifact.parent.mkdir(parents=True)
+    local_artifact.write_text("OUTCAR bytes\n", encoding="utf-8")
     collect_calls: list[dict[str, Any]] = []
     monkeypatch.setattr(
         server,
         "remote_collect_vasp_artifacts",
-        lambda arguments: collect_calls.append(arguments) or {"status": "ok", "artifacts": []},
+        lambda arguments: (
+            collect_calls.append(arguments)
+            or {
+                "status": "ok",
+                "remote_workdir": source_dir,
+                "artifacts": [{"name": "OUTCAR", "path": str(local_artifact)}],
+            }
+        ),
+    )
+    monkeypatch.setattr(
+        server,
+        "remote_checksum",
+        lambda arguments: {
+            "status": "completed",
+            "stdout": f"{server.file_sha256(local_artifact)}  {source_dir}/OUTCAR\n",
+        },
     )
     base = {
         "backend": "remote",
@@ -1664,6 +1697,11 @@ def test_hash_collection_wrapper_uses_one_ticket_through_real_collector(
                 "status": "completed",
                 "stdout": f"{source_dir}/.chem_compute_vasp_artifacts.ABC123\n",
             }
+        if kwargs["tool_id"] == "sha256sum":
+            return {
+                "status": "completed",
+                "stdout": f"{server.file_sha256(tmp_path / 'OUTCAR')}  {source_dir}/OUTCAR\n",
+            }
         return {"status": "completed", "stdout": ""}
 
     def fake_transfer_get(arguments: dict[str, Any]) -> dict[str, Any]:
@@ -1677,6 +1715,20 @@ def test_hash_collection_wrapper_uses_one_ticket_through_real_collector(
         return {"status": "completed"}
 
     monkeypatch.setattr(server, "run_remote_process", fake_remote_process)
+    monkeypatch.setattr(
+        server,
+        "admit_remote_mutation",
+        lambda *args, **kwargs: (
+            None,
+            {
+                "status": "authorized",
+                "target": "yzw-cluster",
+                "requested_paths": [source_dir],
+                "path_scopes": [source_dir],
+                "artifact_request": artifact_names,
+            },
+        ),
+    )
     monkeypatch.setattr(
         server,
         "resolve_remote_transfer_source",
@@ -1700,7 +1752,6 @@ def test_hash_collection_wrapper_uses_one_ticket_through_real_collector(
             "authorization_ticket_path": str(ticket),
         }
     )
-
     assert payload["status"] == "ok"
     assert manifest_path.exists()
     assert payload["artifacts"][0]["name"] == "OUTCAR"
@@ -1709,9 +1760,70 @@ def test_hash_collection_wrapper_uses_one_ticket_through_real_collector(
         "remote-list-vasp-artifacts",
         "remote-pack-vasp-artifacts",
         "remote-cleanup-vasp-artifact-archive",
+        "sha256sum",
     ]
     assert len(transfer_calls) == 1
     assert transfer_calls[0]["remote_path"].startswith(source_dir + "/")
+
+
+def test_hash_collection_blocks_remote_hash_mismatch(monkeypatch: Any, tmp_path: Path) -> None:
+    server = import_mcp_server()
+    source_dir = "/home/gengzi/yzw/security/hash-mismatch"
+    local_dir = tmp_path / "collected-mismatch"
+    artifact = local_dir / "OUTCAR"
+    artifact.parent.mkdir(parents=True)
+    artifact.write_text("local bytes\n", encoding="utf-8")
+    manifest_path = local_dir / "artifact_manifest.json"
+
+    monkeypatch.setattr(
+        server,
+        "admit_remote_mutation",
+        lambda *args, **kwargs: (
+            None,
+            {
+                "status": "authorized",
+                "target": "yzw-cluster",
+                "requested_paths": [source_dir],
+                "path_scopes": [source_dir],
+                "artifact_request": ["OUTCAR"],
+            },
+        ),
+    )
+    monkeypatch.setattr(
+        server,
+        "remote_collect_vasp_artifacts",
+        lambda arguments: {
+            "status": "ok",
+            "remote_workdir": source_dir,
+            "artifacts": [{"name": "OUTCAR", "path": str(artifact)}],
+        },
+    )
+    monkeypatch.setattr(
+        server,
+        "remote_checksum",
+        lambda arguments: {
+            "status": "completed",
+            "stdout": f"{'0' * 64}  {source_dir}/OUTCAR\n",
+        },
+    )
+
+    payload = server.transfer_collect_task_artifacts_with_hash(
+        {
+            "backend": "remote",
+            "target": "default",
+            "source_dir": source_dir,
+            "local_dir": str(local_dir),
+            "manifest_path": str(manifest_path),
+            "artifact_names": ["OUTCAR"],
+            "timeout_seconds": 60,
+            "resources": {"nodes": 1},
+            "authorization_ticket_path": str(tmp_path / "authorized.yaml"),
+        }
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert "remote_hash_mismatch:OUTCAR" in payload["blockers"]
+    assert not manifest_path.exists()
 
 
 def test_vasp_collection_keeps_remote_archive_inside_authorized_workdir(
@@ -2443,6 +2555,95 @@ def test_legacy_vasp_staging_is_disabled_before_local_write(tmp_path: Path) -> N
     assert payload["submission_performed"] is False
     assert destination.exists() is False
     assert manifest.exists() is False
+
+
+def test_vasp_materialize_input_bundle_requires_authorization_before_remote_action(
+    tmp_path: Path,
+) -> None:
+    server = import_mcp_server()
+    bundle = tmp_path / "vasp-bundle"
+    bundle.mkdir()
+    for name in ["INCAR", "KPOINTS", "POSCAR", "POTCAR"]:
+        (bundle / name).write_text(f"{name}\n", encoding="utf-8")
+
+    payload = server.materialize_vasp_input_bundle(
+        {
+            "backend": "remote",
+            "target": "yzw-cluster",
+            "local_bundle_dir": str(bundle),
+            "remote_workdir": "/home/gengzi/yzw/security/vasp-stage",
+            "manifest_path": str(tmp_path / "manifest.json"),
+            "input_bundle_ref": "bundle:vasp-1",
+            "input_bundle_manifest_ref": "manifest:vasp-1",
+            "input_bundle_gate_ref": "gate:vasp-1",
+            "input_bundle_gate_status": "PASS",
+        }
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert payload["blockers"] == ["authorization_ticket_required"]
+    assert payload["side_effect_level"] == "P4_remote_file_write"
+
+
+def test_local_vasp_materialization_readback_binds_all_input_hashes(tmp_path: Path) -> None:
+    server = import_mcp_server()
+    bundle = tmp_path / "vasp-bundle"
+    bundle.mkdir()
+    for name in ["INCAR", "KPOINTS", "POSCAR", "POTCAR"]:
+        (bundle / name).write_text(f"{name}\n", encoding="utf-8")
+    destination = tmp_path / "staged"
+
+    payload = server.materialize_vasp_input_bundle(
+        {
+            "backend": "local",
+            "local_bundle_dir": str(bundle),
+            "remote_workdir": str(destination),
+            "manifest_path": str(tmp_path / "manifest.json"),
+            "input_bundle_ref": "bundle:vasp-1",
+            "input_bundle_manifest_ref": "manifest:vasp-1",
+            "input_bundle_gate_ref": "gate:vasp-1",
+            "input_bundle_gate_status": "PASS",
+        }
+    )
+
+    assert payload["status"] == "ok"
+    assert payload["readback_verified"] is True
+    assert payload["materialization_performed"] is True
+    assert {item["relative_path"] for item in payload["files"]} == {
+        "INCAR",
+        "KPOINTS",
+        "POSCAR",
+        "POTCAR",
+    }
+    assert all(item["sha256"] == item["expected_sha256"] for item in payload["files"])
+
+
+def test_local_vasp_materialization_refuses_existing_directory(tmp_path: Path) -> None:
+    server = import_mcp_server()
+    bundle = tmp_path / "vasp-bundle"
+    bundle.mkdir()
+    for name in ["INCAR", "KPOINTS", "POSCAR", "POTCAR"]:
+        (bundle / name).write_text(f"{name}\n", encoding="utf-8")
+    destination = tmp_path / "staged"
+    destination.mkdir()
+    (destination / "keep.txt").write_text("keep", encoding="utf-8")
+
+    payload = server.materialize_vasp_input_bundle(
+        {
+            "backend": "local",
+            "local_bundle_dir": str(bundle),
+            "remote_workdir": str(destination),
+            "manifest_path": str(tmp_path / "manifest.json"),
+            "input_bundle_ref": "bundle:vasp-1",
+            "input_bundle_manifest_ref": "manifest:vasp-1",
+            "input_bundle_gate_ref": "gate:vasp-1",
+            "input_bundle_gate_status": "PASS",
+        }
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert payload["blockers"] == ["vasp_materialization_destination_exists"]
+    assert (destination / "keep.txt").read_text(encoding="utf-8") == "keep"
 
 
 def test_short_smoke_schema_and_handler_use_fixed_probe_allowlist(

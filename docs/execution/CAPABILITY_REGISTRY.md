@@ -3581,6 +3581,16 @@ set PYTHONPATH=src && python -c "from chem_compute_core import QueueConsumerPort
 - downstream_usability: local candidate generation only; coverage is not a thermodynamic quantity and defect geometry is not formation-energy evidence
 - mock_dry_run_debt: no physical coverage normalization, collision/orientation validation, charge-state and chemical-potential authority, finite-size corrections, phonon/elastic/formation-energy analysis, persistent artifact/evidence store, or authorized VASP backend run
 - evidence: `TEST-0802`, `packages/chem_compute_vasp/tests/test_local_modeling.py`
+
+### TASK-0232 VASP slab + adsorption real-output qualification
+
+- capability_id: `capability.vasp.real_output_adsorption_qualification`
+- maturity: `L2_engineering_validated` / `candidate`
+- provides: read-only parsing of collected `OUTCAR`, `vasprun.xml`, `POSCAR`, and `CONTCAR` files with byte-size/SHA-256 manifests, OUTCAR/vasprun energy consistency, convergence/force/structure checks, and three-run adsorption-energy arithmetic for clean slab, isolated adsorbate, and slab-plus-adsorbate outputs; exposed through `vasp_real_adsorption_qualify`.
+- downstream_usability: bounded engineering analysis and report/evidence construction only; it does not submit VASP, collect remote artifacts, release claims, or make `publication_ready=true`.
+- mock_dry_run_debt: `TEST-0828` uses temporary controlled output directories; no authorized cluster VASP run, remote collection, independent reference-state review, or product evidence promotion has been completed.
+- evidence: `TEST-0828`, `packages/chem_compute_vasp/tests/test_real_adsorption_outputs.py`, `packages/chem_compute_vasp/src/chem_compute_vasp/parse.py`, `packages/chem_compute_vasp/src/chem_compute_vasp/analyze.py`, `tools/mcp/servers/vasp.py`.
+- decision: keep as candidate; next gate is a separately authorized minimal cluster smoke producing all three output directories, followed by remote hash readback and parser/qualification evidence. Do not generalize to defects, doping, NEB, phonon, elasticity, or formation energies.
 - decision: keep as candidate and block promotion until scientific policy and backend evidence are complete
 
 ### TASK-0217 phonon displacement and elastic strain preparation

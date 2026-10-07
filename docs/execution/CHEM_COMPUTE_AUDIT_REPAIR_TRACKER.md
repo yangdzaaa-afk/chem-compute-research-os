@@ -61,6 +61,16 @@
   - 安装副本结构/报告/MD 轻量探测：`structure_profile`、`structure_python_probe`、`report_render_profile`、`md_engine_profile` 均通过新进程调用；结构库 `ASE 3.29.0`、`pymatgen` 可导入，报告工具使用本机 Python。`md_engine_profile` 明确返回 `can_promote_to_success=false`；本机没有 OpenMM/GROMACS/LAMMPS 执行后端，真实 MD 后端按用户部署边界留到 R-07 的集群只读验证。
   - 代码质量验证：`ruff check`、`ruff format --check`、`compileall` 和 PowerShell safety check 均通过；修复后的安装器测试再次为 `13 passed`。
 
+#### R-01.1 多项目会话的授权目录隔离
+
+- [x] 状态：已完成（重启后的实际 Chem MCP 调用验证通过）
+- 问题：全局 Codex 配置曾把所有 `chem-compute` 会话固定到 `D:\SYSTEM\Desktop\tmp\zrt\gaussian_automation_workfiles`，导致不同项目会话共用同一票据目录。
+- 修复：删除当前 `C:\Users\yangz\.codex\config.toml` 中固定的 `CHEM_COMPUTE_EVIDENCE_ROOT` 和 `CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT`；保留按当前项目目录生成 `.chem-compute\evidence\authorization_tickets` 的代码路径；安装器不再允许用 `-EvidenceRoot` 或 `-AuthorizationTicketRoot` 把某个项目路径嵌入全局安装，并由回归测试覆盖旧固定路径清理。
+- 验证：安装器与项目隔离聚焦测试 `15 passed`；PowerShell safety check、Ruff、编译通过；安装器以 `config_updated=false` 同步了本机安装副本，runtime parity 为 `status=match`、`process_version_match=true`；当前全局配置和已安装 wrapper 均不再包含 `zrt` 授权路径。
+- 使用边界：已经运行的旧 MCP 进程仍可能保留启动时的旧环境变量，必须重启对应 Codex 会话后才会读取新配置；新会话按各自工作目录隔离票据和证据。B 盘已有证据未删除、未迁移。
+- 追加验证（2026-10-05）：同时清理 Windows 用户环境变量 CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT，并清理备用 on-demand-mcp.toml；源码副本和已安装副本在两个临时项目目录启动的新进程均按各自目录生成证据/授权目录，未出现 zrt 路径。现有旧进程不强制终止，需重启对应 Codex 会话后才可完成运行中进程验证。
+- 收尾验证（2026-10-05）：重启后通过当前 chem-compute 路由调用 authorization_profile，项目 A/B 分别返回各自的 .chem-compute\evidence\authorization_tickets，两个结果均无 zrt，路由实际执行成功。
+
 ### R-02 禁止模拟 runner 进入真实派发
 
 - [x] 状态：已完成（已阻止模拟状态/证据进入真实派发路径）
@@ -108,25 +118,35 @@
 
 ### R-04 Gaussian 决策绑定输入写入集群并读回核验
 
-- [ ] 状态：待方案确认
-- 严重级别：阻塞
-- 当前问题：VASP 已有且仅有两原子 Si `relax` 的窄范围证据，证明受控输入物化、集群作业使用对应输入及远端哈希核对；不能外推到其他体系或任务族。Gaussian 有一项 H2O 集群计算记录，但项目内决策绑定的最终输入文件落盘/读回路径仍未闭合；MD/ML 的输入物化/读回也仍未完成。
-- 证据：`INTERFACE_REGISTRY.md` 的 IF-0157、`PRODUCTION_GAP_LEDGER.md` 的 GAP-009 及 PROM-T0029/PROM-T0031 仅覆盖两原子 Si `relax`；`TASK_REGISTRY.md` 的 TASK-0212 与 `TEST-0776` 分别记录 Gaussian 输入物化/读回仍开放，以及已有 H2O 集群运行但不能证明该项目输入链闭合。
-- 拟议关闭条件：本项只补 Gaussian 决策绑定的最终输入链。在用户确认的具体集群隔离目录中写入已批准输入，逐文件读回并核对文件清单、字节长度和 SHA-256；路径越界、缺文件或内容不一致时停止。使用项目受控传输/运行接口，不直接绕过到通用远程命令；不调用 Gaussian、不提交作业。MD/ML 和 VASP 其他任务族仍单独列为未完成。
-- 用户确认：`[ ]`  
-- 修复验证：`[ ]`  
-- 证据位置：
+- [x] 状态：已完成本项输入传输闭环验证；不代表 Gaussian 运行或科学资格通过
+- 严重级别：原阻塞已解除；科学运行链仍单独审查
+- 当前结论：已批准的 Gaussian `input.gjf` 在外部证据根下生成，并通过当前源码的 `chem-compute` 路由上传到 `yzw-cluster` 的隔离项目目录；远端逐文件读回后，文件名、145 字节长度和 SHA-256 均与本机一致。MD/ML 以及 VASP 其他任务族仍未完成。
+- 关闭证据：有效票据 `B:\Chem_Compute\evidence\authorization_tickets\auth.task-0231-gaussian-project-20261005-v2.yaml`；远端目录 `/home/gengzi/yzw/gaussian/projects/chem_compute_r04_gaussian_20261005`；清单 `B:\Chem_Compute\evidence\TASK-0231\r04_gaussian_20261005\remote_stage_manifest_v2.json`；外部执行记录 `B:\Chem_Compute\evidence\authorization_tickets\auth.task-0231-gaussian-project-20261005-v2.execution.jsonl`。
+- 本项边界：只证明批准输入字节的本机物化、受控上传和远端读回核验；没有启动 Gaussian，没有提交调度作业，没有收集或解析 Gaussian 输出，也没有科学资格、报告、claim-release 或生产晋级。
+- 用户确认：`[x]` 2026-10-04
+- 修复验证：`[x]` 2026-10-05；当前源码新进程初始化成功，远端目标目录原先为空，上传后仅包含 `input.gjf`，远端读回 `145` 字节和 SHA-256 `45d0138ac316c4c1a221445ef47c268960285b6bc6a0bfa09b819245650d350f`。
+- 修改内容：
+  - 最终渲染的 `input.gjf` 必须重新绑定到最终输入批准清单；旧的预览审批入口不再混用最终文件清单。
+  - 新增 Gaussian 隔离物化接口：只允许在授权根目录下写入新的目录，写入后逐字节读回并记录大小和 SHA-256；不允许启动 Gaussian、提交作业或声明科学结果。
+  - `remote_stage_gaussian_bundle` 现在拒绝本机和远端已有目标目录，远端解包后逐文件读回 `relative_path`、`byte_size` 和 `sha256`，并与上传前期望值逐项比较；缺失、大小不一致或哈希不一致返回 `BLOCK`。
+  - 验证证据：`TEST-0822`（25 个聚焦测试、Ruff、格式、编译、仓库契约和 diff 检查）与 `TEST-0827`（当前源码新进程、有效票据、真实远端上传/读回和外部执行记录）。
+  - 外部根目录说明：本次只在调用进程显式使用 `B:\Chem_Compute\evidence`，没有把它写入全局 Codex 配置，也没有把任何项目固定到 `D:\SYSTEM\Desktop\tmp\zrt`。
+  - 证据位置：`docs/execution/TEST_EVIDENCE.md` 的 `TEST-0822`、`TEST-0827`；`docs/execution/TASK_LOG.md` 的 `TASK-0231`。
 
 ### R-05 VASP 科学任务族闭环
 
-- [ ] 状态：待方案确认
+- [ ] 状态：修复中（R-05-1 slab + 吸附真实输出闭环）
 - 严重级别：高风险
 - 当前问题：slab、表面终止、吸附、覆盖度、缺陷、掺杂、替位、NEB、phonon、弹性和缺陷形成能主要停留在候选或工程验证。
 - 证据：VASP profile 的 qualification ceiling 为 `engineering_validation`；不提交作业、不写远端目录；USPEX/CALYPSO/AIRSS 未实现。
 - 拟议关闭条件：每个任务族独立完成输入、真实 VASP、输出解析、科学资格、artifact/provenance/evidence、报告和下游消费；不得用 Si relax 外推。
-- 用户确认：`[ ]`  
-- 修复验证：`[ ]`  
-- 证据位置：
+- 用户确认：`[x]` 2026-10-06
+- 修复验证：`[ ]` R-05 总项仍未完成
+- 已完成子项：`[x]` R-05-1 真实输出读取、三套能量核对、哈希/收敛/结构阻断、吸附能分析和 `vasp_real_adsorption_qualify` MCP 入口；证据 `TEST-0828`、`TEST-0829`。
+- 已完成子项：`[x]` 远端 VASP 输出收集后逐文件读取远端 SHA-256，并与本地收集文件逐项比对；哈希不一致时阻断清单生成；证据为聚焦远端收集安全测试。
+- 已完成子项：`[x]` 集群 VASP 只读探测在模块加载失败时立即失败，不再吞掉 `module load` 错误；当前 `yzw-cluster` 的 `VASP/6.2.1` 经新进程探测可找到 `/opt/pub/softwares/vasp.6.2.1/bin/vasp_std`；证据 `TEST-0831`。
+- 未完成子项：`[ ]` 使用集群真实 VASP 完成 clean slab、isolated adsorbate、slab + adsorbate 三个最小作业；从同一方法和项目目录受控收集三套真实输出；用真实输出完成资格判定。
+- 证据位置：`TASK-0232`；R-05 总项只有在未完成子项也通过后才勾选。
 
 ### R-06 Gaussian 通用科学闭环
 

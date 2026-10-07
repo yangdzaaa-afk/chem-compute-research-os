@@ -27,6 +27,10 @@ from chem_compute_core.transport_observation import (
     TransportPathStatus,
     TransportReceiptStatus,
 )
+from chem_compute_vasp.analyze import (
+    VaspRealAdsorptionAnalysisRequest,
+    analyze_vasp_real_adsorption_outputs,
+)
 from chem_compute_vasp.neb_barrier_qualification import (
     VaspNebBarrierQualificationRequest,
     qualify_vasp_neb_barrier,
@@ -40,6 +44,10 @@ from chem_compute_vasp.neb_observation import (
     VaspNebObservationStatus,
     VaspNebParserFile,
     parse_vasp_neb_observation,
+)
+from chem_compute_vasp.parse import (
+    VaspRealOutputDirectoryRequest,
+    parse_vasp_real_output_directory,
 )
 from chem_compute_vasp.submission_service import VaspSubmissionLocatorRequest
 from chem_mcp_shared import (
@@ -742,6 +750,32 @@ def tools() -> list[ToolSpec]:
             handler=vasp_input_bundle_compile,
         ),
         ToolSpec(
+            name="vasp_materialize_input_bundle",
+            description=(
+                "Materialize an approved VASP input bundle into a new exact local or "
+                "remote workdir with authorization and per-file SHA-256 readback."
+            ),
+            input_schema=object_schema(
+                {
+                    "backend": {"type": "string"},
+                    "target": {"type": "string"},
+                    "local_bundle_dir": {"type": "string"},
+                    "remote_workdir": {"type": "string"},
+                    "manifest_path": {"type": "string"},
+                    "authorization_ticket": {"type": "string"},
+                    "authorization_ticket_path": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
+                    "resources": {"type": "object"},
+                    "input_bundle_ref": {"type": "string"},
+                    "input_bundle_manifest_ref": {"type": "string"},
+                    "input_bundle_gate_ref": {"type": "string"},
+                    "input_bundle_gate_status": {"type": "string"},
+                },
+                required=["local_bundle_dir", "remote_workdir"],
+            ),
+            handler=vasp_materialize_input_bundle,
+        ),
+        ToolSpec(
             name="vasp_kpoints_plan",
             description="Render a VASP KPOINTS plan for gamma, Monkhorst, line-mode band path, or slab 2D mesh.",
             input_schema=object_schema(
@@ -795,6 +829,37 @@ def tools() -> list[ToolSpec]:
                 required=["workdir", "task_family"],
             ),
             handler=vasp_acceptance_by_family,
+        ),
+        ToolSpec(
+            name="vasp_real_adsorption_qualify",
+            description=(
+                "Read three collected VASP output directories (clean slab, isolated adsorbate, "
+                "and slab plus adsorbate), verify hashes/convergence, and calculate a bounded "
+                "adsorption-energy report without releasing a scientific claim."
+            ),
+            input_schema=object_schema(
+                {
+                    "task_id": {"type": "string"},
+                    "clean_slab": {"type": "object"},
+                    "isolated_adsorbate": {"type": "object"},
+                    "slab_adsorbate": {"type": "object"},
+                    "reference_state_ref": {"type": "string"},
+                    "method_profile_ref": {"type": "string"},
+                    "structure_package_ref": {"type": "string"},
+                    "vacuum_angstrom": {"type": "number"},
+                    "vacuum_minimum_angstrom": {"type": "number"},
+                    "coverage_known": {"type": "boolean"},
+                    "kpoint_density_ok": {"type": "boolean"},
+                    "force_threshold_ev_per_ang": {"type": "number"},
+                },
+                required=[
+                    "task_id",
+                    "clean_slab",
+                    "isolated_adsorbate",
+                    "slab_adsorbate",
+                ],
+            ),
+            handler=vasp_real_adsorption_qualify,
         ),
         ToolSpec(
             name="vasp_postprocess_route",
@@ -1774,6 +1839,13 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
     }
 
 
+def vasp_materialize_input_bundle(arguments: JsonDict) -> JsonDict:
+    """Delegate controlled VASP input staging to the shared MCP transfer boundary."""
+    from chem_mcp_server import materialize_vasp_input_bundle
+
+    return materialize_vasp_input_bundle(arguments)
+
+
 def normalize_incar_mapping(value: object) -> dict[str, str]:
     if not isinstance(value, dict):
         return {}
@@ -2412,6 +2484,69 @@ def vasp_acceptance_by_family(arguments: JsonDict) -> JsonDict:
         "can_promote_to_success": False,
         "can_promote_to_claim_evidence": False,
         "publication_ready": False,
+    }
+
+
+def vasp_real_adsorption_qualify(arguments: JsonDict) -> JsonDict:
+    """Bridge the real-output parser and adsorption qualification into MCP."""
+
+    try:
+        clean_slab = parse_vasp_real_output_directory(
+            VaspRealOutputDirectoryRequest.model_validate(arguments["clean_slab"])
+        )
+        isolated_adsorbate = parse_vasp_real_output_directory(
+            VaspRealOutputDirectoryRequest.model_validate(arguments["isolated_adsorbate"])
+        )
+        slab_adsorbate = parse_vasp_real_output_directory(
+            VaspRealOutputDirectoryRequest.model_validate(arguments["slab_adsorbate"])
+        )
+        request = VaspRealAdsorptionAnalysisRequest(
+            task_id=str(arguments["task_id"]),
+            clean_slab=clean_slab,
+            isolated_adsorbate=isolated_adsorbate,
+            slab_adsorbate=slab_adsorbate,
+            reference_state_ref=optional_string(arguments.get("reference_state_ref")),
+            method_profile_ref=optional_string(arguments.get("method_profile_ref")),
+            structure_package_ref=optional_string(arguments.get("structure_package_ref")),
+            vacuum_angstrom=(
+                float(arguments["vacuum_angstrom"])
+                if arguments.get("vacuum_angstrom") is not None
+                else None
+            ),
+            vacuum_minimum_angstrom=(
+                float(arguments["vacuum_minimum_angstrom"])
+                if arguments.get("vacuum_minimum_angstrom") is not None
+                else None
+            ),
+            coverage_known=bool(arguments.get("coverage_known", False)),
+            kpoint_density_ok=bool(arguments.get("kpoint_density_ok", False)),
+            force_threshold_ev_per_ang=float(arguments.get("force_threshold_ev_per_ang") or 0.05),
+        )
+        package = analyze_vasp_real_adsorption_outputs(request)
+    except (KeyError, TypeError, ValueError, ValidationError) as error:
+        return {
+            "status": "BLOCK",
+            "tool": "vasp_real_adsorption_qualify",
+            "blockers": ["real_adsorption_request_invalid"],
+            "error": str(error),
+            "publication_ready": False,
+            "can_promote_to_success": False,
+            "can_promote_to_claim_evidence": False,
+        }
+    return {
+        "status": package.qualification_gate.status.value.upper(),
+        "tool": "vasp_real_adsorption_qualify",
+        "report": package.report,
+        "qualification_gate": package.qualification_gate.model_dump(mode="json"),
+        "provenance_event": package.provenance_event.model_dump(mode="json"),
+        "evidence_record": (
+            package.evidence_record.model_dump(mode="json")
+            if package.evidence_record is not None
+            else None
+        ),
+        "publication_ready": False,
+        "can_promote_to_success": False,
+        "can_promote_to_claim_evidence": False,
     }
 
 
@@ -10292,7 +10427,7 @@ def vasp_remote_version_smoke(arguments: JsonDict) -> JsonDict:
     command = "\n".join(
         [
             "set -e",
-            f"module load {quote_linux(module)} >/dev/null 2>&1 || true",
+            f"module load {quote_linux(module)} >/dev/null 2>&1",
             f"command -v {quote_linux(executable)}",
         ]
     )

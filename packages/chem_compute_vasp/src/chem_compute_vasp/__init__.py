@@ -3,7 +3,10 @@
 from importlib import import_module
 
 from chem_compute_vasp.analyze import (
+    VaspRealAdsorptionAnalysisPackage,
+    VaspRealAdsorptionAnalysisRequest,
     analyze_vasp_parsed_result,
+    analyze_vasp_real_adsorption_outputs,
     build_vasp_adsorption_energy_fixture_analysis,
 )
 from chem_compute_vasp.execution_preview import (
@@ -162,8 +165,11 @@ from chem_compute_vasp.neb_project_qualification import (
 from chem_compute_vasp.parse import (
     VaspOutputFixtureBundleRequest,
     VaspParsedOutputPackage,
+    VaspRealOutputDirectoryRequest,
+    VaspRealOutputPackage,
     parse_vasp_oszicar_fixture,
     parse_vasp_output_fixture_bundle,
+    parse_vasp_real_output_directory,
 )
 from chem_compute_vasp.plugin import VASP_DRY_RUN_METHOD_PROFILE, VaspEngine, create_vasp_engine
 from chem_compute_vasp.preflight import (
@@ -381,6 +387,10 @@ __all__ = [
     "VaspProductionAudit",
     "VaspProductionAuditEntry",
     "VaspQualificationCeiling",
+    "VaspRealAdsorptionAnalysisPackage",
+    "VaspRealAdsorptionAnalysisRequest",
+    "VaspRealOutputDirectoryRequest",
+    "VaspRealOutputPackage",
     "VaspReevaluationHandoff",
     "VaspRenderedInputFile",
     "VaspResolvedSubmission",
@@ -427,6 +437,7 @@ __all__ = [
     "analyze_phonon_force_set",
     "analyze_vasp_neb_image_sequence",
     "analyze_vasp_parsed_result",
+    "analyze_vasp_real_adsorption_outputs",
     "assemble_scientific_gate_bundle",
     "assemble_vasp_product_evidence",
     "audit_vasp_production_readiness",
@@ -479,6 +490,7 @@ __all__ = [
     "parse_vasp_neb_observation",
     "parse_vasp_oszicar_fixture",
     "parse_vasp_output_fixture_bundle",
+    "parse_vasp_real_output_directory",
     "persist_genetic_search_session",
     "place_adsorbate_candidate",
     "preoptimize_candidates",

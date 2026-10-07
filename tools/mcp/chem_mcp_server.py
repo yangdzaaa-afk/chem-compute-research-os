@@ -84,6 +84,7 @@ from mcp.server.stdio import stdio_server
 from servers.authorization import (
     AuthorizationTicketRootPolicyError,
     authorization_root_error_payload,
+    configured_authorization_context,
     path_in_scope,
     validate_authorization_ticket_scope,
 )
@@ -246,6 +247,7 @@ VASP_REMOTE_CLUSTER_PROXY_TOOLS = {
     "vasp_task_family_check",
     "vasp_task_readiness_audit",
     "vasp_validate_input_set",
+    "vasp_materialize_input_bundle",
 }
 
 
@@ -267,17 +269,26 @@ def main(argv: list[str] | None = None) -> int:
 def _configure_persistent_authority_from_environment() -> None:
     """Configure one durable execution authority when its controlled profile is explicit.
 
-    The source MCP process must not guess a database or write authority into the
-    development tree. Without both environment variables the router remains
-    fail-closed and tests may inject isolated resolvers explicitly.
+    The source MCP process must not guess a database outside the active project
+    or write authority into the development tree. When both explicit roots are
+    absent, derive them from the active project; when only one is supplied,
+    remain fail-closed. Tests may inject isolated resolvers explicitly.
     """
 
-    database_path = os.environ.get("CHEM_COMPUTE_AUTHORITY_DB", "").strip()
-    evidence_root = os.environ.get("CHEM_COMPUTE_EVIDENCE_ROOT", "").strip()
-    if not database_path or not evidence_root:
+    database_value = os.environ.get("CHEM_COMPUTE_AUTHORITY_DB", "").strip()
+    evidence_value = os.environ.get("CHEM_COMPUTE_EVIDENCE_ROOT", "").strip()
+    if bool(database_value) != bool(evidence_value):
         return
-    db_path = Path(database_path).expanduser().resolve()
-    evidence_path = Path(evidence_root).expanduser().resolve()
+    if database_value and evidence_value:
+        db_path = Path(database_value).expanduser().resolve()
+        evidence_path = Path(evidence_value).expanduser().resolve()
+    else:
+        try:
+            context = configured_authorization_context()
+        except (AuthorizationTicketRootPolicyError, OSError):
+            return
+        evidence_path = Path(context["evidence_root"]).expanduser().resolve()
+        db_path = (evidence_path / "decision_records" / "authority.sqlite3").resolve()
     if not db_path.is_absolute() or not evidence_path.is_absolute() or not evidence_path.is_dir():
         return
     if not db_path.is_relative_to(evidence_path):
@@ -344,8 +355,18 @@ async def run_sdk_mcp_server(server: str) -> None:
     async def call_tool(
         name: str, arguments: dict[str, Any] | None
     ) -> mcp_types.CallToolResult | JsonDict:
+        call_arguments = dict(arguments or {})
+        execution_binding = call_arguments.pop("execution_binding", None)
         outcome = await anyio.to_thread.run_sync(
-            lambda: invoke_mcp_tool(server, name, tools, arguments or {})
+            lambda: invoke_mcp_tool(
+                server,
+                name,
+                tools,
+                call_arguments,
+                execution_binding=execution_binding
+                if isinstance(execution_binding, dict)
+                else None,
+            )
         )
         if outcome["call_status"] == "error":
             return mcp_error_call_result(outcome)
@@ -438,6 +459,50 @@ def mcp_tool_input_schema(server: str, tool: ToolSpec) -> JsonDict:
     }
     properties = schema.setdefault("properties", {})
     properties["decision_context"] = decision_context_schema
+    properties["execution_binding"] = {
+        "type": "object",
+        "properties": {
+            "attempt_ref": {"type": "string", "minLength": 1},
+            "action_id": {"type": "string", "minLength": 1},
+            "action_kind": {
+                "type": "string",
+                "enum": [item.value for item in ExecutionActionKind],
+            },
+            "attempt_number": {"type": "integer", "minimum": 1},
+            "authorization_ref": {
+                "type": "object",
+                "properties": {
+                    "ref_id": {"type": "string", "minLength": 1},
+                    "ref_type": {"type": "string", "minLength": 1},
+                },
+                "required": ["ref_id", "ref_type"],
+                "additionalProperties": False,
+            },
+            "input_refs": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "ref_id": {"type": "string", "minLength": 1},
+                        "ref_type": {"type": "string", "minLength": 1},
+                    },
+                    "required": ["ref_id", "ref_type"],
+                    "additionalProperties": False,
+                },
+            },
+            "input_sha256": {"type": "string", "pattern": "^[0-9a-fA-F]{64}$"},
+            "idempotency_key": {"type": "string", "minLength": 1},
+        },
+        "required": [
+            "attempt_ref",
+            "action_kind",
+            "authorization_ref",
+            "input_refs",
+            "input_sha256",
+        ],
+        "additionalProperties": False,
+    }
     required = list(schema.get("required") or [])
     if "decision_context" not in required:
         required.append("decision_context")
@@ -684,9 +749,7 @@ def _lifecycle_error_outcome(
     }
 
 
-def _handler_exception_details(
-    exc: Exception, lifecycle_error: JsonDict | None
-) -> JsonDict:
+def _handler_exception_details(exc: Exception, lifecycle_error: JsonDict | None) -> JsonDict:
     details: JsonDict = {"exception_type": type(exc).__name__}
     exception_code = getattr(exc, "code", None)
     if exception_code is not None:
@@ -782,7 +845,12 @@ def _prepare_execution_lifecycle(
     )
     snapshot_ref = str(authority_receipt.get("state_center_snapshot_ref") or "").strip()
     snapshot_sha256 = str(authority_receipt.get("state_center_snapshot_sha256") or "").lower()
-    if task_graph_ref is None or task_node_ref is None or decision_package_ref is None or not snapshot_ref:
+    if (
+        task_graph_ref is None
+        or task_node_ref is None
+        or decision_package_ref is None
+        or not snapshot_ref
+    ):
         return None, {
             "code": "execution_lifecycle_authority_incomplete",
             "message": "The durable authority receipt is missing task or snapshot bindings.",
@@ -864,7 +932,10 @@ def _prepare_execution_lifecycle(
         ExecutionActionKind.CANCEL: ExecutionLifecycleStage.CANCELLED,
         ExecutionActionKind.BLOCK: ExecutionLifecycleStage.BLOCKED,
     }[action_kind]
-    if not lifecycle_transition_allowed(current.stage, target_stage) and current.stage != target_stage:
+    if (
+        not lifecycle_transition_allowed(current.stage, target_stage)
+        and current.stage != target_stage
+    ):
         return None, {
             "code": "execution_lifecycle_transition_invalid",
             "message": "The MCP action is out of order for this execution attempt.",
@@ -922,7 +993,10 @@ def _record_execution_lifecycle(
         ExecutionActionKind.CANCEL: ExecutionLifecycleStage.CANCELLED,
         ExecutionActionKind.BLOCK: ExecutionLifecycleStage.BLOCKED,
     }[actual_kind]
-    if not lifecycle_transition_allowed(current.stage, target_stage) and current.stage != target_stage:
+    if (
+        not lifecycle_transition_allowed(current.stage, target_stage)
+        and current.stage != target_stage
+    ):
         raise ValueError(
             f"execution lifecycle transition is invalid: {current.stage.value} -> {target_stage.value}"
         )
@@ -962,21 +1036,32 @@ def _record_execution_lifecycle(
     qualification_ref = qualification_ref or _lifecycle_payload_ref(
         payload, ("qualification_result_ref",), default_type="qualification_result"
     )
-    if target_stage in {
-        ExecutionLifecycleStage.SUBMITTED,
-        ExecutionLifecycleStage.OBSERVED,
-        ExecutionLifecycleStage.COLLECTED,
-        ExecutionLifecycleStage.PARSED,
-        ExecutionLifecycleStage.QUALIFIED,
-    } and run_ref is None:
+    if (
+        target_stage
+        in {
+            ExecutionLifecycleStage.SUBMITTED,
+            ExecutionLifecycleStage.OBSERVED,
+            ExecutionLifecycleStage.COLLECTED,
+            ExecutionLifecycleStage.PARSED,
+            ExecutionLifecycleStage.QUALIFIED,
+        }
+        and run_ref is None
+    ):
         raise ValueError("execution lifecycle result did not provide a run reference")
-    if target_stage in {
-        ExecutionLifecycleStage.COLLECTED,
-        ExecutionLifecycleStage.PARSED,
-        ExecutionLifecycleStage.QUALIFIED,
-    } and not artifact_refs:
+    if (
+        target_stage
+        in {
+            ExecutionLifecycleStage.COLLECTED,
+            ExecutionLifecycleStage.PARSED,
+            ExecutionLifecycleStage.QUALIFIED,
+        }
+        and not artifact_refs
+    ):
         raise ValueError("execution lifecycle result did not provide artifact references")
-    if target_stage in {ExecutionLifecycleStage.PARSED, ExecutionLifecycleStage.QUALIFIED} and parser_ref is None:
+    if (
+        target_stage in {ExecutionLifecycleStage.PARSED, ExecutionLifecycleStage.QUALIFIED}
+        and parser_ref is None
+    ):
         raise ValueError("execution lifecycle result did not provide a parser receipt reference")
     if target_stage == ExecutionLifecycleStage.QUALIFIED and qualification_ref is None:
         raise ValueError("execution lifecycle result did not provide a qualification reference")
@@ -1099,13 +1184,10 @@ def invoke_mcp_tool(
                 "error": error,
             }
     lifecycle_state: dict[str, object] | None = None
-    lifecycle_required = (
-        not internal_execution_scope_active()
-        and execution_authority_required(
-            server=server,
-            tool=canonical_tool,
-            arguments=arguments,
-        )
+    lifecycle_required = not internal_execution_scope_active() and execution_authority_required(
+        server=server,
+        tool=canonical_tool,
+        arguments=arguments,
     )
     lifecycle_authority = _execution_lifecycle_authority() if lifecycle_required else None
     if lifecycle_required and lifecycle_authority is None:
@@ -1135,7 +1217,10 @@ def invoke_mcp_tool(
                 compatibility_alias_used=requested_tool != canonical_tool,
                 code="execution_lifecycle_prepare_failed",
                 message="The execution lifecycle could not be prepared before the handler ran.",
-                details={"exception_type": type(exc).__name__},
+                details={
+                    "exception_type": type(exc).__name__,
+                    "exception_message": str(exc),
+                },
             )
         if lifecycle_error is not None:
             return _lifecycle_error_outcome(
@@ -1143,7 +1228,9 @@ def invoke_mcp_tool(
                 canonical_tool=canonical_tool,
                 compatibility_alias_used=requested_tool != canonical_tool,
                 code=str(lifecycle_error.get("code") or "execution_lifecycle_prepare_failed"),
-                message=str(lifecycle_error.get("message") or "Execution lifecycle preparation failed."),
+                message=str(
+                    lifecycle_error.get("message") or "Execution lifecycle preparation failed."
+                ),
                 details=dict(lifecycle_error.get("details") or {}),
             )
     try:
@@ -1160,7 +1247,10 @@ def invoke_mcp_tool(
                     failure_reason=type(exc).__name__,
                 )
             except Exception as lifecycle_exc:
-                lifecycle_error = {"status": "persistence_failed", "exception_type": type(lifecycle_exc).__name__}
+                lifecycle_error = {
+                    "status": "persistence_failed",
+                    "exception_type": type(lifecycle_exc).__name__,
+                }
         error["details"] = {
             **dict(error.get("details") or {}),
             **_handler_exception_details(exc, lifecycle_error),
@@ -1187,7 +1277,10 @@ def invoke_mcp_tool(
                         failure_reason=type(exc).__name__,
                     )
                 except Exception as lifecycle_exc:
-                    lifecycle_error = {"status": "persistence_failed", "exception_type": type(lifecycle_exc).__name__}
+                    lifecycle_error = {
+                        "status": "persistence_failed",
+                        "exception_type": type(lifecycle_exc).__name__,
+                    }
             error["details"] = {
                 **dict(error.get("details") or {}),
                 **_handler_exception_details(exc, lifecycle_error),
@@ -1211,7 +1304,10 @@ def invoke_mcp_tool(
                     failure_reason=type(exc).__name__,
                 )
             except Exception as lifecycle_exc:
-                lifecycle_error = {"status": "persistence_failed", "exception_type": type(lifecycle_exc).__name__}
+                lifecycle_error = {
+                    "status": "persistence_failed",
+                    "exception_type": type(lifecycle_exc).__name__,
+                }
         return {
             "requested_tool": requested_tool,
             "canonical_tool": canonical_tool,
@@ -13314,23 +13410,80 @@ def transfer_collect_task_artifacts_with_hash(arguments: JsonDict) -> JsonDict:
             "authorization": authorization,
             "can_promote_to_success": False,
         }
+    collected_by_name = {
+        str(item.get("name")): item
+        for item in collected.get("artifacts", [])
+        if isinstance(item, dict)
+    }
+    missing_names = [name for name in artifact_names if name not in collected_by_name]
+    if missing_names:
+        return {
+            "status": "BLOCK",
+            "blockers": [f"artifact_missing:{name}" for name in missing_names],
+            "collect_result": collected,
+            "authorization": authorization,
+            "can_promote_to_success": False,
+        }
     artifacts = []
+    remote_hashes: dict[str, str] = {}
+    hash_blockers: list[str] = []
+    local_missing_names: list[str] = []
+    remote_source_dir = str(collected.get("remote_workdir") or source_dir)
     for item in collected.get("artifacts", []):
         path = Path(str(item["path"]))
         if path.exists() and path.is_file():
+            local_sha256 = file_sha256(path)
+            remote_sha256 = None
+            if backend != "local":
+                remote_path = posixpath.join(remote_source_dir, str(item["name"]))
+                checksum = remote_checksum(
+                    {
+                        "location": "remote",
+                        "target": target,
+                        "path": remote_path,
+                        "algorithm": "sha256",
+                        "timeout_seconds": timeout_seconds,
+                    }
+                )
+                raw_checksum = str(checksum.get("stdout") or "").strip().split()
+                remote_sha256 = raw_checksum[0].lower() if raw_checksum else None
+                if checksum.get("status") not in {"completed", "ok"} or remote_sha256 is None:
+                    hash_blockers.append(f"remote_hash_read_failed:{item['name']}")
+                elif remote_sha256 != local_sha256:
+                    hash_blockers.append(f"remote_hash_mismatch:{item['name']}")
+                if remote_sha256 is not None:
+                    remote_hashes[str(item["name"])] = remote_sha256
             artifacts.append(
                 {
                     "name": item["name"],
                     "path": str(path),
                     "size": path.stat().st_size,
-                    "sha256": file_sha256(path),
+                    "sha256": local_sha256,
+                    "remote_sha256": remote_sha256,
+                    "remote_hash_match": (
+                        remote_sha256 == local_sha256 if remote_sha256 is not None else None
+                    ),
                 }
             )
+        else:
+            local_missing_names.append(str(item["name"]))
+    hash_blockers.extend(f"local_artifact_missing:{name}" for name in local_missing_names)
+    if hash_blockers:
+        return {
+            "status": "BLOCK",
+            "blockers": list(dict.fromkeys(hash_blockers)),
+            "artifacts": artifacts,
+            "collect_result": collected,
+            "authorization": authorization,
+            "remote_hashes": remote_hashes,
+            "can_promote_to_success": False,
+        }
     manifest = {
         "backend": backend,
         "source_dir": source_dir,
         "local_dir": str(local_dir),
         "artifacts": artifacts,
+        "remote_hashes": remote_hashes,
     }
     manifest_path.parent.mkdir(parents=True, exist_ok=True)
     write_text_lf(manifest_path, json.dumps(manifest, indent=2))
@@ -13367,33 +13520,47 @@ def remote_stage_gaussian_bundle(arguments: JsonDict) -> JsonDict:
         )
     if backend == "local":
         destination = Path(remote_workdir).resolve()
-        destination.mkdir(parents=True, exist_ok=True)
-        files = []
-        for file in staged_files:
-            name = str(file["relative_path"])
-            src = source / name
-            dst = destination / name
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src, dst)
-            files.append(
+        if destination.exists() or destination.is_symlink():
+            return gaussian_remote_boundary(
                 {
-                    "name": Path(name).name,
-                    "relative_path": name.replace("\\", "/"),
-                    "path": str(dst),
-                    "sha256": file_sha256(dst),
-                }
+                    "blockers": ["remote_stage_destination_exists"],
+                    "remote_workdir": str(destination),
+                },
+                status="BLOCK",
+                side_effect_level="P3_remote_file_write",
             )
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        staging = Path(tempfile.mkdtemp(prefix=".gaussian-stage.", dir=str(destination.parent)))
+        try:
+            for file in staged_files:
+                name = str(file["relative_path"])
+                src = source / name
+                dst = staging / name
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, dst)
+            os.replace(staging, destination)
+            staging = None
+        finally:
+            if staging is not None:
+                shutil.rmtree(staging, ignore_errors=True)
+        files, readback_blockers = _gaussian_stage_readback_local(destination, staged_files)
         manifest = {
             "backend": backend,
             "source": str(source),
             "remote_workdir": str(destination),
             "files": files,
+            "readback_verified": not readback_blockers,
         }
         manifest_path.parent.mkdir(parents=True, exist_ok=True)
         write_text_lf(manifest_path, json.dumps(manifest, indent=2))
         return gaussian_remote_boundary(
-            {**manifest, "manifest_path": str(manifest_path), "output_refs": [str(manifest_path)]},
-            status="ok",
+            {
+                **manifest,
+                "manifest_path": str(manifest_path),
+                "output_refs": [str(manifest_path)],
+                "blockers": readback_blockers,
+            },
+            status="ok" if not readback_blockers else "BLOCK",
             side_effect_level="P3_remote_file_write",
         )
     authorization = validate_gaussian_authorization(arguments, action="stage_gaussian_bundle")
@@ -13436,7 +13603,19 @@ def remote_stage_gaussian_bundle(arguments: JsonDict) -> JsonDict:
         mkdir_result = run_remote_process(
             target=optional_string(arguments.get("target")),
             remote_command="bash -lc "
-            + quote_linux(f"mkdir -p {quote_linux(resolved_remote_workdir)}"),
+            + quote_linux(
+                "\n".join(
+                    [
+                        "set -euo pipefail",
+                        f"mkdir -p -- {quote_linux(posixpath.dirname(resolved_remote_workdir.rstrip('/')) or '/')}",
+                        f"if [ -e {quote_linux(resolved_remote_workdir)} ] || [ -L {quote_linux(resolved_remote_workdir)} ]; then",
+                        "  printf 'gaussian_stage_block|remote_stage_destination_exists\\n' >&2",
+                        "  exit 73",
+                        "fi",
+                        f"mkdir -- {quote_linux(resolved_remote_workdir)}",
+                    ]
+                )
+            ),
             timeout_seconds=int(arguments.get("timeout_seconds") or 120),
             expected_outputs=[],
             tool_id="remote-gaussian-stage-mkdir",
@@ -13469,15 +13648,41 @@ def remote_stage_gaussian_bundle(arguments: JsonDict) -> JsonDict:
         if put_result.get("status") == "completed"
         else {"status": "skipped", "reason": "remote_stage_transfer_failed"}
     )
+    readback_result: JsonDict = {"status": "skipped", "reason": "remote_stage_transfer_failed"}
+    readback_files: list[JsonDict] = []
+    readback_blockers: list[str] = []
+    if unpack_result.get("status") == "completed":
+        readback_result = run_remote_process(
+            target=optional_string(arguments.get("target")),
+            remote_command="bash -lc "
+            + quote_linux(
+                _build_gaussian_stage_readback_command(resolved_remote_workdir, staged_files)
+            ),
+            timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+            expected_outputs=[],
+            tool_id="remote-gaussian-stage-readback",
+            side_effect_level="P3_remote_read",
+        )
+        readback_files, readback_blockers = _parse_gaussian_stage_readback(
+            readback_result, staged_files
+        )
+    if mkdir_result.get("status") != "completed":
+        readback_blockers.append("remote_stage_destination_create_failed")
+    if put_result.get("status") != "completed":
+        readback_blockers.append("remote_stage_transfer_failed")
+    if unpack_result.get("status") != "completed":
+        readback_blockers.append("remote_stage_unpack_failed")
     manifest = {
         "backend": backend,
         "source": str(source),
         "remote_workdir": resolved_remote_workdir,
         "requested_remote_workdir": remote_workdir,
-        "files": staged_files,
+        "files": readback_files,
         "mkdir_status": mkdir_result.get("status"),
         "put_status": put_result.get("status"),
         "unpack_status": unpack_result.get("status"),
+        "readback_status": readback_result.get("status"),
+        "readback_verified": not readback_blockers,
         "authorization": stage_transfer.authorization,
     }
     manifest_path.parent.mkdir(parents=True, exist_ok=True)
@@ -13494,11 +13699,380 @@ def remote_stage_gaussian_bundle(arguments: JsonDict) -> JsonDict:
             "mkdir_result": mkdir_result,
             "put_result": put_result,
             "unpack_result": unpack_result,
+            "readback_result": readback_result,
+            "blockers": list(dict.fromkeys(readback_blockers)),
             "output_refs": [str(manifest_path)],
         },
-        status="ok" if ok else "BLOCK",
+        status="ok" if ok and not readback_blockers else "BLOCK",
         side_effect_level="P3_remote_file_write",
     )
+
+
+VASP_INPUT_BUNDLE_FILES = ("INCAR", "KPOINTS", "POSCAR", "POTCAR")
+
+
+def _vasp_materialization_files(source: Path) -> list[JsonDict]:
+    files: list[JsonDict] = []
+    for name in VASP_INPUT_BUNDLE_FILES:
+        path = source / name
+        if not path.is_file() or path.is_symlink():
+            continue
+        files.append(
+            {
+                "name": name,
+                "relative_path": name,
+                "source": str(path),
+                "byte_size": path.stat().st_size,
+                "sha256": file_sha256(path),
+            }
+        )
+    return files
+
+
+def _vasp_materialization_local_readback(
+    destination: Path, expected_files: list[JsonDict]
+) -> tuple[list[JsonDict], list[str]]:
+    files: list[JsonDict] = []
+    blockers: list[str] = []
+    expected_names = {str(item["relative_path"]): item for item in expected_files}
+    for relative_path, expected in expected_names.items():
+        path = destination / relative_path
+        exists = path.is_file() and not path.is_symlink()
+        actual_size = path.stat().st_size if exists else None
+        actual_sha256 = file_sha256(path) if exists else None
+        record = {
+            "name": relative_path,
+            "relative_path": relative_path,
+            "path": str(path),
+            "byte_size": actual_size,
+            "sha256": actual_sha256,
+            "expected_byte_size": int(expected["byte_size"]),
+            "expected_sha256": str(expected["sha256"]),
+        }
+        files.append(record)
+        if not exists:
+            blockers.append(f"vasp_materialization_file_missing:{relative_path}")
+        elif actual_size != int(expected["byte_size"]):
+            blockers.append(f"vasp_materialization_byte_size_mismatch:{relative_path}")
+        elif actual_sha256 != str(expected["sha256"]):
+            blockers.append(f"vasp_materialization_sha256_mismatch:{relative_path}")
+    return files, list(dict.fromkeys(blockers))
+
+
+def _build_vasp_materialization_readback_command(
+    remote_workdir: str, expected_files: list[JsonDict]
+) -> str:
+    names = " ".join(quote_linux(str(item["relative_path"])) for item in expected_files)
+    return "\n".join(
+        [
+            "set -euo pipefail",
+            f"cd -- {quote_linux(remote_workdir)}",
+            "for relative_path in " + names + "; do",
+            '  if [ ! -f "$relative_path" ] || [ -L "$relative_path" ]; then',
+            "    printf 'vasp_materialization_readback_block|missing|%s\\n' \"$relative_path\" >&2",
+            "    exit 74",
+            "  fi",
+            '  byte_size=$(wc -c < "$relative_path" | tr -d "[:space:]")',
+            "  content_sha256=$(sha256sum -- \"$relative_path\" | awk '{print $1}')",
+            '  printf "%s\\t%s\\t%s\\n" "$relative_path" "$byte_size" "$content_sha256"',
+            "done",
+        ]
+    )
+
+
+def _parse_vasp_materialization_readback(
+    result: JsonDict, expected_files: list[JsonDict]
+) -> tuple[list[JsonDict], list[str]]:
+    expected = {str(item["relative_path"]): item for item in expected_files}
+    files: list[JsonDict] = []
+    blockers: list[str] = []
+    if result.get("status") not in {"completed", "ok"}:
+        blockers.append("vasp_materialization_readback_failed")
+    for raw_line in str(result.get("stdout") or "").splitlines():
+        parts = raw_line.split("\t")
+        if len(parts) != 3:
+            continue
+        relative_path, raw_size, actual_sha256 = parts
+        if relative_path not in expected:
+            blockers.append(f"vasp_materialization_unexpected_file:{relative_path}")
+            continue
+        try:
+            byte_size = int(raw_size)
+        except ValueError:
+            blockers.append(f"vasp_materialization_invalid_size:{relative_path}")
+            continue
+        item = expected[relative_path]
+        expected_size = int(item["byte_size"])
+        expected_sha256 = str(item["sha256"])
+        files.append(
+            {
+                "name": relative_path,
+                "relative_path": relative_path,
+                "byte_size": byte_size,
+                "sha256": actual_sha256,
+                "expected_byte_size": expected_size,
+                "expected_sha256": expected_sha256,
+            }
+        )
+        if byte_size != expected_size:
+            blockers.append(f"vasp_materialization_byte_size_mismatch:{relative_path}")
+        if actual_sha256 != expected_sha256:
+            blockers.append(f"vasp_materialization_sha256_mismatch:{relative_path}")
+    observed = {str(item["relative_path"]) for item in files}
+    for relative_path in expected:
+        if relative_path not in observed:
+            blockers.append(f"vasp_materialization_file_missing:{relative_path}")
+    return files, list(dict.fromkeys(blockers))
+
+
+def materialize_vasp_input_bundle(arguments: JsonDict) -> JsonDict:
+    """Write an approved VASP input bundle once and verify every byte before success."""
+    backend = str(arguments.get("backend") or "remote").lower()
+    source = Path(str(arguments["local_bundle_dir"])).expanduser().resolve()
+    requested_workdir = str(arguments["remote_workdir"])
+    manifest_path = Path(str(arguments["manifest_path"])).expanduser().resolve()
+    timeout_seconds = int(arguments.get("timeout_seconds") or 600)
+    if not source.is_dir():
+        return remote_policy_block(
+            failure_class="vasp_materialization_input_policy",
+            blocker="vasp_materialization_source_missing",
+            local_bundle_dir=str(source),
+            side_effect_level="P4_remote_file_write"
+            if backend != "local"
+            else "P2_local_file_write",
+        )
+    expected_files = _vasp_materialization_files(source)
+    missing = [
+        name
+        for name in VASP_INPUT_BUNDLE_FILES
+        if name not in {item["name"] for item in expected_files}
+    ]
+    if missing:
+        return remote_policy_block(
+            failure_class="vasp_materialization_input_policy",
+            blocker="vasp_materialization_required_file_missing",
+            missing_files=missing,
+            side_effect_level="P4_remote_file_write"
+            if backend != "local"
+            else "P2_local_file_write",
+        )
+    if str(arguments.get("input_bundle_gate_status") or "").upper() not in {"PASS", "OK"}:
+        return remote_policy_block(
+            failure_class="vasp_materialization_authority",
+            blocker="vasp_materialization_input_bundle_gate_required",
+            side_effect_level="P4_remote_file_write"
+            if backend != "local"
+            else "P2_local_file_write",
+        )
+    refs = {
+        name: optional_string(arguments.get(name))
+        for name in ["input_bundle_ref", "input_bundle_manifest_ref", "input_bundle_gate_ref"]
+    }
+    missing_refs = [name for name, value in refs.items() if not value]
+    if missing_refs:
+        return remote_policy_block(
+            failure_class="vasp_materialization_authority",
+            blocker="vasp_materialization_input_bundle_refs_missing",
+            missing_refs=missing_refs,
+            side_effect_level="P4_remote_file_write"
+            if backend != "local"
+            else "P2_local_file_write",
+        )
+
+    if backend == "local":
+        destination = Path(requested_workdir).expanduser().resolve()
+        if destination.exists() or destination.is_symlink():
+            return remote_policy_block(
+                failure_class="vasp_materialization_destination_policy",
+                blocker="vasp_materialization_destination_exists",
+                remote_workdir=str(destination),
+                side_effect_level="P2_local_file_write",
+            )
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        staging = Path(
+            tempfile.mkdtemp(prefix=".vasp-materialization.", dir=str(destination.parent))
+        )
+        try:
+            for item in expected_files:
+                shutil.copy2(
+                    source / str(item["relative_path"]), staging / str(item["relative_path"])
+                )
+            os.replace(staging, destination)
+            staging = None
+        finally:
+            if staging is not None:
+                shutil.rmtree(staging, ignore_errors=True)
+        readback_files, readback_blockers = _vasp_materialization_local_readback(
+            destination, expected_files
+        )
+        manifest = {
+            "contract_version": "chem_compute_vasp.remote_materialization.v1",
+            "backend": backend,
+            "source": str(source),
+            "remote_workdir": str(destination),
+            "files": readback_files,
+            "readback_verified": not readback_blockers,
+            "input_bundle_refs": refs,
+            "materialization_performed": not readback_blockers,
+        }
+        manifest_path.parent.mkdir(parents=True, exist_ok=True)
+        write_text_lf(manifest_path, json.dumps(manifest, indent=2))
+        return {
+            **manifest,
+            "status": "ok" if not readback_blockers else "BLOCK",
+            "manifest_path": str(manifest_path),
+            "blockers": readback_blockers,
+            "side_effect_level": "P2_local_file_write",
+            "can_promote_to_success": False,
+        }
+
+    target = normalize_remote_target(optional_string(arguments.get("target")))
+    ticket_path = optional_string(arguments.get("authorization_ticket_path"))
+    authorization = (
+        validate_authorization_ticket_scope(
+            ticket_path=ticket_path or "",
+            command_candidates=["vasp_materialize_input_bundle"],
+            target=target,
+            remote_paths=[requested_workdir],
+            resources=dict(arguments.get("resources") or {}),
+            expected_artifacts=list(VASP_INPUT_BUNDLE_FILES),
+            require_exact_command=False,
+        )
+        if ticket_path
+        else {"status": "missing", "blockers": ["authorization_ticket_required"]}
+    )
+    if authorization.get("status") != "authorized":
+        return remote_policy_block(
+            failure_class="authorization_required",
+            blocker="authorization_ticket_required"
+            if not authorization.get("blockers")
+            else str(authorization["blockers"][0]),
+            authorization=authorization,
+            remote_workdir=requested_workdir,
+            side_effect_level="P4_remote_file_write",
+        )
+
+    with tempfile.TemporaryDirectory(prefix="chem_compute_vasp_stage_") as temp_dir:
+        archive_path = Path(temp_dir) / "vasp_input_bundle.tgz"
+        with tarfile.open(archive_path, "w:gz") as archive:
+            for item in expected_files:
+                archive.add(
+                    source / str(item["relative_path"]),
+                    arcname=str(item["relative_path"]),
+                    recursive=False,
+                )
+        preflight_block, stage_transfer = _prepare_authorized_stage_transfer(
+            {**arguments, "remote_workdir": requested_workdir},
+            local_path=archive_path,
+            archive_name="vasp_input_bundle.tgz",
+            authorization=authorization,
+        )
+        if preflight_block or stage_transfer is None:
+            return preflight_block or remote_policy_block(
+                failure_class="remote_path_policy",
+                blocker="vasp_materialization_transfer_preflight_failed",
+                side_effect_level="P4_remote_file_write",
+            )
+        resolved_workdir = stage_transfer.resolved_workdir
+        remote_archive = stage_transfer.transfer.resolved_remote_path
+        mkdir_result = run_remote_process(
+            target=target,
+            remote_command="bash -lc "
+            + quote_linux(
+                "\n".join(
+                    [
+                        "set -euo pipefail",
+                        f"mkdir -p -- {quote_linux(posixpath.dirname(resolved_workdir.rstrip('/')) or '/')}",
+                        f"if [ -e {quote_linux(resolved_workdir)} ] || [ -L {quote_linux(resolved_workdir)} ]; then",
+                        "  printf 'vasp_materialization_block|destination_exists\\n' >&2",
+                        "  exit 73",
+                        "fi",
+                        f"mkdir -- {quote_linux(resolved_workdir)}",
+                    ]
+                )
+            ),
+            timeout_seconds=timeout_seconds,
+            tool_id="remote-vasp-materialization-mkdir",
+            side_effect_level="P4_remote_file_write",
+        )
+        put_result = (
+            _execute_remote_transfer_put(stage_transfer.transfer)
+            if mkdir_result.get("status") == "completed"
+            else {"status": "skipped"}
+        )
+        unpack_result = (
+            run_remote_process(
+                target=target,
+                remote_command="bash -lc "
+                + quote_linux(
+                    "\n".join(
+                        [
+                            "set -euo pipefail",
+                            f"tar -xzf {quote_linux(remote_archive)} -C {quote_linux(resolved_workdir)}",
+                            f"rm -f -- {quote_linux(remote_archive)}",
+                        ]
+                    )
+                ),
+                timeout_seconds=timeout_seconds,
+                tool_id="remote-vasp-materialization-unpack",
+                side_effect_level="P4_remote_file_write",
+            )
+            if put_result.get("status") == "completed"
+            else {"status": "skipped"}
+        )
+    readback_result = (
+        run_remote_process(
+            target=target,
+            remote_command="bash -lc "
+            + quote_linux(
+                _build_vasp_materialization_readback_command(resolved_workdir, expected_files)
+            ),
+            timeout_seconds=timeout_seconds,
+            tool_id="remote-vasp-materialization-readback",
+            side_effect_level="P3_remote_read",
+        )
+        if unpack_result.get("status") == "completed"
+        else {"status": "skipped"}
+    )
+    readback_files, readback_blockers = _parse_vasp_materialization_readback(
+        readback_result, expected_files
+    )
+    if mkdir_result.get("status") != "completed":
+        readback_blockers.append("vasp_materialization_destination_create_failed")
+    if put_result.get("status") != "completed":
+        readback_blockers.append("vasp_materialization_transfer_failed")
+    if unpack_result.get("status") != "completed":
+        readback_blockers.append("vasp_materialization_unpack_failed")
+    manifest = {
+        "contract_version": "chem_compute_vasp.remote_materialization.v1",
+        "backend": backend,
+        "source": str(source),
+        "remote_workdir": resolved_workdir,
+        "requested_remote_workdir": requested_workdir,
+        "files": readback_files,
+        "readback_verified": not readback_blockers,
+        "input_bundle_refs": refs,
+        "authorization": stage_transfer.authorization,
+        "mkdir_status": mkdir_result.get("status"),
+        "put_status": put_result.get("status"),
+        "unpack_status": unpack_result.get("status"),
+        "readback_status": readback_result.get("status"),
+        "materialization_performed": not readback_blockers,
+    }
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    write_text_lf(manifest_path, json.dumps(manifest, indent=2))
+    return {
+        **manifest,
+        "status": "ok" if not readback_blockers else "BLOCK",
+        "manifest_path": str(manifest_path),
+        "blockers": list(dict.fromkeys(readback_blockers)),
+        "mkdir_result": mkdir_result,
+        "put_result": put_result,
+        "unpack_result": unpack_result,
+        "readback_result": readback_result,
+        "side_effect_level": "P4_remote_file_write",
+        "can_promote_to_success": False,
+    }
 
 
 def remote_collect_gaussian_outputs(arguments: JsonDict) -> JsonDict:
@@ -13532,10 +14106,110 @@ def gaussian_bundle_stage_files(source: Path, *, recursive: bool) -> list[JsonDi
                 "name": item.name,
                 "relative_path": relative,
                 "source": str(item),
+                "byte_size": item.stat().st_size,
                 "sha256": file_sha256(item),
             }
         )
     return files
+
+
+def _gaussian_stage_readback_local(
+    destination: Path, expected_files: list[JsonDict]
+) -> tuple[list[JsonDict], list[str]]:
+    files: list[JsonDict] = []
+    blockers: list[str] = []
+    for expected in expected_files:
+        relative_path = str(expected["relative_path"]).replace("\\", "/")
+        path = destination / relative_path
+        expected_size = int(expected["byte_size"])
+        expected_sha256 = str(expected["sha256"])
+        exists = path.is_file()
+        actual_size = path.stat().st_size if exists else None
+        actual_sha256 = file_sha256(path) if exists else None
+        record = {
+            "name": Path(relative_path).name,
+            "relative_path": relative_path,
+            "path": str(path),
+            "byte_size": actual_size,
+            "sha256": actual_sha256,
+            "expected_byte_size": expected_size,
+            "expected_sha256": expected_sha256,
+        }
+        files.append(record)
+        if not exists:
+            blockers.append(f"remote_stage_file_missing:{relative_path}")
+        elif actual_size != expected_size:
+            blockers.append(f"remote_stage_byte_size_mismatch:{relative_path}")
+        elif actual_sha256 != expected_sha256:
+            blockers.append(f"remote_stage_sha256_mismatch:{relative_path}")
+    return files, list(dict.fromkeys(blockers))
+
+
+def _build_gaussian_stage_readback_command(
+    remote_workdir: str, expected_files: list[JsonDict]
+) -> str:
+    names = " ".join(quote_linux(str(item["relative_path"])) for item in expected_files)
+    return "\n".join(
+        [
+            "set -euo pipefail",
+            f"cd -- {quote_linux(remote_workdir)}",
+            "for relative_path in " + names + "; do",
+            '  if [ ! -f "$relative_path" ]; then',
+            "    printf 'gaussian_stage_readback_block|missing|%s\\n' \"$relative_path\" >&2",
+            "    exit 74",
+            "  fi",
+            '  byte_size=$(wc -c < "$relative_path" | tr -d "[:space:]")',
+            "  content_sha256=$(sha256sum -- \"$relative_path\" | awk '{print $1}')",
+            '  printf "%s\\t%s\\t%s\\n" "$relative_path" "$byte_size" "$content_sha256"',
+            "done",
+        ]
+    )
+
+
+def _parse_gaussian_stage_readback(
+    result: JsonDict, expected_files: list[JsonDict]
+) -> tuple[list[JsonDict], list[str]]:
+    expected = {str(item["relative_path"]).replace("\\", "/"): item for item in expected_files}
+    files: list[JsonDict] = []
+    blockers: list[str] = []
+    if result.get("status") not in {"completed", "ok"}:
+        blockers.append("remote_stage_readback_failed")
+    for raw_line in str(result.get("stdout") or "").splitlines():
+        parts = raw_line.split("\t")
+        if len(parts) != 3:
+            continue
+        relative_path, raw_size, actual_sha256 = parts
+        relative_path = relative_path.replace("\\", "/")
+        if relative_path not in expected:
+            blockers.append(f"remote_stage_readback_unexpected_file:{relative_path}")
+            continue
+        try:
+            byte_size = int(raw_size)
+        except ValueError:
+            blockers.append(f"remote_stage_readback_invalid_size:{relative_path}")
+            continue
+        item = expected[relative_path]
+        expected_size = int(item["byte_size"])
+        expected_sha256 = str(item["sha256"])
+        files.append(
+            {
+                "name": Path(relative_path).name,
+                "relative_path": relative_path,
+                "byte_size": byte_size,
+                "sha256": actual_sha256,
+                "expected_byte_size": expected_size,
+                "expected_sha256": expected_sha256,
+            }
+        )
+        if byte_size != expected_size:
+            blockers.append(f"remote_stage_byte_size_mismatch:{relative_path}")
+        if actual_sha256 != expected_sha256:
+            blockers.append(f"remote_stage_sha256_mismatch:{relative_path}")
+    observed = {str(item["relative_path"]) for item in files}
+    for relative_path in expected:
+        if relative_path not in observed:
+            blockers.append(f"remote_stage_file_missing:{relative_path}")
+    return files, list(dict.fromkeys(blockers))
 
 
 def gaussian_artifact_role(name: str) -> str:

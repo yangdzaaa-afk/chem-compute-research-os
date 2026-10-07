@@ -1,5 +1,34 @@
 # Task Log
 
+## TASK-0232 VASP slab + adsorption real-output qualification slice
+
+- 状态：源码闭环切片完成；R-05 总项仍未关闭，集群真实作业、远端收集和科学资格证据仍待单独验证。
+- 实现：新增独立的真实输出目录读取路径，读取 `OUTCAR`、`vasprun.xml`、`POSCAR`、`CONTCAR`，逐文件记录大小和 SHA-256，检查 OUTCAR/vasprun 能量一致性、离子收敛、最大力、最终结构哈希和原子数；新增三套输出的吸附能分析，要求 clean slab、isolated adsorbate、slab + adsorbate 三者都通过后才计算 `E_ads = E_slab_adsorbate - E_slab - E_adsorbate`；新增 `vasp_real_adsorption_qualify` MCP 工具入口。
+- 验证：`TEST-0828` 的 11 个聚焦测试通过；VASP MCP 工具目录新进程发现测试通过；Ruff、Python 编译、仓库契约和 `git diff --check` 通过。
+- 后续修复：远端 VASP artifact 收集现在会在下载后逐文件调用受控远端 SHA-256 读取，并与本地文件哈希比较；远端哈希读取失败或不一致时返回 `BLOCK`，不写入可用 `artifact_manifest.json`。授权模拟下“一致通过”和“不一致阻断”两个聚焦测试通过；本机环境缺少正式证据根时，生产授权测试按预期在副作用前拒绝。
+- 后续修复：集群 VASP 版本探测改为模块加载失败立即返回失败，不再把模块错误吞掉后继续查找可执行文件；同步本机安装副本后，新进程在 `yzw-cluster` 上确认 `VASP/6.2.1` 提供 `/opt/pub/softwares/vasp.6.2.1/bin/vasp_std`。聚焦回归测试和安装 parity 通过。
+- 边界：只读探测确认 `yzw-cluster`、Slurm 分区和 VASP 模块可用；同一历史项目的 clean slab 和 slab+adsorbate 结果均有 `EDIFF was not reached`，不能作为三套科学参考态。未提交任何 VASP 作业，也未写远端目录。R-05 总项仍未关闭。
+- 证据边界：本次测试使用临时目录中的受控输出样本，证明“真实输出格式读取、哈希绑定和失败阻断”路径可用，但不是集群作业证据。结果证据上限保持 `remote_receipt` / `engineering_validation`，`publication_ready=false`，不允许 claim-release。
+- 既有失败：完整 VASP 包回归中有 10 个失败，均来自本轮之前的 NEB 授权根测试和 VASP product-evidence fixture 未补 `potcar_content_sha256` / `potcar_byte_length` 字段；本轮没有修改这些无关路径。
+
+## R-01.1 多项目会话授权目录隔离
+
+- 状态：已完成；重启后的 Codex/MCP 宿主已确认不再继承旧的 `D:\SYSTEM\Desktop\tmp\zrt` 路径。
+- 修复：安装器拒绝把 `-EvidenceRoot` 或 `-AuthorizationTicketRoot` 嵌入全局安装；项目级授权和证据目录继续由当前项目会话提供。
+- 验证：安装器与项目隔离测试 `15 passed`；PowerShell safety check、Ruff、编译通过；安装副本同步时 `config_updated=false`，runtime parity 为 `status=match`。
+- 边界：已运行的旧 MCP 进程仍需重启后才会读取新配置；B 盘已有证据未删除，未执行远端或科研计算。
+- 追加验证（2026-10-05）：清理了 Windows 用户环境变量 CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT 和备用 on-demand-mcp.toml 的固定路径；源码与已安装副本各自启动两个新进程，项目 A/B 均生成各自的 .chem-compute\evidence\authorization_tickets，未继承 zrt。旧 MCP 进程仍需重启。
+- 收尾验证（2026-10-05）：重启后通过当前 chem-compute 路由查询两个不同项目的授权配置，均按项目目录返回独立的 .chem-compute\\evidence\\authorization_tickets，未出现 zrt；旧宿主残留问题已关闭。
+
+## TASK-0231 Gaussian approved-input materialization and remote readback
+
+- 状态：已完成本项输入传输验证；不代表 Gaussian 运行或科学资格通过。
+- 实现：最终渲染的 `input.gjf` 与最终输入批准清单绑定；本机在隔离目录原子写入并逐字节读回；远端 staging 拒绝已有目标目录，解包后逐个读回相对路径、字节数和 SHA-256，任一缺失或不一致即返回 `BLOCK`。
+- 验证：`TEST-0822` 记录 `25 passed` 的本机/模拟传输工程验证；`TEST-0827` 记录当前源码新进程通过有效票据在 `yzw-cluster` 的真实上传和逐文件读回，远端 `input.gjf` 为 145 字节，SHA-256 为 `45d0138ac316c4c1a221445ef47c268960285b6bc6a0bfa09b819245650d350f`；外部执行记录已写入票据旁的 `.execution.jsonl`。
+- 远端范围：只写入 `/home/gengzi/yzw/gaussian/projects/chem_compute_r04_gaussian_20261005`，当前目录只包含 `input.gjf`；没有启动 Gaussian，没有提交调度作业，也没有使用通用 shell 绕过受控传输。
+- 证据位置：`B:\Chem_Compute\evidence\TASK-0231\r04_gaussian_20261005\remote_stage_manifest_v2.json`、`B:\Chem_Compute\evidence\TASK-0231\r04_gaussian_20261005\remote_tree_response_v2.json`、`B:\Chem_Compute\evidence\authorization_tickets\auth.task-0231-gaussian-project-20261005-v2.execution.jsonl`。
+- 科学边界：本项只证明批准输入字节的本机物化、远端 staging/readback 和记录闭环，不证明 Gaussian 输出解析、科学资格、报告、claim-release 或生产可用性。
+
 ## TASK-0212 VASP POTCAR byte-binding and local materialization checkpoint
 
 - Status: completed as local engineering validation; no real compute, remote action, or installed runtime was used.

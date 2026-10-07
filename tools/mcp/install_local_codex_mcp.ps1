@@ -15,6 +15,10 @@ $ErrorActionPreference = "Stop"
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false, $true)
 $EmptySha256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 
+if ($EvidenceRoot -or $AuthorizationTicketRoot) {
+    throw "EvidenceRoot and AuthorizationTicketRoot are project-scoped and cannot be embedded in the global Chem MCP installation. Configure them in the active project session instead."
+}
+
 if (-not $RepoRoot) {
     $RepoRoot = (Resolve-Path -LiteralPath (Join-Path -Path $PSScriptRoot -ChildPath "..\..")).Path
 }
@@ -191,13 +195,9 @@ function Resolve-LocalProtocolPython {
 function New-ChemMcpWrapperContent {
     param(
         [string]$ServerArgument,
-        [string]$ProtocolPythonExe,
-        [string]$ConfiguredEvidenceRoot = "",
-        [string]$ConfiguredAuthorizationTicketRoot = ""
+        [string]$ProtocolPythonExe
     )
     $configuredProtocolPython = $ProtocolPythonExe.Replace("'", "''")
-    $configuredEvidenceRoot = $ConfiguredEvidenceRoot.Replace("'", "''")
-    $configuredAuthorizationTicketRoot = $ConfiguredAuthorizationTicketRoot.Replace("'", "''")
     return @"
 `$ErrorActionPreference = "Stop"
 
@@ -222,12 +222,6 @@ if (`$InstalledPackageRoots.Count -eq 0) {
 }
 `$env:CHEM_COMPUTE_INSTALL_ROOT = `$RuntimeRoot
 `$env:PYTHONPATH = (@(`$InstalledPackageRoots) + `$RuntimeRoot) -join [System.IO.Path]::PathSeparator
-if ('$configuredEvidenceRoot') {
-    `$env:CHEM_COMPUTE_EVIDENCE_ROOT = '$configuredEvidenceRoot'
-}
-if ('$configuredAuthorizationTicketRoot') {
-    `$env:CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT = '$configuredAuthorizationTicketRoot'
-}
 
 `$ConfiguredProtocolPython = '$configuredProtocolPython'
 `$PythonCandidates = @()
@@ -382,36 +376,6 @@ if ($ExpectedConfigSha256) {
     }
 }
 
-$ConfiguredAuthorizationTicketRoot = ""
-$ConfiguredEvidenceRoot = ""
-if ($EvidenceRoot) {
-    $ConfiguredEvidenceRoot = [System.IO.Path]::GetFullPath($EvidenceRoot)
-    if (-not (Test-Path -LiteralPath $ConfiguredEvidenceRoot -PathType Container)) {
-        throw "Evidence root must be an existing directory: $ConfiguredEvidenceRoot"
-    }
-    $evidenceRootItem = Get-Item -LiteralPath $ConfiguredEvidenceRoot -Force
-    if ($evidenceRootItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
-        throw "Evidence root must not be a reparse point: $ConfiguredEvidenceRoot"
-    }
-}
-if ($AuthorizationTicketRoot) {
-    if (-not $EvidenceRoot) {
-        throw "Authorization ticket root requires an explicit EvidenceRoot so project roots cannot be shared accidentally"
-    }
-    $ConfiguredAuthorizationTicketRoot = [System.IO.Path]::GetFullPath($AuthorizationTicketRoot)
-    if (-not (Test-Path -LiteralPath $ConfiguredAuthorizationTicketRoot -PathType Container)) {
-        throw "Authorization ticket root must be an existing directory: $ConfiguredAuthorizationTicketRoot"
-    }
-    $authorizationRootItem = Get-Item -LiteralPath $ConfiguredAuthorizationTicketRoot -Force
-    if ($authorizationRootItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
-        throw "Authorization ticket root must not be a reparse point: $ConfiguredAuthorizationTicketRoot"
-    }
-    $evidenceRootPrefix = $ConfiguredEvidenceRoot.TrimEnd('\') + '\'
-    if (-not $ConfiguredAuthorizationTicketRoot.StartsWith($evidenceRootPrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
-        throw "Authorization ticket root must be inside EvidenceRoot: $ConfiguredAuthorizationTicketRoot"
-    }
-}
-
 [System.IO.Directory]::CreateDirectory($CodexMcpRoot) | Out-Null
 [System.IO.Directory]::CreateDirectory($RuntimeRoot) | Out-Null
 Remove-LegacyBridgeLayout -Root $RuntimeRoot
@@ -456,7 +420,7 @@ $WrapperProtocolPythonExe = Resolve-LocalProtocolPython -ExplicitPath $ProtocolP
 
 foreach ($server in $AllServers) {
     $serverArgument = Get-ChemMcpServerArgument -ServerName $server.Name -ExplicitArgument $server.Argument
-    $wrapperContent = New-ChemMcpWrapperContent -ServerArgument $serverArgument -ProtocolPythonExe $WrapperProtocolPythonExe -ConfiguredEvidenceRoot $ConfiguredEvidenceRoot -ConfiguredAuthorizationTicketRoot $ConfiguredAuthorizationTicketRoot
+    $wrapperContent = New-ChemMcpWrapperContent -ServerArgument $serverArgument -ProtocolPythonExe $WrapperProtocolPythonExe
     Write-Utf8Document -Path (Join-Path -Path $CodexMcpRoot -ChildPath $server.Script) -Text $wrapperContent
     Write-Utf8Document -Path (Join-Path -Path $RuntimeWrappers -ChildPath $server.Script) -Text $wrapperContent
 }
@@ -495,16 +459,6 @@ if ($UpdateConfig) {
         $escapedPython = $ProtocolPythonExe.Replace("'", "''")
         $escapedServer = $serverScriptPath.Replace("'", "''")
         $escapedPythonPath = $configPythonPath.Replace("'", "''")
-        $authorizationTicketRootLine = ""
-        $evidenceRootLine = ""
-        if ($ConfiguredEvidenceRoot) {
-            $escapedEvidenceRoot = $ConfiguredEvidenceRoot.Replace("'", "''")
-            $evidenceRootLine = "CHEM_COMPUTE_EVIDENCE_ROOT = '$escapedEvidenceRoot'`n"
-        }
-        if ($ConfiguredAuthorizationTicketRoot) {
-            $escapedAuthorizationTicketRoot = $ConfiguredAuthorizationTicketRoot.Replace("'", "''")
-            $authorizationTicketRootLine = "CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT = '$escapedAuthorizationTicketRoot'`n"
-        }
         $block = @"
 
 [mcp_servers.$name]
@@ -517,8 +471,6 @@ tool_timeout_sec = 300
 [mcp_servers.$name.env]
 CHEM_COMPUTE_INSTALL_ROOT = '$RuntimeRoot'
 PYTHONPATH = '$escapedPythonPath'
-$evidenceRootLine
-$authorizationTicketRootLine
 "@
         $configText += $block
     }

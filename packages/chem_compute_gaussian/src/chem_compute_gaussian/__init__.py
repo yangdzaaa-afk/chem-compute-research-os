@@ -6,6 +6,7 @@ from chem_compute_gaussian.execution_preview import (
 )
 from chem_compute_gaussian.final_input_approval import (
     validate_gaussian_final_input_approval,
+    validate_gaussian_rendered_final_input_approval,
 )
 from chem_compute_gaussian.input_preview import (
     GaussianGjfRenderingReceipt,
@@ -14,6 +15,13 @@ from chem_compute_gaussian.input_preview import (
     GaussianResourceDirective,
     build_gaussian_input_preview,
     render_gaussian_gjf_preview,
+)
+from chem_compute_gaussian.materialization import (
+    GAUSSIAN_FINAL_INPUT_MATERIALIZATION_CONTRACT_VERSION,
+    GaussianInputMaterializationReceipt,
+    GaussianInputMaterializationRequest,
+    GaussianMaterializedInputFile,
+    materialize_gaussian_final_input,
 )
 from chem_compute_gaussian.molecule_ops import (
     GaussianBoundaryError,
@@ -78,6 +86,7 @@ from chem_compute_gaussian.thermochemistry_evidence import (
 __all__ = [
     "GAUSSIAN_CHECKPOINT_POSTPROCESS_CAPABILITY_ID",
     "GAUSSIAN_CHECKPOINT_POSTPROCESS_CONTRACT_VERSION",
+    "GAUSSIAN_FINAL_INPUT_MATERIALIZATION_CONTRACT_VERSION",
     "GAUSSIAN_THERMOCHEMISTRY_EVIDENCE_CONTRACT_VERSION",
     "GaussianBoundaryError",
     "GaussianCubeProperty",
@@ -87,9 +96,12 @@ __all__ = [
     "GaussianForbiddenSideEffectError",
     "GaussianGjfRenderingReceipt",
     "GaussianGjfRenderingRequest",
+    "GaussianInputMaterializationReceipt",
+    "GaussianInputMaterializationRequest",
     "GaussianInputPreviewPackage",
     "GaussianJobType",
     "GaussianLocalPreflightPackage",
+    "GaussianMaterializedInputFile",
     "GaussianMoleculePreview",
     "GaussianMoleculePreviewRequest",
     "GaussianParsedOutputPackage",
@@ -128,8 +140,10 @@ __all__ = [
     "dispatch_gaussian_postprocess_node",
     "evaluate_gaussian_local_preflight",
     "finalize_gaussian_thermochemistry_evidence_document",
+    "materialize_gaussian_final_input",
     "parse_gaussian_log_fixture",
     "render_gaussian_gjf_preview",
     "validate_gaussian_final_input_approval",
+    "validate_gaussian_rendered_final_input_approval",
 ]
 __version__ = "0.1.0"

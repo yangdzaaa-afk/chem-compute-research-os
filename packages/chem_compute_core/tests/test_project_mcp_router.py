@@ -389,6 +389,64 @@ def test_source_entrypoint_configures_one_persistent_authority_profile(
         mcp_server.configure_task_authority_resolver(None)
 
 
+def test_source_entrypoint_derives_project_scoped_authority_without_global_roots(
+    monkeypatch, tmp_path: Path
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    import execution_authority
+
+    project_a = tmp_path / "project-a"
+    project_b = tmp_path / "project-b"
+    project_a.mkdir()
+    project_b.mkdir()
+    for project in (project_a, project_b):
+        monkeypatch.chdir(project)
+        monkeypatch.delenv("CHEM_COMPUTE_AUTHORITY_DB", raising=False)
+        monkeypatch.delenv("CHEM_COMPUTE_EVIDENCE_ROOT", raising=False)
+        monkeypatch.delenv("CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT", raising=False)
+        monkeypatch.delenv("CHEM_COMPUTE_PROJECT_ROOT", raising=False)
+        mcp_server.configure_decision_authority_resolver(None)
+        mcp_server.configure_task_authority_resolver(None)
+        mcp_server._configure_persistent_authority_from_environment()
+        resolver = execution_authority.configured_decision_authority_resolver()
+        task_resolver = execution_authority.configured_task_authority_resolver()
+        expected = (
+            project / ".chem-compute" / "evidence" / "decision_records" / "authority.sqlite3"
+        ).resolve()
+        assert resolver is not None
+        assert task_resolver is not None
+        assert resolver.store is task_resolver.store
+        assert resolver.store.database_path == expected
+    assert project_a / ".chem-compute" / "evidence" != project_b / ".chem-compute" / "evidence"
+    try:
+        assert (project_a / ".chem-compute" / "evidence" / "decision_records" / "authority.sqlite3").exists()
+        assert (project_b / ".chem-compute" / "evidence" / "decision_records" / "authority.sqlite3").exists()
+    finally:
+        mcp_server.configure_decision_authority_resolver(None)
+        mcp_server.configure_task_authority_resolver(None)
+
+
+def test_source_entrypoint_keeps_partial_global_authority_configuration_fail_closed(
+    monkeypatch, tmp_path: Path
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    import execution_authority
+
+    evidence_root = tmp_path / "evidence"
+    evidence_root.mkdir()
+    monkeypatch.setenv("CHEM_COMPUTE_EVIDENCE_ROOT", str(evidence_root))
+    monkeypatch.delenv("CHEM_COMPUTE_AUTHORITY_DB", raising=False)
+    mcp_server.configure_decision_authority_resolver(None)
+    mcp_server.configure_task_authority_resolver(None)
+    try:
+        mcp_server._configure_persistent_authority_from_environment()
+        assert execution_authority.configured_decision_authority_resolver() is None
+        assert execution_authority.configured_task_authority_resolver() is None
+    finally:
+        mcp_server.configure_decision_authority_resolver(None)
+        mcp_server.configure_task_authority_resolver(None)
+
+
 def test_compute_router_strips_decision_context_before_target_handler(monkeypatch) -> None:
     mcp_server = load_chem_mcp_server()
     calls: list[dict[str, object]] = []

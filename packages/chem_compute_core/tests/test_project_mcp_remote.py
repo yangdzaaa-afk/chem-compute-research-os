@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import hashlib
 import importlib
 import io
 import json
+import os
 import sys
 import tarfile
 import warnings
@@ -34,6 +36,12 @@ def write_remote_scope_ticket(
         f"stage_vasp_input_bundle remote_workdir={remote_scope}*",
     ]
     artifacts = expected_artifacts or ["INCAR", "KPOINTS", "POSCAR", "POTCAR", "OUTCAR"]
+    ticket_root = path.parent.resolve()
+    policy_digest = hashlib.sha256(os.path.normcase(str(ticket_root)).encode("utf-8")).hexdigest()[
+        :16
+    ]
+    os.environ["CHEM_COMPUTE_EVIDENCE_ROOT"] = str(ticket_root)
+    os.environ["CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT"] = str(ticket_root)
     path.write_text(
         "\n".join(
             [
@@ -50,6 +58,8 @@ def write_remote_scope_ticket(
                 f"stop_condition: stop if path outside {remote_scope}",
                 "created_at: '2026-07-09T00:00:00Z'",
                 f"expires_at: '{expires_at}'",
+                f"ticket_root: {ticket_root}",
+                f"ticket_root_policy_id: authorization-ticket-root.v1:{policy_digest}",
                 "",
             ]
         ),
@@ -74,6 +84,34 @@ def assert_guarded_remote_probe_command(command: str, workdir: str) -> None:
     assert "'/home/gengzi/yzw'" in command
     assert f"'{workdir}'" in command
     assert command.endswith("'hostname'")
+
+
+def test_vasp_remote_version_smoke_fails_closed_on_module_load() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    from servers import vasp
+
+    calls: list[dict[str, Any]] = []
+
+    def fake_run_remote_process(**kwargs: Any) -> dict[str, Any]:
+        calls.append(kwargs)
+        return {"status": "completed", "stdout": "", "stderr": "module missing", "exit_code": 1}
+
+    original = vasp.run_remote_process
+    vasp.run_remote_process = fake_run_remote_process
+    try:
+        payload = vasp.vasp_remote_version_smoke(
+            {"target": "yzw-cluster", "module": "VASP/6.2.1", "executable": "vasp_std"}
+        )
+    finally:
+        vasp.run_remote_process = original
+
+    command = calls[0]["remote_command"]
+    assert "module load" in command
+    assert "VASP/6.2.1" in command
+    assert "|| true" not in command
+    assert "command -v" in command
+    assert "vasp_std" in command
+    assert payload["exit_code"] == 1
 
 
 def test_remote_node_status_marks_fixture_idle_all_cpus_free_as_full_node_eligible() -> None:
@@ -3230,6 +3268,87 @@ def test_remote_stage_gaussian_bundle_requires_authorization_before_remote_write
     assert payload["authorization"]["status"] == "missing"
     assert remote_calls == []
     assert payload["can_promote_to_success"] is False
+
+
+def test_local_stage_gaussian_bundle_records_byte_and_hash_readback(tmp_path: Path) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    input_path = bundle / "input.gjf"
+    input_path.write_text("#p hf/sto-3g sp\n", encoding="utf-8")
+    destination = tmp_path / "staged"
+
+    payload = chem_mcp_server.remote_stage_gaussian_bundle(
+        {
+            "backend": "local",
+            "local_bundle_dir": str(bundle),
+            "remote_workdir": str(destination),
+            "manifest_path": str(tmp_path / "stage-manifest.json"),
+        }
+    )
+
+    assert payload["status"] == "ok"
+    assert payload["readback_verified"] is True
+    record = next(item for item in payload["files"] if item["relative_path"] == "input.gjf")
+    assert record["byte_size"] == input_path.stat().st_size
+    assert record["expected_byte_size"] == input_path.stat().st_size
+    assert record["sha256"] == chem_mcp_server.file_sha256(input_path)
+    assert record["expected_sha256"] == record["sha256"]
+
+
+def test_local_stage_gaussian_bundle_does_not_overwrite_existing_directory(
+    tmp_path: Path,
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    (bundle / "input.gjf").write_text("new\n", encoding="utf-8")
+    destination = tmp_path / "staged"
+    destination.mkdir()
+    marker = destination / "keep.txt"
+    marker.write_text("keep", encoding="utf-8")
+
+    payload = chem_mcp_server.remote_stage_gaussian_bundle(
+        {
+            "backend": "local",
+            "local_bundle_dir": str(bundle),
+            "remote_workdir": str(destination),
+        }
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert "remote_stage_destination_exists" in payload["blockers"]
+    assert marker.read_text(encoding="utf-8") == "keep"
+    assert not (destination / "input.gjf").exists()
+
+
+def test_gaussian_stage_readback_blocks_size_and_hash_mismatch(tmp_path: Path) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    expected = [
+        {
+            "relative_path": "input.gjf",
+            "byte_size": 12,
+            "sha256": "a" * 64,
+        }
+    ]
+    files, blockers = chem_mcp_server._parse_gaussian_stage_readback(
+        {
+            "status": "completed",
+            "stdout": "input.gjf\t13\t" + "b" * 64 + "\n",
+        },
+        expected,
+    )
+
+    assert files[0]["expected_byte_size"] == 12
+    assert files[0]["expected_sha256"] == "a" * 64
+    assert "remote_stage_byte_size_mismatch:input.gjf" in blockers
+    assert "remote_stage_sha256_mismatch:input.gjf" in blockers
 
 
 def test_remote_collect_gaussian_outputs_expands_default_remote_globs(
