@@ -3258,6 +3258,12 @@ def _project_facade_resolve_local_path(
     text = optional_string(value)
     if not text:
         return None, None
+    if os.name == "nt" and text.startswith("/") and not Path(text).is_absolute():
+        return None, {
+            "status": "blocked",
+            "blockers": [f"{field}_posix_path_forbidden"],
+            "message": f"{field} 不能把远端 POSIX 绝对路径当作本机 Windows 路径。",
+        }
     path = Path(text).expanduser()
     if ".." in path.parts:
         return None, {
@@ -3293,6 +3299,8 @@ def _project_facade_normalize_local_arguments(
         "local_dir",
         "local_bundle_dir",
     )
+    if backend == "local":
+        path_fields = (*path_fields, "remote_workdir")
 
     def normalize_fields(
         values: object,
@@ -4474,7 +4482,7 @@ def chem_compute_project_collect(arguments: JsonDict) -> JsonDict:
         "remote_workdir": remote_workdir,
         "local_dir": str(local_dir),
         "artifact_names": [str(item) for item in arguments.get("artifact_names") or []],
-        "dry_run": bool(arguments.get("dry_run", True)),
+        "dry_run": _project_facade_dry_run(arguments),
         "execute": bool(arguments.get("execute", False)),
     }
     for key in ("project_lease_path", "lease_id"):

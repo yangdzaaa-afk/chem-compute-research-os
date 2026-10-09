@@ -3183,6 +3183,153 @@ def test_compute_router_project_submit_and_collect_hide_internal_fields(tmp_path
     assert "execution_binding" not in collect
 
 
+def test_compute_router_project_vasp_collect_execute_does_not_default_to_dry_run(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    delegated: list[dict[str, object]] = []
+
+    def fake_collect(arguments: dict[str, object]) -> dict[str, object]:
+        delegated.append(arguments)
+        return {
+            "status": "ok",
+            "side_effects_executed": False,
+            "mutating_side_effects_executed": False,
+        }
+
+    monkeypatch.setattr(mcp_server, "chem_compute_real_run_collect", fake_collect)
+
+    result = mcp_server.chem_compute_project_collect(
+        {
+            "project_root": str(project_root),
+            "task_id": "vasp-collect-execute",
+            "engine": "vasp",
+            "backend": "local",
+            "execute": True,
+        }
+    )
+
+    assert result["status"] == "ok"
+    assert result["execute_requested"] is True
+    assert delegated[0]["dry_run"] is False
+
+    explicit_preview = mcp_server.chem_compute_project_collect(
+        {
+            "project_root": str(project_root),
+            "task_id": "vasp-collect-preview",
+            "engine": "vasp",
+            "backend": "local",
+            "dry_run": True,
+            "execute": True,
+        }
+    )
+
+    assert explicit_preview["status"] == "ok"
+    assert delegated[1]["dry_run"] is True
+
+
+def test_compute_router_project_local_collect_rejects_source_outside_project(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+
+    monkeypatch.setattr(
+        mcp_server,
+        "chem_compute_real_run_collect",
+        lambda arguments: pytest.fail("local source outside project must be rejected"),
+    )
+
+    result = mcp_server.chem_compute_project_collect(
+        {
+            "project_root": str(project_root),
+            "task_id": "local-collect-boundary",
+            "engine": "vasp",
+            "backend": "local",
+            "remote_workdir": str(outside),
+            "execute": True,
+        }
+    )
+
+    assert result["status"] == "blocked"
+    assert result["execution_allowed"] is False
+    assert result["blockers"] == ["remote_workdir_outside_project"]
+
+
+def test_compute_router_project_remote_collect_preserves_posix_source_path(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    delegated: list[dict[str, object]] = []
+
+    def fake_collect(arguments: dict[str, object]) -> dict[str, object]:
+        delegated.append(arguments)
+        return {"status": "planned", "side_effects_executed": False}
+
+    monkeypatch.setattr(mcp_server, "chem_compute_real_run_collect", fake_collect)
+
+    result = mcp_server.chem_compute_project_collect(
+        {
+            "project_root": str(project_root),
+            "task_id": "remote-collect-posix",
+            "engine": "vasp",
+            "backend": "remote",
+            "remote_workdir": "/scratch/project/remote-collect-posix",
+            "execute": False,
+        }
+    )
+
+    assert result["status"] == "planned"
+    assert delegated[0]["remote_workdir"] == "/scratch/project/remote-collect-posix"
+
+
+def test_compute_router_project_local_collect_rejects_source_symlink_escape(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    source_link = project_root / "source-link"
+    try:
+        source_link.symlink_to(outside, target_is_directory=True)
+    except OSError as exc:
+        pytest.skip(f"directory symlinks unavailable: {exc}")
+
+    monkeypatch.setattr(
+        mcp_server,
+        "chem_compute_real_run_collect",
+        lambda arguments: pytest.fail("local source symlink escape must be rejected"),
+    )
+
+    result = mcp_server.chem_compute_project_collect(
+        {
+            "project_root": str(project_root),
+            "task_id": "local-collect-symlink",
+            "engine": "gaussian",
+            "backend": "local",
+            "remote_workdir": str(source_link),
+            "execute": True,
+        }
+    )
+
+    assert result["status"] == "blocked"
+    assert result["execution_allowed"] is False
+    assert result["blockers"] == ["remote_workdir_outside_project"]
+
+
 def test_compute_router_real_run_preflight_and_submit_facades_preserve_boundaries(
     tmp_path: Path,
 ) -> None:
