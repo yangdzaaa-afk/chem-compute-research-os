@@ -2548,6 +2548,232 @@ def test_compute_router_project_facade_defaults_to_current_workspace(
     assert result["side_effects_executed"] is False
 
 
+def test_compute_router_project_structure_prepare_uses_real_task_family_preflight(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    structure_dir = project_root / "inputs"
+    project_root.mkdir()
+    write_adsorption_vasp_input_set(structure_dir)
+    delegated: list[dict[str, object]] = []
+    original_delegate = mcp_server.lifecycle_delegate_tool
+
+    def capture_delegate(**kwargs):
+        delegated.append(kwargs)
+        return original_delegate(**kwargs)
+
+    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", capture_delegate)
+
+    result = mcp_server.chem_compute_project_prepare(
+        {
+            "project_root": str(project_root),
+            "task_id": "structure-adsorption-01",
+            "engine": "structure",
+            "backend": "local",
+            "task_family": "adsorption",
+            "structure_path": str(structure_dir / "POSCAR"),
+            "preflight_arguments": {
+                "adsorbate_indices": [2],
+                "slab_indices": [0, 1],
+                "potcar_path": str(structure_dir / "POTCAR"),
+                "min_adsorbate_height": 1.0,
+                "min_adsorbate_slab_distance": 1.0,
+                "min_lateral_image_distance": 6.0,
+                "min_vacuum_thickness": 10.0,
+            },
+        }
+    )
+
+    assert result["status"] == "ok", result
+    assert result["execution_allowed"] is False
+    assert delegated[0]["server"] == "structure"
+    assert delegated[0]["tool"] == "structure_scientific_preflight_by_task_family"
+    assert delegated[0]["arguments"] == {
+        "task_family": "adsorption",
+        "structure_path": str((structure_dir / "POSCAR").resolve()),
+        "potcar_path": str((structure_dir / "POTCAR").resolve()),
+        "adsorbate_indices": [2],
+        "slab_indices": [0, 1],
+        "min_adsorbate_height": 1.0,
+        "min_adsorbate_slab_distance": 1.0,
+        "min_lateral_image_distance": 6.0,
+        "min_vacuum_thickness": 10.0,
+    }
+
+
+def test_compute_router_project_structure_prepare_rejects_nested_potcar_path_outside_project(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    structure_dir = project_root / "inputs"
+    outside_dir = tmp_path / "outside"
+    project_root.mkdir()
+    write_adsorption_vasp_input_set(structure_dir)
+    outside_dir.mkdir()
+    outside_potcar = outside_dir / "POTCAR"
+    outside_potcar.write_text("outside", encoding="utf-8")
+
+    monkeypatch.setattr(
+        mcp_server,
+        "lifecycle_delegate_tool",
+        lambda **kwargs: pytest.fail("nested potcar path escape must be rejected"),
+    )
+
+    result = mcp_server.chem_compute_project_prepare(
+        {
+            "project_root": str(project_root),
+            "task_id": "structure-potcar-boundary",
+            "engine": "structure",
+            "backend": "local",
+            "task_family": "adsorption",
+            "structure_path": str(structure_dir / "POSCAR"),
+            "preflight_arguments": {
+                "adsorbate_indices": [2],
+                "slab_indices": [0, 1],
+                "potcar_path": str(outside_potcar),
+            },
+        }
+    )
+
+    assert result["status"] == "blocked"
+    assert result["execution_allowed"] is False
+    assert result["blockers"] == ["potcar_path_outside_project"]
+
+
+def test_compute_router_project_structure_prepare_projects_invalid_preflight_without_execution(
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    structure_dir = project_root / "inputs"
+    project_root.mkdir()
+    write_adsorption_vasp_input_set(structure_dir)
+
+    result = mcp_server.chem_compute_project_prepare(
+        {
+            "project_root": str(project_root),
+            "task_id": "structure-adsorption-invalid",
+            "engine": "structure",
+            "backend": "local",
+            "task_family": "adsorption",
+            "structure_path": str(structure_dir / "POSCAR"),
+            "preflight_arguments": {
+                "adsorbate_indices": [2],
+                "slab_indices": [0, 1],
+                "potcar_path": str(structure_dir / "POTCAR"),
+                "min_adsorbate_height": 3.0,
+                "min_adsorbate_slab_distance": 3.0,
+                "min_lateral_image_distance": 6.0,
+                "min_vacuum_thickness": 10.0,
+            },
+        }
+    )
+
+    assert result["status"] == "invalid"
+    assert result["execution_allowed"] is False
+    assert result["execution_performed"] is False
+    assert result["side_effects_executed"] is False
+    assert result["mutating_side_effects_executed"] is False
+    assert result["can_promote_to_success"] is False
+
+
+def test_compute_router_project_remote_prepare_preserves_remote_campaign_root(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    delegated: list[dict[str, object]] = []
+
+    def fake_preflight(arguments: dict[str, object]) -> dict[str, object]:
+        delegated.append(arguments)
+        return {"status": "planned", "side_effects_executed": False}
+
+    monkeypatch.setattr(mcp_server, "chem_compute_real_run_preflight", fake_preflight)
+
+    result = mcp_server.chem_compute_project_prepare(
+        {
+            "project_root": str(project_root),
+            "task_id": "remote-campaign-root",
+            "engine": "vasp",
+            "backend": "remote",
+            "target": "yzw-cluster",
+            "campaign_root": "/home/gengzi/apps/vasp/projects/campaign",
+            "execute": False,
+        }
+    )
+
+    assert result["status"] == "planned"
+    assert delegated[0]["campaign_root"] == "/home/gengzi/apps/vasp/projects/campaign"
+
+
+def test_compute_router_project_remote_prepare_rejects_nested_remote_path_traversal(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    monkeypatch.setattr(
+        mcp_server,
+        "chem_compute_real_run_preflight",
+        lambda arguments: pytest.fail("remote path traversal must be rejected"),
+    )
+
+    result = mcp_server.chem_compute_project_prepare(
+        {
+            "project_root": str(project_root),
+            "task_id": "remote-campaign-traversal",
+            "engine": "vasp",
+            "backend": "remote",
+            "target": "yzw-cluster",
+            "preflight_arguments": {
+                "campaign_root": "/home/gengzi/apps/vasp/../outside",
+            },
+            "execute": False,
+        }
+    )
+
+    assert result["status"] == "blocked"
+    assert result["execution_allowed"] is False
+    assert result["blockers"] == ["campaign_root_parent_traversal_forbidden"]
+
+
+def test_compute_router_project_remote_prepare_rejects_relative_campaign_root(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    monkeypatch.setattr(
+        mcp_server,
+        "chem_compute_real_run_preflight",
+        lambda arguments: pytest.fail("relative remote campaign root must be rejected"),
+    )
+
+    result = mcp_server.chem_compute_project_prepare(
+        {
+            "project_root": str(project_root),
+            "task_id": "remote-campaign-relative",
+            "engine": "vasp",
+            "backend": "remote",
+            "target": "yzw-cluster",
+            "preflight_arguments": {"campaign_root": "campaign"},
+            "execute": False,
+        }
+    )
+
+    assert result["status"] == "blocked"
+    assert result["execution_allowed"] is False
+    assert result["blockers"] == ["campaign_root_absolute_required"]
+
+
 def test_compute_router_project_submit_requires_real_lease_for_remote_execution(
     tmp_path: Path,
 ) -> None:
@@ -2652,6 +2878,37 @@ def test_compute_router_project_ml_submit_execute_does_not_default_to_dry_run(
     assert result["status"] == "ok"
     assert delegated[0]["tool"] == "mlip_submit_batch"
     assert delegated[0]["arguments"]["dry_run"] is False
+
+
+def test_compute_router_project_ml_remote_submit_rejects_relative_manifest_path(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+
+    monkeypatch.setattr(
+        mcp_server,
+        "lifecycle_delegate_tool",
+        lambda **kwargs: pytest.fail("relative remote ML manifest must be rejected"),
+    )
+
+    result = mcp_server.chem_compute_project_submit(
+        {
+            "project_root": str(project_root),
+            "task_id": "ml-relative-manifest",
+            "engine": "ml",
+            "backend": "remote",
+            "target": "yzw-cluster",
+            "manifest_path": "batch.json",
+            "execute": False,
+        }
+    )
+
+    assert result["status"] == "blocked"
+    assert result["execution_allowed"] is False
+    assert result["blockers"] == ["manifest_path_absolute_required"]
 
 
 def test_compute_router_project_ml_submit_preserves_parameters_resources_and_task_id(
@@ -3263,6 +3520,39 @@ def test_compute_router_project_local_collect_rejects_source_outside_project(
     assert result["blockers"] == ["remote_workdir_outside_project"]
 
 
+def test_compute_router_project_local_collect_rejects_destination_outside_project(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+
+    monkeypatch.setattr(
+        mcp_server,
+        "chem_compute_real_run_collect",
+        lambda arguments: pytest.fail("local destination outside project must be rejected"),
+    )
+
+    result = mcp_server.chem_compute_project_collect(
+        {
+            "project_root": str(project_root),
+            "task_id": "local-collect-destination-boundary",
+            "engine": "vasp",
+            "backend": "local",
+            "remote_workdir": str(project_root / "remote-source"),
+            "local_dir": str(outside),
+            "execute": True,
+        }
+    )
+
+    assert result["status"] == "blocked"
+    assert result["execution_allowed"] is False
+    assert result["blockers"] == ["local_dir_outside_project"]
+
+
 def test_compute_router_project_remote_collect_preserves_posix_source_path(
     monkeypatch,
     tmp_path: Path,
@@ -3291,6 +3581,35 @@ def test_compute_router_project_remote_collect_preserves_posix_source_path(
 
     assert result["status"] == "planned"
     assert delegated[0]["remote_workdir"] == "/scratch/project/remote-collect-posix"
+
+
+def test_compute_router_project_remote_collect_rejects_noncanonical_source_path(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    monkeypatch.setattr(
+        mcp_server,
+        "chem_compute_real_run_collect",
+        lambda arguments: pytest.fail("noncanonical remote source must be rejected"),
+    )
+
+    result = mcp_server.chem_compute_project_collect(
+        {
+            "project_root": str(project_root),
+            "task_id": "remote-collect-invalid-source",
+            "engine": "vasp",
+            "backend": "remote",
+            "remote_workdir": "/scratch/project/../outside",
+            "execute": False,
+        }
+    )
+
+    assert result["status"] == "blocked"
+    assert result["execution_allowed"] is False
+    assert result["blockers"] == ["remote_workdir_parent_traversal_forbidden"]
 
 
 def test_compute_router_project_local_collect_rejects_source_symlink_escape(

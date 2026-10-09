@@ -3,7 +3,9 @@
 ## TASK-0233 Chem MCP multi-project exploratory computation usability slice
 
 - 窄修复：项目级 VASP/Gaussian 收集入口现在在 `execute=true` 且未显式指定时传递 `dry_run=false`，仍保留显式 `dry_run=true`；本地收集源目录限制在项目根内，拒绝越界、符号链接解析越界和把远端 POSIX 绝对路径当作 Windows 本地路径，远端 POSIX 路径保持原样。
+- 后续窄修复：结构项目预检按目标工具 schema 透传 task-family、原子索引、距离/真空阈值和项目内 `POTCAR`；嵌套本地路径继续受项目根约束。远端 `campaign_root`/`remote_workdir` 拒绝反斜杠、父目录遍历和非绝对路径；远端 ML `manifest_path` 拒绝相对路径，避免把本机 Windows 路径送入远端脚本。
 - 窄修复验证：项目 router + authorization/MCP misc 回归 `125 passed, 2 skipped`；新增执行语义、本地源路径隔离和远端 POSIX 保留测试 `3 passed, 1 skipped`；Ruff、格式、编译、仓库契约和 `git diff --check` 通过。没有远端写入、调度提交、真实科学计算或能力晋级；R-17 远端 staging/readback 与 R-24 authority 数据库来源仍保持未关闭。
+- 后续窄修复验证：router `113 passed, 1 skipped`，MCP misc `21 passed, 1 skipped`；Ruff、格式、编译、仓库契约和 `git diff --check` 通过。Windows 目录符号链接测试因 `WinError 1` 跳过；没有远端写入、调度提交、真实科学计算或能力晋级。
 - 状态：源码工程切片完成；R-17 的本地/source-backed staging/readback 顺序已验证，但真实远端 VASP staging/readback 仍未关闭；R-24 的外部证据根隔离已验证，仓库内 authority 数据库来源仍未查明。
 - 实现：项目授权租约可覆盖同一项目的准备、提交、观察、收集和重跑；router 自动派生内部 ticket、attempt、action、输入哈希和生命周期绑定；新增项目级 `prepare/status/submit/collect` facade；只读状态/日志/预检不再被复杂票据阻塞；VASP 预览先本地生成和检查、再按需 staging/readback、最后完整 preflight；科学 warning 与安全 blocker 精确分离；项目 facade 明确区分 `execution_allowed`、`execute_requested`、`execution_performed`，并通过 MCP `outputSchema` 暴露稳定字段。
 - 验证：`TEST-0832` 的 `116 passed, 1 skipped`（router + misc，Windows 目录符号链接能力限制）；安全/VASP/证据路径聚焦回归 `134 passed`；新增 `TEST-0836` 的本地 VASP 物化/读回 `3 passed`、staging 顺序预检 `1 passed`；当前源码新进程 `tools/list` 返回 32 个工具，`chem_compute_authority_status` 在未配置外部证据根时明确返回 `evidence_root_not_configured`，显式外部证据根探测的两个隔离项目均将 authority 数据库解析到各自仓库外路径。

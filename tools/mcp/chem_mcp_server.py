@@ -19,7 +19,7 @@ import time
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 import anyio
@@ -3298,13 +3298,17 @@ def _project_facade_normalize_local_arguments(
         "campaign_root",
         "local_dir",
         "local_bundle_dir",
+        "remote_workdir",
     )
-    if backend == "local":
-        path_fields = (*path_fields, "remote_workdir")
+    remote_path_fields = (
+        frozenset({"campaign_root", "remote_workdir"}) if backend != "local" else frozenset()
+    )
 
     def normalize_fields(
         values: object,
         fields: tuple[str, ...],
+        *,
+        remote_fields: frozenset[str] = frozenset(),
     ) -> tuple[dict[str, object] | None, JsonDict | None]:
         if not isinstance(values, dict):
             return None, None
@@ -3312,7 +3316,54 @@ def _project_facade_normalize_local_arguments(
         for field in fields:
             value = optional_string(result.get(field))
             if field == "manifest_path" and backend != "local" and value and value.startswith("/"):
+                if "\\" in value:
+                    return None, {
+                        "status": "blocked",
+                        "blockers": [f"{field}_posix_path_forbidden"],
+                        "message": f"{field} 的远端 POSIX 路径不能包含反斜杠。",
+                    }
+                if ".." in PurePosixPath(value).parts:
+                    return None, {
+                        "status": "blocked",
+                        "blockers": [f"{field}_parent_traversal_forbidden"],
+                        "message": f"{field} 不能包含父目录遍历。",
+                    }
                 continue
+            if field in remote_fields:
+                if value and "\\" in value:
+                    return None, {
+                        "status": "blocked",
+                        "blockers": [f"{field}_posix_path_forbidden"],
+                        "message": f"{field} 必须是没有反斜杠的远端 POSIX 路径。",
+                    }
+                if value and ".." in PurePosixPath(value).parts:
+                    return None, {
+                        "status": "blocked",
+                        "blockers": [f"{field}_parent_traversal_forbidden"],
+                        "message": f"{field} 不能包含父目录遍历。",
+                    }
+                if field in {"remote_workdir", "campaign_root"}:
+                    if value and not PurePosixPath(value).is_absolute():
+                        return None, {
+                            "status": "blocked",
+                            "blockers": [f"{field}_absolute_required"],
+                            "message": f"{field} 必须是绝对远端 POSIX 路径。",
+                        }
+                    continue
+                if value and value.startswith("/"):
+                    if "\\" in value:
+                        return None, {
+                            "status": "blocked",
+                            "blockers": [f"{field}_posix_path_forbidden"],
+                            "message": f"{field} 的远端 POSIX 路径不能包含反斜杠。",
+                        }
+                    if ".." in PurePosixPath(value).parts:
+                        return None, {
+                            "status": "blocked",
+                            "blockers": [f"{field}_parent_traversal_forbidden"],
+                            "message": f"{field} 不能包含父目录遍历。",
+                        }
+                    continue
             path, error = _project_facade_resolve_local_path(
                 result.get(field), project_root=project_root, field=field
             )
@@ -3322,25 +3373,73 @@ def _project_facade_normalize_local_arguments(
                 result[field] = str(path)
         return result, None
 
-    top_level, error = normalize_fields(normalized, path_fields)
+    top_level, error = normalize_fields(normalized, path_fields, remote_fields=remote_path_fields)
     if error is not None:
         return normalized, error
     if top_level is not None:
         normalized = top_level
 
     nested_path_fields = {
-        "preflight_arguments": path_fields,
+        "preflight_arguments": (*path_fields, "potcar_path"),
         "submit_arguments": path_fields,
         "input_bundle_arguments": ("poscar_path", "potcar_path"),
         "materialize_arguments": ("manifest_path", "local_bundle_dir"),
     }
     for nested_key, fields in nested_path_fields.items():
-        nested, error = normalize_fields(normalized.get(nested_key), fields)
+        nested, error = normalize_fields(
+            normalized.get(nested_key),
+            fields,
+            remote_fields=(
+                remote_path_fields
+                if nested_key in {"preflight_arguments", "submit_arguments"}
+                else frozenset()
+            ),
+        )
         if error is not None:
             return normalized, error
         if nested is not None:
             normalized[nested_key] = nested
     return normalized, None
+
+
+def _project_facade_remote_ml_manifest_error(
+    arguments: JsonDict,
+    *,
+    backend: str,
+    action: str,
+) -> JsonDict | None:
+    """Reject ambiguous manifest paths before remote ML calls."""
+
+    if str(backend).lower() == "local":
+        return None
+    manifest_value: object = arguments.get("manifest_path")
+    if action == "submit" and isinstance(arguments.get("submit_arguments"), dict):
+        nested = arguments["submit_arguments"]
+        if "manifest_path" in nested:
+            manifest_value = nested["manifest_path"]
+    manifest_path = optional_string(manifest_value)
+    if not manifest_path:
+        return None
+    if "\\" in manifest_path:
+        return {
+            "status": "blocked",
+            "blockers": ["manifest_path_posix_path_forbidden"],
+            "message": "远端 ML manifest_path 必须使用不含反斜杠的 POSIX 路径。",
+        }
+    pure_path = PurePosixPath(manifest_path)
+    if ".." in pure_path.parts:
+        return {
+            "status": "blocked",
+            "blockers": ["manifest_path_parent_traversal_forbidden"],
+            "message": "远端 ML manifest_path 不能包含父目录遍历。",
+        }
+    if not pure_path.is_absolute():
+        return {
+            "status": "blocked",
+            "blockers": ["manifest_path_absolute_required"],
+            "message": "远端 ML manifest_path 必须是绝对 POSIX 路径。",
+        }
+    return None
 
 
 def _project_facade_nested_arguments(
@@ -3448,15 +3547,18 @@ def _project_facade_engine_call(
 
     if engine == "structure":
         if action == "prepare":
-            structure_path = optional_string(arguments.get("structure_path"))
-            if structure_path and optional_string(arguments.get("task_family")):
+            call_arguments = lifecycle_filtered_target_arguments(
+                server="structure",
+                tool="structure_scientific_preflight_by_task_family",
+                arguments=arguments,
+                nested_key="preflight_arguments",
+            )
+            structure_path = optional_string(call_arguments.get("structure_path"))
+            if structure_path and optional_string(call_arguments.get("task_family")):
                 return lifecycle_delegate_tool(
                     server="structure",
                     tool="structure_scientific_preflight_by_task_family",
-                    arguments={
-                        "task_family": arguments["task_family"],
-                        "structure_path": structure_path,
-                    },
+                    arguments=call_arguments,
                 )
             return lifecycle_delegate_tool(
                 server="structure",
@@ -4067,6 +4169,23 @@ def chem_compute_project_status(arguments: JsonDict) -> JsonDict:
             "evidence_level": "none",
             "can_promote_to_success": False,
         }
+    manifest_error = _project_facade_remote_ml_manifest_error(
+        arguments,
+        backend=backend,
+        action="status",
+    )
+    if engine == "ml" and manifest_error is not None:
+        return _project_facade_projection(
+            action="status",
+            project_root=project_root,
+            task_id=task_id,
+            engine=engine,
+            workdir=workdir,
+            backend=backend,
+            delegated=manifest_error,
+            execution_allowed=False,
+            execute_requested=arguments.get("execute") is True,
+        )
     normalized_arguments, argument_error = _project_facade_compose_arguments(
         arguments,
         project_root=project_root,
@@ -4152,6 +4271,23 @@ def chem_compute_project_submit(arguments: JsonDict) -> JsonDict:
             "evidence_level": "none",
             "can_promote_to_success": False,
         }
+    manifest_error = _project_facade_remote_ml_manifest_error(
+        arguments,
+        backend=backend,
+        action="submit",
+    )
+    if engine == "ml" and manifest_error is not None:
+        return _project_facade_projection(
+            action="submit",
+            project_root=project_root,
+            task_id=task_id,
+            engine=engine,
+            workdir=workdir,
+            backend=backend,
+            delegated=manifest_error,
+            execution_allowed=False,
+            execute_requested=arguments.get("execute") is True,
+        )
     normalized_arguments, argument_error = _project_facade_compose_arguments(
         arguments,
         project_root=project_root,
@@ -4322,6 +4458,23 @@ def chem_compute_project_collect(arguments: JsonDict) -> JsonDict:
             "evidence_level": "none",
             "can_promote_to_success": False,
         }
+    manifest_error = _project_facade_remote_ml_manifest_error(
+        arguments,
+        backend=backend,
+        action="collect",
+    )
+    if engine == "ml" and manifest_error is not None:
+        return _project_facade_projection(
+            action="collect",
+            project_root=project_root,
+            task_id=task_id,
+            engine=engine,
+            workdir=workdir,
+            backend=backend,
+            delegated=manifest_error,
+            execution_allowed=False,
+            execute_requested=arguments.get("execute") is True,
+        )
     normalized_arguments, argument_error = _project_facade_compose_arguments(
         arguments,
         project_root=project_root,
