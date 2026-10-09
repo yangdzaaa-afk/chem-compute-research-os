@@ -3166,6 +3166,38 @@ _PROJECT_SCIENTIFIC_WARNING_CODES = frozenset(
         "structure_distance_warning",
     }
 )
+_PROJECT_FACADE_REFERENCE_FIELDS = (
+    "system_asset_ref",
+    "topology_ref",
+    "coordinate_ref",
+    "force_field_ref",
+    "box_ref",
+    "backend_profile_ref",
+    "trajectory_ref",
+    "weight_ref",
+)
+_PROJECT_FACADE_PATH_SUFFIXES = frozenset(
+    {".cif", ".dcd", ".gro", ".json", ".pdb", ".pt", ".pth", ".psf", ".top", ".yaml", ".yml"}
+)
+
+
+def _project_facade_is_logical_reference(value: str) -> bool:
+    """Keep typed artifact refs opaque while treating filesystem paths locally."""
+
+    if re.match(r"^[A-Za-z]:[\\/]", value):
+        return False
+    return re.match(r"^[A-Za-z][A-Za-z0-9+.-]*:", value) is not None
+
+
+def _project_facade_reference_is_path(field: str, value: str) -> bool:
+    if _project_facade_is_logical_reference(value):
+        return False
+    return (
+        value.startswith((".", "/", "\\"))
+        or "/" in value
+        or "\\" in value
+        or Path(value).suffix.lower() in _PROJECT_FACADE_PATH_SUFFIXES
+    )
 
 
 def _project_facade_project_and_task(
@@ -3299,6 +3331,7 @@ def _project_facade_normalize_local_arguments(
         "local_dir",
         "local_bundle_dir",
         "remote_workdir",
+        *_PROJECT_FACADE_REFERENCE_FIELDS,
     )
     remote_path_fields = (
         frozenset({"campaign_root", "remote_workdir"}) if backend != "local" else frozenset()
@@ -3315,6 +3348,12 @@ def _project_facade_normalize_local_arguments(
         result = dict(values)
         for field in fields:
             value = optional_string(result.get(field))
+            if (
+                field in _PROJECT_FACADE_REFERENCE_FIELDS
+                and value
+                and not _project_facade_reference_is_path(field, value)
+            ):
+                continue
             if field == "manifest_path" and backend != "local" and value and value.startswith("/"):
                 if "\\" in value:
                     return None, {
@@ -3972,15 +4011,22 @@ def _project_facade_projection(
             if isinstance(values, list):
                 target = blockers if key == "blockers" else warnings
                 target.extend(str(value) for value in values)
-    scientific_blockers = [
-        blocker
+    scientific_blockers = {
+        blocker.strip().lower()
         for blocker in blockers
         if blocker.strip().lower() in _PROJECT_SCIENTIFIC_WARNING_CODES
-    ]
+    }
+    scientific_warnings = {
+        warning.strip().lower()
+        for warning in warnings
+        if warning.strip().lower() in _PROJECT_SCIENTIFIC_WARNING_CODES
+    }
     if scientific_blockers:
-        warnings.extend(scientific_blockers)
-        blockers = [blocker for blocker in blockers if blocker not in scientific_blockers]
-    if status == "blocked" and not blockers and warnings:
+        scientific_warnings.update(scientific_blockers)
+        blockers = [
+            blocker for blocker in blockers if blocker.strip().lower() not in scientific_blockers
+        ]
+    if status == "blocked" and not blockers and scientific_warnings:
         status = "review"
     execution_performed = bool(
         delegated.get("execution_performed")
@@ -3999,7 +4045,9 @@ def _project_facade_projection(
         "engine": engine,
         "backend": backend,
         "workdir": str(workdir),
-        "execution_allowed": bool(execution_allowed and status not in {"blocked", "unknown"}),
+        "execution_allowed": bool(
+            execution_allowed and status not in {"blocked", "invalid", "unknown"}
+        ),
         "execute_requested": bool(
             execute_requested
             if execute_requested is not None
@@ -4007,7 +4055,7 @@ def _project_facade_projection(
         ),
         "execution_performed": execution_performed,
         "quality_status": "not_evaluated",
-        "scientific_warnings": sorted(set(warnings)),
+        "scientific_warnings": sorted(scientific_warnings),
         "evidence_level": "engineering_check" if status in {"ok", "planned"} else "none",
         "blockers": sorted(set(blockers)),
         "next_step": (
@@ -4082,7 +4130,7 @@ def chem_compute_project_prepare(arguments: JsonDict) -> JsonDict:
             workdir=workdir,
             backend=backend,
             delegated=engine_result,
-            execution_allowed=False,
+            execution_allowed=True,
             execute_requested=arguments.get("execute") is True,
         )
     if engine == "vasp" and (

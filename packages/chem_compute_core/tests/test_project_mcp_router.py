@@ -2587,7 +2587,7 @@ def test_compute_router_project_structure_prepare_uses_real_task_family_prefligh
     )
 
     assert result["status"] == "ok", result
-    assert result["execution_allowed"] is False
+    assert result["execution_allowed"] is True
     assert delegated[0]["server"] == "structure"
     assert delegated[0]["tool"] == "structure_scientific_preflight_by_task_family"
     assert delegated[0]["arguments"] == {
@@ -2847,6 +2847,188 @@ def test_compute_router_project_facade_reports_md_and_ml_capabilities_without_fa
     )
     assert ml_submit["status"] in {"ok", "planned", "blocked"}
     assert ml_submit["can_promote_to_success"] is False
+
+
+def test_compute_router_project_md_prepare_normalizes_file_refs_and_preserves_logical_refs(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    delegated: list[dict[str, object]] = []
+
+    def delegate_tool(**kwargs):
+        delegated.append(kwargs)
+        return router_stub_result(mcp_server, kwargs, {"status": "PASS"})
+
+    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", delegate_tool)
+
+    result = mcp_server.chem_compute_project_prepare(
+        {
+            "project_root": str(project_root),
+            "task_id": "md-logical-refs",
+            "engine": "md",
+            "backend": "local",
+            "system_asset_ref": "inputs/system.yaml",
+            "topology_ref": "topology:nacl-water",
+            "coordinate_ref": "coordinate:nacl-water",
+            "force_field_ref": "forcefield:opls",
+            "box_ref": "box:orthorhombic",
+            "backend_profile_ref": "profile:openmm-local",
+            "trajectory_ref": "trajectory:fixture-001",
+        }
+    )
+
+    assert result["status"] == "ok"
+    assert result["execution_allowed"] is True
+    assert result["execute_requested"] is False
+    assert result["execution_performed"] is False
+    assert delegated[0]["arguments"] == {
+        "system_asset_ref": str((project_root / "inputs" / "system.yaml").resolve()),
+        "topology_ref": "topology:nacl-water",
+        "coordinate_ref": "coordinate:nacl-water",
+        "force_field_ref": "forcefield:opls",
+        "box_ref": "box:orthorhombic",
+        "backend_profile_ref": "profile:openmm-local",
+        "trajectory_ref": "trajectory:fixture-001",
+    }
+
+
+def test_compute_router_project_md_remote_refs_stay_logical_and_unknown_backend_blocks(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    delegated: list[dict[str, object]] = []
+
+    def delegate_tool(**kwargs):
+        delegated.append(kwargs)
+        return router_stub_result(mcp_server, kwargs, {"status": "ok"})
+
+    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", delegate_tool)
+
+    remote_result = mcp_server.chem_compute_project_prepare(
+        {
+            "project_root": str(project_root),
+            "task_id": "remote-md-logical-refs",
+            "engine": "md",
+            "backend": "remote",
+            "system_asset_ref": "artifact://systems/nacl-water",
+            "topology_ref": "topology:nacl-water",
+            "coordinate_ref": "coordinate:nacl-water",
+            "force_field_ref": "forcefield.md.opls.fixture",
+            "box_ref": "box:orthorhombic",
+            "backend_profile_ref": "profile:openmm-remote",
+            "trajectory_ref": "trajectory:fixture-001",
+        }
+    )
+
+    unavailable_result = mcp_server.chem_compute_project_prepare(
+        {
+            "project_root": str(project_root),
+            "task_id": "unsupported-engine",
+            "engine": "future-engine",
+            "backend": "local",
+        }
+    )
+
+    assert remote_result["status"] == "ok"
+    assert remote_result["execution_allowed"] is True
+    assert delegated[0]["arguments"] == {
+        "system_asset_ref": "artifact://systems/nacl-water",
+        "topology_ref": "topology:nacl-water",
+        "coordinate_ref": "coordinate:nacl-water",
+        "force_field_ref": "forcefield.md.opls.fixture",
+        "box_ref": "box:orthorhombic",
+        "backend_profile_ref": "profile:openmm-remote",
+        "trajectory_ref": "trajectory:fixture-001",
+    }
+    assert unavailable_result["status"] == "blocked"
+    assert unavailable_result["execution_allowed"] is False
+    assert unavailable_result["can_promote_to_success"] is False
+    assert unavailable_result["blockers"] == ["backend_not_configured"]
+
+
+def test_compute_router_project_md_prepare_rejects_file_ref_parent_traversal(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    monkeypatch.setattr(
+        mcp_server,
+        "lifecycle_delegate_tool",
+        lambda **kwargs: pytest.fail("MD file-ref traversal must be rejected"),
+    )
+
+    result = mcp_server.chem_compute_project_prepare(
+        {
+            "project_root": str(project_root),
+            "task_id": "md-path-boundary",
+            "engine": "md",
+            "backend": "local",
+            "system_asset_ref": "../outside/system.yaml",
+            "topology_ref": "topology:nacl-water",
+            "coordinate_ref": "coordinate:nacl-water",
+            "force_field_ref": "forcefield:opls",
+            "box_ref": "box:orthorhombic",
+            "backend_profile_ref": "profile:openmm-local",
+        }
+    )
+
+    assert result["status"] == "blocked"
+    assert result["execution_allowed"] is False
+    assert result["blockers"] == ["system_asset_ref_parent_traversal_forbidden"]
+
+
+def test_compute_router_project_ml_prepare_normalizes_local_weight_path_and_preserves_uri(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    delegated: list[dict[str, object]] = []
+
+    def delegate_tool(**kwargs):
+        delegated.append(kwargs)
+        return router_stub_result(mcp_server, kwargs, {"status": "ok"})
+
+    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", delegate_tool)
+
+    local_result = mcp_server.chem_compute_project_prepare(
+        {
+            "project_root": str(project_root),
+            "task_id": "ml-local-weight",
+            "engine": "ml",
+            "backend": "local",
+            "model": "mace",
+            "weight_ref": "weights/mace.pt",
+        }
+    )
+    uri_result = mcp_server.chem_compute_project_prepare(
+        {
+            "project_root": str(project_root),
+            "task_id": "ml-uri-weight",
+            "engine": "ml",
+            "backend": "local",
+            "model": "mace",
+            "weight_ref": "artifact://models/mace-v1",
+        }
+    )
+
+    assert local_result["status"] == "ok"
+    assert local_result["execution_allowed"] is True
+    assert delegated[0]["arguments"]["weight_ref"] == str(
+        (project_root / "weights" / "mace.pt").resolve()
+    )
+    assert uri_result["status"] == "ok"
+    assert uri_result["execution_allowed"] is True
+    assert delegated[1]["arguments"]["weight_ref"] == "artifact://models/mace-v1"
 
 
 def test_compute_router_project_ml_submit_execute_does_not_default_to_dry_run(
@@ -3363,6 +3545,41 @@ def test_compute_router_project_facade_keeps_security_blocker_with_scientific_te
     assert result["execute_requested"] is False
     assert result["blockers"] == ["authorization_force_not_converged_scope"]
     assert result["scientific_warnings"] == []
+
+
+def test_compute_router_project_facade_filters_non_scientific_warnings(
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    result = mcp_server._project_facade_projection(
+        action="prepare",
+        project_root=tmp_path,
+        task_id="md-warning-separation",
+        engine="md",
+        workdir=tmp_path / "task",
+        backend="local",
+        delegated={
+            "status": "blocked",
+            "blockers": ["authorization_scope_missing"],
+            "warnings": ["authorization_scope_missing", "force_not_converged", "backend offline"],
+            "scientific_warnings": ["imaginary_mode"],
+            "result": {
+                "status": "blocked",
+                "warnings": ["security_path_escape"],
+                "scientific_warnings": ["mlip_extrapolation"],
+            },
+        },
+        execution_allowed=True,
+    )
+
+    assert result["status"] == "blocked"
+    assert result["execution_allowed"] is False
+    assert result["blockers"] == ["authorization_scope_missing"]
+    assert result["scientific_warnings"] == [
+        "force_not_converged",
+        "imaginary_mode",
+        "mlip_extrapolation",
+    ]
 
 
 def test_compute_router_project_facade_planned_preview_is_allowed_when_safe(
