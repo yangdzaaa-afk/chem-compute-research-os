@@ -3169,6 +3169,45 @@ def test_compute_router_project_submit_schema_accepts_parameters_and_resources()
     assert properties["resources"] == {"type": "object"}
 
 
+def test_compute_router_project_lifecycle_schema_marks_mutating_facades() -> None:
+    mcp_server = load_chem_mcp_server()
+    specs = {
+        tool.name: tool
+        for tool in mcp_server.build_tools("compute").values()
+        if tool.name
+        in {
+            "chem_compute_project_prepare",
+            "chem_compute_project_submit",
+            "chem_compute_project_collect",
+        }
+    }
+
+    assert set(specs) == {
+        "chem_compute_project_prepare",
+        "chem_compute_project_submit",
+        "chem_compute_project_collect",
+    }
+    for spec in specs.values():
+        assert spec.annotations is not None
+        assert spec.annotations["readOnlyHint"] is False
+        assert spec.annotations["openWorldHint"] is True
+    assert "execute=true" in specs["chem_compute_project_collect"].description
+
+
+def test_compute_router_real_run_collect_schema_describes_explicit_execution() -> None:
+    mcp_server = load_chem_mcp_server()
+    spec = next(
+        tool
+        for tool in mcp_server.build_tools("compute").values()
+        if tool.name == "chem_compute_real_run_collect"
+    )
+
+    assert spec.annotations is not None
+    assert spec.annotations["readOnlyHint"] is False
+    assert spec.annotations["openWorldHint"] is True
+    assert "execute=true" in spec.description
+
+
 def test_compute_router_project_ml_submit_derives_internal_ticket_from_project_lease(
     monkeypatch,
     tmp_path: Path,
@@ -3337,6 +3376,70 @@ def test_compute_router_project_ml_collect_derives_internal_ticket_from_project_
         == result["internal_authorization"]["ticket_path"]
     )
     assert delegated[0]["arguments"]["dry_run"] is False
+
+
+def test_compute_router_project_facade_routes_non_vasp_status_and_ml_collect(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    delegated: list[dict[str, object]] = []
+
+    def delegate_tool(**kwargs):
+        delegated.append(kwargs)
+        return router_stub_result(mcp_server, kwargs, {"status": "ok"})
+
+    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", delegate_tool)
+
+    structure_status = mcp_server.chem_compute_project_status(
+        {
+            "project_root": str(project_root),
+            "task_id": "structure-status",
+            "engine": "structure",
+            "backend": "local",
+        }
+    )
+    md_status = mcp_server.chem_compute_project_status(
+        {
+            "project_root": str(project_root),
+            "task_id": "md-status",
+            "engine": "md",
+            "backend": "local",
+        }
+    )
+    ml_status = mcp_server.chem_compute_project_status(
+        {
+            "project_root": str(project_root),
+            "task_id": "ml-status",
+            "engine": "ml",
+            "backend": "local",
+            "manifest_path": "manifest.json",
+        }
+    )
+    ml_collect = mcp_server.chem_compute_project_collect(
+        {
+            "project_root": str(project_root),
+            "task_id": "ml-collect",
+            "engine": "ml",
+            "backend": "local",
+            "manifest_path": "manifest.json",
+            "execute": False,
+        }
+    )
+
+    assert structure_status["status"] == "ok"
+    assert md_status["status"] == "ok"
+    assert ml_status["status"] == "ok"
+    assert ml_collect["status"] == "ok"
+    assert [(item["server"], item["tool"]) for item in delegated] == [
+        ("structure", "structure_profile"),
+        ("md-engine", "md_engine_profile"),
+        ("mlip", "mlip_batch_status"),
+        ("mlip", "mlip_collect_batch_results"),
+    ]
+    assert delegated[-1]["arguments"]["dry_run"] is True
 
 
 def test_compute_router_project_prepare_stages_vasp_before_full_preflight(
@@ -5290,10 +5393,11 @@ def test_compute_router_lifecycle_facades_route_without_promotion(tmp_path: Path
             "dry_run": True,
         }
     )
-    assert collect["status"] == "ok"
+    assert collect["status"] == "planned"
     assert collect["target_tool"]["server"] == "remote-transfer"
     assert collect["target_tool"]["tool"] == "remote_collect_vasp_artifacts"
-    assert collect["result"]["status"] == "dry_run"
+    assert collect["dry_run"] is True
+    assert collect["remote_artifact_transfer_executed"] is False
     assert collect["can_promote_to_success"] is False
 
     vasp_remote_without_auth = mcp_server.chem_compute_real_run_collect(
@@ -5536,6 +5640,158 @@ def test_compute_router_vasp_collect_execute_defaults_to_transfer(
     assert result["status"] == "ok"
     assert delegated_arguments
     assert delegated_arguments[0]["arguments"]["dry_run"] is False
+
+
+def test_compute_router_real_run_collect_explicit_preview_skips_target_and_execute_collects(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    delegated_arguments: list[dict[str, object]] = []
+
+    def collect_target(**kwargs):
+        delegated_arguments.append(kwargs)
+        return router_stub_result(
+            mcp_server,
+            {"server": kwargs["server"], "tool": kwargs["tool"]},
+            {"status": "ok"},
+        )
+
+    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", collect_target)
+    remote_workdir = "/scratch/project/collect-target"
+    local_dir = tmp_path / "collected"
+
+    preview = mcp_server.chem_compute_real_run_collect(
+        {
+            "engine": "vasp",
+            "backend": "remote",
+            "target": "yzw-cluster",
+            "remote_workdir": remote_workdir,
+            "local_dir": str(local_dir),
+            "execute": False,
+        }
+    )
+    assert preview["status"] == "planned"
+    assert preview["side_effects_executed"] is False
+    assert delegated_arguments == []
+
+    executed = mcp_server.chem_compute_real_run_collect(
+        {
+            "engine": "vasp",
+            "backend": "local",
+            "remote_workdir": str(tmp_path / "source"),
+            "local_dir": str(local_dir),
+            "artifact_names": ["OUTCAR"],
+            "execute": True,
+        }
+    )
+    assert executed["status"] == "ok"
+    assert len(delegated_arguments) == 1
+    delegated = delegated_arguments[0]
+    assert delegated["server"] == "remote-transfer"
+    assert delegated["tool"] == "remote_collect_vasp_artifacts"
+    assert delegated["arguments"]["dry_run"] is False
+    assert delegated["arguments"]["remote_workdir"] == str(tmp_path / "source")
+    assert delegated["arguments"]["artifact_names"] == ["OUTCAR"]
+
+
+@pytest.mark.parametrize("engine", ["vasp", "gaussian"])
+def test_compute_router_real_run_collect_explicit_dry_run_skips_remote_authorization(
+    monkeypatch,
+    tmp_path: Path,
+    engine: str,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+
+    monkeypatch.setattr(
+        mcp_server,
+        "validate_remote_authorization",
+        lambda arguments, *, action: {
+            "status": "BLOCK",
+            "blockers": ["authorization_ticket_required"],
+        },
+    )
+    monkeypatch.setattr(
+        mcp_server,
+        "lifecycle_delegate_tool",
+        lambda **kwargs: pytest.fail("explicit dry-run must not delegate a transfer"),
+    )
+
+    result = mcp_server.chem_compute_real_run_collect(
+        {
+            "engine": engine,
+            "backend": "remote",
+            "target": "yzw-cluster",
+            "remote_workdir": "/scratch/project/dry-run",
+            "local_dir": str(tmp_path / "collected"),
+            "dry_run": True,
+            "execute": True,
+        }
+    )
+
+    assert result["status"] == "planned"
+    assert result["side_effects_executed"] is False
+    assert result["mutating_side_effects_executed"] is False
+    assert result["remote_artifact_transfer_executed"] is False
+
+
+def test_compute_router_real_run_collect_local_dry_run_does_not_write_destination(
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    source = tmp_path / "gaussian-source"
+    source.mkdir()
+    (source / "job.log").write_text("Normal termination\n", encoding="utf-8")
+    destination = tmp_path / "gaussian-collected"
+
+    result = mcp_server.chem_compute_real_run_collect(
+        {
+            "engine": "gaussian",
+            "backend": "local",
+            "remote_workdir": str(source),
+            "local_dir": str(destination),
+            "dry_run": True,
+            "execute": True,
+        }
+    )
+
+    assert result["status"] == "planned"
+    assert result["side_effects_executed"] is False
+    assert not destination.exists()
+
+
+def test_compute_router_project_collect_explicit_dry_run_skips_project_lease(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    delegated: list[dict[str, object]] = []
+
+    def fake_collect(arguments: dict[str, object]) -> dict[str, object]:
+        delegated.append(arguments)
+        return {"status": "planned", "side_effects_executed": False}
+
+    monkeypatch.setattr(mcp_server, "chem_compute_real_run_collect", fake_collect)
+
+    result = mcp_server.chem_compute_project_collect(
+        {
+            "project_root": str(project_root),
+            "task_id": "dry-run-collect",
+            "engine": "gaussian",
+            "backend": "remote",
+            "target": "yzw-cluster",
+            "remote_workdir": "/scratch/project/dry-run",
+            "dry_run": True,
+            "execute": True,
+        }
+    )
+
+    assert result["status"] == "planned"
+    assert result["execution_allowed"] is True
+    assert delegated[0]["dry_run"] is True
+    assert delegated[0]["execute"] is True
 
 
 def test_compute_router_record_and_cancel_facades_preserve_boundaries(

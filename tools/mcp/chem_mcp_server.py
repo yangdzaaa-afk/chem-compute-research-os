@@ -1986,10 +1986,10 @@ def compute_router_tools() -> list[ToolSpec]:
             output_schema=project_facade_output_schema(),
             annotations={
                 "title": "Prepare a project task",
-                "readOnlyHint": True,
+                "readOnlyHint": False,
                 "destructiveHint": False,
-                "idempotentHint": True,
-                "openWorldHint": False,
+                "idempotentHint": False,
+                "openWorldHint": True,
             },
         ),
         ToolSpec(
@@ -2056,12 +2056,20 @@ def compute_router_tools() -> list[ToolSpec]:
             ),
             handler=chem_compute_project_submit,
             output_schema=project_facade_output_schema(),
+            annotations={
+                "title": "Submit a project task",
+                "readOnlyHint": False,
+                "destructiveHint": False,
+                "idempotentHint": False,
+                "openWorldHint": True,
+            },
         ),
         ToolSpec(
             name="chem_compute_project_collect",
             description=(
                 "Collect outputs for one project task through the engine-specific transfer boundary. "
-                "The default is a dry-run; real collection stays project-scoped and explicitly opt-in."
+                "By default this returns a dry-run preview; set execute=true to opt into "
+                "project-scoped collection."
             ),
             input_schema=object_schema(
                 {
@@ -2086,6 +2094,13 @@ def compute_router_tools() -> list[ToolSpec]:
             ),
             handler=chem_compute_project_collect,
             output_schema=project_facade_output_schema(),
+            annotations={
+                "title": "Collect project task outputs",
+                "readOnlyHint": False,
+                "destructiveHint": False,
+                "idempotentHint": False,
+                "openWorldHint": True,
+            },
         ),
         ToolSpec(
             name="chem_compute_real_run_plan",
@@ -2213,8 +2228,9 @@ def compute_router_tools() -> list[ToolSpec]:
         ToolSpec(
             name="chem_compute_real_run_collect",
             description=(
-                "Route artifact collection for a VASP or Gaussian run through existing MCP transfer "
-                "tools while preserving their authorization and evidence boundaries."
+                "By default, return a dry-run preview for VASP or Gaussian artifact collection. "
+                "Set execute=true to opt into authorized transfer; an explicit dry_run=true "
+                "always remains a preview and skips authorization and transfer."
             ),
             input_schema=object_schema(
                 {
@@ -2232,6 +2248,13 @@ def compute_router_tools() -> list[ToolSpec]:
                 required=["engine", "remote_workdir", "local_dir"],
             ),
             handler=chem_compute_real_run_collect,
+            annotations={
+                "title": "Collect real-run artifacts",
+                "readOnlyHint": False,
+                "destructiveHint": False,
+                "idempotentHint": False,
+                "openWorldHint": True,
+            },
         ),
         ToolSpec(
             name="chem_compute_real_run_parse",
@@ -3557,6 +3580,8 @@ def _project_facade_remote_lease_block(
 
     if str(arguments.get("backend") or "remote").lower() == "local":
         return None
+    if operation == "collect" and arguments.get("dry_run") is True:
+        return None
     if arguments.get("execute") is not True:
         return None
     checked = validate_project_lease_scope(
@@ -4547,7 +4572,12 @@ def chem_compute_project_collect(arguments: JsonDict) -> JsonDict:
     internal_authorization: JsonDict | None = None
     if engine not in {"vasp", "gaussian"}:
         lease_block = None
-        if engine == "ml" and backend != "local" and arguments.get("execute") is True:
+        if (
+            engine == "ml"
+            and backend != "local"
+            and arguments.get("execute") is True
+            and arguments.get("dry_run") is not True
+        ):
             manifest_path = optional_string(arguments.get("manifest_path"))
             remote_paths = [manifest_path] if manifest_path else []
             lease_block = _project_facade_remote_lease_block(
@@ -5888,6 +5918,19 @@ def chem_compute_real_run_collect(arguments: JsonDict) -> JsonDict:
         if optional_key in arguments and arguments[optional_key] is not None:
             target_args[optional_key] = arguments[optional_key]
     target_args = {key: value for key, value in target_args.items() if value is not None}
+    if arguments.get("dry_run") is True:
+        return lifecycle_planned_response(
+            engine=engine,
+            action="collect",
+            target_tool=lifecycle_target_tool("remote-transfer", tool, target_args),
+            extra={
+                "dry_run": True,
+                "authorization_required": False,
+                "transfer_execution_required": False,
+                "remote_artifact_transfer_executed": False,
+                "artifact_promotion_performed": False,
+            },
+        )
     internal_ticket: JsonDict | None = None
     if (
         backend != "local"
@@ -6010,9 +6053,18 @@ def chem_compute_real_run_collect(arguments: JsonDict) -> JsonDict:
         arguments=target_args,
     )
     result = delegated.get("result") if isinstance(delegated.get("result"), dict) else {}
-    collect_succeeded = delegated.get("call_status") == "ok" and str(
-        result.get("status") or ""
-    ).lower() in {"ok", "dry_run", "collected"}
+    result_status_text = str(result.get("status") or "").lower()
+    collect_succeeded = delegated.get("call_status") == "ok" and result_status_text in {
+        "ok",
+        "dry_run",
+        "collected",
+    }
+    transfer_executed = (
+        backend != "local"
+        and arguments.get("execute") is True
+        and collect_succeeded
+        and result_status_text not in {"dry_run", "planned"}
+    )
     return lifecycle_result_response(
         engine=engine,
         action="collect",
@@ -6021,9 +6073,7 @@ def chem_compute_real_run_collect(arguments: JsonDict) -> JsonDict:
         extra={
             "artifact_promotion_performed": False,
             **({"internal_authorization": internal_ticket} if internal_ticket else {}),
-            "remote_artifact_transfer_executed": (
-                backend != "local" and arguments.get("execute") is True and collect_succeeded
-            ),
+            "remote_artifact_transfer_executed": transfer_executed,
         },
     )
 
