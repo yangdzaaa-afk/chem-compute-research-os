@@ -3993,6 +3993,78 @@ def test_compute_router_real_run_preflight_and_submit_facades_preserve_boundarie
     assert gaussian_submit_missing_ticket_path["can_promote_to_success"] is False
 
 
+def test_compute_router_lifecycle_nested_context_cannot_override_top_level_context(
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    workdir = tmp_path / "authoritative-workdir"
+    wrong_workdir = tmp_path / "nested-workdir"
+
+    preflight = mcp_server.chem_compute_real_run_preflight(
+        {
+            "engine": "vasp",
+            "workdir": str(workdir),
+            "backend": "local",
+            "target": "authoritative-target",
+            "task_family": "static",
+            "logical_task_id": "authoritative-logical-task",
+            "campaign_root": "/authoritative/campaign",
+            "preflight_arguments": {
+                "workdir": str(wrong_workdir),
+                "backend": "remote",
+                "target": "nested-target",
+                "task_family": "nested-family",
+                "logical_task_id": "nested-logical-task",
+                "campaign_root": "/nested/campaign",
+                "resources": {"nodes": 1},
+            },
+            "execute": False,
+        }
+    )
+
+    assert preflight["status"] == "planned"
+    preflight_arguments = preflight["target_tool"]["arguments"]
+    assert preflight_arguments["workdir"] == str(workdir)
+    assert preflight_arguments["backend"] == "local"
+    assert preflight_arguments["target"] == "authoritative-target"
+    assert preflight_arguments["task_family"] == "static"
+    assert preflight_arguments["logical_task_id"] == "authoritative-logical-task"
+    assert preflight_arguments["campaign_root"] == "/authoritative/campaign"
+    assert preflight_arguments["resources"] == {"nodes": 1}
+
+    submit = mcp_server.chem_compute_real_run_submit(
+        {
+            "engine": "gaussian",
+            "workdir": str(workdir),
+            "backend": "local",
+            "target": "authoritative-target",
+            "task_family": "default",
+            "logical_task_id": "authoritative-logical-task",
+            "input_file": "authoritative.gjf",
+            "submit_arguments": {
+                "workdir": str(wrong_workdir),
+                "backend": "remote",
+                "target": "nested-target",
+                "task_family": "nested-family",
+                "logical_task_id": "nested-logical-task",
+                "input_file": "nested.gjf",
+                "resources": {"nodes": 2},
+            },
+            "execute": False,
+        }
+    )
+
+    assert submit["status"] == "planned"
+    submit_arguments = submit["target_tool"]["arguments"]
+    assert submit_arguments["workdir"] == str(workdir)
+    assert submit_arguments["backend"] == "local"
+    assert submit_arguments["target"] == "authoritative-target"
+    assert submit_arguments["task_family"] == "default"
+    assert submit_arguments["logical_task_id"] == "authoritative-logical-task"
+    assert submit_arguments["input_file"] == "authoritative.gjf"
+    assert submit_arguments["resources"] == {"nodes": 2}
+
+
 def test_compute_router_vasp_submit_exposes_and_delegates_locator_ref_only(
     monkeypatch,
 ) -> None:

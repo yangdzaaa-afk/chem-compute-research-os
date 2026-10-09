@@ -4806,6 +4806,34 @@ def lifecycle_monitoring_evidence_summary(*, scheduler: JsonDict, progress: Json
     }
 
 
+_LIFECYCLE_PROTECTED_CONTEXT_FIELDS = frozenset(
+    {
+        "engine",
+        "project_root",
+        "workdir",
+        "manifest_path",
+        "input_file",
+        "structure_path",
+        "campaign_root",
+        "remote_workdir",
+        "local_dir",
+        "backend",
+        "target",
+        "task_family",
+        "logical_task_id",
+        "task_id",
+        "request_id",
+        "submission_locator",
+        "submission_ref",
+        "project_lease_path",
+        "lease_id",
+        "authorization_ticket",
+        "authorization_ticket_path",
+        "execute",
+    }
+)
+
+
 def lifecycle_filtered_target_arguments(
     *,
     server: str,
@@ -4828,7 +4856,12 @@ def lifecycle_filtered_target_arguments(
                 {
                     child_key: child_value
                     for child_key, child_value in nested.items()
-                    if child_key in properties and child_value is not None
+                    if child_key in properties
+                    and child_value is not None
+                    and (
+                        child_key not in _LIFECYCLE_PROTECTED_CONTEXT_FIELDS
+                        or child_key not in target_args
+                    )
                 }
             )
     if forced:
