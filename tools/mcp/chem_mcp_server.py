@@ -2047,6 +2047,8 @@ def compute_router_tools() -> list[ToolSpec]:
                     "project_lease_path": {"type": "string"},
                     "lease_id": {"type": "string"},
                     "manifest_path": {"type": "string"},
+                    "parameters": {"type": "object"},
+                    "resources": {"type": "object"},
                     "submit_arguments": {"type": "object"},
                     "execute": {"type": "boolean"},
                 },
@@ -2075,6 +2077,8 @@ def compute_router_tools() -> list[ToolSpec]:
                     "project_lease_path": {"type": "string"},
                     "lease_id": {"type": "string"},
                     "manifest_path": {"type": "string"},
+                    "parameters": {"type": "object"},
+                    "resources": {"type": "object"},
                     "dry_run": {"type": "boolean"},
                     "execute": {"type": "boolean"},
                 },
@@ -3289,34 +3293,45 @@ def _project_facade_normalize_local_arguments(
         "local_dir",
         "local_bundle_dir",
     )
-    for field in path_fields:
-        value = optional_string(normalized.get(field))
-        if field == "manifest_path" and backend != "local" and value and value.startswith("/"):
-            continue
-        path, error = _project_facade_resolve_local_path(
-            normalized.get(field), project_root=project_root, field=field
-        )
-        if error is not None:
-            return normalized, error
-        if path is not None:
-            normalized[field] = str(path)
-    for nested_key in ("preflight_arguments", "submit_arguments"):
-        nested = normalized.get(nested_key)
-        if not isinstance(nested, dict):
-            continue
-        nested_copy = dict(nested)
-        for field in path_fields:
-            value = optional_string(nested_copy.get(field))
+
+    def normalize_fields(
+        values: object,
+        fields: tuple[str, ...],
+    ) -> tuple[dict[str, object] | None, JsonDict | None]:
+        if not isinstance(values, dict):
+            return None, None
+        result = dict(values)
+        for field in fields:
+            value = optional_string(result.get(field))
             if field == "manifest_path" and backend != "local" and value and value.startswith("/"):
                 continue
             path, error = _project_facade_resolve_local_path(
-                nested_copy.get(field), project_root=project_root, field=field
+                result.get(field), project_root=project_root, field=field
             )
             if error is not None:
-                return normalized, error
+                return None, error
             if path is not None:
-                nested_copy[field] = str(path)
-        normalized[nested_key] = nested_copy
+                result[field] = str(path)
+        return result, None
+
+    top_level, error = normalize_fields(normalized, path_fields)
+    if error is not None:
+        return normalized, error
+    if top_level is not None:
+        normalized = top_level
+
+    nested_path_fields = {
+        "preflight_arguments": path_fields,
+        "submit_arguments": path_fields,
+        "input_bundle_arguments": ("poscar_path", "potcar_path"),
+        "materialize_arguments": ("manifest_path", "local_bundle_dir"),
+    }
+    for nested_key, fields in nested_path_fields.items():
+        nested, error = normalize_fields(normalized.get(nested_key), fields)
+        if error is not None:
+            return normalized, error
+        if nested is not None:
+            normalized[nested_key] = nested
     return normalized, None
 
 
@@ -3511,6 +3526,9 @@ def _project_facade_engine_call(
                 "target": arguments.get("target"),
                 "dry_run": _project_facade_dry_run(arguments),
             }
+            for key in ("parameters", "resources", "task_id"):
+                if arguments.get(key) is not None:
+                    call_arguments[key] = arguments[key]
             for key in ("authorization_ticket", "authorization_ticket_path", "timeout_seconds"):
                 if arguments.get(key) is not None:
                     call_arguments[key] = arguments[key]
@@ -3854,6 +3872,14 @@ def _project_facade_projection(
         blockers = [blocker for blocker in blockers if blocker not in scientific_blockers]
     if status == "blocked" and not blockers and warnings:
         status = "review"
+    execution_performed = bool(
+        delegated.get("execution_performed")
+        or delegated.get("mutating_side_effects_executed")
+        or delegated.get("side_effects_executed")
+    )
+    remote_execution = result.get("remote_execution") if isinstance(result, dict) else None
+    if isinstance(remote_execution, dict):
+        execution_performed = execution_performed or remote_execution.get("status") == "completed"
     return {
         "contract_version": PROJECT_FACADE_CONTRACT_VERSION,
         "status": status,
@@ -3869,11 +3895,7 @@ def _project_facade_projection(
             if execute_requested is not None
             else delegated.get("execute_requested") or delegated.get("execute")
         ),
-        "execution_performed": bool(
-            delegated.get("execution_performed")
-            or delegated.get("mutating_side_effects_executed")
-            or delegated.get("side_effects_executed")
-        ),
+        "execution_performed": execution_performed,
         "quality_status": "not_evaluated",
         "scientific_warnings": sorted(set(warnings)),
         "evidence_level": "engineering_check" if status in {"ok", "planned"} else "none",
@@ -4146,7 +4168,10 @@ def chem_compute_project_submit(arguments: JsonDict) -> JsonDict:
     nested_submit = arguments.get("submit_arguments")
     nested_submit = nested_submit if isinstance(nested_submit, dict) else {}
     submit_remote_paths: list[str] = []
-    for key in ("remote_workdir", "submission_locator", "workdir"):
+    submit_path_fields = ("remote_workdir", "submission_locator")
+    if engine != "ml":
+        submit_path_fields = (*submit_path_fields, "workdir")
+    for key in submit_path_fields:
         value = nested_submit.get(key) or arguments.get(key)
         if optional_string(value):
             submit_remote_paths.append(str(value))

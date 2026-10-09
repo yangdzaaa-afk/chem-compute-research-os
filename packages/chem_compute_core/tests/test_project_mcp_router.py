@@ -2654,6 +2654,229 @@ def test_compute_router_project_ml_submit_execute_does_not_default_to_dry_run(
     assert delegated[0]["arguments"]["dry_run"] is False
 
 
+def test_compute_router_project_ml_submit_preserves_parameters_resources_and_task_id(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    delegated: list[dict[str, object]] = []
+
+    def delegate_tool(**kwargs):
+        delegated.append(kwargs)
+        return router_stub_result(mcp_server, kwargs, {"status": "ok"})
+
+    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", delegate_tool)
+
+    result = mcp_server.chem_compute_project_submit(
+        {
+            "project_root": str(project_root),
+            "task_id": "ml-project-task",
+            "engine": "ml",
+            "backend": "local",
+            "manifest_path": "manifest.json",
+            "parameters": {"batch_size": 8},
+            "resources": {"nodes": 1, "ntasks": 2},
+            "submit_arguments": {
+                "parameters": {"batch_size": 4},
+                "resources": {"nodes": 2},
+                "task_id": "nested-task-must-not-win",
+            },
+            "execute": True,
+        }
+    )
+
+    assert result["status"] == "ok"
+    assert delegated[0]["tool"] == "mlip_submit_batch"
+    assert delegated[0]["arguments"]["parameters"] == {"batch_size": 4}
+    assert delegated[0]["arguments"]["resources"] == {"nodes": 2}
+    assert delegated[0]["arguments"]["task_id"] == "ml-project-task"
+
+
+def test_compute_router_project_submit_schema_accepts_parameters_and_resources() -> None:
+    mcp_server = load_chem_mcp_server()
+    spec = next(
+        tool
+        for tool in mcp_server.build_tools("compute").values()
+        if tool.name == "chem_compute_project_submit"
+    )
+
+    properties = spec.input_schema["properties"]
+    assert properties["parameters"] == {"type": "object"}
+    assert properties["resources"] == {"type": "object"}
+
+
+def test_compute_router_project_ml_submit_derives_internal_ticket_from_project_lease(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    authorization = importlib.import_module("servers.authorization")
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    evidence_root = tmp_path / "evidence"
+    evidence_root.mkdir()
+    lease = authorization.authorization_create_project_lease(
+        {
+            "project_root": str(project_root),
+            "evidence_root": str(evidence_root),
+            "target": "yzw-cluster",
+            "remote_root": "/home/gengzi/apps/mlip_runtime/project",
+            "engines": ["ml"],
+            "allowed_operations": ["submit", "collect"],
+            "resource_budget": "max_nodes=1 max_ntasks=1",
+            "walltime_budget": "max_walltime=00:10:00",
+            "ttl_seconds": 3600,
+        }
+    )
+    monkeypatch.setenv("CHEM_COMPUTE_EVIDENCE_ROOT", str(evidence_root))
+    monkeypatch.setenv("CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT", str(lease["ticket_root"]))
+    lease_check = authorization.authorization_check_project_lease(
+        {
+            "lease_path": str(lease["lease_path"]),
+            "project_root": str(project_root),
+            "target": "yzw-cluster",
+            "engine": "ml",
+            "operation": "submit",
+            "remote_paths": ["/home/gengzi/apps/mlip_runtime/project/ml/batch.json"],
+        }
+    )
+    assert lease_check["status"] == "authorized", lease_check
+    delegated: list[dict[str, object]] = []
+
+    def delegate_tool(**kwargs):
+        delegated.append(kwargs)
+        return router_stub_result(mcp_server, kwargs, {"status": "ok"})
+
+    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", delegate_tool)
+
+    result = mcp_server.chem_compute_project_submit(
+        {
+            "project_root": str(project_root),
+            "task_id": "ml-lease-task",
+            "engine": "ml",
+            "backend": "remote",
+            "target": "yzw-cluster",
+            "project_lease_path": str(lease["lease_path"]),
+            "manifest_path": "/home/gengzi/apps/mlip_runtime/project/ml/batch.json",
+            "execute": True,
+        }
+    )
+
+    assert result["status"] == "ok", json.dumps(result, indent=2, default=str)
+    assert result["execution_allowed"] is True
+    assert result["internal_authorization"]["status"] == "authorized"
+    assert Path(result["internal_authorization"]["ticket_path"]).is_file()
+    assert delegated[0]["server"] == "mlip"
+    assert delegated[0]["tool"] == "mlip_submit_batch"
+    assert delegated[0]["arguments"]["manifest_path"] == (
+        "/home/gengzi/apps/mlip_runtime/project/ml/batch.json"
+    )
+    assert (
+        delegated[0]["arguments"]["authorization_ticket_path"]
+        == result["internal_authorization"]["ticket_path"]
+    )
+    assert delegated[0]["arguments"]["dry_run"] is False
+
+
+def test_compute_router_project_ml_submit_projects_nested_remote_execution_flag(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+
+    monkeypatch.setattr(
+        mcp_server,
+        "lifecycle_delegate_tool",
+        lambda **kwargs: router_stub_result(
+            mcp_server,
+            kwargs,
+            {"status": "ok", "remote_execution": {"status": "completed"}},
+        ),
+    )
+
+    result = mcp_server.chem_compute_project_submit(
+        {
+            "project_root": str(project_root),
+            "task_id": "ml-executed",
+            "engine": "ml",
+            "backend": "local",
+            "manifest_path": "ml-executed.json",
+            "execute": True,
+        }
+    )
+
+    assert result["status"] == "ok"
+    assert result["execution_allowed"] is True
+    assert result["execute_requested"] is True
+    assert result["execution_performed"] is True
+
+
+def test_compute_router_project_ml_collect_derives_internal_ticket_from_project_lease(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    authorization = importlib.import_module("servers.authorization")
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    evidence_root = tmp_path / "evidence"
+    evidence_root.mkdir()
+    lease = authorization.authorization_create_project_lease(
+        {
+            "project_root": str(project_root),
+            "evidence_root": str(evidence_root),
+            "target": "yzw-cluster",
+            "remote_root": "/home/gengzi/apps/mlip_runtime/project",
+            "engines": ["ml"],
+            "allowed_operations": ["submit", "collect"],
+            "resource_budget": "max_nodes=1 max_ntasks=1",
+            "walltime_budget": "max_walltime=00:10:00",
+            "ttl_seconds": 3600,
+        }
+    )
+    monkeypatch.setenv("CHEM_COMPUTE_EVIDENCE_ROOT", str(evidence_root))
+    monkeypatch.setenv("CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT", str(lease["ticket_root"]))
+    delegated: list[dict[str, object]] = []
+
+    def delegate_tool(**kwargs):
+        delegated.append(kwargs)
+        return router_stub_result(mcp_server, kwargs, {"status": "ok"})
+
+    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", delegate_tool)
+
+    result = mcp_server.chem_compute_project_collect(
+        {
+            "project_root": str(project_root),
+            "task_id": "ml-lease-task",
+            "engine": "ml",
+            "backend": "remote",
+            "target": "yzw-cluster",
+            "project_lease_path": str(lease["lease_path"]),
+            "manifest_path": "/home/gengzi/apps/mlip_runtime/project/ml/batch.json",
+            "execute": True,
+        }
+    )
+
+    assert result["status"] == "ok", json.dumps(result, indent=2, default=str)
+    assert result["execution_allowed"] is True
+    assert result["internal_authorization"]["status"] == "authorized"
+    assert Path(result["internal_authorization"]["ticket_path"]).is_file()
+    assert delegated[0]["server"] == "mlip"
+    assert delegated[0]["tool"] == "mlip_collect_batch_results"
+    assert delegated[0]["arguments"]["manifest_path"] == (
+        "/home/gengzi/apps/mlip_runtime/project/ml/batch.json"
+    )
+    assert (
+        delegated[0]["arguments"]["authorization_ticket_path"]
+        == result["internal_authorization"]["ticket_path"]
+    )
+    assert delegated[0]["arguments"]["dry_run"] is False
+
+
 def test_compute_router_project_prepare_stages_vasp_before_full_preflight(
     monkeypatch,
     tmp_path: Path,
@@ -2785,6 +3008,56 @@ def test_compute_router_project_prepare_vasp_preview_does_not_require_generated_
     assert result["prepare_stages"]["remote_staging"]["status"] == "planned"
     assert calls == ["vasp_input_bundle_compile", "chem_compute_real_run_preflight"]
     assert not local_bundle.exists()
+
+
+def test_compute_router_project_prepare_rejects_nested_input_bundle_path_outside_project(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    outside_root = tmp_path / "outside"
+    outside_root.mkdir()
+    outside_poscar = outside_root / "POSCAR"
+    outside_potcar = outside_root / "POTCAR"
+    outside_poscar.write_text("outside", encoding="utf-8")
+    outside_potcar.write_text("outside", encoding="utf-8")
+    delegated: list[tuple[str, str, dict[str, object]]] = []
+
+    def delegate_tool(*, server: str, tool: str, arguments: dict[str, object]):
+        delegated.append((server, tool, arguments))
+        if tool == "vasp_input_bundle_compile":
+            return {"call_status": "ok", "result": {"status": "compiled"}}
+        if tool == "vasp_validate_input_set":
+            return {"call_status": "ok", "result": {"status": "ok"}}
+        raise AssertionError(f"unexpected delegated tool: {server}/{tool}")
+
+    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", delegate_tool)
+    monkeypatch.setattr(
+        mcp_server,
+        "chem_compute_real_run_preflight",
+        lambda arguments: {"status": "ok", "side_effects_executed": False},
+    )
+
+    result = mcp_server.chem_compute_project_prepare(
+        {
+            "project_root": str(project_root),
+            "task_id": "vasp-nested-path",
+            "engine": "vasp",
+            "backend": "local",
+            "execute": False,
+            "input_bundle_arguments": {
+                "poscar_path": str(outside_poscar),
+                "potcar_path": str(outside_potcar),
+            },
+        }
+    )
+
+    assert result["status"] == "blocked"
+    assert result["execution_allowed"] is False
+    assert result["blockers"] == ["poscar_path_outside_project"]
+    assert delegated == []
 
 
 def test_compute_router_project_facade_projects_scientific_risk_as_warning(

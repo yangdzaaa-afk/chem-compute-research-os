@@ -5,6 +5,7 @@
 - 状态：源码工程切片完成；R-17 远端 VASP staging/readback 和 R-24 仓库内 authority 数据库来源仍未关闭。
 - 实现：项目授权租约可覆盖同一项目的准备、提交、观察、收集和重跑；router 自动派生内部 ticket、attempt、action、输入哈希和生命周期绑定；新增项目级 `prepare/status/submit/collect` facade；只读状态/日志/预检不再被复杂票据阻塞；VASP 预览先本地生成和检查、再按需 staging/readback、最后完整 preflight；科学 warning 与安全 blocker 精确分离；项目 facade 明确区分 `execution_allowed`、`execute_requested`、`execution_performed`，并通过 MCP `outputSchema` 暴露稳定字段。
 - 验证：`TEST-0832` 的 `116 passed, 1 skipped`（router + misc，Windows 目录符号链接能力限制）；安全/VASP/证据路径聚焦回归 `134 passed`；Ruff check、Ruff format、`compileall`、`git diff --check` 通过；当前源码新进程 `tools/list` 返回 32 个工具，`chem_compute_authority_status` 在未配置外部证据根时明确返回 `evidence_root_not_configured` 和 `can_promote_to_success=false`。
+- 后续窄修复：项目入口补齐嵌套 VASP 本地路径隔离、ML submit/collect 租约派生内部票据、`parameters/resources/task_id` 透传和嵌套远端执行旗标；`TEST-0835` 的 router `100 passed`、ML/catalog `24 passed` 和聚焦 `6 passed` 通过。
 - 边界：没有提交、取消、删除、覆盖或清理真实集群作业/目录，没有重新安装或修改 Codex MCP 配置；未把 fixture、source-backed、dry-run、scheduler 状态或哈希一致解释为科学成功；仓库内未跟踪 `.chem-compute/evidence/decision_records/authority.sqlite3` 保留待查，未删除或迁移。
 
 ## TASK-0232 VASP slab + adsorption real-output qualification slice
