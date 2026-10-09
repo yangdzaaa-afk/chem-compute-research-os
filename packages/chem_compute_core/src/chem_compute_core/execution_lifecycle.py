@@ -169,7 +169,11 @@ class ExecutionAttemptRecord(BaseModel):
             raise ValueError("task_graph_ref must refer to a task graph")
         if self.task_node_ref.ref_type not in {"task_node", "node"}:
             raise ValueError("task_node_ref must refer to a TaskGraph node")
-        if self.task_ref.ref_type not in {"calculation_task", "task", "domain_task_plan"} and not self.task_ref.ref_type.endswith("_task"):
+        if self.task_ref.ref_type not in {
+            "calculation_task",
+            "task",
+            "domain_task_plan",
+        } and not self.task_ref.ref_type.endswith("_task"):
             raise ValueError("task_ref must refer to a calculation task")
         if self.decision_package_ref.ref_type not in {
             "research_decision_package",
@@ -180,6 +184,7 @@ class ExecutionAttemptRecord(BaseModel):
             "authorization_ticket",
             "compute_authorization",
             "authorization_receipt",
+            "project_lease",
         }:
             raise ValueError("authorization_ref must refer to authorization")
         if self.action_name != self.action_name.strip():
@@ -190,13 +195,17 @@ class ExecutionAttemptRecord(BaseModel):
             raise ValueError("action_kind does not match lifecycle stage")
         if self.stage not in _ALLOWED_STAGE_TRANSITIONS.get(self.previous_stage, frozenset()):
             raise ValueError("execution lifecycle stage transition is not allowed")
-        if self.stage in {
-            ExecutionLifecycleStage.SUBMITTED,
-            ExecutionLifecycleStage.OBSERVED,
-            ExecutionLifecycleStage.COLLECTED,
-            ExecutionLifecycleStage.PARSED,
-            ExecutionLifecycleStage.QUALIFIED,
-        } and self.run_ref is None:
+        if (
+            self.stage
+            in {
+                ExecutionLifecycleStage.SUBMITTED,
+                ExecutionLifecycleStage.OBSERVED,
+                ExecutionLifecycleStage.COLLECTED,
+                ExecutionLifecycleStage.PARSED,
+                ExecutionLifecycleStage.QUALIFIED,
+            }
+            and self.run_ref is None
+        ):
             raise ValueError("execution stage requires a run_ref")
         if self.run_ref is not None and self.run_ref.ref_type not in {"run", "run_handle"}:
             raise ValueError("run_ref must refer to a run")
@@ -219,11 +228,15 @@ class ExecutionAttemptRecord(BaseModel):
             raise ValueError("qualification_result_ref must refer to a qualification result")
         if self.failure_ref is not None and self.failure_ref.ref_type != "failure_event":
             raise ValueError("failure_ref must refer to a failure event")
-        if self.stage in {
-            ExecutionLifecycleStage.COLLECTED,
-            ExecutionLifecycleStage.PARSED,
-            ExecutionLifecycleStage.QUALIFIED,
-        } and not self.artifact_refs:
+        if (
+            self.stage
+            in {
+                ExecutionLifecycleStage.COLLECTED,
+                ExecutionLifecycleStage.PARSED,
+                ExecutionLifecycleStage.QUALIFIED,
+            }
+            and not self.artifact_refs
+        ):
             raise ValueError("collection and later stages require artifact_refs")
         if (
             self.stage in {ExecutionLifecycleStage.PARSED, ExecutionLifecycleStage.QUALIFIED}
@@ -235,10 +248,15 @@ class ExecutionAttemptRecord(BaseModel):
             and self.qualification_result_ref is None
         ):
             raise ValueError("qualification stage requires qualification_result_ref")
-        if self.stage in {
-            ExecutionLifecycleStage.FAILED,
-            ExecutionLifecycleStage.BLOCKED,
-        } and self.failure_ref is None and not (self.failure_reason or "").strip():
+        if (
+            self.stage
+            in {
+                ExecutionLifecycleStage.FAILED,
+                ExecutionLifecycleStage.BLOCKED,
+            }
+            and self.failure_ref is None
+            and not (self.failure_reason or "").strip()
+        ):
             raise ValueError("failed or blocked stages require a failure reason or ref")
         self._validate_execution_identity()
         if self.payload_sha256 != _payload_sha256(
@@ -252,9 +270,8 @@ class ExecutionAttemptRecord(BaseModel):
         if context is not None:
             if context.task_graph_ref != self.task_graph_ref or context.task_ref != self.task_ref:
                 raise ValueError("canonical execution context does not match execution attempt")
-            if (
-                self.run_ref is not None
-                and (context.run_ref is None or context.run_ref != self.run_ref)
+            if self.run_ref is not None and (
+                context.run_ref is None or context.run_ref != self.run_ref
             ):
                 raise ValueError("canonical execution context run does not match execution attempt")
         chain = self.canonical_execution_chain

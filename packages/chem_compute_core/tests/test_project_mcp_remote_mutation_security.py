@@ -2581,7 +2581,7 @@ def test_vasp_materialize_input_bundle_requires_authorization_before_remote_acti
     )
 
     assert payload["status"] == "BLOCK"
-    assert payload["blockers"] == ["authorization_ticket_required"]
+    assert payload["blockers"] == ["project_lease_required"]
     assert payload["side_effect_level"] == "P4_remote_file_write"
 
 
@@ -2616,6 +2616,32 @@ def test_local_vasp_materialization_readback_binds_all_input_hashes(tmp_path: Pa
         "POTCAR",
     }
     assert all(item["sha256"] == item["expected_sha256"] for item in payload["files"])
+
+
+def test_local_vasp_materialization_generates_bundle_refs(tmp_path: Path) -> None:
+    server = import_mcp_server()
+    bundle = tmp_path / "vasp-bundle"
+    bundle.mkdir()
+    for name in ["INCAR", "KPOINTS", "POSCAR", "POTCAR"]:
+        (bundle / name).write_text(f"{name}\n", encoding="utf-8")
+
+    payload = server.materialize_vasp_input_bundle(
+        {
+            "backend": "local",
+            "local_bundle_dir": str(bundle),
+            "remote_workdir": str(tmp_path / "staged"),
+            "manifest_path": str(tmp_path / "manifest.json"),
+        }
+    )
+
+    assert payload["status"] == "ok"
+    assert payload["readback_verified"] is True
+    assert set(payload["input_bundle_refs"]) == {
+        "input_bundle_ref",
+        "input_bundle_manifest_ref",
+        "input_bundle_gate_ref",
+    }
+    assert all(payload["input_bundle_refs"].values())
 
 
 def test_local_vasp_materialization_refuses_existing_directory(tmp_path: Path) -> None:

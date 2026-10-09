@@ -3593,6 +3593,20 @@ set PYTHONPATH=src && python -c "from chem_compute_core import QueueConsumerPort
 - decision: keep as candidate; next gate is a separately authorized minimal cluster smoke producing all three output directories, followed by remote hash readback and parser/qualification evidence. Do not generalize to defects, doping, NEB, phonon, elasticity, or formation energies.
 - decision: keep as candidate and block promotion until scientific policy and backend evidence are complete
 
+### TASK-0233 Chem MCP multi-project exploratory execution control
+
+- capability_id: `capability.mcp.project_exploratory_execution_control`
+- maturity: `integration_validated` / `candidate`
+- provides: project-root-isolated authorization leases; automatic internal authorization, attempt, action, input-hash, and lifecycle binding; risk-separated read-only status/preview paths and mutation paths; project-level `prepare`, `status`, `submit`, and `collect` facades; ordered VASP local preparation, staging/readback, and preflight routing; truthful MD/ML capability projections; scientific warnings separated from execution blockers; and a stable MCP output schema exposing `execution_allowed`, `execute_requested`, and `execution_performed`.
+- requires: existing Chem Compute authority, ticket-root, lifecycle, and runner contracts; the `chem-compute` router and engine MCP tools; project-scoped lease validation; isolated local evidence roots for source-backed validation; and current-source MCP subprocess discovery.
+- downstream_usability: usable for source-backed developer/operator exploratory computation control, project-isolated no-side-effect previews, status inspection, and bounded facade routing; remote submit/collect remains subject to the existing lease, authorization, path, resource, overwrite, delete, cancel, and scheduler gates. It is not a scientific-result, claim-release, dependable-upstream, or production dependency.
+- mock_dry_run_debt: source tests, isolated local stores, and MCP subprocess checks do not prove remote VASP staging/readback, real scheduler execution, scientific convergence, or authority provenance. R-17 remote VASP staging/readback and R-24 repository authority-database provenance remain open and block stronger promotion.
+- evidence: `TEST-0832`, `TEST-0833`, `TEST-0834`, `tools/mcp/chem_mcp_server.py`, `tools/mcp/servers/authorization.py`, `tools/mcp/servers/vasp.py`, `packages/chem_compute_core/src/chem_compute_core/execution_lifecycle.py`.
+- known_limitations: the project lease is a convenience layer over existing authorization and lifecycle records, not an independent authority; the current-source smoke is fail-closed when no external evidence root is configured; no real cluster job, remote overwrite, cancel, delete, or cleanup was performed; scientific warnings remain report fields and do not establish scientific success; and the untracked repository-local authority database remains preserved for provenance investigation.
+- promotion_policy: keep at `integration_validated` / `candidate`; usable as engineering execution-control and developer-tool MCP evidence only. Do not promote to `promoted_internal` or `promoted_production` until R-17 and R-24 are closed and separately authorized real backend, evidence, scientific qualification, and independent promotion evidence exist.
+- rollback_policy: remove the project facade entrypoints, lease/lifecycle binding changes, stable output schema, focused tests, and `TASK-0233` execution records.
+- last_verified: `2026-10-10`
+
 ### TASK-0217 phonon displacement and elastic strain preparation
 
 - capability_id: `capability.vasp.phonon_elastic_candidate_preparation`

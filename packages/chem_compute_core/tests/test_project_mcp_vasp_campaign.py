@@ -816,6 +816,50 @@ def test_preflight_vasp_submission_strategy_allows_fresh_remote_static_child(
         process.kill()
 
 
+def test_preflight_vasp_submission_strategy_reports_staging_before_family_checks(
+    tmp_path: Path,
+) -> None:
+    """A remote preflight must point to input staging when the remote directory is incomplete."""
+    remote_root = tmp_path / "remote_campaign"
+    workdir = remote_root / "static_child"
+    write_minimal_vasp_input_set(workdir)
+    (workdir / "INCAR").write_text("ENCUT=400\nEDIFF=1E-5\nNSW=0\n", encoding="utf-8")
+    (workdir / "KPOINTS").unlink()
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "preflight_vasp_submission_strategy",
+            {
+                "backend": "remote",
+                "target": "default",
+                "workdir": str(workdir),
+                "campaign_root": str(remote_root),
+                "logical_task_id": "static_child",
+                "task_family": "static",
+                "remote_fixture_mode": "local_snapshot",
+                "authorized_nodes": ["cn7"],
+                "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|\n",
+            },
+        )
+    finally:
+        process.kill()
+
+    assert payload["status"] == "ok"
+    assert payload["can_submit"] is False
+    assert "input_staging_required" in payload["blocking_reasons"]
+    staging = payload["validation_evidence"]["input_staging"]
+    assert staging["status"] == "required"
+    assert staging["missing"] == ["KPOINTS"]
+    assert staging["execution_order"][:3] == [
+        "local_input_generation",
+        "remote_input_staging",
+        "remote_readback_verification",
+    ]
+    assert payload["validation_evidence"]["family_check"] is None
+
+
 def test_vasp_task_family_check_remote_preflight_accepts_remote_file_metadata(
     tmp_path: Path,
 ) -> None:

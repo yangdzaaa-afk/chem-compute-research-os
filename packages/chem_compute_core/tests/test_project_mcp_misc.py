@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import hashlib
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -374,11 +376,14 @@ def test_authorization_default_ticket_root_is_initialized_under_evidence_root(
 ) -> None:
     evidence_root = tmp_path / "evidence"
     evidence_root.mkdir()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
     process = start_mcp_server(
         "authorization",
         env_overrides={
             "CHEM_COMPUTE_EVIDENCE_ROOT": str(evidence_root),
             "CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT": "",
+            "CHEM_COMPUTE_PROJECT_ROOT": str(project_root),
         },
     )
     try:
@@ -387,9 +392,12 @@ def test_authorization_default_ticket_root_is_initialized_under_evidence_root(
             process,
             request_id=1,
             name="authorization_profile",
-            arguments={},
+            arguments={"project_root": str(project_root)},
         )
-        ticket_root = evidence_root / "authorization_tickets"
+        project_id = hashlib.sha256(
+            str(project_root.resolve()).lower().encode("utf-8")
+        ).hexdigest()[:16]
+        ticket_root = evidence_root / "projects" / project_id / "authorization_tickets"
         assert profile["status"] == "ok"
         assert Path(str(profile["ticket_root"])) == ticket_root
         assert ticket_root.is_dir()
@@ -413,12 +421,15 @@ def test_authorization_implicit_roots_are_isolated_by_project_root(
     project_b = tmp_path / "project-b"
     project_a.mkdir()
     project_b.mkdir()
-    monkeypatch.delenv("CHEM_COMPUTE_EVIDENCE_ROOT", raising=False)
+    evidence_root = tmp_path / "evidence"
+    evidence_root.mkdir()
+    monkeypatch.setenv("CHEM_COMPUTE_EVIDENCE_ROOT", str(evidence_root))
     monkeypatch.delenv("CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT", raising=False)
     monkeypatch.setenv("CHEM_COMPUTE_PROJECT_ROOT", str(project_a))
 
     root_a, policy_a = authorization.configured_approved_ticket_root()
-    assert root_a == project_a / ".chem-compute" / "evidence" / "authorization_tickets"
+    project_a_id = hashlib.sha256(str(project_a.resolve()).lower().encode("utf-8")).hexdigest()[:16]
+    assert root_a == evidence_root / "projects" / project_a_id / "authorization_tickets"
     assert policy_a
     created = authorization.authorization_create_ticket(
         ticket_arguments(root_a, ticket_id="PROJECT-A-TICKET")
@@ -427,7 +438,8 @@ def test_authorization_implicit_roots_are_isolated_by_project_root(
 
     monkeypatch.setenv("CHEM_COMPUTE_PROJECT_ROOT", str(project_b))
     root_b, policy_b = authorization.configured_approved_ticket_root()
-    assert root_b == project_b / ".chem-compute" / "evidence" / "authorization_tickets"
+    project_b_id = hashlib.sha256(str(project_b.resolve()).lower().encode("utf-8")).hexdigest()[:16]
+    assert root_b == evidence_root / "projects" / project_b_id / "authorization_tickets"
     assert policy_b != policy_a
     with pytest.raises(authorization.AuthorizationTicketRootPolicyError) as error:
         authorization.authorization_check_ticket(
@@ -439,13 +451,166 @@ def test_authorization_implicit_roots_are_isolated_by_project_root(
     assert error.value.code == "authorization_ticket_path_out_of_scope"
 
 
+def test_authorization_project_lease_is_user_facing_and_project_scoped(tmp_path: Path) -> None:
+    project_root = tmp_path / "exploration-project"
+    project_root.mkdir()
+    evidence_root = tmp_path / "evidence"
+    evidence_root.mkdir()
+    process = start_mcp_server(
+        "authorization",
+        env_overrides={
+            "CHEM_COMPUTE_PROJECT_ROOT": str(project_root),
+            "CHEM_COMPUTE_EVIDENCE_ROOT": str(evidence_root),
+        },
+    )
+    try:
+        initialize_mcp(process)
+        created = call_tool(
+            process,
+            request_id=1,
+            name="authorization_create_project_lease",
+            arguments={
+                "project_root": str(project_root),
+                "target": "yzw-cluster",
+                "remote_root": "/home/gengzi/yzw/project-a",
+                "engines": ["vasp", "gaussian", "md", "ml"],
+                "resource_budget": "8 CPUs, 32 GB RAM",
+                "walltime_budget": "24h",
+                "ttl_seconds": 60 * 24 * 60 * 60,
+            },
+        )
+        assert created["status"] == "ok"
+        lease = created["lease"]
+        assert lease["project_root"] == str(project_root.resolve())
+        assert lease["target"] == "yzw-cluster"
+        assert lease["ttl_seconds"] == 60 * 24 * 60 * 60
+        assert lease["allowed_operations"] == [
+            "prepare",
+            "submit",
+            "observe",
+            "collect",
+            "rerun",
+        ]
+        lease_path = Path(str(created["lease_path"]))
+        assert lease_path.is_file()
+        project_id = hashlib.sha256(
+            str(project_root.resolve()).lower().encode("utf-8")
+        ).hexdigest()[:16]
+        assert lease_path.is_relative_to(
+            evidence_root / "projects" / project_id / "authorization_tickets"
+        )
+
+        tools_mcp_root = Path(__file__).resolve().parents[3] / "tools" / "mcp"
+        sys.path.insert(0, str(tools_mcp_root))
+        from servers.authorization import issue_project_operation_ticket
+
+        internal = issue_project_operation_ticket(
+            {
+                "project_root": str(project_root),
+                "project_lease_path": str(lease_path),
+                "target": "yzw-cluster",
+                "evidence_root": str(evidence_root),
+            },
+            action="submit_gaussian",
+            engine="gaussian",
+            operation="submit",
+            target="yzw-cluster",
+            remote_paths=["/home/gengzi/yzw/project-a"],
+        )
+        assert internal["status"] == "authorized"
+        assert internal["mode"] == "project_lease_internal_ticket"
+        internal_path = Path(str(internal["ticket_path"]))
+        assert internal_path.is_file()
+        internal_payload = yaml.safe_load(internal_path.read_text(encoding="utf-8"))
+        assert internal_payload["project_lease_id"] == created["lease_id"]
+        assert "sbatch" in internal_payload["allowed_commands"]
+
+        checked = call_tool(
+            process,
+            request_id=2,
+            name="authorization_check_project_lease",
+            arguments={
+                "lease_path": str(lease_path),
+                "project_root": str(project_root),
+                "target": "yzw-cluster",
+                "engine": "vasp",
+                "operation": "prepare",
+            },
+        )
+        assert checked["status"] == "authorized"
+        assert checked["lease_id"] == created["lease_id"]
+
+        revoked = call_tool(
+            process,
+            request_id=3,
+            name="authorization_revoke_project_lease",
+            arguments={
+                "lease_path": str(lease_path),
+                "project_root": str(project_root),
+                "reason": "end of bounded smoke",
+            },
+        )
+        assert revoked["status"] == "ok"
+        denied = call_tool(
+            process,
+            request_id=4,
+            name="authorization_check_project_lease",
+            arguments={
+                "lease_path": str(lease_path),
+                "project_root": str(project_root),
+                "target": "yzw-cluster",
+                "engine": "vasp",
+                "operation": "prepare",
+            },
+        )
+        assert denied["status"] == "denied"
+        assert "project_lease_revoked" in denied["blockers"]
+    finally:
+        process.kill()
+
+
+def test_authorization_project_lease_rejects_expiry_beyond_safety_maximum(tmp_path: Path) -> None:
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    evidence_root = tmp_path / "evidence"
+    evidence_root.mkdir()
+    process = start_mcp_server(
+        "authorization",
+        env_overrides={
+            "CHEM_COMPUTE_PROJECT_ROOT": str(project_root),
+            "CHEM_COMPUTE_EVIDENCE_ROOT": str(evidence_root),
+        },
+    )
+    try:
+        initialize_mcp(process)
+        payload = call_tool(
+            process,
+            request_id=1,
+            name="authorization_create_project_lease",
+            arguments={
+                "project_root": str(project_root),
+                "target": "yzw-cluster",
+                "resource_budget": "8 CPUs",
+                "walltime_budget": "24h",
+                "ttl_seconds": 366 * 24 * 60 * 60,
+            },
+        )
+        assert payload["status"] == "error"
+        assert payload["error"]["code"] == "schema_validation_failed"
+    finally:
+        process.kill()
+
+
 def test_authorization_request_context_overrides_stale_process_roots(tmp_path: Path) -> None:
     stale_evidence = tmp_path / "stale" / "evidence"
     stale_ticket_root = stale_evidence / "authorizations"
     stale_ticket_root.mkdir(parents=True)
     project_root = tmp_path / "zzh"
     project_root.mkdir()
-    project_ticket_root = project_root / ".chem-compute" / "evidence" / "authorization_tickets"
+    project_id = hashlib.sha256(str(project_root.resolve()).lower().encode("utf-8")).hexdigest()[
+        :16
+    ]
+    project_ticket_root = stale_evidence / "projects" / project_id / "authorization_tickets"
     process = start_mcp_server(
         "authorization",
         env_overrides={
@@ -493,10 +658,16 @@ def test_authorization_request_context_overrides_stale_process_roots(tmp_path: P
 
 def test_authorization_record_execution_rejects_expired_ticket(tmp_path: Path) -> None:
     approved_root = tmp_path / "approved"
+    evidence_root = tmp_path / "evidence"
+    evidence_root.mkdir()
+    approved_root = evidence_root / "approved"
     approved_root.mkdir()
     process = start_mcp_server(
         "authorization",
-        env_overrides={"CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT": str(approved_root)},
+        env_overrides={
+            "CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT": str(approved_root),
+            "CHEM_COMPUTE_EVIDENCE_ROOT": str(evidence_root),
+        },
     )
     try:
         initialize_mcp(process)

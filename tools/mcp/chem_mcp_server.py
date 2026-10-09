@@ -72,6 +72,7 @@ from execution_authority import (
     authority_error,
     configure_decision_authority_resolver,
     configure_task_authority_resolver,
+    configured_decision_authority_resolver,
     configured_task_authority_resolver,
     decision_authority_scope,
     execution_authority_required,
@@ -85,8 +86,11 @@ from servers.authorization import (
     AuthorizationTicketRootPolicyError,
     authorization_root_error_payload,
     configured_authorization_context,
+    issue_project_operation_ticket,
     path_in_scope,
+    resolve_project_root,
     validate_authorization_ticket_scope,
+    validate_project_lease_scope,
 )
 from servers.remote_monitor_snapshot import MONITOR_MAX_JOB_IDS, MONITOR_MAX_WORKDIRS
 
@@ -159,6 +163,17 @@ DEFAULT_LEGACY_ROOT = Path(
 DEFAULT_AUDIT_ROOT = DEFAULT_DESIGN_ROOT / "07_附录" / "08_本机_远端_Codex工具能力审计_2026-06-22"
 DEFAULT_PROVIDER = "siliconflow"
 DEFAULT_MODEL = "Qwen/Qwen3-VL-Embedding-8B"
+GAUSSIAN_COLLECT_DEFAULT_ARTIFACTS = [
+    "*.log",
+    "*.out",
+    "*.err",
+    "*.chk",
+    "*.fchk",
+    "*.cube",
+    "*.wfn",
+    "*.wfx",
+    "fort.*",
+]
 TEXT_SUFFIXES = {".md", ".txt", ".py", ".yaml", ".yml", ".json", ".toml", ".ps1", ".bat", ".cmd"}
 SKIP_DIR_NAMES = {".git", ".venv", "__pycache__", "node_modules", ".mypy_cache", ".ruff_cache"}
 SERVER_CHOICES = [
@@ -250,6 +265,24 @@ VASP_REMOTE_CLUSTER_PROXY_TOOLS = {
     "vasp_materialize_input_bundle",
 }
 
+_PERSISTENT_AUTHORITY_STATUS: JsonDict = {
+    "status": "not_configured",
+    "configured": False,
+    "configuration_source": None,
+    "project_root": str(PROJECT_ROOT),
+    "evidence_root": None,
+    "authority_database": None,
+    "source_path": str(Path(__file__).resolve()),
+    "source_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+    "runtime_version": runtime_server_version(),
+    "module_path": str(Path(__file__).resolve()),
+    "python_executable": str(Path(sys.executable).resolve()),
+    "working_directory": str(Path.cwd()),
+    "process_id": os.getpid(),
+    "process_started_at": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
+    "next_step": "Start the source MCP entrypoint or call the authority status tool.",
+}
+
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Chem Compute project MCP servers.")
@@ -266,7 +299,36 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
-def _configure_persistent_authority_from_environment() -> None:
+def authority_configuration_status() -> JsonDict:
+    """Return a safe, read-only explanation of the current authority setup."""
+
+    status = dict(_PERSISTENT_AUTHORITY_STATUS)
+    status["decision_resolver_configured"] = bool(configured_decision_authority_resolver())
+    task_resolver = configured_task_authority_resolver()
+    status["task_authority_resolver_configured"] = bool(task_resolver)
+    store = getattr(task_resolver, "store", None)
+    database_path = getattr(store, "database_path", None)
+    if database_path is not None:
+        status["authority_database"] = str(Path(database_path).resolve())
+    return status
+
+
+def _record_authority_configuration_status(**updates: object) -> JsonDict:
+    _PERSISTENT_AUTHORITY_STATUS.update(updates)
+    return authority_configuration_status()
+
+
+def _authority_error_with_diagnostics(error: JsonDict | None) -> JsonDict | None:
+    if error is None:
+        return None
+    enriched = dict(error)
+    details = dict(enriched.get("details") or {})
+    details.setdefault("authority_configuration", authority_configuration_status())
+    enriched["details"] = details
+    return enriched
+
+
+def _configure_persistent_authority_from_environment() -> JsonDict:
     """Configure one durable execution authority when its controlled profile is explicit.
 
     The source MCP process must not guess a database outside the active project
@@ -275,59 +337,119 @@ def _configure_persistent_authority_from_environment() -> None:
     remain fail-closed. Tests may inject isolated resolvers explicitly.
     """
 
+    configure_decision_authority_resolver(None)
+    configure_task_authority_resolver(None)
     database_value = os.environ.get("CHEM_COMPUTE_AUTHORITY_DB", "").strip()
     evidence_value = os.environ.get("CHEM_COMPUTE_EVIDENCE_ROOT", "").strip()
-    if bool(database_value) != bool(evidence_value):
-        return
-    if database_value and evidence_value:
-        db_path = Path(database_value).expanduser().resolve()
-        evidence_path = Path(evidence_value).expanduser().resolve()
-    else:
-        try:
+    configuration_source = "environment" if database_value or evidence_value else "project"
+    status: JsonDict = {
+        "status": "error",
+        "configured": False,
+        "configuration_source": configuration_source,
+        "project_root": os.environ.get("CHEM_COMPUTE_PROJECT_ROOT", "").strip()
+        or str(Path.cwd().resolve()),
+        "evidence_root": evidence_value or None,
+        "authority_database": database_value or None,
+        "source_path": str(Path(__file__).resolve()),
+        "source_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+        "runtime_version": runtime_server_version(),
+        "module_path": str(Path(__file__).resolve()),
+        "python_executable": str(Path(sys.executable).resolve()),
+        "working_directory": str(Path.cwd().resolve()),
+        "process_id": os.getpid(),
+        "process_started_at": _PERSISTENT_AUTHORITY_STATUS.get("process_started_at"),
+    }
+    _record_authority_configuration_status(**status)
+    try:
+        if bool(database_value) != bool(evidence_value):
+            raise AuthorizationTicketRootPolicyError(
+                "authority_configuration_incomplete",
+                details={"required": ["CHEM_COMPUTE_AUTHORITY_DB", "CHEM_COMPUTE_EVIDENCE_ROOT"]},
+            )
+        if database_value and evidence_value:
+            db_path = Path(database_value).expanduser().resolve()
+            evidence_path = Path(evidence_value).expanduser().resolve()
+            project_path = PROJECT_ROOT
+        else:
             context = configured_authorization_context()
-        except (AuthorizationTicketRootPolicyError, OSError):
-            return
-        evidence_path = Path(context["evidence_root"]).expanduser().resolve()
-        db_path = (evidence_path / "decision_records" / "authority.sqlite3").resolve()
-    if not db_path.is_absolute() or not evidence_path.is_absolute() or not evidence_path.is_dir():
-        return
-    if not db_path.is_relative_to(evidence_path):
-        return
-    from chem_compute_campaign.research_decision import (
-        CampaignSpecModel,
-        MethodDecisionModel,
-        ModelingDecisionModel,
-        ParameterDecisionSetModel,
-        ResearchDecisionPackageModel,
-    )
-    from chem_compute_campaign.task_graph import ResearchDecisionTaskGraphModel
+            project_path = Path(context["project_root"]).expanduser().resolve()
+            evidence_path = Path(context["evidence_root"]).expanduser().resolve()
+            db_path = (evidence_path / "decision_records" / "authority.sqlite3").resolve()
+        status.update(
+            {
+                "project_root": str(project_path),
+                "evidence_root": str(evidence_path),
+                "authority_database": str(db_path),
+            }
+        )
+        if (
+            not db_path.is_absolute()
+            or not evidence_path.is_absolute()
+            or not evidence_path.is_dir()
+        ):
+            raise ValueError(
+                "authority paths must be absolute and evidence_root must be a directory"
+            )
+        if not db_path.is_relative_to(evidence_path):
+            raise ValueError("authority database must be inside evidence_root")
+        from chem_compute_campaign.research_decision import (
+            CampaignSpecModel,
+            MethodDecisionModel,
+            ModelingDecisionModel,
+            ParameterDecisionSetModel,
+            ResearchDecisionPackageModel,
+        )
+        from chem_compute_campaign.task_graph import ResearchDecisionTaskGraphModel
 
-    from chem_compute_ops import (
-        DecisionAuthorityResolver,
-        PersistentExecutionAuthorityModels,
-        PersistentExecutionAuthorityResolver,
-        PersistentTaskAuthority,
-        SqliteDurableStateStore,
-    )
+        from chem_compute_ops import (
+            DecisionAuthorityResolver,
+            PersistentExecutionAuthorityModels,
+            PersistentExecutionAuthorityResolver,
+            PersistentTaskAuthority,
+            SqliteDurableStateStore,
+        )
 
-    store = SqliteDurableStateStore(database_path=db_path)
-    decision_resolver = DecisionAuthorityResolver(store=store)
-    task_authority = PersistentTaskAuthority(store=store)
-    models = PersistentExecutionAuthorityModels(
-        research_decision_package=ResearchDecisionPackageModel,
-        method_decision=MethodDecisionModel,
-        modeling_decision=ModelingDecisionModel,
-        parameter_decision_set=ParameterDecisionSetModel,
-        campaign_spec=CampaignSpecModel,
-        task_graph=ResearchDecisionTaskGraphModel,
+        store = SqliteDurableStateStore(database_path=db_path)
+        decision_resolver = DecisionAuthorityResolver(store=store)
+        task_authority = PersistentTaskAuthority(store=store)
+        models = PersistentExecutionAuthorityModels(
+            research_decision_package=ResearchDecisionPackageModel,
+            method_decision=MethodDecisionModel,
+            modeling_decision=ModelingDecisionModel,
+            parameter_decision_set=ParameterDecisionSetModel,
+            campaign_spec=CampaignSpecModel,
+            task_graph=ResearchDecisionTaskGraphModel,
+        )
+        composite = PersistentExecutionAuthorityResolver(
+            decision_resolver=decision_resolver,
+            task_authority=task_authority,
+            models=models,
+        )
+        configure_decision_authority_resolver(decision_resolver)
+        configure_task_authority_resolver(composite)
+    except Exception as exc:
+        status.update(
+            {
+                "error": {
+                    "code": getattr(exc, "code", "authority_initialization_failed"),
+                    "type": type(exc).__name__,
+                    "message": str(exc),
+                    "details": dict(getattr(exc, "details", {}) or {}),
+                },
+                "next_step": "Fix the reported project/evidence/database configuration, then restart the MCP.",
+            }
+        )
+        _record_authority_configuration_status(**status)
+        return authority_configuration_status()
+    status.update(
+        {
+            "status": "ready",
+            "configured": True,
+            "next_step": "The persistent authority is ready for calls that provide a valid decision context.",
+        }
     )
-    composite = PersistentExecutionAuthorityResolver(
-        decision_resolver=decision_resolver,
-        task_authority=task_authority,
-        models=models,
-    )
-    configure_decision_authority_resolver(decision_resolver)
-    configure_task_authority_resolver(composite)
+    _record_authority_configuration_status(**status)
+    return authority_configuration_status()
 
 
 def _preload_configured_structure_review_runtime(server: str) -> None:
@@ -662,6 +784,73 @@ def _execution_lifecycle_authority() -> tuple[object, object] | None:
     if resolver is None or not callable(getattr(task_authority, "write_execution_attempt", None)):
         return None
     return resolver, task_authority
+
+
+def _auto_execution_binding(
+    *,
+    arguments: JsonDict,
+    context: object,
+    authority_receipt: JsonDict | None,
+    canonical_tool: str,
+) -> JsonDict:
+    """Create internal lifecycle identity from a user-level tool call."""
+
+    context_dict = context if isinstance(context, dict) else {}
+    task_seed = str(
+        arguments.get("logical_task_id")
+        or arguments.get("run_ref")
+        or context_dict.get("task_node_ref")
+        or (authority_receipt or {}).get("task_ref_id")
+        or canonical_tool
+    )
+    input_payload = {"task": task_seed, "arguments": arguments}
+    input_sha256 = hashlib.sha256(
+        json.dumps(input_payload, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")
+    ).hexdigest()
+    attempt_digest = hashlib.sha256(f"{task_seed}:{input_sha256}".encode()).hexdigest()[:24]
+    project_seed = str(arguments.get("project_root") or task_seed)
+    project_digest = hashlib.sha256(project_seed.encode("utf-8")).hexdigest()[:16]
+    action_kind = next(
+        (
+            marker
+            for marker in ("submit", "observe", "collect", "parse", "qualify", "cancel")
+            if marker in canonical_tool.lower()
+        ),
+        "prepare",
+    )
+    admitted_authorizations = (authority_receipt or {}).get("authorization_ticket_refs")
+    admitted_authorization = (
+        admitted_authorizations[0]
+        if isinstance(admitted_authorizations, list) and admitted_authorizations
+        else None
+    )
+    authorization_value = (
+        arguments.get("authorization_ref")
+        or arguments.get("authorization_ticket_id")
+        or admitted_authorization
+        or arguments.get("lease_id")
+        or {
+            "ref_id": f"authorization.pending.{project_digest}",
+            "ref_type": "authorization_pending",
+        }
+    )
+    input_value = arguments.get("input_refs") or [
+        {"ref_id": f"input.{input_sha256[:24]}", "ref_type": "input_manifest"}
+    ]
+    return {
+        "attempt_ref": f"attempt.auto.{attempt_digest}",
+        "action_kind": action_kind,
+        "authorization_ref": authorization_value,
+        "input_refs": input_value,
+        "input_sha256": input_sha256,
+        "attempt_number": arguments.get("attempt_number", 1),
+        "idempotency_key": str(
+            arguments.get("idempotency_key") or f"attempt.auto.{attempt_digest}"
+        ),
+        "action_id": str(
+            arguments.get("action_id") or f"attempt.auto.{attempt_digest}:{canonical_tool}"
+        ),
+    }
 
 
 def _lifecycle_ref(value: object, *, default_type: str | None = None) -> DomainRef | None:
@@ -1167,10 +1356,12 @@ def invoke_mcp_tool(
     ):
         if active_decision_context() != effective_decision_context or authority_receipt is None:
             authority_receipt = readback_decision_authority(effective_decision_context)
-        error = authority_error(
-            effective_decision_context,
-            require_readback=True,
-            readback=authority_receipt,
+        error = _authority_error_with_diagnostics(
+            authority_error(
+                effective_decision_context,
+                require_readback=True,
+                readback=authority_receipt,
+            )
         )
         if error is not None:
             return {
@@ -1189,6 +1380,15 @@ def invoke_mcp_tool(
         tool=canonical_tool,
         arguments=arguments,
     )
+    execution_binding_generated = False
+    if lifecycle_required and execution_binding is None:
+        execution_binding = _auto_execution_binding(
+            arguments=arguments,
+            context=effective_decision_context,
+            authority_receipt=authority_receipt,
+            canonical_tool=canonical_tool,
+        )
+        execution_binding_generated = True
     lifecycle_authority = _execution_lifecycle_authority() if lifecycle_required else None
     if lifecycle_required and lifecycle_authority is None:
         return _lifecycle_error_outcome(
@@ -1197,7 +1397,10 @@ def invoke_mcp_tool(
             compatibility_alias_used=requested_tool != canonical_tool,
             code="execution_lifecycle_authority_unavailable",
             message="Execution-facing MCP calls require persistent execution-record storage.",
-            details={"persistent_execution_record_available": False},
+            details={
+                "persistent_execution_record_available": False,
+                "authority_configuration": authority_configuration_status(),
+            },
         )
     if lifecycle_authority is not None:
         lifecycle_resolver, lifecycle_task_authority = lifecycle_authority
@@ -1220,6 +1423,7 @@ def invoke_mcp_tool(
                 details={
                     "exception_type": type(exc).__name__,
                     "exception_message": str(exc),
+                    "execution_binding_generated": execution_binding_generated,
                 },
             )
         if lifecycle_error is not None:
@@ -1231,7 +1435,10 @@ def invoke_mcp_tool(
                 message=str(
                     lifecycle_error.get("message") or "Execution lifecycle preparation failed."
                 ),
-                details=dict(lifecycle_error.get("details") or {}),
+                details={
+                    **dict(lifecycle_error.get("details") or {}),
+                    "execution_binding_generated": execution_binding_generated,
+                },
             )
     try:
         with decision_authority_scope(effective_decision_context, authority_receipt):
@@ -1338,6 +1545,7 @@ def invoke_mcp_tool(
                     "handler_executed": True,
                     "exception_type": type(exc).__name__,
                     "side_effects_may_have_occurred": True,
+                    "execution_binding_generated": execution_binding_generated,
                 },
                 handler_executed=True,
             )
@@ -1351,6 +1559,7 @@ def invoke_mcp_tool(
         "result_status": mcp_business_result_status(payload),
         "payload": payload,
         "error": None,
+        "execution_binding_generated": execution_binding_generated,
     }
 
 
@@ -1552,6 +1761,46 @@ def mcp_discovery_output_schema() -> JsonDict:
     )
 
 
+def project_facade_output_schema() -> JsonDict:
+    """Describe the stable user-facing fields shared by project facades."""
+
+    return passthrough_object_schema(
+        {
+            "contract_version": {
+                "type": "string",
+                "const": PROJECT_FACADE_CONTRACT_VERSION,
+            },
+            "status": {"type": "string"},
+            "action": {"type": "string", "enum": ["prepare", "status", "submit", "collect"]},
+            "project_root": {"type": ["string", "null"]},
+            "task_id": {"type": ["string", "null"]},
+            "engine": {"type": "string"},
+            "backend": {"type": ["string", "null"]},
+            "workdir": {"type": ["string", "null"]},
+            "execution_allowed": {"type": "boolean"},
+            "execute_requested": {"type": "boolean"},
+            "execution_performed": {"type": "boolean"},
+            "quality_status": {"type": "string"},
+            "scientific_warnings": {"type": "array", "items": {"type": "string"}},
+            "evidence_level": {"type": "string"},
+            "blockers": {"type": "array", "items": {"type": "string"}},
+            "next_step": {"type": "string"},
+            "details": {"type": "object"},
+            "side_effects_executed": {"type": "boolean"},
+            "mutating_side_effects_executed": {"type": "boolean"},
+            "can_promote_to_success": {"type": "boolean", "const": False},
+        },
+        required=[
+            "contract_version",
+            "status",
+            "action",
+            "execution_allowed",
+            "execute_requested",
+            "can_promote_to_success",
+        ],
+    )
+
+
 def compute_router_tools() -> list[ToolSpec]:
     return [
         ToolSpec(
@@ -1562,6 +1811,23 @@ def compute_router_tools() -> list[ToolSpec]:
             ),
             input_schema=object_schema({}),
             handler=chem_compute_list_servers,
+        ),
+        ToolSpec(
+            name="chem_compute_authority_status",
+            description=(
+                "Read the current project authorization setup. This is read-only and reports "
+                "the safe project/evidence/database paths and a next-step diagnosis when "
+                "persistent authority is unavailable."
+            ),
+            input_schema=object_schema({}),
+            handler=chem_compute_authority_status,
+            annotations={
+                "title": "Check project authorization setup",
+                "readOnlyHint": True,
+                "destructiveHint": False,
+                "idempotentHint": True,
+                "openWorldHint": False,
+            },
         ),
         ToolSpec(
             name="chem_compute_list_tools",
@@ -1675,6 +1941,149 @@ def compute_router_tools() -> list[ToolSpec]:
             ),
         ),
         ToolSpec(
+            name="chem_compute_project_prepare",
+            description=(
+                "Prepare one task inside an explicitly named project. This is a compact "
+                "user-facing facade over the existing engine preflight handlers; it does not "
+                "submit jobs and does not accept internal execution-binding fields."
+            ),
+            input_schema=object_schema(
+                {
+                    "project_root": {"type": "string", "minLength": 1},
+                    "task_id": {"type": "string", "minLength": 1},
+                    "engine": {"type": "string", "minLength": 1},
+                    "task_family": {"type": "string"},
+                    "workdir": {"type": "string"},
+                    "backend": {"type": "string"},
+                    "target": {"type": "string"},
+                    "manifest_path": {"type": "string"},
+                    "structure_path": {"type": "string"},
+                    "local_bundle_dir": {"type": "string"},
+                    "remote_workdir": {"type": "string"},
+                    "logical_task_id": {"type": "string"},
+                    "campaign_root": {"type": "string"},
+                    "parameters": {"type": "object"},
+                    "resources": {"type": "object"},
+                    "input_bundle_arguments": {"type": "object"},
+                    "materialize_arguments": {"type": "object"},
+                    "system_asset_ref": {"type": "string"},
+                    "topology_ref": {"type": "string"},
+                    "coordinate_ref": {"type": "string"},
+                    "force_field_ref": {"type": "string"},
+                    "box_ref": {"type": "string"},
+                    "backend_profile_ref": {"type": "string"},
+                    "trajectory_ref": {"type": "string"},
+                    "structure": {"type": "string"},
+                    "model": {"type": "string"},
+                    "weight_ref": {"type": "string"},
+                    "live_probe": {"type": "boolean"},
+                    "preflight_arguments": {"type": "object"},
+                    "execute": {"type": "boolean"},
+                },
+                required=["task_id", "engine"],
+            ),
+            handler=chem_compute_project_prepare,
+            output_schema=project_facade_output_schema(),
+            annotations={
+                "title": "Prepare a project task",
+                "readOnlyHint": True,
+                "destructiveHint": False,
+                "idempotentHint": True,
+                "openWorldHint": False,
+            },
+        ),
+        ToolSpec(
+            name="chem_compute_project_status",
+            description=(
+                "Read one task's scheduler and engine progress through a compact project facade. "
+                "By default this returns a read-only plan; explicit execution keeps the existing "
+                "remote authorization and ownership checks."
+            ),
+            input_schema=object_schema(
+                {
+                    "project_root": {"type": "string", "minLength": 1},
+                    "task_id": {"type": "string", "minLength": 1},
+                    "engine": {"type": "string", "minLength": 1},
+                    "workdir": {"type": "string"},
+                    "remote_workdir": {"type": "string"},
+                    "backend": {"type": "string"},
+                    "target": {"type": "string"},
+                    "job_ids": {"type": "array", "items": {"type": "string"}},
+                    "include_scheduler": {"type": "boolean"},
+                    "include_progress": {"type": "boolean"},
+                    "manifest_path": {"type": "string"},
+                    "execute": {"type": "boolean"},
+                },
+                required=["task_id", "engine"],
+            ),
+            handler=chem_compute_project_status,
+            output_schema=project_facade_output_schema(),
+            annotations={
+                "title": "Read project task status",
+                "readOnlyHint": True,
+                "destructiveHint": False,
+                "idempotentHint": True,
+                "openWorldHint": True,
+            },
+        ),
+        ToolSpec(
+            name="chem_compute_project_submit",
+            description=(
+                "Submit one project task through the engine-specific runner. The user supplies "
+                "project/task/engine inputs; internal authorization and lifecycle fields are generated "
+                "by the router, while remote submission remains explicitly opt-in."
+            ),
+            input_schema=object_schema(
+                {
+                    "project_root": {"type": "string", "minLength": 1},
+                    "task_id": {"type": "string", "minLength": 1},
+                    "engine": {"type": "string", "minLength": 1},
+                    "workdir": {"type": "string"},
+                    "backend": {"type": "string"},
+                    "target": {"type": "string"},
+                    "task_family": {"type": "string"},
+                    "request_id": {"type": "string"},
+                    "submission_locator": {"type": "string"},
+                    "project_lease_path": {"type": "string"},
+                    "lease_id": {"type": "string"},
+                    "manifest_path": {"type": "string"},
+                    "submit_arguments": {"type": "object"},
+                    "execute": {"type": "boolean"},
+                },
+                required=["task_id", "engine"],
+            ),
+            handler=chem_compute_project_submit,
+            output_schema=project_facade_output_schema(),
+        ),
+        ToolSpec(
+            name="chem_compute_project_collect",
+            description=(
+                "Collect outputs for one project task through the engine-specific transfer boundary. "
+                "The default is a dry-run; real collection stays project-scoped and explicitly opt-in."
+            ),
+            input_schema=object_schema(
+                {
+                    "project_root": {"type": "string", "minLength": 1},
+                    "task_id": {"type": "string", "minLength": 1},
+                    "engine": {"type": "string", "minLength": 1},
+                    "workdir": {"type": "string"},
+                    "remote_workdir": {"type": "string"},
+                    "local_dir": {"type": "string"},
+                    "backend": {"type": "string"},
+                    "target": {"type": "string"},
+                    "artifact_names": {"type": "array", "items": {"type": "string"}},
+                    "project_lease_path": {"type": "string"},
+                    "lease_id": {"type": "string"},
+                    "manifest_path": {"type": "string"},
+                    "dry_run": {"type": "boolean"},
+                    "execute": {"type": "boolean"},
+                },
+                required=["task_id", "engine"],
+            ),
+            handler=chem_compute_project_collect,
+            output_schema=project_facade_output_schema(),
+        ),
+        ToolSpec(
             name="chem_compute_real_run_plan",
             description=(
                 "Plan the required Chem Compute MCP sequence for a VASP or Gaussian real run "
@@ -1737,6 +2146,9 @@ def compute_router_tools() -> list[ToolSpec]:
                     "backend": {"type": "string"},
                     "authorization_ticket": {"type": "string"},
                     "authorization_ticket_path": {"type": "string"},
+                    "project_root": {"type": "string"},
+                    "project_lease_path": {"type": "string"},
+                    "lease_id": {"type": "string"},
                     "target_arguments": {"type": "object"},
                     "submit_arguments": {"type": "object"},
                     "execute": {"type": "boolean"},
@@ -1762,6 +2174,9 @@ def compute_router_tools() -> list[ToolSpec]:
                     "include_progress": {"type": "boolean"},
                     "authorization_ticket": {"type": "string"},
                     "authorization_ticket_path": {"type": "string"},
+                    "project_root": {"type": "string"},
+                    "project_lease_path": {"type": "string"},
+                    "lease_id": {"type": "string"},
                     "execute": {"type": "boolean"},
                     "scheduler_arguments": {"type": "object"},
                     "progress_arguments": {"type": "object"},
@@ -2149,6 +2564,15 @@ def chem_compute_list_servers(arguments: JsonDict) -> JsonDict:
     }
 
 
+def chem_compute_authority_status(arguments: JsonDict) -> JsonDict:
+    _ = arguments
+    return {
+        "contract_version": "chem.mcp.authority-status.v1",
+        **authority_configuration_status(),
+        "can_promote_to_success": False,
+    }
+
+
 def chem_compute_list_tools(arguments: JsonDict) -> JsonDict:
     raw_server = raw_compute_server_name(arguments.get("server"))
     server = normalize_compute_server_name(arguments.get("server"))
@@ -2233,10 +2657,12 @@ def chem_compute_call_tool(arguments: JsonDict) -> JsonDict:
     ):
         if active_decision_context() != effective_decision_context or authority_receipt is None:
             authority_receipt = readback_decision_authority(effective_decision_context)
-        error = authority_error(
-            effective_decision_context,
-            require_readback=True,
-            readback=authority_receipt,
+        error = _authority_error_with_diagnostics(
+            authority_error(
+                effective_decision_context,
+                require_readback=True,
+                readback=authority_receipt,
+            )
         )
         if error is not None:
             outcome = {
@@ -2716,6 +3142,1336 @@ def lifecycle_qualification_missing_input_response(
     )
 
 
+PROJECT_FACADE_CONTRACT_VERSION = "chem.mcp.project-facade.v1"
+_PROJECT_SCIENTIFIC_WARNING_CODES = frozenset(
+    {
+        "force_not_converged",
+        "force_nonconverged",
+        "energy_not_converged",
+        "electronic_not_converged",
+        "imaginary_frequency",
+        "imaginary_frequencies",
+        "imaginary_mode",
+        "md_sampling_insufficient",
+        "sampling_insufficient",
+        "autocorrelation_insufficient",
+        "uncertainty_high",
+        "mlip_extrapolation",
+        "mlip_out_of_domain",
+        "structure_distance_risk",
+        "structure_distance_warning",
+    }
+)
+
+
+def _project_facade_project_and_task(
+    arguments: JsonDict,
+) -> tuple[Path | None, str | None, Path | None, JsonDict | None]:
+    """Resolve the user-facing project identity from the request or current workspace."""
+
+    project_value = (
+        optional_string(arguments.get("project_root"))
+        or optional_string(os.environ.get("CHEM_COMPUTE_PROJECT_ROOT"))
+        or str(Path.cwd())
+    )
+    task_id = optional_string(arguments.get("task_id")) or optional_string(arguments.get("task"))
+    if not task_id:
+        return (
+            None,
+            None,
+            None,
+            {
+                "status": "blocked",
+                "blockers": ["task_id_required"],
+                "message": "请提供这个计算项目中的任务名称。",
+            },
+        )
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", task_id):
+        return (
+            None,
+            task_id,
+            None,
+            {
+                "status": "blocked",
+                "blockers": ["task_id_invalid"],
+                "message": "任务名称只能包含字母、数字、点、下划线和短横线, 且不能包含路径分隔符。",
+            },
+        )
+    try:
+        project_root = resolve_project_root(project_value)
+    except AuthorizationTicketRootPolicyError as exc:
+        return (
+            None,
+            task_id,
+            None,
+            {
+                "status": "blocked",
+                "blockers": [str(getattr(exc, "code", "project_root_invalid"))],
+                "message": str(exc),
+            },
+        )
+    workdir_value = optional_string(arguments.get("workdir"))
+    if workdir_value:
+        workdir = Path(workdir_value).expanduser()
+        if ".." in workdir.parts:
+            return (
+                project_root,
+                task_id,
+                workdir,
+                {
+                    "status": "blocked",
+                    "blockers": ["workdir_parent_traversal_forbidden"],
+                    "message": "任务目录不能包含父目录遍历。",
+                },
+            )
+        if not workdir.is_absolute():
+            workdir = project_root / workdir
+    else:
+        workdir = project_root / ".chem-compute" / "tasks" / task_id
+    workdir = workdir.resolve(strict=False)
+    if not workdir.is_relative_to(project_root):
+        return (
+            project_root,
+            task_id,
+            workdir,
+            {
+                "status": "blocked",
+                "blockers": ["workdir_outside_project"],
+                "message": "任务目录必须位于当前项目目录内, 不能越界写入其他项目。",
+            },
+        )
+    return project_root, task_id, workdir, None
+
+
+def _project_facade_resolve_local_path(
+    value: object,
+    *,
+    project_root: Path,
+    field: str,
+) -> tuple[Path | None, JsonDict | None]:
+    """Resolve a local facade path inside the selected project."""
+
+    text = optional_string(value)
+    if not text:
+        return None, None
+    path = Path(text).expanduser()
+    if ".." in path.parts:
+        return None, {
+            "status": "blocked",
+            "blockers": [f"{field}_parent_traversal_forbidden"],
+            "message": f"{field} 不能包含父目录遍历。",
+        }
+    if not path.is_absolute():
+        path = project_root / path
+    path = path.resolve(strict=False)
+    if not path.is_relative_to(project_root):
+        return None, {
+            "status": "blocked",
+            "blockers": [f"{field}_outside_project"],
+            "message": f"{field} 必须位于当前项目目录内, 不能越界访问其他项目。",
+        }
+    return path, None
+
+
+def _project_facade_normalize_local_arguments(
+    arguments: JsonDict,
+    *,
+    project_root: Path,
+    backend: str,
+) -> tuple[JsonDict, JsonDict | None]:
+    """Normalize local input paths while leaving remote POSIX paths untouched."""
+
+    normalized = dict(arguments)
+    path_fields = (
+        "manifest_path",
+        "structure_path",
+        "campaign_root",
+        "local_dir",
+        "local_bundle_dir",
+    )
+    for field in path_fields:
+        value = optional_string(normalized.get(field))
+        if field == "manifest_path" and backend != "local" and value and value.startswith("/"):
+            continue
+        path, error = _project_facade_resolve_local_path(
+            normalized.get(field), project_root=project_root, field=field
+        )
+        if error is not None:
+            return normalized, error
+        if path is not None:
+            normalized[field] = str(path)
+    for nested_key in ("preflight_arguments", "submit_arguments"):
+        nested = normalized.get(nested_key)
+        if not isinstance(nested, dict):
+            continue
+        nested_copy = dict(nested)
+        for field in path_fields:
+            value = optional_string(nested_copy.get(field))
+            if field == "manifest_path" and backend != "local" and value and value.startswith("/"):
+                continue
+            path, error = _project_facade_resolve_local_path(
+                nested_copy.get(field), project_root=project_root, field=field
+            )
+            if error is not None:
+                return normalized, error
+            if path is not None:
+                nested_copy[field] = str(path)
+        normalized[nested_key] = nested_copy
+    return normalized, None
+
+
+def _project_facade_nested_arguments(
+    arguments: JsonDict,
+    *,
+    key: str,
+    task_id: str,
+) -> JsonDict:
+    """Merge user-friendly parameter/resource aliases into target arguments."""
+
+    nested = dict(arguments.get(key) or {}) if isinstance(arguments.get(key), dict) else {}
+    # Preserve user-facing aliases in the delegated payload. Dropping them at
+    # this boundary makes a request look accepted while losing its inputs.
+    for field in ("parameters", "resources", "task_id"):
+        if field in arguments and field not in nested:
+            nested[field] = arguments[field]
+    nested.setdefault("task_id", task_id)
+    nested.setdefault("logical_task_id", arguments.get("logical_task_id") or task_id)
+    return nested
+
+
+def _project_facade_compose_arguments(
+    arguments: JsonDict,
+    *,
+    project_root: Path,
+    task_id: str,
+    workdir: Path,
+    backend: str,
+    nested_key: str | None = None,
+) -> tuple[JsonDict, JsonDict | None]:
+    """Compose facade input without allowing nested values to override context."""
+
+    normalized, error = _project_facade_normalize_local_arguments(
+        arguments,
+        project_root=project_root,
+        backend=backend,
+    )
+    if error is not None:
+        return normalized, error
+    composed = dict(normalized)
+    if nested_key:
+        nested_values = _project_facade_nested_arguments(
+            normalized,
+            key=nested_key,
+            task_id=task_id,
+        )
+        composed.update(nested_values)
+        nested_payload = dict(normalized.get(nested_key) or {})
+        for field in ("parameters", "resources", "task_id", "logical_task_id"):
+            if field in nested_values:
+                nested_payload[field] = nested_values[field]
+        nested_payload["project_root"] = str(project_root)
+        nested_payload["workdir"] = str(workdir)
+        nested_payload["backend"] = backend
+        nested_payload["task_id"] = task_id
+        nested_payload.setdefault("logical_task_id", task_id)
+        composed[nested_key] = nested_payload
+    # These values are resolved by the facade and must win over nested aliases.
+    composed["project_root"] = str(project_root)
+    composed["workdir"] = str(workdir)
+    composed["backend"] = backend
+    composed["task_id"] = task_id
+    composed.setdefault("logical_task_id", task_id)
+    return composed, None
+
+
+def _project_facade_remote_lease_block(
+    arguments: JsonDict,
+    *,
+    project_root: Path,
+    engine: str,
+    operation: str,
+    remote_paths: list[str],
+) -> JsonDict | None:
+    """Require a real project lease only at a remote mutating boundary."""
+
+    if str(arguments.get("backend") or "remote").lower() == "local":
+        return None
+    if arguments.get("execute") is not True:
+        return None
+    checked = validate_project_lease_scope(
+        {**arguments, "project_root": str(project_root)},
+        target=optional_string(arguments.get("target")),
+        engine=engine,
+        operation=operation,
+        remote_paths=remote_paths,
+    )
+    if checked.get("status") == "authorized":
+        return None
+    return {
+        "status": "blocked",
+        "blockers": list(checked.get("blockers") or ["project_lease_required"]),
+        "message": "远端操作需要当前计算项目的有效授权范围; MCP 不接受伪造或跨项目授权。",
+        "authorization": checked,
+    }
+
+
+def _project_facade_engine_call(
+    *,
+    engine: str,
+    action: str,
+    arguments: JsonDict,
+) -> JsonDict:
+    """Use the narrowest existing domain operation for MD/ML project calls."""
+
+    if engine == "structure":
+        if action == "prepare":
+            structure_path = optional_string(arguments.get("structure_path"))
+            if structure_path and optional_string(arguments.get("task_family")):
+                return lifecycle_delegate_tool(
+                    server="structure",
+                    tool="structure_scientific_preflight_by_task_family",
+                    arguments={
+                        "task_family": arguments["task_family"],
+                        "structure_path": structure_path,
+                    },
+                )
+            return lifecycle_delegate_tool(
+                server="structure",
+                tool="structure_profile",
+                arguments={},
+            )
+        if action == "status":
+            return lifecycle_delegate_tool(
+                server="structure", tool="structure_profile", arguments={}
+            )
+        return {
+            "status": "blocked",
+            "blockers": ["structure_execution_entry_not_available"],
+            "warnings": [
+                "结构入口只提供建模、预检和来源探测; 当前 facade 不伪造远端提交或收集成功。"
+            ],
+        }
+
+    if engine == "md":
+        if action == "prepare":
+            tool = "md_system_preflight"
+            keys = (
+                "system_asset_ref",
+                "topology_ref",
+                "coordinate_ref",
+                "force_field_ref",
+                "box_ref",
+                "backend_profile_ref",
+                "trajectory_ref",
+            )
+            call_arguments = {key: arguments[key] for key in keys if arguments.get(key)}
+            return lifecycle_delegate_tool(server="md-engine", tool=tool, arguments=call_arguments)
+        if action == "status":
+            return lifecycle_delegate_tool(
+                server="md-engine", tool="md_engine_profile", arguments={}
+            )
+        return {
+            "status": "blocked",
+            "blockers": ["md_execution_entry_not_available"],
+            "warnings": [
+                "当前 MD MCP 只提供系统预检、后端探测和分析入口; 没有伪造提交或收集成功。"
+            ],
+        }
+    if engine == "ml":
+        if action == "prepare":
+            call_arguments = {
+                key: arguments[key]
+                for key in ("target", "model", "weight_ref", "live_probe")
+                if arguments.get(key) is not None
+            }
+            return lifecycle_delegate_tool(
+                server="mlip", tool="mlip_runtime_profile", arguments=call_arguments
+            )
+        if action == "status":
+            tool = "mlip_batch_status" if arguments.get("manifest_path") else "mlip_runtime_profile"
+            call_arguments = (
+                {"manifest_path": arguments["manifest_path"], "target": arguments.get("target")}
+                if tool == "mlip_batch_status"
+                else {"target": arguments.get("target")}
+            )
+            return lifecycle_delegate_tool(server="mlip", tool=tool, arguments=call_arguments)
+        if action in {"submit", "collect"}:
+            tool = "mlip_submit_batch" if action == "submit" else "mlip_collect_batch_results"
+            manifest_path = optional_string(arguments.get("manifest_path"))
+            if not manifest_path:
+                return {
+                    "status": "blocked",
+                    "blockers": ["mlip_manifest_path_required"],
+                    "warnings": [
+                        "ML 批处理入口需要已生成的 manifest 文件, 没有伪造提交或收集成功。"
+                    ],
+                }
+            call_arguments = {
+                "manifest_path": manifest_path,
+                "target": arguments.get("target"),
+                "dry_run": _project_facade_dry_run(arguments),
+            }
+            for key in ("authorization_ticket", "authorization_ticket_path", "timeout_seconds"):
+                if arguments.get(key) is not None:
+                    call_arguments[key] = arguments[key]
+            return lifecycle_delegate_tool(
+                server="mlip",
+                tool=tool,
+                arguments=call_arguments,
+            )
+    return {
+        "status": "blocked",
+        "blockers": ["backend_not_configured"],
+        "warnings": [f"项目级入口暂未接入 {engine} 后端; 没有伪造成功结果。"],
+    }
+
+
+def _project_facade_dry_run(arguments: JsonDict) -> bool:
+    """Keep explicit dry-run requests while deriving the default from execute."""
+
+    if arguments.get("dry_run") is not None:
+        return bool(arguments["dry_run"])
+    return arguments.get("execute") is not True
+
+
+def _project_facade_result_payload(delegated: JsonDict) -> JsonDict:
+    result = delegated.get("result")
+    return result if isinstance(result, dict) else {}
+
+
+def _project_facade_delegated_blocked(delegated: JsonDict) -> bool:
+    result = _project_facade_result_payload(delegated)
+    status = str(delegated.get("status") or result.get("status") or "").lower()
+    return delegated.get("call_status") not in {None, "ok"} or status in {
+        "block",
+        "blocked",
+        "error",
+        "failed",
+        "rejected",
+    }
+
+
+def _project_facade_vasp_prepare(
+    arguments: JsonDict,
+    *,
+    project_root: Path,
+    task_id: str,
+    workdir: Path,
+    backend: str,
+    target: str | None,
+) -> tuple[JsonDict, JsonDict, JsonDict | None]:
+    """Run optional local input preparation, staging, readback, then preflight."""
+
+    nested_preflight = (
+        dict(arguments.get("preflight_arguments"))
+        if isinstance(arguments.get("preflight_arguments"), dict)
+        else {}
+    )
+    input_bundle_arguments = (
+        dict(arguments.get("input_bundle_arguments"))
+        if isinstance(arguments.get("input_bundle_arguments"), dict)
+        else {}
+    )
+    compile_fields = {
+        "poscar_path",
+        "potcar_path",
+        "kpoints_strategy",
+        "kpoints",
+        "line_path",
+        "incar_overrides",
+    }
+    if not input_bundle_arguments:
+        input_bundle_arguments = {
+            key: nested_preflight[key] for key in compile_fields if key in nested_preflight
+        }
+
+    local_bundle_value = optional_string(arguments.get("local_bundle_dir"))
+    if not local_bundle_value:
+        local_bundle_value = optional_string(input_bundle_arguments.get("workdir"))
+    local_bundle_path, local_bundle_error = _project_facade_resolve_local_path(
+        local_bundle_value or str(workdir), project_root=project_root, field="local_bundle_dir"
+    )
+    if local_bundle_error is not None or local_bundle_path is None:
+        return (
+            {"status": "blocked", **(local_bundle_error or {})},
+            {"execution_order": []},
+            None,
+        )
+
+    execute = arguments.get("execute") is True
+    stage_info: JsonDict = {
+        "execution_order": [
+            "local_input_generation",
+            "local_input_check",
+            "remote_input_staging",
+            "remote_readback_verification",
+            "submission_preflight",
+        ],
+        "local_bundle_dir": str(local_bundle_path),
+    }
+    compile_result: JsonDict | None = None
+    if input_bundle_arguments:
+        compile_arguments = dict(input_bundle_arguments)
+        compile_arguments["workdir"] = str(local_bundle_path)
+        compile_arguments.setdefault(
+            "task_family", optional_string(arguments.get("task_family")) or "default"
+        )
+        compile_arguments.setdefault("write", execute)
+        compile_result = lifecycle_delegate_tool(
+            server="vasp",
+            tool="vasp_input_bundle_compile",
+            arguments=compile_arguments,
+        )
+        stage_info["local_generation"] = _project_facade_result_payload(compile_result)
+        if _project_facade_delegated_blocked(compile_result):
+            return compile_result, stage_info, None
+    generated_preview_without_files = (
+        not execute
+        and compile_result is not None
+        and _project_facade_result_payload(compile_result).get("status") in {"preview", "planned"}
+        and not all(
+            (local_bundle_path / name).is_file() and not (local_bundle_path / name).is_symlink()
+            for name in ("INCAR", "KPOINTS", "POSCAR", "POTCAR")
+        )
+    )
+    local_check = (
+        {
+            "call_status": "ok",
+            "result": {
+                "status": "planned",
+                "message": "输入尚未写入本地目录; 预览不执行本地文件检查。",
+            },
+        }
+        if generated_preview_without_files
+        else lifecycle_delegate_tool(
+            server="vasp",
+            tool="vasp_validate_input_set",
+            arguments={"backend": "local", "workdir": str(local_bundle_path)},
+        )
+    )
+    stage_info["local_check"] = _project_facade_result_payload(local_check)
+    if _project_facade_delegated_blocked(local_check):
+        return local_check, stage_info, None
+
+    remote_workdir = optional_string(arguments.get("remote_workdir")) or optional_string(
+        nested_preflight.get("remote_workdir")
+    )
+    if not remote_workdir and backend != "local":
+        nested_workdir = optional_string(nested_preflight.get("workdir"))
+        if nested_workdir and nested_workdir.startswith("/"):
+            remote_workdir = nested_workdir
+    handoff = _project_facade_result_payload(compile_result or {}).get("submit_handoff")
+    handoff = handoff if isinstance(handoff, dict) else {}
+    if backend != "local":
+        if not remote_workdir:
+            return (
+                (
+                    {
+                        "status": "blocked",
+                        "blockers": ["remote_workdir_required"],
+                        "message": "远端准备需要明确提供远端任务目录。",
+                    },
+                    stage_info,
+                    None,
+                )
+                if execute
+                else (
+                    {"status": "planned", "blockers": []},
+                    {**stage_info, "remote_staging": {"status": "planned"}},
+                    None,
+                )
+            )
+        stage_info["remote_workdir"] = remote_workdir
+        if execute:
+            lease_block = _project_facade_remote_lease_block(
+                arguments,
+                project_root=project_root,
+                engine="vasp",
+                operation="prepare",
+                remote_paths=[remote_workdir],
+            )
+            if lease_block is not None:
+                return lease_block, stage_info, None
+            materialize_arguments = (
+                dict(arguments.get("materialize_arguments"))
+                if isinstance(arguments.get("materialize_arguments"), dict)
+                else {}
+            )
+            manifest_value = optional_string(
+                arguments.get("materialization_manifest_path")
+            ) or optional_string(arguments.get("manifest_path"))
+            if not manifest_value or manifest_value.startswith("/"):
+                manifest_value = str(
+                    project_root / ".chem-compute" / "manifests" / f"{task_id}.json"
+                )
+            manifest_path, manifest_error = _project_facade_resolve_local_path(
+                manifest_value, project_root=project_root, field="manifest_path"
+            )
+            if manifest_error is not None or manifest_path is None:
+                return (
+                    manifest_error
+                    or {
+                        "status": "blocked",
+                        "blockers": ["manifest_path_invalid"],
+                    },
+                    stage_info,
+                    None,
+                )
+            materialize_arguments.update(
+                {
+                    "backend": backend,
+                    "target": target,
+                    "local_bundle_dir": str(local_bundle_path),
+                    "remote_workdir": remote_workdir,
+                    "manifest_path": str(manifest_path),
+                    "project_root": str(project_root),
+                }
+            )
+            for key in (
+                "project_lease_path",
+                "lease_id",
+                "resources",
+                "timeout_seconds",
+            ):
+                if arguments.get(key) is not None:
+                    materialize_arguments[key] = arguments[key]
+            for key in (
+                "input_bundle_ref",
+                "input_bundle_manifest_ref",
+                "input_bundle_gate_ref",
+                "input_bundle_gate_status",
+            ):
+                if handoff.get(key) is not None:
+                    materialize_arguments.setdefault(key, handoff[key])
+            materialize_result = lifecycle_delegate_tool(
+                server="vasp",
+                tool="vasp_materialize_input_bundle",
+                arguments=materialize_arguments,
+            )
+            materialize_payload = _project_facade_result_payload(materialize_result)
+            stage_info["remote_staging"] = materialize_payload
+            stage_info["readback_verified"] = bool(materialize_payload.get("readback_verified"))
+            if (
+                _project_facade_delegated_blocked(materialize_result)
+                or not stage_info["readback_verified"]
+            ):
+                return materialize_result, stage_info, None
+        else:
+            stage_info["remote_staging"] = {"status": "planned"}
+            stage_info["readback_verified"] = False
+
+    preflight_workdir = remote_workdir if backend != "local" else str(local_bundle_path)
+    nested_preflight.update(
+        {
+            "workdir": preflight_workdir,
+            "backend": backend,
+            "target": target,
+            "task_family": optional_string(arguments.get("task_family")) or "default",
+            "logical_task_id": optional_string(arguments.get("logical_task_id")) or task_id,
+            "campaign_root": arguments.get("campaign_root") or str(project_root),
+        }
+    )
+    for key in (
+        "input_bundle_ref",
+        "input_bundle_manifest_ref",
+        "input_bundle_gate_ref",
+        "input_bundle_gate_status",
+    ):
+        if handoff.get(key) is not None:
+            nested_preflight.setdefault(key, handoff[key])
+    delegated_arguments: JsonDict = {
+        "engine": "vasp",
+        "workdir": preflight_workdir,
+        "task_family": nested_preflight["task_family"],
+        "backend": backend,
+        "target": target,
+        "execute": execute,
+        "preflight_arguments": nested_preflight,
+    }
+    for key in (
+        "logical_task_id",
+        "campaign_root",
+        "parameters",
+        "resources",
+        "task_id",
+    ):
+        if arguments.get(key) is not None:
+            delegated_arguments[key] = arguments[key]
+    return chem_compute_real_run_preflight(delegated_arguments), stage_info, None
+
+
+def _project_facade_projection(
+    *,
+    action: str,
+    project_root: Path,
+    task_id: str,
+    engine: str,
+    workdir: Path,
+    backend: str,
+    delegated: JsonDict,
+    execution_allowed: bool,
+    execute_requested: bool | None = None,
+    extra: JsonDict | None = None,
+) -> JsonDict:
+    """Expose a compact project result while keeping lifecycle internals private."""
+
+    result = delegated.get("result")
+    result_status = result.get("status") if isinstance(result, dict) else None
+    raw_status = (
+        str(delegated.get("status") or result_status or delegated.get("result_status") or "unknown")
+        .strip()
+        .lower()
+    )
+    if raw_status in {"block", "blocked", "error", "failed"}:
+        status = "blocked"
+    elif raw_status in {"planned", "skip"}:
+        status = "planned"
+    else:
+        status = raw_status or "unknown"
+    blockers: list[str] = []
+    for key in ("blockers", "status_evidence_blockers", "qualification_blockers"):
+        values = delegated.get(key)
+        if isinstance(values, list):
+            blockers.extend(str(value) for value in values)
+    warnings: list[str] = []
+    for key in ("warnings", "scientific_warnings"):
+        values = delegated.get(key)
+        if isinstance(values, list):
+            warnings.extend(str(value) for value in values)
+    if isinstance(result, dict):
+        for key in ("blockers", "warnings", "scientific_warnings"):
+            values = result.get(key)
+            if isinstance(values, list):
+                target = blockers if key == "blockers" else warnings
+                target.extend(str(value) for value in values)
+    scientific_blockers = [
+        blocker
+        for blocker in blockers
+        if blocker.strip().lower() in _PROJECT_SCIENTIFIC_WARNING_CODES
+    ]
+    if scientific_blockers:
+        warnings.extend(scientific_blockers)
+        blockers = [blocker for blocker in blockers if blocker not in scientific_blockers]
+    if status == "blocked" and not blockers and warnings:
+        status = "review"
+    return {
+        "contract_version": PROJECT_FACADE_CONTRACT_VERSION,
+        "status": status,
+        "action": action,
+        "project_root": str(project_root),
+        "task_id": task_id,
+        "engine": engine,
+        "backend": backend,
+        "workdir": str(workdir),
+        "execution_allowed": bool(execution_allowed and status not in {"blocked", "unknown"}),
+        "execute_requested": bool(
+            execute_requested
+            if execute_requested is not None
+            else delegated.get("execute_requested") or delegated.get("execute")
+        ),
+        "execution_performed": bool(
+            delegated.get("execution_performed")
+            or delegated.get("mutating_side_effects_executed")
+            or delegated.get("side_effects_executed")
+        ),
+        "quality_status": "not_evaluated",
+        "scientific_warnings": sorted(set(warnings)),
+        "evidence_level": "engineering_check" if status in {"ok", "planned"} else "none",
+        "blockers": sorted(set(blockers)),
+        "next_step": (
+            "可继续查看检查结果; 这一步没有提交集群作业。"
+            if status in {"ok", "planned"}
+            else "先处理阻塞原因, 再重复当前项目入口。"
+        ),
+        "details": {
+            "target_status": delegated.get("target_result_status"),
+            "target_call_status": delegated.get("target_call_status"),
+            "status_evidence_complete": delegated.get("status_evidence_complete"),
+            "monitoring_evidence_status": delegated.get("monitoring_evidence_status"),
+        },
+        "side_effects_executed": bool(delegated.get("side_effects_executed")),
+        "mutating_side_effects_executed": bool(delegated.get("mutating_side_effects_executed")),
+        "can_promote_to_success": False,
+        **(extra or {}),
+    }
+
+
+def chem_compute_project_prepare(arguments: JsonDict) -> JsonDict:
+    """Prepare one project task through the existing engine preflight facade."""
+
+    project_root, task_id, workdir, error = _project_facade_project_and_task(arguments)
+    engine = normalize_engine_name(arguments.get("engine"))
+    backend = optional_string(arguments.get("backend")) or "local"
+    if error is not None or project_root is None or task_id is None or workdir is None:
+        return {
+            "contract_version": PROJECT_FACADE_CONTRACT_VERSION,
+            "action": "prepare",
+            "engine": engine,
+            **(error or {"status": "blocked", "blockers": ["project_context_invalid"]}),
+            "execution_allowed": False,
+            "execute_requested": arguments.get("execute") is True,
+            "quality_status": "not_evaluated",
+            "scientific_warnings": [],
+            "evidence_level": "none",
+            "can_promote_to_success": False,
+        }
+    normalized_arguments, argument_error = _project_facade_compose_arguments(
+        arguments,
+        project_root=project_root,
+        task_id=task_id,
+        workdir=workdir,
+        backend=backend,
+        nested_key="preflight_arguments",
+    )
+    if argument_error is not None:
+        return _project_facade_projection(
+            action="prepare",
+            project_root=project_root,
+            task_id=task_id,
+            engine=engine,
+            workdir=workdir,
+            backend=backend,
+            delegated=argument_error,
+            execution_allowed=True,
+            execute_requested=arguments.get("execute") is True,
+        )
+    arguments = normalized_arguments
+    if engine not in {"vasp", "gaussian"}:
+        engine_result = _project_facade_engine_call(
+            engine=engine,
+            action="prepare",
+            arguments=arguments,
+        )
+        return _project_facade_projection(
+            action="prepare",
+            project_root=project_root,
+            task_id=task_id,
+            engine=engine,
+            workdir=workdir,
+            backend=backend,
+            delegated=engine_result,
+            execution_allowed=False,
+            execute_requested=arguments.get("execute") is True,
+        )
+    if engine == "vasp" and (
+        arguments.get("input_bundle_arguments")
+        or arguments.get("local_bundle_dir")
+        or arguments.get("remote_workdir")
+        or arguments.get("materialize_arguments")
+    ):
+        delegated, prepare_stages, prepare_error = _project_facade_vasp_prepare(
+            arguments,
+            project_root=project_root,
+            task_id=task_id,
+            workdir=workdir,
+            backend=backend,
+            target=optional_string(arguments.get("target")),
+        )
+        if prepare_error is not None:
+            delegated = prepare_error
+        return _project_facade_projection(
+            action="prepare",
+            project_root=project_root,
+            task_id=task_id,
+            engine=engine,
+            workdir=workdir,
+            backend=backend,
+            delegated=delegated,
+            execution_allowed=True,
+            execute_requested=arguments.get("execute") is True,
+            extra={"prepare_stages": prepare_stages},
+        )
+    delegated_arguments: JsonDict = {
+        "engine": engine,
+        "project_root": str(project_root),
+        "workdir": str(workdir),
+        "task_family": optional_string(arguments.get("task_family")) or "default",
+        "backend": backend,
+        "target": optional_string(arguments.get("target")),
+        "execute": bool(arguments.get("execute", False)),
+    }
+    if isinstance(arguments.get("preflight_arguments"), dict):
+        delegated_arguments["preflight_arguments"] = dict(arguments["preflight_arguments"])
+    for key in (
+        "manifest_path",
+        "structure_path",
+        "logical_task_id",
+        "campaign_root",
+        "parameters",
+        "resources",
+        "task_id",
+    ):
+        if arguments.get(key) is not None:
+            delegated_arguments[key] = arguments[key]
+    delegated = chem_compute_real_run_preflight(delegated_arguments)
+    return _project_facade_projection(
+        action="prepare",
+        project_root=project_root,
+        task_id=task_id,
+        engine=engine,
+        workdir=workdir,
+        backend=backend,
+        delegated=delegated,
+        execution_allowed=True,
+        execute_requested=arguments.get("execute") is True,
+        extra={"prepare_executed": bool(delegated.get("side_effects_executed"))},
+    )
+
+
+def chem_compute_project_status(arguments: JsonDict) -> JsonDict:
+    """Read one project task's scheduler/progress state through the existing facade."""
+
+    project_root, task_id, workdir, error = _project_facade_project_and_task(arguments)
+    engine = normalize_engine_name(arguments.get("engine"))
+    backend = optional_string(arguments.get("backend")) or "remote"
+    if error is not None or project_root is None or task_id is None or workdir is None:
+        return {
+            "contract_version": PROJECT_FACADE_CONTRACT_VERSION,
+            "action": "status",
+            "engine": engine,
+            **(error or {"status": "blocked", "blockers": ["project_context_invalid"]}),
+            "execution_allowed": False,
+            "execute_requested": arguments.get("execute") is True,
+            "quality_status": "not_evaluated",
+            "scientific_warnings": [],
+            "evidence_level": "none",
+            "can_promote_to_success": False,
+        }
+    normalized_arguments, argument_error = _project_facade_compose_arguments(
+        arguments,
+        project_root=project_root,
+        task_id=task_id,
+        workdir=workdir,
+        backend=backend,
+    )
+    if argument_error is not None:
+        return _project_facade_projection(
+            action="status",
+            project_root=project_root,
+            task_id=task_id,
+            engine=engine,
+            workdir=workdir,
+            backend=backend,
+            delegated=argument_error,
+            execution_allowed=False,
+            execute_requested=arguments.get("execute") is True,
+        )
+    arguments = normalized_arguments
+    if engine not in {"vasp", "gaussian"}:
+        engine_result = _project_facade_engine_call(
+            engine=engine,
+            action="status",
+            arguments=arguments,
+        )
+        return _project_facade_projection(
+            action="status",
+            project_root=project_root,
+            task_id=task_id,
+            engine=engine,
+            workdir=workdir,
+            backend=backend,
+            delegated=engine_result,
+            execution_allowed=False,
+            execute_requested=arguments.get("execute") is True,
+        )
+    remote_workdir = optional_string(arguments.get("remote_workdir"))
+    status_arguments: JsonDict = {
+        "engine": engine,
+        "target": optional_string(arguments.get("target")),
+        "job_ids": [str(item) for item in arguments.get("job_ids") or []],
+        "workdir": str(workdir),
+        "workdirs": [remote_workdir] if remote_workdir else [],
+        "backend": backend,
+        "include_scheduler": arguments.get("include_scheduler", True),
+        "include_progress": arguments.get("include_progress", True),
+        "execute": bool(arguments.get("execute", False)),
+    }
+    if arguments.get("manifest_path") is not None:
+        status_arguments["manifest_path"] = arguments["manifest_path"]
+    delegated = chem_compute_real_run_status(status_arguments)
+    return _project_facade_projection(
+        action="status",
+        project_root=project_root,
+        task_id=task_id,
+        engine=engine,
+        workdir=workdir,
+        backend=backend,
+        delegated=delegated,
+        execution_allowed=False,
+        execute_requested=arguments.get("execute") is True,
+        extra={"status_executed": bool(arguments.get("execute", False))},
+    )
+
+
+def chem_compute_project_submit(arguments: JsonDict) -> JsonDict:
+    """Submit a project task without exposing internal ticket/binding fields."""
+
+    project_root, task_id, workdir, error = _project_facade_project_and_task(arguments)
+    engine = normalize_engine_name(arguments.get("engine"))
+    backend = optional_string(arguments.get("backend")) or "remote"
+    if error is not None or project_root is None or task_id is None or workdir is None:
+        return {
+            "contract_version": PROJECT_FACADE_CONTRACT_VERSION,
+            "action": "submit",
+            "engine": engine,
+            **(error or {"status": "blocked", "blockers": ["project_context_invalid"]}),
+            "execution_allowed": False,
+            "execute_requested": arguments.get("execute") is True,
+            "quality_status": "not_evaluated",
+            "scientific_warnings": [],
+            "evidence_level": "none",
+            "can_promote_to_success": False,
+        }
+    normalized_arguments, argument_error = _project_facade_compose_arguments(
+        arguments,
+        project_root=project_root,
+        task_id=task_id,
+        workdir=workdir,
+        backend=backend,
+        nested_key="submit_arguments",
+    )
+    if argument_error is not None:
+        return _project_facade_projection(
+            action="submit",
+            project_root=project_root,
+            task_id=task_id,
+            engine=engine,
+            workdir=workdir,
+            backend=backend,
+            delegated=argument_error,
+            execution_allowed=False,
+            execute_requested=arguments.get("execute") is True,
+        )
+    arguments = normalized_arguments
+    nested_submit = arguments.get("submit_arguments")
+    nested_submit = nested_submit if isinstance(nested_submit, dict) else {}
+    submit_remote_paths: list[str] = []
+    for key in ("remote_workdir", "submission_locator", "workdir"):
+        value = nested_submit.get(key) or arguments.get(key)
+        if optional_string(value):
+            submit_remote_paths.append(str(value))
+    if engine == "ml" and optional_string(arguments.get("manifest_path")):
+        submit_remote_paths.append(str(arguments["manifest_path"]))
+    lease_block = _project_facade_remote_lease_block(
+        arguments,
+        project_root=project_root,
+        engine=engine,
+        operation="submit",
+        remote_paths=submit_remote_paths,
+    )
+    if lease_block is not None:
+        return _project_facade_projection(
+            action="submit",
+            project_root=project_root,
+            task_id=task_id,
+            engine=engine,
+            workdir=workdir,
+            backend=backend,
+            delegated=lease_block,
+            execution_allowed=False,
+            execute_requested=arguments.get("execute") is True,
+        )
+    internal_authorization: JsonDict | None = None
+    if (
+        engine == "ml"
+        and backend != "local"
+        and arguments.get("execute") is True
+        and not optional_string(arguments.get("authorization_ticket_path"))
+    ):
+        internal_authorization = issue_project_operation_ticket(
+            arguments,
+            action="mlip_submit_batch",
+            engine="ml",
+            operation="submit",
+            target=optional_string(arguments.get("target")),
+            remote_paths=(
+                [str(arguments["manifest_path"])]
+                if optional_string(arguments.get("manifest_path"))
+                else []
+            ),
+            command_candidates=["mlip_submit_batch"],
+        )
+        if internal_authorization.get("status") != "authorized":
+            return _project_facade_projection(
+                action="submit",
+                project_root=project_root,
+                task_id=task_id,
+                engine=engine,
+                workdir=workdir,
+                backend=backend,
+                delegated={
+                    "status": "blocked",
+                    "blockers": list(
+                        internal_authorization.get("blockers") or ["project_lease_required"]
+                    ),
+                    "authorization": internal_authorization,
+                },
+                execution_allowed=False,
+                extra={"internal_authorization": internal_authorization},
+            )
+        arguments["authorization_ticket_path"] = internal_authorization["ticket_path"]
+    if engine not in {"vasp", "gaussian"}:
+        engine_result = _project_facade_engine_call(
+            engine=engine,
+            action="submit",
+            arguments=arguments,
+        )
+        return _project_facade_projection(
+            action="submit",
+            project_root=project_root,
+            task_id=task_id,
+            engine=engine,
+            workdir=workdir,
+            backend=backend,
+            delegated=engine_result,
+            execution_allowed=lease_block is None,
+            execute_requested=arguments.get("execute") is True,
+            extra=(
+                {"internal_authorization": internal_authorization}
+                if internal_authorization
+                else None
+            ),
+        )
+    submit_arguments: JsonDict = {
+        "engine": engine,
+        "project_root": str(project_root),
+        "request_id": optional_string(arguments.get("request_id")) or f"project.{task_id}",
+        "submission_locator": optional_string(arguments.get("submission_locator")) or str(workdir),
+        "submission_ref": {
+            "ref_id": "sha256:" + hashlib.sha256(str(workdir).encode("utf-8")).hexdigest(),
+            "ref_type": f"{engine}_submission_request",
+        },
+        "workdir": str(workdir),
+        "task_family": optional_string(arguments.get("task_family")) or "default",
+        "backend": backend,
+        "target": optional_string(arguments.get("target")),
+        "execute": bool(arguments.get("execute", False)),
+    }
+    for key in ("project_lease_path", "lease_id"):
+        if arguments.get(key) is not None:
+            submit_arguments[key] = arguments[key]
+    if arguments.get("manifest_path") is not None:
+        submit_arguments["manifest_path"] = arguments["manifest_path"]
+    nested = arguments.get("submit_arguments")
+    if isinstance(nested, dict):
+        submit_arguments["submit_arguments"] = dict(nested)
+    delegated = chem_compute_real_run_submit(submit_arguments)
+    return _project_facade_projection(
+        action="submit",
+        project_root=project_root,
+        task_id=task_id,
+        engine=engine,
+        workdir=workdir,
+        backend=backend,
+        delegated=delegated,
+        execution_allowed=lease_block is None,
+        execute_requested=arguments.get("execute") is True,
+        extra={"submit_executed": bool(delegated.get("side_effects_executed"))},
+    )
+
+
+def chem_compute_project_collect(arguments: JsonDict) -> JsonDict:
+    """Collect project artifacts while keeping transfer details behind the facade."""
+
+    project_root, task_id, workdir, error = _project_facade_project_and_task(arguments)
+    engine = normalize_engine_name(arguments.get("engine"))
+    backend = optional_string(arguments.get("backend")) or "remote"
+    if error is not None or project_root is None or task_id is None or workdir is None:
+        return {
+            "contract_version": PROJECT_FACADE_CONTRACT_VERSION,
+            "action": "collect",
+            "engine": engine,
+            **(error or {"status": "blocked", "blockers": ["project_context_invalid"]}),
+            "execution_allowed": False,
+            "execute_requested": arguments.get("execute") is True,
+            "quality_status": "not_evaluated",
+            "scientific_warnings": [],
+            "evidence_level": "none",
+            "can_promote_to_success": False,
+        }
+    normalized_arguments, argument_error = _project_facade_compose_arguments(
+        arguments,
+        project_root=project_root,
+        task_id=task_id,
+        workdir=workdir,
+        backend=backend,
+    )
+    if argument_error is not None:
+        return _project_facade_projection(
+            action="collect",
+            project_root=project_root,
+            task_id=task_id,
+            engine=engine,
+            workdir=workdir,
+            backend=backend,
+            delegated=argument_error,
+            execution_allowed=False,
+            execute_requested=arguments.get("execute") is True,
+        )
+    arguments = normalized_arguments
+    internal_authorization: JsonDict | None = None
+    if engine not in {"vasp", "gaussian"}:
+        lease_block = None
+        if engine == "ml" and backend != "local" and arguments.get("execute") is True:
+            manifest_path = optional_string(arguments.get("manifest_path"))
+            remote_paths = [manifest_path] if manifest_path else []
+            lease_block = _project_facade_remote_lease_block(
+                arguments,
+                project_root=project_root,
+                engine=engine,
+                operation="collect",
+                remote_paths=remote_paths,
+            )
+            if lease_block is not None:
+                return _project_facade_projection(
+                    action="collect",
+                    project_root=project_root,
+                    task_id=task_id,
+                    engine=engine,
+                    workdir=workdir,
+                    backend=backend,
+                    delegated=lease_block,
+                    execution_allowed=False,
+                    execute_requested=arguments.get("execute") is True,
+                )
+            if not optional_string(arguments.get("authorization_ticket_path")):
+                internal_authorization = issue_project_operation_ticket(
+                    arguments,
+                    action="mlip_collect_batch_results",
+                    engine="ml",
+                    operation="collect",
+                    target=optional_string(arguments.get("target")),
+                    remote_paths=remote_paths,
+                    command_candidates=["mlip_collect_batch_results"],
+                )
+                if internal_authorization.get("status") != "authorized":
+                    return _project_facade_projection(
+                        action="collect",
+                        project_root=project_root,
+                        task_id=task_id,
+                        engine=engine,
+                        workdir=workdir,
+                        backend=backend,
+                        delegated={
+                            "status": "blocked",
+                            "blockers": list(
+                                internal_authorization.get("blockers") or ["project_lease_required"]
+                            ),
+                            "authorization": internal_authorization,
+                        },
+                        execution_allowed=False,
+                        execute_requested=arguments.get("execute") is True,
+                        extra={"internal_authorization": internal_authorization},
+                    )
+                arguments["authorization_ticket_path"] = internal_authorization["ticket_path"]
+        engine_result = _project_facade_engine_call(
+            engine=engine,
+            action="collect",
+            arguments=arguments,
+        )
+        return _project_facade_projection(
+            action="collect",
+            project_root=project_root,
+            task_id=task_id,
+            engine=engine,
+            workdir=workdir,
+            backend=backend,
+            delegated=engine_result,
+            execution_allowed=lease_block is None,
+            execute_requested=arguments.get("execute") is True,
+            extra=(
+                {"internal_authorization": internal_authorization}
+                if internal_authorization
+                else None
+            ),
+        )
+    remote_workdir = optional_string(arguments.get("remote_workdir"))
+    if backend != "local" and not remote_workdir:
+        return _project_facade_projection(
+            action="collect",
+            project_root=project_root,
+            task_id=task_id,
+            engine=engine,
+            workdir=workdir,
+            backend=backend,
+            delegated={
+                "status": "blocked",
+                "blockers": ["remote_workdir_required"],
+                "message": "远端收集必须明确提供远端工作目录, 不能回退到本机任务目录。",
+            },
+            execution_allowed=False,
+            execute_requested=arguments.get("execute") is True,
+        )
+    remote_workdir = remote_workdir or str(workdir)
+    local_dir_value = optional_string(arguments.get("local_dir")) or str(
+        project_root / ".chem-compute" / "collected" / task_id
+    )
+    local_dir = Path(local_dir_value).expanduser()
+    if not local_dir.is_absolute():
+        local_dir = project_root / local_dir
+    local_dir = local_dir.resolve(strict=False)
+    if not local_dir.is_relative_to(project_root):
+        return _project_facade_projection(
+            action="collect",
+            project_root=project_root,
+            task_id=task_id,
+            engine=engine,
+            workdir=workdir,
+            backend=backend,
+            delegated={"status": "blocked", "blockers": ["local_dir_outside_project"]},
+            execution_allowed=False,
+            execute_requested=arguments.get("execute") is True,
+        )
+    lease_block = _project_facade_remote_lease_block(
+        arguments,
+        project_root=project_root,
+        engine=engine,
+        operation="collect",
+        remote_paths=[remote_workdir],
+    )
+    if lease_block is not None:
+        return _project_facade_projection(
+            action="collect",
+            project_root=project_root,
+            task_id=task_id,
+            engine=engine,
+            workdir=workdir,
+            backend=backend,
+            delegated=lease_block,
+            execution_allowed=False,
+            execute_requested=arguments.get("execute") is True,
+        )
+    collect_arguments: JsonDict = {
+        "engine": engine,
+        "project_root": str(project_root),
+        "target": optional_string(arguments.get("target")),
+        "backend": backend,
+        "remote_workdir": remote_workdir,
+        "local_dir": str(local_dir),
+        "artifact_names": [str(item) for item in arguments.get("artifact_names") or []],
+        "dry_run": bool(arguments.get("dry_run", True)),
+        "execute": bool(arguments.get("execute", False)),
+    }
+    for key in ("project_lease_path", "lease_id"):
+        if arguments.get(key) is not None:
+            collect_arguments[key] = arguments[key]
+    if arguments.get("manifest_path") is not None:
+        collect_arguments["manifest_path"] = arguments["manifest_path"]
+    delegated = chem_compute_real_run_collect(collect_arguments)
+    return _project_facade_projection(
+        action="collect",
+        project_root=project_root,
+        task_id=task_id,
+        engine=engine,
+        workdir=workdir,
+        backend=backend,
+        delegated=delegated,
+        execution_allowed=lease_block is None,
+        execute_requested=arguments.get("execute") is True,
+        extra={"collect_executed": bool(delegated.get("side_effects_executed"))},
+    )
+
+
 def has_any_lifecycle_evidence(arguments: JsonDict, gate_args: JsonDict, keys: list[str]) -> bool:
     for key in keys:
         if arguments.get(key) not in (None, "", [], {}):
@@ -3016,28 +4772,33 @@ def lifecycle_preflight_authorization_block(
                     "claim_release_performed": False,
                 },
             )
-    authorization = validate_remote_authorization(arguments, action=f"{engine}_preflight_read")
-    if authorization.get("status") == "authorized":
-        return None
-    return lifecycle_planned_response(
-        engine=engine,
-        action="preflight",
-        target_tool=target_tool,
-        status="BLOCK",
-        extra={
-            "submit_target_tool": submit_target_tool,
-            "blockers": ["authorization_ticket_required"],
-            "authorization": authorization,
-            "authorization_required": True,
-            "preflight_execution_required": True,
-            "side_effects_executed": False,
-            "mutating_side_effects_executed": False,
-            "remote_preflight_read_executed": False,
-            "preflight_is_submit_authorization": False,
-            "final_input_approval_performed": False,
-            "claim_release_performed": False,
-        },
-    )
+        authorization = validate_remote_authorization(arguments, action=f"{engine}_preflight_read")
+        if authorization.get("status") != "authorized":
+            return lifecycle_planned_response(
+                engine=engine,
+                action="preflight",
+                target_tool=target_tool,
+                status="BLOCK",
+                extra={
+                    "submit_target_tool": submit_target_tool,
+                    "blockers": ["authorization_ticket_scope_invalid"],
+                    "authorization": authorization,
+                    "authorization_required": True,
+                    "preflight_execution_required": True,
+                    "side_effects_executed": False,
+                    "mutating_side_effects_executed": False,
+                    "remote_preflight_read_executed": False,
+                    "preflight_is_submit_authorization": False,
+                    "final_input_approval_performed": False,
+                    "claim_release_performed": False,
+                },
+            )
+    # Remote preflight only reads the requested workdir and environment.  It
+    # is deliberately usable without a hand-written execution ticket so an
+    # agent can discover what is missing before asking the user to authorize a
+    # write or scheduler submission.  An explicitly supplied ticket is still
+    # checked above, and the delegated domain tool keeps its own path policy.
+    return None
 
 
 def chem_compute_real_run_preflight(arguments: JsonDict) -> JsonDict:
@@ -3147,6 +4908,47 @@ def chem_compute_real_run_submit(arguments: JsonDict) -> JsonDict:
         )
     server, tool, target_args = real_run_submit_target(engine, arguments)
     target_tool = lifecycle_target_tool(server, tool, target_args)
+    internal_ticket: JsonDict | None = None
+    if (
+        engine == "gaussian"
+        and str(arguments.get("backend") or "remote").lower() != "local"
+        and arguments.get("execute") is True
+        and not optional_string(target_args.get("authorization_ticket_path"))
+        and optional_string(arguments.get("project_root"))
+    ):
+        internal_ticket = issue_project_operation_ticket(
+            arguments,
+            action="submit_canonical_slurm",
+            engine=engine,
+            operation="submit",
+            target=optional_string(arguments.get("target")),
+            remote_paths=[
+                str(value)
+                for value in [
+                    target_args.get("remote_workdir"),
+                    target_args.get("workdir"),
+                    target_args.get("submission_locator"),
+                ]
+                if optional_string(value)
+            ],
+        )
+        if internal_ticket.get("status") == "authorized":
+            target_args["authorization_ticket_path"] = internal_ticket["ticket_path"]
+            target_tool = lifecycle_target_tool(server, tool, target_args)
+        else:
+            return lifecycle_planned_response(
+                engine=engine,
+                action="submit",
+                target_tool=target_tool,
+                status="BLOCK",
+                extra={
+                    "blockers": list(internal_ticket.get("blockers") or ["project_lease_required"]),
+                    "authorization": internal_ticket,
+                    "authorization_required": True,
+                    "scheduler_submit_executed": False,
+                    "final_input_approval_performed": False,
+                },
+            )
     missing = lifecycle_required_fields_missing(server=server, tool=tool, arguments=target_args)
     if missing:
         return lifecycle_planned_response(
@@ -3177,15 +4979,36 @@ def chem_compute_real_run_submit(arguments: JsonDict) -> JsonDict:
         )
     if engine != "vasp":
         ticket_path_value = optional_string(target_args.get("authorization_ticket_path"))
-        authorization = validate_remote_authorization(target_args, action=f"{engine}_submit")
-        if authorization.get("status") != "authorized" and not ticket_path_value:
+        if ticket_path_value and not Path(ticket_path_value).expanduser().is_file():
             return lifecycle_planned_response(
                 engine=engine,
                 action="submit",
                 target_tool=target_tool,
                 status="BLOCK",
                 extra={
-                    "blockers": ["authorization_ticket_required"],
+                    "blockers": ["authorization_ticket_path_missing"],
+                    "authorization_ticket_path": str(Path(ticket_path_value).expanduser()),
+                    "authorization_required": True,
+                    "side_effects_executed": False,
+                    "mutating_side_effects_executed": False,
+                    "scheduler_submit_executed": False,
+                    "final_input_approval_performed": False,
+                },
+            )
+        authorization_action = (
+            "submit_canonical_slurm" if engine == "gaussian" else f"{engine}_submit"
+        )
+        authorization = validate_remote_authorization(target_args, action=authorization_action)
+        if authorization.get("status") != "authorized":
+            return lifecycle_planned_response(
+                engine=engine,
+                action="submit",
+                target_tool=target_tool,
+                status="BLOCK",
+                extra={
+                    "blockers": list(
+                        authorization.get("blockers") or ["authorization_ticket_required"]
+                    ),
                     "authorization": authorization,
                     "authorization_required": True,
                     "side_effects_executed": False,
@@ -3195,25 +5018,6 @@ def chem_compute_real_run_submit(arguments: JsonDict) -> JsonDict:
                     "claim_release_performed": False,
                 },
             )
-        if ticket_path_value:
-            ticket_path = Path(ticket_path_value).expanduser()
-            if not ticket_path.exists() or not ticket_path.is_file():
-                return lifecycle_planned_response(
-                    engine=engine,
-                    action="submit",
-                    target_tool=target_tool,
-                    status="BLOCK",
-                    extra={
-                        "blockers": ["authorization_ticket_path_missing"],
-                        "authorization_ticket_path": str(ticket_path),
-                        "authorization_required": True,
-                        "side_effects_executed": False,
-                        "mutating_side_effects_executed": False,
-                        "scheduler_submit_executed": False,
-                        "final_input_approval_performed": False,
-                        "claim_release_performed": False,
-                    },
-                )
     delegated = lifecycle_delegate_tool(server=server, tool=tool, arguments=target_args)
     result = delegated.get("result") if isinstance(delegated.get("result"), dict) else {}
     target_result_status = str(result.get("status") or "")
@@ -3253,6 +5057,7 @@ def chem_compute_real_run_submit(arguments: JsonDict) -> JsonDict:
         "scheduler_submit_outcome_known": not submission_result_unknown,
         "resubmission_permitted": result.get("resubmission_permitted"),
         "authorization_preserved": True,
+        **({"internal_authorization": internal_ticket} if internal_ticket else {}),
         "final_input_approval_performed": False,
         "claim_release_performed": False,
         **lifecycle_boundary_fields(),
@@ -3305,26 +5110,29 @@ def lifecycle_status_authorization_block(
                     "claim_release_performed": False,
                 },
             )
-    authorization = validate_remote_authorization(arguments, action=f"{engine}_status_read")
-    if authorization.get("status") == "authorized":
-        return None
-    return lifecycle_planned_response(
-        engine=engine,
-        action="status",
-        target_tool=scheduler_target_tool,
-        status="BLOCK",
-        extra={
-            "progress_target_tool": progress_target_tool,
-            "blockers": ["authorization_ticket_required"],
-            "authorization": authorization,
-            "authorization_required": True,
-            "status_execution_required": True,
-            "side_effects_executed": False,
-            "mutating_side_effects_executed": False,
-            "remote_status_read_executed": False,
-            "claim_release_performed": False,
-        },
-    )
+        authorization = validate_remote_authorization(arguments, action=f"{engine}_status_read")
+        if authorization.get("status") != "authorized":
+            return lifecycle_planned_response(
+                engine=engine,
+                action="status",
+                target_tool=scheduler_target_tool,
+                status="BLOCK",
+                extra={
+                    "progress_target_tool": progress_target_tool,
+                    "blockers": ["authorization_ticket_scope_invalid"],
+                    "authorization": authorization,
+                    "authorization_required": True,
+                    "status_execution_required": True,
+                    "side_effects_executed": False,
+                    "mutating_side_effects_executed": False,
+                    "remote_status_read_executed": False,
+                    "claim_release_performed": False,
+                },
+            )
+    # Scheduler/progress status is read-only.  Keep malformed explicit ticket
+    # paths blocked, but do not make agents manufacture a ticket merely to
+    # inspect a job or bounded engine progress.
+    return None
 
 
 def lifecycle_vasp_snapshot_projection_call(
@@ -3673,6 +5481,7 @@ def chem_compute_real_run_status(arguments: JsonDict) -> JsonDict:
         "scheduler_evidence_observed": monitoring["scheduler_evidence_observed"],
         "engine_progress_evidence_observed": monitoring["engine_progress_evidence_observed"],
         "status_evidence_required": monitoring["status_evidence_required"],
+        "side_effects_executed": False,
         "mutating_side_effects_executed": False,
         **lifecycle_boundary_fields(),
     }
@@ -3725,26 +5534,9 @@ def chem_compute_real_run_preview(arguments: JsonDict) -> JsonDict:
         )
     backend = str(arguments.get("backend") or "remote").lower()
     ticket_path_value = optional_string(arguments.get("authorization_ticket_path"))
-    if (
-        backend != "local"
-        and not optional_string(arguments.get("authorization_ticket"))
-        and not ticket_path_value
-    ):
-        return lifecycle_planned_response(
-            engine=engine,
-            action="preview",
-            target_tool=target_tool,
-            status="BLOCK",
-            extra={
-                "blockers": ["authorization_ticket_required"],
-                "authorization_required": True,
-                "side_effects_executed": False,
-                "mutating_side_effects_executed": False,
-                "read_only_preview_executed": False,
-                "remote_read_executed": False,
-                "claim_release_performed": False,
-            },
-        )
+    # Log tailing is read-only.  It may proceed without a user-authored
+    # ticket; remote path and transport checks remain enforced by the target
+    # tool.  Explicit ticket paths are still validated below.
     if backend != "local" and ticket_path_value:
         ticket_path = Path(ticket_path_value).expanduser()
         if not ticket_path.exists() or not ticket_path.is_file():
@@ -3810,6 +5602,7 @@ def chem_compute_real_run_collect(arguments: JsonDict) -> JsonDict:
                 ),
             },
         )
+    authorization_action = "vasp_collect_outputs" if engine == "vasp" else tool
     backend = str(arguments.get("backend") or "remote").lower()
     target_args = {
         "backend": backend,
@@ -3820,13 +5613,78 @@ def chem_compute_real_run_collect(arguments: JsonDict) -> JsonDict:
     }
     if engine == "vasp":
         target_args["dry_run"] = arguments.get("dry_run", True)
-    for optional_key in ["recursive", "timeout_seconds"]:
+    for optional_key in ["recursive", "timeout_seconds", "resources"]:
         if optional_key in arguments and arguments[optional_key] is not None:
             target_args[optional_key] = arguments[optional_key]
     for optional_key in ["authorization_ticket", "authorization_ticket_path"]:
         if optional_key in arguments and arguments[optional_key] is not None:
             target_args[optional_key] = arguments[optional_key]
     target_args = {key: value for key, value in target_args.items() if value is not None}
+    internal_ticket: JsonDict | None = None
+    if (
+        backend != "local"
+        and arguments.get("execute") is True
+        and not optional_string(target_args.get("authorization_ticket_path"))
+        and optional_string(arguments.get("project_root"))
+    ):
+        command_candidates: list[str] = []
+        if (
+            engine == "gaussian"
+            and target_args.get("remote_workdir")
+            and target_args.get("local_dir")
+        ):
+            artifact_names = target_args.get("artifact_names") or GAUSSIAN_COLLECT_DEFAULT_ARTIFACTS
+            timeout_seconds = int(target_args.get("timeout_seconds") or 600)
+            command_candidates.append(
+                canonical_remote_mutation_command(
+                    "remote_collect_gaussian_outputs",
+                    backend=backend,
+                    target=normalize_remote_target(target_args.get("target")),
+                    remote_workdir=str(target_args["remote_workdir"]),
+                    local_dir=str(Path(str(target_args["local_dir"])).resolve()),
+                    artifact_names=artifact_names,
+                    recursive=bool(target_args.get("recursive")),
+                    timeout_seconds=timeout_seconds,
+                    resources=dict(target_args.get("resources") or {}),
+                    expected_artifacts=artifact_names,
+                )
+            )
+        internal_ticket = issue_project_operation_ticket(
+            arguments,
+            action=authorization_action,
+            engine=engine,
+            operation="collect",
+            target=optional_string(arguments.get("target")),
+            remote_paths=[
+                str(value)
+                for value in [target_args.get("remote_workdir")]
+                if optional_string(value)
+            ],
+            expected_artifacts=[
+                str(item)
+                for item in (
+                    target_args.get("artifact_names")
+                    or (GAUSSIAN_COLLECT_DEFAULT_ARTIFACTS if engine == "gaussian" else [])
+                )
+            ],
+            command_candidates=command_candidates,
+        )
+        if internal_ticket.get("status") == "authorized":
+            target_args["authorization_ticket_path"] = internal_ticket["ticket_path"]
+        else:
+            return lifecycle_planned_response(
+                engine=engine,
+                action="collect",
+                target_tool=lifecycle_target_tool("remote-transfer", tool, target_args),
+                status="BLOCK",
+                extra={
+                    "blockers": list(internal_ticket.get("blockers") or ["project_lease_required"]),
+                    "authorization": internal_ticket,
+                    "authorization_required": True,
+                    "transfer_execution_required": True,
+                    "remote_artifact_transfer_executed": False,
+                },
+            )
     target_tool = lifecycle_target_tool("remote-transfer", tool, target_args)
     if arguments.get("execute") is False:
         return lifecycle_planned_response(
@@ -3844,26 +5702,25 @@ def chem_compute_real_run_collect(arguments: JsonDict) -> JsonDict:
         )
     if backend != "local" and arguments.get("execute") is True:
         ticket_path_value = optional_string(target_args.get("authorization_ticket_path"))
-        if ticket_path_value:
-            ticket_path = Path(ticket_path_value).expanduser()
-            if not ticket_path.exists() or not ticket_path.is_file():
-                return lifecycle_planned_response(
-                    engine=engine,
-                    action="collect",
-                    target_tool=target_tool,
-                    status="BLOCK",
-                    extra={
-                        "blockers": ["authorization_ticket_path_missing"],
-                        "authorization_ticket_path": str(ticket_path),
-                        "authorization_required": True,
-                        "transfer_execution_required": True,
-                        "side_effects_executed": False,
-                        "mutating_side_effects_executed": False,
-                        "remote_artifact_transfer_executed": False,
-                        "artifact_promotion_performed": False,
-                    },
-                )
-        authorization = validate_remote_authorization(arguments, action=f"{engine}_collect_outputs")
+        if ticket_path_value and not Path(ticket_path_value).expanduser().is_file():
+            return lifecycle_planned_response(
+                engine=engine,
+                action="collect",
+                target_tool=target_tool,
+                status="BLOCK",
+                extra={
+                    "blockers": ["authorization_ticket_path_missing"],
+                    "authorization_ticket_path": str(Path(ticket_path_value).expanduser()),
+                    "authorization_required": True,
+                    "transfer_execution_required": True,
+                    "side_effects_executed": False,
+                    "mutating_side_effects_executed": False,
+                    "remote_artifact_transfer_executed": False,
+                    "artifact_promotion_performed": False,
+                    "can_promote_to_success": False,
+                },
+            )
+        authorization = validate_remote_authorization(target_args, action=authorization_action)
         if authorization.get("status") != "authorized":
             return lifecycle_planned_response(
                 engine=engine,
@@ -3871,7 +5728,9 @@ def chem_compute_real_run_collect(arguments: JsonDict) -> JsonDict:
                 target_tool=target_tool,
                 status="BLOCK",
                 extra={
-                    "blockers": ["authorization_ticket_required"],
+                    "blockers": list(
+                        authorization.get("blockers") or ["authorization_ticket_required"]
+                    ),
                     "authorization": authorization,
                     "transfer_execution_required": True,
                     "remote_artifact_transfer_executed": False,
@@ -3893,6 +5752,7 @@ def chem_compute_real_run_collect(arguments: JsonDict) -> JsonDict:
         delegated=delegated,
         extra={
             "artifact_promotion_performed": False,
+            **({"internal_authorization": internal_ticket} if internal_ticket else {}),
             "remote_artifact_transfer_executed": (
                 backend != "local" and arguments.get("execute") is True and collect_succeeded
             ),
@@ -5084,6 +6944,9 @@ def normalize_engine_name(value: object) -> str:
         "g16": "gaussian",
         "gauss": "gaussian",
         "gaussian16": "gaussian",
+        "mlip": "ml",
+        "ml_train": "ml",
+        "md_engine": "md",
         "quantum-espresso": "quantum_espresso",
         "qe": "quantum_espresso",
     }
@@ -11420,6 +13283,7 @@ def validate_remote_authorization(arguments: JsonDict, *, action: str) -> JsonDi
                     ]
                     if path_value
                 ],
+                resources=dict(arguments.get("resources") or {}),
                 expected_artifacts=artifact_names,
             ),
             "action": action,
@@ -13856,7 +15720,24 @@ def materialize_vasp_input_bundle(arguments: JsonDict) -> JsonDict:
             if backend != "local"
             else "P2_local_file_write",
         )
-    if str(arguments.get("input_bundle_gate_status") or "").upper() not in {"PASS", "OK"}:
+    bundle_descriptor = [
+        {
+            "name": str(item["name"]),
+            "byte_size": int(item["byte_size"]),
+            "sha256": str(item["sha256"]),
+        }
+        for item in expected_files
+    ]
+    bundle_hash = hashlib.sha256(
+        json.dumps(bundle_descriptor, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    generated_refs = {
+        "input_bundle_ref": f"input-bundle:{bundle_hash}",
+        "input_bundle_manifest_ref": f"input-manifest:{bundle_hash}",
+        "input_bundle_gate_ref": f"input-gate:{bundle_hash}",
+    }
+    gate_status = str(arguments.get("input_bundle_gate_status") or "PASS").upper()
+    if gate_status not in {"PASS", "OK"}:
         return remote_policy_block(
             failure_class="vasp_materialization_authority",
             blocker="vasp_materialization_input_bundle_gate_required",
@@ -13865,19 +15746,9 @@ def materialize_vasp_input_bundle(arguments: JsonDict) -> JsonDict:
             else "P2_local_file_write",
         )
     refs = {
-        name: optional_string(arguments.get(name))
+        name: optional_string(arguments.get(name)) or generated_refs[name]
         for name in ["input_bundle_ref", "input_bundle_manifest_ref", "input_bundle_gate_ref"]
     }
-    missing_refs = [name for name, value in refs.items() if not value]
-    if missing_refs:
-        return remote_policy_block(
-            failure_class="vasp_materialization_authority",
-            blocker="vasp_materialization_input_bundle_refs_missing",
-            missing_refs=missing_refs,
-            side_effect_level="P4_remote_file_write"
-            if backend != "local"
-            else "P2_local_file_write",
-        )
 
     if backend == "local":
         destination = Path(requested_workdir).expanduser().resolve()
@@ -13939,7 +15810,13 @@ def materialize_vasp_input_bundle(arguments: JsonDict) -> JsonDict:
             require_exact_command=False,
         )
         if ticket_path
-        else {"status": "missing", "blockers": ["authorization_ticket_required"]}
+        else validate_project_lease_scope(
+            arguments,
+            target=target,
+            engine="vasp",
+            operation="prepare",
+            remote_paths=[requested_workdir],
+        )
     )
     if authorization.get("status") != "authorized":
         return remote_policy_block(
@@ -14078,17 +15955,7 @@ def materialize_vasp_input_bundle(arguments: JsonDict) -> JsonDict:
 def remote_collect_gaussian_outputs(arguments: JsonDict) -> JsonDict:
     return collect_named_or_glob_artifacts(
         arguments,
-        default_artifacts=[
-            "*.log",
-            "*.out",
-            "*.err",
-            "*.chk",
-            "*.fchk",
-            "*.cube",
-            "*.wfn",
-            "*.wfx",
-            "fort.*",
-        ],
+        default_artifacts=GAUSSIAN_COLLECT_DEFAULT_ARTIFACTS,
         manifest_name="gaussian_collect_manifest.json",
     )
 

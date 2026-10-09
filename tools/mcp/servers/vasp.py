@@ -764,6 +764,9 @@ def tools() -> list[ToolSpec]:
                     "manifest_path": {"type": "string"},
                     "authorization_ticket": {"type": "string"},
                     "authorization_ticket_path": {"type": "string"},
+                    "project_lease_path": {"type": "string"},
+                    "lease_id": {"type": "string"},
+                    "project_root": {"type": "string"},
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
                     "resources": {"type": "object"},
                     "input_bundle_ref": {"type": "string"},
@@ -4682,6 +4685,7 @@ def preflight_vasp_submission_strategy(arguments: JsonDict) -> JsonDict:
         "script_edits_needed": ["write_or_update_slurm_script", "write_provenance"],
         "validation_evidence": {
             "input_set": preflight.get("input_set"),
+            "input_staging": preflight.get("input_staging"),
             "dependency_dag": preflight.get("dependency_dag"),
             "family_check": preflight.get("family_check"),
             "canonical_directory": preflight.get("canonical_directory"),
@@ -5708,6 +5712,54 @@ def build_vasp_submit_preflight(
             "remote_max_file_bytes": arguments.get("remote_max_file_bytes"),
         }
     )
+    required_input_names = {"INCAR", "KPOINTS", "POSCAR", "POTCAR"}
+    remote_file_metadata = (input_summary.get("remote") or {}).get("files")
+    missing_remote_inputs = (
+        sorted(
+            str(item.get("name"))
+            for item in remote_file_metadata
+            if isinstance(item, dict)
+            and item.get("name") in required_input_names
+            and not item.get("exists")
+        )
+        if remote_backend
+        and (input_summary.get("remote") or {}).get("status") == "ok"
+        and isinstance(remote_file_metadata, list)
+        else []
+    )
+    if missing_remote_inputs:
+        return {
+            "status": "BLOCK",
+            "backend": backend,
+            "workdir": workdir,
+            "blockers": ["input_staging_required"],
+            "categories": {
+                "missing_metadata": False,
+                "missing_provenance": False,
+                "scientific_blocker": False,
+            },
+            "input_set": {
+                "status": input_summary["status"],
+                "problems": input_summary.get("problems", []),
+                "warnings": input_summary.get("warnings", []),
+            },
+            "input_staging": {
+                "required": True,
+                "status": "required",
+                "missing": missing_remote_inputs,
+                "next_step": (
+                    "先把已生成的输入文件物化到该远端目录, 逐文件核对读回结果, 再重新运行本预检。"
+                ),
+                "execution_order": [
+                    "local_input_generation",
+                    "remote_input_staging",
+                    "remote_readback_verification",
+                    "submission_preflight",
+                    "scheduler_submit",
+                ],
+            },
+            "can_promote_to_success": False,
+        }
     dag = vasp_task_dependency_dag_check(
         {
             **arguments,
@@ -5828,6 +5880,24 @@ def build_vasp_submit_preflight(
             "status": input_summary["status"],
             "problems": input_summary.get("problems", []),
             "warnings": input_summary.get("warnings", []),
+        },
+        "input_staging": {
+            "required": bool(missing_remote_inputs),
+            "status": "required" if missing_remote_inputs else "ready",
+            "missing": sorted(set(missing_remote_inputs)),
+            "next_step": (
+                "materialize the approved input bundle, verify remote readback, then rerun "
+                "this preflight"
+                if missing_remote_inputs
+                else None
+            ),
+            "execution_order": [
+                "local_input_generation",
+                "remote_input_staging",
+                "remote_readback_verification",
+                "submission_preflight",
+                "scheduler_submit",
+            ],
         },
         "dependency_dag": {
             "status": dag["status"],
