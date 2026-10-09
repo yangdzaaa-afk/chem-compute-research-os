@@ -2823,6 +2823,29 @@ def test_compute_router_project_facade_reports_md_and_ml_capabilities_without_fa
     assert md_status["status"] in {"ok", "planned", "blocked"}
     assert md_status["can_promote_to_success"] is False
 
+    md_submit = mcp_server.chem_compute_project_submit(
+        {
+            "project_root": str(project_root),
+            "task_id": "md-01",
+            "engine": "md",
+            "execute": False,
+        }
+    )
+    md_collect = mcp_server.chem_compute_project_collect(
+        {
+            "project_root": str(project_root),
+            "task_id": "md-01",
+            "engine": "md",
+            "execute": False,
+        }
+    )
+    assert md_submit["status"] == "blocked"
+    assert md_submit["blockers"] == ["backend_not_configured"]
+    assert md_collect["status"] == "blocked"
+    assert md_collect["blockers"] == ["backend_not_configured"]
+    assert md_submit["can_promote_to_success"] is False
+    assert md_collect["can_promote_to_success"] is False
+
     ml_prepare = mcp_server.chem_compute_project_prepare(
         {
             "project_root": str(project_root),
@@ -5482,6 +5505,37 @@ def test_compute_router_lifecycle_facades_route_without_promotion(tmp_path: Path
     assert gaussian_remote_missing_ticket_path["remote_artifact_transfer_executed"] is False
     assert gaussian_remote_missing_ticket_path["artifact_promotion_performed"] is False
     assert gaussian_remote_missing_ticket_path["can_promote_to_success"] is False
+
+
+def test_compute_router_vasp_collect_execute_defaults_to_transfer(
+    monkeypatch, tmp_path: Path
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    delegated_arguments = []
+
+    def collect_target(**kwargs):
+        delegated_arguments.append(kwargs)
+        return router_stub_result(
+            mcp_server,
+            {"server": kwargs["server"], "tool": kwargs["tool"]},
+            {"status": "ok"},
+        )
+
+    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", collect_target)
+
+    result = mcp_server.chem_compute_real_run_collect(
+        {
+            "engine": "vasp",
+            "backend": "local",
+            "remote_workdir": str(tmp_path / "vasp_source"),
+            "local_dir": str(tmp_path / "vasp_collected"),
+            "execute": True,
+        }
+    )
+
+    assert result["status"] == "ok"
+    assert delegated_arguments
+    assert delegated_arguments[0]["arguments"]["dry_run"] is False
 
 
 def test_compute_router_record_and_cancel_facades_preserve_boundaries(

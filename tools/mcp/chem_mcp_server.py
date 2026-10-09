@@ -3636,9 +3636,10 @@ def _project_facade_engine_call(
             )
         return {
             "status": "blocked",
-            "blockers": ["md_execution_entry_not_available"],
+            "blockers": ["backend_not_configured"],
             "warnings": [
-                "当前 MD MCP 只提供系统预检、后端探测和分析入口; 没有伪造提交或收集成功。"
+                "当前 MD MCP 只有系统预检、后端探测和协议预览; 未配置可执行的 engine-specific backend, "
+                "因此没有伪造提交或收集成功。"
             ],
         }
     if engine == "ml":
@@ -5879,7 +5880,7 @@ def chem_compute_real_run_collect(arguments: JsonDict) -> JsonDict:
         "artifact_names": arguments.get("artifact_names") or [],
     }
     if engine == "vasp":
-        target_args["dry_run"] = arguments.get("dry_run", True)
+        target_args["dry_run"] = arguments.get("dry_run", arguments.get("execute") is not True)
     for optional_key in ["recursive", "timeout_seconds", "resources"]:
         if optional_key in arguments and arguments[optional_key] is not None:
             target_args[optional_key] = arguments[optional_key]
