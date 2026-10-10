@@ -2536,7 +2536,13 @@ def test_compute_router_real_run_plan_lists_required_vasp_sequence() -> None:
             assert "execute_requested" in output_schema["required"]
             assert output_schema["additionalProperties"] is True
         analyze_schema = listed_by_name["chem_compute_project_analyze"]["inputSchema"]
-        assert analyze_schema["properties"]["analysis_kind"]["enum"] == ["energy", "msd", "log"]
+        assert analyze_schema["properties"]["analysis_kind"]["enum"] == [
+            "energy",
+            "msd",
+            "log",
+            "output",
+            "convergence",
+        ]
         assert "analysis_kind" in analyze_schema["required"]
 
         payload = call_mcp_tool(

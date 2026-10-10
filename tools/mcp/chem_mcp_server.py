@@ -2260,15 +2260,15 @@ def compute_router_tools() -> list[ToolSpec]:
         ToolSpec(
             name="chem_compute_project_analyze",
             description=(
-                "Run one bounded MD energy/MSD analysis with cluster GROMACS or parse a "
-                "Gaussian log from the project/cluster, then return non-promoting observations "
-                "plus scientific warnings."
+                "Run one bounded MD energy/MSD analysis with cluster GROMACS, parse a Gaussian "
+                "log, or inspect collected VASP outputs from the project/cluster, then return "
+                "non-promoting observations plus scientific warnings."
             ),
             input_schema=object_schema(
                 {
                     "project_root": {"type": "string", "minLength": 1},
                     "task_id": {"type": "string", "minLength": 1},
-                    "engine": {"type": "string", "enum": ["md", "gaussian"]},
+                    "engine": {"type": "string", "enum": ["md", "gaussian", "vasp"]},
                     "workdir": {"type": "string"},
                     "remote_workdir": {"type": "string"},
                     "tpr_path": {"type": "string"},
@@ -2276,13 +2276,19 @@ def compute_router_tools() -> list[ToolSpec]:
                     "target": {"type": "string"},
                     "module": {"type": "string"},
                     "executable": {"type": "string"},
-                    "analysis_kind": {"type": "string", "enum": ["energy", "msd", "log"]},
+                    "analysis_kind": {
+                        "type": "string",
+                        "enum": ["energy", "msd", "log", "output", "convergence"],
+                    },
                     "analysis_source_path": {"type": "string"},
                     "analysis_output_name": {"type": "string"},
                     "analysis_selection": {"type": "string"},
                     "analysis_index_path": {"type": "string"},
                     "log_path": {"type": "string"},
                     "gaussian_log_name": {"type": "string"},
+                    "vasp_output_dir": {"type": "string"},
+                    "artifact_names": {"type": "array", "items": {"type": "string"}},
+                    "task_family": {"type": "string"},
                     "parser": {"type": "string"},
                     "local_dir": {"type": "string"},
                     "project_lease_path": {"type": "string"},
@@ -2303,7 +2309,7 @@ def compute_router_tools() -> list[ToolSpec]:
             handler=chem_compute_project_analyze,
             output_schema=project_facade_output_schema(),
             annotations={
-                "title": "Analyze a project MD result",
+                "title": "Analyze a project computation result",
                 "readOnlyHint": False,
                 "destructiveHint": False,
                 "idempotentHint": False,
@@ -3468,6 +3474,16 @@ _PROJECT_SCIENTIFIC_WARNING_CODES = frozenset(
         "gaussian_thermochemistry_unavailable",
         "gaussian_route_metadata_missing",
         "gaussian_parser_warning",
+        "vasp_output_incomplete",
+        "vasp_output_missing",
+        "vasp_parser_warning",
+        "vasp_not_converged",
+        "vasp_electronic_not_converged",
+        "vasp_runtime_error",
+        "vasp_contcar_missing",
+        "vasp_energy_missing",
+        "vasp_force_missing",
+        "vasp_vasprun_missing",
     }
 )
 _PROJECT_FACADE_REFERENCE_FIELDS = (
@@ -3638,6 +3654,7 @@ def _project_facade_normalize_local_arguments(
         "analysis_source_path",
         "analysis_index_path",
         "log_path",
+        "vasp_output_dir",
         *_PROJECT_FACADE_REFERENCE_FIELDS,
     )
     remote_path_fields = (
@@ -5485,6 +5502,15 @@ def chem_compute_project_analyze(arguments: JsonDict) -> JsonDict:
             backend=backend,
             execute_requested=execute_requested,
         )
+    if engine == "vasp":
+        return _project_facade_vasp_analyze(
+            arguments,
+            project_root=project_root,
+            task_id=task_id,
+            workdir=workdir,
+            backend=backend,
+            execute_requested=execute_requested,
+        )
     if engine != "md":
         return _project_facade_projection(
             action="analyze",
@@ -5693,6 +5719,553 @@ def chem_compute_project_analyze(arguments: JsonDict) -> JsonDict:
         execute_requested=execute_requested,
         extra=extra or None,
     )
+
+
+def _project_facade_vasp_analyze(
+    arguments: JsonDict,
+    *,
+    project_root: Path,
+    task_id: str,
+    workdir: Path,
+    backend: str,
+    execute_requested: bool,
+) -> JsonDict:
+    """Inspect local or collected VASP outputs without scientific promotion."""
+
+    normalized_arguments, argument_error = _project_facade_compose_arguments(
+        arguments,
+        project_root=project_root,
+        task_id=task_id,
+        workdir=workdir,
+        backend=backend,
+        nested_key="analyze_arguments",
+    )
+    if argument_error is not None:
+        return _project_facade_projection(
+            action="analyze",
+            project_root=project_root,
+            task_id=task_id,
+            engine="vasp",
+            workdir=workdir,
+            backend=backend,
+            delegated=argument_error,
+            execution_allowed=False,
+            execute_requested=execute_requested,
+        )
+    arguments = normalized_arguments
+    analysis_kind = optional_string(arguments.get("analysis_kind")) or "output"
+    if analysis_kind not in {"output", "convergence"}:
+        return _project_facade_projection(
+            action="analyze",
+            project_root=project_root,
+            task_id=task_id,
+            engine="vasp",
+            workdir=workdir,
+            backend=backend,
+            delegated={
+                "status": "blocked",
+                "blockers": ["vasp_output_analysis_kind_required"],
+                "supported_analysis_kinds": ["output", "convergence"],
+            },
+            execution_allowed=False,
+            execute_requested=execute_requested,
+        )
+
+    normalized_backend = str(backend or "local").strip().lower()
+    if normalized_backend == "local":
+        output_dir_value = optional_string(arguments.get("vasp_output_dir")) or str(workdir)
+        output_dir = Path(output_dir_value).resolve(strict=False)
+        if not output_dir.is_dir():
+            return _project_facade_projection(
+                action="analyze",
+                project_root=project_root,
+                task_id=task_id,
+                engine="vasp",
+                workdir=workdir,
+                backend=backend,
+                delegated={"status": "blocked", "blockers": ["vasp_output_dir_missing"]},
+                execution_allowed=False,
+                execute_requested=execute_requested,
+            )
+        return _project_facade_vasp_parse_local_outputs(
+            arguments,
+            project_root=project_root,
+            task_id=task_id,
+            workdir=workdir,
+            output_dir=output_dir,
+            backend=backend,
+            execute_requested=execute_requested,
+        )
+
+    if normalized_backend not in {"remote", "vasp", "vasp-slurm", "vasp_slurm"}:
+        return _project_facade_projection(
+            action="analyze",
+            project_root=project_root,
+            task_id=task_id,
+            engine="vasp",
+            workdir=workdir,
+            backend=backend,
+            delegated={"status": "blocked", "blockers": ["vasp_remote_backend_required"]},
+            execution_allowed=False,
+            execute_requested=execute_requested,
+        )
+
+    remote_workdir = optional_string(arguments.get("remote_workdir"))
+    if not remote_workdir:
+        return _project_facade_projection(
+            action="analyze",
+            project_root=project_root,
+            task_id=task_id,
+            engine="vasp",
+            workdir=workdir,
+            backend=backend,
+            delegated={"status": "blocked", "blockers": ["remote_workdir_required"]},
+            execution_allowed=False,
+            execute_requested=execute_requested,
+        )
+    artifact_names = [
+        str(name)
+        for name in arguments.get("artifact_names")
+        or ["OUTCAR", "OSZICAR", "CONTCAR", "vasprun.xml", "vasp.err"]
+    ]
+    if not artifact_names or any(
+        invalid_remote_artifact_pattern(name) or PurePosixPath(name).name != name
+        for name in artifact_names
+    ):
+        return _project_facade_projection(
+            action="analyze",
+            project_root=project_root,
+            task_id=task_id,
+            engine="vasp",
+            workdir=workdir,
+            backend=backend,
+            delegated={"status": "blocked", "blockers": ["vasp_artifact_names_invalid"]},
+            execution_allowed=False,
+            execute_requested=execute_requested,
+        )
+    local_dir_value = optional_string(arguments.get("local_dir")) or str(
+        project_root / ".chem-compute" / "vasp" / task_id
+    )
+    local_dir, local_dir_error = _project_facade_resolve_local_path(
+        local_dir_value,
+        project_root=project_root,
+        field="local_dir",
+    )
+    if local_dir_error is not None or local_dir is None:
+        return _project_facade_projection(
+            action="analyze",
+            project_root=project_root,
+            task_id=task_id,
+            engine="vasp",
+            workdir=workdir,
+            backend=backend,
+            delegated=local_dir_error or {"status": "blocked", "blockers": ["local_dir_invalid"]},
+            execution_allowed=False,
+            execute_requested=execute_requested,
+        )
+    lease_block = _project_facade_remote_lease_block(
+        arguments,
+        project_root=project_root,
+        engine="vasp",
+        operation="analyze",
+        remote_paths=[remote_workdir],
+    )
+    if lease_block is not None:
+        return _project_facade_projection(
+            action="analyze",
+            project_root=project_root,
+            task_id=task_id,
+            engine="vasp",
+            workdir=workdir,
+            backend=backend,
+            delegated=lease_block,
+            execution_allowed=False,
+            execute_requested=execute_requested,
+        )
+
+    collect_arguments: JsonDict = {
+        "backend": normalized_backend,
+        "target": optional_string(arguments.get("target")),
+        "remote_workdir": remote_workdir,
+        "local_dir": str(local_dir),
+        "artifact_names": artifact_names,
+        "dry_run": not execute_requested,
+        "timeout_seconds": arguments.get("timeout_seconds") or 600,
+        "resources": dict(arguments.get("resources") or {}),
+        "execute": execute_requested,
+    }
+    internal_authorization: JsonDict | None = None
+    if execute_requested and not optional_string(arguments.get("authorization_ticket_path")):
+        internal_authorization = issue_project_operation_ticket(
+            arguments,
+            action="remote_collect_vasp_artifacts",
+            engine="vasp",
+            operation="analyze",
+            target=optional_string(arguments.get("target")),
+            remote_paths=[remote_workdir],
+            expected_artifacts=artifact_names,
+            command_candidates=["remote_collect_vasp_artifacts", "vasp_diagnose_convergence"],
+        )
+        if internal_authorization.get("status") != "authorized":
+            return _project_facade_projection(
+                action="analyze",
+                project_root=project_root,
+                task_id=task_id,
+                engine="vasp",
+                workdir=workdir,
+                backend=backend,
+                delegated={
+                    "status": "blocked",
+                    "blockers": list(
+                        internal_authorization.get("blockers") or ["project_lease_required"]
+                    ),
+                    "authorization": internal_authorization,
+                },
+                execution_allowed=False,
+                execute_requested=execute_requested,
+                extra={"internal_authorization": internal_authorization},
+            )
+        collect_arguments["authorization_ticket_path"] = internal_authorization["ticket_path"]
+    elif optional_string(arguments.get("authorization_ticket_path")):
+        collect_arguments["authorization_ticket_path"] = arguments["authorization_ticket_path"]
+    if not execute_requested:
+        planned = {
+            "status": "planned",
+            "call_status": "ok",
+            "result_status": "planned",
+            "result": {
+                "status": "planned",
+                "target_tool": {
+                    "server": "remote-transfer",
+                    "tool": "remote_collect_vasp_artifacts",
+                    "arguments": collect_arguments,
+                },
+            },
+        }
+        return _project_facade_projection(
+            action="analyze",
+            project_root=project_root,
+            task_id=task_id,
+            engine="vasp",
+            workdir=workdir,
+            backend=backend,
+            delegated=planned,
+            execution_allowed=True,
+            execute_requested=False,
+            extra=(
+                {"internal_authorization": internal_authorization}
+                if internal_authorization
+                else None
+            ),
+        )
+    collect_delegated = lifecycle_delegate_tool(
+        server="remote-transfer",
+        tool="remote_collect_vasp_artifacts",
+        arguments=collect_arguments,
+    )
+    collection, collection_blockers = _project_facade_collect_vasp_outputs(
+        collect_delegated,
+        project_root=project_root,
+        local_dir=local_dir,
+        remote_workdir=remote_workdir,
+        expected_artifacts=artifact_names,
+    )
+    if collection_blockers:
+        blocked = {
+            **collect_delegated,
+            "status": "blocked",
+            "result_status": "blocked",
+            "result": {
+                **_project_facade_result_payload(collect_delegated),
+                "status": "blocked",
+                "blockers": collection_blockers,
+            },
+        }
+        return _project_facade_projection(
+            action="analyze",
+            project_root=project_root,
+            task_id=task_id,
+            engine="vasp",
+            workdir=workdir,
+            backend=backend,
+            delegated=blocked,
+            execution_allowed=False,
+            execute_requested=execute_requested,
+            extra={
+                "vasp_collection": collection,
+                **(
+                    {"internal_authorization": internal_authorization}
+                    if internal_authorization
+                    else {}
+                ),
+            },
+        )
+    return _project_facade_vasp_parse_local_outputs(
+        arguments,
+        project_root=project_root,
+        task_id=task_id,
+        workdir=workdir,
+        output_dir=local_dir,
+        backend=backend,
+        execute_requested=execute_requested,
+        collection=collection,
+        internal_authorization=internal_authorization,
+    )
+
+
+def _project_facade_vasp_parse_local_outputs(
+    arguments: JsonDict,
+    *,
+    project_root: Path,
+    task_id: str,
+    workdir: Path,
+    output_dir: Path,
+    backend: str,
+    execute_requested: bool,
+    collection: JsonDict | None = None,
+    internal_authorization: JsonDict | None = None,
+) -> JsonDict:
+    diagnosis = lifecycle_delegate_tool(
+        server="vasp",
+        tool="vasp_diagnose_convergence",
+        arguments={
+            "workdir": str(output_dir),
+            "task_type": optional_string(arguments.get("task_family")),
+        },
+    )
+    if _project_facade_delegated_blocked(diagnosis):
+        return _project_facade_projection(
+            action="analyze",
+            project_root=project_root,
+            task_id=task_id,
+            engine="vasp",
+            workdir=workdir,
+            backend=backend,
+            delegated=diagnosis,
+            execution_allowed=backend != "remote" or collection is not None,
+            execute_requested=execute_requested,
+        )
+    result = _project_facade_result_payload(diagnosis)
+    oszicar_path = output_dir / "OSZICAR"
+    oszicar: JsonDict = {}
+    if oszicar_path.is_file():
+        oszicar_delegated = lifecycle_delegate_tool(
+            server="vasp",
+            tool="vasp_parse_oszicar",
+            arguments={"path": str(oszicar_path)},
+        )
+        if not _project_facade_delegated_blocked(oszicar_delegated):
+            oszicar = _project_facade_result_payload(oszicar_delegated)
+    analysis_result, scientific_warnings = _project_facade_vasp_analysis_result(
+        result,
+        oszicar=oszicar,
+        output_dir=output_dir,
+    )
+    enriched = {
+        **diagnosis,
+        "side_effects_executed": bool(collection),
+        "result": {
+            **result,
+            **analysis_result,
+            "scientific_warnings": scientific_warnings,
+        },
+    }
+    extra: JsonDict = {
+        "analysis_result": analysis_result,
+        "analysis_feedback": _project_facade_vasp_analysis_feedback(
+            analysis_result,
+            scientific_warnings=scientific_warnings,
+        ),
+    }
+    if collection is not None:
+        extra["vasp_collection"] = collection
+    if internal_authorization is not None:
+        extra["internal_authorization"] = internal_authorization
+    return _project_facade_projection(
+        action="analyze",
+        project_root=project_root,
+        task_id=task_id,
+        engine="vasp",
+        workdir=workdir,
+        backend=backend,
+        delegated=enriched,
+        execution_allowed=True,
+        execute_requested=execute_requested,
+        extra=extra,
+    )
+
+
+def _project_facade_collect_vasp_outputs(
+    delegated: JsonDict,
+    *,
+    project_root: Path,
+    local_dir: Path,
+    remote_workdir: str,
+    expected_artifacts: list[str],
+) -> tuple[JsonDict, list[str]]:
+    result = _project_facade_result_payload(delegated)
+    blockers: list[str] = []
+    if delegated.get("call_status") not in {None, "ok"}:
+        blockers.append("vasp_output_collection_failed")
+    result_status = str(result.get("status") or delegated.get("result_status") or "").lower()
+    if result_status in {"block", "blocked", "error", "failed"}:
+        blockers.append("vasp_output_collection_failed")
+    artifacts = result.get("artifacts")
+    if not isinstance(artifacts, list):
+        manifest = result.get("artifact_manifest")
+        artifacts = manifest.get("present") if isinstance(manifest, dict) else []
+    collected: list[JsonDict] = []
+    expected = set(expected_artifacts)
+    for item in artifacts if isinstance(artifacts, list) else []:
+        if not isinstance(item, dict):
+            blockers.append("vasp_artifact_manifest_invalid")
+            continue
+        name = optional_string(item.get("name"))
+        if not name or name not in expected or invalid_remote_artifact_pattern(name):
+            blockers.append("vasp_artifact_not_declared")
+            continue
+        raw_path = optional_string(item.get("local_path")) or optional_string(item.get("path"))
+        if not raw_path:
+            continue
+        path = Path(raw_path).resolve(strict=False)
+        if not path.is_relative_to(local_dir) or not path.is_relative_to(project_root):
+            blockers.append("vasp_artifact_outside_project")
+            continue
+        if not path.is_file():
+            continue
+        local_sha256 = file_sha256(path)
+        for field in ("sha256", "local_sha256"):
+            declared = optional_string(item.get(field))
+            if declared and declared.lower() != local_sha256.lower():
+                blockers.append("vasp_artifact_hash_mismatch")
+        remote_sha256 = optional_string(item.get("remote_sha256"))
+        if remote_sha256 and remote_sha256.lower() != local_sha256.lower():
+            blockers.append("vasp_artifact_hash_mismatch")
+        collected.append(
+            {
+                "name": name,
+                "local_path": str(path),
+                "remote_path": posixpath.join(remote_workdir, name),
+                "local_sha256": local_sha256,
+                "remote_sha256": remote_sha256,
+                "size": path.stat().st_size,
+            }
+        )
+    if not collected:
+        blockers.append("vasp_outputs_missing_after_collection")
+    collection = {
+        "collection_status": "completed" if not blockers else "failed",
+        "expected": expected_artifacts,
+        "missing": sorted(expected - {item["name"] for item in collected}),
+        "artifacts": collected,
+        "local_dir": str(local_dir),
+        "remote_workdir": remote_workdir,
+        "hash_verification": "sha256",
+    }
+    return collection, sorted(set(blockers))
+
+
+def _project_facade_vasp_analysis_result(
+    diagnosis: JsonDict,
+    *,
+    oszicar: JsonDict,
+    output_dir: Path,
+) -> tuple[JsonDict, list[str]]:
+    outcar = (
+        diagnosis.get("outcar_summary") if isinstance(diagnosis.get("outcar_summary"), dict) else {}
+    )
+    convergence = (
+        diagnosis.get("convergence") if isinstance(diagnosis.get("convergence"), dict) else {}
+    )
+    files = {
+        name: (output_dir / name).is_file()
+        for name in ("OUTCAR", "OSZICAR", "CONTCAR", "vasprun.xml", "vasp.err")
+    }
+    energy = outcar.get("total_energy_ev")
+    if energy is None:
+        energy = oszicar.get("last_free_energy")
+    max_force = outcar.get("max_force_ev_per_ang")
+    warnings: list[str] = []
+    if not files["OUTCAR"] and not files["OSZICAR"]:
+        warnings.append("vasp_output_missing")
+    if not files["CONTCAR"]:
+        warnings.append("vasp_contcar_missing")
+    if not files["vasprun.xml"]:
+        warnings.append("vasp_vasprun_missing")
+    if energy is None:
+        warnings.append("vasp_energy_missing")
+    if max_force is None:
+        warnings.append("vasp_force_missing")
+    if (
+        convergence.get("status") == "not_converged"
+        or diagnosis.get("failure_class") == "completed_without_required_accuracy"
+    ):
+        warnings.append("vasp_not_converged")
+    if outcar.get("nelm_reached"):
+        warnings.append("vasp_electronic_not_converged")
+    if outcar.get("error_markers"):
+        warnings.append("vasp_runtime_error")
+    observations: list[str] = []
+    if energy is not None:
+        observations.append(f"vasp_energy_ev:{energy}")
+    if max_force is not None:
+        observations.append(f"vasp_max_force_ev_per_ang:{max_force}")
+    if convergence.get("status"):
+        observations.append(f"vasp_convergence:{convergence['status']}")
+    if files["CONTCAR"]:
+        observations.append("vasp_final_structure_observed")
+    return (
+        {
+            "energy_ev": energy,
+            "max_force_ev_per_ang": max_force,
+            "convergence": convergence,
+            "failure_class": diagnosis.get("failure_class"),
+            "outcar_summary": outcar,
+            "oszicar_summary": oszicar,
+            "files": files,
+            "observations": observations,
+            "scientific_warnings": sorted(set(warnings)),
+            "qualification_ceiling": "engineering_validation",
+        },
+        sorted(set(warnings)),
+    )
+
+
+def _project_facade_vasp_analysis_feedback(
+    analysis_result: JsonDict,
+    *,
+    scientific_warnings: list[str],
+) -> JsonDict:
+    convergence = (
+        analysis_result.get("convergence")
+        if isinstance(analysis_result.get("convergence"), dict)
+        else {}
+    )
+    return {
+        "status": "observed" if not scientific_warnings else "review",
+        "observations": list(analysis_result.get("observations") or []),
+        "possible_explanation": (
+            "VASP 输出提供了能量、力或收敛状态的工程观察; 这些观察仍取决于方法、结构、参考态和采样条件。"
+        ),
+        "experiment_correspondence": "可与实验能量、结构变化、力学趋势或反应现象进行条件化对照。",
+        "uncertainty": sorted(
+            set(
+                [
+                    *scientific_warnings,
+                    "method_structure_and_reference_state_not_independently_reviewed",
+                    "parser_success_and_convergence_markers_are_not_scientific_qualification",
+                ]
+            )
+        ),
+        "next_steps": [
+            "核对任务类型、交换相关方法、结构和参考态",
+            "检查 OUTCAR/OSZICAR/CONTCAR/vasprun.xml 是否完整并复核收敛证据",
+            "需要文章或正式证据时再进入严格结果资格和 claim 流程",
+        ],
+        "convergence_status": convergence.get("status"),
+        "can_promote_to_success": False,
+        "publication_ready": False,
+    }
 
 
 def _project_facade_gaussian_analyze(

@@ -8516,6 +8516,8 @@ def vasp_parse_outcar_summary(arguments: JsonDict) -> JsonDict:
             "nelm_reached": detect_nelm_reached(text),
             "error_markers": errors,
             "version_line": first_matching_line(text, "vasp."),
+            "total_energy_ev": parse_toten_energy(text),
+            "max_force_ev_per_ang": parse_max_force(text),
         },
         raw_path=raw_path,
         path=path,
