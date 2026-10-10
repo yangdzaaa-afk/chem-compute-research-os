@@ -1,5 +1,14 @@
 # Task Log
 
+## TASK-0239 VASP 项目结果反馈与集群输出回传
+
+- 状态：源码工程切片完成；本机只负责项目路径校验、远端输出收集编排、声明产物核对、SHA-256 读回校验、VASP 输出解析和结果反馈，VASP 继续调用集群已有软件，不安装本机 VASP。
+- 实现：项目级 `chem_compute_project_analyze` 支持 `engine=vasp`，本地模式解析项目内输出目录，远端模式只通过 `remote_collect_vasp_artifacts` 收集声明的 `OUTCAR`、`OSZICAR`、`CONTCAR`、`vasprun.xml` 和 `vasp.err`，再在项目目录内解析。反馈包含能量、最大力、收敛状态、结构文件观察、可能解释、实验对应、不确定性和下一步；未收敛、缺文件、解析字段缺失保持为 scientific warning，不阻塞普通探索。
+- 复用：沿用现有 `chem_compute_vasp` 解析器、`vasp_parse_oszicar`、`vasp_parse_outcar_summary`、`vasp_diagnose_convergence`、`remote_collect_vasp_artifacts`、项目路径策略和 MCP 生命周期委托；未新增依赖、未复制 parser 代码、未引入本地 VASP runtime。
+- 验证：`TEST-0847` 记录 VASP 项目反馈选择器 `25 passed`、完整项目 router `157 passed, 1 skipped`、catalog 选择器 `18 passed`、VASP 输出解析器 `7 passed`；Ruff、格式、Python 编译、仓库契约和 `git diff --check` 通过。VASP 输入包组合测试另有既有 `vasp_input_bundle_compile` 环境失败，未作为本切片通过证据。
+- 边界：本轮没有真实 VASP 集群提交、取消、删除、覆盖或数值计算；测试使用输出 fixture、fake parser delegate 和模拟远端收集。能量、力、收敛标记和 parser 成功不等于科学资格、参考态有效、claim-release 或 publication readiness。
+- 提交：实现与回归测试为 `835c60b`；本收尾台账单独提交。
+
 ## TASK-0238 Gaussian 项目结果反馈与集群日志回传
 
 - 状态：源码工程切片完成；本机只负责项目路径校验、远端日志收集编排、SHA-256 读回核对、Gaussian 日志解析和结果反馈，Gaussian 继续调用集群已有软件，不安装本机 Gaussian。
