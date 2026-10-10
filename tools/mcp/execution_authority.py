@@ -105,6 +105,7 @@ _EXECUTION_TOOL_NAMES = frozenset(
         # Engine-specific execution and input-materialization entrypoints do
         # not all contain a scheduler verb, so keep them explicit here.
         "md_engine_gromacs_remote_smoke",
+        "md_engine_gromacs_run",
         "md_engine_lammps_remote_smoke",
         "md_engine_cp2k_remote_smoke",
         "mlip_score_structure",
@@ -243,6 +244,14 @@ def execution_authority_required(
     ):
         return bool(
             canonical_tool == "vasp_input_bundle_compile" and call_arguments.get("write") is True
+        )
+    if (
+        effective_mode in {ExecutionMode.ASSIST, ExecutionMode.REPRODUCIBLE}
+        and canonical_tool == "md_engine_gromacs_run"
+    ):
+        return (
+            str(call_arguments.get("operation") or "").strip().lower() in {"submit", "collect"}
+            and call_arguments.get("execute") is True
         )
     # Diagnostics and explicit dry-run previews inspect existing files only;
     # they do not cross the execution authority boundary until a caller asks

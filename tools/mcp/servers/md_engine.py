@@ -1,18 +1,28 @@
 from __future__ import annotations
 
+import posixpath
+import re
 import tempfile
+import uuid
 
 from chem_mcp_shared import (
     B_DRIVE_MAIN_PYTHON,
+    REMOTE_DEFAULT_TARGET,
+    REMOTE_PROJECT_ROOT,
     JsonDict,
     ToolSpec,
+    normalize_remote_target,
     object_schema,
     optional_string,
     quote_linux,
+    quote_linux_args,
     read_audit_text,
+    remote_read_path_blocker,
     run_process,
     run_remote_process,
 )
+
+from servers.authorization import validate_authorization_ticket_scope
 
 MAIN_PYTHON = str(B_DRIVE_MAIN_PYTHON)
 
@@ -57,6 +67,37 @@ def tools() -> list[ToolSpec]:
             description="Run short remote GROMACS module/executable smoke.",
             input_schema=remote_schema("GROMACS/2022", "gmx"),
             handler=md_engine_gromacs_remote_smoke,
+        ),
+        ToolSpec(
+            name="md_engine_gromacs_run",
+            description=(
+                "Prepare, submit, inspect, or collect one GROMACS run on the configured "
+                "remote cluster. The local machine never runs GROMACS."
+            ),
+            input_schema=object_schema(
+                {
+                    "operation": {
+                        "type": "string",
+                        "enum": ["preview", "submit", "status", "collect"],
+                    },
+                    "target": {"type": "string"},
+                    "remote_workdir": {"type": "string"},
+                    "tpr_path": {"type": "string"},
+                    "deffnm": {"type": "string"},
+                    "job_name": {"type": "string"},
+                    "job_id": {"type": "string"},
+                    "module": {"type": "string"},
+                    "executable": {"type": "string"},
+                    "resources": {"type": "object"},
+                    "artifact_names": {"type": "array", "items": {"type": "string"}},
+                    "authorization_ticket_path": {"type": "string"},
+                    "execute": {"type": "boolean"},
+                    "run_id": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
+                },
+                required=["operation", "remote_workdir"],
+            ),
+            handler=md_engine_gromacs_run,
         ),
         ToolSpec(
             name="md_engine_lammps_remote_smoke",
@@ -171,6 +212,465 @@ def md_engine_gromacs_remote_smoke(arguments: JsonDict) -> JsonDict:
     return remote_engine_probe(
         arguments, default_module="GROMACS/2022", default_executable="gmx_mpi"
     )
+
+
+GROMACS_MAX_NODES = 4
+GROMACS_MAX_CPUS = 256
+GROMACS_MAX_WALLTIME_SECONDS = 7 * 24 * 60 * 60
+GROMACS_DEFAULT_ARTIFACTS = ("{deffnm}.log", "{deffnm}.edr", "{deffnm}.xtc", "{deffnm}.gro")
+_SAFE_BASENAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,119}$")
+_SAFE_MODULE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.+-]*(?:/[A-Za-z0-9][A-Za-z0-9_.+-]*)*$")
+_JOB_ID_RE = re.compile(r"^[0-9]+(?:_[0-9]+)?$")
+
+
+def md_engine_gromacs_run(arguments: JsonDict) -> JsonDict:
+    """Run a bounded GROMACS request through the cluster-provided executable.
+
+    This handler owns the engine command shape. It intentionally does not install
+    or import a local MD runtime and never accepts caller-supplied shell text.
+    """
+
+    operation = str(arguments.get("operation") or "").strip().lower()
+    run_id = optional_string(arguments.get("run_id")) or f"md-gromacs-{uuid.uuid4().hex[:16]}"
+    plan, blockers = _gromacs_run_plan(arguments, run_id=run_id)
+    if blockers:
+        return md_engine_boundary_payload(
+            {
+                "status": "BLOCK",
+                "operation": operation,
+                "run_id": run_id,
+                "plan": plan,
+                "blockers": sorted(set(blockers)),
+                "submission_performed": False,
+                "collection_performed": False,
+                "scientific_warnings": [],
+            },
+            evidence_ceiling="developer_tool_md_gromacs_boundary_only",
+        )
+
+    if operation == "preview":
+        return md_engine_boundary_payload(
+            {
+                "status": "planned",
+                "operation": operation,
+                "run_id": run_id,
+                "plan": plan,
+                "submission_performed": False,
+                "collection_performed": False,
+                "scientific_warnings": _gromacs_scientific_warnings(),
+            },
+            evidence_ceiling="developer_tool_md_gromacs_plan_only",
+        )
+
+    if operation == "status":
+        return _gromacs_status(arguments, plan=plan, run_id=run_id)
+
+    if operation == "collect":
+        return _gromacs_collect(arguments, plan=plan, run_id=run_id)
+
+    if operation != "submit":
+        return md_engine_boundary_payload(
+            {
+                "status": "BLOCK",
+                "operation": operation,
+                "run_id": run_id,
+                "plan": plan,
+                "blockers": ["gromacs_operation_unsupported"],
+                "submission_performed": False,
+                "collection_performed": False,
+            },
+            evidence_ceiling="developer_tool_md_gromacs_boundary_only",
+        )
+
+    if arguments.get("execute") is not True:
+        return md_engine_boundary_payload(
+            {
+                "status": "planned",
+                "operation": operation,
+                "run_id": run_id,
+                "plan": plan,
+                "submission_required": True,
+                "submission_performed": False,
+                "collection_performed": False,
+                "scientific_warnings": _gromacs_scientific_warnings(),
+            },
+            evidence_ceiling="developer_tool_md_gromacs_plan_only",
+        )
+
+    authorization = _gromacs_authorization(arguments, plan=plan, operation="submit")
+    if authorization.get("status") != "authorized":
+        return md_engine_boundary_payload(
+            {
+                "status": "BLOCK",
+                "operation": operation,
+                "run_id": run_id,
+                "plan": plan,
+                "authorization": authorization,
+                "blockers": list(authorization.get("blockers") or ["authorization_required"]),
+                "submission_performed": False,
+                "collection_performed": False,
+            },
+            evidence_ceiling="developer_tool_md_gromacs_boundary_only",
+        )
+
+    command = _gromacs_submit_command(plan)
+    execution = run_remote_process(
+        target=plan["target"],
+        remote_command=command,
+        timeout_seconds=plan["timeout_seconds"],
+        tool_id="md-gromacs-submit",
+        side_effect_level="P5_remote_scheduler_write",
+    )
+    job_id = _parse_job_id(str(execution.get("stdout") or ""))
+    status = "submitted" if execution.get("status") == "completed" and job_id else "failed"
+    blockers = [] if status == "submitted" else ["gromacs_scheduler_submit_failed"]
+    return md_engine_boundary_payload(
+        {
+            "status": status,
+            "operation": operation,
+            "run_id": run_id,
+            "plan": plan,
+            "job_id": job_id,
+            "authorization": authorization,
+            "execution": execution,
+            "submission_performed": status == "submitted",
+            "collection_performed": False,
+            "blockers": blockers,
+            "scientific_warnings": _gromacs_scientific_warnings(),
+        },
+        evidence_ceiling="developer_tool_md_gromacs_scheduler_submit_only",
+    )
+
+
+def _gromacs_run_plan(arguments: JsonDict, *, run_id: str) -> tuple[JsonDict, list[str]]:
+    operation = str(arguments.get("operation") or "").strip().lower()
+    target = normalize_remote_target(optional_string(arguments.get("target")))
+    remote_workdir = optional_string(arguments.get("remote_workdir"))
+    module = optional_string(arguments.get("module")) or "GROMACS/2022"
+    executable = optional_string(arguments.get("executable")) or "gmx_mpi"
+    requested_tpr_path = optional_string(arguments.get("tpr_path"))
+    tpr_path = requested_tpr_path or "md.tpr"
+    deffnm = optional_string(arguments.get("deffnm")) or "md"
+    job_name = optional_string(arguments.get("job_name")) or deffnm
+    resources = dict(arguments.get("resources") or {})
+    blockers: list[str] = []
+
+    if target != REMOTE_DEFAULT_TARGET:
+        blockers.append("remote_target_unknown")
+    if not remote_workdir:
+        blockers.append("remote_workdir_required")
+        remote_workdir = "/"
+    else:
+        if _remote_path_has_control_characters(remote_workdir):
+            blockers.append("gromacs_remote_workdir_invalid")
+        path_blocker = remote_read_path_blocker(remote_workdir)
+        if path_blocker:
+            blockers.append(path_blocker)
+    if not _SAFE_MODULE_RE.fullmatch(module):
+        blockers.append("gromacs_module_invalid")
+    if not _SAFE_BASENAME_RE.fullmatch(executable):
+        blockers.append("gromacs_executable_invalid")
+    for name, value in (("deffnm", deffnm), ("job_name", job_name)):
+        if not _SAFE_BASENAME_RE.fullmatch(value) or ".." in value:
+            blockers.append(f"gromacs_{name}_invalid")
+
+    resolved_tpr = _gromacs_remote_path(remote_workdir, tpr_path)
+    if resolved_tpr is None:
+        blockers.append("gromacs_tpr_path_invalid")
+        resolved_tpr = remote_workdir
+
+    resource_plan, resource_blockers = _gromacs_resources(resources)
+    blockers.extend(resource_blockers)
+    artifact_names = [str(item) for item in arguments.get("artifact_names") or []]
+    if not artifact_names:
+        artifact_names = [item.format(deffnm=deffnm) for item in GROMACS_DEFAULT_ARTIFACTS]
+    invalid_artifacts = [name for name in artifact_names if not _SAFE_BASENAME_RE.fullmatch(name)]
+    if invalid_artifacts:
+        blockers.append("gromacs_artifact_name_invalid")
+        artifact_names = []
+
+    job_id = optional_string(arguments.get("job_id"))
+    if operation == "status" and (not job_id or not _JOB_ID_RE.fullmatch(job_id)):
+        blockers.append("gromacs_job_id_required")
+    if operation in {"submit", "collect"} and not requested_tpr_path:
+        blockers.append("gromacs_tpr_path_required")
+
+    plan = {
+        "run_id": run_id,
+        "operation": operation,
+        "target": target,
+        "remote_workdir": remote_workdir,
+        "tpr_path": resolved_tpr,
+        "deffnm": deffnm,
+        "job_name": job_name,
+        "module": module,
+        "executable": executable,
+        "resources": resource_plan,
+        "artifact_names": artifact_names,
+        "job_id": job_id,
+        "timeout_seconds": int(arguments.get("timeout_seconds") or 120),
+        "execution_location": "remote_cluster",
+        "local_engine_installation_required": False,
+    }
+    return plan, blockers
+
+
+def _gromacs_remote_path(remote_workdir: str, value: str) -> str | None:
+    raw = value.strip()
+    if not raw or _remote_path_has_control_characters(raw) or "\\" in raw or ".." in raw.split("/"):
+        return None
+    if raw.startswith("/"):
+        candidate = posixpath.normpath(raw)
+    else:
+        candidate = posixpath.normpath(posixpath.join(remote_workdir, raw))
+    if not (candidate == remote_workdir or candidate.startswith(remote_workdir.rstrip("/") + "/")):
+        return None
+    return candidate
+
+
+def _gromacs_resources(resources: JsonDict) -> tuple[JsonDict, list[str]]:
+    blockers: list[str] = []
+    nodes = _positive_resource(resources.get("nodes"), default=1)
+    cpus = _positive_resource(
+        resources.get("cpus_per_task") or resources.get("cpus") or resources.get("ntasks"),
+        default=1,
+    )
+    walltime = str(resources.get("walltime") or "00:10:00")
+    seconds = _walltime_seconds(walltime)
+    if nodes > GROMACS_MAX_NODES:
+        blockers.append("gromacs_resource_nodes_exceeded")
+    if cpus > GROMACS_MAX_CPUS:
+        blockers.append("gromacs_resource_cpus_exceeded")
+    if seconds <= 0:
+        blockers.append("gromacs_walltime_invalid")
+    elif seconds > GROMACS_MAX_WALLTIME_SECONDS:
+        blockers.append("gromacs_resource_walltime_exceeded")
+    partition = optional_string(resources.get("partition"))
+    if partition and not _SAFE_BASENAME_RE.fullmatch(partition):
+        blockers.append("gromacs_partition_invalid")
+        partition = None
+    return (
+        {
+            "nodes": nodes,
+            "cpus_per_task": cpus,
+            "walltime": walltime,
+            "walltime_seconds": seconds,
+            "partition": partition,
+        },
+        blockers,
+    )
+
+
+def _positive_resource(value: object, *, default: int) -> int:
+    try:
+        parsed = int(value) if value is not None else default
+    except (TypeError, ValueError):
+        return 0
+    return parsed if parsed > 0 else 0
+
+
+def _walltime_seconds(value: str) -> int:
+    parts = value.strip().split(":")
+    if len(parts) not in {2, 3} or any(not part.isdigit() for part in parts):
+        return 0
+    numbers = [int(part) for part in parts]
+    if len(numbers) == 2:
+        hours, minutes = numbers
+        seconds = 0
+    else:
+        hours, minutes, seconds = numbers
+    if minutes >= 60 or seconds >= 60:
+        return 0
+    return hours * 3600 + minutes * 60 + seconds
+
+
+def _gromacs_submit_command(plan: JsonDict) -> str:
+    workdir = str(plan["remote_workdir"])
+    tpr_path = str(plan["tpr_path"])
+    resources = dict(plan["resources"])
+    script_lines = [
+        "#!/usr/bin/env bash",
+        f"#SBATCH --job-name={plan['job_name']}",
+        f"#SBATCH --nodes={resources['nodes']}",
+        f"#SBATCH --cpus-per-task={resources['cpus_per_task']}",
+        f"#SBATCH --time={resources['walltime']}",
+        f"#SBATCH --output={plan['deffnm']}.slurm.out",
+        f"#SBATCH --error={plan['deffnm']}.slurm.err",
+        "set -euo pipefail",
+        f"module load {plan['module']}",
+        f"test -s {quote_linux(tpr_path)}",
+        f"{quote_linux(str(plan['executable']))} mdrun -s {quote_linux(tpr_path)} -deffnm {quote_linux(str(plan['deffnm']))}",
+        "",
+    ]
+    if resources.get("partition"):
+        script_lines.insert(3, f"#SBATCH --partition={resources['partition']}")
+    script = "\n".join(script_lines)
+    return "\n".join(
+        [
+            "set -euo pipefail",
+            f"cd {quote_linux(workdir)}",
+            f"resolved_root=$(readlink -f -- {quote_linux(REMOTE_PROJECT_ROOT)})",
+            f"resolved_workdir=$(readlink -f -- {quote_linux(workdir)})",
+            'case "$resolved_workdir" in "$resolved_root"|"$resolved_root"/*) ;; *) exit 64 ;; esac',
+            f"resolved_tpr=$(readlink -f -- {quote_linux(tpr_path)})",
+            'case "$resolved_tpr" in "$resolved_workdir"/*) ;; *) exit 64 ;; esac',
+            f"test -s {quote_linux(tpr_path)}",
+            "script_path=$(mktemp --tmpdir=. .chem-compute-gromacs.XXXXXX.sbatch)",
+            "trap 'rm -f -- \"$script_path\"' EXIT",
+            "cat > \"$script_path\" <<'SBATCH_SCRIPT'",
+            script,
+            "SBATCH_SCRIPT",
+            f'job_id=$(sbatch --parsable --chdir={quote_linux(workdir)} "$script_path")',
+            'printf "JOB_ID=%s\\n" "$job_id"',
+        ]
+    )
+
+
+def _gromacs_authorization(arguments: JsonDict, *, plan: JsonDict, operation: str) -> JsonDict:
+    ticket_path = optional_string(arguments.get("authorization_ticket_path"))
+    if not ticket_path:
+        return {"status": "missing", "blockers": ["authorization_ticket_path_required"]}
+    return validate_authorization_ticket_scope(
+        ticket_path=ticket_path,
+        command_candidates=["md_engine_gromacs_run", operation, "sbatch"],
+        target=str(plan["target"]),
+        remote_paths=[str(plan["remote_workdir"]), str(plan["tpr_path"])],
+        resources=dict(plan["resources"]),
+        expected_artifacts=list(plan["artifact_names"]),
+        require_exact_command=False,
+    )
+
+
+def _gromacs_status(arguments: JsonDict, *, plan: JsonDict, run_id: str) -> JsonDict:
+    job_id = str(plan["job_id"])
+    execution = run_remote_process(
+        target=plan["target"],
+        remote_command=quote_linux_args(
+            ["sacct", "-j", job_id, "--format=JobID,State,ExitCode,Elapsed,NodeList", "-P", "-n"]
+        ),
+        timeout_seconds=plan["timeout_seconds"],
+        tool_id="md-gromacs-status",
+        side_effect_level="P3_remote_probe",
+    )
+    status = "ok" if execution.get("status") == "completed" else "failed"
+    return md_engine_boundary_payload(
+        {
+            "status": status,
+            "operation": "status",
+            "run_id": run_id,
+            "plan": plan,
+            "job_id": job_id,
+            "scheduler": {
+                "stdout": execution.get("stdout", ""),
+                "stderr": execution.get("stderr", ""),
+                "exit_code": execution.get("exit_code"),
+            },
+            "execution": execution,
+            "submission_performed": False,
+            "collection_performed": False,
+            "scientific_warnings": _gromacs_scientific_warnings(),
+        },
+        evidence_ceiling="developer_tool_md_gromacs_scheduler_observation_only",
+    )
+
+
+def _gromacs_collect(arguments: JsonDict, *, plan: JsonDict, run_id: str) -> JsonDict:
+    authorization = _gromacs_authorization(arguments, plan=plan, operation="collect")
+    if arguments.get("execute") is True and authorization.get("status") != "authorized":
+        return md_engine_boundary_payload(
+            {
+                "status": "BLOCK",
+                "operation": "collect",
+                "run_id": run_id,
+                "plan": plan,
+                "authorization": authorization,
+                "blockers": list(authorization.get("blockers") or ["authorization_required"]),
+                "submission_performed": False,
+                "collection_performed": False,
+            },
+            evidence_ceiling="developer_tool_md_gromacs_boundary_only",
+        )
+    if arguments.get("execute") is not True:
+        return md_engine_boundary_payload(
+            {
+                "status": "planned",
+                "operation": "collect",
+                "run_id": run_id,
+                "plan": plan,
+                "collection_required": True,
+                "submission_performed": False,
+                "collection_performed": False,
+                "scientific_warnings": _gromacs_scientific_warnings(),
+            },
+            evidence_ceiling="developer_tool_md_gromacs_collection_plan_only",
+        )
+    lines = [
+        "set -u",
+        f"cd {quote_linux(str(plan['remote_workdir']))}",
+        f"resolved_root=$(readlink -f -- {quote_linux(REMOTE_PROJECT_ROOT)})",
+        f"resolved_workdir=$(readlink -f -- {quote_linux(str(plan['remote_workdir']))})",
+        'case "$resolved_workdir" in "$resolved_root"|"$resolved_root"/*) ;; *) exit 64 ;; esac',
+    ]
+    for name in plan["artifact_names"]:
+        lines.append(
+            "if [ -f "
+            + quote_linux(name)
+            + " ]; then sha256sum "
+            + quote_linux(name)
+            + "; else printf 'MISSING %s\\n' "
+            + quote_linux(name)
+            + "; fi"
+        )
+    execution = run_remote_process(
+        target=plan["target"],
+        remote_command="bash -lc " + quote_linux("\n".join(lines)),
+        timeout_seconds=plan["timeout_seconds"],
+        tool_id="md-gromacs-collect",
+        side_effect_level="P3_remote_read",
+    )
+    missing = [
+        line.split(" ", 1)[1]
+        for line in str(execution.get("stdout") or "").splitlines()
+        if line.startswith("MISSING ")
+    ]
+    status = "BLOCK" if missing else ("ok" if execution.get("status") == "completed" else "failed")
+    return md_engine_boundary_payload(
+        {
+            "status": status,
+            "operation": "collect",
+            "run_id": run_id,
+            "plan": plan,
+            "authorization": authorization,
+            "artifact_manifest": {
+                "stdout": execution.get("stdout", ""),
+                "missing": missing,
+                "expected": list(plan["artifact_names"]),
+            },
+            "execution": execution,
+            "submission_performed": False,
+            "collection_performed": status == "ok",
+            "blockers": ["gromacs_expected_artifact_missing"] if missing else [],
+            "scientific_warnings": _gromacs_scientific_warnings(),
+        },
+        evidence_ceiling="developer_tool_md_gromacs_artifact_manifest_only",
+    )
+
+
+def _parse_job_id(stdout: str) -> str | None:
+    match = re.search(r"JOB_ID=([0-9]+(?:_[0-9]+)?)", stdout)
+    return match.group(1) if match else None
+
+
+def _remote_path_has_control_characters(value: str) -> bool:
+    return any(ord(character) < 0x20 or ord(character) == 0x7F for character in value)
+
+
+def _gromacs_scientific_warnings() -> list[str]:
+    return [
+        "trajectory_sampling_not_qualified",
+        "thermodynamic_convergence_not_evaluated",
+        "diffusion_or_other_observable_not_claim_ready",
+    ]
 
 
 def md_engine_lammps_remote_smoke(arguments: JsonDict) -> JsonDict:

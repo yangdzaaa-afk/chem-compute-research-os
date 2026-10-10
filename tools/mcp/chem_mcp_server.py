@@ -2067,6 +2067,11 @@ def compute_router_tools() -> list[ToolSpec]:
                     "structure_path": {"type": "string"},
                     "local_bundle_dir": {"type": "string"},
                     "remote_workdir": {"type": "string"},
+                    "tpr_path": {"type": "string"},
+                    "deffnm": {"type": "string"},
+                    "job_name": {"type": "string"},
+                    "module": {"type": "string"},
+                    "executable": {"type": "string"},
                     "logical_task_id": {"type": "string"},
                     "campaign_root": {"type": "string"},
                     "parameters": {"type": "object"},
@@ -2118,6 +2123,11 @@ def compute_router_tools() -> list[ToolSpec]:
                     "engine": {"type": "string", "minLength": 1},
                     "workdir": {"type": "string"},
                     "remote_workdir": {"type": "string"},
+                    "tpr_path": {"type": "string"},
+                    "deffnm": {"type": "string"},
+                    "job_name": {"type": "string"},
+                    "module": {"type": "string"},
+                    "executable": {"type": "string"},
                     "backend": {"type": "string"},
                     "target": {"type": "string"},
                     "job_ids": {"type": "array", "items": {"type": "string"}},
@@ -2161,6 +2171,13 @@ def compute_router_tools() -> list[ToolSpec]:
                     "task_family": {"type": "string"},
                     "request_id": {"type": "string"},
                     "submission_locator": {"type": "string"},
+                    "remote_workdir": {"type": "string"},
+                    "tpr_path": {"type": "string"},
+                    "deffnm": {"type": "string"},
+                    "job_name": {"type": "string"},
+                    "module": {"type": "string"},
+                    "executable": {"type": "string"},
+                    "artifact_names": {"type": "array", "items": {"type": "string"}},
                     "project_lease_path": {"type": "string"},
                     "lease_id": {"type": "string"},
                     "manifest_path": {"type": "string"},
@@ -2201,6 +2218,11 @@ def compute_router_tools() -> list[ToolSpec]:
                     "engine": {"type": "string", "minLength": 1},
                     "workdir": {"type": "string"},
                     "remote_workdir": {"type": "string"},
+                    "tpr_path": {"type": "string"},
+                    "deffnm": {"type": "string"},
+                    "job_name": {"type": "string"},
+                    "module": {"type": "string"},
+                    "executable": {"type": "string"},
                     "local_dir": {"type": "string"},
                     "backend": {"type": "string"},
                     "target": {"type": "string"},
@@ -3855,17 +3877,47 @@ def _project_facade_engine_call(
                 server="md-engine", tool="md_system_preflight", arguments=call_arguments
             )
         if action == "status":
+            if optional_string(arguments.get("remote_workdir")) and (
+                arguments.get("job_id") or arguments.get("job_ids")
+            ):
+                return lifecycle_delegate_tool(
+                    server="md-engine",
+                    tool="md_engine_gromacs_run",
+                    arguments=_project_facade_md_gromacs_arguments(arguments, operation="status"),
+                )
             return lifecycle_delegate_tool(
                 server="md-engine", tool="md_engine_profile", arguments={}
             )
-        return {
-            "status": "blocked",
-            "blockers": ["backend_not_configured"],
-            "warnings": [
-                "当前 MD MCP 只有系统预检、后端探测和协议预览; 未配置可执行的 engine-specific backend, "
-                "因此没有伪造提交或收集成功。"
-            ],
-        }
+        backend = str(arguments.get("backend") or "remote").strip().lower()
+        if backend == "local":
+            return {
+                "status": "blocked",
+                "blockers": ["md_gromacs_remote_backend_required"],
+                "warnings": ["GROMACS 运行入口只调用集群软件, 不在本机安装或执行 GROMACS。"],
+            }
+        if backend not in {"remote", "gromacs", "gromacs-slurm", "gromacs_slurm"}:
+            return {
+                "status": "blocked",
+                "blockers": ["md_gromacs_backend_required"],
+                "warnings": ["当前已接入的 MD 远程后端是集群 GROMACS; 其他后端需单独适配。"],
+            }
+        call_arguments = _project_facade_md_gromacs_arguments(arguments, operation=action)
+        missing_blockers = []
+        if not optional_string(call_arguments.get("remote_workdir")):
+            missing_blockers.append("remote_workdir_required")
+        if action in {"submit", "collect"} and not optional_string(call_arguments.get("tpr_path")):
+            missing_blockers.append("gromacs_tpr_path_required")
+        if missing_blockers:
+            return {
+                "status": "blocked",
+                "blockers": missing_blockers,
+                "warnings": ["GROMACS 远端入口需要明确的集群工作目录和已生成的 .tpr 输入文件。"],
+            }
+        return lifecycle_delegate_tool(
+            server="md-engine",
+            tool="md_engine_gromacs_run",
+            arguments=call_arguments,
+        )
     if engine == "ml":
         if action == "prepare":
             call_arguments = lifecycle_filtered_target_arguments(
@@ -3917,6 +3969,43 @@ def _project_facade_engine_call(
         "blockers": ["backend_not_configured"],
         "warnings": [f"项目级入口暂未接入 {engine} 后端; 没有伪造成功结果。"],
     }
+
+
+def _project_facade_md_gromacs_arguments(arguments: JsonDict, *, operation: str) -> JsonDict:
+    nested_key = {
+        "submit": "submit_arguments",
+        "collect": "collect_arguments",
+    }.get(operation)
+    nested = arguments.get(nested_key) if nested_key else None
+    nested_values = nested if isinstance(nested, dict) else {}
+
+    def value(name: str, default: object = None) -> object:
+        if name in nested_values and nested_values[name] is not None:
+            return nested_values[name]
+        return arguments.get(name, default)
+
+    job_ids = arguments.get("job_ids")
+    job_id = value("job_id")
+    if not job_id and isinstance(job_ids, list) and job_ids:
+        job_id = job_ids[0]
+    result: JsonDict = {
+        "operation": operation,
+        "target": value("target"),
+        "remote_workdir": value("remote_workdir"),
+        "tpr_path": value("tpr_path"),
+        "deffnm": value("deffnm"),
+        "job_name": value("job_name"),
+        "module": value("module"),
+        "executable": value("executable"),
+        "job_id": job_id,
+        "resources": value("resources", {}),
+        "artifact_names": value("artifact_names", []),
+        "authorization_ticket_path": value("authorization_ticket_path"),
+        "execute": bool(arguments.get("execute", False)),
+        "run_id": value("run_id"),
+        "timeout_seconds": value("timeout_seconds"),
+    }
+    return {key: item for key, item in result.items() if item is not None}
 
 
 def _project_facade_dry_run(arguments: JsonDict) -> bool:
@@ -4621,23 +4710,34 @@ def chem_compute_project_submit(arguments: JsonDict) -> JsonDict:
         )
     internal_authorization: JsonDict | None = None
     if (
-        engine == "ml"
+        engine in {"ml", "md"}
         and backend != "local"
         and arguments.get("execute") is True
         and not optional_string(arguments.get("authorization_ticket_path"))
     ):
+        md_artifacts = [str(item) for item in arguments.get("artifact_names") or []]
         internal_authorization = issue_project_operation_ticket(
             arguments,
-            action="mlip_submit_batch",
-            engine="ml",
+            action="md_engine_gromacs_run" if engine == "md" else "mlip_submit_batch",
+            engine=engine,
             operation="submit",
             target=optional_string(arguments.get("target")),
             remote_paths=(
-                [str(arguments["manifest_path"])]
-                if optional_string(arguments.get("manifest_path"))
-                else []
+                [
+                    str(value)
+                    for value in (
+                        arguments.get("remote_workdir"),
+                        arguments.get("tpr_path"),
+                        arguments.get("manifest_path"),
+                    )
+                    if optional_string(value)
+                ]
             ),
-            command_candidates=["mlip_submit_batch"],
+            expected_artifacts=md_artifacts,
+            command_candidates=[
+                "md_engine_gromacs_run" if engine == "md" else "mlip_submit_batch",
+                "sbatch" if engine == "md" else "",
+            ],
         )
         if internal_authorization.get("status") != "authorized":
             return _project_facade_projection(
@@ -4782,7 +4882,7 @@ def chem_compute_project_collect(arguments: JsonDict) -> JsonDict:
     if engine not in {"vasp", "gaussian"}:
         lease_block = None
         if (
-            engine == "ml"
+            engine in {"ml", "md"}
             and backend != "local"
             and arguments.get("execute") is True
             and arguments.get("dry_run") is not True
@@ -4811,12 +4911,19 @@ def chem_compute_project_collect(arguments: JsonDict) -> JsonDict:
             if not optional_string(arguments.get("authorization_ticket_path")):
                 internal_authorization = issue_project_operation_ticket(
                     arguments,
-                    action="mlip_collect_batch_results",
-                    engine="ml",
+                    action=(
+                        "md_engine_gromacs_run" if engine == "md" else "mlip_collect_batch_results"
+                    ),
+                    engine=engine,
                     operation="collect",
                     target=optional_string(arguments.get("target")),
                     remote_paths=remote_paths,
-                    command_candidates=["mlip_collect_batch_results"],
+                    expected_artifacts=[
+                        str(item) for item in arguments.get("artifact_names") or []
+                    ],
+                    command_candidates=[
+                        "md_engine_gromacs_run" if engine == "md" else "mlip_collect_batch_results",
+                    ],
                 )
                 if internal_authorization.get("status") != "authorized":
                     return _project_facade_projection(

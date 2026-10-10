@@ -439,6 +439,21 @@ def test_compute_router_discovery_exposes_selected_execution_mode(monkeypatch) -
     assert "decision_context" in controlled_tool["inputSchema"]["required"]
 
 
+def test_compute_router_discovery_exposes_remote_gromacs_run() -> None:
+    mcp_server = load_chem_mcp_server()
+
+    listed = mcp_server.chem_compute_list_tools({"server": "md-engine"})
+
+    tool = next(item for item in listed["tools"] if item["name"] == "md_engine_gromacs_run")
+    assert tool["inputSchema"]["properties"]["operation"]["enum"] == [
+        "preview",
+        "submit",
+        "status",
+        "collect",
+    ]
+    assert "remote_workdir" in tool["inputSchema"]["required"]
+
+
 def test_compute_router_assist_override_works_with_controlled_process_default(monkeypatch) -> None:
     monkeypatch.setenv("CHEM_COMPUTE_EXECUTION_MODE", "controlled")
     mcp_server = load_chem_mcp_server()
@@ -3065,9 +3080,9 @@ def test_compute_router_project_facade_reports_md_and_ml_capabilities_without_fa
         }
     )
     assert md_submit["status"] == "blocked"
-    assert md_submit["blockers"] == ["backend_not_configured"]
+    assert md_submit["blockers"] == ["gromacs_tpr_path_required", "remote_workdir_required"]
     assert md_collect["status"] == "blocked"
-    assert md_collect["blockers"] == ["backend_not_configured"]
+    assert md_collect["blockers"] == ["gromacs_tpr_path_required", "remote_workdir_required"]
     assert md_submit["can_promote_to_success"] is False
     assert md_collect["can_promote_to_success"] is False
 
