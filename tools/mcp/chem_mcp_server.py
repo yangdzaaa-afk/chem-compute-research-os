@@ -2047,6 +2047,7 @@ def compute_router_tools() -> list[ToolSpec]:
                     "project_lease_path": {"type": "string"},
                     "lease_id": {"type": "string"},
                     "manifest_path": {"type": "string"},
+                    "logical_task_id": {"type": "string"},
                     "parameters": {"type": "object"},
                     "resources": {"type": "object"},
                     "submit_arguments": {"type": "object"},
@@ -2085,8 +2086,10 @@ def compute_router_tools() -> list[ToolSpec]:
                     "project_lease_path": {"type": "string"},
                     "lease_id": {"type": "string"},
                     "manifest_path": {"type": "string"},
+                    "logical_task_id": {"type": "string"},
                     "parameters": {"type": "object"},
                     "resources": {"type": "object"},
+                    "collect_arguments": {"type": "object"},
                     "dry_run": {"type": "boolean"},
                     "execute": {"type": "boolean"},
                 },
@@ -3444,6 +3447,7 @@ def _project_facade_normalize_local_arguments(
     nested_path_fields = {
         "preflight_arguments": (*path_fields, "potcar_path"),
         "submit_arguments": path_fields,
+        "collect_arguments": path_fields,
         "input_bundle_arguments": ("poscar_path", "potcar_path"),
         "materialize_arguments": ("manifest_path", "local_bundle_dir"),
     }
@@ -3453,7 +3457,7 @@ def _project_facade_normalize_local_arguments(
             fields,
             remote_fields=(
                 remote_path_fields
-                if nested_key in {"preflight_arguments", "submit_arguments"}
+                if nested_key in {"preflight_arguments", "submit_arguments", "collect_arguments"}
                 else frozenset()
             ),
         )
@@ -3518,7 +3522,10 @@ def _project_facade_nested_arguments(
     for field in ("parameters", "resources", "task_id"):
         if field in arguments and field not in nested:
             nested[field] = arguments[field]
-    nested.setdefault("task_id", task_id)
+    # The facade owns the project task identity.  A nested payload may carry
+    # engine-specific values, but it must not redirect the lifecycle record to
+    # another task.
+    nested["task_id"] = task_id
     nested.setdefault("logical_task_id", arguments.get("logical_task_id") or task_id)
     return nested
 
@@ -3542,29 +3549,33 @@ def _project_facade_compose_arguments(
     if error is not None:
         return normalized, error
     composed = dict(normalized)
+    # Establish the facade-owned lifecycle context before merging any nested
+    # payload so nested values cannot replace the resolved project identity.
+    composed["project_root"] = str(project_root)
+    composed["workdir"] = str(workdir)
+    composed["backend"] = backend
+    composed["task_id"] = task_id
+    composed["logical_task_id"] = optional_string(normalized.get("logical_task_id")) or task_id
     if nested_key:
         nested_values = _project_facade_nested_arguments(
             normalized,
             key=nested_key,
             task_id=task_id,
         )
-        composed.update(nested_values)
+        # Nested payloads may override scientific/resource aliases, while
+        # lifecycle context stays bound to the facade-selected project/task.
+        for key, value in nested_values.items():
+            if key in _LIFECYCLE_PROTECTED_CONTEXT_FIELDS and key in composed:
+                continue
+            composed[key] = value
         nested_payload = dict(normalized.get(nested_key) or {})
         for field in ("parameters", "resources", "task_id", "logical_task_id"):
             if field in nested_values:
                 nested_payload[field] = nested_values[field]
-        nested_payload["project_root"] = str(project_root)
-        nested_payload["workdir"] = str(workdir)
-        nested_payload["backend"] = backend
-        nested_payload["task_id"] = task_id
-        nested_payload.setdefault("logical_task_id", task_id)
+        for field in _LIFECYCLE_PROTECTED_CONTEXT_FIELDS:
+            if field in composed and composed[field] is not None:
+                nested_payload[field] = composed[field]
         composed[nested_key] = nested_payload
-    # These values are resolved by the facade and must win over nested aliases.
-    composed["project_root"] = str(project_root)
-    composed["workdir"] = str(workdir)
-    composed["backend"] = backend
-    composed["task_id"] = task_id
-    composed.setdefault("logical_task_id", task_id)
     return composed, None
 
 
@@ -4493,6 +4504,9 @@ def chem_compute_project_submit(arguments: JsonDict) -> JsonDict:
             submit_arguments[key] = arguments[key]
     if arguments.get("manifest_path") is not None:
         submit_arguments["manifest_path"] = arguments["manifest_path"]
+    for key in ("parameters", "resources", "task_id", "logical_task_id"):
+        if arguments.get(key) is not None:
+            submit_arguments[key] = arguments[key]
     nested = arguments.get("submit_arguments")
     if isinstance(nested, dict):
         submit_arguments["submit_arguments"] = dict(nested)
@@ -4553,6 +4567,7 @@ def chem_compute_project_collect(arguments: JsonDict) -> JsonDict:
         task_id=task_id,
         workdir=workdir,
         backend=backend,
+        nested_key="collect_arguments",
     )
     if argument_error is not None:
         return _project_facade_projection(
@@ -4720,6 +4735,12 @@ def chem_compute_project_collect(arguments: JsonDict) -> JsonDict:
             collect_arguments[key] = arguments[key]
     if arguments.get("manifest_path") is not None:
         collect_arguments["manifest_path"] = arguments["manifest_path"]
+    for key in ("parameters", "resources", "task_id", "logical_task_id"):
+        if arguments.get(key) is not None:
+            collect_arguments[key] = arguments[key]
+    nested_collect = arguments.get("collect_arguments")
+    if isinstance(nested_collect, dict):
+        collect_arguments["collect_arguments"] = dict(nested_collect)
     delegated = chem_compute_real_run_collect(collect_arguments)
     return _project_facade_projection(
         action="collect",

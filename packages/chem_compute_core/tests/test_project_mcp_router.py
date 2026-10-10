@@ -2528,6 +2528,64 @@ def test_compute_router_project_facade_overrides_nested_context_and_normalizes_p
     assert nested["parameters"] == {"encut": 200}
 
 
+def test_compute_router_project_gaussian_prepare_overrides_nested_context(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    delegated: list[dict[str, object]] = []
+
+    def fake_preflight(arguments: dict[str, object]) -> dict[str, object]:
+        delegated.append(arguments)
+        return {"status": "planned", "side_effects_executed": False}
+
+    monkeypatch.setattr(mcp_server, "chem_compute_real_run_preflight", fake_preflight)
+
+    result = mcp_server.chem_compute_project_prepare(
+        {
+            "project_root": str(project_root),
+            "task_id": "gaussian-context-01",
+            "engine": "gaussian",
+            "backend": "local",
+            "task_family": "opt_freq",
+            "parameters": {"method": "wb97xd"},
+            "resources": {"cpus_per_task": 4},
+            "preflight_arguments": {
+                "project_root": str(tmp_path / "wrong-project"),
+                "workdir": str(tmp_path / "wrong-workdir"),
+                "backend": "remote",
+                "task_family": "nested-family-must-not-win",
+                "logical_task_id": "nested-logical-task-must-not-win",
+                "parameters": {"basis": "def2-svp"},
+                "resources": {"cpus_per_task": 2},
+                "task_id": "nested-task-must-not-win",
+            },
+        }
+    )
+
+    assert result["status"] == "planned"
+    assert delegated[0]["project_root"] == str(project_root.resolve())
+    assert delegated[0]["workdir"] == str(
+        (project_root / ".chem-compute" / "tasks" / "gaussian-context-01").resolve()
+    )
+    assert delegated[0]["backend"] == "local"
+    assert delegated[0]["task_family"] == "opt_freq"
+    assert delegated[0]["logical_task_id"] == "gaussian-context-01"
+    assert delegated[0]["parameters"] == {"basis": "def2-svp"}
+    assert delegated[0]["resources"] == {"cpus_per_task": 2}
+    assert delegated[0]["task_id"] == "gaussian-context-01"
+    assert delegated[0]["preflight_arguments"]["project_root"] == str(project_root.resolve())
+    assert delegated[0]["preflight_arguments"]["workdir"] == str(
+        (project_root / ".chem-compute" / "tasks" / "gaussian-context-01").resolve()
+    )
+    assert delegated[0]["preflight_arguments"]["backend"] == "local"
+    assert delegated[0]["preflight_arguments"]["task_family"] == "opt_freq"
+    assert delegated[0]["preflight_arguments"]["logical_task_id"] == "gaussian-context-01"
+    assert delegated[0]["preflight_arguments"]["task_id"] == "gaussian-context-01"
+
+
 def test_compute_router_project_facade_defaults_to_current_workspace(
     tmp_path: Path, monkeypatch
 ) -> None:
@@ -3243,6 +3301,108 @@ def test_compute_router_project_ml_submit_preserves_parameters_resources_and_tas
     assert delegated[0]["arguments"]["parameters"] == {"batch_size": 4}
     assert delegated[0]["arguments"]["resources"] == {"nodes": 2}
     assert delegated[0]["arguments"]["task_id"] == "ml-project-task"
+
+
+@pytest.mark.parametrize("engine", ["vasp", "gaussian"])
+def test_compute_router_project_submit_preserves_lifecycle_fields_for_engine(
+    monkeypatch,
+    tmp_path: Path,
+    engine: str,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    delegated: list[dict[str, object]] = []
+
+    def fake_submit(arguments: dict[str, object]) -> dict[str, object]:
+        delegated.append(arguments)
+        return {"status": "planned", "side_effects_executed": False}
+
+    monkeypatch.setattr(mcp_server, "chem_compute_real_run_submit", fake_submit)
+
+    result = mcp_server.chem_compute_project_submit(
+        {
+            "project_root": str(project_root),
+            "task_id": "project-lifecycle-task",
+            "engine": engine,
+            "backend": "local",
+            "parameters": {"top_level": True},
+            "resources": {"nodes": 1},
+            "submit_arguments": {
+                "project_root": str(tmp_path / "wrong-project"),
+                "workdir": str(tmp_path / "wrong-workdir"),
+                "backend": "remote",
+                "parameters": {"nested": True},
+                "resources": {"nodes": 2},
+                "task_id": "nested-task-must-not-win",
+            },
+            "execute": False,
+        }
+    )
+
+    assert result["status"] == "planned"
+    assert delegated[0]["parameters"] == {"nested": True}
+    assert delegated[0]["resources"] == {"nodes": 2}
+    assert delegated[0]["task_id"] == "project-lifecycle-task"
+    assert delegated[0]["submit_arguments"]["parameters"] == {"nested": True}
+    assert delegated[0]["submit_arguments"]["resources"] == {"nodes": 2}
+    assert delegated[0]["submit_arguments"]["task_id"] == "project-lifecycle-task"
+    assert delegated[0]["submit_arguments"]["project_root"] == str(project_root.resolve())
+    assert delegated[0]["submit_arguments"]["workdir"] == str(
+        (project_root / ".chem-compute" / "tasks" / "project-lifecycle-task").resolve()
+    )
+    assert delegated[0]["submit_arguments"]["backend"] == "local"
+
+
+@pytest.mark.parametrize("engine", ["vasp", "gaussian"])
+def test_compute_router_project_collect_preserves_lifecycle_fields_for_engine(
+    monkeypatch,
+    tmp_path: Path,
+    engine: str,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    delegated: list[dict[str, object]] = []
+
+    def fake_collect(arguments: dict[str, object]) -> dict[str, object]:
+        delegated.append(arguments)
+        return {"status": "planned", "side_effects_executed": False}
+
+    monkeypatch.setattr(mcp_server, "chem_compute_real_run_collect", fake_collect)
+
+    result = mcp_server.chem_compute_project_collect(
+        {
+            "project_root": str(project_root),
+            "task_id": "project-lifecycle-task",
+            "engine": engine,
+            "backend": "local",
+            "parameters": {"temperature_k": 300},
+            "resources": {"nodes": 2},
+            "collect_arguments": {
+                "project_root": str(tmp_path / "wrong-project"),
+                "workdir": str(tmp_path / "wrong-workdir"),
+                "backend": "remote",
+                "parameters": {"temperature_k": 280},
+                "resources": {"nodes": 1},
+                "task_id": "nested-task-must-not-win",
+            },
+            "execute": False,
+        }
+    )
+
+    assert result["status"] == "planned"
+    assert delegated[0]["parameters"] == {"temperature_k": 280}
+    assert delegated[0]["resources"] == {"nodes": 1}
+    assert delegated[0]["task_id"] == "project-lifecycle-task"
+    assert delegated[0]["collect_arguments"]["project_root"] == str(project_root.resolve())
+    assert delegated[0]["collect_arguments"]["workdir"] == str(
+        (project_root / ".chem-compute" / "tasks" / "project-lifecycle-task").resolve()
+    )
+    assert delegated[0]["collect_arguments"]["backend"] == "local"
+    assert delegated[0]["collect_arguments"]["parameters"] == {"temperature_k": 280}
+    assert delegated[0]["collect_arguments"]["resources"] == {"nodes": 1}
+    assert delegated[0]["collect_arguments"]["task_id"] == "project-lifecycle-task"
 
 
 def test_compute_router_project_submit_schema_accepts_parameters_and_resources() -> None:
