@@ -6523,6 +6523,14 @@ def _project_facade_gaussian_analyze(
         )
 
     normalized_backend = str(backend or "local").strip().lower()
+    execution_mode = normalize_execution_mode(
+        arguments.get("execution_mode"),
+        default=active_execution_mode() or configured_execution_mode(),
+    )
+    read_only_remote_collection = execution_mode in {
+        ExecutionMode.ASSIST,
+        ExecutionMode.REPRODUCIBLE,
+    }
     if normalized_backend == "local":
         log_path_value = optional_string(arguments.get("log_path"))
         if not log_path_value:
@@ -6670,25 +6678,27 @@ def _project_facade_gaussian_analyze(
         )
 
     remote_paths = [remote_workdir]
-    lease_block = _project_facade_remote_lease_block(
-        arguments,
-        project_root=project_root,
-        engine="gaussian",
-        operation="analyze",
-        remote_paths=remote_paths,
-    )
-    if lease_block is not None:
-        return _project_facade_projection(
-            action="analyze",
+    lease_block: JsonDict | None = None
+    if not read_only_remote_collection:
+        lease_block = _project_facade_remote_lease_block(
+            arguments,
             project_root=project_root,
-            task_id=task_id,
             engine="gaussian",
-            workdir=workdir,
-            backend=backend,
-            delegated=lease_block,
-            execution_allowed=False,
-            execute_requested=execute_requested,
+            operation="analyze",
+            remote_paths=remote_paths,
         )
+        if lease_block is not None:
+            return _project_facade_projection(
+                action="analyze",
+                project_root=project_root,
+                task_id=task_id,
+                engine="gaussian",
+                workdir=workdir,
+                backend=backend,
+                delegated=lease_block,
+                execution_allowed=False,
+                execute_requested=execute_requested,
+            )
 
     collect_arguments: JsonDict = {
         "backend": normalized_backend,
@@ -6702,7 +6712,11 @@ def _project_facade_gaussian_analyze(
         "execute": execute_requested,
     }
     internal_authorization: JsonDict | None = None
-    if execute_requested and not optional_string(arguments.get("authorization_ticket_path")):
+    if (
+        execute_requested
+        and not read_only_remote_collection
+        and not optional_string(arguments.get("authorization_ticket_path"))
+    ):
         internal_authorization = issue_project_operation_ticket(
             arguments,
             action="remote_collect_gaussian_outputs",
@@ -6737,17 +6751,36 @@ def _project_facade_gaussian_analyze(
         collect_arguments["authorization_ticket_path"] = arguments["authorization_ticket_path"]
 
     if not execute_requested:
+        target_tool = (
+            {
+                "server": "remote-transfer",
+                "tool": "remote_transfer_get",
+                "arguments": {
+                    "target": optional_string(arguments.get("target")),
+                    "remote_path": posixpath.join(remote_workdir, log_name),
+                    "local_path": str(local_dir / log_name),
+                    "allowed_local_root": str(local_dir),
+                },
+            }
+            if read_only_remote_collection
+            else {
+                "server": "remote-transfer",
+                "tool": "remote_collect_gaussian_outputs",
+                "arguments": collect_arguments,
+            }
+        )
         delegated = {
             "status": "planned",
             "call_status": "ok",
             "result_status": "planned",
             "result": {
                 "status": "planned",
-                "target_tool": {
-                    "server": "remote-transfer",
-                    "tool": "remote_collect_gaussian_outputs",
-                    "arguments": collect_arguments,
-                },
+                "target_tool": target_tool,
+                "collection_strategy": (
+                    "per_file_remote_transfer"
+                    if read_only_remote_collection
+                    else "authorized_remote_archive"
+                ),
             },
         }
         extra = (
@@ -6766,10 +6799,20 @@ def _project_facade_gaussian_analyze(
             extra=extra,
         )
 
-    collect_delegated = lifecycle_delegate_tool(
-        server="remote-transfer",
-        tool="remote_collect_gaussian_outputs",
-        arguments=collect_arguments,
+    collect_delegated = (
+        _project_facade_collect_gaussian_read_only_log(
+            arguments=arguments,
+            project_root=project_root,
+            local_dir=local_dir,
+            remote_workdir=remote_workdir,
+            log_name=log_name,
+        )
+        if read_only_remote_collection
+        else lifecycle_delegate_tool(
+            server="remote-transfer",
+            tool="remote_collect_gaussian_outputs",
+            arguments=collect_arguments,
+        )
     )
     collection, collection_blockers = _project_facade_collect_gaussian_log(
         collect_delegated,
@@ -6883,6 +6926,9 @@ def _project_facade_collect_gaussian_log(
 ) -> tuple[JsonDict, list[str]]:
     result = _project_facade_result_payload(delegated)
     blockers: list[str] = []
+    result_blockers = result.get("blockers")
+    if isinstance(result_blockers, list):
+        blockers.extend(str(item) for item in result_blockers)
     if delegated.get("call_status") not in {None, "ok"}:
         blockers.append("gaussian_log_collection_failed")
     result_status = str(result.get("status") or delegated.get("result_status") or "").lower()
@@ -6940,6 +6986,128 @@ def _project_facade_collect_gaussian_log(
         },
         sorted(set(blockers)),
     )
+
+
+def _project_facade_collect_gaussian_read_only_log(
+    *,
+    arguments: JsonDict,
+    project_root: Path,
+    local_dir: Path,
+    remote_workdir: str,
+    log_name: str,
+) -> JsonDict:
+    """Read one declared Gaussian log without creating a remote archive."""
+
+    target = optional_string(arguments.get("target"))
+    timeout_seconds = int(arguments.get("timeout_seconds") or 600)
+    resolved_workdir_result = resolve_remote_transfer_source(
+        target,
+        remote_workdir,
+        timeout_seconds=timeout_seconds,
+        scan_descendants=False,
+    )
+    if resolved_workdir_result.get("status") != "completed" or not resolved_workdir_result.get(
+        "path"
+    ):
+        return {
+            "status": "blocked",
+            "result": {
+                "status": "blocked",
+                "blockers": ["remote_workdir_resolution_failed"],
+                "resolve_result": resolved_workdir_result,
+            },
+            "side_effects_executed": False,
+            "mutating_side_effects_executed": False,
+        }
+    resolved_workdir = str(resolved_workdir_result["path"])
+    local_dir.mkdir(parents=True, exist_ok=True)
+    remote_path = posixpath.join(remote_workdir, log_name)
+    resolved_result = resolve_remote_transfer_source(
+        target,
+        remote_path,
+        timeout_seconds=timeout_seconds,
+        scan_descendants=False,
+    )
+    blockers: list[str] = []
+    transfer_results: list[JsonDict] = []
+    artifacts: list[JsonDict] = []
+    resolved_remote_path = optional_string(resolved_result.get("path"))
+    if resolved_result.get("status") != "completed" or not resolved_remote_path:
+        blockers.append(f"remote_artifact_resolution_failed:{log_name}")
+    elif not remote_path_under(resolved_remote_path, resolved_workdir):
+        blockers.append(f"remote_artifact_outside_workdir:{log_name}")
+    elif is_remote_sensitive_content_name(resolved_remote_path):
+        blockers.append(f"remote_sensitive_content_forbidden:{log_name}")
+    local_path = (local_dir / log_name).resolve(strict=False)
+    if not local_path.is_relative_to(local_dir) or not local_path.is_relative_to(project_root):
+        blockers.append(f"gaussian_local_artifact_outside_project:{log_name}")
+    elif local_path.exists():
+        blockers.append(f"gaussian_local_artifact_exists:{log_name}")
+    elif not blockers:
+        transfer = remote_transfer_get(
+            {
+                "target": target,
+                "remote_path": resolved_remote_path,
+                "local_path": str(local_path),
+                "allowed_local_root": str(local_dir),
+                "method": "scp",
+                "create_parents": True,
+                "timeout_seconds": timeout_seconds,
+                "expected_outputs": [str(local_path)],
+            }
+        )
+        transfer_results.append(transfer)
+        transfer_status = str(transfer.get("status") or "").lower()
+        if transfer_status not in {"completed", "ok"} or not local_path.is_file():
+            blockers.append(f"gaussian_artifact_transfer_failed:{log_name}")
+        else:
+            checksum = remote_checksum(
+                {
+                    "location": "remote",
+                    "target": target,
+                    "path": resolved_remote_path,
+                    "algorithm": "sha256",
+                    "timeout_seconds": timeout_seconds,
+                }
+            )
+            checksum_parts = str(checksum.get("stdout") or "").strip().split()
+            remote_sha256 = checksum_parts[0].lower() if checksum_parts else None
+            local_sha256 = file_sha256(local_path)
+            if (
+                checksum.get("status") not in {"completed", "ok"}
+                or remote_sha256 is None
+                or re.fullmatch(r"[0-9a-f]{64}", remote_sha256) is None
+            ):
+                blockers.append(f"gaussian_artifact_hash_read_failed:{log_name}")
+            elif remote_sha256 != local_sha256.lower():
+                blockers.append(f"gaussian_artifact_hash_mismatch:{log_name}")
+            else:
+                artifacts.append(
+                    {
+                        "name": log_name,
+                        "path": str(local_path),
+                        "local_sha256": local_sha256,
+                        "remote_sha256": remote_sha256,
+                        "transfer_status": transfer_status,
+                    }
+                )
+    status = "collected" if not blockers and len(artifacts) == 1 else "blocked"
+    return {
+        "status": "ok" if status == "collected" else "blocked",
+        "result": {
+            "status": status,
+            "backend": str(arguments.get("backend") or "remote").lower(),
+            "remote_workdir": resolved_workdir,
+            "local_dir": str(local_dir),
+            "artifacts": artifacts,
+            "blockers": sorted(set(blockers)),
+            "transfers": transfer_results,
+            "collection_strategy": "per_file_remote_transfer",
+            "remote_archive_strategy": None,
+        },
+        "side_effects_executed": bool(transfer_results),
+        "mutating_side_effects_executed": False,
+    }
 
 
 def _project_facade_gaussian_analysis_result(

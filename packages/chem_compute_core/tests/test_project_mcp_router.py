@@ -3841,6 +3841,151 @@ def test_compute_router_project_gaussian_controlled_analyze_keeps_authorized_arc
     assert result["can_promote_to_success"] is False
 
 
+def test_compute_router_project_gaussian_assist_blocks_resolved_remote_escape(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    remote_workdir = "/home/gengzi/yzw/gaussian/assist-read"
+
+    def fake_resolve(target, path, *, timeout_seconds=120, scan_descendants=True):
+        if path == remote_workdir:
+            return {"status": "completed", "path": remote_workdir}
+        return {
+            "status": "completed",
+            "path": "/home/gengzi/yzw/gaussian/other/job.log",
+        }
+
+    monkeypatch.setattr(mcp_server, "resolve_remote_transfer_source", fake_resolve)
+    monkeypatch.setattr(
+        mcp_server,
+        "remote_transfer_get",
+        lambda arguments: pytest.fail("remote escape must stop before transfer"),
+    )
+    monkeypatch.setattr(
+        mcp_server,
+        "lifecycle_delegate_tool",
+        lambda **kwargs: pytest.fail("remote escape must stop before parser"),
+    )
+
+    result = mcp_server.chem_compute_project_analyze(
+        {
+            "project_root": str(project_root),
+            "task_id": "gaussian-assist-remote-escape",
+            "engine": "gaussian",
+            "backend": "remote",
+            "execution_mode": "assist",
+            "remote_workdir": remote_workdir,
+            "gaussian_log_name": "job.log",
+            "execute": True,
+        }
+    )
+
+    assert result["status"] == "blocked"
+    assert "remote_artifact_outside_workdir:job.log" in result["blockers"]
+    assert result["can_promote_to_success"] is False
+
+
+def test_compute_router_project_gaussian_assist_blocks_existing_local_log(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    local_dir = project_root / "results" / "gaussian-assist"
+    local_dir.mkdir(parents=True)
+    (local_dir / "job.log").write_bytes(b"existing")
+    remote_workdir = "/home/gengzi/yzw/gaussian/assist-read"
+
+    monkeypatch.setattr(
+        mcp_server,
+        "resolve_remote_transfer_source",
+        lambda target, path, **kwargs: {"status": "completed", "path": path},
+    )
+    monkeypatch.setattr(
+        mcp_server,
+        "remote_transfer_get",
+        lambda arguments: pytest.fail("existing local log must not be overwritten"),
+    )
+    monkeypatch.setattr(
+        mcp_server,
+        "lifecycle_delegate_tool",
+        lambda **kwargs: pytest.fail("existing local log must stop before parser"),
+    )
+
+    result = mcp_server.chem_compute_project_analyze(
+        {
+            "project_root": str(project_root),
+            "task_id": "gaussian-assist-existing-log",
+            "engine": "gaussian",
+            "backend": "remote",
+            "execution_mode": "assist",
+            "remote_workdir": remote_workdir,
+            "gaussian_log_name": "job.log",
+            "local_dir": "results/gaussian-assist",
+            "execute": True,
+        }
+    )
+
+    assert result["status"] == "blocked"
+    assert "gaussian_local_artifact_exists:job.log" in result["blockers"]
+    assert (local_dir / "job.log").read_bytes() == b"existing"
+
+
+def test_compute_router_project_gaussian_assist_blocks_remote_hash_mismatch(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    remote_workdir = "/home/gengzi/yzw/gaussian/assist-read"
+
+    monkeypatch.setattr(
+        mcp_server,
+        "resolve_remote_transfer_source",
+        lambda target, path, **kwargs: {"status": "completed", "path": path},
+    )
+
+    def fake_transfer(arguments: dict[str, object]) -> dict[str, object]:
+        destination = Path(str(arguments["local_path"]))
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(b"local bytes")
+        return {"status": "completed", "local_path": str(destination)}
+
+    monkeypatch.setattr(mcp_server, "remote_transfer_get", fake_transfer)
+    monkeypatch.setattr(
+        mcp_server,
+        "remote_checksum",
+        lambda arguments: {"status": "completed", "stdout": f"{'0' * 64}  {arguments['path']}\n"},
+    )
+    monkeypatch.setattr(
+        mcp_server,
+        "lifecycle_delegate_tool",
+        lambda **kwargs: pytest.fail("hash mismatch must stop before parser"),
+    )
+
+    result = mcp_server.chem_compute_project_analyze(
+        {
+            "project_root": str(project_root),
+            "task_id": "gaussian-assist-hash-mismatch",
+            "engine": "gaussian",
+            "backend": "remote",
+            "execution_mode": "assist",
+            "remote_workdir": remote_workdir,
+            "gaussian_log_name": "job.log",
+            "execute": True,
+        }
+    )
+
+    assert result["status"] == "blocked"
+    assert "gaussian_artifact_hash_mismatch:job.log" in result["blockers"]
+    assert result["can_promote_to_success"] is False
+
+
 def test_compute_router_project_vasp_analyze_parses_local_outputs_and_returns_feedback(
     monkeypatch,
     tmp_path: Path,
