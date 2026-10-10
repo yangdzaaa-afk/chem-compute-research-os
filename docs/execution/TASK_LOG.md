@@ -1,5 +1,14 @@
 # Task Log
 
+## TASK-0242 GROMACS assist/reproducible 只读回收与有界分析
+
+- 状态：源码工程切片完成；普通 `assist`/`reproducible` 模式已从 GROMACS 远端结果回收和有界分析的项目租约、自动授权票据与远端归档链移出，GROMACS 仍在集群执行，本机不安装 GROMACS/OpenMM。
+- 实现：项目级 MD `collect`/`analyze` 将模式传递到引擎委托；普通模式允许声明的 GROMACS 产物回收和 energy/MSD 分析直接进入现有远程路径与传输边界，保留远端目标、工作目录、资源上限、敏感文件、输出不覆盖、SHA-256 核对和科学 warning。`controlled` 继续要求项目租约、内部票据、生命周期和引擎授权；`submit` 始终保持严格授权。
+- 复用：沿用现有 GROMACS 引擎适配器、`run_remote_process`、`remote_transfer_get`、路径策略、artifact manifest、哈希绑定和反馈投影；以官方 GROMACS CLI 行为作参考，不新增本机计算依赖、不复制调度器或传输实现、不引入通用 shell 绕过。
+- 验证：`TEST-0850` 记录 GROMACS 引擎与项目路由回归 `184 passed, 1 skipped`；Ruff、格式、Python 编译、仓库契约和 `git diff --check` 通过。跳过项是 Windows 无法创建目录符号链接（`WinError 1`）。
+- 边界：本轮没有真实集群提交、取消、删除、覆盖或科学计算；测试使用模拟远端命令/传输。远端可达性、轨迹/采样/收敛有效性、科学资格、claim-release 和 production promotion 仍未关闭。
+- 提交：测试提交 `650b5d7`；生产逻辑提交 `83b7add`；本收尾台账单独提交。
+
 ## TASK-0241 Gaussian assist/reproducible 只读集群日志回收
 
 - 状态：源码工程切片完成；普通 `assist`/`reproducible` 模式已从 Gaussian 远端分析的项目租约、自动授权票据和远端临时归档链移出，Gaussian 继续在集群执行，本机只负责安全回收、哈希核对、解析和反馈。
