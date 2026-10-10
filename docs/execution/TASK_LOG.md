@@ -1,5 +1,12 @@
 # Task Log
 
+## TASK-0235 远程 GROMACS 集群执行入口
+
+- 状态：源码工程切片完成；本机只负责参数校验、计划生成、路由、状态读取和结果清单收集，GROMACS 由 `yzw-cluster` 上现有模块和 Slurm 调用，不安装本机运行时。
+- 实现：新增 `md_engine_gromacs_run` 的 `preview`、`submit`、`status`、`collect` 操作；项目 MD facade 不再返回 `backend_not_configured`，而是转入 engine-specific 远端入口。工作目录、符号链接解析、输入 `.tpr`、输出文件名、模块/可执行文件和资源上限均在远端副作用前校验；生成的 Slurm 命令不接受调用方 shell 文本，提交/收集仍需项目授权。
+- 验证：`TEST-0843` 的 7 个聚焦测试通过；Ruff、格式、Python 编译、仓库契约和 `git diff --check` 通过。代码提交为 `e17807c`，本收尾记录随后单独提交。
+- 边界：本轮没有真实集群提交、取消、删除、覆盖或科学计算；收集只生成远端输出哈希清单，尚未把轨迹、能量、日志和最终结构完整传回本机。轨迹采样、收敛、统计有效样本、科学解释、claim-release 和生产晋级仍是后续任务。
+
 ## TASK-0234 探索模式与严格权威链分离
 
 - 状态：源码工程切片完成；默认 `assist`，可切换 `reproducible`，`controlled` 保留完整决策、授权和生命周期门禁。
