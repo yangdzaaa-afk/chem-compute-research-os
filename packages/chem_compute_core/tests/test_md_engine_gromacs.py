@@ -6,6 +6,8 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
+from chem_compute_core.execution_mode import execution_mode_scope
+
 
 def load_md_engine() -> ModuleType:
     tools_root = Path(__file__).resolve().parents[3] / "tools" / "mcp"
@@ -180,6 +182,38 @@ def test_gromacs_collect_projects_missing_artifact_as_operational_blocker(monkey
     assert "gromacs_expected_artifact_missing" in payload["blockers"]
 
 
+def test_gromacs_assist_collect_does_not_require_ticket(monkeypatch: Any) -> None:
+    module = load_md_engine()
+
+    monkeypatch.setattr(
+        module,
+        "validate_authorization_ticket_scope",
+        lambda **_kwargs: {
+            "status": "missing",
+            "blockers": ["authorization_ticket_path_required"],
+        },
+    )
+    monkeypatch.setattr(
+        module,
+        "run_remote_process",
+        lambda **_kwargs: {
+            "status": "completed",
+            "stdout": f"{'a' * 64} nvt.log\n",
+            "stderr": "",
+            "exit_code": 0,
+        },
+    )
+
+    with execution_mode_scope("assist"):
+        payload = module.md_engine_gromacs_run(
+            gromacs_request(operation="collect", execute=True, artifact_names=["nvt.log"])
+        )
+
+    assert payload["status"] == "ok", payload.get("blockers")
+    assert payload["authorization"]["status"] == "not_required"
+    assert payload["collection_performed"] is True
+
+
 def test_gromacs_collect_ignores_malformed_or_unsafe_manifest_lines() -> None:
     module = load_md_engine()
 
@@ -278,6 +312,45 @@ def test_gromacs_analyze_builds_cluster_energy_command_and_manifest(monkeypatch:
     assert "test ! -e" in command
     assert "Potential" in command
     assert calls[0]["side_effect_level"] == "P4_remote_file_write"
+
+
+def test_gromacs_assist_analyze_does_not_require_ticket(monkeypatch: Any) -> None:
+    module = load_md_engine()
+
+    monkeypatch.setattr(
+        module,
+        "validate_authorization_ticket_scope",
+        lambda **_kwargs: {
+            "status": "missing",
+            "blockers": ["authorization_ticket_path_required"],
+        },
+    )
+    monkeypatch.setattr(
+        module,
+        "run_remote_process",
+        lambda **_kwargs: {
+            "status": "completed",
+            "stdout": f"{'a' * 64} potential.xvg\n",
+            "stderr": "",
+            "exit_code": 0,
+        },
+    )
+
+    with execution_mode_scope("assist"):
+        payload = module.md_engine_gromacs_run(
+            gromacs_request(
+                operation="analyze",
+                analysis_kind="energy",
+                analysis_source_path="nvt.edr",
+                analysis_output_name="potential.xvg",
+                analysis_selection="Potential",
+                execute=True,
+            )
+        )
+
+    assert payload["status"] == "ok", payload.get("blockers")
+    assert payload["authorization"]["status"] == "not_required"
+    assert payload["analysis_performed"] is True
 
 
 def test_gromacs_analyze_blocks_output_overlap_and_unsafe_selection() -> None:

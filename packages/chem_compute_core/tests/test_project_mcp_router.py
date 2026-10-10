@@ -758,6 +758,33 @@ def test_execution_marker_takes_precedence_over_read_only_name_marker() -> None:
     )
 
 
+def test_assist_md_project_collection_and_analysis_skip_full_authority_but_controlled_does_not() -> (
+    None
+):
+    load_chem_mcp_server()
+    execution_authority = sys.modules["execution_authority"]
+
+    for tool in ("chem_compute_project_collect", "chem_compute_project_analyze"):
+        assert (
+            execution_authority.execution_authority_required(
+                server="compute",
+                tool=tool,
+                arguments={"engine": "md", "execute": True},
+                mode="assist",
+            )
+            is False
+        )
+        assert (
+            execution_authority.execution_authority_required(
+                server="compute",
+                tool=tool,
+                arguments={"engine": "md", "execute": True},
+                mode="controlled",
+            )
+            is True
+        )
+
+
 @pytest.mark.parametrize(
     "tool",
     [
@@ -3232,12 +3259,16 @@ def test_compute_router_project_md_assist_collect_bypasses_lease_and_ticket(
     monkeypatch.setattr(
         mcp_server,
         "_project_facade_remote_lease_block",
-        lambda *args, **kwargs: pytest.fail("assist MD collection must not require a project lease"),
+        lambda *args, **kwargs: pytest.fail(
+            "assist MD collection must not require a project lease"
+        ),
     )
     monkeypatch.setattr(
         mcp_server,
         "issue_project_operation_ticket",
-        lambda *args, **kwargs: pytest.fail("assist MD collection must not issue an authorization ticket"),
+        lambda *args, **kwargs: pytest.fail(
+            "assist MD collection must not issue an authorization ticket"
+        ),
     )
 
     def fake_delegate(**kwargs):
@@ -3314,7 +3345,9 @@ def test_compute_router_project_md_assist_analyze_bypasses_lease_and_ticket(
     monkeypatch.setattr(
         mcp_server,
         "issue_project_operation_ticket",
-        lambda *args, **kwargs: pytest.fail("assist MD analysis must not issue an authorization ticket"),
+        lambda *args, **kwargs: pytest.fail(
+            "assist MD analysis must not issue an authorization ticket"
+        ),
     )
 
     def fake_delegate(**kwargs):
@@ -3379,6 +3412,91 @@ def test_compute_router_project_md_assist_analyze_bypasses_lease_and_ticket(
     assert result["gromacs_analysis"]["collection_status"] == "completed"
     assert len(transfer_calls) == 1
     assert "internal_authorization" not in result
+
+
+def test_compute_router_project_md_controlled_analyze_keeps_lease_and_ticket(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    xvg_bytes = b"controlled:potential.xvg"
+    xvg_sha256 = hashlib.sha256(xvg_bytes).hexdigest()
+    lease_calls: list[str] = []
+    ticket_calls: list[str] = []
+
+    def fake_lease(*args, **kwargs):
+        lease_calls.append(str(kwargs["engine"]))
+        return None
+
+    def fake_ticket(*args, **kwargs):
+        ticket_calls.append(str(kwargs["action"]))
+        return {
+            "status": "authorized",
+            "ticket_path": str(tmp_path / "controlled-ticket.yaml"),
+        }
+
+    def fake_delegate(**kwargs):
+        assert kwargs["arguments"]["authorization_ticket_path"].endswith("controlled-ticket.yaml")
+        return router_stub_result(
+            mcp_server,
+            kwargs,
+            {
+                "status": "ok",
+                "operation": "analyze",
+                "artifact_manifest": {
+                    "expected": ["potential.xvg"],
+                    "missing": [],
+                    "present": [
+                        {
+                            "name": "potential.xvg",
+                            "remote_path": "/home/gengzi/yzw/md/controlled/potential.xvg",
+                            "remote_sha256": xvg_sha256,
+                        }
+                    ],
+                },
+                "analysis_result": {
+                    "analysis_kind": "energy",
+                    "observations": ["energy_xvg_generated"],
+                },
+            },
+        )
+
+    monkeypatch.setattr(mcp_server, "_project_facade_remote_lease_block", fake_lease)
+    monkeypatch.setattr(mcp_server, "issue_project_operation_ticket", fake_ticket)
+    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", fake_delegate)
+
+    def fake_transfer(arguments: dict[str, object]) -> dict[str, object]:
+        destination = Path(str(arguments["local_path"]))
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(xvg_bytes)
+        return {"status": "completed", "local_path": str(destination)}
+
+    monkeypatch.setattr(mcp_server, "remote_transfer_get", fake_transfer)
+
+    with mcp_server.execution_mode_scope("controlled"):
+        result = mcp_server.chem_compute_project_analyze(
+            {
+                "project_root": str(project_root),
+                "task_id": "md-controlled-analyze",
+                "engine": "md",
+                "backend": "remote",
+                "target": "yzw-cluster",
+                "remote_workdir": "/home/gengzi/yzw/md/controlled",
+                "tpr_path": "md.tpr",
+                "analysis_kind": "energy",
+                "analysis_source_path": "nvt.edr",
+                "analysis_output_name": "potential.xvg",
+                "analysis_selection": "Potential",
+                "execute": True,
+            }
+        )
+
+    assert result["status"] == "ok"
+    assert lease_calls == ["md"]
+    assert ticket_calls == ["md_engine_gromacs_run"]
+    assert result["internal_authorization"]["ticket_path"].endswith("controlled-ticket.yaml")
 
 
 def test_compute_router_project_md_collect_blocks_hash_mismatch_without_promotion(
