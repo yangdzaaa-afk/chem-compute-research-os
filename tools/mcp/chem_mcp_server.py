@@ -5753,6 +5753,14 @@ def _project_facade_vasp_analyze(
             execute_requested=execute_requested,
         )
     arguments = normalized_arguments
+    execution_mode = normalize_execution_mode(
+        arguments.get("execution_mode"),
+        default=active_execution_mode() or configured_execution_mode(),
+    )
+    read_only_remote_collection = execution_mode in {
+        ExecutionMode.ASSIST,
+        ExecutionMode.REPRODUCIBLE,
+    }
     analysis_kind = optional_string(arguments.get("analysis_kind")) or "output"
     if analysis_kind not in {"output", "convergence"}:
         return _project_facade_projection(
@@ -5823,9 +5831,25 @@ def _project_facade_vasp_analyze(
             execution_allowed=False,
             execute_requested=execute_requested,
         )
+    requested_artifact_names = arguments.get("artifact_names")
+    if read_only_remote_collection and not requested_artifact_names:
+        return _project_facade_projection(
+            action="analyze",
+            project_root=project_root,
+            task_id=task_id,
+            engine="vasp",
+            workdir=workdir,
+            backend=backend,
+            delegated={
+                "status": "blocked",
+                "blockers": ["vasp_artifact_names_required_for_read_only_collection"],
+            },
+            execution_allowed=False,
+            execute_requested=execute_requested,
+        )
     artifact_names = [
         str(name)
-        for name in arguments.get("artifact_names")
+        for name in requested_artifact_names
         or ["OUTCAR", "OSZICAR", "CONTCAR", "vasprun.xml", "vasp.err"]
     ]
     if not artifact_names or any(
@@ -5863,25 +5887,27 @@ def _project_facade_vasp_analyze(
             execution_allowed=False,
             execute_requested=execute_requested,
         )
-    lease_block = _project_facade_remote_lease_block(
-        arguments,
-        project_root=project_root,
-        engine="vasp",
-        operation="analyze",
-        remote_paths=[remote_workdir],
-    )
-    if lease_block is not None:
-        return _project_facade_projection(
-            action="analyze",
+    lease_block: JsonDict | None = None
+    if not read_only_remote_collection:
+        lease_block = _project_facade_remote_lease_block(
+            arguments,
             project_root=project_root,
-            task_id=task_id,
             engine="vasp",
-            workdir=workdir,
-            backend=backend,
-            delegated=lease_block,
-            execution_allowed=False,
-            execute_requested=execute_requested,
+            operation="analyze",
+            remote_paths=[remote_workdir],
         )
+        if lease_block is not None:
+            return _project_facade_projection(
+                action="analyze",
+                project_root=project_root,
+                task_id=task_id,
+                engine="vasp",
+                workdir=workdir,
+                backend=backend,
+                delegated=lease_block,
+                execution_allowed=False,
+                execute_requested=execute_requested,
+            )
 
     collect_arguments: JsonDict = {
         "backend": normalized_backend,
@@ -5895,7 +5921,11 @@ def _project_facade_vasp_analyze(
         "execute": execute_requested,
     }
     internal_authorization: JsonDict | None = None
-    if execute_requested and not optional_string(arguments.get("authorization_ticket_path")):
+    if (
+        execute_requested
+        and not read_only_remote_collection
+        and not optional_string(arguments.get("authorization_ticket_path"))
+    ):
         internal_authorization = issue_project_operation_ticket(
             arguments,
             action="remote_collect_vasp_artifacts",
@@ -5929,17 +5959,40 @@ def _project_facade_vasp_analyze(
     elif optional_string(arguments.get("authorization_ticket_path")):
         collect_arguments["authorization_ticket_path"] = arguments["authorization_ticket_path"]
     if not execute_requested:
+        target_tools = [
+            {
+                "server": "remote-transfer",
+                "tool": "remote_transfer_get",
+                "arguments": {
+                    "target": optional_string(arguments.get("target")),
+                    "remote_path": posixpath.join(remote_workdir, name),
+                    "local_path": str(local_dir / name),
+                    "allowed_local_root": str(local_dir),
+                },
+            }
+            for name in artifact_names
+        ]
+        if not read_only_remote_collection:
+            target_tools = [
+                {
+                    "server": "remote-transfer",
+                    "tool": "remote_collect_vasp_artifacts",
+                    "arguments": collect_arguments,
+                }
+            ]
         planned = {
             "status": "planned",
             "call_status": "ok",
             "result_status": "planned",
             "result": {
                 "status": "planned",
-                "target_tool": {
-                    "server": "remote-transfer",
-                    "tool": "remote_collect_vasp_artifacts",
-                    "arguments": collect_arguments,
-                },
+                "target_tool": target_tools[0],
+                "target_tools": target_tools,
+                "collection_strategy": (
+                    "per_file_remote_transfer"
+                    if read_only_remote_collection
+                    else "authorized_remote_archive"
+                ),
             },
         }
         return _project_facade_projection(
@@ -5958,10 +6011,20 @@ def _project_facade_vasp_analyze(
                 else None
             ),
         )
-    collect_delegated = lifecycle_delegate_tool(
-        server="remote-transfer",
-        tool="remote_collect_vasp_artifacts",
-        arguments=collect_arguments,
+    collect_delegated = (
+        _project_facade_collect_vasp_read_only_outputs(
+            arguments=arguments,
+            project_root=project_root,
+            local_dir=local_dir,
+            remote_workdir=remote_workdir,
+            expected_artifacts=artifact_names,
+        )
+        if read_only_remote_collection
+        else lifecycle_delegate_tool(
+            server="remote-transfer",
+            tool="remote_collect_vasp_artifacts",
+            arguments=collect_arguments,
+        )
     )
     collection, collection_blockers = _project_facade_collect_vasp_outputs(
         collect_delegated,
@@ -6105,6 +6168,12 @@ def _project_facade_collect_vasp_outputs(
 ) -> tuple[JsonDict, list[str]]:
     result = _project_facade_result_payload(delegated)
     blockers: list[str] = []
+    delegated_blockers = delegated.get("blockers")
+    if isinstance(delegated_blockers, list):
+        blockers.extend(str(item) for item in delegated_blockers)
+    result_blockers = result.get("blockers")
+    if isinstance(result_blockers, list):
+        blockers.extend(str(item) for item in result_blockers)
     if delegated.get("call_status") not in {None, "ok"}:
         blockers.append("vasp_output_collection_failed")
     result_status = str(result.get("status") or delegated.get("result_status") or "").lower()
@@ -6163,6 +6232,140 @@ def _project_facade_collect_vasp_outputs(
         "hash_verification": "sha256",
     }
     return collection, sorted(set(blockers))
+
+
+def _project_facade_collect_vasp_read_only_outputs(
+    *,
+    arguments: JsonDict,
+    project_root: Path,
+    local_dir: Path,
+    remote_workdir: str,
+    expected_artifacts: list[str],
+) -> JsonDict:
+    """Read declared VASP outputs one file at a time without remote writes."""
+
+    target = optional_string(arguments.get("target"))
+    timeout_seconds = int(arguments.get("timeout_seconds") or 600)
+    resolved_workdir_result = resolve_remote_transfer_source(
+        target,
+        remote_workdir,
+        timeout_seconds=timeout_seconds,
+        scan_descendants=False,
+    )
+    if resolved_workdir_result.get("status") != "completed" or not resolved_workdir_result.get(
+        "path"
+    ):
+        return {
+            "status": "blocked",
+            "result": {
+                "status": "blocked",
+                "blockers": ["remote_workdir_resolution_failed"],
+                "resolve_result": resolved_workdir_result,
+            },
+            "side_effects_executed": False,
+            "mutating_side_effects_executed": False,
+        }
+    resolved_workdir = str(resolved_workdir_result["path"])
+    local_dir.mkdir(parents=True, exist_ok=True)
+    artifacts: list[JsonDict] = []
+    blockers: list[str] = []
+    transfer_results: list[JsonDict] = []
+
+    for name in expected_artifacts:
+        remote_path = posixpath.join(remote_workdir, name)
+        resolved_result = resolve_remote_transfer_source(
+            target,
+            remote_path,
+            timeout_seconds=timeout_seconds,
+        )
+        if resolved_result.get("status") != "completed" or not resolved_result.get("path"):
+            blockers.append(f"remote_artifact_resolution_failed:{name}")
+            continue
+        resolved_remote_path = str(resolved_result["path"])
+        if not remote_path_under(resolved_remote_path, resolved_workdir):
+            blockers.append(f"remote_artifact_outside_workdir:{name}")
+            continue
+        if is_remote_sensitive_content_name(resolved_remote_path):
+            blockers.append(f"remote_sensitive_content_forbidden:{name}")
+            continue
+
+        local_path = (local_dir / name).resolve(strict=False)
+        if not local_path.is_relative_to(local_dir) or not local_path.is_relative_to(project_root):
+            blockers.append(f"vasp_local_artifact_outside_project:{name}")
+            continue
+        if local_path.exists():
+            blockers.append(f"vasp_local_artifact_exists:{name}")
+            continue
+
+        transfer = remote_transfer_get(
+            {
+                "target": target,
+                "remote_path": resolved_remote_path,
+                "local_path": str(local_path),
+                "allowed_local_root": str(local_dir),
+                "method": "scp",
+                "create_parents": True,
+                "timeout_seconds": timeout_seconds,
+                "expected_outputs": [str(local_path)],
+            }
+        )
+        transfer_results.append(transfer)
+        transfer_status = str(transfer.get("status") or "").lower()
+        if transfer_status not in {"completed", "ok"} or not local_path.is_file():
+            blockers.append(f"vasp_artifact_transfer_failed:{name}")
+            continue
+
+        checksum = remote_checksum(
+            {
+                "location": "remote",
+                "target": target,
+                "path": resolved_remote_path,
+                "algorithm": "sha256",
+                "timeout_seconds": timeout_seconds,
+            }
+        )
+        checksum_parts = str(checksum.get("stdout") or "").strip().split()
+        remote_sha256 = checksum_parts[0].lower() if checksum_parts else None
+        local_sha256 = file_sha256(local_path)
+        if (
+            checksum.get("status") not in {"completed", "ok"}
+            or remote_sha256 is None
+            or re.fullmatch(r"[0-9a-f]{64}", remote_sha256) is None
+        ):
+            blockers.append(f"vasp_artifact_hash_read_failed:{name}")
+            continue
+        if remote_sha256 != local_sha256.lower():
+            blockers.append(f"vasp_artifact_hash_mismatch:{name}")
+            continue
+        artifacts.append(
+            {
+                "name": name,
+                "path": str(local_path),
+                "local_sha256": local_sha256,
+                "remote_sha256": remote_sha256,
+                "transfer_status": transfer_status,
+            }
+        )
+
+    status = (
+        "collected" if not blockers and len(artifacts) == len(expected_artifacts) else "blocked"
+    )
+    return {
+        "status": "ok" if status == "collected" else "blocked",
+        "result": {
+            "status": status,
+            "backend": str(arguments.get("backend") or "remote").lower(),
+            "remote_workdir": resolved_workdir,
+            "local_dir": str(local_dir),
+            "artifacts": artifacts,
+            "blockers": sorted(set(blockers)),
+            "transfers": transfer_results,
+            "collection_strategy": "per_file_remote_transfer",
+            "remote_archive_strategy": None,
+        },
+        "side_effects_executed": bool(transfer_results),
+        "mutating_side_effects_executed": False,
+    }
 
 
 def _project_facade_vasp_analysis_result(

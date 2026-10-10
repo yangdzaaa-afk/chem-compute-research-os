@@ -3892,6 +3892,7 @@ def test_compute_router_project_vasp_analyze_collects_remote_outputs_before_pars
             "task_id": "vasp-remote-feedback",
             "engine": "vasp",
             "backend": "remote",
+            "execution_mode": "controlled",
             "target": "yzw-cluster",
             "remote_workdir": remote_workdir,
             "artifact_names": ["OUTCAR"],
@@ -4005,6 +4006,178 @@ def test_compute_router_project_vasp_assist_analyze_reads_declared_outputs_per_f
     assert len(transfer_calls) == 1
     assert transfer_calls[0]["remote_path"] == f"{remote_workdir}/OUTCAR"
     assert transfer_calls[0]["allowed_local_root"] == str(local_dir.resolve())
+
+
+def test_compute_router_project_vasp_assist_requires_explicit_artifact_names(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    monkeypatch.setattr(
+        mcp_server,
+        "resolve_remote_transfer_source",
+        lambda *args, **kwargs: pytest.fail(
+            "missing artifact declaration must stop before transport"
+        ),
+    )
+
+    result = mcp_server.chem_compute_project_analyze(
+        {
+            "project_root": str(project_root),
+            "task_id": "vasp-assist-missing-artifacts",
+            "engine": "vasp",
+            "backend": "remote",
+            "remote_workdir": "/home/gengzi/yzw/vasp/assist-read",
+            "execute": True,
+        }
+    )
+
+    assert result["status"] == "blocked"
+    assert "vasp_artifact_names_required_for_read_only_collection" in result["blockers"]
+
+
+def test_compute_router_project_vasp_assist_blocks_resolved_remote_escape(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    remote_workdir = "/home/gengzi/yzw/vasp/assist-read"
+
+    def fake_resolve(target, path, *, timeout_seconds=120, scan_descendants=True):
+        if path == remote_workdir:
+            return {"status": "completed", "path": remote_workdir}
+        return {
+            "status": "completed",
+            "path": "/home/gengzi/yzw/vasp/other/OUTCAR",
+        }
+
+    monkeypatch.setattr(mcp_server, "resolve_remote_transfer_source", fake_resolve)
+    monkeypatch.setattr(
+        mcp_server,
+        "remote_transfer_get",
+        lambda arguments: pytest.fail("remote escape must stop before transfer"),
+    )
+    monkeypatch.setattr(
+        mcp_server,
+        "lifecycle_delegate_tool",
+        lambda **kwargs: pytest.fail("remote escape must stop before parser"),
+    )
+
+    result = mcp_server.chem_compute_project_analyze(
+        {
+            "project_root": str(project_root),
+            "task_id": "vasp-assist-remote-escape",
+            "engine": "vasp",
+            "backend": "remote",
+            "remote_workdir": remote_workdir,
+            "artifact_names": ["OUTCAR"],
+            "execute": True,
+        }
+    )
+
+    assert result["status"] == "blocked"
+    assert "remote_artifact_outside_workdir:OUTCAR" in result["blockers"]
+    assert result["can_promote_to_success"] is False
+
+
+def test_compute_router_project_vasp_assist_blocks_existing_local_artifact(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    local_dir = project_root / "results" / "vasp-assist"
+    local_dir.mkdir(parents=True)
+    (local_dir / "OUTCAR").write_bytes(b"existing")
+    remote_workdir = "/home/gengzi/yzw/vasp/assist-read"
+
+    monkeypatch.setattr(
+        mcp_server,
+        "resolve_remote_transfer_source",
+        lambda target, path, **kwargs: {"status": "completed", "path": path},
+    )
+    monkeypatch.setattr(
+        mcp_server,
+        "remote_transfer_get",
+        lambda arguments: pytest.fail("existing local artifact must not be overwritten"),
+    )
+    monkeypatch.setattr(
+        mcp_server,
+        "lifecycle_delegate_tool",
+        lambda **kwargs: pytest.fail("existing local artifact must stop before parser"),
+    )
+
+    result = mcp_server.chem_compute_project_analyze(
+        {
+            "project_root": str(project_root),
+            "task_id": "vasp-assist-existing-artifact",
+            "engine": "vasp",
+            "backend": "remote",
+            "remote_workdir": remote_workdir,
+            "artifact_names": ["OUTCAR"],
+            "local_dir": "results/vasp-assist",
+            "execute": True,
+        }
+    )
+
+    assert result["status"] == "blocked"
+    assert "vasp_local_artifact_exists:OUTCAR" in result["blockers"]
+    assert (local_dir / "OUTCAR").read_bytes() == b"existing"
+
+
+def test_compute_router_project_vasp_assist_blocks_remote_hash_mismatch(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    remote_workdir = "/home/gengzi/yzw/vasp/assist-read"
+
+    monkeypatch.setattr(
+        mcp_server,
+        "resolve_remote_transfer_source",
+        lambda target, path, **kwargs: {"status": "completed", "path": path},
+    )
+
+    def fake_transfer(arguments: dict[str, object]) -> dict[str, object]:
+        destination = Path(str(arguments["local_path"]))
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(b"local bytes")
+        return {"status": "completed", "local_path": str(destination)}
+
+    monkeypatch.setattr(mcp_server, "remote_transfer_get", fake_transfer)
+    monkeypatch.setattr(
+        mcp_server,
+        "remote_checksum",
+        lambda arguments: {"status": "completed", "stdout": f"{'0' * 64}  {arguments['path']}\n"},
+    )
+    monkeypatch.setattr(
+        mcp_server,
+        "lifecycle_delegate_tool",
+        lambda **kwargs: pytest.fail("hash mismatch must stop before parser"),
+    )
+
+    result = mcp_server.chem_compute_project_analyze(
+        {
+            "project_root": str(project_root),
+            "task_id": "vasp-assist-hash-mismatch",
+            "engine": "vasp",
+            "backend": "remote",
+            "remote_workdir": remote_workdir,
+            "artifact_names": ["OUTCAR"],
+            "execute": True,
+        }
+    )
+
+    assert result["status"] == "blocked"
+    assert "vasp_artifact_hash_mismatch:OUTCAR" in result["blockers"]
+    assert result["can_promote_to_success"] is False
 
 
 def test_compute_router_project_vasp_controlled_analyze_keeps_authorized_archive_path(
