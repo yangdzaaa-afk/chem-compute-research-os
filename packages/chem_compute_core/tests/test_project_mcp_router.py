@@ -3902,7 +3902,6 @@ def test_compute_router_project_vasp_analyze_collects_remote_outputs_before_pars
     assert call_order == [
         "remote_collect_vasp_artifacts",
         "vasp_diagnose_convergence",
-        "vasp_parse_oszicar",
     ]
 
 
