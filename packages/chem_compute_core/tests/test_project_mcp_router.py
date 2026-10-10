@@ -3263,6 +3263,70 @@ def test_compute_router_project_ml_remote_submit_rejects_relative_manifest_path(
     assert result["blockers"] == ["manifest_path_absolute_required"]
 
 
+def test_compute_router_project_ml_remote_collect_rejects_nested_relative_manifest_path(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+
+    monkeypatch.setattr(
+        mcp_server,
+        "lifecycle_delegate_tool",
+        lambda **kwargs: pytest.fail("relative remote ML manifest must be rejected"),
+    )
+
+    result = mcp_server.chem_compute_project_collect(
+        {
+            "project_root": str(project_root),
+            "task_id": "ml-relative-collect-manifest",
+            "engine": "ml",
+            "backend": "remote",
+            "target": "yzw-cluster",
+            "collect_arguments": {"manifest_path": "batch.json"},
+            "execute": False,
+        }
+    )
+
+    assert result["status"] == "blocked"
+    assert result["execution_allowed"] is False
+    assert result["blockers"] == ["manifest_path_absolute_required"]
+
+
+def test_compute_router_project_ml_remote_collect_preserves_absolute_nested_manifest_path(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    delegated: list[dict[str, object]] = []
+
+    def delegate_tool(**kwargs):
+        delegated.append(kwargs)
+        return router_stub_result(mcp_server, kwargs, {"status": "ok"})
+
+    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", delegate_tool)
+
+    remote_manifest = "/remote/project/batch.json"
+    result = mcp_server.chem_compute_project_collect(
+        {
+            "project_root": str(project_root),
+            "task_id": "ml-absolute-collect-manifest",
+            "engine": "ml",
+            "backend": "remote",
+            "target": "yzw-cluster",
+            "collect_arguments": {"manifest_path": remote_manifest},
+            "execute": False,
+        }
+    )
+
+    assert result["status"] == "ok"
+    assert delegated[0]["tool"] == "mlip_collect_batch_results"
+    assert delegated[0]["arguments"]["manifest_path"] == remote_manifest
+
+
 def test_compute_router_project_ml_submit_preserves_parameters_resources_and_task_id(
     monkeypatch,
     tmp_path: Path,

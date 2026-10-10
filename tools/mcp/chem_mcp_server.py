@@ -3479,8 +3479,9 @@ def _project_facade_remote_ml_manifest_error(
     if str(backend).lower() == "local":
         return None
     manifest_value: object = arguments.get("manifest_path")
-    if action == "submit" and isinstance(arguments.get("submit_arguments"), dict):
-        nested = arguments["submit_arguments"]
+    nested_key = f"{action}_arguments"
+    if action in {"submit", "collect"} and isinstance(arguments.get(nested_key), dict):
+        nested = arguments[nested_key]
         if "manifest_path" in nested:
             manifest_value = nested["manifest_path"]
     manifest_path = optional_string(manifest_value)
