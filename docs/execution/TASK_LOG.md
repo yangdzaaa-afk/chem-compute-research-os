@@ -1,5 +1,14 @@
 # Task Log
 
+## TASK-0238 Gaussian 项目结果反馈与集群日志回传
+
+- 状态：源码工程切片完成；本机只负责项目路径校验、远端日志收集编排、SHA-256 读回核对、Gaussian 日志解析和结果反馈，Gaussian 继续调用集群已有软件，不安装本机 Gaussian。
+- 实现：项目级 `chem_compute_project_analyze` 现在支持 `engine=gaussian`。本地模式读取项目目录内的 `.log/.out` 并复用 `gaussian_parse_log_summary`；远端模式只收集用户声明的日志文件，再在项目目录内解析。反馈包含正常终止、SCF 能量、频率/虚频、热化学、route/method/basis、可能解释、实验对应、不确定性和下一步。
+- 复用：沿用现有 Gaussian 文本解析器、可选 `cclib` 桥接、`remote_collect_gaussian_outputs`、项目路径策略和 MCP 生命周期委托；未新增依赖、未复制 parser 代码、未引入本地 Gaussian runtime。
+- 验证：`TEST-0846` 记录 Gaussian 包 `86 passed`；新增 Gaussian 项目反馈 `4 passed`；项目路由 `153 passed, 1 skipped`；Gaussian 工具目录发现性 `1 passed`；Ruff、格式、Python 编译、仓库契约和 `git diff --check` 通过。
+- 边界：本轮没有真实 Gaussian 集群提交、取消、删除、覆盖或科学执行；测试使用日志 fixture、fake parser delegate 和模拟远端收集。正常终止、parser 成功、SCF/频率/热化学字段不等于科学资格、参考态有效、claim-release 或 publication readiness。
+- 提交：实现提交为 `bdebecc`；测试提交为 `ad11cb7`、`788eefa`；本收尾台账随后单独提交。
+
 ## TASK-0237 远程 GROMACS 能量/MSD 分析与项目结果反馈
 
 - 状态：源码工程切片完成；本机只负责参数校验、远端路由、授权边界、结果传回、哈希核对和反馈投影，实际 GROMACS 继续调用集群已有软件，不安装本机 GROMACS/OpenMM。
