@@ -3288,13 +3288,18 @@ def lifecycle_delegate_tool(
     tool: str,
     arguments: JsonDict,
 ) -> JsonDict:
-    mode = active_execution_mode() or configured_execution_mode()
+    delegated_arguments = dict(arguments)
+    requested_mode = delegated_arguments.pop("execution_mode", None)
+    mode = normalize_execution_mode(
+        requested_mode,
+        default=active_execution_mode() or configured_execution_mode(),
+    )
     with internal_execution_scope():
         delegated = chem_compute_call_tool(
             {
                 "server": server,
                 "tool": tool,
-                "arguments": arguments,
+                "arguments": delegated_arguments,
                 "execution_mode": mode.value,
             }
         )
@@ -4151,6 +4156,7 @@ def _project_facade_md_gromacs_arguments(arguments: JsonDict, *, operation: str)
         "analysis_output_name": value("analysis_output_name"),
         "analysis_selection": value("analysis_selection"),
         "analysis_index_path": value("analysis_index_path"),
+        "execution_mode": arguments.get("execution_mode"),
     }
     return {key: item for key, item in result.items() if item is not None}
 
@@ -5221,6 +5227,14 @@ def chem_compute_project_collect(arguments: JsonDict) -> JsonDict:
         )
     arguments = normalized_arguments
     internal_authorization: JsonDict | None = None
+    execution_mode = normalize_execution_mode(
+        arguments.get("execution_mode"),
+        default=active_execution_mode() or configured_execution_mode(),
+    )
+    read_only_remote_collection = execution_mode in {
+        ExecutionMode.ASSIST,
+        ExecutionMode.REPRODUCIBLE,
+    }
     if engine not in {"vasp", "gaussian"}:
         lease_block = None
         if (
@@ -5228,6 +5242,7 @@ def chem_compute_project_collect(arguments: JsonDict) -> JsonDict:
             and backend != "local"
             and arguments.get("execute") is True
             and arguments.get("dry_run") is not True
+            and not (engine == "md" and read_only_remote_collection)
         ):
             manifest_path = optional_string(arguments.get("manifest_path"))
             remote_paths = [manifest_path] if manifest_path else []
@@ -5564,6 +5579,14 @@ def chem_compute_project_analyze(arguments: JsonDict) -> JsonDict:
             execute_requested=execute_requested,
         )
     arguments = normalized_arguments
+    execution_mode = normalize_execution_mode(
+        arguments.get("execution_mode"),
+        default=active_execution_mode() or configured_execution_mode(),
+    )
+    read_only_remote_analysis = execution_mode in {
+        ExecutionMode.ASSIST,
+        ExecutionMode.REPRODUCIBLE,
+    }
     remote_workdir = optional_string(arguments.get("remote_workdir"))
     analysis_source = optional_string(arguments.get("analysis_source_path"))
     analysis_index = optional_string(arguments.get("analysis_index_path"))
@@ -5573,13 +5596,15 @@ def chem_compute_project_analyze(arguments: JsonDict) -> JsonDict:
         for path in (remote_workdir, arguments.get("tpr_path"), analysis_source, analysis_index)
         if optional_string(path)
     ]
-    lease_block = _project_facade_remote_lease_block(
-        arguments,
-        project_root=project_root,
-        engine=engine,
-        operation="analyze",
-        remote_paths=remote_paths,
-    )
+    lease_block = None
+    if not read_only_remote_analysis:
+        lease_block = _project_facade_remote_lease_block(
+            arguments,
+            project_root=project_root,
+            engine=engine,
+            operation="analyze",
+            remote_paths=remote_paths,
+        )
     if lease_block is not None:
         return _project_facade_projection(
             action="analyze",
@@ -5597,6 +5622,7 @@ def chem_compute_project_analyze(arguments: JsonDict) -> JsonDict:
     if (
         execute_requested
         and backend != "local"
+        and not read_only_remote_analysis
         and not optional_string(arguments.get("authorization_ticket_path"))
     ):
         internal_authorization = issue_project_operation_ticket(

@@ -102,6 +102,7 @@ _EXECUTION_TOOL_NAMES = frozenset(
         "chem_compute_real_run_parse",
         "chem_compute_real_run_qualify",
         "chem_compute_real_run_record",
+        "chem_compute_project_analyze",
         # Engine-specific execution and input-materialization entrypoints do
         # not all contain a scheduler verb, so keep them explicit here.
         "md_engine_gromacs_remote_smoke",
@@ -250,9 +251,16 @@ def execution_authority_required(
         and canonical_tool == "md_engine_gromacs_run"
     ):
         return (
-            str(call_arguments.get("operation") or "").strip().lower() in {"submit", "collect"}
+            str(call_arguments.get("operation") or "").strip().lower() in {"submit"}
             and call_arguments.get("execute") is True
         )
+    if (
+        effective_mode in {ExecutionMode.ASSIST, ExecutionMode.REPRODUCIBLE}
+        and canonical_server == "compute"
+        and canonical_tool in {"chem_compute_project_collect", "chem_compute_project_analyze"}
+    ):
+        engine = str(call_arguments.get("engine") or "").strip().lower()
+        return engine not in {"md", "gaussian", "vasp"}
     # Diagnostics and explicit dry-run previews inspect existing files only;
     # they do not cross the execution authority boundary until a caller asks
     # for a write, transfer, or submission.

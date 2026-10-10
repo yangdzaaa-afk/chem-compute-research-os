@@ -6,6 +6,7 @@ import tempfile
 import uuid
 from pathlib import Path
 
+from chem_compute_core.execution_mode import ExecutionMode, active_execution_mode
 from chem_mcp_shared import (
     B_DRIVE_MAIN_PYTHON,
     REMOTE_DEFAULT_TARGET,
@@ -586,6 +587,16 @@ def _gromacs_submit_command(plan: JsonDict) -> str:
 
 
 def _gromacs_authorization(arguments: JsonDict, *, plan: JsonDict, operation: str) -> JsonDict:
+    mode = active_execution_mode()
+    if mode in {ExecutionMode.ASSIST, ExecutionMode.REPRODUCIBLE} and operation in {
+        "collect",
+        "analyze",
+    }:
+        return {
+            "status": "not_required",
+            "mode": mode.value,
+            "reason": "bounded_read_only_exploration",
+        }
     ticket_path = optional_string(arguments.get("authorization_ticket_path"))
     if not ticket_path:
         return {"status": "missing", "blockers": ["authorization_ticket_path_required"]}
@@ -648,7 +659,10 @@ def _gromacs_status(arguments: JsonDict, *, plan: JsonDict, run_id: str) -> Json
 
 def _gromacs_collect(arguments: JsonDict, *, plan: JsonDict, run_id: str) -> JsonDict:
     authorization = _gromacs_authorization(arguments, plan=plan, operation="collect")
-    if arguments.get("execute") is True and authorization.get("status") != "authorized":
+    if arguments.get("execute") is True and authorization.get("status") not in {
+        "authorized",
+        "not_required",
+    }:
         return md_engine_boundary_payload(
             {
                 "status": "BLOCK",
@@ -752,7 +766,7 @@ def _gromacs_analyze(arguments: JsonDict, *, plan: JsonDict, run_id: str) -> Jso
             },
             evidence_ceiling="developer_tool_md_gromacs_analysis_plan_only",
         )
-    if authorization.get("status") != "authorized":
+    if authorization.get("status") not in {"authorized", "not_required"}:
         return md_engine_boundary_payload(
             {
                 "status": "BLOCK",
