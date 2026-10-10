@@ -3217,6 +3217,170 @@ def test_compute_router_project_md_collect_transfers_declared_artifacts_and_buil
     assert result["scientific_warnings"] == ["trajectory_sampling_not_qualified"]
 
 
+def test_compute_router_project_md_assist_collect_bypasses_lease_and_ticket(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    remote_workdir = "/home/gengzi/yzw/md/assist-read"
+    artifact_bytes = b"assist:nvt.xtc"
+    artifact_sha256 = hashlib.sha256(artifact_bytes).hexdigest()
+    transfer_calls: list[dict[str, object]] = []
+
+    monkeypatch.setattr(
+        mcp_server,
+        "_project_facade_remote_lease_block",
+        lambda *args, **kwargs: pytest.fail("assist MD collection must not require a project lease"),
+    )
+    monkeypatch.setattr(
+        mcp_server,
+        "issue_project_operation_ticket",
+        lambda *args, **kwargs: pytest.fail("assist MD collection must not issue an authorization ticket"),
+    )
+
+    def fake_delegate(**kwargs):
+        return router_stub_result(
+            mcp_server,
+            kwargs,
+            {
+                "status": "ok",
+                "operation": "collect",
+                "artifact_manifest": {
+                    "expected": ["nvt.xtc"],
+                    "missing": [],
+                    "present": [
+                        {
+                            "name": "nvt.xtc",
+                            "remote_path": f"{remote_workdir}/nvt.xtc",
+                            "remote_sha256": artifact_sha256,
+                        }
+                    ],
+                },
+            },
+        )
+
+    def fake_transfer(arguments: dict[str, object]) -> dict[str, object]:
+        transfer_calls.append(arguments)
+        destination = Path(str(arguments["local_path"]))
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(artifact_bytes)
+        return {"status": "completed", "local_path": str(destination)}
+
+    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", fake_delegate)
+    monkeypatch.setattr(mcp_server, "remote_transfer_get", fake_transfer)
+
+    result = mcp_server.chem_compute_project_collect(
+        {
+            "project_root": str(project_root),
+            "task_id": "md-assist-collect",
+            "engine": "md",
+            "backend": "remote",
+            "execution_mode": "assist",
+            "target": "yzw-cluster",
+            "remote_workdir": remote_workdir,
+            "tpr_path": "md.tpr",
+            "local_dir": "collected/md-assist-collect",
+            "artifact_names": ["nvt.xtc"],
+            "execute": True,
+        }
+    )
+
+    assert result["status"] == "ok"
+    assert result["execution_mode"] == "assist"
+    assert result["gromacs_collection"]["collection_status"] == "completed"
+    assert len(transfer_calls) == 1
+    assert "internal_authorization" not in result
+
+
+def test_compute_router_project_md_assist_analyze_bypasses_lease_and_ticket(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    remote_workdir = "/home/gengzi/yzw/md/assist-analysis"
+    xvg_bytes = b"@ title 'Potential'\n0 -1.0\n"
+    xvg_sha256 = hashlib.sha256(xvg_bytes).hexdigest()
+    transfer_calls: list[dict[str, object]] = []
+
+    monkeypatch.setattr(
+        mcp_server,
+        "_project_facade_remote_lease_block",
+        lambda *args, **kwargs: pytest.fail("assist MD analysis must not require a project lease"),
+    )
+    monkeypatch.setattr(
+        mcp_server,
+        "issue_project_operation_ticket",
+        lambda *args, **kwargs: pytest.fail("assist MD analysis must not issue an authorization ticket"),
+    )
+
+    def fake_delegate(**kwargs):
+        return router_stub_result(
+            mcp_server,
+            kwargs,
+            {
+                "status": "ok",
+                "operation": "analyze",
+                "artifact_manifest": {
+                    "expected": ["potential.xvg"],
+                    "missing": [],
+                    "present": [
+                        {
+                            "name": "potential.xvg",
+                            "remote_path": f"{remote_workdir}/potential.xvg",
+                            "remote_sha256": xvg_sha256,
+                        }
+                    ],
+                },
+                "analysis_result": {
+                    "analysis_kind": "energy",
+                    "observations": ["energy_xvg_generated"],
+                    "scientific_interpretation": "conditional energy trace",
+                },
+                "scientific_warnings": ["thermodynamic_convergence_not_evaluated"],
+            },
+        )
+
+    def fake_transfer(arguments: dict[str, object]) -> dict[str, object]:
+        transfer_calls.append(arguments)
+        destination = Path(str(arguments["local_path"]))
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(xvg_bytes)
+        return {"status": "completed", "local_path": str(destination)}
+
+    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", fake_delegate)
+    monkeypatch.setattr(mcp_server, "remote_transfer_get", fake_transfer)
+
+    result = mcp_server.chem_compute_project_analyze(
+        {
+            "project_root": str(project_root),
+            "task_id": "md-assist-analyze",
+            "engine": "md",
+            "backend": "remote",
+            "execution_mode": "assist",
+            "target": "yzw-cluster",
+            "remote_workdir": remote_workdir,
+            "tpr_path": "md.tpr",
+            "analysis_kind": "energy",
+            "analysis_source_path": "nvt.edr",
+            "analysis_output_name": "potential.xvg",
+            "analysis_selection": "Potential",
+            "local_dir": "analysis/md-assist-analyze",
+            "execute": True,
+        }
+    )
+
+    assert result["status"] == "ok"
+    assert result["execution_mode"] == "assist"
+    assert result["analysis_feedback"]["can_promote_to_success"] is False
+    assert result["gromacs_analysis"]["collection_status"] == "completed"
+    assert len(transfer_calls) == 1
+    assert "internal_authorization" not in result
+
+
 def test_compute_router_project_md_collect_blocks_hash_mismatch_without_promotion(
     monkeypatch,
     tmp_path: Path,
