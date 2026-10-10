@@ -450,6 +450,7 @@ def test_compute_router_discovery_exposes_remote_gromacs_run() -> None:
         "submit",
         "status",
         "collect",
+        "analyze",
     ]
     assert "remote_workdir" in tool["inputSchema"]["required"]
 
