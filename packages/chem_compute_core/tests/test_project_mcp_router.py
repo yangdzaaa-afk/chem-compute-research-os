@@ -3644,6 +3644,7 @@ def test_compute_router_project_gaussian_analyze_collects_remote_log_before_pars
             "task_id": "gaussian-remote-feedback",
             "engine": "gaussian",
             "backend": "remote",
+            "execution_mode": "controlled",
             "target": "yzw-cluster",
             "remote_workdir": remote_workdir,
             "gaussian_log_name": "job.log",
@@ -3658,6 +3659,186 @@ def test_compute_router_project_gaussian_analyze_collects_remote_log_before_pars
     assert result["analysis_feedback"]["possible_explanation"]
     assert result["can_promote_to_success"] is False
     assert call_order == ["remote_collect_gaussian_outputs", "gaussian_parse_log_summary"]
+
+
+def test_compute_router_project_gaussian_assist_analyze_reads_declared_log_per_file(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    remote_workdir = "/home/gengzi/yzw/gaussian/assist-read"
+    local_dir = project_root / "results" / "gaussian-assist"
+    log_bytes = b"Gaussian assist fixture"
+    log_sha256 = hashlib.sha256(log_bytes).hexdigest()
+    transfer_calls: list[dict[str, object]] = []
+    resolved_paths: list[str] = []
+
+    def fail_lease(*args, **kwargs):
+        pytest.fail("assist Gaussian analysis must not require a project lease")
+
+    def fail_ticket(*args, **kwargs):
+        pytest.fail("assist Gaussian analysis must not issue an authorization ticket")
+
+    def fake_resolve(target, path, *, timeout_seconds=120, scan_descendants=True):
+        resolved_paths.append(path)
+        return {"status": "completed", "path": path}
+
+    def fake_transfer(arguments: dict[str, object]) -> dict[str, object]:
+        transfer_calls.append(arguments)
+        destination = Path(str(arguments["local_path"]))
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(log_bytes)
+        return {
+            "status": "completed",
+            "local_path": str(destination),
+            "resolved_remote_path": arguments["remote_path"],
+        }
+
+    def fake_checksum(arguments: dict[str, object]) -> dict[str, object]:
+        return {
+            "status": "completed",
+            "stdout": f"{log_sha256}  {arguments['path']}\n",
+        }
+
+    def fake_delegate(**kwargs):
+        assert kwargs["tool"] == "gaussian_parse_log_summary"
+        return router_stub_result(
+            mcp_server,
+            kwargs,
+            {
+                "status": "ok",
+                "parsed": {
+                    "normal_termination": True,
+                    "last_scf_energy_hartree": -20.0,
+                    "frequencies_cm1": [],
+                    "imaginary_frequency_count": 0,
+                    "thermochemistry": {},
+                    "route_metadata": {"route_line": "#p HF/3-21G sp"},
+                    "failure_class": "none",
+                },
+            },
+        )
+
+    monkeypatch.setattr(mcp_server, "_project_facade_remote_lease_block", fail_lease)
+    monkeypatch.setattr(mcp_server, "issue_project_operation_ticket", fail_ticket)
+    monkeypatch.setattr(mcp_server, "resolve_remote_transfer_source", fake_resolve)
+    monkeypatch.setattr(mcp_server, "remote_transfer_get", fake_transfer)
+    monkeypatch.setattr(mcp_server, "remote_checksum", fake_checksum)
+    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", fake_delegate)
+
+    result = mcp_server.chem_compute_project_analyze(
+        {
+            "project_root": str(project_root),
+            "task_id": "gaussian-assist-read",
+            "engine": "gaussian",
+            "backend": "remote",
+            "execution_mode": "assist",
+            "target": "yzw-cluster",
+            "remote_workdir": remote_workdir,
+            "gaussian_log_name": "job.log",
+            "local_dir": "results/gaussian-assist",
+            "execute": True,
+        }
+    )
+
+    assert result["status"] == "ok"
+    assert result["gaussian_collection"]["collection_status"] == "completed"
+    assert result["gaussian_collection"]["artifacts"][0]["remote_sha256"] == log_sha256
+    assert result["analysis_result"]["normal_termination"] is True
+    assert result["can_promote_to_success"] is False
+    assert resolved_paths == [remote_workdir, f"{remote_workdir}/job.log"]
+    assert len(transfer_calls) == 1
+    assert transfer_calls[0]["remote_path"] == f"{remote_workdir}/job.log"
+    assert transfer_calls[0]["allowed_local_root"] == str(local_dir.resolve())
+
+
+def test_compute_router_project_gaussian_controlled_analyze_keeps_authorized_archive_path(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    local_dir = project_root / "results" / "gaussian-controlled"
+    remote_workdir = "/home/gengzi/yzw/gaussian/controlled-read"
+    log_bytes = b"Gaussian controlled fixture"
+    log_sha256 = hashlib.sha256(log_bytes).hexdigest()
+    lease_calls: list[str] = []
+    ticket_calls: list[str] = []
+    delegated_tools: list[str] = []
+
+    def fake_lease(*args, **kwargs):
+        lease_calls.append(str(kwargs["engine"]))
+        return None
+
+    def fake_ticket(*args, **kwargs):
+        ticket_calls.append(str(kwargs["action"]))
+        return {
+            "status": "authorized",
+            "ticket_path": str(tmp_path / "controlled-ticket.yaml"),
+        }
+
+    def fake_delegate(**kwargs):
+        delegated_tools.append(str(kwargs["tool"]))
+        tool = str(kwargs["tool"])
+        if tool == "remote_collect_gaussian_outputs":
+            destination = local_dir / "job.log"
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(log_bytes)
+            payload = {
+                "status": "collected",
+                "artifacts": [
+                    {
+                        "name": "job.log",
+                        "path": str(destination),
+                        "local_sha256": log_sha256,
+                        "remote_sha256": log_sha256,
+                    }
+                ],
+            }
+        else:
+            payload = {
+                "status": "ok",
+                "parsed": {
+                    "normal_termination": True,
+                    "last_scf_energy_hartree": -20.0,
+                    "frequencies_cm1": [],
+                    "imaginary_frequency_count": 0,
+                    "thermochemistry": {},
+                    "route_metadata": {"route_line": "#p HF/3-21G sp"},
+                    "failure_class": "none",
+                },
+            }
+        return router_stub_result(mcp_server, kwargs, payload)
+
+    monkeypatch.setattr(mcp_server, "_project_facade_remote_lease_block", fake_lease)
+    monkeypatch.setattr(mcp_server, "issue_project_operation_ticket", fake_ticket)
+    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", fake_delegate)
+
+    with mcp_server.execution_mode_scope("controlled"):
+        result = mcp_server.chem_compute_project_analyze(
+            {
+                "project_root": str(project_root),
+                "task_id": "gaussian-controlled-read",
+                "engine": "gaussian",
+                "backend": "remote",
+                "target": "yzw-cluster",
+                "remote_workdir": remote_workdir,
+                "gaussian_log_name": "job.log",
+                "local_dir": "results/gaussian-controlled",
+                "execute": True,
+            }
+        )
+
+    assert result["status"] == "ok"
+    assert lease_calls == ["gaussian"]
+    assert ticket_calls == ["remote_collect_gaussian_outputs"]
+    assert delegated_tools == ["remote_collect_gaussian_outputs", "gaussian_parse_log_summary"]
+    assert result["internal_authorization"]["ticket_path"].endswith("controlled-ticket.yaml")
+    assert result["gaussian_collection"]["collection_status"] == "completed"
+    assert result["can_promote_to_success"] is False
 
 
 def test_compute_router_project_vasp_analyze_parses_local_outputs_and_returns_feedback(
