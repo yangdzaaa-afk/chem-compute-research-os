@@ -1,5 +1,14 @@
 # Task Log
 
+## TASK-0240 VASP assist/reproducible 只读集群输出回收
+
+- 状态：源码工程切片完成；普通 `assist`/`reproducible` 模式已从 VASP 远端分析的项目租约、自动授权票据和远端临时归档链移出，集群仍是 VASP 软件的执行位置，本机只负责安全回收、哈希核对、解析和反馈。
+- 实现：项目级 `chem_compute_project_analyze` 要求只读远端分析明确声明输出文件；每个文件先经过远端工作目录和文件路径守卫，再通过 `remote_transfer_get` 逐文件回传到项目根目录内，拒绝本地覆盖并用远端/本地 SHA-256 核对后才进入 VASP 解析。`controlled` 模式继续使用项目租约、内部票据、生命周期和 `remote_collect_vasp_artifacts` 临时归档路径。
+- 复用：沿用现有 `resolve_remote_transfer_source`、`remote_transfer_get`、`remote_checksum`、项目路径策略、VASP 解析器和控制模式归档收集；依据官方 VASP 输出文件语义和现有远端传输契约，不新增依赖、不复制代码、不引入本机 VASP runtime。
+- 验证：`TEST-0848` 记录 assist/controlled 路由和安全选择器 `7 passed`、完整项目 router `163 passed, 1 skipped`、VASP 远端收集安全选择器 `6 passed`；Ruff、格式、Python 编译、仓库契约和 `git diff --check` 通过。
+- 边界：本轮没有真实 VASP 集群提交、取消、删除、覆盖或数值计算；测试使用模拟传输、哈希和解析委托。远端可达性、VASP 数值正确性、科学资格、claim-release 和 production promotion 仍未关闭。
+- 提交：测试先行提交 `1fc7f5d`；实现与回归测试提交 `7b43b62`；本收尾台账单独提交。
+
 ## TASK-0239 VASP 项目结果反馈与集群输出回传
 
 - 状态：源码工程切片完成；本机只负责项目路径校验、远端输出收集编排、声明产物核对、SHA-256 读回校验、VASP 输出解析和结果反馈，VASP 继续调用集群已有软件，不安装本机 VASP。
