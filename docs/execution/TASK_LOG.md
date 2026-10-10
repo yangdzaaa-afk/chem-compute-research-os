@@ -1,5 +1,14 @@
 # Task Log
 
+## TASK-0241 Gaussian assist/reproducible 只读集群日志回收
+
+- 状态：源码工程切片完成；普通 `assist`/`reproducible` 模式已从 Gaussian 远端分析的项目租约、自动授权票据和远端临时归档链移出，Gaussian 继续在集群执行，本机只负责安全回收、哈希核对、解析和反馈。
+- 实现：项目级 `chem_compute_project_analyze` 对普通模式只接受明确声明的 `.log`/`.out` 文件；先校验远端工作目录和日志路径，再通过 `remote_transfer_get` 逐文件回传到项目根目录内，拒绝本地覆盖，完成远端/本地 SHA-256 核对后才进入 `gaussian_parse_log_summary`。`controlled` 模式继续使用项目租约、内部票据、生命周期和 `remote_collect_gaussian_outputs` 归档路径。
+- 复用：沿用现有 `resolve_remote_transfer_source`、`remote_transfer_get`、`remote_checksum`、项目路径策略、Gaussian 解析器和控制模式归档收集；参考官方 Gaussian 输出/集群执行边界及已登记的 cclib 解析行为，不新增依赖、不复制代码、不引入本机 Gaussian runtime。
+- 验证：`TEST-0849` 记录 Gaussian assist/controlled 路由和安全选择器 `5 passed`、完整项目 router `168 passed, 1 skipped`；Ruff、格式、Python 编译、仓库契约和 `git diff --check` 通过。
+- 边界：本轮没有真实 Gaussian 集群提交、取消、删除、覆盖或数值计算；测试使用模拟传输、哈希和解析委托。远端可达性、Gaussian 数值正确性、科学资格、claim-release 和 production promotion 仍未关闭。
+- 提交：测试先行提交 `5331b50`；实现与回归测试提交 `36f2450`；本收尾台账单独提交。
+
 ## TASK-0240 VASP assist/reproducible 只读集群输出回收
 
 - 状态：源码工程切片完成；普通 `assist`/`reproducible` 模式已从 VASP 远端分析的项目租约、自动授权票据和远端临时归档链移出，集群仍是 VASP 软件的执行位置，本机只负责安全回收、哈希核对、解析和反馈。
