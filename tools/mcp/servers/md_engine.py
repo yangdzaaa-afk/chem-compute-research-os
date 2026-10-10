@@ -633,6 +633,10 @@ def _gromacs_collect(arguments: JsonDict, *, plan: JsonDict, run_id: str) -> Jso
         for line in str(execution.get("stdout") or "").splitlines()
         if line.startswith("MISSING ")
     ]
+    present = _parse_gromacs_artifact_manifest(
+        str(execution.get("stdout") or ""),
+        remote_workdir=str(plan["remote_workdir"]),
+    )
     status = "BLOCK" if missing else ("ok" if execution.get("status") == "completed" else "failed")
     return md_engine_boundary_payload(
         {
@@ -645,6 +649,7 @@ def _gromacs_collect(arguments: JsonDict, *, plan: JsonDict, run_id: str) -> Jso
                 "stdout": execution.get("stdout", ""),
                 "missing": missing,
                 "expected": list(plan["artifact_names"]),
+                "present": present,
             },
             "execution": execution,
             "submission_performed": False,
@@ -654,6 +659,25 @@ def _gromacs_collect(arguments: JsonDict, *, plan: JsonDict, run_id: str) -> Jso
         },
         evidence_ceiling="developer_tool_md_gromacs_artifact_manifest_only",
     )
+
+
+def _parse_gromacs_artifact_manifest(stdout: str, *, remote_workdir: str) -> list[JsonDict]:
+    artifacts: list[JsonDict] = []
+    for line in stdout.splitlines():
+        fields = line.split(None, 1)
+        if len(fields) != 2 or not re.fullmatch(r"[0-9a-fA-F]{64}", fields[0]):
+            continue
+        name = fields[1].strip()
+        if not _SAFE_BASENAME_RE.fullmatch(name):
+            continue
+        artifacts.append(
+            {
+                "name": name,
+                "remote_path": posixpath.join(remote_workdir, name),
+                "remote_sha256": fields[0].lower(),
+            }
+        )
+    return artifacts
 
 
 def _parse_job_id(stdout: str) -> str | None:

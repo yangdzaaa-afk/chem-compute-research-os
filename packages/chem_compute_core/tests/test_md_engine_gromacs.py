@@ -153,7 +153,7 @@ def test_gromacs_collect_projects_missing_artifact_as_operational_blocker(monkey
         "run_remote_process",
         lambda **_kwargs: {
             "status": "completed",
-            "stdout": "abc  nvt.log\nMISSING nvt.xtc\n",
+            "stdout": f"{'a' * 64}  nvt.log\nMISSING nvt.xtc\n",
             "stderr": "",
             "exit_code": 0,
         },
@@ -170,4 +170,34 @@ def test_gromacs_collect_projects_missing_artifact_as_operational_blocker(monkey
 
     assert payload["status"] == "BLOCK"
     assert payload["artifact_manifest"]["missing"] == ["nvt.xtc"]
+    assert payload["artifact_manifest"]["present"] == [
+        {
+            "name": "nvt.log",
+            "remote_path": "/home/gengzi/yzw/md/task-1/nvt.log",
+            "remote_sha256": "a" * 64,
+        }
+    ]
     assert "gromacs_expected_artifact_missing" in payload["blockers"]
+
+
+def test_gromacs_collect_ignores_malformed_or_unsafe_manifest_lines() -> None:
+    module = load_md_engine()
+
+    payload = module._parse_gromacs_artifact_manifest(
+        "".join(
+            [
+                f"{'a' * 64} nvt.xtc\n",
+                f"{'b' * 64} ../escape.xtc\n",
+                "not-a-hash nvt.log\n",
+            ]
+        ),
+        remote_workdir="/home/gengzi/yzw/md/task-1",
+    )
+
+    assert payload == [
+        {
+            "name": "nvt.xtc",
+            "remote_path": "/home/gengzi/yzw/md/task-1/nvt.xtc",
+            "remote_sha256": "a" * 64,
+        }
+    ]
