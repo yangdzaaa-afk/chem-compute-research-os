@@ -1861,7 +1861,10 @@ def project_facade_output_schema() -> JsonDict:
                 "const": PROJECT_FACADE_CONTRACT_VERSION,
             },
             "status": {"type": "string"},
-            "action": {"type": "string", "enum": ["prepare", "status", "submit", "collect"]},
+            "action": {
+                "type": "string",
+                "enum": ["prepare", "status", "submit", "collect", "analyze"],
+            },
             "project_root": {"type": ["string", "null"]},
             "task_id": {"type": ["string", "null"]},
             "engine": {"type": "string"},
@@ -2248,6 +2251,56 @@ def compute_router_tools() -> list[ToolSpec]:
             output_schema=project_facade_output_schema(),
             annotations={
                 "title": "Collect project task outputs",
+                "readOnlyHint": False,
+                "destructiveHint": False,
+                "idempotentHint": False,
+                "openWorldHint": True,
+            },
+        ),
+        ToolSpec(
+            name="chem_compute_project_analyze",
+            description=(
+                "Run one bounded energy or MSD analysis with the cluster-provided GROMACS, "
+                "transfer the generated .xvg into the project, and return non-promoting "
+                "observations plus scientific warnings."
+            ),
+            input_schema=object_schema(
+                {
+                    "project_root": {"type": "string", "minLength": 1},
+                    "task_id": {"type": "string", "minLength": 1},
+                    "engine": {"type": "string", "const": "md"},
+                    "workdir": {"type": "string"},
+                    "remote_workdir": {"type": "string"},
+                    "tpr_path": {"type": "string"},
+                    "backend": {"type": "string"},
+                    "target": {"type": "string"},
+                    "module": {"type": "string"},
+                    "executable": {"type": "string"},
+                    "analysis_kind": {"type": "string", "enum": ["energy", "msd"]},
+                    "analysis_source_path": {"type": "string"},
+                    "analysis_output_name": {"type": "string"},
+                    "analysis_selection": {"type": "string"},
+                    "analysis_index_path": {"type": "string"},
+                    "local_dir": {"type": "string"},
+                    "project_lease_path": {"type": "string"},
+                    "lease_id": {"type": "string"},
+                    "logical_task_id": {"type": "string"},
+                    "resources": {"type": "object"},
+                    "analyze_arguments": {"type": "object"},
+                    "authorization_ticket_path": {"type": "string"},
+                    "execute": {"type": "boolean"},
+                    "execution_mode": {
+                        "type": "string",
+                        "enum": [item.value for item in ExecutionMode],
+                        "default": ExecutionMode.ASSIST.value,
+                    },
+                },
+                required=["task_id", "engine", "analysis_kind"],
+            ),
+            handler=chem_compute_project_analyze,
+            output_schema=project_facade_output_schema(),
+            annotations={
+                "title": "Analyze a project MD result",
                 "readOnlyHint": False,
                 "destructiveHint": False,
                 "idempotentHint": False,
@@ -3572,10 +3625,21 @@ def _project_facade_normalize_local_arguments(
         "local_dir",
         "local_bundle_dir",
         "remote_workdir",
+        "analysis_source_path",
+        "analysis_index_path",
         *_PROJECT_FACADE_REFERENCE_FIELDS,
     )
     remote_path_fields = (
-        frozenset({"campaign_root", "remote_workdir"}) if backend != "local" else frozenset()
+        frozenset(
+            {
+                "campaign_root",
+                "remote_workdir",
+                "analysis_source_path",
+                "analysis_index_path",
+            }
+        )
+        if backend != "local"
+        else frozenset()
     )
 
     def normalize_fields(
@@ -3644,6 +3708,8 @@ def _project_facade_normalize_local_arguments(
                             "message": f"{field} 不能包含父目录遍历。",
                         }
                     continue
+                if field in {"analysis_source_path", "analysis_index_path"}:
+                    continue
             path, error = _project_facade_resolve_local_path(
                 result.get(field), project_root=project_root, field=field
             )
@@ -3663,6 +3729,7 @@ def _project_facade_normalize_local_arguments(
         "preflight_arguments": (*path_fields, "potcar_path"),
         "submit_arguments": path_fields,
         "collect_arguments": path_fields,
+        "analyze_arguments": path_fields,
         "input_bundle_arguments": ("poscar_path", "potcar_path"),
         "materialize_arguments": ("manifest_path", "local_bundle_dir"),
     }
@@ -3672,7 +3739,13 @@ def _project_facade_normalize_local_arguments(
             fields,
             remote_fields=(
                 remote_path_fields
-                if nested_key in {"preflight_arguments", "submit_arguments", "collect_arguments"}
+                if nested_key
+                in {
+                    "preflight_arguments",
+                    "submit_arguments",
+                    "collect_arguments",
+                    "analyze_arguments",
+                }
                 else frozenset()
             ),
         )
@@ -3891,6 +3964,42 @@ def _project_facade_engine_call(
             return lifecycle_delegate_tool(
                 server="md-engine", tool="md_engine_profile", arguments={}
             )
+        if action == "analyze":
+            backend = str(arguments.get("backend") or "remote").strip().lower()
+            if backend == "local":
+                return {
+                    "status": "blocked",
+                    "blockers": ["md_gromacs_remote_backend_required"],
+                    "warnings": ["GROMACS 分析只调用集群软件, 不在本机安装或执行 GROMACS。"],
+                }
+            if backend not in {"remote", "gromacs", "gromacs-slurm", "gromacs_slurm"}:
+                return {
+                    "status": "blocked",
+                    "blockers": ["md_gromacs_backend_required"],
+                    "warnings": ["当前已接入的 MD 分析后端是集群 GROMACS; 其他后端需单独适配。"],
+                }
+            call_arguments = _project_facade_md_gromacs_arguments(arguments, operation="analyze")
+            missing_blockers = []
+            for field, blocker in (
+                ("remote_workdir", "remote_workdir_required"),
+                ("analysis_kind", "gromacs_analysis_kind_required"),
+                ("analysis_source_path", "gromacs_analysis_source_required"),
+                ("analysis_output_name", "gromacs_analysis_output_name_invalid"),
+                ("analysis_selection", "gromacs_analysis_selection_invalid"),
+            ):
+                if not optional_string(call_arguments.get(field)):
+                    missing_blockers.append(blocker)
+            if missing_blockers:
+                return {
+                    "status": "blocked",
+                    "blockers": missing_blockers,
+                    "warnings": ["GROMACS 分析需要明确远端输入、输出和选择项。"],
+                }
+            return lifecycle_delegate_tool(
+                server="md-engine",
+                tool="md_engine_gromacs_run",
+                arguments=call_arguments,
+            )
         backend = str(arguments.get("backend") or "remote").strip().lower()
         if backend == "local":
             return {
@@ -3978,6 +4087,7 @@ def _project_facade_md_gromacs_arguments(arguments: JsonDict, *, operation: str)
     nested_key = {
         "submit": "submit_arguments",
         "collect": "collect_arguments",
+        "analyze": "analyze_arguments",
     }.get(operation)
     nested = arguments.get(nested_key) if nested_key else None
     nested_values = nested if isinstance(nested, dict) else {}
@@ -4007,6 +4117,11 @@ def _project_facade_md_gromacs_arguments(arguments: JsonDict, *, operation: str)
         "execute": bool(arguments.get("execute", False)),
         "run_id": value("run_id"),
         "timeout_seconds": value("timeout_seconds"),
+        "analysis_kind": value("analysis_kind"),
+        "analysis_source_path": value("analysis_source_path"),
+        "analysis_output_name": value("analysis_output_name"),
+        "analysis_selection": value("analysis_selection"),
+        "analysis_index_path": value("analysis_index_path"),
     }
     return {key: item for key, item in result.items() if item is not None}
 
@@ -5327,6 +5442,269 @@ def chem_compute_project_collect(arguments: JsonDict) -> JsonDict:
         execute_requested=arguments.get("execute") is True,
         extra={"collect_executed": bool(delegated.get("side_effects_executed"))},
     )
+
+
+def chem_compute_project_analyze(arguments: JsonDict) -> JsonDict:
+    """Run and collect one bounded remote GROMACS analysis result."""
+
+    project_root, task_id, workdir, error = _project_facade_project_and_task(arguments)
+    engine = normalize_engine_name(arguments.get("engine"))
+    backend = optional_string(arguments.get("backend")) or "remote"
+    execute_requested = arguments.get("execute") is True
+    if error is not None or project_root is None or task_id is None or workdir is None:
+        return {
+            "contract_version": PROJECT_FACADE_CONTRACT_VERSION,
+            "action": "analyze",
+            "engine": engine,
+            **(error or {"status": "blocked", "blockers": ["project_context_invalid"]}),
+            "execution_allowed": False,
+            "execute_requested": execute_requested,
+            "quality_status": "not_evaluated",
+            "scientific_warnings": [],
+            "evidence_level": "none",
+            "can_promote_to_success": False,
+        }
+    if engine != "md":
+        return _project_facade_projection(
+            action="analyze",
+            project_root=project_root,
+            task_id=task_id,
+            engine=engine,
+            workdir=workdir,
+            backend=backend,
+            delegated={
+                "status": "blocked",
+                "blockers": ["md_analysis_engine_required"],
+            },
+            execution_allowed=False,
+            execute_requested=execute_requested,
+        )
+    if backend == "local":
+        return _project_facade_projection(
+            action="analyze",
+            project_root=project_root,
+            task_id=task_id,
+            engine=engine,
+            workdir=workdir,
+            backend=backend,
+            delegated={
+                "status": "blocked",
+                "blockers": ["md_gromacs_remote_backend_required"],
+                "warnings": ["GROMACS 分析只调用集群软件, 不在本机安装或执行 GROMACS。"],
+            },
+            execution_allowed=False,
+            execute_requested=execute_requested,
+        )
+
+    normalized_arguments, argument_error = _project_facade_compose_arguments(
+        arguments,
+        project_root=project_root,
+        task_id=task_id,
+        workdir=workdir,
+        backend=backend,
+        nested_key="analyze_arguments",
+    )
+    if argument_error is not None:
+        return _project_facade_projection(
+            action="analyze",
+            project_root=project_root,
+            task_id=task_id,
+            engine=engine,
+            workdir=workdir,
+            backend=backend,
+            delegated=argument_error,
+            execution_allowed=False,
+            execute_requested=execute_requested,
+        )
+    arguments = normalized_arguments
+    remote_workdir = optional_string(arguments.get("remote_workdir"))
+    analysis_source = optional_string(arguments.get("analysis_source_path"))
+    analysis_index = optional_string(arguments.get("analysis_index_path"))
+    output_name = optional_string(arguments.get("analysis_output_name"))
+    remote_paths = [
+        path
+        for path in (remote_workdir, arguments.get("tpr_path"), analysis_source, analysis_index)
+        if optional_string(path)
+    ]
+    lease_block = _project_facade_remote_lease_block(
+        arguments,
+        project_root=project_root,
+        engine=engine,
+        operation="analyze",
+        remote_paths=remote_paths,
+    )
+    if lease_block is not None:
+        return _project_facade_projection(
+            action="analyze",
+            project_root=project_root,
+            task_id=task_id,
+            engine=engine,
+            workdir=workdir,
+            backend=backend,
+            delegated=lease_block,
+            execution_allowed=False,
+            execute_requested=execute_requested,
+        )
+
+    internal_authorization: JsonDict | None = None
+    if (
+        execute_requested
+        and backend != "local"
+        and not optional_string(arguments.get("authorization_ticket_path"))
+    ):
+        internal_authorization = issue_project_operation_ticket(
+            arguments,
+            action="md_engine_gromacs_run",
+            engine="md",
+            operation="analyze",
+            target=optional_string(arguments.get("target")),
+            remote_paths=remote_paths,
+            expected_artifacts=[output_name] if output_name else [],
+            command_candidates=["md_engine_gromacs_run", "analyze", "gmx"],
+        )
+        if internal_authorization.get("status") != "authorized":
+            return _project_facade_projection(
+                action="analyze",
+                project_root=project_root,
+                task_id=task_id,
+                engine=engine,
+                workdir=workdir,
+                backend=backend,
+                delegated={
+                    "status": "blocked",
+                    "blockers": list(
+                        internal_authorization.get("blockers") or ["project_lease_required"]
+                    ),
+                    "authorization": internal_authorization,
+                },
+                execution_allowed=False,
+                execute_requested=execute_requested,
+                extra={"internal_authorization": internal_authorization},
+            )
+        arguments["authorization_ticket_path"] = internal_authorization["ticket_path"]
+
+    engine_result = _project_facade_engine_call(
+        engine=engine,
+        action="analyze",
+        arguments=arguments,
+    )
+    extra: JsonDict = {}
+    result_payload = _project_facade_result_payload(engine_result)
+    if (
+        execute_requested
+        and backend != "local"
+        and remote_workdir
+        and output_name
+        and str(result_payload.get("status") or "").lower() in {"ok", "completed"}
+    ):
+        local_dir_value = optional_string(arguments.get("local_dir")) or str(
+            project_root / ".chem-compute" / "analysis" / task_id
+        )
+        local_dir, local_dir_error = _project_facade_resolve_local_path(
+            local_dir_value,
+            project_root=project_root,
+            field="local_dir",
+        )
+        if local_dir_error is not None or local_dir is None:
+            engine_result = {
+                **engine_result,
+                "result": {
+                    **result_payload,
+                    "status": "blocked",
+                    "blockers": [
+                        *list(result_payload.get("blockers") or []),
+                        *(
+                            list(local_dir_error.get("blockers") or ["local_dir_invalid"])
+                            if local_dir_error
+                            else ["local_dir_invalid"]
+                        ),
+                    ],
+                },
+            }
+        else:
+            transfer_arguments = dict(arguments)
+            transfer_arguments["artifact_names"] = [output_name]
+            engine_result, collection, handoff = _project_facade_collect_gromacs_artifacts(
+                engine_result,
+                arguments=transfer_arguments,
+                project_root=project_root,
+                local_dir=local_dir,
+                remote_workdir=remote_workdir,
+            )
+            analysis_result = _project_facade_result_payload(engine_result).get(
+                "analysis_result", result_payload.get("analysis_result", {})
+            )
+            extra.update(
+                {
+                    "gromacs_analysis": collection,
+                    "analysis_handoff": handoff,
+                    "analysis_result": analysis_result,
+                    "analysis_feedback": _project_facade_gromacs_analysis_feedback(
+                        analysis_result,
+                        collection_status=collection.get("collection_status"),
+                        scientific_warnings=list(
+                            _project_facade_result_payload(engine_result).get(
+                                "scientific_warnings", []
+                            )
+                        ),
+                    ),
+                    "analyze_executed": bool(engine_result.get("side_effects_executed")),
+                }
+            )
+    elif result_payload.get("analysis_result") is not None:
+        extra["analysis_result"] = result_payload["analysis_result"]
+        extra["analysis_feedback"] = _project_facade_gromacs_analysis_feedback(
+            result_payload["analysis_result"],
+            collection_status="not_transferred",
+            scientific_warnings=list(result_payload.get("scientific_warnings") or []),
+        )
+    if internal_authorization:
+        extra["internal_authorization"] = internal_authorization
+    return _project_facade_projection(
+        action="analyze",
+        project_root=project_root,
+        task_id=task_id,
+        engine=engine,
+        workdir=workdir,
+        backend=backend,
+        delegated=engine_result,
+        execution_allowed=lease_block is None,
+        execute_requested=execute_requested,
+        extra=extra or None,
+    )
+
+
+def _project_facade_gromacs_analysis_feedback(
+    analysis_result: object,
+    *,
+    collection_status: object,
+    scientific_warnings: list[str],
+) -> JsonDict:
+    result = analysis_result if isinstance(analysis_result, dict) else {}
+    completed = collection_status == "completed"
+    return {
+        "status": "observed" if completed else "review",
+        "observations": list(result.get("observations") or []),
+        "possible_explanation": result.get("scientific_interpretation")
+        or "GROMACS 分析表提供了条件化观察, 不能单独证明科学结论。",
+        "experiment_correspondence": "可与实验能量、扩散或时间趋势进行定性对照。",
+        "uncertainty": sorted(
+            set(
+                [
+                    *scientific_warnings,
+                    "analysis_window_and_selection_not_independently_reviewed",
+                    "statistical_convergence_not_evaluated",
+                ]
+            )
+        ),
+        "next_steps": [
+            "检查单位、PBC 和选择项",
+            "评估采样窗口、自相关和重复轨迹",
+            "需要文章或正式证据时再进入统计资格流程",
+        ],
+        "can_promote_to_success": False,
+        "publication_ready": False,
+    }
 
 
 def has_any_lifecycle_evidence(arguments: JsonDict, gate_args: JsonDict, keys: list[str]) -> bool:

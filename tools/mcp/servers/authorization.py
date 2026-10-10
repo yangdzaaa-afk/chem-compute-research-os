@@ -37,7 +37,14 @@ PROJECT_LEASE_VERSION = "chem.compute.project-lease.v1"
 # an explicitly confirmed duration or end time.
 PROJECT_LEASE_MAX_TTL_SECONDS = 365 * 24 * 60 * 60
 PROJECT_LEASE_DEFAULT_ENGINES = ("vasp", "gaussian", "md", "ml", "structure")
-PROJECT_LEASE_DEFAULT_OPERATIONS = ("prepare", "submit", "observe", "collect", "rerun")
+PROJECT_LEASE_DEFAULT_OPERATIONS = (
+    "prepare",
+    "submit",
+    "observe",
+    "collect",
+    "analyze",
+    "rerun",
+)
 
 
 class AuthorizationTicketRootPolicyError(ValueError):
@@ -681,6 +688,7 @@ def issue_project_operation_ticket(
         "submit": ["sinfo", "squeue", "mkdir", "scp", "sbatch"],
         "observe": ["squeue", "scontrol", "sacct", "tail", "find"],
         "collect": ["find", "scp", "rsync", "tar", "sha256sum"],
+        "analyze": ["find", "gmx", "scp", "sha256sum", "test"],
         "rerun": ["squeue", "mkdir", "scp", "sbatch"],
     }
     descriptor = {

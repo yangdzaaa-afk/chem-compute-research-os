@@ -201,3 +201,98 @@ def test_gromacs_collect_ignores_malformed_or_unsafe_manifest_lines() -> None:
             "remote_sha256": "a" * 64,
         }
     ]
+
+
+def test_gromacs_analyze_requires_authorization_before_remote_call(monkeypatch: Any) -> None:
+    module = load_md_engine()
+    called = False
+
+    def fake_remote_process(**_kwargs: Any) -> dict[str, Any]:
+        nonlocal called
+        called = True
+        return {"status": "completed", "stdout": "", "stderr": "", "exit_code": 0}
+
+    monkeypatch.setattr(
+        module,
+        "validate_authorization_ticket_scope",
+        lambda **_kwargs: {"status": "missing", "blockers": ["authorization_ticket_path_required"]},
+    )
+    monkeypatch.setattr(module, "run_remote_process", fake_remote_process)
+
+    payload = module.md_engine_gromacs_run(
+        gromacs_request(
+            operation="analyze",
+            analysis_kind="energy",
+            analysis_source_path="nvt.edr",
+            analysis_output_name="potential.xvg",
+            analysis_selection="Potential",
+            execute=True,
+        )
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert "authorization_ticket_path_required" in payload["blockers"]
+    assert called is False
+
+
+def test_gromacs_analyze_builds_cluster_energy_command_and_manifest(monkeypatch: Any) -> None:
+    module = load_md_engine()
+    calls: list[dict[str, Any]] = []
+
+    def fake_remote_process(**kwargs: Any) -> dict[str, Any]:
+        calls.append(kwargs)
+        return {
+            "status": "completed",
+            "stdout": f"{'a' * 64} potential.xvg\n",
+            "stderr": "",
+            "exit_code": 0,
+        }
+
+    monkeypatch.setattr(
+        module,
+        "validate_authorization_ticket_scope",
+        lambda **_kwargs: {"status": "authorized", "authorization_id": "ticket-1"},
+    )
+    monkeypatch.setattr(module, "run_remote_process", fake_remote_process)
+
+    payload = module.md_engine_gromacs_run(
+        gromacs_request(
+            operation="analyze",
+            analysis_kind="energy",
+            analysis_source_path="nvt.edr",
+            analysis_output_name="potential.xvg",
+            analysis_selection="Potential",
+            authorization_ticket_path="C:/evidence/ticket.yaml",
+            execute=True,
+        )
+    )
+
+    assert payload["status"] == "ok"
+    assert payload["analysis_performed"] is True
+    assert payload["artifact_manifest"]["present"][0]["remote_sha256"] == "a" * 64
+    command = calls[0]["remote_command"]
+    assert "module load GROMACS/2022" in command
+    assert "energy" in command and "gmx_mpi" in command
+    assert "nvt.edr" in command
+    assert "potential.xvg" in command
+    assert "test ! -e" in command
+    assert "Potential" in command
+    assert calls[0]["side_effect_level"] == "P4_remote_file_write"
+
+
+def test_gromacs_analyze_blocks_output_overlap_and_unsafe_selection() -> None:
+    module = load_md_engine()
+
+    payload = module.md_engine_gromacs_run(
+        gromacs_request(
+            operation="analyze",
+            analysis_kind="energy",
+            analysis_source_path="nvt.edr",
+            analysis_output_name="nvt.edr",
+            analysis_selection="Potential\nrm -rf",
+        )
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert "gromacs_analysis_output_overlaps_source" in payload["blockers"]
+    assert "gromacs_analysis_selection_invalid" in payload["blockers"]

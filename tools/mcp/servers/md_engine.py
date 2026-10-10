@@ -4,6 +4,7 @@ import posixpath
 import re
 import tempfile
 import uuid
+from pathlib import Path
 
 from chem_mcp_shared import (
     B_DRIVE_MAIN_PYTHON,
@@ -78,7 +79,7 @@ def tools() -> list[ToolSpec]:
                 {
                     "operation": {
                         "type": "string",
-                        "enum": ["preview", "submit", "status", "collect"],
+                        "enum": ["preview", "submit", "status", "collect", "analyze"],
                     },
                     "target": {"type": "string"},
                     "remote_workdir": {"type": "string"},
@@ -90,6 +91,11 @@ def tools() -> list[ToolSpec]:
                     "executable": {"type": "string"},
                     "resources": {"type": "object"},
                     "artifact_names": {"type": "array", "items": {"type": "string"}},
+                    "analysis_kind": {"type": "string", "enum": ["energy", "msd"]},
+                    "analysis_source_path": {"type": "string"},
+                    "analysis_output_name": {"type": "string"},
+                    "analysis_selection": {"type": "string", "minLength": 1, "maxLength": 120},
+                    "analysis_index_path": {"type": "string"},
                     "authorization_ticket_path": {"type": "string"},
                     "execute": {"type": "boolean"},
                     "run_id": {"type": "string"},
@@ -218,6 +224,11 @@ GROMACS_MAX_NODES = 4
 GROMACS_MAX_CPUS = 256
 GROMACS_MAX_WALLTIME_SECONDS = 7 * 24 * 60 * 60
 GROMACS_DEFAULT_ARTIFACTS = ("{deffnm}.log", "{deffnm}.edr", "{deffnm}.xtc", "{deffnm}.gro")
+GROMACS_ANALYSIS_KINDS = {"energy", "msd"}
+GROMACS_ANALYSIS_SOURCE_SUFFIXES = {
+    "energy": frozenset({".edr"}),
+    "msd": frozenset({".xtc", ".trr", ".dcd"}),
+}
 _SAFE_BASENAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,119}$")
 _SAFE_MODULE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.+-]*(?:/[A-Za-z0-9][A-Za-z0-9_.+-]*)*$")
 _JOB_ID_RE = re.compile(r"^[0-9]+(?:_[0-9]+)?$")
@@ -264,6 +275,9 @@ def md_engine_gromacs_run(arguments: JsonDict) -> JsonDict:
 
     if operation == "status":
         return _gromacs_status(arguments, plan=plan, run_id=run_id)
+
+    if operation == "analyze":
+        return _gromacs_analyze(arguments, plan=plan, run_id=run_id)
 
     if operation == "collect":
         return _gromacs_collect(arguments, plan=plan, run_id=run_id)
@@ -395,6 +409,46 @@ def _gromacs_run_plan(arguments: JsonDict, *, run_id: str) -> tuple[JsonDict, li
     if operation in {"submit", "collect"} and not requested_tpr_path:
         blockers.append("gromacs_tpr_path_required")
 
+    analysis_kind = optional_string(arguments.get("analysis_kind"))
+    analysis_source_path = optional_string(arguments.get("analysis_source_path"))
+    analysis_output_name = optional_string(arguments.get("analysis_output_name"))
+    analysis_selection = optional_string(arguments.get("analysis_selection"))
+    analysis_index_path = optional_string(arguments.get("analysis_index_path"))
+    resolved_analysis_source = None
+    resolved_analysis_index = None
+    if operation == "analyze":
+        if analysis_kind not in GROMACS_ANALYSIS_KINDS:
+            blockers.append("gromacs_analysis_kind_required")
+        if not analysis_source_path:
+            blockers.append("gromacs_analysis_source_required")
+        else:
+            resolved_analysis_source = _gromacs_remote_path(remote_workdir, analysis_source_path)
+            if resolved_analysis_source is None:
+                blockers.append("gromacs_analysis_source_invalid")
+            elif (
+                analysis_kind in GROMACS_ANALYSIS_SOURCE_SUFFIXES
+                and Path(analysis_source_path).suffix.lower()
+                not in GROMACS_ANALYSIS_SOURCE_SUFFIXES[analysis_kind]
+            ):
+                blockers.append("gromacs_analysis_source_type_invalid")
+        if not analysis_output_name or not _SAFE_BASENAME_RE.fullmatch(analysis_output_name):
+            blockers.append("gromacs_analysis_output_name_invalid")
+        elif Path(analysis_output_name).suffix.lower() != ".xvg":
+            blockers.append("gromacs_analysis_output_type_invalid")
+        if not analysis_selection or _remote_path_has_control_characters(analysis_selection):
+            blockers.append("gromacs_analysis_selection_invalid")
+        if analysis_kind == "msd" and not requested_tpr_path:
+            blockers.append("gromacs_tpr_path_required")
+        if analysis_index_path:
+            resolved_analysis_index = _gromacs_remote_path(remote_workdir, analysis_index_path)
+            if resolved_analysis_index is None:
+                blockers.append("gromacs_analysis_index_path_invalid")
+        if resolved_analysis_source and analysis_output_name:
+            resolved_output = posixpath.join(remote_workdir, analysis_output_name)
+            if resolved_output == resolved_analysis_source:
+                blockers.append("gromacs_analysis_output_overlaps_source")
+        artifact_names = [analysis_output_name] if analysis_output_name else []
+
     plan = {
         "run_id": run_id,
         "operation": operation,
@@ -411,6 +465,11 @@ def _gromacs_run_plan(arguments: JsonDict, *, run_id: str) -> tuple[JsonDict, li
         "timeout_seconds": int(arguments.get("timeout_seconds") or 120),
         "execution_location": "remote_cluster",
         "local_engine_installation_required": False,
+        "analysis_kind": analysis_kind,
+        "analysis_source_path": resolved_analysis_source,
+        "analysis_output_name": analysis_output_name,
+        "analysis_selection": analysis_selection,
+        "analysis_index_path": resolved_analysis_index,
     }
     return plan, blockers
 
@@ -530,11 +589,24 @@ def _gromacs_authorization(arguments: JsonDict, *, plan: JsonDict, operation: st
     ticket_path = optional_string(arguments.get("authorization_ticket_path"))
     if not ticket_path:
         return {"status": "missing", "blockers": ["authorization_ticket_path_required"]}
+    remote_paths = [str(plan["remote_workdir"])]
+    if operation != "analyze" or plan.get("analysis_kind") == "msd":
+        remote_paths.append(str(plan["tpr_path"]))
+    if plan.get("analysis_source_path"):
+        remote_paths.append(str(plan["analysis_source_path"]))
+    if plan.get("analysis_index_path"):
+        remote_paths.append(str(plan["analysis_index_path"]))
     return validate_authorization_ticket_scope(
         ticket_path=ticket_path,
-        command_candidates=["md_engine_gromacs_run", operation, "sbatch"],
+        command_candidates=[
+            "md_engine_gromacs_run",
+            operation,
+            "gmx" if operation == "analyze" else "",
+            str(plan.get("analysis_kind") or "") if operation == "analyze" else "",
+            "sbatch" if operation == "submit" else "",
+        ],
         target=str(plan["target"]),
-        remote_paths=[str(plan["remote_workdir"]), str(plan["tpr_path"])],
+        remote_paths=remote_paths,
         resources=dict(plan["resources"]),
         expected_artifacts=list(plan["artifact_names"]),
         require_exact_command=False,
@@ -659,6 +731,157 @@ def _gromacs_collect(arguments: JsonDict, *, plan: JsonDict, run_id: str) -> Jso
         },
         evidence_ceiling="developer_tool_md_gromacs_artifact_manifest_only",
     )
+
+
+def _gromacs_analyze(arguments: JsonDict, *, plan: JsonDict, run_id: str) -> JsonDict:
+    """Run one bounded, engine-owned GROMACS analysis on the remote cluster."""
+
+    authorization = _gromacs_authorization(arguments, plan=plan, operation="analyze")
+    if arguments.get("execute") is not True:
+        return md_engine_boundary_payload(
+            {
+                "status": "planned",
+                "operation": "analyze",
+                "run_id": run_id,
+                "plan": plan,
+                "authorization": authorization,
+                "analysis_required": True,
+                "analysis_performed": False,
+                "collection_performed": False,
+                "scientific_warnings": _gromacs_scientific_warnings(),
+            },
+            evidence_ceiling="developer_tool_md_gromacs_analysis_plan_only",
+        )
+    if authorization.get("status") != "authorized":
+        return md_engine_boundary_payload(
+            {
+                "status": "BLOCK",
+                "operation": "analyze",
+                "run_id": run_id,
+                "plan": plan,
+                "authorization": authorization,
+                "blockers": list(authorization.get("blockers") or ["authorization_required"]),
+                "analysis_performed": False,
+                "collection_performed": False,
+                "scientific_warnings": _gromacs_scientific_warnings(),
+            },
+            evidence_ceiling="developer_tool_md_gromacs_analysis_boundary_only",
+        )
+
+    command = _gromacs_analysis_command(plan)
+    execution = run_remote_process(
+        target=plan["target"],
+        remote_command=command,
+        timeout_seconds=plan["timeout_seconds"],
+        tool_id="md-gromacs-analyze",
+        side_effect_level="P4_remote_file_write",
+    )
+    output_name = str(plan["analysis_output_name"])
+    present = _parse_gromacs_artifact_manifest(
+        str(execution.get("stdout") or ""),
+        remote_workdir=str(plan["remote_workdir"]),
+    )
+    missing = [
+        line.split(" ", 1)[1]
+        for line in str(execution.get("stdout") or "").splitlines()
+        if line.startswith("MISSING ")
+    ]
+    completed = (
+        execution.get("status") == "completed"
+        and not missing
+        and any(item.get("name") == output_name for item in present)
+    )
+    blockers = [] if completed else ["gromacs_analysis_output_missing"]
+    status = "ok" if completed else "failed"
+    analysis_kind = str(plan.get("analysis_kind") or "")
+    observations = {
+        "analysis_kind": analysis_kind,
+        "source_path": plan.get("analysis_source_path"),
+        "output_path": posixpath.join(str(plan["remote_workdir"]), output_name),
+        "selection": plan.get("analysis_selection"),
+        "observations": (
+            ["energy_xvg_generated"] if analysis_kind == "energy" else ["msd_xvg_generated"]
+        )
+        if completed
+        else [],
+        "scientific_interpretation": (
+            "GROMACS 已生成分析表; 该文件还不代表统计收敛、单位/PBC 校验或可发布扩散结论。"
+            if completed
+            else "未生成可用的分析文件。"
+        ),
+    }
+    return md_engine_boundary_payload(
+        {
+            "status": status,
+            "operation": "analyze",
+            "run_id": run_id,
+            "plan": plan,
+            "authorization": authorization,
+            "artifact_manifest": {
+                "stdout": execution.get("stdout", ""),
+                "missing": missing,
+                "expected": [output_name],
+                "present": present,
+            },
+            "analysis_result": observations,
+            "execution": execution,
+            "analysis_performed": completed,
+            "collection_performed": False,
+            "blockers": blockers,
+            "scientific_warnings": _gromacs_scientific_warnings(),
+        },
+        evidence_ceiling="developer_tool_md_gromacs_analysis_artifact_only",
+    )
+
+
+def _gromacs_analysis_command(plan: JsonDict) -> str:
+    workdir = str(plan["remote_workdir"])
+    source = str(plan["analysis_source_path"])
+    output = posixpath.join(workdir, str(plan["analysis_output_name"]))
+    executable = quote_linux(str(plan["executable"]))
+    selection = quote_linux(str(plan["analysis_selection"]))
+    index_path = plan.get("analysis_index_path")
+    analysis_kind = str(plan["analysis_kind"])
+    lines = [
+        "set -euo pipefail",
+        f"cd {quote_linux(workdir)}",
+        f"resolved_root=$(readlink -f -- {quote_linux(REMOTE_PROJECT_ROOT)})",
+        f"resolved_workdir=$(readlink -f -- {quote_linux(workdir)})",
+        'case "$resolved_workdir" in "$resolved_root"|"$resolved_root"/*) ;; *) exit 64 ;; esac',
+        f"resolved_source=$(readlink -f -- {quote_linux(source)})",
+        'case "$resolved_source" in "$resolved_workdir"/*) ;; *) exit 64 ;; esac',
+        f"test -s {quote_linux(source)}",
+        f"test ! -e {quote_linux(output)}",
+        f"module load {plan['module']}",
+    ]
+    if index_path:
+        lines.extend(
+            [
+                f"resolved_index=$(readlink -f -- {quote_linux(str(index_path))})",
+                'case "$resolved_index" in "$resolved_workdir"/*) ;; *) exit 64 ;; esac',
+                f"test -s {quote_linux(str(index_path))}",
+            ]
+        )
+    if analysis_kind == "energy":
+        command = (
+            f"printf '%s\\n' {selection} | {executable} energy"
+            f" -f {quote_linux(source)} -o {quote_linux(output)} -xvg none"
+        )
+    else:
+        command = (
+            f"printf '%s\\n' {selection} | {executable} msd"
+            f" -f {quote_linux(source)} -s {quote_linux(str(plan['tpr_path']))}"
+            f" -o {quote_linux(output)} -xvg none"
+        )
+        if index_path:
+            command += f" -n {quote_linux(str(index_path))}"
+    lines.extend(
+        [
+            command,
+            f"if [ -f {quote_linux(output)} ]; then sha256sum {quote_linux(str(plan['analysis_output_name']))}; else printf 'MISSING %s\\n' {quote_linux(str(plan['analysis_output_name']))}; fi",
+        ]
+    )
+    return "bash -lc " + quote_linux("\n".join(lines))
 
 
 def _parse_gromacs_artifact_manifest(stdout: str, *, remote_workdir: str) -> list[JsonDict]:
