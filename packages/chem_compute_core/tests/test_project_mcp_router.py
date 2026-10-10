@@ -3654,6 +3654,258 @@ def test_compute_router_project_gaussian_analyze_collects_remote_log_before_pars
     assert call_order == ["remote_collect_gaussian_outputs", "gaussian_parse_log_summary"]
 
 
+def test_compute_router_project_vasp_analyze_parses_local_outputs_and_returns_feedback(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    output_dir = project_root / "results" / "vasp-relax"
+    output_dir.mkdir(parents=True)
+    (output_dir / "OUTCAR").write_text("OUTCAR fixture", encoding="utf-8")
+    (output_dir / "OSZICAR").write_text("OSZICAR fixture", encoding="utf-8")
+    (output_dir / "CONTCAR").write_text("CONTCAR fixture", encoding="utf-8")
+    delegated_calls: list[dict[str, object]] = []
+
+    def fake_delegate(**kwargs):
+        delegated_calls.append(kwargs)
+        tool = str(kwargs["tool"])
+        if tool == "vasp_diagnose_convergence":
+            payload = {
+                "status": "ok",
+                "failure_class": "converged",
+                "convergence": {"status": "converged", "mode": "ionic"},
+                "outcar_summary": {
+                    "completed": True,
+                    "reached_required_accuracy": True,
+                    "nelm_reached": False,
+                    "error_markers": [],
+                    "max_force_ev_per_ang": 0.021,
+                    "total_energy_ev": -123.45,
+                },
+                "oszicar_summary": {"last_free_energy": -123.45, "ionic_step_count": 3},
+                "contcar_summary": {"valid": True, "atom_count": 4},
+            }
+        elif tool == "vasp_parse_oszicar":
+            payload = {
+                "status": "ok",
+                "last_free_energy": -123.45,
+                "ionic_step_count": 3,
+            }
+        else:
+            pytest.fail(f"unexpected VASP parser delegate: {tool}")
+        return router_stub_result(mcp_server, kwargs, payload)
+
+    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", fake_delegate)
+
+    result = mcp_server.chem_compute_project_analyze(
+        {
+            "project_root": str(project_root),
+            "task_id": "vasp-local-feedback",
+            "engine": "vasp",
+            "backend": "local",
+            "analysis_kind": "output",
+            "vasp_output_dir": "results/vasp-relax",
+            "task_family": "relax",
+            "execute": True,
+        }
+    )
+
+    assert result["status"] == "ok"
+    assert result["action"] == "analyze"
+    assert result["analysis_result"]["energy_ev"] == -123.45
+    assert result["analysis_result"]["max_force_ev_per_ang"] == 0.021
+    assert result["analysis_result"]["convergence"]["status"] == "converged"
+    assert result["analysis_feedback"]["observations"]
+    assert result["analysis_feedback"]["experiment_correspondence"]
+    assert result["analysis_feedback"]["can_promote_to_success"] is False
+    assert result["analysis_feedback"]["publication_ready"] is False
+    assert result["can_promote_to_success"] is False
+    assert delegated_calls[0]["tool"] == "vasp_diagnose_convergence"
+    assert delegated_calls[0]["arguments"]["workdir"] == str(output_dir.resolve())
+
+
+def test_compute_router_project_vasp_analyze_blocks_output_path_escape(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    monkeypatch.setattr(
+        mcp_server,
+        "lifecycle_delegate_tool",
+        lambda **kwargs: pytest.fail("VASP output path escape must stop before parser call"),
+    )
+
+    result = mcp_server.chem_compute_project_analyze(
+        {
+            "project_root": str(project_root),
+            "task_id": "vasp-path-escape",
+            "engine": "vasp",
+            "backend": "local",
+            "analysis_kind": "output",
+            "vasp_output_dir": str(tmp_path / "outside"),
+            "execute": True,
+        }
+    )
+
+    assert result["status"] == "blocked"
+    assert "vasp_output_dir_outside_project" in result["blockers"]
+    assert result["can_promote_to_success"] is False
+
+
+def test_compute_router_project_vasp_analyze_keeps_convergence_warnings_non_blocking(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    output_dir = project_root / "results" / "vasp-incomplete"
+    output_dir.mkdir(parents=True)
+    (output_dir / "OUTCAR").write_text("OUTCAR fixture", encoding="utf-8")
+    (output_dir / "OSZICAR").write_text("OSZICAR fixture", encoding="utf-8")
+
+    def fake_delegate(**kwargs):
+        tool = str(kwargs["tool"])
+        if tool == "vasp_diagnose_convergence":
+            payload = {
+                "status": "ok",
+                "failure_class": "completed_without_required_accuracy",
+                "convergence": {"status": "not_converged", "mode": "ionic"},
+                "outcar_summary": {
+                    "completed": True,
+                    "reached_required_accuracy": False,
+                    "nelm_reached": False,
+                    "error_markers": [],
+                    "max_force_ev_per_ang": 0.8,
+                },
+                "oszicar_summary": {"last_free_energy": -12.0, "ionic_step_count": 2},
+                "contcar_summary": None,
+            }
+        elif tool == "vasp_parse_oszicar":
+            payload = {"status": "ok", "last_free_energy": -12.0, "ionic_step_count": 2}
+        else:
+            pytest.fail(f"unexpected VASP parser delegate: {tool}")
+        return router_stub_result(mcp_server, kwargs, payload)
+
+    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", fake_delegate)
+
+    result = mcp_server.chem_compute_project_analyze(
+        {
+            "project_root": str(project_root),
+            "task_id": "vasp-warning-feedback",
+            "engine": "vasp",
+            "backend": "local",
+            "analysis_kind": "output",
+            "vasp_output_dir": "results/vasp-incomplete",
+            "execute": True,
+        }
+    )
+
+    assert result["status"] == "ok"
+    assert result["blockers"] == []
+    assert "vasp_not_converged" in result["scientific_warnings"]
+    assert "vasp_contcar_missing" in result["scientific_warnings"]
+    assert result["analysis_feedback"]["uncertainty"]
+    assert result["can_promote_to_success"] is False
+
+
+def test_compute_router_project_vasp_analyze_collects_remote_outputs_before_parsing(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    remote_workdir = "/home/gengzi/yzw/vasp/feedback"
+    local_dir = project_root / "results" / "vasp-remote"
+    outcar_bytes = b"OUTCAR remote fixture"
+    outcar_sha256 = hashlib.sha256(outcar_bytes).hexdigest()
+    call_order: list[str] = []
+
+    monkeypatch.setattr(
+        mcp_server,
+        "_project_facade_remote_lease_block",
+        lambda *args, **kwargs: None,
+    )
+    monkeypatch.setattr(
+        mcp_server,
+        "issue_project_operation_ticket",
+        lambda *args, **kwargs: {
+            "status": "authorized",
+            "ticket_path": str(tmp_path / "internal-ticket.yaml"),
+        },
+    )
+
+    def fake_delegate(**kwargs):
+        tool = str(kwargs["tool"])
+        call_order.append(tool)
+        if tool == "remote_collect_vasp_artifacts":
+            destination = local_dir / "OUTCAR"
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(outcar_bytes)
+            payload = {
+                "status": "collected",
+                "artifacts": [
+                    {
+                        "name": "OUTCAR",
+                        "path": str(destination),
+                        "local_sha256": outcar_sha256,
+                        "remote_sha256": outcar_sha256,
+                    }
+                ],
+            }
+        elif tool == "vasp_diagnose_convergence":
+            payload = {
+                "status": "ok",
+                "failure_class": "converged",
+                "convergence": {"status": "converged", "mode": "ionic"},
+                "outcar_summary": {
+                    "completed": True,
+                    "reached_required_accuracy": True,
+                    "nelm_reached": False,
+                    "error_markers": [],
+                    "max_force_ev_per_ang": 0.03,
+                    "total_energy_ev": -22.0,
+                },
+                "oszicar_summary": {"last_free_energy": -22.0, "ionic_step_count": 1},
+                "contcar_summary": None,
+            }
+        elif tool == "vasp_parse_oszicar":
+            payload = {"status": "ok", "last_free_energy": -22.0, "ionic_step_count": 1}
+        else:
+            pytest.fail(f"unexpected VASP remote delegate: {tool}")
+        return router_stub_result(mcp_server, kwargs, payload)
+
+    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", fake_delegate)
+
+    result = mcp_server.chem_compute_project_analyze(
+        {
+            "project_root": str(project_root),
+            "task_id": "vasp-remote-feedback",
+            "engine": "vasp",
+            "backend": "remote",
+            "target": "yzw-cluster",
+            "remote_workdir": remote_workdir,
+            "artifact_names": ["OUTCAR"],
+            "local_dir": "results/vasp-remote",
+            "execute": True,
+        }
+    )
+
+    assert result["status"] == "ok"
+    assert result["vasp_collection"]["artifacts"][0]["local_sha256"] == outcar_sha256
+    assert result["analysis_result"]["energy_ev"] == -22.0
+    assert result["analysis_feedback"]["possible_explanation"]
+    assert result["can_promote_to_success"] is False
+    assert call_order == [
+        "remote_collect_vasp_artifacts",
+        "vasp_diagnose_convergence",
+        "vasp_parse_oszicar",
+    ]
+
+
 def test_compute_router_project_md_collect_rejects_local_destination_escape(
     monkeypatch,
     tmp_path: Path,
