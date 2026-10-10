@@ -2574,10 +2574,15 @@ def test_compute_router_project_structure_prepare_uses_real_task_family_prefligh
             "backend": "local",
             "task_family": "adsorption",
             "structure_path": str(structure_dir / "POSCAR"),
+            "parameters": {"surface": "111"},
+            "resources": {"nodes": 1},
             "preflight_arguments": {
                 "adsorbate_indices": [2],
                 "slab_indices": [0, 1],
                 "potcar_path": str(structure_dir / "POTCAR"),
+                "parameters": {"surface": "100"},
+                "resources": {"nodes": 2},
+                "task_id": "nested-task-must-not-win",
                 "min_adsorbate_height": 1.0,
                 "min_adsorbate_slab_distance": 1.0,
                 "min_lateral_image_distance": 6.0,
@@ -2594,6 +2599,9 @@ def test_compute_router_project_structure_prepare_uses_real_task_family_prefligh
         "task_family": "adsorption",
         "structure_path": str((structure_dir / "POSCAR").resolve()),
         "potcar_path": str((structure_dir / "POTCAR").resolve()),
+        "parameters": {"surface": "100"},
+        "resources": {"nodes": 2},
+        "task_id": "structure-adsorption-01",
         "adsorbate_indices": [2],
         "slab_indices": [0, 1],
         "min_adsorbate_height": 1.0,
@@ -2900,6 +2908,13 @@ def test_compute_router_project_md_prepare_normalizes_file_refs_and_preserves_lo
             "box_ref": "box:orthorhombic",
             "backend_profile_ref": "profile:openmm-local",
             "trajectory_ref": "trajectory:fixture-001",
+            "parameters": {"timestep_fs": 1.0},
+            "resources": {"nodes": 1},
+            "preflight_arguments": {
+                "parameters": {"timestep_fs": 0.5},
+                "resources": {"nodes": 2},
+                "task_id": "nested-task-must-not-win",
+            },
         }
     )
 
@@ -2915,6 +2930,9 @@ def test_compute_router_project_md_prepare_normalizes_file_refs_and_preserves_lo
         "box_ref": "box:orthorhombic",
         "backend_profile_ref": "profile:openmm-local",
         "trajectory_ref": "trajectory:fixture-001",
+        "parameters": {"timestep_fs": 0.5},
+        "resources": {"nodes": 2},
+        "task_id": "md-logical-refs",
     }
 
 
@@ -2968,6 +2986,7 @@ def test_compute_router_project_md_remote_refs_stay_logical_and_unknown_backend_
         "box_ref": "box:orthorhombic",
         "backend_profile_ref": "profile:openmm-remote",
         "trajectory_ref": "trajectory:fixture-001",
+        "task_id": "remote-md-logical-refs",
     }
     assert unavailable_result["status"] == "blocked"
     assert unavailable_result["execution_allowed"] is False
@@ -3052,6 +3071,76 @@ def test_compute_router_project_ml_prepare_normalizes_local_weight_path_and_pres
     assert uri_result["status"] == "ok"
     assert uri_result["execution_allowed"] is True
     assert delegated[1]["arguments"]["weight_ref"] == "artifact://models/mace-v1"
+
+
+def test_compute_router_project_ml_prepare_preserves_parameters_resources_and_task_id(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    delegated: list[dict[str, object]] = []
+
+    def delegate_tool(**kwargs):
+        delegated.append(kwargs)
+        return router_stub_result(mcp_server, kwargs, {"status": "ok"})
+
+    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", delegate_tool)
+
+    result = mcp_server.chem_compute_project_prepare(
+        {
+            "project_root": str(project_root),
+            "task_id": "ml-project-task",
+            "engine": "ml",
+            "backend": "local",
+            "model": "mace",
+            "weight_ref": "weights/mace.pt",
+            "parameters": {"batch_size": 8},
+            "resources": {"nodes": 1},
+            "preflight_arguments": {
+                "model": "sevennet",
+                "weight_ref": "weights/sevennet.pt",
+                "parameters": {"batch_size": 4},
+                "resources": {"nodes": 2},
+                "task_id": "nested-task-must-not-win",
+            },
+        }
+    )
+
+    assert result["status"] == "ok"
+    assert delegated[0]["tool"] == "mlip_runtime_profile"
+    assert delegated[0]["arguments"]["model"] == "sevennet"
+    assert delegated[0]["arguments"]["weight_ref"] == str(
+        (project_root / "weights" / "sevennet.pt").resolve()
+    )
+    assert delegated[0]["arguments"]["parameters"] == {"batch_size": 4}
+    assert delegated[0]["arguments"]["resources"] == {"nodes": 2}
+    assert delegated[0]["arguments"]["task_id"] == "ml-project-task"
+
+
+def test_compute_router_project_ml_prepare_schema_accepts_model_and_weight_context(
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+
+    result = mcp_server.chem_compute_project_prepare(
+        {
+            "project_root": str(project_root),
+            "task_id": "ml-schema-context",
+            "engine": "ml",
+            "backend": "local",
+            "model": "mace",
+            "weight_ref": "weights/mace.pt",
+            "parameters": {"batch_size": 8},
+            "resources": {"nodes": 1},
+        }
+    )
+
+    assert result["status"] == "ok", result
+    assert result["execution_allowed"] is True
 
 
 def test_compute_router_project_ml_submit_execute_does_not_default_to_dry_run(

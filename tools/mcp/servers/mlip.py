@@ -191,10 +191,15 @@ def tools() -> list[ToolSpec]:
             input_schema=object_schema(
                 {
                     "target": {"type": "string"},
+                    "model": {"type": "string"},
+                    "weight_ref": {"type": "string"},
                     "live_probe": {"type": "boolean"},
                     "load_models": {"type": "boolean"},
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 600},
                     "dry_run": {"type": "boolean"},
+                    "parameters": {"type": "object"},
+                    "resources": {"type": "object"},
+                    "task_id": {"type": "string"},
                     "authorization_ticket": {"type": "string"},
                     "authorization_ticket_path": {"type": "string"},
                 }

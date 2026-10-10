@@ -45,6 +45,9 @@ def tools() -> list[ToolSpec]:
                     "box_ref": {"type": "string"},
                     "backend_profile_ref": {"type": "string"},
                     "trajectory_ref": {"type": "string"},
+                    "parameters": {"type": "object"},
+                    "resources": {"type": "object"},
+                    "task_id": {"type": "string"},
                 }
             ),
             handler=md_system_preflight,

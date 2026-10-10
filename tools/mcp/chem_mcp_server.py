@@ -3643,18 +3643,15 @@ def _project_facade_engine_call(
 
     if engine == "md":
         if action == "prepare":
-            tool = "md_system_preflight"
-            keys = (
-                "system_asset_ref",
-                "topology_ref",
-                "coordinate_ref",
-                "force_field_ref",
-                "box_ref",
-                "backend_profile_ref",
-                "trajectory_ref",
+            call_arguments = lifecycle_filtered_target_arguments(
+                server="md-engine",
+                tool="md_system_preflight",
+                arguments=arguments,
+                nested_key="preflight_arguments",
             )
-            call_arguments = {key: arguments[key] for key in keys if arguments.get(key)}
-            return lifecycle_delegate_tool(server="md-engine", tool=tool, arguments=call_arguments)
+            return lifecycle_delegate_tool(
+                server="md-engine", tool="md_system_preflight", arguments=call_arguments
+            )
         if action == "status":
             return lifecycle_delegate_tool(
                 server="md-engine", tool="md_engine_profile", arguments={}
@@ -3669,11 +3666,12 @@ def _project_facade_engine_call(
         }
     if engine == "ml":
         if action == "prepare":
-            call_arguments = {
-                key: arguments[key]
-                for key in ("target", "model", "weight_ref", "live_probe")
-                if arguments.get(key) is not None
-            }
+            call_arguments = lifecycle_filtered_target_arguments(
+                server="mlip",
+                tool="mlip_runtime_profile",
+                arguments=arguments,
+                nested_key="preflight_arguments",
+            )
             return lifecycle_delegate_tool(
                 server="mlip", tool="mlip_runtime_profile", arguments=call_arguments
             )
