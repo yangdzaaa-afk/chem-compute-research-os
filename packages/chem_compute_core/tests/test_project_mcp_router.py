@@ -3408,6 +3408,252 @@ def test_compute_router_project_md_analyze_blocks_local_backend_without_engine_c
     assert "md_gromacs_remote_backend_required" in result["blockers"]
 
 
+def test_compute_router_project_gaussian_analyze_parses_local_log_and_returns_feedback(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    log_path = project_root / "results" / "job.log"
+    log_path.parent.mkdir()
+    log_path.write_text("Gaussian log fixture", encoding="utf-8")
+    delegated_calls: list[dict[str, object]] = []
+
+    def fake_delegate(**kwargs):
+        delegated_calls.append(kwargs)
+        return router_stub_result(
+            mcp_server,
+            kwargs,
+            {
+                "status": "ok",
+                "parsed": {
+                    "normal_termination": True,
+                    "error_termination": False,
+                    "last_scf_energy_hartree": -40.123456,
+                    "frequencies_cm1": [120.0, 240.0],
+                    "imaginary_frequency_count": 0,
+                    "thermochemistry": {
+                        "zero_point_correction_hartree": 0.0123,
+                        "sum_electronic_thermal_gibbs_hartree": -40.1111,
+                    },
+                    "route_metadata": {
+                        "route_line": "#p B3LYP/6-31G(d) opt freq",
+                        "method": "B3LYP",
+                        "basis": "6-31G(d)",
+                        "job_keywords": ["opt", "freq"],
+                    },
+                    "failure_class": "none",
+                    "job_type": "opt_freq",
+                },
+            },
+        )
+
+    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", fake_delegate)
+
+    result = mcp_server.chem_compute_project_analyze(
+        {
+            "project_root": str(project_root),
+            "task_id": "gaussian-local-feedback",
+            "engine": "gaussian",
+            "backend": "local",
+            "log_path": "results/job.log",
+            "parser": "text_summary",
+            "execute": True,
+        }
+    )
+
+    assert result["status"] == "ok"
+    assert result["action"] == "analyze"
+    assert result["analysis_result"]["last_scf_energy_hartree"] == -40.123456
+    assert result["analysis_result"]["route_metadata"]["method"] == "B3LYP"
+    assert result["analysis_feedback"]["observations"]
+    assert result["analysis_feedback"]["experiment_correspondence"]
+    assert result["analysis_feedback"]["can_promote_to_success"] is False
+    assert result["analysis_feedback"]["publication_ready"] is False
+    assert result["can_promote_to_success"] is False
+    assert len(delegated_calls) == 1
+    assert delegated_calls[0]["server"] == "gaussian"
+    assert delegated_calls[0]["tool"] == "gaussian_parse_log_summary"
+    assert delegated_calls[0]["arguments"]["path"] == str(log_path.resolve())
+
+
+def test_compute_router_project_gaussian_analyze_blocks_log_path_escape(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    monkeypatch.setattr(
+        mcp_server,
+        "lifecycle_delegate_tool",
+        lambda **kwargs: pytest.fail("Gaussian log path escape must stop before parser call"),
+    )
+
+    result = mcp_server.chem_compute_project_analyze(
+        {
+            "project_root": str(project_root),
+            "task_id": "gaussian-path-escape",
+            "engine": "gaussian",
+            "backend": "local",
+            "log_path": str(tmp_path / "outside.log"),
+            "execute": True,
+        }
+    )
+
+    assert result["status"] == "blocked"
+    assert "log_path_outside_project" in result["blockers"]
+    assert result["can_promote_to_success"] is False
+
+
+def test_compute_router_project_gaussian_analyze_keeps_parser_warnings_non_blocking(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    log_path = project_root / "incomplete.log"
+    log_path.write_text("Gaussian incomplete fixture", encoding="utf-8")
+
+    def fake_delegate(**kwargs):
+        return router_stub_result(
+            mcp_server,
+            kwargs,
+            {
+                "status": "ok",
+                "parsed": {
+                    "normal_termination": False,
+                    "error_termination": True,
+                    "last_scf_energy_hartree": -12.0,
+                    "frequencies_cm1": [-88.0, 130.0],
+                    "imaginary_frequency_count": 1,
+                    "thermochemistry": {},
+                    "route_metadata": {"route_line": "#p HF/3-21G opt"},
+                    "failure_class": "scf_failure",
+                    "job_type": "opt",
+                },
+            },
+        )
+
+    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", fake_delegate)
+
+    result = mcp_server.chem_compute_project_analyze(
+        {
+            "project_root": str(project_root),
+            "task_id": "gaussian-warning-feedback",
+            "engine": "gaussian",
+            "backend": "local",
+            "log_path": "incomplete.log",
+            "execute": True,
+        }
+    )
+
+    assert result["status"] == "ok"
+    assert result["blockers"] == []
+    assert "gaussian_normal_termination_missing" in result["scientific_warnings"]
+    assert "imaginary_frequencies" in result["scientific_warnings"]
+    assert result["analysis_feedback"]["uncertainty"]
+    assert result["can_promote_to_success"] is False
+
+
+def test_compute_router_project_gaussian_analyze_collects_remote_log_before_parsing(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    remote_workdir = "/home/gengzi/yzw/gaussian/feedback"
+    local_dir = project_root / "results" / "gaussian-remote"
+    log_bytes = b"Gaussian remote fixture"
+    log_sha256 = hashlib.sha256(log_bytes).hexdigest()
+    call_order: list[str] = []
+
+    monkeypatch.setattr(
+        mcp_server,
+        "_project_facade_remote_lease_block",
+        lambda *args, **kwargs: None,
+    )
+    monkeypatch.setattr(
+        mcp_server,
+        "issue_project_operation_ticket",
+        lambda *args, **kwargs: {
+            "status": "authorized",
+            "ticket_path": str(tmp_path / "internal-ticket.yaml"),
+        },
+    )
+
+    def fake_delegate(**kwargs):
+        tool = str(kwargs["tool"])
+        call_order.append(tool)
+        if tool == "remote_collect_gaussian_outputs":
+            destination = local_dir / "job.log"
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(log_bytes)
+            payload = {
+                "status": "collected",
+                "artifact_manifest": {
+                    "expected": ["job.log"],
+                    "missing": [],
+                    "present": [
+                        {
+                            "name": "job.log",
+                            "path": str(destination),
+                            "local_sha256": log_sha256,
+                            "remote_sha256": log_sha256,
+                        }
+                    ],
+                },
+                "artifacts": [
+                    {
+                        "name": "job.log",
+                        "path": str(destination),
+                        "local_sha256": log_sha256,
+                        "remote_sha256": log_sha256,
+                    }
+                ],
+            }
+        else:
+            payload = {
+                "status": "ok",
+                "parsed": {
+                    "normal_termination": True,
+                    "last_scf_energy_hartree": -20.0,
+                    "frequencies_cm1": [],
+                    "imaginary_frequency_count": 0,
+                    "thermochemistry": {},
+                    "route_metadata": {"route_line": "#p HF/3-21G sp"},
+                    "failure_class": "none",
+                },
+            }
+        return router_stub_result(mcp_server, kwargs, payload)
+
+    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", fake_delegate)
+
+    result = mcp_server.chem_compute_project_analyze(
+        {
+            "project_root": str(project_root),
+            "task_id": "gaussian-remote-feedback",
+            "engine": "gaussian",
+            "backend": "remote",
+            "target": "yzw-cluster",
+            "remote_workdir": remote_workdir,
+            "gaussian_log_name": "job.log",
+            "local_dir": "results/gaussian-remote",
+            "execute": True,
+        }
+    )
+
+    assert result["status"] == "ok"
+    assert result["gaussian_collection"]["artifacts"][0]["local_sha256"] == log_sha256
+    assert result["analysis_result"]["normal_termination"] is True
+    assert result["analysis_feedback"]["possible_explanation"]
+    assert result["can_promote_to_success"] is False
+    assert call_order == ["remote_collect_gaussian_outputs", "gaussian_parse_log_summary"]
+
+
 def test_compute_router_project_md_collect_rejects_local_destination_escape(
     monkeypatch,
     tmp_path: Path,
