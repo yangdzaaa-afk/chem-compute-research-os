@@ -3911,6 +3911,192 @@ def test_compute_router_project_vasp_analyze_collects_remote_outputs_before_pars
     ]
 
 
+def test_compute_router_project_vasp_assist_analyze_reads_declared_outputs_per_file(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    remote_workdir = "/home/gengzi/yzw/vasp/assist-read"
+    local_dir = project_root / "results" / "vasp-assist"
+    outcar_bytes = b"OUTCAR assist fixture"
+    outcar_sha256 = hashlib.sha256(outcar_bytes).hexdigest()
+    transfer_calls: list[dict[str, object]] = []
+    resolved_paths: list[str] = []
+
+    def fail_lease(*args, **kwargs):
+        pytest.fail("assist VASP analysis must not require a project lease")
+
+    def fail_ticket(*args, **kwargs):
+        pytest.fail("assist VASP analysis must not issue an authorization ticket")
+
+    def fake_resolve(target, path, *, timeout_seconds=120, scan_descendants=True):
+        resolved_paths.append(path)
+        return {"status": "completed", "path": path}
+
+    def fake_transfer(arguments: dict[str, object]) -> dict[str, object]:
+        transfer_calls.append(arguments)
+        destination = Path(str(arguments["local_path"]))
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(outcar_bytes)
+        return {
+            "status": "completed",
+            "local_path": str(destination),
+            "resolved_remote_path": arguments["remote_path"],
+        }
+
+    def fake_checksum(arguments: dict[str, object]) -> dict[str, object]:
+        return {
+            "status": "completed",
+            "stdout": f"{outcar_sha256}  {arguments['path']}\n",
+        }
+
+    def fake_delegate(**kwargs):
+        assert kwargs["tool"] == "vasp_diagnose_convergence"
+        return router_stub_result(
+            mcp_server,
+            kwargs,
+            {
+                "status": "ok",
+                "failure_class": "converged",
+                "convergence": {"status": "converged", "mode": "ionic"},
+                "outcar_summary": {
+                    "completed": True,
+                    "reached_required_accuracy": True,
+                    "nelm_reached": False,
+                    "error_markers": [],
+                    "max_force_ev_per_ang": 0.03,
+                    "total_energy_ev": -22.0,
+                },
+                "oszicar_summary": None,
+                "contcar_summary": None,
+            },
+        )
+
+    monkeypatch.setattr(mcp_server, "_project_facade_remote_lease_block", fail_lease)
+    monkeypatch.setattr(mcp_server, "issue_project_operation_ticket", fail_ticket)
+    monkeypatch.setattr(mcp_server, "resolve_remote_transfer_source", fake_resolve)
+    monkeypatch.setattr(mcp_server, "remote_transfer_get", fake_transfer)
+    monkeypatch.setattr(mcp_server, "remote_checksum", fake_checksum)
+    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", fake_delegate)
+
+    result = mcp_server.chem_compute_project_analyze(
+        {
+            "project_root": str(project_root),
+            "task_id": "vasp-assist-read",
+            "engine": "vasp",
+            "backend": "remote",
+            "execution_mode": "assist",
+            "target": "yzw-cluster",
+            "remote_workdir": remote_workdir,
+            "artifact_names": ["OUTCAR"],
+            "local_dir": "results/vasp-assist",
+            "execute": True,
+        }
+    )
+
+    assert result["status"] == "ok"
+    assert result["vasp_collection"]["collection_status"] == "completed"
+    assert result["vasp_collection"]["artifacts"][0]["remote_sha256"] == outcar_sha256
+    assert result["analysis_result"]["energy_ev"] == -22.0
+    assert result["can_promote_to_success"] is False
+    assert resolved_paths == [remote_workdir, f"{remote_workdir}/OUTCAR"]
+    assert len(transfer_calls) == 1
+    assert transfer_calls[0]["remote_path"] == f"{remote_workdir}/OUTCAR"
+    assert transfer_calls[0]["allowed_local_root"] == str(local_dir.resolve())
+
+
+def test_compute_router_project_vasp_controlled_analyze_keeps_authorized_archive_path(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    local_dir = project_root / "results" / "vasp-controlled"
+    remote_workdir = "/home/gengzi/yzw/vasp/controlled-read"
+    outcar_bytes = b"OUTCAR controlled fixture"
+    outcar_sha256 = hashlib.sha256(outcar_bytes).hexdigest()
+    lease_calls: list[str] = []
+    ticket_calls: list[str] = []
+    delegated_tools: list[str] = []
+
+    def fake_lease(*args, **kwargs):
+        lease_calls.append(str(kwargs["engine"]))
+        return None
+
+    def fake_ticket(*args, **kwargs):
+        ticket_calls.append(str(kwargs["action"]))
+        return {
+            "status": "authorized",
+            "ticket_path": str(tmp_path / "controlled-ticket.yaml"),
+        }
+
+    def fake_delegate(**kwargs):
+        delegated_tools.append(str(kwargs["tool"]))
+        tool = str(kwargs["tool"])
+        if tool == "remote_collect_vasp_artifacts":
+            destination = local_dir / "OUTCAR"
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(outcar_bytes)
+            payload = {
+                "status": "collected",
+                "artifacts": [
+                    {
+                        "name": "OUTCAR",
+                        "path": str(destination),
+                        "local_sha256": outcar_sha256,
+                        "remote_sha256": outcar_sha256,
+                    }
+                ],
+            }
+        else:
+            payload = {
+                "status": "ok",
+                "failure_class": "converged",
+                "convergence": {"status": "converged", "mode": "ionic"},
+                "outcar_summary": {
+                    "completed": True,
+                    "reached_required_accuracy": True,
+                    "nelm_reached": False,
+                    "error_markers": [],
+                    "max_force_ev_per_ang": 0.03,
+                    "total_energy_ev": -22.0,
+                },
+                "oszicar_summary": None,
+                "contcar_summary": None,
+            }
+        return router_stub_result(mcp_server, kwargs, payload)
+
+    monkeypatch.setattr(mcp_server, "_project_facade_remote_lease_block", fake_lease)
+    monkeypatch.setattr(mcp_server, "issue_project_operation_ticket", fake_ticket)
+    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", fake_delegate)
+
+    with mcp_server.execution_mode_scope("controlled"):
+        result = mcp_server.chem_compute_project_analyze(
+            {
+                "project_root": str(project_root),
+                "task_id": "vasp-controlled-read",
+                "engine": "vasp",
+                "backend": "remote",
+                "target": "yzw-cluster",
+                "remote_workdir": remote_workdir,
+                "artifact_names": ["OUTCAR"],
+                "local_dir": "results/vasp-controlled",
+                "execute": True,
+            }
+        )
+
+    assert result["status"] == "ok"
+    assert lease_calls == ["vasp"]
+    assert ticket_calls == ["remote_collect_vasp_artifacts"]
+    assert delegated_tools == ["remote_collect_vasp_artifacts", "vasp_diagnose_convergence"]
+    assert result["internal_authorization"]["ticket_path"].endswith("controlled-ticket.yaml")
+    assert result["vasp_collection"]["collection_status"] == "completed"
+    assert result["can_promote_to_success"] is False
+
+
 def test_compute_router_project_md_collect_rejects_local_destination_escape(
     monkeypatch,
     tmp_path: Path,
