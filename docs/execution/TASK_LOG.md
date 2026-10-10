@@ -1,5 +1,12 @@
 # Task Log
 
+## TASK-0237 远程 GROMACS 能量/MSD 分析与项目结果反馈
+
+- 状态：源码工程切片完成；本机只负责参数校验、远端路由、授权边界、结果传回、哈希核对和反馈投影，实际 GROMACS 继续调用集群已有软件，不安装本机 GROMACS/OpenMM。
+- 实现：新增项目级 `analyze` 入口以及引擎级 energy/MSD 命令模板。远端工作目录、源文件、选择项、输出名和目标资源均在传输/执行前校验；生成的 `.xvg` 只通过现有 `remote_transfer_get` 回传到项目根目录内，并绑定远端/本地 SHA-256。结果返回观察项与科学 warning，保留 `can_promote_to_success=false` 和 `publication_ready=false`。
+- 验证：`TEST-0845` 记录 MD 引擎测试 `10 passed`；项目路由完整回归 `149 passed, 1 skipped`；聚焦分析/发现性回归 `3 passed`；Ruff、格式、Python 编译和 `git diff --check` 通过。代码提交为 `d5a2653`，发现性测试契约修复提交为 `5c1e1de`。
+- 边界：本轮没有真实集群提交、取消、删除、覆盖、远端科学执行或数值结果；测试使用模拟远端命令/传输。采样充分性、PBC 正确性、热力学/扩散收敛、科学资格、claim-release 和生产晋级仍未关闭。
+
 ## TASK-0236 远程 GROMACS 结果回传与 MD 分析交接
 
 - 状态：源码工程切片完成；本机仍只负责路径校验、传输编排、哈希核对和分析交接，GROMACS 继续调用 `yzw-cluster` 上已有软件，不安装本机 GROMACS/OpenMM。
