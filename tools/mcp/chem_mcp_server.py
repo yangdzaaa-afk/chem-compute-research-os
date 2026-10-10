@@ -16,6 +16,7 @@ import sys
 import tarfile
 import tempfile
 import time
+import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -31,6 +32,13 @@ from chem_compute_core.execution_lifecycle import (
     ExecutionAttemptRecord,
     ExecutionLifecycleStage,
     lifecycle_transition_allowed,
+)
+from chem_compute_core.execution_mode import (
+    ExecutionMode,
+    active_execution_mode,
+    configured_execution_mode,
+    execution_mode_scope,
+    normalize_execution_mode,
 )
 from chem_compute_core.monitor_snapshot import MonitorSnapshotReceipt
 from chem_compute_core.text_hygiene import (
@@ -268,6 +276,7 @@ VASP_REMOTE_CLUSTER_PROXY_TOOLS = {
 _PERSISTENT_AUTHORITY_STATUS: JsonDict = {
     "status": "not_configured",
     "configured": False,
+    "execution_mode": configured_execution_mode().value,
     "configuration_source": None,
     "project_root": str(PROJECT_ROOT),
     "evidence_root": None,
@@ -303,6 +312,8 @@ def authority_configuration_status() -> JsonDict:
     """Return a safe, read-only explanation of the current authority setup."""
 
     status = dict(_PERSISTENT_AUTHORITY_STATUS)
+    status["execution_mode"] = configured_execution_mode().value
+    status["authority_required"] = configured_execution_mode() is ExecutionMode.CONTROLLED
     status["decision_resolver_configured"] = bool(configured_decision_authority_resolver())
     task_resolver = configured_task_authority_resolver()
     status["task_authority_resolver_configured"] = bool(task_resolver)
@@ -341,10 +352,12 @@ def _configure_persistent_authority_from_environment() -> JsonDict:
     configure_task_authority_resolver(None)
     database_value = os.environ.get("CHEM_COMPUTE_AUTHORITY_DB", "").strip()
     evidence_value = os.environ.get("CHEM_COMPUTE_EVIDENCE_ROOT", "").strip()
+    execution_mode = configured_execution_mode()
     configuration_source = "environment" if database_value or evidence_value else "project"
     status: JsonDict = {
         "status": "error",
         "configured": False,
+        "execution_mode": execution_mode.value,
         "configuration_source": configuration_source,
         "project_root": os.environ.get("CHEM_COMPUTE_PROJECT_ROOT", "").strip()
         or str(Path.cwd().resolve()),
@@ -359,6 +372,14 @@ def _configure_persistent_authority_from_environment() -> JsonDict:
         "process_id": os.getpid(),
         "process_started_at": _PERSISTENT_AUTHORITY_STATUS.get("process_started_at"),
     }
+    if execution_mode is not ExecutionMode.CONTROLLED:
+        status["status"] = "not_required"
+        status["next_step"] = (
+            "Assist/reproducible mode keeps persistent authority dormant; set "
+            "CHEM_COMPUTE_EXECUTION_MODE=controlled before strict execution."
+        )
+        _record_authority_configuration_status(**status)
+        return authority_configuration_status()
     _record_authority_configuration_status(**status)
     try:
         if bool(database_value) != bool(evidence_value):
@@ -479,12 +500,14 @@ async def run_sdk_mcp_server(server: str) -> None:
     ) -> mcp_types.CallToolResult | JsonDict:
         call_arguments = dict(arguments or {})
         execution_binding = call_arguments.pop("execution_binding", None)
+        execution_mode = call_arguments.pop("execution_mode", None)
         outcome = await anyio.to_thread.run_sync(
             lambda: invoke_mcp_tool(
                 server,
                 name,
                 tools,
                 call_arguments,
+                execution_mode=execution_mode,
                 execution_binding=execution_binding
                 if isinstance(execution_binding, dict)
                 else None,
@@ -539,10 +562,33 @@ def mcp_dispatch_schema(schema: JsonDict) -> JsonDict:
     return json.loads(json.dumps(schema))
 
 
-def mcp_tool_input_schema(server: str, tool: ToolSpec) -> JsonDict:
+def mcp_tool_input_schema(
+    server: str,
+    tool: ToolSpec,
+    *,
+    mode: ExecutionMode | str | None = None,
+    arguments: JsonDict | None = None,
+) -> JsonDict:
     schema = mcp_dispatch_schema(tool.input_schema)
-    if not execution_authority_required(server=server, tool=tool.name):
+    schema_mode = (
+        ExecutionMode.CONTROLLED
+        if mode is None
+        else normalize_execution_mode(mode, default=ExecutionMode.CONTROLLED)
+    )
+    controlled_required = execution_authority_required(
+        server=server, tool=tool.name, arguments=arguments, mode=schema_mode
+    )
+    strict_path = execution_authority_required(
+        server=server, tool=tool.name, arguments=arguments, mode=ExecutionMode.CONTROLLED
+    )
+    if not strict_path:
         return schema
+    properties = schema.setdefault("properties", {})
+    properties["execution_mode"] = {
+        "type": "string",
+        "enum": [item.value for item in ExecutionMode],
+        "default": schema_mode.value,
+    }
     decision_context_schema = {
         "type": "object",
         "properties": {
@@ -579,7 +625,6 @@ def mcp_tool_input_schema(server: str, tool: ToolSpec) -> JsonDict:
         "required": list(DECISION_CONTEXT_FIELDS),
         "additionalProperties": False,
     }
-    properties = schema.setdefault("properties", {})
     properties["decision_context"] = decision_context_schema
     properties["execution_binding"] = {
         "type": "object",
@@ -626,7 +671,7 @@ def mcp_tool_input_schema(server: str, tool: ToolSpec) -> JsonDict:
         "additionalProperties": False,
     }
     required = list(schema.get("required") or [])
-    if "decision_context" not in required:
+    if controlled_required and "decision_context" not in required:
         required.append("decision_context")
     schema["required"] = required
     return schema
@@ -700,7 +745,7 @@ def mcp_tool_examples(tool: ToolSpec) -> list[JsonDict]:
 
 def mcp_sdk_tool(server: str, tool: ToolSpec) -> mcp_types.Tool:
     aliases = mcp_tool_compatibility_aliases(server, tool.name)
-    input_schema = mcp_tool_input_schema(server, tool)
+    input_schema = mcp_tool_input_schema(server, tool, mode=configured_execution_mode())
     annotations = (
         mcp_types.ToolAnnotations.model_validate(tool.annotations)
         if tool.annotations is not None
@@ -723,8 +768,12 @@ def mcp_sdk_tool(server: str, tool: ToolSpec) -> mcp_types.Tool:
     )
 
 
-def mcp_tool_discovery_row(server: str, tool: ToolSpec) -> JsonDict:
-    input_schema = mcp_tool_input_schema(server, tool)
+def mcp_tool_discovery_row(
+    server: str, tool: ToolSpec, *, mode: ExecutionMode | str | None = None
+) -> JsonDict:
+    input_schema = mcp_tool_input_schema(
+        server, tool, mode=configured_execution_mode() if mode is None else mode
+    )
     return {
         "name": tool.name,
         "canonical_name": tool.name,
@@ -1295,6 +1344,7 @@ def invoke_mcp_tool(
     requested_tool: str,
     tools: dict[str, ToolSpec],
     arguments: JsonDict,
+    execution_mode: ExecutionMode | str | None = None,
     execution_binding: JsonDict | None = None,
 ) -> JsonDict:
     canonical_tool = normalize_tool_call_name(server, requested_tool, tools)
@@ -1314,16 +1364,38 @@ def invoke_mcp_tool(
             ),
         }
     tool = tools[canonical_tool]
+    try:
+        execution_mode = normalize_execution_mode(
+            arguments.get("execution_mode"), default=execution_mode or configured_execution_mode()
+        )
+    except ValueError as exc:
+        return {
+            "requested_tool": requested_tool,
+            "canonical_tool": canonical_tool,
+            "compatibility_alias_used": requested_tool != canonical_tool,
+            "handler_executed": False,
+            "call_status": "error",
+            "result_status": "failed",
+            "payload": None,
+            "error": canonical_mcp_error(
+                code="invalid_execution_mode",
+                message=str(exc),
+                details={"allowed_modes": [item.value for item in ExecutionMode]},
+            ),
+        }
     effective_decision_context = arguments.get("decision_context")
     if effective_decision_context is None:
         effective_decision_context = active_decision_context()
     validation_arguments = dict(arguments)
     if effective_decision_context is not None and "decision_context" not in validation_arguments:
         validation_arguments["decision_context"] = effective_decision_context
+    validation_arguments.pop("execution_mode", None)
     validation_schema = (
         tool.input_schema
         if internal_execution_scope_active()
-        else mcp_tool_input_schema(server, tool)
+        else mcp_tool_input_schema(
+            server, tool, mode=execution_mode, arguments=validation_arguments
+        )
     )
     schema_errors = validate_mcp_arguments(
         validation_schema,
@@ -1351,6 +1423,7 @@ def invoke_mcp_tool(
             server=server,
             tool=canonical_tool,
             arguments=arguments,
+            mode=execution_mode,
         )
         and not internal_execution_scope_active()
     ):
@@ -1379,6 +1452,7 @@ def invoke_mcp_tool(
         server=server,
         tool=canonical_tool,
         arguments=arguments,
+        mode=execution_mode,
     )
     execution_binding_generated = False
     if lifecycle_required and execution_binding is None:
@@ -1441,8 +1515,14 @@ def invoke_mcp_tool(
                 },
             )
     try:
-        with decision_authority_scope(effective_decision_context, authority_receipt):
-            payload = tool.handler(arguments)
+        with (
+            execution_mode_scope(execution_mode),
+            decision_authority_scope(effective_decision_context, authority_receipt),
+        ):
+            handler_arguments = dict(arguments)
+            if internal_execution_scope_active():
+                handler_arguments.pop("execution_mode", None)
+            payload = tool.handler(handler_arguments)
     except AuthorizationTicketRootPolicyError as exc:
         error = authorization_root_error_payload(exc)
         lifecycle_error: JsonDict | None = None
@@ -1569,6 +1649,8 @@ def mcp_invocation_envelope(
     server: str | None = None,
     requested_server: str | None = None,
     server_alias_used: str | None = None,
+    execution_mode: str | None = None,
+    run_id: str | None = None,
 ) -> JsonDict:
     call_status = str(outcome["call_status"])
     result_status = str(outcome["result_status"])
@@ -1591,6 +1673,8 @@ def mcp_invocation_envelope(
         "error": outcome["error"],
         "can_promote_to_success": False,
     }
+    envelope["execution_mode"] = execution_mode or outcome.get("execution_mode")
+    envelope["run_id"] = run_id or outcome.get("run_id") or f"run.{uuid.uuid4().hex[:16]}"
     if server is not None:
         envelope.update(
             {
@@ -1713,6 +1797,8 @@ def mcp_invocation_output_schema() -> JsonDict:
             },
             "result": {"type": ["object", "null"]},
             "error": {"type": ["object", "null"]},
+            "execution_mode": {"type": ["string", "null"]},
+            "run_id": {"type": "string"},
             "can_promote_to_success": {"type": "boolean", "const": False},
         },
         required=[
@@ -1729,6 +1815,8 @@ def mcp_invocation_output_schema() -> JsonDict:
             "result_status",
             "result",
             "error",
+            "execution_mode",
+            "run_id",
             "can_promote_to_success",
         ],
     )
@@ -1744,6 +1832,7 @@ def mcp_discovery_output_schema() -> JsonDict:
             "server_alias_used": {"type": ["string", "null"]},
             "tool_count": {"type": "integer", "minimum": 0},
             "tools": {"type": "array", "items": {"type": "object"}},
+            "execution_mode": {"type": ["string", "null"]},
             "error": {"type": ["object", "null"]},
             "can_promote_to_success": {"type": "boolean", "const": False},
         },
@@ -1755,6 +1844,7 @@ def mcp_discovery_output_schema() -> JsonDict:
             "server_alias_used",
             "tool_count",
             "tools",
+            "execution_mode",
             "error",
             "can_promote_to_success",
         ],
@@ -1777,6 +1867,11 @@ def project_facade_output_schema() -> JsonDict:
             "engine": {"type": "string"},
             "backend": {"type": ["string", "null"]},
             "workdir": {"type": ["string", "null"]},
+            "execution_mode": {
+                "type": "string",
+                "enum": [item.value for item in ExecutionMode],
+            },
+            "run_id": {"type": "string"},
             "execution_allowed": {"type": "boolean"},
             "execute_requested": {"type": "boolean"},
             "execution_performed": {"type": "boolean"},
@@ -1794,6 +1889,8 @@ def project_facade_output_schema() -> JsonDict:
             "contract_version",
             "status",
             "action",
+            "execution_mode",
+            "run_id",
             "execution_allowed",
             "execute_requested",
             "can_promote_to_success",
@@ -1844,6 +1941,11 @@ def compute_router_tools() -> list[ToolSpec]:
             input_schema=object_schema(
                 {
                     "server": {"type": "string"},
+                    "execution_mode": {
+                        "type": "string",
+                        "enum": [item.value for item in ExecutionMode],
+                        "default": ExecutionMode.ASSIST.value,
+                    },
                 },
                 required=["server"],
             ),
@@ -1875,6 +1977,11 @@ def compute_router_tools() -> list[ToolSpec]:
                     "server": {"type": "string"},
                     "tool": {"type": "string"},
                     "arguments": {"type": "object"},
+                    "execution_mode": {
+                        "type": "string",
+                        "enum": [item.value for item in ExecutionMode],
+                        "default": ExecutionMode.ASSIST.value,
+                    },
                     "decision_context": {"type": "object"},
                     "execution_binding": {
                         "type": "object",
@@ -1979,6 +2086,11 @@ def compute_router_tools() -> list[ToolSpec]:
                     "live_probe": {"type": "boolean"},
                     "preflight_arguments": {"type": "object"},
                     "execute": {"type": "boolean"},
+                    "execution_mode": {
+                        "type": "string",
+                        "enum": [item.value for item in ExecutionMode],
+                        "default": ExecutionMode.ASSIST.value,
+                    },
                 },
                 required=["task_id", "engine"],
             ),
@@ -2013,6 +2125,11 @@ def compute_router_tools() -> list[ToolSpec]:
                     "include_progress": {"type": "boolean"},
                     "manifest_path": {"type": "string"},
                     "execute": {"type": "boolean"},
+                    "execution_mode": {
+                        "type": "string",
+                        "enum": [item.value for item in ExecutionMode],
+                        "default": ExecutionMode.ASSIST.value,
+                    },
                 },
                 required=["task_id", "engine"],
             ),
@@ -2052,6 +2169,11 @@ def compute_router_tools() -> list[ToolSpec]:
                     "resources": {"type": "object"},
                     "submit_arguments": {"type": "object"},
                     "execute": {"type": "boolean"},
+                    "execution_mode": {
+                        "type": "string",
+                        "enum": [item.value for item in ExecutionMode],
+                        "default": ExecutionMode.ASSIST.value,
+                    },
                 },
                 required=["task_id", "engine"],
             ),
@@ -2092,6 +2214,11 @@ def compute_router_tools() -> list[ToolSpec]:
                     "collect_arguments": {"type": "object"},
                     "dry_run": {"type": "boolean"},
                     "execute": {"type": "boolean"},
+                    "execution_mode": {
+                        "type": "string",
+                        "enum": [item.value for item in ExecutionMode],
+                        "default": ExecutionMode.ASSIST.value,
+                    },
                 },
                 required=["task_id", "engine"],
             ),
@@ -2606,6 +2733,27 @@ def chem_compute_authority_status(arguments: JsonDict) -> JsonDict:
 def chem_compute_list_tools(arguments: JsonDict) -> JsonDict:
     raw_server = raw_compute_server_name(arguments.get("server"))
     server = normalize_compute_server_name(arguments.get("server"))
+    try:
+        execution_mode = normalize_execution_mode(
+            arguments.get("execution_mode"), default=configured_execution_mode()
+        )
+    except ValueError as exc:
+        return {
+            "contract_version": "chem.mcp.discovery.v1",
+            "status": "error",
+            "requested_server": raw_server,
+            "server": server,
+            "server_alias_used": raw_server if raw_server and raw_server != server else None,
+            "tool_count": 0,
+            "tools": [],
+            "execution_mode": None,
+            "error": canonical_mcp_error(
+                code="invalid_execution_mode",
+                message=str(exc),
+                details={"allowed_modes": [item.value for item in ExecutionMode]},
+            ),
+            "can_promote_to_success": False,
+        }
     if server not in compute_domain_servers():
         return {
             "contract_version": "chem.mcp.discovery.v1",
@@ -2615,6 +2763,7 @@ def chem_compute_list_tools(arguments: JsonDict) -> JsonDict:
             "server_alias_used": raw_server if raw_server and raw_server != server else None,
             "tool_count": 0,
             "tools": [],
+            "execution_mode": execution_mode.value,
             "error": canonical_mcp_error(
                 code="unknown_server",
                 message="The requested Chem Compute MCP server is not available.",
@@ -2625,7 +2774,10 @@ def chem_compute_list_tools(arguments: JsonDict) -> JsonDict:
             ),
             "can_promote_to_success": False,
         }
-    tools = [mcp_tool_discovery_row(server, tool) for tool in build_tools(server).values()]
+    tools = [
+        mcp_tool_discovery_row(server, tool, mode=execution_mode)
+        for tool in build_tools(server).values()
+    ]
     return {
         "contract_version": "chem.mcp.discovery.v1",
         "status": "ok",
@@ -2634,6 +2786,7 @@ def chem_compute_list_tools(arguments: JsonDict) -> JsonDict:
         "server_alias_used": raw_server if raw_server and raw_server != server else None,
         "tool_count": len(tools),
         "tools": tools,
+        "execution_mode": execution_mode.value,
         "error": None,
         "can_promote_to_success": False,
     }
@@ -2643,6 +2796,32 @@ def chem_compute_call_tool(arguments: JsonDict) -> JsonDict:
     raw_server = raw_compute_server_name(arguments.get("server"))
     server = normalize_compute_server_name(arguments.get("server"))
     raw_tool = str(arguments.get("tool") or "").strip()
+    try:
+        execution_mode = normalize_execution_mode(
+            arguments.get("execution_mode"), default=configured_execution_mode()
+        )
+    except ValueError as exc:
+        outcome = {
+            "requested_tool": raw_tool,
+            "canonical_tool": None,
+            "compatibility_alias_used": False,
+            "handler_executed": False,
+            "call_status": "error",
+            "result_status": "failed",
+            "payload": None,
+            "error": canonical_mcp_error(
+                code="invalid_execution_mode",
+                message=str(exc),
+                details={"allowed_modes": [item.value for item in ExecutionMode]},
+            ),
+        }
+        return mcp_invocation_envelope(
+            outcome,
+            server=server,
+            requested_server=raw_server,
+            server_alias_used=None,
+            execution_mode=execution_mode.value if "execution_mode" in locals() else None,
+        )
     if server not in compute_domain_servers():
         outcome: JsonDict = {
             "requested_tool": raw_tool,
@@ -2666,6 +2845,7 @@ def chem_compute_call_tool(arguments: JsonDict) -> JsonDict:
             server=server,
             requested_server=raw_server,
             server_alias_used=raw_server if raw_server and raw_server != server else None,
+            execution_mode=execution_mode.value,
         )
     tools = build_tools(server)
     effective_decision_context = arguments.get("decision_context")
@@ -2682,7 +2862,11 @@ def chem_compute_call_tool(arguments: JsonDict) -> JsonDict:
         and execution_authority_required(
             server=server,
             tool=canonical_target_tool,
-            arguments=dict(arguments.get("arguments") or {}),
+            arguments={
+                **dict(arguments.get("arguments") or {}),
+                "execution_mode": execution_mode.value,
+            },
+            mode=execution_mode,
         )
     ):
         if active_decision_context() != effective_decision_context or authority_receipt is None:
@@ -2710,9 +2894,11 @@ def chem_compute_call_tool(arguments: JsonDict) -> JsonDict:
                 server=server,
                 requested_server=raw_server,
                 server_alias_used=raw_server if raw_server and raw_server != server else None,
+                execution_mode=execution_mode.value,
             )
     target_arguments = dict(arguments.get("arguments") or {})
     target_arguments.pop("decision_context", None)
+    target_arguments.pop("execution_mode", None)
     execution_binding = arguments.get("execution_binding")
     scope = (
         internal_execution_scope()
@@ -2725,6 +2911,7 @@ def chem_compute_call_tool(arguments: JsonDict) -> JsonDict:
             requested_tool=raw_tool,
             tools=tools,
             arguments=target_arguments,
+            execution_mode=execution_mode,
             execution_binding=execution_binding if isinstance(execution_binding, dict) else None,
         )
     return mcp_invocation_envelope(
@@ -2732,6 +2919,7 @@ def chem_compute_call_tool(arguments: JsonDict) -> JsonDict:
         server=server,
         requested_server=raw_server,
         server_alias_used=raw_server if raw_server and raw_server != server else None,
+        execution_mode=execution_mode.value,
     )
 
 
@@ -3016,12 +3204,14 @@ def lifecycle_delegate_tool(
     tool: str,
     arguments: JsonDict,
 ) -> JsonDict:
+    mode = active_execution_mode() or configured_execution_mode()
     with internal_execution_scope():
         delegated = chem_compute_call_tool(
             {
                 "server": server,
                 "tool": tool,
                 "arguments": arguments,
+                "execution_mode": mode.value,
             }
         )
     return {
@@ -4072,6 +4262,9 @@ def _project_facade_projection(
     remote_execution = result.get("remote_execution") if isinstance(result, dict) else None
     if isinstance(remote_execution, dict):
         execution_performed = execution_performed or remote_execution.get("status") == "completed"
+    mode = active_execution_mode() or configured_execution_mode()
+    extra_payload = dict(extra or {})
+    run_id = str(extra_payload.pop("run_id", "") or f"run.{mode.value}.{uuid.uuid4().hex[:16]}")
     return {
         "contract_version": PROJECT_FACADE_CONTRACT_VERSION,
         "status": status,
@@ -4081,6 +4274,8 @@ def _project_facade_projection(
         "engine": engine,
         "backend": backend,
         "workdir": str(workdir),
+        "execution_mode": mode.value,
+        "run_id": run_id,
         "execution_allowed": bool(
             execution_allowed and status not in {"blocked", "invalid", "unknown"}
         ),
@@ -4108,7 +4303,7 @@ def _project_facade_projection(
         "side_effects_executed": bool(delegated.get("side_effects_executed")),
         "mutating_side_effects_executed": bool(delegated.get("mutating_side_effects_executed")),
         "can_promote_to_success": False,
-        **(extra or {}),
+        **extra_payload,
     }
 
 

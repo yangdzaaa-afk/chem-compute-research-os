@@ -64,7 +64,7 @@ def optimize_geometry_candidate(
     calculator: Any,
 ) -> LocalModelCandidate:
     """Run an injected ASE calculator locally; no calculator resolution is implicit."""
-    request.validate_decisions()
+    request.validate_decisions(require_context=True)
     if calculator is None:
         raise ValueError("an explicit calculator instance is required")
     from ase.optimize import BFGS, FIRE, LBFGS

@@ -366,6 +366,156 @@ def test_compute_router_blocks_execution_without_persistent_decision_context() -
     assert "research_decision_package_ref" in payload["error"]["details"]["missing_fields"]
 
 
+def test_compute_router_assist_allows_local_preview_without_full_authority(monkeypatch) -> None:
+    mcp_server = load_chem_mcp_server()
+    calls: list[dict[str, object]] = []
+    tool = mcp_server.ToolSpec(
+        name="vasp_input_bundle_compile",
+        description="local preview fixture",
+        input_schema=mcp_server.object_schema({"write": {"type": "boolean"}}),
+        handler=lambda arguments: calls.append(arguments) or {"status": "preview"},
+    )
+    monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
+
+    payload = mcp_server.chem_compute_call_tool(
+        {
+            "server": "vasp",
+            "tool": tool.name,
+            "arguments": {},
+            "execution_mode": "assist",
+        }
+    )
+
+    assert payload["status"] == "ok", payload
+    assert payload["handler_executed"] is True
+    assert payload["execution_mode"] == "assist"
+    assert payload["run_id"].startswith("run.")
+    assert calls == [{}]
+
+
+def test_mcp_tool_schema_uses_assist_by_default_and_supports_controlled_override(
+    monkeypatch,
+) -> None:
+    monkeypatch.delenv("CHEM_COMPUTE_EXECUTION_MODE", raising=False)
+    mcp_server = load_chem_mcp_server()
+    tool = mcp_server.ToolSpec(
+        name="mlip_score_structure",
+        description="schema mode fixture",
+        input_schema=mcp_server.object_schema({"structure": {"type": "object"}}),
+        handler=lambda arguments: arguments,
+    )
+
+    strict_schema = mcp_server.mcp_tool_input_schema("mlip", tool)
+    assist_schema = mcp_server.mcp_tool_input_schema("mlip", tool, mode="assist")
+    controlled_schema = mcp_server.mcp_tool_input_schema("mlip", tool, mode="controlled")
+
+    assert "decision_context" in strict_schema["required"]
+    assert "decision_context" not in assist_schema.get("required", [])
+    assert "decision_context" in assist_schema.get("properties", {})
+    assert "execution_binding" in assist_schema.get("properties", {})
+    assert assist_schema["properties"]["execution_mode"]["default"] == "assist"
+    assert "decision_context" in controlled_schema["required"]
+    assert "execution_binding" in controlled_schema["properties"]
+
+
+def test_compute_router_discovery_exposes_selected_execution_mode(monkeypatch) -> None:
+    mcp_server = load_chem_mcp_server()
+    monkeypatch.delenv("CHEM_COMPUTE_EXECUTION_MODE", raising=False)
+
+    assist = mcp_server.chem_compute_list_tools({"server": "vasp"})
+    controlled = mcp_server.chem_compute_list_tools(
+        {"server": "vasp", "execution_mode": "controlled"}
+    )
+    assist_tool = next(
+        tool for tool in assist["tools"] if tool["name"] == "vasp_input_bundle_compile"
+    )
+    controlled_tool = next(
+        tool for tool in controlled["tools"] if tool["name"] == "vasp_input_bundle_compile"
+    )
+
+    assert assist["execution_mode"] == "assist"
+    assert controlled["execution_mode"] == "controlled"
+    assert "decision_context" not in assist_tool["inputSchema"].get("required", [])
+    assert "decision_context" in controlled_tool["inputSchema"]["required"]
+
+
+def test_compute_router_assist_override_works_with_controlled_process_default(monkeypatch) -> None:
+    monkeypatch.setenv("CHEM_COMPUTE_EXECUTION_MODE", "controlled")
+    mcp_server = load_chem_mcp_server()
+    calls: list[dict[str, object]] = []
+    tool = mcp_server.ToolSpec(
+        name="vasp_input_bundle_compile",
+        description="local preview fixture",
+        input_schema=mcp_server.object_schema({"write": {"type": "boolean"}}),
+        handler=lambda arguments: calls.append(arguments) or {"status": "preview"},
+    )
+    monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
+
+    payload = mcp_server.chem_compute_call_tool(
+        {
+            "server": "vasp",
+            "tool": tool.name,
+            "arguments": {},
+            "execution_mode": "assist",
+        }
+    )
+
+    assert payload["status"] == "ok", payload
+    assert payload["execution_mode"] == "assist"
+    assert calls == [{}]
+
+
+def test_compute_router_controlled_keeps_preview_on_full_authority_path(monkeypatch) -> None:
+    mcp_server = load_chem_mcp_server()
+    calls: list[dict[str, object]] = []
+    tool = mcp_server.ToolSpec(
+        name="vasp_input_bundle_compile",
+        description="local preview fixture",
+        input_schema=mcp_server.object_schema({"write": {"type": "boolean"}}),
+        handler=lambda arguments: calls.append(arguments) or {"status": "preview"},
+    )
+    monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
+
+    payload = mcp_server.chem_compute_call_tool(
+        {
+            "server": "vasp",
+            "tool": tool.name,
+            "arguments": {},
+            "execution_mode": "controlled",
+        }
+    )
+
+    assert payload["status"] == "error"
+    assert payload["handler_executed"] is False
+    assert payload["error"]["code"] == "decision_authority_required"
+    assert calls == []
+
+
+def test_compute_router_assist_cannot_turn_local_bundle_write_into_preview(monkeypatch) -> None:
+    mcp_server = load_chem_mcp_server()
+    calls: list[dict[str, object]] = []
+    tool = mcp_server.ToolSpec(
+        name="vasp_input_bundle_compile",
+        description="local preview fixture",
+        input_schema=mcp_server.object_schema({"write": {"type": "boolean"}}),
+        handler=lambda arguments: calls.append(arguments) or {"status": "compiled"},
+    )
+    monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
+
+    payload = mcp_server.chem_compute_call_tool(
+        {
+            "server": "vasp",
+            "tool": tool.name,
+            "arguments": {"write": True},
+            "execution_mode": "assist",
+        }
+    )
+
+    assert payload["status"] == "error"
+    assert payload["error"]["code"] == "decision_authority_required"
+    assert calls == []
+
+
 @pytest.mark.parametrize(
     "tool",
     ["chem_compute_real_run_parse", "chem_compute_real_run_qualify"],
@@ -379,7 +529,11 @@ def test_compute_router_blocks_parser_and_qualification_without_persistent_autho
         "compute",
         tool,
         mcp_server.build_tools("compute"),
-        {"engine": "vasp", "decision_context": _router_authority_context()},
+        {
+            "engine": "vasp",
+            "decision_context": _router_authority_context(),
+            "execution_mode": "controlled",
+        },
     )
 
     assert payload["call_status"] == "error"
@@ -396,6 +550,7 @@ def test_source_entrypoint_configures_one_persistent_authority_profile(
     evidence_root = tmp_path / "evidence"
     evidence_root.mkdir()
     authority_db = evidence_root / "authority.sqlite3"
+    monkeypatch.setenv("CHEM_COMPUTE_EXECUTION_MODE", "controlled")
     monkeypatch.setenv("CHEM_COMPUTE_AUTHORITY_DB", str(authority_db))
     monkeypatch.setenv("CHEM_COMPUTE_EVIDENCE_ROOT", str(evidence_root))
     mcp_server.configure_decision_authority_resolver(None)
@@ -433,8 +588,8 @@ def test_source_entrypoint_derives_project_scoped_authority_without_global_roots
         status = mcp_server._configure_persistent_authority_from_environment()
         resolver = execution_authority.configured_decision_authority_resolver()
         task_resolver = execution_authority.configured_task_authority_resolver()
-        assert status["status"] == "error"
-        assert status["error"]["code"] == "evidence_root_not_configured"
+        assert status["status"] == "not_required"
+        assert status["execution_mode"] == "assist"
         assert resolver is None
         assert task_resolver is None
         assert not (project / ".chem-compute").exists()
@@ -450,6 +605,7 @@ def test_source_entrypoint_keeps_partial_global_authority_configuration_fail_clo
 
     evidence_root = tmp_path / "evidence"
     evidence_root.mkdir()
+    monkeypatch.setenv("CHEM_COMPUTE_EXECUTION_MODE", "controlled")
     monkeypatch.setenv("CHEM_COMPUTE_EVIDENCE_ROOT", str(evidence_root))
     monkeypatch.delenv("CHEM_COMPUTE_AUTHORITY_DB", raising=False)
     mcp_server.configure_decision_authority_resolver(None)
@@ -484,13 +640,15 @@ def test_compute_router_exposes_read_only_authority_diagnostics(
     mcp_server.configure_task_authority_resolver(None)
     try:
         status = mcp_server._configure_persistent_authority_from_environment()
-        assert status["status"] == "error"
-        assert status["error"]["code"] == "evidence_root_not_configured"
+        assert status["status"] == "not_required"
+        assert status["execution_mode"] == "assist"
         payload = mcp_server.chem_compute_authority_status({})
         assert payload["contract_version"] == "chem.mcp.authority-status.v1"
         assert payload["configured"] is False
         assert payload["project_root"] == str(project.resolve())
         assert payload["authority_database"] is None
+        assert payload["execution_mode"] == "assist"
+        assert payload["authority_required"] is False
         assert payload["module_path"].endswith("chem_mcp_server.py")
         assert len(payload["source_sha256"]) == 64
         assert payload["runtime_version"]
@@ -1274,6 +1432,7 @@ def test_compute_router_reads_real_sqlite_authority_after_resolver_rebuild(
     try:
         monkeypatch.setenv("CHEM_COMPUTE_AUTHORITY_DB", str(database_path))
         monkeypatch.setenv("CHEM_COMPUTE_EVIDENCE_ROOT", str(evidence_root))
+        monkeypatch.setenv("CHEM_COMPUTE_EXECUTION_MODE", "controlled")
         mcp_server.configure_decision_authority_resolver(None)
         mcp_server.configure_task_authority_resolver(None)
         mcp_server._configure_persistent_authority_from_environment()

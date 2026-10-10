@@ -124,7 +124,7 @@ def run_genetic_search(
     resume_from: GeneticSearchSession | None = None,
 ) -> GeneticSearchSession:
     """Run a bounded ASE-GA candidate search; fitness is prescreen-only."""
-    request.validate_decisions()
+    request.validate_decisions(require_context=True)
     require_dependency("ase")
     require_dependency("ase-ga", "ase_ga")
     import numpy as np
@@ -133,9 +133,7 @@ def run_genetic_search(
     from ase_ga.offspring_creator import OperationSelector
     from ase_ga.standardmutations import RattleMutation
 
-    input_sha = _hash(
-        request.model_dump(mode="json", exclude={"decision_context", "generations"})
-    )
+    input_sha = _hash(request.model_dump(mode="json", exclude={"decision_context", "generations"}))
     if resume_from is not None:
         if resume_from.input_sha256 != input_sha or resume_from.request_id != request.request_id:
             raise ValueError("genetic search resume checkpoint does not match request")
@@ -158,7 +156,9 @@ def run_genetic_search(
             if item.generation == resume_from.current_generation
         ]
         population_ids = [
-            item.candidate_id for item in records if item.generation == resume_from.current_generation
+            item.candidate_id
+            for item in records
+            if item.generation == resume_from.current_generation
         ]
         next_index = len(records)
         start_generation = resume_from.current_generation + 1
@@ -224,7 +224,9 @@ def run_genetic_search(
         new_population: list[Atoms] = []
         new_ids: list[str] = []
         for child, parent_ids, description in children[: request.population_size]:
-            snapshot = snapshot_from_ase(child, structure_id=f"{request.request_id}.ga-{next_index:05d}")
+            snapshot = snapshot_from_ase(
+                child, structure_id=f"{request.request_id}.ga-{next_index:05d}"
+            )
             record = _record(
                 request,
                 snapshot,
@@ -242,9 +244,10 @@ def run_genetic_search(
             zip(new_population, new_ids, strict=True)
         )
         combined.sort(key=lambda item: _fitness_for_id(records, item[1]))
-        population, population_ids = [item[0] for item in combined[: request.population_size]], [
-            item[1] for item in combined[: request.population_size]
-        ]
+        population, population_ids = (
+            [item[0] for item in combined[: request.population_size]],
+            [item[1] for item in combined[: request.population_size]],
+        )
 
     state = rng.get_state()
     provisional = GeneticSearchSession(
@@ -253,7 +256,13 @@ def run_genetic_search(
         input_sha256=input_sha,
         current_generation=request.generations,
         random_seed=request.random_seed,
-        rng_state=(state[0], tuple(int(v) for v in state[1]), int(state[2]), int(state[3]), float(state[4])),
+        rng_state=(
+            state[0],
+            tuple(int(v) for v in state[1]),
+            int(state[2]),
+            int(state[3]),
+            float(state[4]),
+        ),
         candidates=tuple(records),
         algorithm_version=f"ase-ga {dependency_version('ase-ga')}; ase {dependency_version('ase')}",
         model_provenance={
@@ -268,7 +277,9 @@ def run_genetic_search(
     )
     payload = provisional.model_dump(mode="json")
     payload["checkpoint_sha256"] = ""
-    digest = hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    digest = hashlib.sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
     return provisional.model_copy(update={"checkpoint_sha256": digest})
 
 

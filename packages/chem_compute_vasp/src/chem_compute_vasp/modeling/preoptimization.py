@@ -119,7 +119,7 @@ def preoptimize_candidates(
     *,
     backend: PreoptimizationBackend,
 ) -> tuple[PreoptimizationRecord, ...]:
-    request.validate_decisions()
+    request.validate_decisions(require_context=True)
     if backend is None:
         raise ValueError("an explicit preoptimization backend is required")
     records = tuple(
@@ -176,6 +176,8 @@ def build_vasp_reevaluation_rendering_request(
         canonical_object_id=canonical_object_id,
     )
     context = record.decision_context
+    if context is None:
+        raise ValueError("VASP reevaluation requires a bound decision_context")
     context.require_decision_consumption(EngineFamily.VASP)
     return VaspInputRenderingRequest(
         render_id=render_id,
@@ -213,6 +215,8 @@ def build_vasp_reevaluation_handoff(
     preflight_passed: bool = False,
 ) -> VaspReevaluationHandoff:
     context = record.decision_context
+    if context is None:
+        raise ValueError("VASP reevaluation handoff requires a bound decision_context")
     context.require_decision_consumption(EngineFamily.VASP)
     context.validate_engine_bindings(
         research_decision_package_ref=research_decision_package_ref,

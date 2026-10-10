@@ -7,9 +7,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from chem_compute_core.execution_mode import ExecutionMode, active_execution_mode
 from chem_mcp_shared import (
+    REMOTE_DEFAULT_TARGET,
+    REMOTE_PROFILE_ID,
     JsonDict,
     ToolSpec,
+    normalize_remote_target,
     object_schema,
     optional_string,
     quote_linux,
@@ -755,6 +759,12 @@ def _validate_mlip_authorization(
 def _mlip_authorization_block(
     arguments: JsonDict, *, action: str, side_effect_level: str, remote_paths: list[str]
 ) -> JsonDict | None:
+    mode = active_execution_mode()
+    if side_effect_level == "P3_remote_read" and mode in {
+        ExecutionMode.ASSIST,
+        ExecutionMode.REPRODUCIBLE,
+    }:
+        return None
     authorization = _validate_mlip_authorization(
         arguments, action=action, remote_paths=remote_paths
     )
@@ -832,6 +842,7 @@ def _run_mlip_remote_command(
     side_effect_level: str,
     selection: JsonDict | None,
 ) -> JsonDict:
+    mode = active_execution_mode()
     remote_paths = _mlip_requested_paths(arguments)
     path_check = _validate_mlip_paths(remote_paths)
     guard_lines = [
@@ -859,6 +870,20 @@ def _run_mlip_remote_command(
             }
         )
         return path_check
+    if mode in {ExecutionMode.ASSIST, ExecutionMode.REPRODUCIBLE}:
+        assist_check = _validate_assist_remote_score_request(
+            arguments=arguments, tool_id=tool_id, side_effect_level=side_effect_level
+        )
+        if assist_check:
+            assist_check.update(
+                {
+                    "command_preview": guarded_command,
+                    "selection": selection,
+                    "evidence_boundary": EVIDENCE_BOUNDARY,
+                    "can_promote_to_success": False,
+                }
+            )
+            return assist_check
     if arguments.get("dry_run"):
         return {
             "status": "dry_run",
@@ -888,6 +913,37 @@ def _run_mlip_remote_command(
         side_effect_level=side_effect_level,
     )
     return _wrap_remote_result(result, selection)
+
+
+def _validate_assist_remote_score_request(
+    *, arguments: JsonDict, tool_id: str, side_effect_level: str
+) -> JsonDict | None:
+    if tool_id != "mlip_score_structure" or side_effect_level != "P3_remote_read":
+        return {
+            "status": "BLOCK",
+            "failure_class": "controlled_mode_required",
+            "blockers": ["execution_mode_requires_controlled"],
+            "tool_id": tool_id,
+            "side_effect_level": side_effect_level,
+        }
+    requested_target = optional_string(arguments.get("target"))
+    normalized_target = normalize_remote_target(requested_target)
+    allowed_targets = {
+        normalize_remote_target(None),
+        normalize_remote_target(REMOTE_DEFAULT_TARGET),
+        normalize_remote_target(REMOTE_PROFILE_ID),
+    }
+    if normalized_target not in allowed_targets:
+        return {
+            "status": "BLOCK",
+            "failure_class": "remote_target_not_allowed_for_assist",
+            "blockers": ["assist_remote_target_not_allowed"],
+            "target": normalized_target,
+            "allowed_targets": sorted(allowed_targets),
+            "tool_id": tool_id,
+            "side_effect_level": side_effect_level,
+        }
+    return None
 
 
 def _wrap_remote_result(result: JsonDict, selection: JsonDict | None) -> JsonDict:

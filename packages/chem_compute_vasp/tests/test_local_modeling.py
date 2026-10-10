@@ -289,7 +289,6 @@ def test_surface_terminations_coverage_and_defects_are_bounded_candidates() -> N
 
 
 def test_neb_interpolation_preserves_endpoints_and_image_count() -> None:
-    context = _context()
     initial = _cu_bulk()
     final = LocalStructureSnapshot.from_payload(
         structure_id="cu-final",
@@ -300,7 +299,6 @@ def test_neb_interpolation_preserves_endpoints_and_image_count() -> None:
     images = interpolate_neb_candidates(
         NebInterpolationRequest(
             request_id="neb-1",
-            decision_context=context,
             initial_structure=initial,
             final_structure=final,
             intermediate_image_count=3,
@@ -308,6 +306,11 @@ def test_neb_interpolation_preserves_endpoints_and_image_count() -> None:
     )
     assert len(images) == 3
     assert all(item.structure.species == ("Cu",) for item in images)
+    assert images[0].decision_context is None
+    assert (
+        "exploratory_structure_result_not_bound_to_scientific_decision_context"
+        in images[0].warnings
+    )
     assert images[0].structure.fractional_coordinates[0][0] == pytest.approx(0.025)
 
 
@@ -337,16 +340,19 @@ def test_neb_local_optimization_requires_explicit_calculator() -> None:
     assert result[0].metadata["calculator_ref"] == "ase.EMT"
 
 
-def test_modeling_requires_resolved_four_decision_context() -> None:
-    with pytest.raises(ValueError, match="decision_context"):
-        SlabModelingRequest(
-            request_id="missing-context",
-            decision_context=None,
-            source_structure=_cu_bulk(),
-            miller_index=(1, 0, 0),
-            min_slab_size_angstrom=4,
-            min_vacuum_size_angstrom=10,
-        )
+def test_modeling_allows_unbound_local_exploration() -> None:
+    request = SlabModelingRequest(
+        request_id="missing-context",
+        source_structure=_cu_bulk(),
+        miller_index=(1, 0, 0),
+        min_slab_size_angstrom=4,
+        min_vacuum_size_angstrom=10,
+    )
+    result = build_slab_candidate(request)
+    assert result.decision_context is None
+    assert (
+        "exploratory_structure_result_not_bound_to_scientific_decision_context" in result.warnings
+    )
 
 
 def test_elastic_strain_candidates_and_phonon_dependency_gate() -> None:

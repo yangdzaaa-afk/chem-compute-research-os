@@ -13,6 +13,12 @@ from contextvars import ContextVar
 from copy import deepcopy
 from typing import Any
 
+from chem_compute_core.execution_mode import (
+    ExecutionMode,
+    configured_execution_mode,
+    normalize_execution_mode,
+)
+
 JsonDict = dict[str, Any]
 
 DECISION_CONTEXT_FIELDS = (
@@ -160,6 +166,32 @@ _EXECUTION_MARKERS = (
     "run_tool",
     "run_python_env",
 )
+_ASSIST_CAPABLE_TOOL_NAMES = frozenset(
+    {
+        # Local previews and result interpretation do not create a scheduler
+        # job or a publication claim.
+        "chem_compute_real_run_parse",
+        "chem_compute_real_run_qualify",
+        "vasp_input_bundle_compile",
+        "mlip_score_structure",
+        # Pure local structure candidate generation and analysis.  These
+        # return engineering-validation output and do not materialize or
+        # submit a VASP calculation.
+        "vasp_modeling_slab_candidates",
+        "vasp_modeling_adsorption_sites",
+        "vasp_modeling_adsorbate_candidates",
+        "vasp_modeling_supercell",
+        "vasp_modeling_defect_candidates",
+        "vasp_modeling_neb_interpolate",
+        "vasp_modeling_phonon_displacements",
+        "vasp_modeling_phonon_analyze",
+        "vasp_modeling_elastic_strains",
+        "vasp_modeling_elastic_analyze",
+        "vasp_modeling_defect_formation_energy",
+        "vasp_modeling_pyxtal_candidates",
+        "vasp_modeling_rank_candidates",
+    }
+)
 _READ_ONLY_TOOL_NAMES = frozenset({"ml_train_profile", "vasp_restart_plan", "prepare_vasp_restart"})
 _READ_ONLY_MARKERS = (
     "profile",
@@ -186,12 +218,32 @@ _READ_ONLY_MARKERS = (
 
 
 def execution_authority_required(
-    *, server: str, tool: str, arguments: JsonDict | None = None
+    *,
+    server: str,
+    tool: str,
+    arguments: JsonDict | None = None,
+    mode: ExecutionMode | str | None = None,
 ) -> bool:
     """Return whether a call must carry the persisted authority references."""
 
     canonical_server = server.strip().lower()
     canonical_tool = tool.strip().lower()
+    try:
+        effective_mode = (
+            configured_execution_mode()
+            if mode is None
+            else normalize_execution_mode(mode, default=ExecutionMode.CONTROLLED)
+        )
+    except ValueError:
+        effective_mode = ExecutionMode.CONTROLLED
+    call_arguments = arguments if isinstance(arguments, dict) else {}
+    if (
+        effective_mode in {ExecutionMode.ASSIST, ExecutionMode.REPRODUCIBLE}
+        and canonical_tool in _ASSIST_CAPABLE_TOOL_NAMES
+    ):
+        return bool(
+            canonical_tool == "vasp_input_bundle_compile" and call_arguments.get("write") is True
+        )
     # Diagnostics and explicit dry-run previews inspect existing files only;
     # they do not cross the execution authority boundary until a caller asks
     # for a write, transfer, or submission.

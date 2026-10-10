@@ -208,3 +208,56 @@ def test_mlip_remote_operations_require_authorization_and_preview(monkeypatch: A
     assert preview["remote_execution"] is None
     assert preview["selection"]["status"] == "ok"
     assert calls == []
+
+
+def test_mlip_router_assist_allows_bounded_score_without_ticket(monkeypatch: Any) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+    from servers import mlip
+
+    calls: list[dict[str, Any]] = []
+
+    def fake_run_remote_process(**kwargs: Any) -> dict[str, Any]:
+        calls.append(kwargs)
+        return {"status": "completed", "stdout": '{"energy": -1.0}\n'}
+
+    monkeypatch.setattr(mlip, "run_remote_process", fake_run_remote_process)
+    monkeypatch.setattr(chem_mcp_server, "load_server_module", lambda _server: mlip)
+
+    payload = chem_mcp_server.chem_compute_call_tool(
+        {
+            "server": "mlip",
+            "tool": "mlip_score_structure",
+            "arguments": {
+                "structure": "/home/gengzi/apps/mlip_runtime/runs/input.cif",
+                "timeout_seconds": 30,
+            },
+            "execution_mode": "assist",
+        }
+    )
+
+    assert payload["status"] == "ok", payload
+    assert payload["execution_mode"] == "assist"
+    assert payload["result"]["status"] == "ok"
+    assert calls and calls[0]["side_effect_level"] == "P3_remote_read"
+
+
+def test_mlip_router_assist_rejects_unapproved_remote_target(monkeypatch: Any) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    payload = chem_mcp_server.chem_compute_call_tool(
+        {
+            "server": "mlip",
+            "tool": "mlip_score_structure",
+            "arguments": {
+                "structure": "/home/gengzi/apps/mlip_runtime/runs/input.cif",
+                "target": "untrusted-host",
+            },
+            "execution_mode": "assist",
+        }
+    )
+
+    assert payload["status"] == "blocked", payload
+    assert payload["result"]["status"] == "BLOCK"
+    assert payload["result"]["failure_class"] == "remote_target_not_allowed_for_assist"

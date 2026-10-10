@@ -59,7 +59,7 @@ from chem_compute_vasp.modeling import (
     run_genetic_search,
 )
 from chem_mcp_shared import JsonDict, ToolSpec
-from execution_authority import active_decision_authority_receipt
+from execution_authority import active_decision_authority_receipt, active_decision_context
 
 T = TypeVar("T")
 
@@ -70,8 +70,12 @@ def _schema(model: type[Any]) -> JsonDict:
     return model.model_json_schema()
 
 
-def _context(arguments: JsonDict) -> ScientificDecisionContext:
+def _context(arguments: JsonDict) -> ScientificDecisionContext | None:
     raw = arguments.get("decision_context")
+    if raw is None:
+        raw = active_decision_context()
+    if raw is None:
+        return None
     if not isinstance(raw, dict):
         raise ValueError("decision_context is required")
     receipt = active_decision_authority_receipt()
@@ -79,6 +83,13 @@ def _context(arguments: JsonDict) -> ScientificDecisionContext:
     if consumption is not None and "decision_consumption" not in raw:
         raw = {**raw, "decision_consumption": consumption}
     return ScientificDecisionContext.model_validate(raw)
+
+
+def _required_context(arguments: JsonDict) -> ScientificDecisionContext:
+    context = _context(arguments)
+    if context is None:
+        raise ValueError("decision_context is required for VASP re-evaluation rendering")
+    return context
 
 
 def _request(model: type[T], arguments: JsonDict, **updates: Any) -> T:
@@ -109,6 +120,10 @@ def _dump(value: Any) -> Any:
 
 def _candidate_result(operation: str, candidates: tuple[LocalModelCandidate, ...]) -> JsonDict:
     payload = [_dump(item) for item in candidates]
+    warnings = sorted({warning for item in candidates for warning in item.warnings})
+    if any(item.decision_context is None for item in candidates):
+        warnings.append("exploratory_structure_output_has_engineering_validation_ceiling")
+        warnings = sorted(set(warnings))
     return {
         "status": "ok",
         "operation": operation,
@@ -117,7 +132,7 @@ def _candidate_result(operation: str, candidates: tuple[LocalModelCandidate, ...
         "input_sha256": _hash([item.input_sha256 for item in candidates]),
         "output_sha256": _hash([item.output_sha256 for item in candidates]),
         "qualification_ceiling": "engineering_validation",
-        "warnings": sorted({warning for item in candidates for warning in item.warnings}),
+        "warnings": warnings,
         "limitations": [
             "local modeling output is candidate or engineering-validation evidence",
             "MCP tool success does not establish scientific success or production readiness",
@@ -312,7 +327,7 @@ def vasp_modeling_rank_candidates(arguments: JsonDict) -> JsonDict:
 
 
 def vasp_modeling_reevaluation_render(arguments: JsonDict) -> JsonDict:
-    context = _context(arguments)
+    context = _required_context(arguments)
     record = PreoptimizationRecord.model_validate(arguments.get("record"))
     if record.decision_context.model_dump(mode="json") != context.model_dump(mode="json"):
         raise ValueError("record decision_context does not match the active authority context")

@@ -1,5 +1,13 @@
 # Task Log
 
+## TASK-0234 探索模式与严格权威链分离
+
+- 状态：源码工程切片完成；默认 `assist`，可切换 `reproducible`，`controlled` 保留完整决策、授权和生命周期门禁。
+- 实现：新增统一 execution mode resolver；普通本地预览、解析/资格投影和受限 MLIP 单结构评分不再要求 17 项决策上下文。MCP 发现默认按 `assist` 展示，可显式按 `controlled` 查看严格 schema；控制进程下的单次 `assist` 覆盖可正常生效，内部委托继承当前模式；MLIP 探索路径仍限定默认目标、受控远端根和只读评分，短松弛、批处理、写入、提交、取消、删除、shell/transfer 继续要求 controlled。另修正严格 VASP 建模调用从路由器上下文作用域回读已验证 `decision_context`，避免受控结果被错误降级为无绑定探索结果。
+- 扩展范围：本轮将本地 VASP slab、吸附位点/候选、supercell、缺陷候选、NEB interpolation、phonon/elastic 生成与分析、缺陷形成能、pyxtal 候选和候选排序纳入 `assist`/`reproducible` 的工程探索路径；geometry optimization、NEB local optimization、genetic search、preoptimization、VASP reevaluation render、物化和提交仍保留 `controlled` 门禁。
+- 验证：`TEST-0841` 记录初始模式边界回归；`TEST-0842` 重新覆盖 execution-mode、MCP router、VASP modeling、MLIP 和本地 VASP modeling，共 `181 passed, 1 skipped`；Ruff、格式、Python 编译、仓库契约和 `git diff --check` 通过。跳过项是 Windows 目录符号链接能力限制（`WinError 1`）。
+- 边界：没有真实 VASP/Gaussian/MD/ML 作业、远端写入、调度器操作、authority 数据库变更、科学结论、claim-release 或 capability promotion；`reproducible` 当前提供模式/run 标识和输出边界，完整输入/环境/日志持久化仍是后续能力任务。
+
 ## TASK-0233 Chem MCP multi-project exploratory computation usability slice
 
 - 窄修复：项目级 VASP/Gaussian 收集入口现在在 `execute=true` 且未显式指定时传递 `dry_run=false`，仍保留显式 `dry_run=true`；本地收集源目录限制在项目根内，拒绝越界、符号链接解析越界和把远端 POSIX 绝对路径当作 Windows 本地路径，远端 POSIX 路径保持原样。

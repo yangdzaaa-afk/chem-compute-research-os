@@ -69,7 +69,7 @@ def optimize_neb_path(
     calculator_factory: Callable[[], object] | None = None,
 ) -> tuple[LocalModelCandidate, ...]:
     """Locally optimize an interpolated band with an explicit ASE calculator."""
-    request.validate_decisions()
+    request.validate_decisions(require_context=True)
     if calculator is None:
         raise ValueError("an explicit calculator instance is required")
     from ase.mep import NEB

@@ -15,9 +15,17 @@ class ModelingRequestBase(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     request_id: str = Field(min_length=1)
-    decision_context: ScientificDecisionContext
+    # Local candidate generation and analysis can be exploratory.  The MCP
+    # controlled route still requires this context at the router boundary.
+    decision_context: ScientificDecisionContext | None = None
 
-    def validate_decisions(self) -> None:
+    def validate_decisions(self, *, require_context: bool = False) -> None:
+        if self.decision_context is None:
+            if require_context:
+                raise ValueError(
+                    "decision_context is required for this controlled modeling operation"
+                )
+            return
         self.decision_context.validate_engine_bindings(
             research_decision_package_ref=self.decision_context.research_decision_package_ref,
             method_decision_ref=self.decision_context.method_decision_ref,
@@ -34,7 +42,7 @@ class LocalModelCandidate(BaseModel):
     operation: str = Field(min_length=1)
     source_structure_ref: str = Field(min_length=1)
     structure: LocalStructureSnapshot
-    decision_context: ScientificDecisionContext
+    decision_context: ScientificDecisionContext | None = None
     algorithm_id: str = Field(min_length=1)
     algorithm_version: str = Field(min_length=1)
     input_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
@@ -51,7 +59,7 @@ class LocalModelCandidate(BaseModel):
         operation: str,
         source_structure_ref: str,
         structure: LocalStructureSnapshot,
-        decision_context: ScientificDecisionContext,
+        decision_context: ScientificDecisionContext | None,
         algorithm_id: str,
         algorithm_version: str,
         input_payload: dict[str, Any],
@@ -60,6 +68,11 @@ class LocalModelCandidate(BaseModel):
     ) -> LocalModelCandidate:
         input_sha256 = _hash(input_payload)
         output_sha256 = _hash(structure.payload())
+        warning_items = list(warnings)
+        if decision_context is None:
+            warning_items.append(
+                "exploratory_structure_result_not_bound_to_scientific_decision_context"
+            )
         return cls(
             candidate_id=candidate_id,
             operation=operation,
@@ -70,7 +83,7 @@ class LocalModelCandidate(BaseModel):
             algorithm_version=algorithm_version,
             input_sha256=input_sha256,
             output_sha256=output_sha256,
-            warnings=warnings,
+            warnings=tuple(dict.fromkeys(warning_items)),
             metadata={} if metadata is None else metadata,
         )
 
