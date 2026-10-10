@@ -2260,15 +2260,15 @@ def compute_router_tools() -> list[ToolSpec]:
         ToolSpec(
             name="chem_compute_project_analyze",
             description=(
-                "Run one bounded energy or MSD analysis with the cluster-provided GROMACS, "
-                "transfer the generated .xvg into the project, and return non-promoting "
-                "observations plus scientific warnings."
+                "Run one bounded MD energy/MSD analysis with cluster GROMACS or parse a "
+                "Gaussian log from the project/cluster, then return non-promoting observations "
+                "plus scientific warnings."
             ),
             input_schema=object_schema(
                 {
                     "project_root": {"type": "string", "minLength": 1},
                     "task_id": {"type": "string", "minLength": 1},
-                    "engine": {"type": "string", "const": "md"},
+                    "engine": {"type": "string", "enum": ["md", "gaussian"]},
                     "workdir": {"type": "string"},
                     "remote_workdir": {"type": "string"},
                     "tpr_path": {"type": "string"},
@@ -2276,11 +2276,14 @@ def compute_router_tools() -> list[ToolSpec]:
                     "target": {"type": "string"},
                     "module": {"type": "string"},
                     "executable": {"type": "string"},
-                    "analysis_kind": {"type": "string", "enum": ["energy", "msd"]},
+                    "analysis_kind": {"type": "string", "enum": ["energy", "msd", "log"]},
                     "analysis_source_path": {"type": "string"},
                     "analysis_output_name": {"type": "string"},
                     "analysis_selection": {"type": "string"},
                     "analysis_index_path": {"type": "string"},
+                    "log_path": {"type": "string"},
+                    "gaussian_log_name": {"type": "string"},
+                    "parser": {"type": "string"},
                     "local_dir": {"type": "string"},
                     "project_lease_path": {"type": "string"},
                     "lease_id": {"type": "string"},
@@ -3458,6 +3461,13 @@ _PROJECT_SCIENTIFIC_WARNING_CODES = frozenset(
         "mlip_out_of_domain",
         "structure_distance_risk",
         "structure_distance_warning",
+        "gaussian_normal_termination_missing",
+        "gaussian_error_termination",
+        "gaussian_failure_marker",
+        "gaussian_imaginary_frequencies",
+        "gaussian_thermochemistry_unavailable",
+        "gaussian_route_metadata_missing",
+        "gaussian_parser_warning",
     }
 )
 _PROJECT_FACADE_REFERENCE_FIELDS = (
@@ -3627,6 +3637,7 @@ def _project_facade_normalize_local_arguments(
         "remote_workdir",
         "analysis_source_path",
         "analysis_index_path",
+        "log_path",
         *_PROJECT_FACADE_REFERENCE_FIELDS,
     )
     remote_path_fields = (
@@ -3636,6 +3647,7 @@ def _project_facade_normalize_local_arguments(
                 "remote_workdir",
                 "analysis_source_path",
                 "analysis_index_path",
+                "log_path",
             }
         )
         if backend != "local"
@@ -5464,6 +5476,15 @@ def chem_compute_project_analyze(arguments: JsonDict) -> JsonDict:
             "evidence_level": "none",
             "can_promote_to_success": False,
         }
+    if engine == "gaussian":
+        return _project_facade_gaussian_analyze(
+            arguments,
+            project_root=project_root,
+            task_id=task_id,
+            workdir=workdir,
+            backend=backend,
+            execute_requested=execute_requested,
+        )
     if engine != "md":
         return _project_facade_projection(
             action="analyze",
@@ -5672,6 +5693,563 @@ def chem_compute_project_analyze(arguments: JsonDict) -> JsonDict:
         execute_requested=execute_requested,
         extra=extra or None,
     )
+
+
+def _project_facade_gaussian_analyze(
+    arguments: JsonDict,
+    *,
+    project_root: Path,
+    task_id: str,
+    workdir: Path,
+    backend: str,
+    execute_requested: bool,
+) -> JsonDict:
+    """Parse a local or collected Gaussian log without promoting scientific status."""
+
+    normalized_arguments, argument_error = _project_facade_compose_arguments(
+        arguments,
+        project_root=project_root,
+        task_id=task_id,
+        workdir=workdir,
+        backend=backend,
+        nested_key="analyze_arguments",
+    )
+    if argument_error is not None:
+        return _project_facade_projection(
+            action="analyze",
+            project_root=project_root,
+            task_id=task_id,
+            engine="gaussian",
+            workdir=workdir,
+            backend=backend,
+            delegated=argument_error,
+            execution_allowed=False,
+            execute_requested=execute_requested,
+        )
+    arguments = normalized_arguments
+    parser_name = optional_string(arguments.get("parser")) or "text_summary"
+    parser_tool, parser_backend, parser_detail = gaussian_parse_tool_selection(parser_name)
+    if parser_tool != "gaussian_parse_log_summary":
+        return _project_facade_projection(
+            action="analyze",
+            project_root=project_root,
+            task_id=task_id,
+            engine="gaussian",
+            workdir=workdir,
+            backend=backend,
+            delegated={
+                "status": "blocked",
+                "blockers": ["gaussian_log_parser_required"],
+                "supported_parsers": ["text_summary"],
+            },
+            execution_allowed=False,
+            execute_requested=execute_requested,
+        )
+
+    normalized_backend = str(backend or "local").strip().lower()
+    if normalized_backend == "local":
+        log_path_value = optional_string(arguments.get("log_path"))
+        if not log_path_value:
+            return _project_facade_projection(
+                action="analyze",
+                project_root=project_root,
+                task_id=task_id,
+                engine="gaussian",
+                workdir=workdir,
+                backend=backend,
+                delegated={
+                    "status": "blocked",
+                    "blockers": ["gaussian_log_path_required"],
+                },
+                execution_allowed=False,
+                execute_requested=execute_requested,
+            )
+        log_path = Path(log_path_value).resolve(strict=False)
+        if not log_path.is_file():
+            return _project_facade_projection(
+                action="analyze",
+                project_root=project_root,
+                task_id=task_id,
+                engine="gaussian",
+                workdir=workdir,
+                backend=backend,
+                delegated={
+                    "status": "blocked",
+                    "blockers": ["gaussian_log_missing"],
+                },
+                execution_allowed=False,
+                execute_requested=execute_requested,
+            )
+        delegated = lifecycle_delegate_tool(
+            server="gaussian",
+            tool=parser_tool,
+            arguments={
+                "path": str(log_path),
+                "max_bytes": arguments.get("max_bytes"),
+            },
+        )
+        if _project_facade_delegated_blocked(delegated):
+            return _project_facade_projection(
+                action="analyze",
+                project_root=project_root,
+                task_id=task_id,
+                engine="gaussian",
+                workdir=workdir,
+                backend=backend,
+                delegated=delegated,
+                execution_allowed=False,
+                execute_requested=execute_requested,
+            )
+        analysis_result, scientific_warnings = _project_facade_gaussian_analysis_result(
+            delegated,
+            parser_backend=parser_backend or "text_summary",
+        )
+        enriched = {
+            **delegated,
+            "result": {
+                **_project_facade_result_payload(delegated),
+                **analysis_result,
+                "scientific_warnings": scientific_warnings,
+            },
+        }
+        return _project_facade_projection(
+            action="analyze",
+            project_root=project_root,
+            task_id=task_id,
+            engine="gaussian",
+            workdir=workdir,
+            backend=backend,
+            delegated=enriched,
+            execution_allowed=True,
+            execute_requested=execute_requested,
+            extra={
+                "analysis_result": analysis_result,
+                "analysis_feedback": _project_facade_gaussian_analysis_feedback(
+                    analysis_result,
+                    scientific_warnings=scientific_warnings,
+                ),
+                "parser_backend": parser_detail or "text log summary",
+            },
+        )
+
+    if normalized_backend not in {"remote", "gaussian", "gaussian-slurm", "gaussian_slurm"}:
+        return _project_facade_projection(
+            action="analyze",
+            project_root=project_root,
+            task_id=task_id,
+            engine="gaussian",
+            workdir=workdir,
+            backend=backend,
+            delegated={
+                "status": "blocked",
+                "blockers": ["gaussian_remote_backend_required"],
+            },
+            execution_allowed=False,
+            execute_requested=execute_requested,
+        )
+
+    remote_workdir = optional_string(arguments.get("remote_workdir"))
+    log_name = optional_string(arguments.get("gaussian_log_name"))
+    blockers = ["remote_workdir_required"] if not remote_workdir else []
+    if not log_name:
+        blockers.append("gaussian_log_name_required")
+    elif (
+        invalid_remote_artifact_pattern(log_name)
+        or PurePosixPath(log_name).name != log_name
+        or not log_name.lower().endswith((".log", ".out"))
+    ):
+        blockers.append("gaussian_log_name_invalid")
+    if blockers:
+        return _project_facade_projection(
+            action="analyze",
+            project_root=project_root,
+            task_id=task_id,
+            engine="gaussian",
+            workdir=workdir,
+            backend=backend,
+            delegated={"status": "blocked", "blockers": blockers},
+            execution_allowed=False,
+            execute_requested=execute_requested,
+        )
+
+    local_dir_value = optional_string(arguments.get("local_dir")) or str(
+        project_root / ".chem-compute" / "gaussian" / task_id
+    )
+    local_dir, local_dir_error = _project_facade_resolve_local_path(
+        local_dir_value,
+        project_root=project_root,
+        field="local_dir",
+    )
+    if local_dir_error is not None or local_dir is None:
+        return _project_facade_projection(
+            action="analyze",
+            project_root=project_root,
+            task_id=task_id,
+            engine="gaussian",
+            workdir=workdir,
+            backend=backend,
+            delegated=local_dir_error or {"status": "blocked", "blockers": ["local_dir_invalid"]},
+            execution_allowed=False,
+            execute_requested=execute_requested,
+        )
+
+    remote_paths = [remote_workdir]
+    lease_block = _project_facade_remote_lease_block(
+        arguments,
+        project_root=project_root,
+        engine="gaussian",
+        operation="analyze",
+        remote_paths=remote_paths,
+    )
+    if lease_block is not None:
+        return _project_facade_projection(
+            action="analyze",
+            project_root=project_root,
+            task_id=task_id,
+            engine="gaussian",
+            workdir=workdir,
+            backend=backend,
+            delegated=lease_block,
+            execution_allowed=False,
+            execute_requested=execute_requested,
+        )
+
+    collect_arguments: JsonDict = {
+        "backend": normalized_backend,
+        "target": optional_string(arguments.get("target")),
+        "remote_workdir": remote_workdir,
+        "local_dir": str(local_dir),
+        "artifact_names": [log_name],
+        "recursive": False,
+        "timeout_seconds": arguments.get("timeout_seconds") or 600,
+        "resources": dict(arguments.get("resources") or {}),
+        "execute": execute_requested,
+    }
+    internal_authorization: JsonDict | None = None
+    if execute_requested and not optional_string(arguments.get("authorization_ticket_path")):
+        internal_authorization = issue_project_operation_ticket(
+            arguments,
+            action="remote_collect_gaussian_outputs",
+            engine="gaussian",
+            operation="analyze",
+            target=optional_string(arguments.get("target")),
+            remote_paths=remote_paths,
+            expected_artifacts=[log_name],
+            command_candidates=["remote_collect_gaussian_outputs", "gaussian_parse_log_summary"],
+        )
+        if internal_authorization.get("status") != "authorized":
+            return _project_facade_projection(
+                action="analyze",
+                project_root=project_root,
+                task_id=task_id,
+                engine="gaussian",
+                workdir=workdir,
+                backend=backend,
+                delegated={
+                    "status": "blocked",
+                    "blockers": list(
+                        internal_authorization.get("blockers") or ["project_lease_required"]
+                    ),
+                    "authorization": internal_authorization,
+                },
+                execution_allowed=False,
+                execute_requested=execute_requested,
+                extra={"internal_authorization": internal_authorization},
+            )
+        collect_arguments["authorization_ticket_path"] = internal_authorization["ticket_path"]
+    elif optional_string(arguments.get("authorization_ticket_path")):
+        collect_arguments["authorization_ticket_path"] = arguments["authorization_ticket_path"]
+
+    if not execute_requested:
+        delegated = {
+            "status": "planned",
+            "call_status": "ok",
+            "result_status": "planned",
+            "result": {
+                "status": "planned",
+                "target_tool": {
+                    "server": "remote-transfer",
+                    "tool": "remote_collect_gaussian_outputs",
+                    "arguments": collect_arguments,
+                },
+            },
+        }
+        extra = (
+            {"internal_authorization": internal_authorization} if internal_authorization else None
+        )
+        return _project_facade_projection(
+            action="analyze",
+            project_root=project_root,
+            task_id=task_id,
+            engine="gaussian",
+            workdir=workdir,
+            backend=backend,
+            delegated=delegated,
+            execution_allowed=True,
+            execute_requested=False,
+            extra=extra,
+        )
+
+    collect_delegated = lifecycle_delegate_tool(
+        server="remote-transfer",
+        tool="remote_collect_gaussian_outputs",
+        arguments=collect_arguments,
+    )
+    collection, collection_blockers = _project_facade_collect_gaussian_log(
+        collect_delegated,
+        project_root=project_root,
+        local_dir=local_dir,
+        log_name=log_name,
+        remote_workdir=remote_workdir,
+    )
+    if collection_blockers:
+        blocked = {
+            **collect_delegated,
+            "status": "blocked",
+            "result_status": "blocked",
+            "result": {
+                **_project_facade_result_payload(collect_delegated),
+                "status": "blocked",
+                "blockers": collection_blockers,
+            },
+        }
+        return _project_facade_projection(
+            action="analyze",
+            project_root=project_root,
+            task_id=task_id,
+            engine="gaussian",
+            workdir=workdir,
+            backend=backend,
+            delegated=blocked,
+            execution_allowed=False,
+            execute_requested=execute_requested,
+            extra={
+                "gaussian_collection": collection,
+                **(
+                    {"internal_authorization": internal_authorization}
+                    if internal_authorization
+                    else {}
+                ),
+            },
+        )
+
+    log_path = str(collection["artifacts"][0]["local_path"])
+    parse_delegated = lifecycle_delegate_tool(
+        server="gaussian",
+        tool=parser_tool,
+        arguments={"path": log_path, "max_bytes": arguments.get("max_bytes")},
+    )
+    if _project_facade_delegated_blocked(parse_delegated):
+        return _project_facade_projection(
+            action="analyze",
+            project_root=project_root,
+            task_id=task_id,
+            engine="gaussian",
+            workdir=workdir,
+            backend=backend,
+            delegated=parse_delegated,
+            execution_allowed=True,
+            execute_requested=execute_requested,
+            extra={
+                "gaussian_collection": collection,
+                **(
+                    {"internal_authorization": internal_authorization}
+                    if internal_authorization
+                    else {}
+                ),
+            },
+        )
+    analysis_result, scientific_warnings = _project_facade_gaussian_analysis_result(
+        parse_delegated,
+        parser_backend=parser_backend or "text_summary",
+    )
+    enriched = {
+        **parse_delegated,
+        "side_effects_executed": True,
+        "result": {
+            **_project_facade_result_payload(parse_delegated),
+            **analysis_result,
+            "scientific_warnings": scientific_warnings,
+        },
+    }
+    return _project_facade_projection(
+        action="analyze",
+        project_root=project_root,
+        task_id=task_id,
+        engine="gaussian",
+        workdir=workdir,
+        backend=backend,
+        delegated=enriched,
+        execution_allowed=True,
+        execute_requested=execute_requested,
+        extra={
+            "gaussian_collection": collection,
+            "analysis_result": analysis_result,
+            "analysis_feedback": _project_facade_gaussian_analysis_feedback(
+                analysis_result,
+                scientific_warnings=scientific_warnings,
+            ),
+            "parser_backend": parser_detail or "text log summary",
+            **(
+                {"internal_authorization": internal_authorization} if internal_authorization else {}
+            ),
+        },
+    )
+
+
+def _project_facade_collect_gaussian_log(
+    delegated: JsonDict,
+    *,
+    project_root: Path,
+    local_dir: Path,
+    log_name: str,
+    remote_workdir: str,
+) -> tuple[JsonDict, list[str]]:
+    result = _project_facade_result_payload(delegated)
+    blockers: list[str] = []
+    if delegated.get("call_status") not in {None, "ok"}:
+        blockers.append("gaussian_log_collection_failed")
+    result_status = str(result.get("status") or delegated.get("result_status") or "").lower()
+    if result_status in {"block", "blocked", "error", "failed"}:
+        blockers.append("gaussian_log_collection_failed")
+    artifacts = result.get("artifacts")
+    if not isinstance(artifacts, list):
+        manifest = result.get("artifact_manifest")
+        artifacts = manifest.get("present") if isinstance(manifest, dict) else []
+    collected: list[JsonDict] = []
+    for item in artifacts if isinstance(artifacts, list) else []:
+        if not isinstance(item, dict) or optional_string(item.get("name")) != log_name:
+            continue
+        raw_path = optional_string(item.get("local_path")) or optional_string(item.get("path"))
+        if not raw_path:
+            continue
+        path = Path(raw_path).resolve(strict=False)
+        if not path.is_relative_to(local_dir) or not path.is_relative_to(project_root):
+            blockers.append("gaussian_log_outside_project")
+            continue
+        if not path.is_file():
+            blockers.append("gaussian_log_missing_after_collection")
+            continue
+        local_sha256 = file_sha256(path)
+        for field in ("sha256", "local_sha256"):
+            declared = optional_string(item.get(field))
+            if declared and declared.lower() != local_sha256.lower():
+                blockers.append("gaussian_log_hash_mismatch")
+        remote_sha256 = optional_string(item.get("remote_sha256"))
+        if remote_sha256 and remote_sha256.lower() != local_sha256.lower():
+            blockers.append("gaussian_log_hash_mismatch")
+        collected.append(
+            {
+                "name": log_name,
+                "local_path": str(path),
+                "remote_path": posixpath.join(remote_workdir, log_name),
+                "local_sha256": local_sha256,
+                "remote_sha256": remote_sha256,
+                "size": path.stat().st_size,
+            }
+        )
+        break
+    if not collected:
+        blockers.append("gaussian_log_missing_after_collection")
+    collection_status = "completed" if not blockers else "failed"
+    return (
+        {
+            "collection_status": collection_status,
+            "expected": [log_name],
+            "missing": [] if collected else [log_name],
+            "artifacts": collected,
+            "local_dir": str(local_dir),
+            "remote_workdir": remote_workdir,
+            "hash_verification": "sha256",
+        },
+        sorted(set(blockers)),
+    )
+
+
+def _project_facade_gaussian_analysis_result(
+    delegated: JsonDict,
+    *,
+    parser_backend: str,
+) -> tuple[JsonDict, list[str]]:
+    result = _project_facade_result_payload(delegated)
+    parsed = result.get("parsed") if isinstance(result.get("parsed"), dict) else {}
+    warnings: list[str] = []
+    if not parsed:
+        warnings.append("gaussian_parser_warning")
+    if not parsed.get("normal_termination"):
+        warnings.append("gaussian_normal_termination_missing")
+    if parsed.get("error_termination"):
+        warnings.append("gaussian_error_termination")
+    failure_class = optional_string(parsed.get("failure_class"))
+    if failure_class and failure_class != "none":
+        warnings.append("gaussian_failure_marker")
+    if int(parsed.get("imaginary_frequency_count") or 0) > 0:
+        warnings.append("imaginary_frequencies")
+    thermochemistry = parsed.get("thermochemistry")
+    if isinstance(thermochemistry, dict) and not any(
+        value is not None for value in thermochemistry.values()
+    ):
+        warnings.append("gaussian_thermochemistry_unavailable")
+    route_metadata = parsed.get("route_metadata")
+    if not isinstance(route_metadata, dict) or not optional_string(
+        route_metadata.get("route_line")
+    ):
+        warnings.append("gaussian_route_metadata_missing")
+    observations: list[str] = []
+    if parsed.get("normal_termination"):
+        observations.append("gaussian_normal_termination_observed")
+    if parsed.get("last_scf_energy_hartree") is not None:
+        observations.append("gaussian_scf_energy_observed")
+    if parsed.get("frequencies_cm1"):
+        observations.append(f"gaussian_frequency_count:{len(parsed['frequencies_cm1'])}")
+    if isinstance(thermochemistry, dict) and any(
+        value is not None for value in thermochemistry.values()
+    ):
+        observations.append("gaussian_thermochemistry_fields_observed")
+    analysis_result = {
+        **parsed,
+        "parser_backend": parser_backend,
+        "parser_status": str(result.get("status") or delegated.get("result_status") or "unknown"),
+        "observations": observations,
+        "scientific_warnings": sorted(set(warnings)),
+    }
+    return analysis_result, sorted(set(warnings))
+
+
+def _project_facade_gaussian_analysis_feedback(
+    analysis_result: JsonDict,
+    *,
+    scientific_warnings: list[str],
+) -> JsonDict:
+    normal = bool(analysis_result.get("normal_termination"))
+    return {
+        "status": "observed" if normal and not scientific_warnings else "review",
+        "observations": list(analysis_result.get("observations") or []),
+        "possible_explanation": (
+            "Gaussian 日志显示了可解析的能量/频率或热化学观察; 这些观察仍取决于方法、参考态和收敛条件。"
+            if normal
+            else "Gaussian 日志未形成完整的正常终止证据, 当前只能作为不完整或失败运行的线索。"
+        ),
+        "experiment_correspondence": "可与实验能量、频率、热化学趋势或反应现象进行条件化对照。",
+        "uncertainty": sorted(
+            set(
+                [
+                    *scientific_warnings,
+                    "method_basis_and_reference_state_not_independently_reviewed",
+                    "parser_success_and_normal_termination_are_not_scientific_qualification",
+                ]
+            )
+        ),
+        "next_steps": [
+            "核对方法、基组、荷电/自旋和 route",
+            "检查 SCF/优化/频率收敛以及虚频是否符合任务目的",
+            "需要文章或正式证据时再进入热化学参考态和结果资格流程",
+        ],
+        "parser_success_is_scientific_success": False,
+        "normal_termination_is_scientific_success": False,
+        "can_promote_to_success": False,
+        "publication_ready": False,
+    }
 
 
 def _project_facade_gromacs_analysis_feedback(
