@@ -1,5 +1,12 @@
 # Task Log
 
+## TASK-0236 远程 GROMACS 结果回传与 MD 分析交接
+
+- 状态：源码工程切片完成；本机仍只负责路径校验、传输编排、哈希核对和分析交接，GROMACS 继续调用 `yzw-cluster` 上已有软件，不安装本机 GROMACS/OpenMM。
+- 实现：项目级 MD `collect` 读取引擎声明的 artifact manifest，通过现有 `remote_transfer_get` 逐文件传输到项目根目录内的本地目录；远端工作目录、文件名、目标路径、已有文件和 SHA-256 不匹配均硬阻塞。成功收集后生成 `gromacs_collection` 和 `analysis_handoff`，分类轨迹、能量、日志与最终结构，并保留采样不足、热力学收敛未评估和扩散结果未达 claim-ready 等科学 warning。
+- 验证：`TEST-0844` 记录 GROMACS/项目 facade 聚焦测试 `29 passed`；完整项目路由回归 `147 passed, 1 skipped`；Ruff、格式、Python 编译、仓库契约和 `git diff --check` 通过。代码提交为 `c2d2e58`。
+- 边界：本轮没有真实集群提交、取消、删除、覆盖或科学计算；传输测试使用模拟远端响应。收集完成不等于轨迹有效、统计收敛、科学成功、claim-release 或生产晋级。
+
 ## TASK-0235 远程 GROMACS 集群执行入口
 
 - 状态：源码工程切片完成；本机只负责参数校验、计划生成、路由、状态读取和结果清单收集，GROMACS 由 `yzw-cluster` 上现有模块和 Slurm 调用，不安装本机运行时。
