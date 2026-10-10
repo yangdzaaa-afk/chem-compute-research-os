@@ -3395,6 +3395,9 @@ _PROJECT_SCIENTIFIC_WARNING_CODES = frozenset(
         "imaginary_frequencies",
         "imaginary_mode",
         "md_sampling_insufficient",
+        "trajectory_sampling_not_qualified",
+        "thermodynamic_convergence_not_evaluated",
+        "diffusion_or_other_observable_not_claim_ready",
         "sampling_insufficient",
         "autocorrelation_insufficient",
         "uncertainty_high",
@@ -4006,6 +4009,201 @@ def _project_facade_md_gromacs_arguments(arguments: JsonDict, *, operation: str)
         "timeout_seconds": value("timeout_seconds"),
     }
     return {key: item for key, item in result.items() if item is not None}
+
+
+def _project_facade_collect_gromacs_artifacts(
+    delegated: JsonDict,
+    *,
+    arguments: JsonDict,
+    project_root: Path,
+    local_dir: Path,
+    remote_workdir: str,
+) -> tuple[JsonDict, JsonDict, JsonDict]:
+    """Transfer the engine-declared GROMACS outputs through the shared boundary."""
+
+    result = delegated.get("result") if isinstance(delegated.get("result"), dict) else {}
+    manifest = result.get("artifact_manifest") if isinstance(result, dict) else {}
+    present = manifest.get("present") if isinstance(manifest, dict) else []
+    expected = [str(item) for item in arguments.get("artifact_names") or []]
+    if not expected:
+        expected = [
+            str(item)
+            for item in (manifest.get("expected") if isinstance(manifest, dict) else []) or []
+        ]
+    if not expected:
+        expected = [
+            str(item.get("name"))
+            for item in present
+            if isinstance(item, dict) and optional_string(item.get("name"))
+        ]
+    expected_set = set(expected)
+    blockers = [
+        str(item) for item in (result.get("blockers") if isinstance(result, dict) else []) or []
+    ]
+    collected: list[JsonDict] = []
+    transfer_results: list[JsonDict] = []
+
+    if not isinstance(present, list):
+        present = []
+        blockers.append("gromacs_artifact_manifest_invalid")
+    if present:
+        local_dir.mkdir(parents=True, exist_ok=True)
+    for item in present:
+        if not isinstance(item, dict):
+            blockers.append("gromacs_artifact_manifest_invalid")
+            continue
+        name = optional_string(item.get("name"))
+        remote_path = optional_string(item.get("remote_path"))
+        remote_sha256 = optional_string(item.get("remote_sha256"))
+        if (
+            not name
+            or invalid_remote_artifact_pattern(name)
+            or PurePosixPath(name).name != name
+            or name not in expected_set
+        ):
+            blockers.append("gromacs_artifact_not_declared")
+            continue
+        if not remote_path:
+            remote_path = posixpath.join(remote_workdir, name)
+        if not remote_path_under(remote_path, remote_workdir):
+            blockers.append("gromacs_remote_artifact_outside_workdir")
+            continue
+        if not remote_sha256 or re.fullmatch(r"[0-9a-fA-F]{64}", remote_sha256) is None:
+            blockers.append("gromacs_remote_hash_invalid")
+            continue
+        local_path = (local_dir / name).resolve(strict=False)
+        if not local_path.is_relative_to(local_dir) or not local_path.is_relative_to(project_root):
+            blockers.append("gromacs_local_artifact_outside_project")
+            continue
+        if local_path.exists():
+            blockers.append("gromacs_local_artifact_exists")
+            continue
+        transfer = remote_transfer_get(
+            {
+                "target": arguments.get("target"),
+                "remote_path": remote_path,
+                "local_path": str(local_path),
+                "allowed_local_root": str(local_dir),
+                "method": "scp",
+                "create_parents": True,
+                "timeout_seconds": arguments.get("timeout_seconds") or 600,
+                "expected_outputs": [str(local_path)],
+            }
+        )
+        transfer_results.append(transfer)
+        transfer_status = str(transfer.get("status") or "").lower()
+        if transfer_status not in {"completed", "ok"} or not local_path.is_file():
+            blockers.append("gromacs_artifact_transfer_failed")
+            continue
+        local_sha256 = file_sha256(local_path)
+        if local_sha256.lower() != remote_sha256.lower():
+            blockers.append("gromacs_artifact_hash_mismatch")
+        collected.append(
+            {
+                "name": name,
+                "remote_path": remote_path,
+                "local_path": str(local_path),
+                "remote_sha256": remote_sha256.lower(),
+                "local_sha256": local_sha256,
+                "size": local_path.stat().st_size,
+                "transfer_status": transfer_status,
+            }
+        )
+
+    missing = [
+        str(item) for item in (manifest.get("missing") if isinstance(manifest, dict) else []) or []
+    ]
+    collected_names = {str(item.get("name")) for item in collected}
+    missing_expected = sorted(expected_set - collected_names)
+    for name in missing_expected:
+        if name not in missing:
+            missing.append(name)
+    if missing_expected:
+        blockers.append("gromacs_expected_artifact_missing")
+    collection_status = (
+        "completed"
+        if not blockers and len(collected) == len(expected_set)
+        else "partial"
+        if collected
+        else "failed"
+    )
+    collection = {
+        "collection_status": collection_status,
+        "expected": expected,
+        "missing": missing,
+        "artifacts": collected,
+        "transfers": transfer_results,
+        "local_dir": str(local_dir),
+        "remote_workdir": remote_workdir,
+        "hash_verification": "sha256",
+    }
+    analysis_handoff = _project_facade_gromacs_analysis_handoff(
+        collected,
+        collection_status=collection_status,
+        scientific_warnings=list(result.get("scientific_warnings") or [])
+        if isinstance(result, dict)
+        else [],
+    )
+    updated_result = {
+        **result,
+        "status": "BLOCK" if blockers else result.get("status", "ok"),
+        "blockers": sorted(set(blockers)),
+        "gromacs_collection": collection,
+        "analysis_handoff": analysis_handoff,
+        "side_effects_executed": bool(collected or transfer_results),
+    }
+    updated_delegated = {
+        **delegated,
+        "status": "blocked" if blockers else delegated.get("status", "ok"),
+        "result_status": "blocked" if blockers else delegated.get("result_status", "ok"),
+        "result": updated_result,
+        "side_effects_executed": bool(collected or transfer_results),
+        "mutating_side_effects_executed": False,
+    }
+    return updated_delegated, collection, analysis_handoff
+
+
+def _project_facade_gromacs_analysis_handoff(
+    artifacts: list[JsonDict],
+    *,
+    collection_status: str,
+    scientific_warnings: list[str],
+) -> JsonDict:
+    trajectory_paths: list[str] = []
+    energy_paths: list[str] = []
+    log_paths: list[str] = []
+    structure_paths: list[str] = []
+    for artifact in artifacts:
+        name = str(artifact.get("name") or "").lower()
+        path = str(artifact.get("local_path") or "")
+        if name.endswith((".xtc", ".trr", ".dcd")):
+            trajectory_paths.append(path)
+        elif name.endswith(".edr"):
+            energy_paths.append(path)
+        elif name.endswith((".log", ".out", ".err")):
+            log_paths.append(path)
+        elif name.endswith((".gro", ".pdb")):
+            structure_paths.append(path)
+    return {
+        "status": "ready" if trajectory_paths or energy_paths else "not_ready",
+        "collection_status": collection_status,
+        "trajectory_paths": trajectory_paths,
+        "energy_paths": energy_paths,
+        "log_paths": log_paths,
+        "structure_paths": structure_paths,
+        "next_steps": [
+            "index_collected_trajectory",
+            "summarize_collected_energy",
+            "review_sampling_and_convergence",
+        ],
+        "analysis_tools": [
+            "md_analysis_energy_table",
+            "md_analysis_diffusion_from_msd",
+        ],
+        "scientific_warnings": sorted(set(scientific_warnings)),
+        "qualification_ceiling": "engineering_validation",
+        "scientific_claims_released": False,
+    }
 
 
 def _project_facade_dry_run(arguments: JsonDict) -> bool:
@@ -4889,6 +5087,19 @@ def chem_compute_project_collect(arguments: JsonDict) -> JsonDict:
         ):
             manifest_path = optional_string(arguments.get("manifest_path"))
             remote_paths = [manifest_path] if manifest_path else []
+            if engine == "md":
+                md_remote_workdir = optional_string(arguments.get("remote_workdir"))
+                md_tpr_path = optional_string(arguments.get("tpr_path"))
+                if md_remote_workdir and md_tpr_path and not md_tpr_path.startswith("/"):
+                    md_tpr_path = posixpath.join(md_remote_workdir, md_tpr_path)
+                remote_paths.extend(
+                    path
+                    for path in (
+                        md_remote_workdir,
+                        md_tpr_path,
+                    )
+                    if path
+                )
             lease_block = _project_facade_remote_lease_block(
                 arguments,
                 project_root=project_root,
@@ -4945,11 +5156,74 @@ def chem_compute_project_collect(arguments: JsonDict) -> JsonDict:
                         extra={"internal_authorization": internal_authorization},
                     )
                 arguments["authorization_ticket_path"] = internal_authorization["ticket_path"]
+        md_local_dir: Path | None = None
+        md_remote_workdir = optional_string(arguments.get("remote_workdir"))
+        if engine == "md":
+            if backend != "local" and not md_remote_workdir and arguments.get("execute") is True:
+                return _project_facade_projection(
+                    action="collect",
+                    project_root=project_root,
+                    task_id=task_id,
+                    engine=engine,
+                    workdir=workdir,
+                    backend=backend,
+                    delegated={
+                        "status": "blocked",
+                        "blockers": ["remote_workdir_required"],
+                    },
+                    execution_allowed=False,
+                    execute_requested=arguments.get("execute") is True,
+                )
+            local_dir_value = optional_string(arguments.get("local_dir")) or str(
+                project_root / ".chem-compute" / "collected" / task_id
+            )
+            md_local_dir, local_dir_error = _project_facade_resolve_local_path(
+                local_dir_value,
+                project_root=project_root,
+                field="local_dir",
+            )
+            if local_dir_error is not None or md_local_dir is None:
+                return _project_facade_projection(
+                    action="collect",
+                    project_root=project_root,
+                    task_id=task_id,
+                    engine=engine,
+                    workdir=workdir,
+                    backend=backend,
+                    delegated=local_dir_error
+                    or {"status": "blocked", "blockers": ["local_dir_invalid"]},
+                    execution_allowed=False,
+                    execute_requested=arguments.get("execute") is True,
+                )
         engine_result = _project_facade_engine_call(
             engine=engine,
             action="collect",
             arguments=arguments,
         )
+        extra: JsonDict = {}
+        if (
+            engine == "md"
+            and backend != "local"
+            and arguments.get("execute") is True
+            and arguments.get("dry_run") is not True
+            and md_local_dir is not None
+        ):
+            engine_result, collection, analysis_handoff = _project_facade_collect_gromacs_artifacts(
+                engine_result,
+                arguments=arguments,
+                project_root=project_root,
+                local_dir=md_local_dir,
+                remote_workdir=str(md_remote_workdir or ""),
+            )
+            extra.update(
+                {
+                    "gromacs_collection": collection,
+                    "analysis_handoff": analysis_handoff,
+                    "collect_executed": bool(engine_result.get("side_effects_executed")),
+                }
+            )
+        if internal_authorization:
+            extra["internal_authorization"] = internal_authorization
         return _project_facade_projection(
             action="collect",
             project_root=project_root,
@@ -4960,11 +5234,7 @@ def chem_compute_project_collect(arguments: JsonDict) -> JsonDict:
             delegated=engine_result,
             execution_allowed=lease_block is None,
             execute_requested=arguments.get("execute") is True,
-            extra=(
-                {"internal_authorization": internal_authorization}
-                if internal_authorization
-                else None
-            ),
+            extra=extra or None,
         )
     remote_workdir = optional_string(arguments.get("remote_workdir"))
     if backend != "local" and not remote_workdir:

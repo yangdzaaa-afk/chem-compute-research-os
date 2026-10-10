@@ -3112,6 +3112,202 @@ def test_compute_router_project_facade_reports_md_and_ml_capabilities_without_fa
     assert ml_submit["can_promote_to_success"] is False
 
 
+def test_compute_router_project_md_collect_transfers_declared_artifacts_and_builds_analysis_handoff(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    transfer_calls: list[dict[str, object]] = []
+
+    monkeypatch.setattr(
+        mcp_server,
+        "_project_facade_remote_lease_block",
+        lambda *args, **kwargs: None,
+    )
+    monkeypatch.setattr(
+        mcp_server,
+        "issue_project_operation_ticket",
+        lambda *args, **kwargs: {
+            "status": "authorized",
+            "ticket_path": str(tmp_path / "internal-ticket.yaml"),
+        },
+    )
+
+    def fake_delegate(**kwargs):
+        xtc_sha256 = hashlib.sha256(b"collected:nvt.xtc").hexdigest()
+        log_sha256 = hashlib.sha256(b"collected:nvt.log").hexdigest()
+        return router_stub_result(
+            mcp_server,
+            kwargs,
+            {
+                "status": "ok",
+                "operation": "collect",
+                "artifact_manifest": {
+                    "expected": ["nvt.xtc", "nvt.log"],
+                    "missing": [],
+                    "present": [
+                        {
+                            "name": "nvt.xtc",
+                            "remote_path": "/home/gengzi/yzw/md/task-1/nvt.xtc",
+                            "remote_sha256": xtc_sha256,
+                        },
+                        {
+                            "name": "nvt.log",
+                            "remote_path": "/home/gengzi/yzw/md/task-1/nvt.log",
+                            "remote_sha256": log_sha256,
+                        },
+                    ],
+                },
+                "scientific_warnings": ["trajectory_sampling_not_qualified"],
+            },
+        )
+
+    def fake_transfer(arguments: dict[str, object]) -> dict[str, object]:
+        transfer_calls.append(arguments)
+        destination = Path(str(arguments["local_path"]))
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(b"collected:" + destination.name.encode("ascii"))
+        return {
+            "status": "completed",
+            "local_path": str(destination),
+            "resolved_remote_path": arguments["remote_path"],
+        }
+
+    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", fake_delegate)
+    monkeypatch.setattr(mcp_server, "remote_transfer_get", fake_transfer)
+
+    result = mcp_server.chem_compute_project_collect(
+        {
+            "project_root": str(project_root),
+            "task_id": "md-collect-01",
+            "engine": "md",
+            "backend": "remote",
+            "target": "yzw-cluster",
+            "remote_workdir": "/home/gengzi/yzw/md/task-1",
+            "tpr_path": "md.tpr",
+            "local_dir": "collected/md-collect-01",
+            "artifact_names": ["nvt.xtc", "nvt.log"],
+            "execute": True,
+        }
+    )
+
+    assert result["status"] == "ok"
+    assert result["side_effects_executed"] is True
+    assert len(transfer_calls) == 2
+    assert all(
+        str(call["allowed_local_root"]).startswith(str(project_root.resolve()))
+        for call in transfer_calls
+    )
+    assert result["gromacs_collection"]["collection_status"] == "completed"
+    assert result["analysis_handoff"]["trajectory_paths"]
+    assert result["scientific_warnings"] == ["trajectory_sampling_not_qualified"]
+
+
+def test_compute_router_project_md_collect_blocks_hash_mismatch_without_promotion(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+
+    monkeypatch.setattr(
+        mcp_server,
+        "_project_facade_remote_lease_block",
+        lambda *args, **kwargs: None,
+    )
+    monkeypatch.setattr(
+        mcp_server,
+        "issue_project_operation_ticket",
+        lambda *args, **kwargs: {
+            "status": "authorized",
+            "ticket_path": str(tmp_path / "internal-ticket.yaml"),
+        },
+    )
+    monkeypatch.setattr(
+        mcp_server,
+        "lifecycle_delegate_tool",
+        lambda **kwargs: router_stub_result(
+            mcp_server,
+            kwargs,
+            {
+                "status": "ok",
+                "operation": "collect",
+                "artifact_manifest": {
+                    "expected": ["nvt.xtc"],
+                    "missing": [],
+                    "present": [
+                        {
+                            "name": "nvt.xtc",
+                            "remote_path": "/home/gengzi/yzw/md/task-1/nvt.xtc",
+                            "remote_sha256": "0" * 64,
+                        }
+                    ],
+                },
+            },
+        ),
+    )
+
+    def fake_transfer(arguments: dict[str, object]) -> dict[str, object]:
+        destination = Path(str(arguments["local_path"]))
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(b"different-bytes")
+        return {"status": "completed", "local_path": str(destination)}
+
+    monkeypatch.setattr(mcp_server, "remote_transfer_get", fake_transfer)
+
+    result = mcp_server.chem_compute_project_collect(
+        {
+            "project_root": str(project_root),
+            "task_id": "md-collect-hash-mismatch",
+            "engine": "md",
+            "backend": "remote",
+            "target": "yzw-cluster",
+            "remote_workdir": "/home/gengzi/yzw/md/task-1",
+            "tpr_path": "md.tpr",
+            "artifact_names": ["nvt.xtc"],
+            "execute": True,
+        }
+    )
+
+    assert result["status"] == "blocked"
+    assert "gromacs_artifact_hash_mismatch" in result["blockers"]
+    assert result["can_promote_to_success"] is False
+
+
+def test_compute_router_project_md_collect_rejects_local_destination_escape(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    monkeypatch.setattr(
+        mcp_server,
+        "lifecycle_delegate_tool",
+        lambda **kwargs: pytest.fail("local destination escape must stop before engine call"),
+    )
+
+    result = mcp_server.chem_compute_project_collect(
+        {
+            "project_root": str(project_root),
+            "task_id": "md-collect-path-escape",
+            "engine": "md",
+            "backend": "remote",
+            "remote_workdir": "/home/gengzi/yzw/md/task-1",
+            "tpr_path": "md.tpr",
+            "local_dir": str(tmp_path / "outside"),
+            "execute": False,
+        }
+    )
+
+    assert result["status"] == "blocked"
+    assert result["execution_allowed"] is False
+    assert result["blockers"] == ["local_dir_outside_project"]
+
+
 def test_compute_router_project_md_prepare_normalizes_file_refs_and_preserves_logical_refs(
     monkeypatch,
     tmp_path: Path,
