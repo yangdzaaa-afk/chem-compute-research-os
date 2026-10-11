@@ -3104,6 +3104,8 @@ asp_final_input_materialization_preflight output is observability metadata only 
 - **批准用途**: 工程集成测试、运行器适配器验证
 - **禁止用途**: 生产科学计算、发布声明
 - **阻塞项**: 采样不足（11 帧 vs 1000+ 帧要求）
+- **普通探索入口**: `assist`/`reproducible` 可通过现有集群适配器提交一个受限单输入 `.tpr` 任务；上限为 1 节点、16 CPU、30 分钟，且不允许批处理/数组控制。该入口仍只属于工程调度边界，不改变科学资格或生产用途。
+- **边界证据**: `TEST-0851`、代码提交 `e7c972d`/`f24ba6e`；测试使用模拟调度器响应，没有真实集群提交或科学结果。
 
 #### `md.protocol.materialization`
 - **成熟度**: `integration_validated`
