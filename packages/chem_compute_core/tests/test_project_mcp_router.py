@@ -3078,6 +3078,66 @@ def test_compute_router_project_submit_requires_real_lease_for_remote_execution(
     assert result["mutating_side_effects_executed"] is False
 
 
+def test_compute_router_project_md_assist_submit_bypasses_lease_and_ticket(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    delegated: list[dict[str, object]] = []
+
+    monkeypatch.setattr(
+        mcp_server,
+        "_project_facade_remote_lease_block",
+        lambda *args, **kwargs: pytest.fail("assist short MD submit must not require a lease"),
+    )
+    monkeypatch.setattr(
+        mcp_server,
+        "issue_project_operation_ticket",
+        lambda *args, **kwargs: pytest.fail("assist short MD submit must not issue a ticket"),
+    )
+
+    def fake_delegate(**kwargs):
+        delegated.append(kwargs)
+        return router_stub_result(
+            mcp_server,
+            kwargs,
+            {
+                "status": "submitted",
+                "operation": "submit",
+                "job_id": "12345",
+                "submission_performed": True,
+                "authorization": {"status": "not_required", "mode": "assist"},
+            },
+        )
+
+    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", fake_delegate)
+
+    with mcp_server.execution_mode_scope("assist"):
+        result = mcp_server.chem_compute_project_submit(
+            {
+                "project_root": str(project_root),
+                "task_id": "md-assist-submit",
+                "engine": "md",
+                "backend": "remote",
+                "target": "yzw-cluster",
+                "remote_workdir": "/home/gengzi/yzw/md/assist-submit",
+                "tpr_path": "md.tpr",
+                "deffnm": "short-md",
+                "resources": {"nodes": 1, "cpus_per_task": 4, "walltime": "00:10:00"},
+                "execute": True,
+            }
+        )
+
+    assert result["status"] == "submitted"
+    assert result["execution_mode"] == "assist"
+    assert result["execution_allowed"] is True
+    assert result["execution_performed"] is True
+    assert "internal_authorization" not in result
+    assert delegated[0]["arguments"]["execution_mode"] == "assist"
+
+
 def test_compute_router_project_facade_reports_md_and_ml_capabilities_without_fake_success(
     tmp_path: Path,
 ) -> None:

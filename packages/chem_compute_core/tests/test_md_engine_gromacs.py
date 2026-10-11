@@ -142,6 +142,67 @@ def test_gromacs_submit_uses_engine_command_and_cluster_module(monkeypatch: Any)
     assert calls[0]["side_effect_level"] == "P5_remote_scheduler_write"
 
 
+def test_gromacs_assist_submit_uses_bounded_cluster_path_without_ticket(
+    monkeypatch: Any,
+) -> None:
+    module = load_md_engine()
+    calls: list[dict[str, Any]] = []
+
+    monkeypatch.setattr(
+        module,
+        "validate_authorization_ticket_scope",
+        lambda **_kwargs: {
+            "status": "missing",
+            "blockers": ["authorization_ticket_path_required"],
+        },
+    )
+
+    def fake_remote_process(**kwargs: Any) -> dict[str, Any]:
+        calls.append(kwargs)
+        return {"status": "completed", "stdout": "JOB_ID=12345\n", "stderr": "", "exit_code": 0}
+
+    monkeypatch.setattr(module, "run_remote_process", fake_remote_process)
+
+    with execution_mode_scope("assist"):
+        payload = module.md_engine_gromacs_run(
+            gromacs_request(
+                operation="submit",
+                execute=True,
+                resources={"nodes": 1, "cpus_per_task": 4, "walltime": "00:10:00"},
+            )
+        )
+
+    assert payload["status"] == "submitted", payload.get("blockers")
+    assert payload["authorization"]["status"] == "not_required"
+    assert payload["job_id"] == "12345"
+    assert calls and calls[0]["side_effect_level"] == "P5_remote_scheduler_write"
+
+
+def test_gromacs_assist_submit_blocks_over_cap_before_transport(monkeypatch: Any) -> None:
+    module = load_md_engine()
+    called = False
+
+    def fake_remote_process(**_kwargs: Any) -> dict[str, Any]:
+        nonlocal called
+        called = True
+        return {"status": "completed", "stdout": "JOB_ID=12345\n", "stderr": "", "exit_code": 0}
+
+    monkeypatch.setattr(module, "run_remote_process", fake_remote_process)
+
+    with execution_mode_scope("assist"):
+        payload = module.md_engine_gromacs_run(
+            gromacs_request(
+                operation="submit",
+                execute=True,
+                resources={"nodes": 1, "cpus_per_task": 4, "walltime": "01:00:00"},
+            )
+        )
+
+    assert payload["status"] == "BLOCK"
+    assert "gromacs_assist_submit_requires_controlled" in payload["blockers"]
+    assert called is False
+
+
 def test_gromacs_collect_projects_missing_artifact_as_operational_blocker(monkeypatch: Any) -> None:
     module = load_md_engine()
 
