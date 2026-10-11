@@ -823,8 +823,42 @@ def test_assist_md_project_submit_skips_authority_but_controlled_requires_it() -
             arguments={"operation": "status", "execute": True},
             mode="assist",
         )
-        is True
+        is False
     )
+
+
+def test_assist_md_engine_gromacs_read_and_analysis_operations_skip_full_authority() -> None:
+    load_chem_mcp_server()
+    execution_authority = sys.modules["execution_authority"]
+
+    for operation in ("preview", "status", "collect", "analyze"):
+        assert (
+            execution_authority.execution_authority_required(
+                server="md-engine",
+                tool="md_engine_gromacs_run",
+                arguments={"operation": operation, "execute": True},
+                mode="assist",
+            )
+            is False
+        )
+        assert (
+            execution_authority.execution_authority_required(
+                server="md-engine",
+                tool="md_engine_gromacs_run",
+                arguments={"operation": operation, "execute": True},
+                mode="reproducible",
+            )
+            is False
+        )
+        assert (
+            execution_authority.execution_authority_required(
+                server="md-engine",
+                tool="md_engine_gromacs_run",
+                arguments={"operation": operation, "execute": True},
+                mode="controlled",
+            )
+            is True
+        )
 
 
 @pytest.mark.parametrize(
