@@ -149,6 +149,7 @@ _EXECUTION_TOOL_NAMES = frozenset(
         "vasp_modeling_pyxtal_candidates",
         "vasp_modeling_genetic_search",
         "vasp_modeling_preoptimize_candidates",
+        "vasp_modeling_import_remote_mlip_relaxation",
         "vasp_modeling_rank_candidates",
         "vasp_modeling_reevaluation_render",
     }
@@ -193,6 +194,7 @@ _ASSIST_CAPABLE_TOOL_NAMES = frozenset(
         "vasp_modeling_defect_formation_energy",
         "vasp_modeling_pyxtal_candidates",
         "vasp_modeling_rank_candidates",
+        "vasp_modeling_import_remote_mlip_relaxation",
     }
 )
 _READ_ONLY_TOOL_NAMES = frozenset({"ml_train_profile", "vasp_restart_plan", "prepare_vasp_restart"})

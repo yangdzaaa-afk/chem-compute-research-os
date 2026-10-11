@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any, TypeVar
 
 from chem_compute_core.contracts import MethodProfile, ScientificDecisionContext
@@ -43,6 +44,7 @@ from chem_compute_vasp.modeling import (
     analyze_phonon_force_set,
     build_elastic_strain_candidates,
     build_phonon_displacements,
+    build_remote_mlip_preoptimization_record,
     build_supercell_candidate,
     build_vasp_reevaluation_rendering_request,
     calculate_defect_formation_energy,
@@ -314,6 +316,62 @@ def vasp_modeling_preoptimize_candidates(arguments: JsonDict) -> JsonDict:
     }
 
 
+def _confined_local_file(arguments: JsonDict, key: str) -> Path:
+    root_value = arguments.get("allowed_local_root")
+    if not isinstance(root_value, str) or not root_value.strip():
+        raise ValueError("allowed_local_root is required")
+    root = Path(root_value).expanduser().resolve(strict=True)
+    if not root.is_dir():
+        raise ValueError("allowed_local_root must be a directory")
+    value = arguments.get(key)
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{key} is required")
+    path = Path(value).expanduser()
+    if not path.is_absolute():
+        path = root / path
+    resolved = path.resolve(strict=True)
+    try:
+        resolved.relative_to(root)
+    except ValueError as exc:
+        raise ValueError(f"{key} is outside allowed_local_root") from exc
+    if not resolved.is_file():
+        raise ValueError(f"{key} must be a regular file")
+    return resolved
+
+
+def vasp_modeling_import_remote_mlip_relaxation(arguments: JsonDict) -> JsonDict:
+    """Import a transferred cluster MLIP result as a VASP candidate record."""
+
+    input_path = _confined_local_file(arguments, "input_path")
+    output_path = _confined_local_file(arguments, "output_path")
+    if input_path == output_path:
+        raise ValueError("output_path must differ from input_path")
+    source_structure = LocalStructureSnapshot.model_validate(arguments["source_structure"])
+    record = build_remote_mlip_preoptimization_record(
+        summary=arguments["summary"],
+        candidate_id=str(arguments["candidate_id"]),
+        source_structure=source_structure,
+        input_path=input_path,
+        output_path=output_path,
+        model=str(arguments["model"]),
+        model_ref=str(arguments["model_ref"]),
+        model_version=str(arguments["model_version"]),
+        model_weights_sha256=str(arguments["model_weights_sha256"]),
+        decision_context=_context(arguments),
+    )
+    return {
+        "status": "ok",
+        "operation": "remote_mlip_relaxation_import",
+        "record": _dump(record),
+        "qualification_ceiling": record.qualification_ceiling,
+        "warnings": list(record.warnings),
+        "limitations": [
+            "cluster MLIP output remains engineering prescreen evidence",
+            "VASP reevaluation requires a bound decision_context and separate input gates",
+        ],
+    }
+
+
 def vasp_modeling_rank_candidates(arguments: JsonDict) -> JsonDict:
     request = _request(CandidateRankingRequest, arguments)
     ranking = rank_candidates(request)
@@ -478,6 +536,45 @@ def vasp_modeling_tools() -> list[ToolSpec]:
             "Preoptimize existing candidates with the explicit EMT development calculator.",
             PreoptimizationRequest,
             vasp_modeling_preoptimize_candidates,
+        ),
+        ToolSpec(
+            name="vasp_modeling_import_remote_mlip_relaxation",
+            description=(
+                "Import a transferred cluster MLIP relaxation into a bounded VASP candidate record. "
+                "This reads local project-confined files only and never submits VASP."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "candidate_id": {"type": "string", "minLength": 1},
+                    "source_structure": {"type": "object"},
+                    "summary": {"type": ["object", "string"]},
+                    "input_path": {"type": "string", "minLength": 1},
+                    "output_path": {"type": "string", "minLength": 1},
+                    "allowed_local_root": {"type": "string", "minLength": 1},
+                    "model": {"type": "string", "minLength": 1},
+                    "model_ref": {"type": "string", "minLength": 1},
+                    "model_version": {"type": "string", "minLength": 1},
+                    "model_weights_sha256": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$",
+                    },
+                },
+                "required": [
+                    "candidate_id",
+                    "source_structure",
+                    "summary",
+                    "input_path",
+                    "output_path",
+                    "allowed_local_root",
+                    "model",
+                    "model_ref",
+                    "model_version",
+                    "model_weights_sha256",
+                ],
+                "additionalProperties": False,
+            },
+            handler=vasp_modeling_import_remote_mlip_relaxation,
         ),
         _spec(
             "vasp_modeling_rank_candidates",

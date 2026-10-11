@@ -177,6 +177,81 @@ def test_local_structure_candidates_allow_assist_without_decision_context() -> N
     assert payload["candidates"][0]["decision_context"] is None
 
 
+def test_assist_imports_project_confined_remote_mlip_relaxation(tmp_path) -> None:
+    _vasp_module()
+    import chem_mcp_server
+    from ase.io import write
+    from chem_compute_vasp.modeling import LocalStructureSnapshot
+    from chem_compute_vasp.modeling.adapters import snapshot_to_ase
+
+    source = LocalStructureSnapshot.from_payload(
+        structure_id="cu-bulk",
+        species=["Cu"],
+        lattice_angstrom=[[3.61, 0, 0], [0, 3.61, 0], [0, 0, 3.61]],
+        fractional_coordinates=[[0, 0, 0]],
+    )
+    input_path = tmp_path / "input.extxyz"
+    output_path = tmp_path / "relaxed.extxyz"
+    write(input_path, snapshot_to_ase(source), format="extxyz")
+    relaxed = snapshot_to_ase(source)
+    relaxed.positions[0] += [0.01, 0.0, 0.0]
+    write(output_path, relaxed, format="extxyz")
+    payload = chem_mcp_server.chem_compute_call_tool(
+        {
+            "server": "vasp",
+            "tool": "vasp_modeling_import_remote_mlip_relaxation",
+            "execution_mode": "assist",
+            "arguments": {
+                "candidate_id": "candidate-remote",
+                "source_structure": source.model_dump(mode="json"),
+                "summary": {
+                    "schema_version": "yzw_mlip_relax.v1",
+                    "status": "executed",
+                    "model": "mace",
+                    "model_ref": "mace-mp-0",
+                    "input": "/home/gengzi/apps/mlip_runtime/runs/input.extxyz",
+                    "output": "/home/gengzi/apps/mlip_runtime/runs/relaxed.extxyz",
+                    "atom_count": 1,
+                    "energy_ev": -1.25,
+                    "force_max_ev_per_ang": 0.02,
+                    "converged": True,
+                    "steps": 4,
+                    "cpu_only": True,
+                    "evidence_boundary": "MLIP prescreen only; not final DFT/scientific evidence",
+                },
+                "input_path": str(input_path),
+                "output_path": str(output_path),
+                "allowed_local_root": str(tmp_path),
+                "model": "mace",
+                "model_ref": "mace-mp-0",
+                "model_version": "mace-torch==0.3.16",
+                "model_weights_sha256": "a" * 64,
+            },
+        }
+    )
+
+    assert payload["status"] == "ok", payload
+    assert payload["result"]["record"]["decision_context"] is None
+    assert payload["result"]["qualification_ceiling"] == "engineering_validation"
+
+
+def test_controlled_remote_mlip_import_requires_decision_authority() -> None:
+    _vasp_module()
+    import chem_mcp_server
+
+    payload = chem_mcp_server.chem_compute_call_tool(
+        {
+            "server": "vasp",
+            "tool": "vasp_modeling_import_remote_mlip_relaxation",
+            "execution_mode": "controlled",
+            "arguments": {},
+        }
+    )
+    assert payload["status"] == "error"
+    assert payload["handler_executed"] is False
+    assert payload["error"]["code"] == "decision_authority_required"
+
+
 def test_controlled_local_structure_candidate_keeps_router_context() -> None:
     _vasp_module()
     from chem_compute_vasp.modeling import LocalStructureSnapshot
