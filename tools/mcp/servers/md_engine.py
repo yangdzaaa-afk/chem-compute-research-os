@@ -224,6 +224,10 @@ def md_engine_gromacs_remote_smoke(arguments: JsonDict) -> JsonDict:
 GROMACS_MAX_NODES = 4
 GROMACS_MAX_CPUS = 256
 GROMACS_MAX_WALLTIME_SECONDS = 7 * 24 * 60 * 60
+GROMACS_ASSIST_MAX_NODES = 1
+GROMACS_ASSIST_MAX_CPUS = 16
+GROMACS_ASSIST_MAX_WALLTIME_SECONDS = 30 * 60
+GROMACS_ASSIST_RESOURCE_KEYS = frozenset({"nodes", "cpus_per_task", "cpus", "walltime", "partition"})
 GROMACS_DEFAULT_ARTIFACTS = ("{deffnm}.log", "{deffnm}.edr", "{deffnm}.xtc", "{deffnm}.gro")
 GROMACS_ANALYSIS_KINDS = {"energy", "msd"}
 GROMACS_ANALYSIS_SOURCE_SUFFIXES = {
@@ -245,6 +249,11 @@ def md_engine_gromacs_run(arguments: JsonDict) -> JsonDict:
     operation = str(arguments.get("operation") or "").strip().lower()
     run_id = optional_string(arguments.get("run_id")) or f"md-gromacs-{uuid.uuid4().hex[:16]}"
     plan, blockers = _gromacs_run_plan(arguments, run_id=run_id)
+    if operation == "submit" and active_execution_mode() in {
+        ExecutionMode.ASSIST,
+        ExecutionMode.REPRODUCIBLE,
+    }:
+        blockers.extend(_gromacs_assist_submit_blockers(arguments, plan))
     if blockers:
         return md_engine_boundary_payload(
             {
@@ -313,7 +322,7 @@ def md_engine_gromacs_run(arguments: JsonDict) -> JsonDict:
         )
 
     authorization = _gromacs_authorization(arguments, plan=plan, operation="submit")
-    if authorization.get("status") != "authorized":
+    if authorization.get("status") not in {"authorized", "not_required"}:
         return md_engine_boundary_payload(
             {
                 "status": "BLOCK",
@@ -521,6 +530,31 @@ def _gromacs_resources(resources: JsonDict) -> tuple[JsonDict, list[str]]:
     )
 
 
+def _gromacs_assist_submit_blockers(arguments: JsonDict, plan: JsonDict) -> list[str]:
+    """Keep ordinary exploratory scheduler submits strictly short and single-input."""
+
+    blockers: list[str] = []
+    tpr_path = arguments.get("tpr_path")
+    if not isinstance(tpr_path, str) or not tpr_path.strip():
+        blockers.append("gromacs_assist_tpr_input_required")
+    resources = arguments.get("resources")
+    if resources is not None and not isinstance(resources, dict):
+        blockers.append("gromacs_assist_resources_invalid")
+        resources = {}
+    resources = resources or {}
+    if set(resources) - GROMACS_ASSIST_RESOURCE_KEYS:
+        blockers.append("gromacs_assist_batch_or_array_control_forbidden")
+    planned_resources = dict(plan.get("resources") or {})
+    if planned_resources.get("nodes") != GROMACS_ASSIST_MAX_NODES:
+        blockers.append("gromacs_assist_submit_requires_controlled")
+    if int(planned_resources.get("cpus_per_task") or 0) > GROMACS_ASSIST_MAX_CPUS:
+        blockers.append("gromacs_assist_submit_requires_controlled")
+    walltime_seconds = int(planned_resources.get("walltime_seconds") or 0)
+    if walltime_seconds <= 0 or walltime_seconds > GROMACS_ASSIST_MAX_WALLTIME_SECONDS:
+        blockers.append("gromacs_assist_submit_requires_controlled")
+    return sorted(set(blockers))
+
+
 def _positive_resource(value: object, *, default: int) -> int:
     try:
         parsed = int(value) if value is not None else default
@@ -588,6 +622,12 @@ def _gromacs_submit_command(plan: JsonDict) -> str:
 
 def _gromacs_authorization(arguments: JsonDict, *, plan: JsonDict, operation: str) -> JsonDict:
     mode = active_execution_mode()
+    if mode in {ExecutionMode.ASSIST, ExecutionMode.REPRODUCIBLE} and operation == "submit":
+        return {
+            "status": "not_required",
+            "mode": mode.value,
+            "reason": "bounded_short_exploration_submit",
+        }
     if mode in {ExecutionMode.ASSIST, ExecutionMode.REPRODUCIBLE} and operation in {
         "collect",
         "analyze",

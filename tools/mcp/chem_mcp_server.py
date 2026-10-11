@@ -3935,6 +3935,24 @@ def _project_facade_remote_lease_block(
     }
 
 
+def _project_facade_md_short_submit_mode(
+    arguments: JsonDict, *, engine: str, backend: str, operation: str
+) -> ExecutionMode | None:
+    """Identify the narrow MD submit path that is intentionally lease-free."""
+
+    if engine != "md" or backend == "local" or operation != "submit":
+        return None
+    if arguments.get("execute") is not True:
+        return None
+    mode = normalize_execution_mode(
+        arguments.get("execution_mode"),
+        default=active_execution_mode() or configured_execution_mode(),
+    )
+    if mode not in {ExecutionMode.ASSIST, ExecutionMode.REPRODUCIBLE}:
+        return None
+    return mode
+
+
 def _project_facade_engine_call(
     *,
     engine: str,
@@ -4156,7 +4174,8 @@ def _project_facade_md_gromacs_arguments(arguments: JsonDict, *, operation: str)
         "analysis_output_name": value("analysis_output_name"),
         "analysis_selection": value("analysis_selection"),
         "analysis_index_path": value("analysis_index_path"),
-        "execution_mode": arguments.get("execution_mode"),
+        "execution_mode": arguments.get("execution_mode")
+        or (active_execution_mode() or configured_execution_mode()).value,
     }
     return {key: item for key, item in result.items() if item is not None}
 
@@ -4648,7 +4667,7 @@ def _project_facade_projection(
     result = delegated.get("result")
     result_status = result.get("status") if isinstance(result, dict) else None
     raw_status = (
-        str(delegated.get("status") or result_status or delegated.get("result_status") or "unknown")
+        str(result_status or delegated.get("result_status") or delegated.get("status") or "unknown")
         .strip()
         .lower()
     )
@@ -4656,6 +4675,8 @@ def _project_facade_projection(
         status = "blocked"
     elif raw_status in {"planned", "skip"}:
         status = "planned"
+    elif raw_status in {"pass", "passed", "success", "completed"}:
+        status = "ok"
     else:
         status = raw_status or "unknown"
     blockers: list[str] = []
@@ -4696,6 +4717,15 @@ def _project_facade_projection(
         or delegated.get("mutating_side_effects_executed")
         or delegated.get("side_effects_executed")
     )
+    if isinstance(result, dict):
+        execution_performed = execution_performed or bool(
+            result.get("execution_performed")
+            or result.get("mutating_side_effects_executed")
+            or result.get("side_effects_executed")
+            or result.get("submission_performed")
+            or result.get("collection_performed")
+            or result.get("analysis_performed")
+        )
     remote_execution = result.get("remote_execution") if isinstance(result, dict) else None
     if isinstance(remote_execution, dict):
         execution_performed = execution_performed or remote_execution.get("status") == "completed"
@@ -5025,6 +5055,12 @@ def chem_compute_project_submit(arguments: JsonDict) -> JsonDict:
             execute_requested=arguments.get("execute") is True,
         )
     arguments = normalized_arguments
+    md_short_submit_mode = _project_facade_md_short_submit_mode(
+        arguments,
+        engine=engine,
+        backend=backend,
+        operation="submit",
+    )
     nested_submit = arguments.get("submit_arguments")
     nested_submit = nested_submit if isinstance(nested_submit, dict) else {}
     submit_remote_paths: list[str] = []
@@ -5037,13 +5073,15 @@ def chem_compute_project_submit(arguments: JsonDict) -> JsonDict:
             submit_remote_paths.append(str(value))
     if engine == "ml" and optional_string(arguments.get("manifest_path")):
         submit_remote_paths.append(str(arguments["manifest_path"]))
-    lease_block = _project_facade_remote_lease_block(
-        arguments,
-        project_root=project_root,
-        engine=engine,
-        operation="submit",
-        remote_paths=submit_remote_paths,
-    )
+    lease_block = None
+    if md_short_submit_mode is None:
+        lease_block = _project_facade_remote_lease_block(
+            arguments,
+            project_root=project_root,
+            engine=engine,
+            operation="submit",
+            remote_paths=submit_remote_paths,
+        )
     if lease_block is not None:
         return _project_facade_projection(
             action="submit",
@@ -5062,6 +5100,7 @@ def chem_compute_project_submit(arguments: JsonDict) -> JsonDict:
         and backend != "local"
         and arguments.get("execute") is True
         and not optional_string(arguments.get("authorization_ticket_path"))
+        and md_short_submit_mode is None
     ):
         md_artifacts = [str(item) for item in arguments.get("artifact_names") or []]
         internal_authorization = issue_project_operation_ticket(

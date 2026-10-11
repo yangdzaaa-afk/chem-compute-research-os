@@ -107,6 +107,27 @@ def test_gromacs_submit_requires_lightweight_ticket_before_transport(monkeypatch
     assert called is False
 
 
+def test_gromacs_controlled_submit_still_requires_ticket_before_transport(
+    monkeypatch: Any,
+) -> None:
+    module = load_md_engine()
+    called = False
+
+    def fake_remote_process(**_kwargs: Any) -> dict[str, Any]:
+        nonlocal called
+        called = True
+        return {"status": "completed", "stdout": "JOB_ID=12345\n", "stderr": "", "exit_code": 0}
+
+    monkeypatch.setattr(module, "run_remote_process", fake_remote_process)
+
+    with execution_mode_scope("controlled"):
+        payload = module.md_engine_gromacs_run(gromacs_request(operation="submit", execute=True))
+
+    assert payload["status"] == "BLOCK"
+    assert "authorization_ticket_path_required" in payload["blockers"]
+    assert called is False
+
+
 def test_gromacs_submit_uses_engine_command_and_cluster_module(monkeypatch: Any) -> None:
     module = load_md_engine()
     calls: list[dict[str, Any]] = []

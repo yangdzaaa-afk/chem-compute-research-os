@@ -785,6 +785,48 @@ def test_assist_md_project_collection_and_analysis_skip_full_authority_but_contr
         )
 
 
+def test_assist_md_project_submit_skips_authority_but_controlled_requires_it() -> None:
+    load_chem_mcp_server()
+    execution_authority = sys.modules["execution_authority"]
+
+    assert (
+        execution_authority.execution_authority_required(
+            server="compute",
+            tool="chem_compute_project_submit",
+            arguments={"engine": "md", "backend": "remote", "execute": True},
+            mode="assist",
+        )
+        is False
+    )
+    assert (
+        execution_authority.execution_authority_required(
+            server="compute",
+            tool="chem_compute_project_submit",
+            arguments={"engine": "md", "backend": "remote", "execute": True},
+            mode="reproducible",
+        )
+        is False
+    )
+    assert (
+        execution_authority.execution_authority_required(
+            server="compute",
+            tool="chem_compute_project_submit",
+            arguments={"engine": "md", "backend": "remote", "execute": True},
+            mode="controlled",
+        )
+        is True
+    )
+    assert (
+        execution_authority.execution_authority_required(
+            server="md-engine",
+            tool="md_engine_gromacs_run",
+            arguments={"operation": "status", "execute": True},
+            mode="assist",
+        )
+        is True
+    )
+
+
 @pytest.mark.parametrize(
     "tool",
     [

@@ -250,16 +250,33 @@ def execution_authority_required(
         effective_mode in {ExecutionMode.ASSIST, ExecutionMode.REPRODUCIBLE}
         and canonical_tool == "md_engine_gromacs_run"
     ):
-        return (
-            str(call_arguments.get("operation") or "").strip().lower() in {"submit"}
-            and call_arguments.get("execute") is True
-        )
+        operation = str(call_arguments.get("operation") or "").strip().lower()
+        # The engine handler applies the short-task cap and all transport/path
+        # checks. Ordinary one-off MD submission therefore stays out of the
+        # full decision/lifecycle authority chain; over-cap requests still
+        # fail closed before remote transport. Read/analysis operations retain
+        # their existing execution classification.
+        if operation == "submit" and call_arguments.get("execute") is True:
+            return False
+        return True
     if (
         effective_mode in {ExecutionMode.ASSIST, ExecutionMode.REPRODUCIBLE}
         and canonical_server == "compute"
-        and canonical_tool in {"chem_compute_project_collect", "chem_compute_project_analyze"}
+        and canonical_tool
+        in {
+            "chem_compute_project_submit",
+            "chem_compute_project_collect",
+            "chem_compute_project_analyze",
+        }
     ):
         engine = str(call_arguments.get("engine") or "").strip().lower()
+        if canonical_tool == "chem_compute_project_submit":
+            backend = str(call_arguments.get("backend") or "remote").strip().lower()
+            return not (
+                engine == "md"
+                and backend != "local"
+                and call_arguments.get("execute") is True
+            )
         return engine not in {"md", "gaussian", "vasp"}
     # Diagnostics and explicit dry-run previews inspect existing files only;
     # they do not cross the execution authority boundary until a caller asks
