@@ -37,6 +37,7 @@ from chem_compute_vasp.modeling import (
     analyze_phonon_force_set,
     build_elastic_strain_candidates,
     build_phonon_displacements,
+    build_remote_mlip_preoptimization_record,
     build_slab_candidate,
     build_supercell_candidate,
     build_vasp_reevaluation_handoff,
@@ -58,6 +59,7 @@ from chem_compute_vasp.modeling import (
     serialize_genetic_search_session,
     snapshot_to_vasp_structure_inputs,
 )
+from chem_compute_vasp.modeling.adapters import snapshot_to_ase
 
 from chem_compute_vasp import VaspKpointsSpec, VaspPotcarPolicyManifest, render_vasp_input_bundle
 
@@ -686,6 +688,164 @@ def test_calculator_preoptimization_records_model_provenance_and_vasp_handoff_ga
         preflight_passed=True,
     )
     assert ready.admission_status == "ready_for_submission_service"
+
+
+def test_remote_mlip_relaxation_summary_roundtrips_to_engineering_record(tmp_path) -> None:
+    from ase.io import write
+
+    source = _cu_bulk()
+    input_path = tmp_path / "input.extxyz"
+    output_path = tmp_path / "relaxed.extxyz"
+    write(input_path, snapshot_to_ase(source), format="extxyz")
+    relaxed = snapshot_to_ase(source)
+    relaxed.positions[0] = relaxed.positions[0] + [0.01, 0.0, 0.0]
+    write(output_path, relaxed, format="extxyz")
+
+    record = build_remote_mlip_preoptimization_record(
+        summary={
+            "schema_version": "yzw_mlip_relax.v1",
+            "status": "executed",
+            "model": "mace",
+            "model_ref": "mace-mp-0",
+            "input": "/home/gengzi/apps/mlip_runtime/runs/input.extxyz",
+            "output": "/home/gengzi/apps/mlip_runtime/runs/relaxed.extxyz",
+            "atom_count": 1,
+            "energy_ev": -1.25,
+            "force_max_ev_per_ang": 0.02,
+            "converged": True,
+            "steps": 4,
+            "cpu_only": True,
+            "evidence_boundary": "MLIP prescreen only; not final DFT/scientific evidence",
+        },
+        candidate_id="candidate-remote",
+        source_structure=source,
+        input_path=input_path,
+        output_path=output_path,
+        model="mace",
+        model_ref="mace-mp-0",
+        model_version="mace-torch==0.3.16",
+        model_weights_sha256="a" * 64,
+    )
+
+    assert record.decision_context is None
+    assert record.source_structure_sha256 == source.content_sha256
+    assert record.metadata["input_readback_sha256"] == source.content_sha256
+    assert record.metadata["output_readback_sha256"] == record.optimized_structure_sha256
+    assert record.optimized_structure_sha256 == record.optimized_structure.content_sha256
+    assert record.model_ref == "mace-mp-0"
+    assert record.model_weights_sha256 == "a" * 64
+    assert record.energy_ev == -1.25
+    assert (
+        "exploratory_structure_result_not_bound_to_scientific_decision_context" in record.warnings
+    )
+
+
+def test_remote_mlip_relaxation_rejects_structure_identity_mismatch(tmp_path) -> None:
+    from ase import Atoms
+    from ase.io import write
+
+    source = _cu_bulk()
+    input_path = tmp_path / "input.extxyz"
+    output_path = tmp_path / "relaxed.extxyz"
+    write(input_path, snapshot_to_ase(source), format="extxyz")
+    write(
+        output_path,
+        Atoms(
+            symbols=["O"],
+            cell=source.lattice_angstrom,
+            scaled_positions=source.fractional_coordinates,
+            pbc=source.pbc,
+        ),
+        format="extxyz",
+    )
+
+    with pytest.raises(ValueError, match="atom identity mismatch"):
+        build_remote_mlip_preoptimization_record(
+            summary={
+                "schema_version": "yzw_mlip_relax.v1",
+                "status": "executed",
+                "model": "mace",
+                "model_ref": "mace-mp-0",
+                "input": "/home/gengzi/apps/mlip_runtime/runs/input.extxyz",
+                "output": "/home/gengzi/apps/mlip_runtime/runs/relaxed.extxyz",
+                "atom_count": 1,
+                "energy_ev": -1.25,
+                "force_max_ev_per_ang": 0.02,
+                "converged": False,
+                "steps": 2,
+                "cpu_only": True,
+                "evidence_boundary": "MLIP prescreen only; not final DFT/scientific evidence",
+            },
+            candidate_id="candidate-remote",
+            source_structure=source,
+            input_path=input_path,
+            output_path=output_path,
+            model="mace",
+            model_ref="mace-mp-0",
+            model_version="mace-torch==0.3.16",
+            model_weights_sha256="a" * 64,
+        )
+
+
+def test_unbound_preoptimization_is_allowed_but_vasp_reevaluation_remains_blocked() -> None:
+    source = _cu_bulk()
+    candidate = LocalModelCandidate.issue(
+        candidate_id="candidate-unbound",
+        operation="remote_mlip",
+        source_structure_ref="source-unbound",
+        structure=source,
+        decision_context=None,
+        algorithm_id="mace",
+        algorithm_version="mace-torch==0.3.16",
+        input_payload={"source": source.payload()},
+    )
+    request = PreoptimizationRequest(
+        request_id="preopt-unbound",
+        decision_context=None,
+        candidates=(candidate,),
+        calculator_spec=CalculatorSpec(
+            calculator_ref="remote.mlip",
+            distribution="chem-compute-cluster",
+            version="yzw_mlip_relax.v1",
+        ),
+        model_ref="mace-mp-0",
+        model_version="mace-torch==0.3.16",
+        model_weights_sha256="b" * 64,
+    )
+
+    from ase.calculators.emt import EMT
+
+    record = preoptimize_candidates(request, backend=LocalASEPreoptimizationBackend(EMT))[0]
+    assert record.decision_context is None
+    assert (
+        "exploratory_structure_result_not_bound_to_scientific_decision_context" in record.warnings
+    )
+    with pytest.raises(ValueError, match="VASP reevaluation requires a bound decision_context"):
+        build_vasp_reevaluation_rendering_request(
+            record=record,
+            render_id="render-unbound",
+            method_profile=MethodProfile(
+                profile_id="vasp.test",
+                version="1.0.0",
+                engine_family=EngineFamily.VASP,
+                software_versions=["fixture"],
+                parameters={"functional": "PBE"},
+                convergence={"energy": "fixture"},
+                validator_gate_ids=["fixture"],
+                citation_refs=["fixture"],
+                known_limitations=["fixture"],
+            ),
+            potcar_policy=VaspPotcarPolicyManifest(
+                policy_ref="potcar.fixture",
+                element_order=["Cu"],
+                potential_refs=["Cu.fixture"],
+                content_hashes=["sha256:" + "c" * 64],
+            ),
+            potcar_content_sha256="d" * 64,
+            potcar_byte_length=1,
+            incar_tags={},
+            kpoints=VaspKpointsSpec(mode="gamma", mesh=(1, 1, 1), shift=(0.0, 0.0, 0.0)),
+        )
 
 
 def test_vasp_reevaluation_rendering_binds_preoptimized_bytes_and_decisions() -> None:

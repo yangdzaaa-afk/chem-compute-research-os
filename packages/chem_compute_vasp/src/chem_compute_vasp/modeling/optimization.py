@@ -64,7 +64,11 @@ def optimize_geometry_candidate(
     calculator: Any,
 ) -> LocalModelCandidate:
     """Run an injected ASE calculator locally; no calculator resolution is implicit."""
-    request.validate_decisions(require_context=True)
+    # Exploration may use an unbound engineering preconditioner.  The
+    # controlled MCP route enforces the durable decision context before this
+    # handler is reached; the local adapter must still be useful in assist
+    # mode.
+    request.validate_decisions()
     if calculator is None:
         raise ValueError("an explicit calculator instance is required")
     from ase.optimize import BFGS, FIRE, LBFGS

@@ -88,9 +88,7 @@ def snapshot_to_vasp_structure_inputs(
         canonical_structure=canonical,
         coordinate_set=coordinates,
         lattice_vectors_angstrom=tuple(snapshot.lattice_angstrom),
-        selective_dynamics_flags=tuple(
-            (True, True, True) for _ in snapshot.fractional_coordinates
-        ),
+        selective_dynamics_flags=tuple((True, True, True) for _ in snapshot.fractional_coordinates),
     )
 
 
@@ -128,13 +126,19 @@ def snapshot_to_ase(snapshot: LocalStructureSnapshot) -> Any:
     )
 
 
-def snapshot_from_ase(atoms: Any, *, structure_id: str) -> LocalStructureSnapshot:
+def snapshot_from_ase(
+    atoms: Any,
+    *,
+    structure_id: str,
+    constraints: tuple[tuple[int, ...], ...] = (),
+) -> LocalStructureSnapshot:
     return LocalStructureSnapshot.from_payload(
         structure_id=structure_id,
         species=[str(symbol) for symbol in atoms.get_chemical_symbols()],
         lattice_angstrom=atoms.cell.array.tolist(),
         fractional_coordinates=atoms.get_scaled_positions(wrap=False).tolist(),
         pbc=tuple(bool(value) for value in atoms.pbc),
+        constraints=constraints,
     )
 
 
