@@ -227,7 +227,9 @@ GROMACS_MAX_WALLTIME_SECONDS = 7 * 24 * 60 * 60
 GROMACS_ASSIST_MAX_NODES = 1
 GROMACS_ASSIST_MAX_CPUS = 16
 GROMACS_ASSIST_MAX_WALLTIME_SECONDS = 30 * 60
-GROMACS_ASSIST_RESOURCE_KEYS = frozenset({"nodes", "cpus_per_task", "cpus", "walltime", "partition"})
+GROMACS_ASSIST_RESOURCE_KEYS = frozenset(
+    {"nodes", "cpus_per_task", "cpus", "walltime", "partition"}
+)
 GROMACS_DEFAULT_ARTIFACTS = ("{deffnm}.log", "{deffnm}.edr", "{deffnm}.xtc", "{deffnm}.gro")
 GROMACS_ANALYSIS_KINDS = {"energy", "msd"}
 GROMACS_ANALYSIS_SOURCE_SUFFIXES = {

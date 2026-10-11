@@ -256,9 +256,7 @@ def execution_authority_required(
         # full decision/lifecycle authority chain; over-cap requests still
         # fail closed before remote transport. Read/analysis operations retain
         # their existing execution classification.
-        if operation == "submit" and call_arguments.get("execute") is True:
-            return False
-        return True
+        return not (operation == "submit" and call_arguments.get("execute") is True)
     if (
         effective_mode in {ExecutionMode.ASSIST, ExecutionMode.REPRODUCIBLE}
         and canonical_server == "compute"
@@ -273,9 +271,7 @@ def execution_authority_required(
         if canonical_tool == "chem_compute_project_submit":
             backend = str(call_arguments.get("backend") or "remote").strip().lower()
             return not (
-                engine == "md"
-                and backend != "local"
-                and call_arguments.get("execute") is True
+                engine == "md" and backend != "local" and call_arguments.get("execute") is True
             )
         return engine not in {"md", "gaussian", "vasp"}
     # Diagnostics and explicit dry-run previews inspect existing files only;
