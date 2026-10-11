@@ -257,6 +257,11 @@ def execution_authority_required(
         # observation, bounded collection, analysis, and the short submit
         # path. Over-cap or unsafe requests still fail closed before remote
         # transport; controlled mode keeps the complete authority chain.
+        if not operation:
+            # Discovery has no operation payload. Keep the published schema
+            # usable in assist mode; a real call still requires `operation`
+            # through the tool schema before reaching this policy.
+            return False
         return operation not in {"preview", "submit", "status", "collect", "analyze"}
     if (
         effective_mode in {ExecutionMode.ASSIST, ExecutionMode.REPRODUCIBLE}
