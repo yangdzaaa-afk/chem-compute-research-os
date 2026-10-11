@@ -251,12 +251,13 @@ def execution_authority_required(
         and canonical_tool == "md_engine_gromacs_run"
     ):
         operation = str(call_arguments.get("operation") or "").strip().lower()
-        # The engine handler applies the short-task cap and all transport/path
-        # checks. Ordinary one-off MD submission therefore stays out of the
-        # full decision/lifecycle authority chain; over-cap requests still
-        # fail closed before remote transport. Read/analysis operations retain
-        # their existing execution classification.
-        return not (operation == "submit" and call_arguments.get("execute") is True)
+        # The engine handler applies operation-specific resource, transport,
+        # and path checks. Ordinary GROMACS exploration therefore stays out of
+        # the full decision/lifecycle authority chain for preview, scheduler
+        # observation, bounded collection, analysis, and the short submit
+        # path. Over-cap or unsafe requests still fail closed before remote
+        # transport; controlled mode keeps the complete authority chain.
+        return operation not in {"preview", "submit", "status", "collect", "analyze"}
     if (
         effective_mode in {ExecutionMode.ASSIST, ExecutionMode.REPRODUCIBLE}
         and canonical_server == "compute"
