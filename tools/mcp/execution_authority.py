@@ -176,6 +176,7 @@ _ASSIST_CAPABLE_TOOL_NAMES = frozenset(
         "chem_compute_real_run_qualify",
         "vasp_input_bundle_compile",
         "mlip_score_structure",
+        "mlip_relax_short",
         # Pure local structure candidate generation and analysis.  These
         # return engineering-validation output and do not materialize or
         # submit a VASP calculation.
@@ -243,9 +244,9 @@ def execution_authority_required(
         effective_mode in {ExecutionMode.ASSIST, ExecutionMode.REPRODUCIBLE}
         and canonical_tool in _ASSIST_CAPABLE_TOOL_NAMES
     ):
-        return bool(
-            canonical_tool == "vasp_input_bundle_compile" and call_arguments.get("write") is True
-        )
+        if canonical_tool == "vasp_input_bundle_compile":
+            return call_arguments.get("write") is True
+        return False
     if (
         effective_mode in {ExecutionMode.ASSIST, ExecutionMode.REPRODUCIBLE}
         and canonical_tool == "md_engine_gromacs_run"

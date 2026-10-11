@@ -266,7 +266,7 @@ def tools() -> list[ToolSpec]:
                     "authorization_ticket": {"type": "string"},
                     "authorization_ticket_path": {"type": "string"},
                 },
-                required=["structure"],
+                required=["structure", "output"],
             ),
             handler=mlip_relax_short,
         ),
@@ -760,10 +760,10 @@ def _mlip_authorization_block(
     arguments: JsonDict, *, action: str, side_effect_level: str, remote_paths: list[str]
 ) -> JsonDict | None:
     mode = active_execution_mode()
-    if side_effect_level == "P3_remote_read" and mode in {
-        ExecutionMode.ASSIST,
-        ExecutionMode.REPRODUCIBLE,
-    }:
+    if mode in {ExecutionMode.ASSIST, ExecutionMode.REPRODUCIBLE} and (
+        side_effect_level == "P3_remote_read"
+        or (action == "mlip_relax_short" and side_effect_level == "P4_remote_file_write")
+    ):
         return None
     authorization = _validate_mlip_authorization(
         arguments, action=action, remote_paths=remote_paths
@@ -798,7 +798,13 @@ def _run_mlip_remote_tool(
             *command_args,
         ]
     remote_command = "bash -lc " + quote_linux(
-        f"set -euo pipefail; cd {quote_linux(REMOTE_MLIP_ROOT)} && "
+        "set -euo pipefail; "
+        + (
+            f"test ! -e {quote_linux(str(arguments['output']))}; "
+            if tool_id == "mlip_relax_short" and optional_string(arguments.get("output"))
+            else ""
+        )
+        + f"cd {quote_linux(REMOTE_MLIP_ROOT)} && "
         + quote_linux_args(command_args)
     )
     return _run_mlip_remote_command(
@@ -918,14 +924,54 @@ def _run_mlip_remote_command(
 def _validate_assist_remote_score_request(
     *, arguments: JsonDict, tool_id: str, side_effect_level: str
 ) -> JsonDict | None:
-    if tool_id != "mlip_score_structure" or side_effect_level != "P3_remote_read":
-        return {
-            "status": "BLOCK",
-            "failure_class": "controlled_mode_required",
-            "blockers": ["execution_mode_requires_controlled"],
-            "tool_id": tool_id,
-            "side_effect_level": side_effect_level,
-        }
+    if tool_id == "mlip_score_structure" and side_effect_level == "P3_remote_read":
+        allowed_target_error = _validate_assist_remote_target(arguments)
+        return allowed_target_error
+    if tool_id == "mlip_relax_short" and side_effect_level == "P4_remote_file_write":
+        allowed_target_error = _validate_assist_remote_target(arguments)
+        if allowed_target_error:
+            return allowed_target_error
+        output = optional_string(arguments.get("output"))
+        structure = optional_string(arguments.get("structure"))
+        if not output:
+            return {
+                "status": "BLOCK",
+                "failure_class": "mlip_relax_output_required",
+                "blockers": ["remote_output_path_required"],
+                "tool_id": tool_id,
+                "side_effect_level": side_effect_level,
+            }
+        if structure and posixpath.normpath(structure) == posixpath.normpath(output):
+            return {
+                "status": "BLOCK",
+                "failure_class": "mlip_relax_output_must_differ_from_input",
+                "blockers": ["remote_output_must_not_overwrite_input"],
+                "tool_id": tool_id,
+                "side_effect_level": side_effect_level,
+            }
+        steps = arguments.get("steps")
+        if steps is not None and (
+            isinstance(steps, bool) or not isinstance(steps, int) or not 0 <= steps <= 20
+        ):
+            return {
+                "status": "BLOCK",
+                "failure_class": "mlip_relax_steps_exceed_assist_limit",
+                "blockers": ["assist_relax_steps_must_be_between_0_and_20"],
+                "tool_id": tool_id,
+                "side_effect_level": side_effect_level,
+                "max_steps": 20,
+            }
+        return None
+    return {
+        "status": "BLOCK",
+        "failure_class": "controlled_mode_required",
+        "blockers": ["execution_mode_requires_controlled"],
+        "tool_id": tool_id,
+        "side_effect_level": side_effect_level,
+    }
+
+
+def _validate_assist_remote_target(arguments: JsonDict) -> JsonDict | None:
     requested_target = optional_string(arguments.get("target"))
     normalized_target = normalize_remote_target(requested_target)
     allowed_targets = {
@@ -940,8 +986,6 @@ def _validate_assist_remote_score_request(
             "blockers": ["assist_remote_target_not_allowed"],
             "target": normalized_target,
             "allowed_targets": sorted(allowed_targets),
-            "tool_id": tool_id,
-            "side_effect_level": side_effect_level,
         }
     return None
 

@@ -242,6 +242,68 @@ def test_mlip_router_assist_allows_bounded_score_without_ticket(monkeypatch: Any
     assert calls and calls[0]["side_effect_level"] == "P3_remote_read"
 
 
+def test_mlip_router_assist_allows_bounded_short_relax_without_ticket(
+    monkeypatch: Any,
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+    from servers import mlip
+
+    calls: list[dict[str, Any]] = []
+
+    def fake_run_remote_process(**kwargs: Any) -> dict[str, Any]:
+        calls.append(kwargs)
+        return {
+            "status": "completed",
+            "stdout": '{"status":"ok","output":"/home/gengzi/apps/mlip_runtime/runs/relaxed.cif"}\n',
+        }
+
+    monkeypatch.setattr(mlip, "run_remote_process", fake_run_remote_process)
+    monkeypatch.setattr(chem_mcp_server, "load_server_module", lambda _server: mlip)
+
+    payload = chem_mcp_server.chem_compute_call_tool(
+        {
+            "server": "mlip",
+            "tool": "mlip_relax_short",
+            "arguments": {
+                "structure": "/home/gengzi/apps/mlip_runtime/runs/input.cif",
+                "output": "/home/gengzi/apps/mlip_runtime/runs/relaxed.cif",
+                "model": "mace",
+                "weight_ref": "mace-mp-0",
+                "steps": 20,
+                "timeout_seconds": 600,
+            },
+            "execution_mode": "assist",
+        }
+    )
+
+    assert payload["status"] == "ok", payload
+    assert payload["execution_mode"] == "assist"
+    assert payload["result"]["status"] == "ok"
+    assert calls and calls[0]["side_effect_level"] == "P4_remote_file_write"
+    assert "test ! -e" in calls[0]["remote_command"]
+
+
+def test_mlip_router_controlled_short_relax_still_requires_authority() -> None:
+    import chem_mcp_server
+
+    payload = chem_mcp_server.chem_compute_call_tool(
+        {
+            "server": "mlip",
+            "tool": "mlip_relax_short",
+            "arguments": {
+                "structure": "/home/gengzi/apps/mlip_runtime/runs/input.cif",
+                "output": "/home/gengzi/apps/mlip_runtime/runs/relaxed.cif",
+            },
+            "execution_mode": "controlled",
+        }
+    )
+
+    assert payload["status"] == "error"
+    assert payload["handler_executed"] is False
+    assert payload["error"]["code"] == "decision_authority_required"
+
+
 def test_mlip_router_assist_rejects_unapproved_remote_target(monkeypatch: Any) -> None:
     sys.path.insert(0, str(ROOT / "tools" / "mcp"))
     import chem_mcp_server
