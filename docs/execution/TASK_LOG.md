@@ -1,5 +1,14 @@
 # Task Log
 
+## TASK-0244 GROMACS assist/reproducible 集群工作流连续调用
+
+- 状态：源码工程切片完成；普通 `assist`/`reproducible` 模式现在可以从 GROMACS 集群任务预览、状态观察、声明产物回收连续走到有界 energy/MSD 分析，本机不安装 GROMACS/OpenMM。
+- 实现：路由 authority 分类不再把 `md_engine_gromacs_run` 的 `preview`、`status`、`collect`、`analyze` 和受限 `submit` 强制送入完整决策/生命周期链；工具发现也不再把 `decision_context` 标成普通模式的必填字段。引擎自身仍校验操作类型、远端目标、工作目录、输入文件、资源、模块/可执行文件、输出不覆盖和分析选择项；`controlled` 继续保留完整 authority。
+- 复用：沿用现有 GROMACS 引擎适配器、`run_remote_process`、远端路径策略、传输/哈希边界、项目 facade 和执行模式解析；不新增本机计算依赖、不复制调度器或传输实现、不引入通用 shell 入口。
+- 验证：`TEST-0852` 记录 MD 引擎与项目路由 `190 passed, 1 skipped`；Ruff、格式、Python 编译、仓库契约和 `git diff --check` 通过。跳过项是 Windows 无法创建目录符号链接（`WinError 1`）。
+- 边界：本轮没有真实集群提交、状态查询、回收、分析或科学计算；测试使用模拟远程响应。集群可达性、真实 GROMACS 数值结果、轨迹/采样/统计有效性、耐久化证据、claim-release 和 production promotion 仍未关闭。
+- 提交：测试 `87e6161`；authority 实现 `be970c5`；发现 schema 测试 `052c6a8`；发现 authority 实现 `613a471`；任务登记 `d0354d0`；本收尾台账单独提交。
+
 ## TASK-0243 GROMACS assist/reproducible 受限短任务集群提交
 
 - 状态：源码工程切片完成；普通 `assist`/`reproducible` 模式现在可以把一个受限的单输入 GROMACS `.tpr` 任务提交到既有集群 Slurm 路径，本机不安装 GROMACS/OpenMM。

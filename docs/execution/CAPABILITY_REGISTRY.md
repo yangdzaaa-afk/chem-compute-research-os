@@ -3092,7 +3092,7 @@ asp_final_input_materialization_preflight output is observability metadata only 
 **所有者**: `chem_compute_md`, `chem_compute_ops`
 **状态**: `engineering_qualified` (部分阻塞)
 **证据级别**: `FIXTURE`
-**最后更新**: 2026-09-13
+**最后更新**: 2026-10-11
 **推进任务**: PROM-T0040
 **决策文档**: `B:\Chem_Compute\evidence\prom-t0040-md-promotion-decision.md`
 
@@ -3104,8 +3104,8 @@ asp_final_input_materialization_preflight output is observability metadata only 
 - **批准用途**: 工程集成测试、运行器适配器验证
 - **禁止用途**: 生产科学计算、发布声明
 - **阻塞项**: 采样不足（11 帧 vs 1000+ 帧要求）
-- **普通探索入口**: `assist`/`reproducible` 可通过现有集群适配器提交一个受限单输入 `.tpr` 任务；上限为 1 节点、16 CPU、30 分钟，且不允许批处理/数组控制。该入口仍只属于工程调度边界，不改变科学资格或生产用途。
-- **边界证据**: `TEST-0851`、代码提交 `e7c972d`/`f24ba6e`；测试使用模拟调度器响应，没有真实集群提交或科学结果。
+- **普通探索入口**: `assist`/`reproducible` 可通过现有集群适配器连续完成受限单输入 `.tpr` 任务的预览、提交、状态观察、声明产物回收和有界 energy/MSD 分析；提交上限为 1 节点、16 CPU、30 分钟，且不允许批处理/数组控制。该入口仍只属于工程调度与结果反馈边界，不改变科学资格或生产用途。
+- **边界证据**: `TEST-0851`、`TEST-0852`，代码提交 `e7c972d`/`f24ba6e`/`be970c5`/`613a471`；测试使用模拟调度器、产物和传输响应，没有真实集群提交、回收或科学结果。
 
 #### `md.protocol.materialization`
 - **成熟度**: `integration_validated`
