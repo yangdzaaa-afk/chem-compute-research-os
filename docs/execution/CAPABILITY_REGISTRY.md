@@ -3649,6 +3649,16 @@ set PYTHONPATH=src && python -c "from chem_compute_core import QueueConsumerPort
 - evidence: `TEST-0806`, `packages/chem_compute_vasp/src/chem_compute_vasp/modeling/search.py`
 - decision: keep as candidate and block promotion until downstream optimization and VASP evidence exist
 
+### TASK-0229 remote MLIP result to VASP candidate bridge
+
+- capability_id: `capability.vasp.remote_mlip_candidate_bridge`
+- maturity: `L2_engineering_validated` / `candidate`
+- provides: versioned `yzw_mlip_relax.v1` summary parsing, project-confined ASE `extxyz` input/output readback, atom order/cell/input-coordinate identity checks, model/weight provenance, readback hashes, and a VASP MCP import entrypoint
+- downstream_usability: imported MLIP structure can be ranked or passed to strict VASP input rendering only after a complete decision context is attached; unbound assist records remain engineering prescreen candidates
+- mock_dry_run_debt: no live transfer in this slice, no fresh VASP authority/preflight, no final-input approval, no scheduler execution, no DFT convergence/qualification, no persistent claim evidence, and no production promotion
+- evidence: `TEST-0854`, `packages/chem_compute_vasp/src/chem_compute_vasp/modeling/preoptimization.py`, `tools/mcp/servers/vasp_modeling_tools.py`
+- decision: keep as candidate; preserve the cluster as the only MLIP runtime and require strict authority/input gates before VASP reevaluation
+
 ### TASK-0221 pymatgen defect generator integration
 
 - capability_id: `capability.vasp.pymatgen_defect_geometry_generation`
