@@ -453,6 +453,7 @@ def test_compute_router_discovery_exposes_remote_gromacs_run() -> None:
         "analyze",
     ]
     assert "remote_workdir" in tool["inputSchema"]["required"]
+    assert "decision_context" not in tool["inputSchema"]["required"]
 
 
 def test_compute_router_assist_override_works_with_controlled_process_default(monkeypatch) -> None:
