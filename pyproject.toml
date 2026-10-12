@@ -23,6 +23,14 @@ chem-compute-knowledge = { workspace = true }
 chem-compute-lit = { workspace = true }
 chem-compute-ops = { workspace = true }
 
+[tool.uv]
+conflicts = [
+  [
+    { package = "chem-compute-vasp", extra = "modeling" },
+    { package = "chem-compute-vasp", extra = "ml-relax" },
+  ],
+]
+
 [dependency-groups]
 dev = [
   "pre-commit>=4.0",

@@ -43,17 +43,41 @@ B:\Chem_Compute\.venv-main\Scripts\python.exe tools\start_task_context.py --capa
 ## 本地验证
 
 ```powershell
-B:\Chem_Compute\.tools\bin\uv.cmd sync --all-packages --all-extras --dev
+B:\Chem_Compute\.tools\bin\uv.cmd sync --all-packages --dev
 B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py
 B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest
 B:\Chem_Compute\.venv-main\Scripts\ruff.exe check .
 B:\Chem_Compute\.venv-main\Scripts\mypy.exe packages
 ```
 
+`chem-compute-vasp` 的 `modeling` 与 `ml-relax` extras 依赖互斥，不能在同一环境同时安装。需要某一组可选能力时，单独同步对应 extra；ML relaxation 建议使用独立环境：
+
+```bash
+uv sync --package chem-compute-vasp --extra modeling
+UV_PROJECT_ENVIRONMENT=/path/to/chem-compute-ml-relax uv sync --package chem-compute-vasp --extra ml-relax
+```
+
 如果没有安装 uv，可先使用：
 
 ```bash
 python -m pip install uv
+```
+
+macOS 使用仓库外的 Python 环境时，可执行：
+
+```bash
+export PATH="$(python3 -m site --user-base)/bin:$PATH"
+uv python install 3.12
+export UV_PROJECT_ENVIRONMENT="$HOME/.cache/chem-compute/venv"
+uv sync --locked --all-packages --dev
+```
+
+macOS 上运行启动上下文检查时，需要把设计树路径传给脚本：
+
+```bash
+uv run python tools/start_task_context.py \
+  --design-root /Volumes/SSD/System/Desktop/ChemCompute_终态设计文档树 \
+  --capability-id capability.research.question_intake
 ```
 
 ## 文件层级

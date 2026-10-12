@@ -21,11 +21,24 @@ Use small commits with ledger updates. Do not rewrite shared history unless expl
 The project uses uv workspaces and a committed `uv.lock`.
 
 ```powershell
-uv sync --all-packages --all-extras --dev
+uv sync --all-packages --dev
 uv run python tools/verify_repo_contracts.py
 uv run pytest
 uv run ruff check .
 uv run mypy
+```
+
+`chem-compute-vasp` 的 `modeling` 与 `ml-relax` extras 依赖互斥，必须分别放入独立环境；基础开发环境不安装这两组可选依赖。
+
+在 macOS 上建议把环境放在仓库外，并显式指定设计树路径：
+
+```bash
+export PATH="$(python3 -m site --user-base)/bin:$PATH"
+uv python install 3.12
+export UV_PROJECT_ENVIRONMENT="$HOME/.cache/chem-compute/venv"
+uv sync --locked --all-packages --dev
+uv run python tools/start_task_context.py \
+  --design-root /Volumes/SSD/System/Desktop/ChemCompute_终态设计文档树
 ```
 
 CI must use locked dependency resolution. Update `uv.lock` intentionally with `uv lock` after dependency changes.

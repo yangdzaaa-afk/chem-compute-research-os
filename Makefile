@@ -1,7 +1,7 @@
 .PHONY: sync verify test lint typecheck all
 
 sync:
-	uv sync --all-packages --all-extras --dev
+	uv sync --all-packages --dev
 
 verify:
 	uv run python tools/verify_repo_contracts.py
