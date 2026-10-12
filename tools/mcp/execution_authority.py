@@ -175,6 +175,10 @@ _ASSIST_CAPABLE_TOOL_NAMES = frozenset(
         # job or a publication claim.
         "chem_compute_real_run_parse",
         "chem_compute_real_run_qualify",
+        # Queue/node/task inspection is a read-only operational view.  It is
+        # useful before a decision package exists and must remain available
+        # without the full execution authority chain.
+        "monitor_vasp_campaign_readonly",
         "vasp_input_bundle_compile",
         "mlip_score_structure",
         "mlip_relax_short",

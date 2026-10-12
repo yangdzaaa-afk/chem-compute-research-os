@@ -6,6 +6,7 @@ import json
 import os
 import posixpath
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -220,12 +221,21 @@ def local_command_path(tool_id: str) -> str:
     if commands_path.exists():
         for row in json.loads(commands_path.read_text(encoding="utf-8")):
             if str(row.get("name", "")).lower() == key and row.get("found") and row.get("source"):
-                return str(row["source"])
+                audited_path = Path(str(row["source"])).expanduser()
+                if audited_path.is_file() and os.access(audited_path, os.X_OK):
+                    return str(audited_path)
+                break
     wrappers_path = DEFAULT_AUDIT_ROOT / "chem-tools-bin.json"
     if wrappers_path.exists():
         for row in json.loads(wrappers_path.read_text(encoding="utf-8")):
             if Path(str(row.get("Name", ""))).stem.lower() == key and row.get("FullName"):
-                return str(row["FullName"])
+                audited_path = Path(str(row["FullName"])).expanduser()
+                if audited_path.is_file() and os.access(audited_path, os.X_OK):
+                    return str(audited_path)
+                break
+    resolved = shutil.which(tool_id)
+    if resolved:
+        return resolved
     return tool_id
 
 

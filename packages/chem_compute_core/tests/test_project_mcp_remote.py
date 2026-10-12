@@ -222,6 +222,53 @@ def test_remote_cluster_mcp_accepts_client_prefixed_profile_tool_name() -> None:
         process.kill()
 
 
+def test_local_command_path_falls_back_from_stale_windows_audit(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_shared
+
+    audit_root = tmp_path / "audit"
+    audit_root.mkdir()
+    (audit_root / "windows-commands.json").write_text(
+        json.dumps(
+            [
+                {
+                    "name": "ssh",
+                    "found": True,
+                    "source": r"C:\\Windows\\System32\\OpenSSH\\ssh.exe",
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(chem_mcp_shared, "DEFAULT_AUDIT_ROOT", audit_root)
+    monkeypatch.setattr(chem_mcp_shared.shutil, "which", lambda command: "/usr/bin/ssh")
+
+    assert chem_mcp_shared.local_command_path("ssh") == "/usr/bin/ssh"
+
+
+def test_local_command_path_keeps_existing_audited_executable(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_shared
+
+    audit_root = tmp_path / "audit"
+    audit_root.mkdir()
+    executable = audit_root / "ssh"
+    executable.write_text("#!/bin/sh\n", encoding="utf-8")
+    executable.chmod(0o755)
+    (audit_root / "windows-commands.json").write_text(
+        json.dumps([{"name": "ssh", "found": True, "source": str(executable)}]),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(chem_mcp_shared, "DEFAULT_AUDIT_ROOT", audit_root)
+    monkeypatch.setattr(chem_mcp_shared.shutil, "which", lambda _command: "/usr/bin/other-ssh")
+
+    assert chem_mcp_shared.local_command_path("ssh") == str(executable)
+
+
 def test_remote_run_command_requires_exact_file_ticket_before_transport(
     monkeypatch: Any, tmp_path: Path
 ) -> None:

@@ -5014,7 +5014,10 @@ def normalize_vasp_workdir_reference(base: str, raw_path: str) -> str:
 def discover_remote_vasp_task_dirs(arguments: JsonDict, target: str) -> list[str]:
     project_root = str(arguments["project_root"])
     command = (
-        f"find {quote_linux(project_root)} -maxdepth 2 -type f "
+        # Real campaigns commonly group task directories under wave/recovery
+        # folders, so the task file is often five levels below project_root.
+        # Keep discovery bounded while covering that layout.
+        f"find {quote_linux(project_root)} -maxdepth 6 -type f "
         "\\( -name INCAR -o -name POSCAR -o -name OUTCAR -o -name OSZICAR \\) "
         "-printf '%h\\n' 2>/dev/null | sort -u | head -n 500"
     )

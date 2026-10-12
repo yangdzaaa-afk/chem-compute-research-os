@@ -1192,6 +1192,27 @@ def test_vasp_campaign_remote_fast_summary_batches_remote_tasks(monkeypatch) -> 
     assert all(len(batch) <= vasp.REMOTE_CAMPAIGN_SUMMARY_BATCH_SIZE for batch in batches)
 
 
+def test_remote_campaign_discovery_covers_wave_nested_task_dirs(monkeypatch) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    from servers import vasp
+
+    commands: list[str] = []
+
+    def fake_run_remote_process(**kwargs: Any) -> dict[str, object]:
+        commands.append(str(kwargs["remote_command"]))
+        return {
+            "status": "completed",
+            "stdout": "/remote/project/wave1/dft_001\n/remote/project/wave2/dft_002\n",
+        }
+
+    monkeypatch.setattr(vasp, "run_remote_process", fake_run_remote_process)
+
+    rows = vasp.discover_remote_vasp_task_dirs({"project_root": "/remote/project"}, "yzw-cluster")
+
+    assert rows == ["/remote/project/wave1/dft_001", "/remote/project/wave2/dft_002"]
+    assert "-maxdepth 6" in commands[0]
+
+
 def test_vasp_campaign_classifier_marks_active_slurm_tasks_running(tmp_path: Path) -> None:
     remote_root = tmp_path / "remote_campaign"
     task = remote_root / "ads_relax_active"

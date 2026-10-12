@@ -759,6 +759,36 @@ def test_execution_marker_takes_precedence_over_read_only_name_marker() -> None:
     )
 
 
+def test_assist_vasp_campaign_monitor_is_read_only_without_decision_context() -> None:
+    load_chem_mcp_server()
+    execution_authority = sys.modules["execution_authority"]
+
+    assert (
+        execution_authority.execution_authority_required(
+            server="vasp",
+            tool="monitor_vasp_campaign_readonly",
+            mode="assist",
+        )
+        is False
+    )
+    assert (
+        execution_authority.execution_authority_required(
+            server="vasp",
+            tool="monitor_vasp_campaign_readonly",
+            mode="reproducible",
+        )
+        is False
+    )
+    assert (
+        execution_authority.execution_authority_required(
+            server="vasp",
+            tool="monitor_vasp_campaign_readonly",
+            mode="controlled",
+        )
+        is False
+    )
+
+
 def test_assist_md_project_collection_and_analysis_skip_full_authority_but_controlled_does_not() -> (
     None
 ):
