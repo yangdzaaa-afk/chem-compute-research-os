@@ -1,5 +1,7 @@
 # PR Ledger
 
+TASK-0246: ordinary Codex computation through unified mode policy, scoped fresh-task VASP/Gaussian submission and automatic records; direct collection/analysis and consistent runbooks. TEST-0856 covers affected regressions and real isolated jobs 43599/43601. Preserves technical safety and controlled research governance. No scientific default, formal claim, capability promotion or global installed-copy replacement. Closeout: task/readiness/log/test/reuse records and daily-use capability boundary.
+
 TASK-0245: independent cross-platform MCP path repair. Changes: shared resolver/router/domain paths, project guards, portable installer, focused fixtures/regressions, and installation documentation. Validation: TEST-0855; current-source read-only SSH completed, no remote write or scientific execution. Compatibility: explicit per-computer configuration replaces historical audit/personal defaults; legacy explicit SSH variable accepted. No capability maturity change; Windows live installation pending. Closeout: TASK_LOG, TASK_REGISTRY, OSS_REUSE_LEDGER, TEST_EVIDENCE.
 
 | PR/Change ID | Task ID | Summary | Files changed | Real compute impact | Scientific default impact | Validation | Ledger updates |

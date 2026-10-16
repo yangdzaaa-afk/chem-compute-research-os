@@ -13,6 +13,13 @@ not create product claims or promotion evidence.
 
 ## ComputeAuthorization
 
+Daily MCP operation uses one reusable project authorization scope. The router
+derives legacy engine tickets and records automatically; users and agents do
+not create a research-decision package, task admission, state snapshot or
+per-command approval packet for ordinary `assist`/`reproducible` work. Read-only
+observation and supported bounded operations use their published no-ticket
+paths. Explicit `controlled` execution keeps the complete research chain.
+
 A compute authorization must declare:
 
 - authorization ID

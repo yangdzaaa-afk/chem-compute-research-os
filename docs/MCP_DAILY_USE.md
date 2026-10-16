@@ -1,0 +1,64 @@
+# Codex 日常计算
+
+目标是让 Codex 根据实际任务选择工具，准备输入、检查、提交、观察、回收和解释。默认 `assist`；`reproducible` 也不要求完整科研决策证明。只有明确选择 `controlled` 或正式发布科研结论时才进入完整治理流程。
+
+## 一次配置
+
+按 [独立安装说明](MCP_PORTABLE_INSTALL.md) 安装。真实项目目录与程序安装、开发源码分开。配置本机外部记录目录 `CHEM_COMPUTE_EVIDENCE_ROOT`，以及自己的 SSH 别名和远端项目根目录。没有固定的个人集群、Windows 盘符或项目名称。
+
+在首次远端写入前，明确项目、机器、远端根目录、资源上限、时限和授权周期。通过路由中的 `authorization_create_project_lease` 创建一次项目范围；同一范围内重复使用。Codex 不应反复要求用户填写每次操作的内部票据，也不能自行扩大已确认的范围。
+
+本地检查和输入预览不需要这份项目范围。写入本地输入时仍需指定真实项目目录，禁止写出项目或覆盖已有文件。
+
+## 日常调用
+
+先用 `chem_compute_describe_tool` 读取当前接口，再使用项目入口：
+
+| 目的 | 接口 | 实际行为 |
+|---|---|---|
+| 准备和检查 | `chem_compute_project_prepare` | 生成或检查输入；远端准备可传 `execute=true`，不提交作业 |
+| 提交前检查 | `chem_compute_project_submit` + `execute=false` | 检查已上传输入并返回脚本、资源和阻塞原因，可能进行只读远端查询 |
+| 提交 | `chem_compute_project_submit` + `execute=true` | 使用项目范围派生内部票据，先记录再提交，返回作业编号 |
+| 查看进度 | `chem_compute_project_status` + `execute=true` | 查询真实调度和引擎进度，原始观察放在返回的 `details` 中 |
+| 收回结果 | `chem_compute_project_collect` + `execute=true` | 收回声明的产物，检查路径、覆盖和哈希 |
+| 解释结果 | `chem_compute_project_analyze` | 解析结果并返回观察、科学警告和下一步 |
+
+VASP 常规新任务提交示例，所有路径和软件名均由实际环境确定：
+
+```json
+{
+  "project_root": "/path/to/research-project",
+  "task_id": "static-001",
+  "engine": "vasp",
+  "backend": "remote",
+  "target": "my-cluster",
+  "remote_root": "/remote/path/to/project",
+  "remote_workdir": "/remote/path/to/project/static-001",
+  "task_family": "static",
+  "module": "site-specific-vasp-module",
+  "resources": {"nodes": 1, "ntasks": 4, "partition": "compute", "walltime": "00:10:00"},
+  "execute": false
+}
+```
+
+先准备并上传完整的 `INCAR`、`POSCAR`、`KPOINTS`、`POTCAR`。POTCAR 必须来自用户合法可用的软件环境，不分发或输出其全文。预检通过后再将 `execute` 改为 `true`。程序自动保存内部授权和执行记录，不需要输入研究计划、任务中心、状态中心或签名审查证明。
+
+Gaussian 使用同一提交入口，改 `engine=gaussian`，提供任务内输入名 `input_file`、明确 `resources.mem`（例如 `2G`）以及与资源一致的 `%nprocshared` 和 `%mem`。当前支持新目录中的单段笛卡尔坐标输入。输入由已有渲染工具生成或用户提供；此入口只检查、提交已上传文件，不自动替用户决定方法和基组。
+
+VASP 的 MPI 配置必须匹配集群。Intel MPI 可能需要显式 `mpi_library` 和 `mpi_type`，也可配置 `CHEM_COMPUTE_VASP_PMI_LIBRARY`、`CHEM_COMPUTE_VASP_MPI_TYPE`。路径由安装环境提供，程序不固定某台机器的库位置。依据见 [Slurm 官方 MPI 指南](https://slurm.schedmd.com/mpi_guide.html)。
+
+VASP 可显式设置 `resources.mem`，例如 `2G`，检查值会实际写入调度脚本；项目范围声明内存上限时必须提供该请求。Gaussian 始终要求显式内存，并与输入中的 `%mem` 一致。
+
+## 失败处理与边界
+
+- 返回阻塞原因时，修正真实缺失项，不编造审批或检查通过的记录。
+- 提交结果不确定时，先检查返回的作业编号、队列和任务目录里的提交锁；不要自动重试。已尝试提交的目录会保留锁。
+- 作业启动时再次检查输入哈希和实际目录；排队后修改输入会使任务停止，需要新目录重新提交。
+- 已有输出、旧检查点、续算、复杂 Gaussian Link1/外部程序和专门 VASP 工作流仍需对应路径。普通入口不覆盖既有结果。
+- 本机 VASP/Gaussian 执行尚未接通时会明确拒绝，不能返回模拟作业编号。
+- MD 和 ML 延用各自现有执行器和预算边界；统一取消科研证明前置不代表所有后端已通过真实计算验收。
+- 已算完、已收敛、科学结论可靠是三件事。普通模式保留科学警告，不能自动声称结果可发表或完成能力晋升。
+
+本轮实现以当前仓库源码为准。已安装的旧 MCP 副本必须有意识地更新并重启后才能使用新增行为；修改开发仓库不会自动更新独立安装。
+
+2026-10-16 已在独立验证目录通过当前源码完成 VASP 和 Gaussian 各一次真实短任务的提交、状态查询、结果回收和解析。它们证明日常调用链路可用，不代表复杂续算、全部任务类型、数值精度或正式科研结论已通过验收。MD、ML 后端仍按各自实际验证范围使用。

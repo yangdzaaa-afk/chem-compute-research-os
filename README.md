@@ -1,6 +1,6 @@
-# chem-compute Research OS Codex Workspace
+# Chem Compute
 
-这是一个给 Codex 使用的新仓库工作目录骨架。它不是旧项目的拷贝，而是为完全重构准备的 **架构真相源 + 执行规范 + 最小可运行契约代码 + 登记账本**。
+这是给 Codex 调用的计算化学工具开发仓库。当前优先完善实际使用中的输入准备、检查、提交、进度查询、结果回收和解释。使用说明见 [日常计算流程](docs/MCP_DAILY_USE.md)，安装说明见 [跨电脑独立安装](docs/MCP_PORTABLE_INSTALL.md)。真实项目和运行记录保存在开发仓库之外。
 
 ## 目标形态
 
@@ -10,8 +10,9 @@
 - 不保留旧 CLI。
 - 统一使用 `chem-compute` 新 CLI。
 - 允许系统性重新设计科学工作流。
-- 允许触发真实计算，但所有真实计算必须通过 Run Authorization、Compute Budget Gate 和 Execution Ledger 记录。
-- 每个 Codex PR 必须更新执行登记。
+- 日常计算默认使用 `assist`，不要求先建立完整科研决策和审批系统；远端写入复用项目范围，由程序派生操作票据并记录执行。路径、资源、输入、防覆盖和防重复提交保护继续生效。
+- `controlled` 用于需要完整科研治理的工作；计算成功与科学结论通过验证是不同的判断。
+- 开发记录与验证按实际修改范围维护。
 
 ## 技术基线
 
@@ -19,11 +20,7 @@
 - Package manager: `uv` workspace。
 - CLI: Typer。
 - Schema/model: Pydantic v2。
-- Source of truth: PostgreSQL。
-- Artifact lake: S3-compatible MinIO/AIStor deployment profile。
-- Vector retrieval: Qdrant。
-- Durable event/message stream: NATS JetStream。
-- Runtime cache/leases/rate limits: Redis。
+- 日常 MCP 调用不要求先部署数据库、对象存储、向量库或消息系统。大型科研平台的部署选项仍保留在相关架构文档中。
 
 ## Codex 启动方式
 

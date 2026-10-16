@@ -1,0 +1,271 @@
+"""Bounded, project-authorized VASP submission without research approval services."""
+
+from __future__ import annotations
+
+import os
+import re
+from pathlib import Path, PurePosixPath
+
+from chem_mcp_shared import JsonDict, quote_linux, run_remote_process
+from daily_execution import submit_daily_script
+
+from servers import vasp
+from servers.authorization import parse_resource_memory_mb, parse_walltime_seconds
+
+_INPUTS = ("INCAR", "POSCAR", "KPOINTS", "POTCAR")
+_OUTPUTS = ("OUTCAR", "OSZICAR", "vasprun.xml", "CONTCAR")
+_NO_OVERWRITE = (
+    *_OUTPUTS,
+    "WAVECAR",
+    "CHGCAR",
+    "CHG",
+    "EIGENVAL",
+    "DOSCAR",
+    "PROCAR",
+    "XDATCAR",
+    "LOCPOT",
+    "PARCHG",
+    "REPORT",
+    "vasp.out",
+    "vasp.err",
+    "stdout",
+    "stderr",
+)
+
+
+def daily_vasp_submit(arguments: JsonDict) -> JsonDict:
+    """Preview or submit an already staged input set within a project lease."""
+    dry_run = arguments.get("dry_run", True)
+    result: JsonDict = {
+        "status": "BLOCK",
+        "blockers": [],
+        "submission_performed": False,
+        "submission_attempted": False,
+        "can_submit": False,
+        "can_release_claim": False,
+        "publication_ready": False,
+        "evidence_ceiling": "engineering_execution_only",
+        "side_effect_level": "P0_readonly",
+    }
+    blockers = result["blockers"]
+    target = str(arguments.get("target") or "").strip()
+    workdir = str(arguments.get("workdir") or "")
+    root = str(arguments.get("remote_root") or os.environ.get("CHEM_REMOTE_PROJECT_ROOT") or "")
+    resources = dict(arguments.get("resources") or {})
+    if not arguments.get("task_family"):
+        blockers.append("explicit_task_family_required")
+    family = vasp.normalize_task_family(str(arguments.get("task_family") or ""))
+    if family not in vasp.TASK_FAMILY_CHECKS:
+        blockers.append("unsupported_task_family")
+    module = str(arguments.get("module") or os.environ.get("CHEM_COMPUTE_VASP_MODULE") or "")
+    executable = str(
+        arguments.get("executable") or os.environ.get("CHEM_COMPUTE_VASP_EXECUTABLE") or "vasp_std"
+    )
+    mpi_library = str(
+        arguments.get("mpi_library") or os.environ.get("CHEM_COMPUTE_VASP_PMI_LIBRARY") or ""
+    )
+    mpi_type = str(arguments.get("mpi_type") or os.environ.get("CHEM_COMPUTE_VASP_MPI_TYPE") or "")
+    logical_id = str(arguments.get("logical_task_id") or PurePosixPath(workdir).name)
+    if not isinstance(dry_run, bool):
+        blockers.append("dry_run_must_be_boolean")
+    if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.@-]*", target):
+        blockers.append("explicit_remote_target_required")
+    for label, value in (("workdir", workdir), ("remote_root", root)):
+        if (
+            not value.startswith("/")
+            or ".." in PurePosixPath(value).parts
+            or any(c in value for c in "\r\n\x00")
+        ):
+            blockers.append(f"{label}_invalid")
+    if root == "/" or not workdir.startswith(root.rstrip("/") + "/"):
+        blockers.append("remote_workdir_outside_project_root")
+    for key in ("nodes", "ntasks"):
+        value = resources.get(key)
+        if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+            blockers.append(f"explicit_{key}_required")
+    if "mem" in resources:
+        memory_mb = parse_resource_memory_mb(resources["mem"])
+        if memory_mb is None or not memory_mb.is_integer():
+            blockers.append("memory_must_be_positive_whole_megabytes")
+        else:
+            resources["mem"] = f"{int(memory_mb)}M"
+    if not blockers and resources["ntasks"] < resources["nodes"]:
+        blockers.append("ntasks_must_cover_requested_nodes")
+    walltime = str(resources.get("walltime") or "")
+    if not re.fullmatch(r"[0-9]+(?::[0-9]{1,2}){1,2}", walltime) or not parse_walltime_seconds(
+        walltime
+    ):
+        blockers.append("explicit_walltime_required")
+    partition = str(resources.get("partition") or "")
+    for label, value in (("partition", partition), ("job_name", logical_id)):
+        if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", value):
+            blockers.append(f"{label}_invalid")
+    if module and not re.fullmatch(r"[A-Za-z0-9_./+-]+", module):
+        blockers.append("module_invalid")
+    if not re.fullmatch(r"[A-Za-z0-9_./+-]+", executable):
+        blockers.append("executable_invalid")
+    if mpi_library and (
+        not mpi_library.startswith("/")
+        or ".." in PurePosixPath(mpi_library).parts
+        or not re.fullmatch(r"[A-Za-z0-9_./ +:-]+", mpi_library)
+    ):
+        blockers.append("mpi_library_invalid")
+    if mpi_type and not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", mpi_type):
+        blockers.append("mpi_type_invalid")
+    if not dry_run and any(
+        key.startswith("fixture_") or key == "remote_fixture_mode" for key in arguments
+    ):
+        blockers.append("fixture_execution_forbidden")
+    if blockers:
+        return result
+
+    checked = {
+        **arguments,
+        "backend": "remote",
+        "target": target,
+        "workdir": workdir,
+        "resources": {**resources, "mem": resources.get("mem")},
+    }
+    authorization = (
+        vasp.validate_vasp_mutation_authorization(
+            checked, action="submit_canonical_vasp_task", expected_artifacts=list(_OUTPUTS)
+        )
+        if not dry_run
+        else {"status": "not_required"}
+    )
+    result["authorization"] = authorization
+    if not dry_run and authorization.get("status") != "authorized":
+        blockers.extend(authorization.get("blockers") or ["authorization_ticket_required"])
+        return result
+    inputs = vasp.vasp_validate_input_set(checked)
+    result["input_set"] = inputs
+    if inputs.get("status") != "ok" or (inputs.get("remote") or {}).get("status") != "ok":
+        blockers.append("input_set_invalid")
+        return result
+    snapshot = Path(str(inputs.get("snapshot_workdir") or ""))
+    if not inputs.get("snapshot_workdir") or not snapshot.is_dir():
+        blockers.append("input_snapshot_missing")
+        return result
+    metadata = {str(row.get("name")): row for row in (inputs.get("remote") or {}).get("files", [])}
+    if any((metadata.get(name) or {}).get("exists") for name in _NO_OVERWRITE):
+        blockers.append("existing_outputs_require_new_workdir")
+    hashes = {name: str((metadata.get(name) or {}).get("sha256") or "") for name in _INPUTS}
+    if any(not re.fullmatch(r"[a-fA-F0-9]{64}", value) for value in hashes.values()):
+        blockers.append("input_hashes_missing")
+    family_check = vasp.vasp_task_family_check(
+        {
+            "backend": "local",
+            "workdir": str(snapshot),
+            "task_family": family,
+            "mode": "preflight",
+            "remote_file_metadata": metadata,
+        }
+    )
+    result["family_check"] = family_check
+    if family_check.get("status") != "ok":
+        blockers.append("family_preflight_failed")
+    geometry = vasp.build_vasp_submit_structure_preflight_gate(
+        checked, family=family, family_workdir=snapshot
+    )
+    result["structure_preflight"] = geometry
+    if geometry.get("problems") or (
+        geometry.get("required_for_task_family") and geometry.get("status") != "PASS"
+    ):
+        blockers.append("structure_preflight_failed")
+    if arguments.get("dependencies"):
+        dependencies = vasp.vasp_task_dependency_dag_check(checked)
+        result["dependency_dag"] = dependencies
+        if dependencies.get("status") in {"BLOCK", "FAIL"}:
+            blockers.append("dependency_dag_failed")
+    conflict = vasp.vasp_active_submit_conflict(
+        checked,
+        backend="remote",
+        target=target,
+        workdir=workdir,
+        logical_task_id=logical_id,
+    )
+    result["active_job_conflict"] = conflict
+    if conflict.get("status") != "PASS":
+        blockers.extend(conflict.get("blockers") or ["active_job_conflict"])
+    nodes, _jobs, scheduler = vasp.collect_vasp_scheduler_snapshot(checked, "remote", target)
+    result["scheduler"] = scheduler
+    if not dry_run and any(
+        (observation.get(key) or {}).get("status") != "completed"
+        for observation in (scheduler, conflict.get("execution") or {})
+        for key in ("node_status", "queue")
+    ):
+        blockers.append("scheduler_observation_failed")
+    whitelist = {str(node) for node in arguments.get("authorized_nodes") or []}
+    candidates = [
+        node
+        for node in nodes
+        if (
+            re.fullmatch(r"[A-Za-z0-9_.-]+", str(node.get("node") or ""))
+            and (not whitelist or str(node["node"]) in whitelist)
+            and not any(
+                state in str(node.get("state") or "").lower()
+                for state in ("down", "drain", "fail", "alloc", "unknown")
+            )
+            and int(node.get("cpus") or 0) * resources["nodes"] >= resources["ntasks"]
+            and partition in (node.get("eligible_partitions") or node.get("partitions") or [])
+        )
+    ]
+    selected = sorted({str(node["node"]) for node in candidates})[: resources["nodes"]]
+    if len(selected) != resources["nodes"]:
+        blockers.append("no_nodes_satisfy_explicit_resources")
+    node_list = ",".join(selected)
+    runtime = vasp.build_vasp_submit_runtime(checked, {"cpus": resources["ntasks"]}, family=family)
+    script = vasp.render_vasp_slurm_script(
+        workdir=workdir,
+        job_name=logical_id,
+        partition=partition,
+        node=node_list,
+        runtime=runtime,
+        module=module or "__none__",
+        executable=executable,
+    )
+    # Keep arbitrary workdir characters out of SBATCH directives; pass cwd as an argument.
+    script = (
+        "\n".join(line for line in script.splitlines() if not line.startswith("#SBATCH --chdir="))
+        + "\n"
+    )
+    if not module:
+        script = script.replace("module load __none__\n", "")
+    if resources.get("mem"):
+        script = script.replace(
+            "set -euo pipefail\n", f"#SBATCH --mem={resources['mem']}\nset -euo pipefail\n", 1
+        )
+    mpi_setup = ""
+    if mpi_library:
+        mpi_setup = f"test -f {quote_linux(mpi_library)}\nexport I_MPI_PMI_LIBRARY={quote_linux(mpi_library)}\n"
+    launcher = "srun" + (f" --mpi={quote_linux(mpi_type)}" if mpi_type else "")
+    script = script.replace(f"srun {executable}\n", f"{mpi_setup}{launcher} {executable}\n")
+    result.update(
+        {
+            "task_family": family,
+            "workdir": workdir,
+            "target": target,
+            "selected_nodes": selected,
+            "selected_partition": partition,
+            "resources": resources,
+            "slurm_script": script,
+        }
+    )
+    if blockers:
+        return result
+    result.update({"status": "planned", "can_submit": True})
+    if dry_run:
+        return result
+    result.update(
+        submit_daily_script(
+            target=target,
+            workdir=workdir,
+            remote_root=root,
+            script=script,
+            input_hashes=hashes,
+            protected_outputs=list(_NO_OVERWRITE),
+            timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+            executor=run_remote_process,
+        )
+    )
+    return result

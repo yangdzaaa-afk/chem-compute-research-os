@@ -1,0 +1,363 @@
+from __future__ import annotations
+
+import hashlib
+import importlib
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+from _mcp_test_helpers import import_vasp_server, write_minimal_vasp_input_set
+
+
+@pytest.fixture
+def daily(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    import_vasp_server()
+    module = importlib.reload(importlib.import_module("servers.vasp_daily"))
+    vasp = module.vasp
+    workdir = tmp_path / "remote project" / "task one"
+    write_minimal_vasp_input_set(workdir)
+    (workdir / "INCAR").write_text("ENCUT = 400\nEDIFF = 1E-5\nIBRION = 2\nNSW = 3\n")
+    snapshot = {
+        "status": "ok",
+        "snapshot_workdir": str(workdir),
+        "remote": {
+            "status": "ok",
+            "files": [
+                {"name": name, "sha256": hashlib.sha256((workdir / name).read_bytes()).hexdigest()}
+                for name in ("INCAR", "POSCAR", "KPOINTS", "POTCAR")
+            ],
+        },
+    }
+    monkeypatch.setattr(vasp, "vasp_validate_input_set", lambda _: snapshot)
+    monkeypatch.setattr(
+        vasp, "validate_vasp_mutation_authorization", lambda *a, **k: {"status": "authorized"}
+    )
+    monkeypatch.setattr(
+        vasp, "build_vasp_submit_structure_preflight_gate", lambda *a, **k: {"status": "PASS"}
+    )
+    execution = {"node_status": {"status": "completed"}, "queue": {"status": "completed"}}
+    monkeypatch.setattr(
+        vasp,
+        "vasp_active_submit_conflict",
+        lambda *a, **k: {"status": "PASS", "execution": execution},
+    )
+    monkeypatch.setattr(
+        vasp,
+        "collect_vasp_scheduler_snapshot",
+        lambda *a, **k: (
+            [
+                {
+                    "node": "node-a",
+                    "cpus": 16,
+                    "state": "idle",
+                    "eligible_partitions": ["short"],
+                }
+            ],
+            [],
+            execution,
+        ),
+    )
+    arguments = {
+        "target": "test-cluster",
+        "remote_root": str(workdir.parent),
+        "workdir": str(workdir),
+        "task_family": "relax",
+        "logical_task_id": "daily-relax",
+        "resources": {"nodes": 1, "ntasks": 2, "walltime": "00:05:00", "partition": "short"},
+    }
+    return module, arguments, workdir, snapshot
+
+
+def test_daily_vasp_preview_needs_no_decision_or_signature_services(daily) -> None:
+    module, arguments, _, _ = daily
+    result = module.daily_vasp_submit(arguments)
+    assert result["status"] == "planned", result
+    assert result["selected_partition"] == "short"
+    assert result["authorization"]["status"] == "not_required"
+    assert not result["publication_ready"]
+
+
+def test_daily_vasp_missing_budget_stops_before_remote_read(daily, monkeypatch) -> None:
+    module, arguments, _, _ = daily
+    arguments["resources"].pop("walltime")
+    monkeypatch.setattr(
+        module.vasp, "vasp_validate_input_set", lambda _: pytest.fail("remote read")
+    )
+    assert "explicit_walltime_required" in module.daily_vasp_submit(arguments)["blockers"]
+
+
+def test_daily_vasp_memory_reaches_scheduler_and_authorization(daily, monkeypatch) -> None:
+    module, arguments, _, _ = daily
+    arguments["resources"]["mem"] = "1.5G"
+    arguments["dry_run"] = False
+    checked = []
+    monkeypatch.setattr(
+        module.vasp,
+        "validate_vasp_mutation_authorization",
+        lambda args, **kwargs: (
+            checked.append(args) or {"status": "denied", "blockers": ["test-stop"]}
+        ),
+    )
+    assert module.daily_vasp_submit(arguments)["blockers"] == ["test-stop"]
+    assert checked[0]["resources"]["mem"] == "1536M"
+    arguments["dry_run"] = True
+    result = module.daily_vasp_submit(arguments)
+    assert result["status"] == "planned"
+    assert "#SBATCH --mem=1536M" in result["slurm_script"]
+
+
+def test_daily_vasp_missing_memory_is_checked_against_declared_cap(daily, monkeypatch) -> None:
+    from servers.authorization import evaluate_resource_scope
+
+    module, arguments, _, _ = daily
+    arguments["dry_run"] = False
+
+    def authorization(args, **kwargs):
+        scope = evaluate_resource_scope({"resource_budget": "max_mem=1G"}, args["resources"])
+        return {"status": "denied", "blockers": scope["blockers"]}
+
+    monkeypatch.setattr(module.vasp, "validate_vasp_mutation_authorization", authorization)
+    assert "authorization_memory_scope_invalid" in module.daily_vasp_submit(arguments)["blockers"]
+
+
+@pytest.mark.parametrize("memory", ["unlimited", "1G\n#SBATCH --exclusive", "0", "1K"])
+def test_daily_vasp_invalid_memory_stops_before_remote_read(daily, monkeypatch, memory) -> None:
+    module, arguments, _, _ = daily
+    arguments["resources"]["mem"] = memory
+    monkeypatch.setattr(
+        module.vasp, "vasp_validate_input_set", lambda _: pytest.fail("remote read")
+    )
+    assert module.daily_vasp_submit(arguments)["blockers"] == [
+        "memory_must_be_positive_whole_megabytes"
+    ]
+
+
+def test_daily_vasp_requires_explicit_task_family(daily, monkeypatch) -> None:
+    module, arguments, _, _ = daily
+    arguments.pop("task_family")
+    monkeypatch.setattr(
+        module.vasp, "vasp_validate_input_set", lambda _: pytest.fail("remote read")
+    )
+    assert "explicit_task_family_required" in module.daily_vasp_submit(arguments)["blockers"]
+
+
+def test_daily_vasp_denied_ticket_stops_before_remote_read(daily, monkeypatch) -> None:
+    module, arguments, _, _ = daily
+    arguments["dry_run"] = False
+    monkeypatch.setattr(
+        module.vasp,
+        "validate_vasp_mutation_authorization",
+        lambda *a, **k: {
+            "status": "denied",
+            "blockers": ["authorization_resource_budget_exceeded"],
+        },
+    )
+    monkeypatch.setattr(
+        module.vasp, "vasp_validate_input_set", lambda _: pytest.fail("remote read")
+    )
+    assert module.daily_vasp_submit(arguments)["blockers"] == [
+        "authorization_resource_budget_exceeded"
+    ]
+
+
+def test_daily_vasp_keeps_family_scientific_checks(daily) -> None:
+    module, arguments, workdir, _ = daily
+    (workdir / "INCAR").write_text("IBRION = -1\nNSW = 0\n")
+    result = module.daily_vasp_submit(arguments)
+    assert "family_preflight_failed" in result["blockers"]
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        "existing_output",
+        "restart_output",
+        "stdout_log",
+        "broken_output_link",
+        "changed_input",
+        "symlink",
+        "duplicate",
+        "normal",
+    ],
+)
+def test_daily_vasp_remote_guard_and_submission(daily, monkeypatch, tmp_path, damage) -> None:
+    module, arguments, workdir, _ = daily
+    arguments["dry_run"] = False
+    if damage == "existing_output":
+        (workdir / "OUTCAR").write_text("preserve\n")
+    if damage == "broken_output_link":
+        (workdir / "OUTCAR").symlink_to(tmp_path / "absent")
+    if damage == "restart_output":
+        (workdir / "WAVECAR").write_text("preserve restart\n")
+    if damage == "stdout_log":
+        (workdir / "stdout").write_text("preserve log\n")
+    if damage == "changed_input":
+        (workdir / "POTCAR").write_text("changed potential\n")
+    if damage == "duplicate":
+        (workdir / ".chem-compute-daily-submit.lock").mkdir()
+    if damage == "symlink":
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        relocated = outside / workdir.name
+        workdir.rename(relocated)
+        workdir.symlink_to(relocated, target_is_directory=True)
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    sbatch = bindir / "sbatch"
+    sbatch.write_text("#!/bin/sh\ncat >/dev/null\nprintf '12345;test-cluster\\n'\n")
+    sbatch.chmod(0o755)
+
+    def execute(**kwargs):
+        command = kwargs["remote_command"]
+        # The production path uses SSH; execute only its generated shell in this sandbox.
+        import shlex
+
+        script = shlex.split(command)[2]
+        completed = subprocess.run(
+            ["bash", "-c", script],
+            capture_output=True,
+            text=True,
+            env={**os.environ, "PATH": str(bindir) + ":" + os.environ["PATH"]},
+        )
+        return {
+            "status": "completed" if completed.returncode == 0 else "failed",
+            "stdout": completed.stdout,
+            "stderr": completed.stderr,
+        }
+
+    monkeypatch.setattr(module, "run_remote_process", execute)
+    result = module.daily_vasp_submit(arguments)
+    assert result["submission_performed"] is (damage == "normal"), result
+    if damage == "normal":
+        assert result["job_id"] == "12345"
+        assert (
+            workdir / ".chem-compute-daily-submit.lock" / "job-id"
+        ).read_text().strip() == "12345;test-cluster"
+        assert not module.daily_vasp_submit(arguments)["submission_performed"]
+    if damage == "existing_output":
+        assert (workdir / "OUTCAR").read_text() == "preserve\n"
+
+
+def test_daily_vasp_scheduler_failure_does_not_submit(daily, monkeypatch) -> None:
+    module, arguments, _, _ = daily
+    arguments["dry_run"] = False
+    monkeypatch.setattr(
+        module.vasp,
+        "collect_vasp_scheduler_snapshot",
+        lambda *a, **k: ([], [], {"queue": {"status": "failed"}}),
+    )
+    monkeypatch.setattr(module, "run_remote_process", lambda **k: pytest.fail("remote write"))
+    assert "scheduler_observation_failed" in module.daily_vasp_submit(arguments)["blockers"]
+
+
+def test_daily_vasp_multi_node_requires_enough_tasks(daily) -> None:
+    module, arguments, _, _ = daily
+    arguments["resources"].update({"nodes": 3, "ntasks": 2})
+    assert "ntasks_must_cover_requested_nodes" in module.daily_vasp_submit(arguments)["blockers"]
+
+
+def test_daily_vasp_multi_node_preserves_explicit_resources(daily, monkeypatch) -> None:
+    module, arguments, _, _ = daily
+    arguments["resources"].update({"nodes": 2, "ntasks": 4})
+    execution = {"node_status": {"status": "completed"}, "queue": {"status": "completed"}}
+    monkeypatch.setattr(
+        module.vasp,
+        "collect_vasp_scheduler_snapshot",
+        lambda *a, **k: (
+            [
+                {"node": node, "cpus": 8, "state": "idle", "eligible_partitions": ["short"]}
+                for node in ("node-a", "node-b")
+            ],
+            [],
+            execution,
+        ),
+    )
+    result = module.daily_vasp_submit(arguments)
+    assert result["status"] == "planned", result
+    assert "#SBATCH --nodes=2" in result["slurm_script"]
+    assert "#SBATCH --ntasks=4" in result["slurm_script"]
+    assert "#SBATCH --nodelist=node-a,node-b" in result["slurm_script"]
+
+
+def test_daily_vasp_configures_mpi_after_module_load(daily):
+    module, arguments, _, _ = daily
+    arguments.update(
+        {
+            "module": "vasp/custom",
+            "mpi_library": "/cluster libraries/libpmi2.so",
+            "mpi_type": "pmi2",
+        }
+    )
+    result = module.daily_vasp_submit(arguments)
+    assert result["status"] == "planned", result
+    script = result["slurm_script"]
+    assert "test -f '/cluster libraries/libpmi2.so'" in script
+    assert "export I_MPI_PMI_LIBRARY='/cluster libraries/libpmi2.so'" in script
+    assert "srun --mpi='pmi2' vasp_std" in script
+    assert (
+        script.index("module load vasp/custom")
+        < script.index("export I_MPI_PMI_LIBRARY")
+        < script.index("srun --mpi=")
+    )
+
+
+def test_daily_vasp_reads_optional_mpi_environment(daily, monkeypatch):
+    module, arguments, _, _ = daily
+    monkeypatch.setenv("CHEM_COMPUTE_VASP_PMI_LIBRARY", "/site/mpi/libpmi.so")
+    monkeypatch.setenv("CHEM_COMPUTE_VASP_MPI_TYPE", "pmix_v3")
+    script = module.daily_vasp_submit(arguments)["slurm_script"]
+    assert "export I_MPI_PMI_LIBRARY='/site/mpi/libpmi.so'" in script
+    assert "srun --mpi='pmix_v3' vasp_std" in script
+
+
+@pytest.mark.parametrize("library_exists", [True, False])
+def test_daily_vasp_mpi_runtime_requires_library_and_passes_launcher_configuration(
+    daily, tmp_path, library_exists
+):
+    module, arguments, workdir, _ = daily
+    library = tmp_path / "mpi libraries" / "libpmi.so"
+    library.parent.mkdir()
+    if library_exists:
+        library.write_text("fake PMI library fixture")
+    arguments.update({"mpi_library": str(library), "mpi_type": "pmi2"})
+    script = module.daily_vasp_submit(arguments)["slurm_script"]
+    bindir = tmp_path / "mpi-bin"
+    bindir.mkdir()
+    launcher = bindir / "srun"
+    launcher.write_text('#!/bin/sh\nprintf "%s|%s\\n" "$I_MPI_PMI_LIBRARY" "$*"\n')
+    launcher.chmod(0o755)
+    completed = subprocess.run(
+        ["bash", "-c", script],
+        cwd=workdir,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "PATH": str(bindir) + ":" + os.environ["PATH"]},
+    )
+    assert (completed.returncode == 0) is library_exists
+    if library_exists:
+        assert completed.stdout.strip() == f"{library}|--mpi=pmi2 vasp_std"
+    else:
+        assert not completed.stdout
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "blocker"),
+    [
+        ("mpi_library", "/site/libpmi.so;touch /tmp/pwned", "mpi_library_invalid"),
+        ("mpi_library", "/site/$(touch /tmp/pwned)/libpmi.so", "mpi_library_invalid"),
+        ("mpi_library", "relative/libpmi.so", "mpi_library_invalid"),
+        ("mpi_library", "/site/../other/libpmi.so", "mpi_library_invalid"),
+        ("mpi_type", "pmi2;touch /tmp/pwned", "mpi_type_invalid"),
+        ("mpi_type", "pmi2\nexport BAD=1", "mpi_type_invalid"),
+    ],
+)
+def test_daily_vasp_rejects_invalid_mpi_configuration_before_remote_read(
+    daily, monkeypatch, field, value, blocker
+):
+    module, arguments, _, _ = daily
+    arguments[field] = value
+    monkeypatch.setattr(
+        module.vasp, "vasp_validate_input_set", lambda _: pytest.fail("remote read")
+    )
+    assert blocker in module.daily_vasp_submit(arguments)["blockers"]

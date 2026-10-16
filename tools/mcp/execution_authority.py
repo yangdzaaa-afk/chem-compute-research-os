@@ -1,9 +1,4 @@
-"""Fail-closed authority references for execution-facing MCP calls.
-
-The router cannot prove scientific validity from a reference alone.  It can,
-however, require callers to bind execution to the persisted decision and state
-records before a mutating handler is reached.
-"""
+"""Opt-in research governance, separate from operation-level safety checks."""
 
 from __future__ import annotations
 
@@ -169,38 +164,6 @@ _EXECUTION_MARKERS = (
     "run_tool",
     "run_python_env",
 )
-_ASSIST_CAPABLE_TOOL_NAMES = frozenset(
-    {
-        # Local previews and result interpretation do not create a scheduler
-        # job or a publication claim.
-        "chem_compute_real_run_parse",
-        "chem_compute_real_run_qualify",
-        # Queue/node/task inspection is a read-only operational view.  It is
-        # useful before a decision package exists and must remain available
-        # without the full execution authority chain.
-        "monitor_vasp_campaign_readonly",
-        "vasp_input_bundle_compile",
-        "mlip_score_structure",
-        "mlip_relax_short",
-        # Pure local structure candidate generation and analysis.  These
-        # return engineering-validation output and do not materialize or
-        # submit a VASP calculation.
-        "vasp_modeling_slab_candidates",
-        "vasp_modeling_adsorption_sites",
-        "vasp_modeling_adsorbate_candidates",
-        "vasp_modeling_supercell",
-        "vasp_modeling_defect_candidates",
-        "vasp_modeling_neb_interpolate",
-        "vasp_modeling_phonon_displacements",
-        "vasp_modeling_phonon_analyze",
-        "vasp_modeling_elastic_strains",
-        "vasp_modeling_elastic_analyze",
-        "vasp_modeling_defect_formation_energy",
-        "vasp_modeling_pyxtal_candidates",
-        "vasp_modeling_rank_candidates",
-        "vasp_modeling_import_remote_mlip_relaxation",
-    }
-)
 _READ_ONLY_TOOL_NAMES = frozenset({"ml_train_profile", "vasp_restart_plan", "prepare_vasp_restart"})
 _READ_ONLY_MARKERS = (
     "profile",
@@ -233,7 +196,11 @@ def execution_authority_required(
     arguments: JsonDict | None = None,
     mode: ExecutionMode | str | None = None,
 ) -> bool:
-    """Return whether a call must carry the persisted authority references."""
+    """Require research authority only in controlled mode.
+
+    This does not authorize a side effect. Engine/transport handlers continue
+    to enforce project scope, tickets, budgets, input checks and no-overwrite.
+    """
 
     canonical_server = server.strip().lower()
     canonical_tool = tool.strip().lower()
@@ -245,48 +212,8 @@ def execution_authority_required(
         )
     except ValueError:
         effective_mode = ExecutionMode.CONTROLLED
-    call_arguments = arguments if isinstance(arguments, dict) else {}
-    if (
-        effective_mode in {ExecutionMode.ASSIST, ExecutionMode.REPRODUCIBLE}
-        and canonical_tool in _ASSIST_CAPABLE_TOOL_NAMES
-    ):
-        if canonical_tool == "vasp_input_bundle_compile":
-            return call_arguments.get("write") is True
+    if effective_mode is not ExecutionMode.CONTROLLED:
         return False
-    if (
-        effective_mode in {ExecutionMode.ASSIST, ExecutionMode.REPRODUCIBLE}
-        and canonical_tool == "md_engine_gromacs_run"
-    ):
-        operation = str(call_arguments.get("operation") or "").strip().lower()
-        # The engine handler applies operation-specific resource, transport,
-        # and path checks. Ordinary GROMACS exploration therefore stays out of
-        # the full decision/lifecycle authority chain for preview, scheduler
-        # observation, bounded collection, analysis, and the short submit
-        # path. Over-cap or unsafe requests still fail closed before remote
-        # transport; controlled mode keeps the complete authority chain.
-        if not operation:
-            # Discovery has no operation payload. Keep the published schema
-            # usable in assist mode; a real call still requires `operation`
-            # through the tool schema before reaching this policy.
-            return False
-        return operation not in {"preview", "submit", "status", "collect", "analyze"}
-    if (
-        effective_mode in {ExecutionMode.ASSIST, ExecutionMode.REPRODUCIBLE}
-        and canonical_server == "compute"
-        and canonical_tool
-        in {
-            "chem_compute_project_submit",
-            "chem_compute_project_collect",
-            "chem_compute_project_analyze",
-        }
-    ):
-        engine = str(call_arguments.get("engine") or "").strip().lower()
-        if canonical_tool == "chem_compute_project_submit":
-            backend = str(call_arguments.get("backend") or "remote").strip().lower()
-            return not (
-                engine == "md" and backend != "local" and call_arguments.get("execute") is True
-            )
-        return engine not in {"md", "gaussian", "vasp"}
     # Diagnostics and explicit dry-run previews inspect existing files only;
     # they do not cross the execution authority boundary until a caller asks
     # for a write, transfer, or submission.

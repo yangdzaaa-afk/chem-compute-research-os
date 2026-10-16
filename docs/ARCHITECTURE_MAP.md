@@ -33,6 +33,10 @@ Priority selection note: this map chooses the smallest reading pack; it does not
 
 ## System Map
 
+Daily `assist`/`reproducible` MCP calls use the existing engine and runner
+directly with operation-level safety checks. The research-decision path below
+is opt-in `controlled` orchestration, not a prerequisite for ordinary use.
+
 ```text
 User / Codex / API
   -> chem_compute_cli
@@ -99,7 +103,7 @@ engine -> another engine package
 engine -> CLI business logic
 engine -> scripts/tools
 campaign -> raw VASP/Gaussian/MD command construction
-mission/user prompt/CLI/Web/MCP -> executable TaskGraph or final domain input without ResearchDecisionPackage
+controlled research orchestration -> executable TaskGraph or final domain input without ResearchDecisionPackage
 production runtime -> desktop design tree / .kb vector index / Codex MCP registration
 knowledge -> unregistered raw files
 CLI -> direct scientific computation

@@ -1,5 +1,9 @@
 # Capability Registry
 
+## Daily-use Boundary / TASK-0246 / 2026-10-16
+
+Ordinary `assist`/`reproducible` computation no longer depends on research-decision, TaskCenter/StateCenter or signed scientific-review capability promotion. Existing operation-level scope, input, budget, path and execution-record checks still apply. Current-source VASP/Gaussian fresh-task submit/status/collect/analyze is backed by two isolated real short jobs and TEST-0856. This is an engineering usability boundary, not a change to any capability promotion level. Scientific qualification, complex/restart workflows, other backend live acceptance and installed-copy freshness remain independently assessed; historical platform completion labels are not proof of those capabilities.
+
 ## Purpose
 
 This registry is the source of truth for capability maturity, dependency usability, closure level, mock and dry-run debt, and promotion readiness.

@@ -9,21 +9,37 @@ description: Use when preparing, auditing, submitting, monitoring, collecting, p
 
 Use this skill to route Gaussian real compute through the `chem-compute` router. Direct `chem-gaussian`, `chem-remote-cluster`, and `chem-remote-transfer` servers are diagnostic interfaces only. Current tool names and required schema fields are generated in the repository file `docs/mcp/VASP_GAUSSIAN_TOOL_CONTRACTS.md` by `tools/mcp/generate_runbook_contract_refs.py`.
 
-Before any Gaussian input staging, submission, checkpoint operation, collection, cleanup, or scheduler action, require a successful durable authority readback containing `ResearchDecisionPackage`, `MethodDecision`, `ModelingDecision`, `ParameterDecisionSet`, `TaskCenter` admission, and `StateCenter` snapshot/hash references. A caller-supplied identifier without a persisted readback is a blocker.
+## Ordinary Work: assist and reproducible
 
-Every Gaussian real-compute path must preserve these boundaries:
+Use `assist` for ordinary calculations; `reproducible` also does not require the full research approval chain. Do not request `ResearchDecisionPackage`, `TaskCenter`, `StateCenter`, or signed scientific review for routine preparation, execution, or analysis.
+
+- Status, log reading, collection, and parsing through ordinary project entrypoints need no authorization ticket.
+- Prepare and submit through `project_prepare` and `project_submit`, with an explicit target, project work directory, input, and resource limits. Reuse the existing project authorization scope for remote writes and calculation; the router derives the operation ticket.
+- Check actual geometry, charge, multiplicity, method, basis, route, Link0 resources, scratch, and executable availability. A technical problem remains a blocker; absent research paperwork is not one.
+- Protect existing inputs, outputs, and checkpoints. Preserve original checkpoint evidence during recovery; do not silently change method, basis, charge, or multiplicity.
+- Cleanup, cancellation, or work outside the existing authorization scope requires appropriate separate authorization.
+
+An exploratory calculation does not need publication qualification before it can run. Normal termination, parsed outputs, scientific acceptance, and claim release remain distinct.
+
+## Controlled Work Only
+
+Only `controlled` mode requires durable authority readback containing `ResearchDecisionPackage`, `MethodDecision`, `ModelingDecision`, `ParameterDecisionSet`, `TaskCenter` admission, and `StateCenter` snapshot/hash references. A caller-supplied identifier is not a persisted approval.
+
+For controlled submission:
 
 - Require canonical molecule refs plus charge/spin readiness, or a valid `manual_molecule_source_contract`.
 - Require method/route/resource reasons from decision refs or a manual reproduction contract.
-- Require authorization before SSH, scheduler submit, cancel, scratch cleanup, or artifact movement.
+- Apply the authorization checks required by the controlled execution contract.
 - Keep `normal_termination`, scientific gates, evidence records, and claim release separate.
 - Stop on any missing gate. Do not replace blocked MCP gates with direct shell commands.
 
-Pass the decision and authority references in the router call's decision context. The router may strip that context before the target handler, but the target call must never proceed when the context is missing or incomplete.
+Pass decision and authority references in the controlled router call's decision context. Do not impose this context on ordinary work.
 
 Use the router field `decision_context` with `research_decision_package_ref`, `method_decision_ref`, `modeling_decision_ref`, non-empty `parameter_decision_set_refs`, `task_center_admission_ref`, `state_center_snapshot_ref`, and a 64-hex `state_center_snapshot_sha256`.
 
-## Required MCP Sequence
+## Controlled MCP Sequence
+
+This full sequence applies to `controlled` work. Discover current schemas rather than demanding all fifteen stages for an ordinary read or calculation.
 
 | Step | Purpose | MCP/tool surface | Stop when |
 |---|---|---|---|
@@ -45,7 +61,7 @@ Use the router field `decision_context` with `research_decision_package_ref`, `m
 
 ## Current MCP Gap Capture
 
-When a required Gaussian gate is absent, emit a gap item and stop:
+When a required controlled Gaussian gate is absent, record the gap and stop that controlled operation. Do not apply a missing research approval gate to ordinary work:
 
 ```json
 {
@@ -62,7 +78,7 @@ Use these gap items as acceptance criteria for the next MCP optimization batch.
 
 ## Parameter Reason Gate
 
-If `gaussian_parameter_reason_coverage` exists, require it before final-ish submit. If absent, record a P1 MCP gap.
+Require parameter-reason coverage for controlled submission. For ordinary calculations, preserve explicit method, basis, charge, multiplicity, route, and resource choices plus technical validation, without requiring separate research decision objects.
 
 Critical baseline fields:
 
@@ -119,7 +135,7 @@ Scratch cleanup and job cancellation require explicit authorization.
 
 ## Output Standard
 
-When using this skill, return:
+Report the requested operation and useful result, applicable technical checks, and remaining limitations. For controlled closeout, include:
 
 - molecule readiness status
 - route/input audit status

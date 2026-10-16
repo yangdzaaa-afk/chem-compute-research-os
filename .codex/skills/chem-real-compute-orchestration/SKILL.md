@@ -9,7 +9,13 @@ description: Use when coordinating Chem Compute real execution across MCP tools,
 
 Use this skill to coordinate real compute across Chem Compute MCP tools. It is the cross-engine guardrail that prevents skills, MCP calls, shell commands, parser results, and scheduler states from bypassing authorization, provenance, evidence, or scientific acceptance boundaries.
 
-Normal invocation is through the `chem-compute` router. Direct domain MCP servers are diagnostic-only entrypoints. Every execution path must carry a durable authority context with `ResearchDecisionPackage`, `MethodDecision`, `ModelingDecision`, `ParameterDecisionSet`, `TaskCenter` admission, and `StateCenter` snapshot/hash references. Missing or unreadable persisted authority is a hard blocker.
+Normal invocation is through the `chem-compute` router. Default to `assist` for daily computation; use `reproducible` for reproducible exploratory runs. Neither requires research-decision records, TaskCenter/StateCenter admission or signed research review. Discover the current tool schema rather than imposing a fixed sequence on every operation.
+
+For daily work, inspect existing files and configuration, prepare/check inputs, reuse an in-scope project authorization for remote writes, submit through the project facade, monitor, collect and interpret. The router generates internal tickets and execution records. Do not request authorization already provided, or invent a missing scope, duration or budget. Read-only operations and published bounded MLIP/GROMACS paths do not need a research authorization packet.
+
+Keep explicit targets, project directories, input checks, budgets, no-overwrite and duplicate-submission protections. Report scientific warnings honestly; a computed result is not automatically a validated claim. Missing convergence or independent validation limits interpretation rather than blocking ordinary inspection.
+
+The remaining full-packet and research-lifecycle procedure below applies only to explicitly selected `controlled` workflows or formal claim qualification. Bounded developer validation follows the repository's standing developer authority and an external receipt.
 
 The router `decision_context` must include `research_decision_package_ref`, `method_decision_ref`, `modeling_decision_ref`, non-empty `parameter_decision_set_refs`, `task_center_admission_ref`, `state_center_snapshot_ref`, and a 64-hex `state_center_snapshot_sha256`.
 

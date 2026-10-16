@@ -20,6 +20,12 @@ Codex must be able to work across a very large project without losing architectu
 
 ## Start-of-task Protocol
 
+Daily-use correction (TASK-0246): requirements below to consume research-decision
+objects apply to `controlled` research orchestration and formal scientific
+qualification. They do not block `assist`/`reproducible` calculation tools.
+Operation-level authorization, resource, input and destination checks still
+apply. Do not recreate research paperwork for ordinary Codex tool use.
+
 Use the lightest protocol level that still protects architecture, evidence, and real-compute safety:
 
 | Level | Applies to | Required startup | Required closeout | Ledger updates |

@@ -7,19 +7,34 @@ description: Use when preparing, auditing, submitting, monitoring, collecting, p
 
 ## Core Rule
 
-Use this skill to turn the `chem-compute` router into a strict VASP real-compute sequence. Direct `chem-vasp`, `chem-structure`, and `chem-remote-cluster` servers are diagnostic interfaces only; do not use them to bypass the router contract. Current tool names and required schema fields are generated in the repository file `docs/mcp/VASP_GAUSSIAN_TOOL_CONTRACTS.md` by `tools/mcp/generate_runbook_contract_refs.py`.
+Use the `chem-compute` router for VASP work. Discover the current schemas through `chem_compute_list_tools`; the reference file `docs/mcp/VASP_GAUSSIAN_TOOL_CONTRACTS.md` may describe controlled-only tools. Direct domain servers are diagnostic interfaces, not an execution bypass.
 
-Before any input materialization, staging, submission, collection, cleanup, or scheduler action, require a successful durable authority readback containing `ResearchDecisionPackage`, `MethodDecision`, `ModelingDecision`, `ParameterDecisionSet`, `TaskCenter` admission, and `StateCenter` snapshot/hash references. A caller-supplied identifier without a persisted readback is a blocker.
+## Ordinary Work: assist and reproducible
 
-Every VASP real-compute path must preserve these boundaries:
+Use the default `assist` mode for daily work; `reproducible` also does not require the full research approval chain. Do not ask for `ResearchDecisionPackage`, `TaskCenter`, `StateCenter`, or signed scientific review merely to inspect, prepare, submit, or analyze an ordinary calculation.
+
+- Reading status and existing results needs no authorization ticket.
+- Use `project_prepare` to prepare inputs and preview the actual technical checks. Local file creation must respect project boundaries and avoid overwriting existing files.
+- Use `project_submit` for an ordinary calculation in a new remote work directory. Supply explicit `target`, `remote_workdir`, `task_family`, and `resources` including nodes, tasks, walltime, and partition. Reuse an existing project authorization scope; the router derives the operation ticket. Do not create a second manual ticket for the same permitted operation.
+- Input consistency, task-family checks, geometry, input hashes, remote path boundaries, budget, duplicate-job checks, and existing-output protection remain necessary.
+- Existing restart files and continuation calculations use their dedicated continuation path. Do not disguise a continuation as a fresh run or fabricate input approvals to unlock it.
+- Collection and analysis should use the ordinary project entrypoints. Treat previews, submissions, parsed outputs, and scientific qualification as separate results.
+
+Deletion, overwrite, cancellation, or work outside the existing scope needs its own appropriate authorization. A runtime blocker must be resolved in the supported workflow, not bypassed with a shell command. A missing publication or claim approval does not block an exploratory calculation.
+
+## Controlled Work Only
+
+Only `controlled` mode requires durable authority readback containing `ResearchDecisionPackage`, `MethodDecision`, `ModelingDecision`, `ParameterDecisionSet`, `TaskCenter` admission, and `StateCenter` snapshot/hash references. A caller-supplied identifier is not persisted approval.
+
+For controlled submission:
 
 - Require `ResearchDecisionPackage` refs or a valid `manual_reproduction_contract`.
-- Require a `chem-authorization` ticket before SSH, SLURM, VASP, remote mutation, or artifact movement.
+- Require the authorization checks defined by the controlled execution contract.
 - Never expose POTCAR content; only use order, hash, size, and source summaries.
 - Keep scheduler completion, parser success, convergence checks, result qualification, evidence packet construction, and claim release separate.
 - Stop on any missing gate. Do not replace a blocked MCP gate with a direct shell command.
 
-Pass the decision and authority references in the router call's decision context. The router may strip that context before the target handler, but the target call must never proceed when the context is missing or incomplete.
+Pass the decision and authority references in the controlled router call's decision context. Do not apply this context requirement to ordinary calls.
 
 Use the router field `decision_context` with `research_decision_package_ref`, `method_decision_ref`, `modeling_decision_ref`, non-empty `parameter_decision_set_refs`, `task_center_admission_ref`, `state_center_snapshot_ref`, and a 64-hex `state_center_snapshot_sha256`.
 
@@ -50,11 +65,12 @@ Available operations include:
 
 These operations return engineering-validation candidates or analysis receipts.
 They do not submit VASP jobs and do not establish a scientific result. The
-current MCP contract still requires persisted authority context for these
-execution-facing modeling calls; changing that policy requires an MCP code
-change, not a Skill-only update.
+ordinary local modeling adapters do not require persisted research authority.
+Inspect current schemas for operation-specific resource and write limits.
 
-## Required MCP Sequence
+## Controlled MCP Sequence
+
+The following complete approval sequence applies to `controlled` work. It is not a mandatory checklist for an ordinary calculation. Confirm current tool schemas; locator-only controlled submit tools do not accept a fabricated dry-run flag.
 
 | Step | Purpose | MCP/tool surface | Stop when |
 |---|---|---|---|
@@ -66,7 +82,7 @@ change, not a Skill-only update.
 | 6 | Parameter reasons | `chem-vasp.vasp_parameter_reason_coverage` when available | Critical INCAR reasons missing; if tool absent, record as MCP gap |
 | 7 | Cost and queue | `chem-vasp.vasp_cost_queue_strategy`, `chem-remote-cluster.remote_node_status`, `remote_slurm_queue` | Resource estimate exceeds budget |
 | 8 | Authorization | `chem-authorization.authorization_create_ticket`, `authorization_check_ticket`, `authorization_side_effect_preview` | Ticket invalid, expired, or command not allowed |
-| 9 | Submit preflight | `chem-vasp.submit_canonical_vasp_task` with dry-run/preflight mode | Structure/input/decision/auth gates do not pass |
+| 9 | Submit preflight | Controlled project preparation and submission preflight | Structure/input/decision/auth gates do not pass |
 | 10 | Authorized submit | `chem-vasp.submit_canonical_vasp_task` or `chem-remote-cluster.remote_submit_canonical_vasp_task` | No valid ticket or unsafe command |
 | 11 | Monitor | `chem-remote-cluster.remote_job_detail`, `remote_slurm_queue`, `remote_vasp_progress` | Only scheduler was checked; OUTCAR/OSZICAR not inspected |
 | 12 | Collect | `chem-remote-transfer.remote_collect_vasp_artifacts` | Artifact hashes or transfer manifest missing |
@@ -76,7 +92,7 @@ change, not a Skill-only update.
 
 ## Current MCP Gap Capture
 
-When a required step names a tool that is not implemented or not strong enough, do not improvise. Emit a gap item in this shape:
+When a required controlled step is missing, record the gap rather than fabricate approval. Do not impose that missing research approval step on an ordinary task. Example:
 
 ```json
 {
@@ -93,7 +109,7 @@ Use those gap items as acceptance criteria for the next MCP optimization batch.
 
 ## Parameter Reason Gate
 
-If `vasp_parameter_reason_coverage` exists, require it before final-ish submit. If it does not exist, block final-ish submit unless the current task explicitly allows scaffold-only or analysis-only work.
+For controlled submission, require parameter-reason coverage. For ordinary work, make the proposed parameters explicit and retain technical input validation; do not require a separate research decision object for each parameter. An unqualified exploratory result must remain labeled as such.
 
 Critical baseline INCAR parameters:
 
@@ -152,7 +168,7 @@ Do not report `scientifically_successful` unless product evidence and claim gate
 
 ## Output Standard
 
-When using this skill, return:
+Report the requested operation, useful result, applicable checks, and remaining limitations. Do not demand every item below for a simple read or ordinary run. For controlled closeout, include:
 
 - decision source mode and refs
 - structure package status

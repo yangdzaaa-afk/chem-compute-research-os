@@ -2,6 +2,8 @@
 
 Every non-trivial implementation must record an open-source reuse check here.
 
+TASK-0246 (2026-10-16): searched `jobflow run_locally jobs workflow` and reviewed the official quickstart (https://materialsproject.github.io/jobflow/tutorials/1-quickstart.html). Compared another workflow framework against the existing mode resolver, scoped project lease, engine preflight and remote runner. Selected existing internal mechanisms plus standard-library records: the issue is coupling routine execution to research governance, not missing scheduling infrastructure. Consulted Slurm's official MPI guide (https://slurm.schedmd.com/mpi_guide.html) for configurable Intel MPI PMI library/plugin selection, verified on the available cluster. No new dependency, source copying, license obligation or legacy reuse. Tests and live scope recorded in TEST-0856.
+
 TASK-0245 (2026-10-16): compared current Chem MCP path/installer abstractions, Python official `shutil.which`, `venv`, `sys` and `pathlib` behavior, and adding a platform-directory/installer dependency. Selected the standard library plus existing MCP entrypoints: current-machine command resolution, platform-specific interpreter layout, and a copied independent runtime. References: https://docs.python.org/3.12/library/shutil.html#shutil.which and https://docs.python.org/3.12/library/venv.html. No new dependency, vendored code or legacy package reuse; historical machine audits are reference data only. Validation is recorded under TASK-0245 in TEST_EVIDENCE.
 
 | Date | Task ID | Feature | Search terms | Projects considered | Selected option | Reuse mode | License evidence | Owner package | Dependency impact | Tests | Risk | PR |

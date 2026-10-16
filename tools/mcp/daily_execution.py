@@ -1,0 +1,109 @@
+"""Small daily-use boundaries composed over existing project authorization."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable
+from pathlib import Path
+
+from chem_mcp_shared import JsonDict, optional_string, quote_linux
+from servers.authorization import AuthorizationTicketRootPolicyError, resolve_project_root
+
+
+def local_output_block(tool: str, arguments: JsonDict) -> JsonDict | None:
+    """Check known input writers before any directory creation or file write."""
+    paths: list[Path] = []
+    if tool == "vasp_input_bundle_compile" and arguments.get("write") is True:
+        workdir = Path(str(arguments["workdir"]))
+        paths = [workdir / name for name in ("INCAR", "KPOINTS", "runbook.md")]
+        for field, name in (("poscar_path", "POSCAR"), ("potcar_path", "POTCAR")):
+            source = Path(str(arguments.get(field) or workdir / name))
+            if source.resolve() != (workdir / name).resolve():
+                paths.append(workdir / name)
+    elif tool.startswith("gaussian_render_") and arguments.get("output_path"):
+        paths = [Path(str(arguments["output_path"]))]
+    if not paths:
+        return None
+    try:
+        project = resolve_project_root(optional_string(arguments.get("project_root")))
+    except AuthorizationTicketRootPolicyError as exc:
+        return {"status": "BLOCK", "blockers": [exc.code]}
+    for path in paths:
+        resolved = path.resolve()
+        if not resolved.is_relative_to(project):
+            return {"status": "BLOCK", "blockers": ["local_output_outside_project"]}
+        if path.exists() or path.is_symlink():
+            return {
+                "status": "BLOCK",
+                "blockers": ["local_output_exists"],
+                "message": "Use a new task/output path; daily input generation never overwrites files.",
+            }
+    return None
+
+
+def submit_daily_script(
+    *,
+    target: str,
+    workdir: str,
+    remote_root: str,
+    script: str,
+    input_hashes: dict[str, str],
+    protected_outputs: list[str],
+    protected_symlink_paths: tuple[str, ...] = (),
+    timeout_seconds: int,
+    executor: Callable[..., JsonDict],
+) -> JsonDict:
+    """Atomically reserve a fresh workdir and submit without replacing any output."""
+    input_guard = [
+        "set -euo pipefail",
+        f"root=$(readlink -f -- {quote_linux(remote_root)})",
+        f"path=$(readlink -f -- {quote_linux(workdir)})",
+        'case "$path" in "$root"/*) ;; *) echo REMOTE_PATH_OUTSIDE_ROOT >&2; exit 64;; esac',
+        'cd -- "$path"',
+        *[
+            f"{{ test ! -e {quote_linux(name)} && test ! -L {quote_linux(name)}; }} || {{ echo EXISTING_OUTPUT >&2; exit 66; }}"
+            for name in protected_outputs
+        ],
+        *[
+            f"test ! -L {quote_linux(name)}; test -s {quote_linux(name)}; printf '%s  %s\\n' {quote_linux(digest)} {quote_linux(name)} | sha256sum --status -c -"
+            for name, digest in input_hashes.items()
+        ],
+        *[
+            f"test ! -L {quote_linux(name)} || {{ echo UNSAFE_SYMLINK >&2; exit 67; }}"
+            for name in protected_symlink_paths
+        ],
+    ]
+    # Queue waiting must not turn a previously checked input into an unchecked run.
+    startup = "set -euo pipefail\n" + "\n".join(input_guard) + "\n"
+    if "set -euo pipefail\n" not in script:
+        raise ValueError("daily submission script lacks the startup guard marker")
+    script = script.replace("set -euo pipefail\n", startup, 1)
+    guard = [
+        *input_guard,
+        "mkdir -- .chem-compute-daily-submit.lock || { echo SUBMISSION_ALREADY_ATTEMPTED >&2; exit 65; }",
+        f'job=$(printf %s {quote_linux(script)} | sbatch --parsable --chdir="$path")',
+        'printf "%s\\n" "$job" > .chem-compute-daily-submit.lock/job-id',
+        'printf "%s\\n" "$job"',
+    ]
+    execution = executor(
+        target=target,
+        remote_command="bash -lc " + quote_linux("\n".join(guard)),
+        timeout_seconds=timeout_seconds,
+        tool_id="sbatch",
+        side_effect_level="P5_remote_scheduler_write",
+    )
+    match = re.fullmatch(r"([0-9]+)(?:;[^\s]+)?", str(execution.get("stdout") or "").strip())
+    submitted = execution.get("status") == "completed" and match is not None
+    return {
+        "status": "submitted" if submitted else "BLOCK",
+        "slurm_script": script,
+        "execution": execution,
+        "submission_attempted": True,
+        "submission_performed": submitted,
+        "job_id": match.group(1) if submitted else None,
+        "can_submit": submitted,
+        "side_effect_level": "P5_remote_scheduler_write",
+        "blockers": []
+        if submitted
+        else ["submission_not_confirmed_check_remote_lock_before_retry"],
+    }

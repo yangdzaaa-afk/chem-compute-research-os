@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0246 Daily Codex Computation
+
+| Task ID | Title | Owner | Status | Level | Area | Side effects | Records | Notes |
+|---|---|---|---|---|---|---|---|---|
+| TASK-0246 | Unify ordinary computation without research bureaucracy | codex | completed | L2_capability_slice | MCP mode policy, scoped project execution, engine technical checks and agent instructions | isolated developer validation only; no scientific claim or global MCP replacement | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, OSS_REUSE_LEDGER | Reading and gates: `docs/execution/readiness/TASK-0246.md`; validation: TEST-0856. Ordinary VASP/Gaussian submit/status/collect/analyze verified on real short jobs. Controlled governance remains opt-in. Complex/restart families, other backend live acceptance and installed-copy update remain separate. |
+
 ## Purpose
 
 This registry is the single source of truth for implementation sequencing, task status, required reading, acceptance criteria, and next work. It replaces long roadmap documents.

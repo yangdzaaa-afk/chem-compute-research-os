@@ -2,6 +2,23 @@
 
 ## Mission
 
+### Daily computation priority
+
+The default product is a practical Codex calculation tool. `assist` and
+`reproducible` operations must not require ResearchDecisionPackage,
+TaskCenter/StateCenter admission, signed research review or capability
+promotion merely to read, prepare, execute or inspect a calculation. Those
+research-governance requirements apply to explicitly selected `controlled`
+workflows and formal scientific claims. This user-directed correction takes
+precedence over older universal research-gate wording in this repository.
+
+Daily execution still requires valid inputs, explicit project/remote scope,
+resource budgets, existing operation-level authorization for remote mutations,
+no unsafe overwrite and truthful results. Reuse a project authorization scope;
+generate internal tickets and execution records automatically. Do not request
+the same authorization again while it remains valid and covers the action.
+Bounded developer validation retains the standing authority below.
+
 This repository is a greenfield monorepo for a fully automated computational chemistry Research OS. It must replace the prior separated VASP / MD / Gaussian / ML codebases with one coherent architecture.
 
 The repository is intentionally incompatible with legacy import paths and legacy CLIs. Do not preserve old names unless an explicitly approved task adds a one-off import bridge for data migration tooling.

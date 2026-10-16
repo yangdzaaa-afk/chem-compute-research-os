@@ -5,7 +5,10 @@ import json
 import os
 import re
 import stat
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
+from functools import wraps
 from pathlib import Path
 
 import yaml
@@ -31,6 +34,9 @@ DEFAULT_TICKET_ROOT = PROJECT_ROOT / "examples" / "compute_authorizations"
 AUTHORIZATION_TICKET_ROOT_ENV = "CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT"
 EVIDENCE_ROOT_ENV = "CHEM_COMPUTE_EVIDENCE_ROOT"
 PROJECT_ROOT_ENV = "CHEM_COMPUTE_PROJECT_ROOT"
+_ACTIVE_PROJECT_ROOT: ContextVar[str | None] = ContextVar(
+    "chem_authorization_project", default=None
+)
 TICKET_ROOT_POLICY_VERSION = "authorization-ticket-root.v1"
 PROJECT_LEASE_VERSION = "chem.compute.project-lease.v1"
 # A project lease has no implicit duration. This is only a safety ceiling for
@@ -52,6 +58,27 @@ class AuthorizationTicketRootPolicyError(ValueError):
         self.code = code
         self.details = dict(details or {})
         super().__init__(code)
+
+
+@contextmanager
+def project_authorization_scope(project_root: str | None):
+    """Carry explicit project identity through nested ticket checks without global env changes."""
+    token = _ACTIVE_PROJECT_ROOT.set(project_root or _ACTIVE_PROJECT_ROOT.get())
+    try:
+        yield
+    finally:
+        _ACTIVE_PROJECT_ROOT.reset(token)
+
+
+def project_authorization_call(handler):
+    """Keep facade-selected project identity available to nested operation checks."""
+
+    @wraps(handler)
+    def scoped(arguments):
+        with project_authorization_scope(optional_string(arguments.get("project_root"))):
+            return handler(arguments)
+
+    return scoped
 
 
 def authorization_context_schema() -> dict[str, object]:
@@ -1060,7 +1087,9 @@ def configured_authorization_context(arguments: JsonDict | None = None) -> JsonD
     request_context = any(
         optional_string(arguments.get(name)) for name in authorization_context_schema()
     )
-    project_root_value = optional_string(arguments.get("project_root"))
+    project_root_value = (
+        optional_string(arguments.get("project_root")) or _ACTIVE_PROJECT_ROOT.get()
+    )
     project_root = resolve_project_root(
         project_root_value or optional_string(os.environ.get(PROJECT_ROOT_ENV)) or str(Path.cwd())
     )
@@ -1136,7 +1165,11 @@ def configured_approved_ticket_root(arguments: JsonDict | None = None) -> tuple[
 
 def resolve_project_root(configured_value: str | None = None) -> Path:
     """Resolve the isolated project identity used by implicit local authority roots."""
-    configured = configured_value or optional_string(os.environ.get(PROJECT_ROOT_ENV))
+    configured = (
+        configured_value
+        or _ACTIVE_PROJECT_ROOT.get()
+        or optional_string(os.environ.get(PROJECT_ROOT_ENV))
+    )
     if configured:
         project_root = Path(configured)
     elif PROJECT_ROOT_ENV in os.environ:
@@ -1315,7 +1348,10 @@ def evaluate_resource_scope(ticket: JsonDict, resources: JsonDict) -> JsonDict:
     limits = {
         "nodes": parse_int_limit(budget_text, ["max_nodes", "nodes"]),
         "ntasks": parse_int_limit(budget_text, ["max_ntasks", "ntasks", "tasks", "cores", "cpus"]),
-        "walltime_seconds": parse_walltime_limit_seconds(budget_text),
+        "walltime_seconds": (
+            parse_walltime_seconds(optional_string(ticket.get("walltime_budget")))
+            or parse_walltime_limit_seconds(budget_text)
+        ),
     }
     blockers: list[str] = []
     if request["nodes"] is not None and limits["nodes"] is None:
@@ -1333,11 +1369,32 @@ def evaluate_resource_scope(ticket: JsonDict, resources: JsonDict) -> JsonDict:
         and request["walltime_seconds"] > limits["walltime_seconds"]
     ):
         blockers.append("authorization_walltime_budget_exceeded")
+    memory_limit = re.search(
+        r"\b(?:max_mem|max_memory|mem|memory)\s*(?:<=|=|:)\s*(\d+(?:\.\d+)?\s*[KMGT]?(?:i?B)?)\b",
+        str(ticket.get("resource_budget") or ""),
+        re.I,
+    )
+    if memory_limit and "mem" in resources:
+        request["memory_mb"] = parse_resource_memory_mb(resources.get("mem"))
+        limits["memory_mb"] = parse_resource_memory_mb(memory_limit[1])
+        if limits["memory_mb"] is None or request["memory_mb"] is None:
+            blockers.append("authorization_memory_scope_invalid")
+        elif request["memory_mb"] > limits["memory_mb"]:
+            blockers.append("authorization_memory_budget_exceeded")
     return {
         "request": request,
         "limits": limits,
         "blockers": sorted(set(blockers)),
     }
+
+
+def parse_resource_memory_mb(value: object) -> float | None:
+    match = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*([KMGT]?)(?:i?B)?\s*", str(value or ""), re.I)
+    if not match or float(match[1]) <= 0:
+        return None
+    return (
+        float(match[1]) * {"": 1, "K": 1 / 1024, "M": 1, "G": 1024, "T": 1048576}[match[2].upper()]
+    )
 
 
 def evaluate_artifact_scope(ticket: JsonDict, expected_artifacts: list[str]) -> JsonDict:
