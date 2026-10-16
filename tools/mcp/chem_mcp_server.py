@@ -64,6 +64,14 @@ from chem_compute_core.transport_observation import (
 )
 from chem_compute_ops.ssh_slurm_runner import SshSlurmTransportProfile
 from chem_mcp_shared import (
+    B_DRIVE_DEFECTS_PYTHON,
+    B_DRIVE_MAIN_PYTHON,
+    B_DRIVE_MD_POST_PYTHON,
+    B_DRIVE_PYPROCAR_PYTHON,
+    REMOTE_DEFAULT_TARGET,
+    REMOTE_PROFILE_ID,
+    REMOTE_PROJECT_ROOT,
+    REMOTE_TARGET_ALIASES,
     JsonDict,
     ToolHandler,
     ToolSpec,
@@ -73,6 +81,8 @@ from chem_mcp_shared import (
     project_transport_receipt,
     remote_read_path_blocker,
 )
+from chem_mcp_shared import local_command_path as resolve_local_command
+from chem_mcp_shared import normalize_remote_target as resolve_remote_target
 from execution_authority import (
     DECISION_CONTEXT_FIELDS,
     active_decision_authority_receipt,
@@ -110,57 +120,6 @@ PROJECT_ROOT = Path(
 ).resolve()
 
 
-def _local_runtime_root() -> Path:
-    """Find the local scientific environment without using the install tree."""
-    configured = os.environ.get("CHEM_COMPUTE_RUNTIME_ROOT") or os.environ.get("CHEM_COMPUTE_HOME")
-    if configured:
-        runtime_root = Path(configured).expanduser().resolve()
-        if not runtime_root.is_dir():
-            raise RuntimeError(
-                "Configured CHEM_COMPUTE_RUNTIME_ROOT/CHEM_COMPUTE_HOME does not exist: "
-                f"{runtime_root}"
-            )
-        return runtime_root
-
-    python_path = (
-        Path(os.environ.get("CHEM_COMPUTE_MAIN_PYTHON") or sys.executable).expanduser().resolve()
-    )
-    for ancestor in python_path.parents:
-        if any((ancestor / marker).exists() for marker in (".venv-main", ".venvs", ".tools")):
-            return ancestor
-    raise RuntimeError(
-        "No local scientific runtime was identified. Configure "
-        "CHEM_COMPUTE_RUNTIME_ROOT or CHEM_COMPUTE_HOME for this computer."
-    )
-
-
-B_DRIVE_RUNTIME_ROOT = _local_runtime_root()
-_configured_main_python = (
-    Path(os.environ.get("CHEM_COMPUTE_MAIN_PYTHON") or sys.executable).expanduser().resolve()
-)
-if not _configured_main_python.is_file():
-    raise RuntimeError(
-        f"Configured CHEM_COMPUTE_MAIN_PYTHON does not exist: {_configured_main_python}"
-    )
-B_DRIVE_MAIN_PYTHON = _configured_main_python
-B_DRIVE_DEFECTS_PYTHON = Path(
-    os.environ.get(
-        "CHEM_COMPUTE_DEFECTS_PYTHON",
-        str(B_DRIVE_RUNTIME_ROOT / ".venvs" / "defects" / "Scripts" / "python.exe"),
-    )
-)
-B_DRIVE_MD_POST_PYTHON = Path(
-    os.environ.get(
-        "CHEM_COMPUTE_MD_POST_PYTHON",
-        str(B_DRIVE_RUNTIME_ROOT / ".venvs" / "md-post" / "Scripts" / "python.exe"),
-    )
-)
-B_DRIVE_PYPROCAR_PYTHON = Path(
-    os.environ.get(
-        "CHEM_COMPUTE_PYPROCAR_PYTHON",
-        str(B_DRIVE_RUNTIME_ROOT / ".venvs" / "pyprocar" / "Scripts" / "python.exe"),
-    )
-)
 DEFAULT_DESIGN_ROOT = Path(
     os.environ.get("CHEM_COMPUTE_DESIGN_ROOT") or PROJECT_ROOT / "design"
 ).resolve()
@@ -250,12 +209,6 @@ def runtime_server_version() -> str:
         return f"{MCP_PROTOCOL_VERSION}+{commit[:12]}"
     digest = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()[:12]
     return f"{MCP_PROTOCOL_VERSION}+sha256.{digest}"
-
-
-REMOTE_PROFILE_ID = "yzw-cluster"
-REMOTE_DEFAULT_TARGET = os.environ.get("CHEM_REMOTE_YZW_SSH_TARGET", REMOTE_PROFILE_ID)
-REMOTE_TARGET_ALIASES = {"default": REMOTE_DEFAULT_TARGET, REMOTE_PROFILE_ID: REMOTE_DEFAULT_TARGET}
-REMOTE_PROJECT_ROOT = os.environ.get("CHEM_REMOTE_PROJECT_ROOT", "/home/gengzi/yzw")
 
 
 _REMOTE_CLUSTER_HANDLERS: Any | None = None
@@ -11107,7 +11060,7 @@ def local_runtime_tools() -> list[ToolSpec]:
     return [
         ToolSpec(
             name="local_list_tools",
-            description="List registered local Windows tools and wrappers that can be called directly.",
+            description="List tools resolved on the current computer that can be called directly.",
             input_schema=object_schema({"filter": {"type": "string"}}),
             handler=local_list_tools,
         ),
@@ -12375,6 +12328,15 @@ def wsl_run_registered_tool(arguments: JsonDict) -> JsonDict:
 
 
 def remote_cluster_profile() -> JsonDict:
+    if not REMOTE_DEFAULT_TARGET or not REMOTE_PROJECT_ROOT:
+        return {
+            "status": "needs_configuration",
+            "profile_id": REMOTE_PROFILE_ID,
+            "default_target": REMOTE_DEFAULT_TARGET or None,
+            "remote_root": REMOTE_PROJECT_ROOT or None,
+            "required_configuration": ["CHEM_REMOTE_SSH_TARGET", "CHEM_REMOTE_PROJECT_ROOT"],
+            "can_promote_to_success": False,
+        }
     audit_text = read_audit_text("cluster-yzw-audit.txt", max_chars=30000)
     scheduler = [
         cmd
@@ -19503,33 +19465,40 @@ def vtst_neb_summarize(arguments: JsonDict) -> JsonDict:
 
 
 def local_tool_registry() -> dict[str, JsonDict]:
+    # A small known set plus explicit command overrides; audits are reference data only.
     registry: dict[str, JsonDict] = {}
-    commands_path = DEFAULT_AUDIT_ROOT / "windows-commands.json"
-    if commands_path.exists():
-        for row in json.loads(commands_path.read_text(encoding="utf-8")):
-            if row.get("found") and row.get("source"):
-                name = str(row["name"])
-                registry[name.lower()] = {
-                    "name": name,
-                    "command": str(row["source"]),
-                    "source": "windows-commands",
-                    "command_type": row.get("commandType"),
-                    "env_id": "windows",
-                    "side_effect_level": classify_tool_side_effect(name),
-                }
-    wrappers_path = DEFAULT_AUDIT_ROOT / "chem-tools-bin.json"
-    if wrappers_path.exists():
-        for row in json.loads(wrappers_path.read_text(encoding="utf-8")):
-            name = str(row["Name"])
-            tool_id = Path(name).stem.lower()
-            registry[tool_id] = {
-                "name": tool_id,
-                "command": str(row["FullName"]),
-                "source": "chem-tools-bin",
-                "command_type": "wrapper",
-                "env_id": infer_env_for_wrapper(tool_id),
-                "side_effect_level": classify_tool_side_effect(tool_id),
-            }
+    names = {
+        "ssh",
+        "scp",
+        "sftp",
+        "rsync",
+        "git",
+        "wsl",
+        "vaspkit",
+        "phonopy",
+        "sumo-bandplot",
+        "gmx",
+        "formchk",
+        "Multiwfn",
+        "obabel",
+    }
+    names.update(
+        key.removeprefix("CHEM_COMPUTE_COMMAND_").lower().replace("_", "-")
+        for key in os.environ
+        if key.startswith("CHEM_COMPUTE_COMMAND_")
+    )
+    for name in sorted(names):
+        command = local_command_path(name)
+        if not Path(command).is_file():
+            continue
+        registry[name.lower()] = {
+            "name": name,
+            "command": command,
+            "source": "current-machine",
+            "command_type": "executable",
+            "env_id": "local",
+            "side_effect_level": classify_tool_side_effect(name),
+        }
     return registry
 
 
@@ -19541,7 +19510,7 @@ def python_env_registry() -> dict[str, JsonDict]:
         },
         "system-python-3.12": {
             "python": str(B_DRIVE_MAIN_PYTHON),
-            "description": "B-drive Chem Compute Python 3.12 environment",
+            "description": "Configured local scientific Python interpreter",
         },
         "defects": {
             "python": str(B_DRIVE_DEFECTS_PYTHON),
@@ -19566,38 +19535,24 @@ def read_audit_text(filename: str, *, max_chars: int) -> str:
 
 
 def wsl_executable() -> str:
-    registry = local_tool_registry()
-    if "wsl" in registry:
-        return str(registry["wsl"]["command"])
-    return r"C:\Windows\System32\wsl.exe"
+    return local_command_path("wsl")
 
 
 def wsl_command_registry() -> dict[str, JsonDict]:
-    registry: dict[str, JsonDict] = {}
-    audit_path = DEFAULT_AUDIT_ROOT / "wsl-audit.json"
-    if audit_path.exists():
-        data = json.loads(audit_path.read_text(encoding="utf-8"))
-        for name, command in (data.get("commands") or {}).items():
-            registry[str(name).lower()] = {
-                "name": str(name),
-                "command": command,
-                "source": "wsl-audit",
-                "env_id": "wsl",
-                "found": bool(command),
-                "side_effect_level": classify_tool_side_effect(str(name)),
-            }
-    for tool_id, entry in local_tool_registry().items():
-        if str(entry.get("env_id")) == "wsl":
-            registry[tool_id] = {
-                "name": entry.get("name") or tool_id,
-                "command": entry.get("command"),
-                "source": entry.get("source"),
-                "env_id": "wsl-wrapper",
-                "found": Path(str(entry.get("command"))).exists(),
-                "side_effect_level": entry.get("side_effect_level")
-                or classify_tool_side_effect(tool_id),
-            }
-    return registry
+    if not Path(wsl_executable()).is_file():
+        return {}
+    return {
+        name: {
+            "name": name,
+            "command": name,
+            "source": "wsl-path",
+            "env_id": "wsl",
+            "found": None,
+            "availability": "not_probed",
+            "side_effect_level": classify_tool_side_effect(name),
+        }
+        for name in ("bash", "python3", "vaspkit", "phonopy", "gmx", "lmp", "bader", "critic2")
+    }
 
 
 def wsl_command_line(*, executable: str, args: list[str], workdir: str | None) -> list[str]:
@@ -19611,11 +19566,7 @@ def wsl_command_line(*, executable: str, args: list[str], workdir: str | None) -
 
 
 def local_command_path(tool_id: str) -> str:
-    registry = local_tool_registry()
-    key = tool_id.lower()
-    if key in registry and registry[key].get("command"):
-        return str(registry[key]["command"])
-    return tool_id
+    return resolve_local_command(tool_id)
 
 
 def quote_linux(value: str) -> str:
@@ -20026,10 +19977,7 @@ def optional_string(value: Any) -> str | None:
 
 
 def normalize_remote_target(target: str | None) -> str:
-    text = optional_string(target)
-    if not text:
-        return REMOTE_DEFAULT_TARGET
-    return REMOTE_TARGET_ALIASES.get(text, text)
+    return resolve_remote_target(target)
 
 
 def compact_text(text: str, max_chars: int = 500) -> str:

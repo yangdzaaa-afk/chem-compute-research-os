@@ -1143,20 +1143,6 @@ def resolve_project_root(configured_value: str | None = None) -> Path:
         raise AuthorizationTicketRootPolicyError("project_root_not_configured")
     else:
         project_root = Path.cwd()
-        repository_root = optional_string(os.environ.get("CHEM_COMPUTE_REPO_ROOT"))
-        if repository_root:
-            try:
-                if project_root.resolve().is_relative_to(Path(repository_root).resolve()):
-                    raise AuthorizationTicketRootPolicyError("project_root_not_configured")
-            except FileNotFoundError:
-                raise AuthorizationTicketRootPolicyError("project_root_invalid") from None
-        install_root = optional_string(os.environ.get("CHEM_COMPUTE_INSTALL_ROOT"))
-        if install_root:
-            try:
-                if project_root.resolve() == Path(install_root).resolve():
-                    raise AuthorizationTicketRootPolicyError("project_root_not_configured")
-            except FileNotFoundError:
-                raise AuthorizationTicketRootPolicyError("project_root_invalid") from None
     if not project_root.is_absolute() or ".." in project_root.parts:
         raise AuthorizationTicketRootPolicyError("project_root_invalid")
     try:
@@ -1165,6 +1151,12 @@ def resolve_project_root(configured_value: str | None = None) -> Path:
         raise AuthorizationTicketRootPolicyError("project_root_missing") from error
     if not resolved.is_dir():
         raise AuthorizationTicketRootPolicyError("project_root_invalid")
+    forbidden_roots = [PROJECT_ROOT, Path(__file__).resolve().parents[3]]
+    for name in ("CHEM_COMPUTE_REPO_ROOT", "CHEM_COMPUTE_INSTALL_ROOT"):
+        if value := optional_string(os.environ.get(name)):
+            forbidden_roots.append(Path(value).expanduser().resolve())
+    if any(resolved.is_relative_to(root.resolve()) for root in forbidden_roots):
+        raise AuthorizationTicketRootPolicyError("project_root_not_configured")
     if path_is_reparse_point(resolved):
         raise AuthorizationTicketRootPolicyError("project_root_reparse_forbidden")
     return resolved

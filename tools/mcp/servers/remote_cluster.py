@@ -438,9 +438,9 @@ def remote_text_or_fixture(
 
 def remote_targets(_arguments: JsonDict) -> JsonDict:
     return {
-        "status": "ok",
+        "status": "ok" if REMOTE_DEFAULT_TARGET else "needs_configuration",
         "default_target": REMOTE_DEFAULT_TARGET,
-        "targets": [REMOTE_PROFILE_ID],
+        "targets": [REMOTE_PROFILE_ID] if REMOTE_DEFAULT_TARGET else [],
         "target_aliases": dict(REMOTE_TARGET_ALIASES),
         "boundary": "developer SSH target discovery only",
         "can_promote_to_success": False,

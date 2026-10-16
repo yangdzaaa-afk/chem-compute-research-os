@@ -10496,7 +10496,7 @@ def classify_restart_mode(files: dict[str, Path]) -> str:
 
 
 def vasp_remote_version_smoke(arguments: JsonDict) -> JsonDict:
-    target = optional_string(arguments.get("target")) or "yzw-cluster"
+    target = normalize_remote_target(optional_string(arguments.get("target")))
     module = optional_string(arguments.get("module")) or "VASP/6.2.1"
     executable = optional_string(arguments.get("executable")) or "vasp_std"
     command = "\n".join(

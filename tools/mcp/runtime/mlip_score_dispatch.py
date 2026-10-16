@@ -6,6 +6,8 @@ import os
 import sys
 from pathlib import Path
 
+RUNTIME_ROOT = Path(os.environ.get("MLIP_RUNTIME_ROOT") or Path(__file__).resolve().parents[1])
+
 
 def _score_new_model(structure: str, model: str, model_ref: str | None) -> dict:
     from ase.io import read
@@ -15,10 +17,7 @@ def _score_new_model(structure: str, model: str, model_ref: str | None) -> dict:
         from mace.calculators import MACECalculator
 
         calculator = MACECalculator(
-            model_paths=[
-                "/home/gengzi/apps/mlip_runtime/models/mace/mace-mp-0/"
-                "mace-mpa-0-medium.model"
-            ],
+            model_paths=[str(RUNTIME_ROOT / "models/mace/mace-mp-0/mace-mpa-0-medium.model")],
             device="cpu",
             default_dtype="float32",
         )
@@ -26,10 +25,7 @@ def _score_new_model(structure: str, model: str, model_ref: str | None) -> dict:
         import matgl
         from matgl.ext.ase import PESCalculator
 
-        potential = matgl.load_model(
-            "/home/gengzi/apps/mlip_runtime/models/matgl/"
-            "m3gnet-mp-2021.2.8-pes"
-        )
+        potential = matgl.load_model(str(RUNTIME_ROOT / "models/matgl/m3gnet-mp-2021.2.8-pes"))
         calculator = PESCalculator(potential=potential, stress=False)
     atoms.calc = calculator
     energy = float(atoms.get_potential_energy())
@@ -57,7 +53,7 @@ def main() -> None:
     if args.model not in {"mace", "matgl"}:
         legacy = [
             sys.executable,
-            "/home/gengzi/apps/mlip_runtime/scripts/mlip_score.py",
+            str(RUNTIME_ROOT / "scripts/mlip_score.py"),
             args.structure,
             "--model",
             args.model,

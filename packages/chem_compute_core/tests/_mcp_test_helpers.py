@@ -188,7 +188,9 @@ def mcp_request(process: subprocess.Popen[bytes], request: dict[str, Any]) -> di
     process.stdin.flush()
     assert process.stdout is not None
     line = process.stdout.readline()
-    assert line
+    assert line, (
+        process.stderr.read().decode("utf-8", errors="replace") if process.stderr else "MCP exited"
+    )
     return json.loads(line.decode("utf-8"))
 
 
@@ -287,6 +289,8 @@ def start_mcp_server(
         + ([existing_pythonpath] if existing_pythonpath else [])
     )
     env.update(env_overrides or {})
+    if "CHEM_COMPUTE_PROJECT_ROOT" not in env:
+        env["CHEM_COMPUTE_PROJECT_ROOT"] = tempfile.mkdtemp(prefix="chem-mcp-project-")
     authority_context: dict[str, object] | None = None
     explicit_authority = env_overrides and "CHEM_COMPUTE_AUTHORITY_DB" in env_overrides
     if server in {"gaussian", "remote-cluster", "remote-transfer"} and not explicit_authority:

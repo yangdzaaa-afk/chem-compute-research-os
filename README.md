@@ -27,9 +27,11 @@
 
 ## Codex 启动方式
 
+以上是开发工作区。将 MCP 作为工具在任意电脑独立使用，请参阅 [跨平台独立安装说明](docs/MCP_PORTABLE_INSTALL.md)。安装后的运行不依赖本仓库所在位置或历史 B 盘路径。
+
 1. 在 Codex 中打开该目录作为项目。
 2. 第一个提示建议使用：`prompts/CODEX_START_HERE.md`。
-3. 语言运行环境默认使用 `B:\Chem_Compute`，不要使用项目目录下的 `.venv` 或旧 D 盘 Python。
+3. 开发环境使用本机配置的独立 Python；历史 Windows 环境 `B:\Chem_Compute` 只是一个可选位置。macOS/Linux 使用本机环境，不要求 Windows 盘符。
 4. 开工前先运行快速上下文门，例如：
 
 ```powershell

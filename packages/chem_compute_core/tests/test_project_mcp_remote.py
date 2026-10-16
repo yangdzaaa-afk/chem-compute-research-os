@@ -42,6 +42,7 @@ def write_remote_scope_ticket(
     ]
     os.environ["CHEM_COMPUTE_EVIDENCE_ROOT"] = str(ticket_root)
     os.environ["CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT"] = str(ticket_root)
+    os.environ["CHEM_COMPUTE_PROJECT_ROOT"] = str(ticket_root)
     path.write_text(
         "\n".join(
             [
@@ -248,7 +249,7 @@ def test_local_command_path_falls_back_from_stale_windows_audit(
     assert chem_mcp_shared.local_command_path("ssh") == "/usr/bin/ssh"
 
 
-def test_local_command_path_keeps_existing_audited_executable(
+def test_local_command_path_ignores_even_existing_audited_executable(
     monkeypatch: Any, tmp_path: Path
 ) -> None:
     sys.path.insert(0, str(ROOT / "tools" / "mcp"))
@@ -266,7 +267,7 @@ def test_local_command_path_keeps_existing_audited_executable(
     monkeypatch.setattr(chem_mcp_shared, "DEFAULT_AUDIT_ROOT", audit_root)
     monkeypatch.setattr(chem_mcp_shared.shutil, "which", lambda _command: "/usr/bin/other-ssh")
 
-    assert chem_mcp_shared.local_command_path("ssh") == str(executable)
+    assert chem_mcp_shared.local_command_path("ssh") == "/usr/bin/other-ssh"
 
 
 def test_remote_run_command_requires_exact_file_ticket_before_transport(
@@ -3050,7 +3051,10 @@ def test_remote_collect_vasp_artifacts_blocks_command_outside_ticket_scope(
     assert payload["can_promote_to_success"] is False
 
 
-def test_remote_cluster_and_transfer_required_tools_run_locally(tmp_path: Path) -> None:
+def test_remote_cluster_and_transfer_required_tools_run_locally(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    monkeypatch.setenv("CHEM_COMPUTE_EXECUTION_MODE", "controlled")
     remote_dir = tmp_path / "remote"
     collect_dir = tmp_path / "collected"
     (remote_dir / "logs").mkdir(parents=True)
@@ -3072,7 +3076,7 @@ def test_remote_cluster_and_transfer_required_tools_run_locally(tmp_path: Path) 
             },
             1,
         )
-        assert smoke["status"] == "completed"
+        assert smoke["status"] == "completed", json.dumps(smoke)
         assert smoke["stdout"].strip()
 
         tailed = call_mcp_tool(
@@ -3131,7 +3135,7 @@ def test_remote_cluster_and_transfer_required_tools_run_locally(tmp_path: Path) 
             },
             1,
         )
-        assert collected["status"] == "ok"
+        assert collected["status"] == "ok", collected
         assert all(item["exists"] for item in collected["artifacts"])
 
         hashed = call_mcp_tool(
@@ -3156,7 +3160,9 @@ def test_remote_cluster_and_transfer_required_tools_run_locally(tmp_path: Path) 
 
 def test_remote_transfer_gaussian_collects_nested_attempt_outputs_and_stages_prepared_inputs(
     tmp_path: Path,
+    monkeypatch: Any,
 ) -> None:
+    monkeypatch.setenv("CHEM_COMPUTE_EXECUTION_MODE", "controlled")
     campaign = tmp_path / "gaussian_campaign" / "ni_zn_task"
     nested = campaign / "attempt_0001" / "node_resume_20260630" / "input"
     nested.mkdir(parents=True)

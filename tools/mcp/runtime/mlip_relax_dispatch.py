@@ -7,8 +7,7 @@ import json
 import os
 from pathlib import Path
 
-
-RUNTIME_ROOT = Path(os.environ.get("MLIP_RUNTIME_ROOT", "/home/gengzi/apps/mlip_runtime"))
+RUNTIME_ROOT = Path(os.environ.get("MLIP_RUNTIME_ROOT") or Path(__file__).resolve().parents[1])
 
 
 def _load_calculator(model: str):
@@ -17,9 +16,7 @@ def _load_calculator(model: str):
         from mace.calculators import MACECalculator
 
         return MACECalculator(
-            model_paths=[
-                str(model_root / "mace/mace-mp-0/mace-mpa-0-medium.model")
-            ],
+            model_paths=[str(model_root / "mace/mace-mp-0/mace-mpa-0-medium.model")],
             device="cpu",
             default_dtype="float32",
         )
@@ -28,9 +25,7 @@ def _load_calculator(model: str):
         from matgl.ext.ase import PESCalculator
 
         return PESCalculator(
-            potential=matgl.load_model(
-                str(model_root / "matgl/m3gnet-mp-2021.2.8-pes")
-            ),
+            potential=matgl.load_model(str(model_root / "matgl/m3gnet-mp-2021.2.8-pes")),
             stress=False,
         )
     raise ValueError(f"unsupported model: {model}")

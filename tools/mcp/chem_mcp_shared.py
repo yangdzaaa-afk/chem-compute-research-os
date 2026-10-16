@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import json
 import os
 import posixpath
 import re
@@ -64,22 +63,17 @@ def _local_runtime_root() -> Path:
             )
         return runtime_root
 
-    python_path = (
-        Path(os.environ.get("CHEM_COMPUTE_MAIN_PYTHON") or sys.executable).expanduser().resolve()
-    )
-    for ancestor in python_path.parents:
-        if any((ancestor / marker).exists() for marker in (".venv-main", ".venvs", ".tools")):
-            return ancestor
-    raise RuntimeError(
-        "No local scientific runtime was identified. Configure "
-        "CHEM_COMPUTE_RUNTIME_ROOT or CHEM_COMPUTE_HOME for this computer."
-    )
+    return Path(sys.prefix).resolve()
+
+
+def environment_python(root: Path, *, platform: str = os.name) -> Path:
+    return root / ("Scripts/python.exe" if platform == "nt" else "bin/python")
 
 
 B_DRIVE_RUNTIME_ROOT = _local_runtime_root()
 B_DRIVE_TOOLS_BIN = B_DRIVE_RUNTIME_ROOT / ".tools" / "bin"
 _configured_main_python = (
-    Path(os.environ.get("CHEM_COMPUTE_MAIN_PYTHON") or sys.executable).expanduser().resolve()
+    Path(os.environ.get("CHEM_COMPUTE_MAIN_PYTHON") or sys.executable).expanduser().absolute()
 )
 if not _configured_main_python.is_file():
     raise RuntimeError(
@@ -90,19 +84,19 @@ B_DRIVE_MAIN_SCRIPTS = B_DRIVE_MAIN_PYTHON.parent
 B_DRIVE_DEFECTS_PYTHON = Path(
     os.environ.get(
         "CHEM_COMPUTE_DEFECTS_PYTHON",
-        str(B_DRIVE_RUNTIME_ROOT / ".venvs" / "defects" / "Scripts" / "python.exe"),
+        str(environment_python(B_DRIVE_RUNTIME_ROOT / ".venvs" / "defects")),
     )
 )
 B_DRIVE_MD_POST_PYTHON = Path(
     os.environ.get(
         "CHEM_COMPUTE_MD_POST_PYTHON",
-        str(B_DRIVE_RUNTIME_ROOT / ".venvs" / "md-post" / "Scripts" / "python.exe"),
+        str(environment_python(B_DRIVE_RUNTIME_ROOT / ".venvs" / "md-post")),
     )
 )
 B_DRIVE_PYPROCAR_PYTHON = Path(
     os.environ.get(
         "CHEM_COMPUTE_PYPROCAR_PYTHON",
-        str(B_DRIVE_RUNTIME_ROOT / ".venvs" / "pyprocar" / "Scripts" / "python.exe"),
+        str(environment_python(B_DRIVE_RUNTIME_ROOT / ".venvs" / "pyprocar")),
     )
 )
 B_DRIVE_PYPROCAR_SCRIPTS = B_DRIVE_PYPROCAR_PYTHON.parent
@@ -110,10 +104,14 @@ DEFAULT_DESIGN_ROOT = Path(
     os.environ.get("CHEM_COMPUTE_DESIGN_ROOT") or PROJECT_ROOT / "design"
 ).resolve()
 DEFAULT_AUDIT_ROOT = DEFAULT_DESIGN_ROOT / "07_附录" / "08_本机_远端_Codex工具能力审计_2026-06-22"
-REMOTE_PROFILE_ID = "yzw-cluster"
-REMOTE_DEFAULT_TARGET = os.environ.get("CHEM_REMOTE_YZW_SSH_TARGET", REMOTE_PROFILE_ID)
+REMOTE_PROFILE_ID = os.environ.get("CHEM_REMOTE_PROFILE_ID", "remote-cluster")
+REMOTE_DEFAULT_TARGET = (
+    os.environ.get("CHEM_REMOTE_SSH_TARGET") or os.environ.get("CHEM_REMOTE_YZW_SSH_TARGET") or ""
+).strip()
 REMOTE_TARGET_ALIASES = {"default": REMOTE_DEFAULT_TARGET, REMOTE_PROFILE_ID: REMOTE_DEFAULT_TARGET}
-REMOTE_PROJECT_ROOT = os.environ.get("CHEM_REMOTE_PROJECT_ROOT", "/home/gengzi/yzw")
+if os.environ.get("CHEM_REMOTE_YZW_SSH_TARGET"):
+    REMOTE_TARGET_ALIASES["yzw-cluster"] = REMOTE_DEFAULT_TARGET
+REMOTE_PROJECT_ROOT = os.environ.get("CHEM_REMOTE_PROJECT_ROOT", "").strip()
 REMOTE_SENSITIVE_CONTENT_NAMES = {"POTCAR", "WAVECAR", "CHGCAR", "LOCPOT"}
 MAX_REMOTE_POTCAR_SUMMARY_BYTES = 16_384
 MAX_REMOTE_SNAPSHOT_STDOUT_BYTES = 16 * 1024 * 1024
@@ -203,9 +201,10 @@ def optional_string(value: Any) -> str | None:
 
 def normalize_remote_target(target: str | None) -> str:
     text = optional_string(target)
-    if not text:
-        return REMOTE_DEFAULT_TARGET
-    return REMOTE_TARGET_ALIASES.get(text, text)
+    resolved = REMOTE_TARGET_ALIASES.get(text, text) if text else REMOTE_DEFAULT_TARGET
+    if not resolved:
+        raise ValueError("remote_target_not_configured: set CHEM_REMOTE_SSH_TARGET or target")
+    return resolved
 
 
 def read_audit_text(filename: str, *, max_chars: int = 30000) -> str:
@@ -216,27 +215,21 @@ def read_audit_text(filename: str, *, max_chars: int = 30000) -> str:
 
 
 def local_command_path(tool_id: str) -> str:
-    key = tool_id.lower()
-    commands_path = DEFAULT_AUDIT_ROOT / "windows-commands.json"
-    if commands_path.exists():
-        for row in json.loads(commands_path.read_text(encoding="utf-8")):
-            if str(row.get("name", "")).lower() == key and row.get("found") and row.get("source"):
-                audited_path = Path(str(row["source"])).expanduser()
-                if audited_path.is_file() and os.access(audited_path, os.X_OK):
-                    return str(audited_path)
-                break
-    wrappers_path = DEFAULT_AUDIT_ROOT / "chem-tools-bin.json"
-    if wrappers_path.exists():
-        for row in json.loads(wrappers_path.read_text(encoding="utf-8")):
-            if Path(str(row.get("Name", ""))).stem.lower() == key and row.get("FullName"):
-                audited_path = Path(str(row["FullName"])).expanduser()
-                if audited_path.is_file() and os.access(audited_path, os.X_OK):
-                    return str(audited_path)
-                break
-    resolved = shutil.which(tool_id)
-    if resolved:
+    """Resolve commands on this computer; historical audits are never executable config."""
+    key = re.sub(r"[^A-Z0-9]", "_", tool_id.upper())
+    configured = os.environ.get(f"CHEM_COMPUTE_COMMAND_{key}")
+    if configured:
+        resolved = shutil.which(str(Path(configured).expanduser()))
+        if not resolved:
+            raise ValueError(f"configured_command_not_found: CHEM_COMPUTE_COMMAND_{key}")
         return resolved
-    return tool_id
+    return shutil.which(tool_id) or tool_id
+
+
+def environment_command(scripts: Path, tool_id: str) -> str:
+    suffix = ".exe" if os.name == "nt" else ""
+    candidate = scripts / (tool_id + suffix)
+    return str(candidate) if candidate.is_file() else local_command_path(tool_id)
 
 
 def quote_linux(value: str) -> str:
@@ -272,6 +265,8 @@ def is_remote_potcar_summary_name(value: str) -> bool:
 def remote_read_path_blocker(path: str, *, remote_root: str = REMOTE_PROJECT_ROOT) -> str | None:
     raw_path = path.strip()
     raw_root = remote_root.strip()
+    if not raw_root:
+        return "remote_root_not_configured"
     if "\x00" in raw_path or ".." in raw_path.split("/"):
         return "remote_path_traversal_forbidden"
     if not raw_path.startswith("/") or not raw_root.startswith("/"):

@@ -23,9 +23,11 @@ from chem_mcp_shared import (
 
 from servers.authorization import validate_authorization_ticket_scope
 
-REMOTE_RUNTIME_ROOT = os.environ.get("CHEM_MLIP_RUNTIME_ROOT", "/home/gengzi/apps/mlip_runtime")
-REMOTE_PROJECT_ROOT = os.environ.get("CHEM_REMOTE_PROJECT_ROOT", "/home/gengzi/yzw")
-REMOTE_MLIP_ROOT = os.environ.get("CHEM_MLIP_REMOTE_ROOT", f"{REMOTE_RUNTIME_ROOT}/runs")
+REMOTE_RUNTIME_ROOT = os.environ.get("CHEM_MLIP_RUNTIME_ROOT", "").strip()
+REMOTE_PROJECT_ROOT = os.environ.get("CHEM_REMOTE_PROJECT_ROOT", "").strip()
+REMOTE_MLIP_ROOT = os.environ.get(
+    "CHEM_MLIP_REMOTE_ROOT", f"{REMOTE_RUNTIME_ROOT}/runs" if REMOTE_RUNTIME_ROOT else ""
+).strip()
 EVIDENCE_BOUNDARY = (
     "MLIP prescreen/developer-tool evidence only; never final DFT, product artifact "
     "promotion, accepted scientific result, or claim-release evidence."
@@ -191,7 +193,7 @@ def tools() -> list[ToolSpec]:
     return [
         ToolSpec(
             name="mlip_runtime_profile",
-            description="Report the yzw-cluster MLIP runtime profile, model registry, and optional live probe.",
+            description="Report the configured MLIP runtime profile, model registry, and optional live probe.",
             input_schema=object_schema(
                 {
                     "target": {"type": "string"},
@@ -231,7 +233,7 @@ def tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="mlip_score_structure",
-            description="Run a CPU-only single-structure MLIP score on yzw-cluster.",
+            description="Run a CPU-only single-structure MLIP score on the configured target.",
             input_schema=object_schema(
                 {
                     "structure": {"type": "string"},
@@ -250,7 +252,7 @@ def tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="mlip_relax_short",
-            description="Run a bounded CPU-only short MLIP relaxation on yzw-cluster.",
+            description="Run a bounded CPU-only short MLIP relaxation on the configured target.",
             input_schema=object_schema(
                 {
                     "structure": {"type": "string"},
@@ -295,7 +297,7 @@ def tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="mlip_submit_batch",
-            description="Execute a prepared MLIP batch manifest on yzw-cluster without Slurm.",
+            description="Execute a prepared MLIP batch manifest on the configured target without Slurm.",
             input_schema=object_schema(
                 {
                     "manifest_path": {"type": "string"},
@@ -314,7 +316,7 @@ def tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="mlip_batch_status",
-            description="Read MLIP batch manifest/result status from yzw-cluster.",
+            description="Read MLIP batch manifest/result status from the configured target.",
             input_schema=object_schema(
                 {
                     "manifest_path": {"type": "string"},
@@ -333,7 +335,7 @@ def tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="mlip_collect_batch_results",
-            description="Collect MLIP batch JSONL results from yzw-cluster as a structured summary.",
+            description="Collect MLIP batch JSONL results from the configured target as a structured summary.",
             input_schema=object_schema(
                 {
                     "manifest_path": {"type": "string"},
@@ -364,12 +366,12 @@ def tools() -> list[ToolSpec]:
 
 def mlip_runtime_profile(arguments: JsonDict) -> JsonDict:
     profile = {
-        "status": "ok",
-        "target": optional_string(arguments.get("target")) or "yzw-cluster",
+        "status": "ok" if REMOTE_RUNTIME_ROOT and REMOTE_DEFAULT_TARGET else "needs_configuration",
+        "target": optional_string(arguments.get("target")) or REMOTE_DEFAULT_TARGET or None,
         "runtime_root": REMOTE_RUNTIME_ROOT,
         "defaults": MODEL_DEFAULTS,
-        "python_runtimes": MODEL_PYTHONS,
-        "weights": WEIGHTS,
+        "python_runtimes": MODEL_PYTHONS if REMOTE_RUNTIME_ROOT else {},
+        "weights": WEIGHTS if REMOTE_RUNTIME_ROOT else {},
         "batch_mode": "remote CPU process, no Slurm submission",
         "evidence_boundary": EVIDENCE_BOUNDARY,
         "can_promote_to_success": False,
@@ -791,10 +793,15 @@ def _run_mlip_remote_tool(
     side_effect_level: str,
     selection: JsonDict | None,
 ) -> JsonDict:
-    if selection and selection.get("model") == "matgl":
+    command_args = ["env", f"MLIP_RUNTIME_ROOT={REMOTE_RUNTIME_ROOT}", *command_args]
+    if (
+        selection
+        and selection.get("model") == "matgl"
+        and (library_path := os.environ.get("CHEM_MLIP_MATGL_LIBRARY_PATH"))
+    ):
         command_args = [
             "env",
-            "LD_LIBRARY_PATH=/opt/pub/toolkits/anaconda3/lib",
+            f"LD_LIBRARY_PATH={library_path}",
             *command_args,
         ]
     remote_command = "bash -lc " + quote_linux(
@@ -849,6 +856,12 @@ def _run_mlip_remote_command(
     selection: JsonDict | None,
 ) -> JsonDict:
     mode = active_execution_mode()
+    if not REMOTE_RUNTIME_ROOT.startswith("/") or not REMOTE_MLIP_ROOT.startswith("/"):
+        return {
+            "status": "BLOCK",
+            "failure_class": "remote_runtime_not_configured",
+            "blockers": ["configure_CHEM_MLIP_RUNTIME_ROOT_and_CHEM_MLIP_REMOTE_ROOT"],
+        }
     remote_paths = _mlip_requested_paths(arguments)
     path_check = _validate_mlip_paths(remote_paths)
     guard_lines = [
@@ -894,7 +907,7 @@ def _run_mlip_remote_command(
         return {
             "status": "dry_run",
             "tool_id": tool_id,
-            "target": optional_string(arguments.get("target")) or "yzw-cluster",
+            "target": normalize_remote_target(optional_string(arguments.get("target"))),
             "command_preview": guarded_command,
             "timeout_seconds": timeout_seconds,
             "side_effect_level": side_effect_level,
@@ -908,7 +921,7 @@ def _run_mlip_remote_command(
     )
     if block:
         block["command_preview"] = guarded_command
-        block["target"] = optional_string(arguments.get("target")) or "yzw-cluster"
+        block["target"] = normalize_remote_target(optional_string(arguments.get("target")))
         block["selection"] = selection
         return block
     result = run_remote_process(

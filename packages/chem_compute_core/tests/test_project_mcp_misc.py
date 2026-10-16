@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -65,7 +66,7 @@ def test_authorization_mcp_can_create_and_check_ticket(tmp_path: Path) -> None:
             name="authorization_create_ticket",
             arguments=ticket_arguments(ticket_root, ticket_id="TEST-AUTH-0001"),
         )
-        assert payload["status"] == "ok"
+        assert payload["status"] == "ok", json.dumps(payload)
         assert str(payload["ticket_root_policy_id"]).startswith("authorization-ticket-root.v1:")
         ticket_root_policy_id = payload["ticket_root_policy_id"]
         ticket_path = payload["ticket_path"]
@@ -395,7 +396,7 @@ def test_authorization_default_ticket_root_is_initialized_under_evidence_root(
             arguments={"project_root": str(project_root)},
         )
         project_id = hashlib.sha256(
-            str(project_root.resolve()).lower().encode("utf-8")
+            os.path.normcase(str(project_root.resolve())).encode("utf-8")
         ).hexdigest()[:16]
         ticket_root = evidence_root / "projects" / project_id / "authorization_tickets"
         assert profile["status"] == "ok"
@@ -428,7 +429,9 @@ def test_authorization_implicit_roots_are_isolated_by_project_root(
     monkeypatch.setenv("CHEM_COMPUTE_PROJECT_ROOT", str(project_a))
 
     root_a, policy_a = authorization.configured_approved_ticket_root()
-    project_a_id = hashlib.sha256(str(project_a.resolve()).lower().encode("utf-8")).hexdigest()[:16]
+    project_a_id = hashlib.sha256(
+        os.path.normcase(str(project_a.resolve())).encode("utf-8")
+    ).hexdigest()[:16]
     assert root_a == evidence_root / "projects" / project_a_id / "authorization_tickets"
     assert policy_a
     created = authorization.authorization_create_ticket(
@@ -438,7 +441,9 @@ def test_authorization_implicit_roots_are_isolated_by_project_root(
 
     monkeypatch.setenv("CHEM_COMPUTE_PROJECT_ROOT", str(project_b))
     root_b, policy_b = authorization.configured_approved_ticket_root()
-    project_b_id = hashlib.sha256(str(project_b.resolve()).lower().encode("utf-8")).hexdigest()[:16]
+    project_b_id = hashlib.sha256(
+        os.path.normcase(str(project_b.resolve())).encode("utf-8")
+    ).hexdigest()[:16]
     assert root_b == evidence_root / "projects" / project_b_id / "authorization_tickets"
     assert policy_b != policy_a
     with pytest.raises(authorization.AuthorizationTicketRootPolicyError) as error:
@@ -489,12 +494,13 @@ def test_authorization_project_lease_is_user_facing_and_project_scoped(tmp_path:
             "submit",
             "observe",
             "collect",
+            "analyze",
             "rerun",
         ]
         lease_path = Path(str(created["lease_path"]))
         assert lease_path.is_file()
         project_id = hashlib.sha256(
-            str(project_root.resolve()).lower().encode("utf-8")
+            os.path.normcase(str(project_root.resolve())).encode("utf-8")
         ).hexdigest()[:16]
         assert lease_path.is_relative_to(
             evidence_root / "projects" / project_id / "authorization_tickets"
@@ -607,9 +613,9 @@ def test_authorization_request_context_overrides_stale_process_roots(tmp_path: P
     stale_ticket_root.mkdir(parents=True)
     project_root = tmp_path / "zzh"
     project_root.mkdir()
-    project_id = hashlib.sha256(str(project_root.resolve()).lower().encode("utf-8")).hexdigest()[
-        :16
-    ]
+    project_id = hashlib.sha256(
+        os.path.normcase(str(project_root.resolve())).encode("utf-8")
+    ).hexdigest()[:16]
     project_ticket_root = stale_evidence / "projects" / project_id / "authorization_tickets"
     process = start_mcp_server(
         "authorization",

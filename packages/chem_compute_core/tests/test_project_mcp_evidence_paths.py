@@ -60,7 +60,7 @@ def test_evidence_inside_development_source_is_rejected_before_creation(
 
     with pytest.raises(authorization.AuthorizationTicketRootPolicyError) as error:
         authorization.configured_authorization_context(
-            {"project_root": str(development), "evidence_root": str(development / "evidence")}
+            {"project_root": str(tmp_path), "evidence_root": str(development / "evidence")}
         )
 
     assert error.value.code == "evidence_root_inside_source_repository"

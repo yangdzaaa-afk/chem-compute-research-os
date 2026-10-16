@@ -1019,7 +1019,7 @@ def gaussian_classify_error(arguments: JsonDict) -> JsonDict:
 
 
 def gaussian_remote_version_smoke(arguments: JsonDict) -> JsonDict:
-    target = optional_string(arguments.get("target")) or "yzw-cluster"
+    target = normalize_remote_target(optional_string(arguments.get("target")))
     module = optional_string(arguments.get("module")) or "Gaussian/16.A03"
     executable = optional_string(arguments.get("executable")) or "g16"
     command = "\n".join(
@@ -1059,7 +1059,7 @@ def gaussian_remote_slurm_smoke(arguments: JsonDict) -> JsonDict:
             scientific_gate_status="not_evaluated",
             side_effect_level="P5_remote_scheduler_write",
         )
-    target = optional_string(arguments.get("target")) or "yzw-cluster"
+    target = normalize_remote_target(optional_string(arguments.get("target")))
     module = optional_string(arguments.get("module")) or "Gaussian/16.A03"
     executable = optional_string(arguments.get("executable")) or "g16"
     node = str(arguments["node"]).strip()

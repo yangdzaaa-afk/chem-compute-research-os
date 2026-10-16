@@ -991,7 +991,7 @@ def md_engine_cp2k_remote_smoke(arguments: JsonDict) -> JsonDict:
 def remote_engine_probe(
     arguments: JsonDict, *, default_module: str, default_executable: str
 ) -> JsonDict:
-    target = optional_string(arguments.get("target")) or "yzw-cluster"
+    target = normalize_remote_target(optional_string(arguments.get("target")))
     module = optional_string(arguments.get("module")) or default_module
     executable = optional_string(arguments.get("executable")) or default_executable
     command = "\n".join(
