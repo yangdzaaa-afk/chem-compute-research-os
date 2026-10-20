@@ -7,6 +7,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from chem_compute_core.log_stream import scan_text_log
+
+from chem_compute_gaussian.family_evidence import (
+    FamilyEvidenceScanner,
+    extract_family_evidence,
+    family_blockers,
+)
+
 JsonDict = dict[str, Any]
 
 DEFAULT_MAIN_PYTHON = r"B:\Chem_Compute\.venv-main\Scripts\python.exe"
@@ -318,7 +326,11 @@ def parse_gaussian_text(text: str, *, source: str | None = None) -> JsonDict:
         "failure_class": errors["failure_class"],
         "spin_diagnostics": spin_diagnostics,
         "job_type": infer_gaussian_job_type(lower),
+        "route": next(
+            (line.strip() for line in text.splitlines() if line.lstrip().startswith("#")), None
+        ),
         "wavefunction_stability": parse_wavefunction_stability(lower),
+        "family_evidence": extract_family_evidence(text),
         **failure_context,
     }
     return parsed
@@ -329,25 +341,55 @@ def parse_gaussian_file(arguments: JsonDict, *, kind: str = "generic") -> JsonDi
     limit = int(arguments.get("max_bytes", 4_000_000))
     if limit < 128:
         raise ValueError("max_bytes must be at least 128")
-    size = path.stat().st_size
-    with path.open("rb") as handle:
-        if size > limit:
-            head = handle.read(limit // 2)
-            handle.seek(-(limit - len(head)), 2)
-            data = (
-                head.rsplit(b"\n", 1)[0]
-                + b"\n[log middle omitted]\n"
-                + handle.read(limit - len(head)).split(b"\n", 1)[-1]
-            )
-        else:
-            data = handle.read(limit)
-    text = data.decode("utf-8", errors="replace")
-    parsed = parse_gaussian_text(text, source=str(path))
-    parsed.update(
-        truncated=size > limit,
-        source_bytes=size,
-        read_strategy="head_tail" if size > limit else "complete",
-    )
+    parsed = parse_gaussian_text("", source=str(path))
+    family_scanner = FamilyEvidenceScanner()
+    route_lines: list[str] = []
+    collecting_route = False
+
+    def consume(text: str) -> None:
+        nonlocal collecting_route
+        for line in text.splitlines():
+            stripped = line.strip()
+            if stripped.startswith("#"):
+                route_lines.clear()
+                route_lines.append(stripped)
+                collecting_route = True
+            elif collecting_route:
+                if not stripped or set(stripped) <= {"-"}:
+                    collecting_route = False
+                elif sum(map(len, route_lines)) + len(stripped) < 16_384:
+                    route_lines.append(stripped)
+                else:
+                    raise ValueError("gaussian_route_metadata_exceeds_limit")
+        if route_lines:
+            parsed["route"] = " ".join(route_lines)
+        part = parse_gaussian_text(text, source=str(path))
+        for key in (
+            "normal_termination",
+            "error_termination",
+            "optimization_completed",
+            "stationary_point_found",
+        ):
+            parsed[key] = parsed[key] or part[key]
+        for key in ("scf_energy_count", "frequency_count", "imaginary_frequency_count"):
+            parsed[key] += part[key]
+        if part["last_scf_energy_hartree"] is not None:
+            parsed["last_scf_energy_hartree"] = part["last_scf_energy_hartree"]
+        parsed["frequencies_cm1"] = (parsed["frequencies_cm1"] + part["frequencies_cm1"])[-12:]
+        parsed["error_markers"] = sorted(set(parsed["error_markers"] + part["error_markers"]))
+        if part["failure_class"] != "none":
+            parsed["failure_class"] = part["failure_class"]
+        for key in ("job_type", "failure_stage", "link", "offending_token", "suggested_fix"):
+            if part.get(key) is not None:
+                parsed[key] = part[key]
+        if part["spin_diagnostics"].get("available"):
+            parsed["spin_diagnostics"] = part["spin_diagnostics"]
+        if part["wavefunction_stability"].get("checked"):
+            parsed["wavefunction_stability"] = part["wavefunction_stability"]
+        family_scanner.consume(text)
+
+    parsed.update(scan_text_log(path, consume, buffer_bytes=limit))
+    parsed["family_evidence"] = family_scanner.result()
     cclib_data = (
         parse_with_cclib_bridge(path, arguments) if arguments.get("use_cclib", True) else {}
     )
@@ -477,13 +519,7 @@ def gate_gaussian_result(gate_kind: str, arguments: JsonDict) -> JsonDict:
     warnings: list[str] = []
     if gate_kind not in GATE_EXPECTATIONS:
         blockers.append("unknown_gate_kind")
-    if gate_kind in {"irc", "scan", "open_shell", "tddft", "nmr", "counterpoise", "oniom"}:
-        blockers.append("specialized_validation_not_implemented")
-    if gate_kind == "open_shell":
-        spin = parsed.get("spin_diagnostics") or {}
-        if not spin.get("available") or not float(spin.get("s2_before") or 0) > 0:
-            blockers.append("open_shell_spin_evidence_missing")
-        warnings.append("spin_evidence_only_method_specific_qualification_required")
+    blockers.extend(family_blockers(gate_kind, parsed, arguments))
     if parsed.get("error_termination"):
         blockers.append("gaussian_error_termination")
     if parsed.get("truncated"):
@@ -509,6 +545,7 @@ def gate_gaussian_result(gate_kind: str, arguments: JsonDict) -> JsonDict:
     return boundary_payload(
         {
             "gate_kind": gate_kind,
+            "validation_scope": "required_family_output_evidence_only",
             "parsed": parsed,
             "warnings": warnings,
             "blockers": blockers,

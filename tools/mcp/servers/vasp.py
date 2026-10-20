@@ -79,11 +79,12 @@ from servers.vasp_remote_audit import remote_path_name, safe_snapshot_dir_name
 from servers.vasp_text import (
     collect_outcar_error_markers,
     detect_nelm_reached,
-    first_matching_line,
     parse_poscar_summary,
     parse_runbook_summary,
     parse_vasp_stderr,
     read_bounded,
+    stream_outcar_summary,
+    stream_vasprun_summary,
 )
 
 WINDOWS_PATHS = os.name == "nt"
@@ -8506,22 +8507,11 @@ def vasp_parse_outcar_summary(arguments: JsonDict) -> JsonDict:
     if blocker is not None:
         return blocker
     assert path is not None
-    text = read_bounded(path, int(arguments.get("max_bytes") or 2_000_000))
-    lower = text.lower()
-    errors = collect_outcar_error_markers(text)
     return project_local_vasp_parser_result(
         {
             "status": "ok",
             "path": str(path),
-            "completed": "general timing and accounting informations" in lower
-            or "voluntary context switches" in lower,
-            "reached_required_accuracy": "reached required accuracy" in lower,
-            "nelm_reached": detect_nelm_reached(text),
-            "error_markers": errors,
-            "version_line": first_matching_line(text, "vasp."),
-            "truncated": path.stat().st_size > int(arguments.get("max_bytes") or 2_000_000),
-            "total_energy_ev": parse_toten_energy(text),
-            "max_force_ev_per_ang": parse_max_force(text),
+            **stream_outcar_summary(path, int(arguments.get("max_bytes") or 2_000_000)),
         },
         raw_path=raw_path,
         path=path,
@@ -8535,20 +8525,10 @@ def vasp_parse_vasprun(arguments: JsonDict) -> JsonDict:
     if blocker is not None:
         return blocker
     assert path is not None
-    text = read_bounded(path, int(arguments.get("max_bytes") or 2_000_000))
-    root_match = re.search(r"<modeling[^>]*>", text)
-    generator_match = re.search(
-        r"<generator>.*?<i[^>]*name=\"version\"[^>]*>(.*?)</i>.*?</generator>", text, re.S
-    )
-    calculation_count = len(re.findall(r"<calculation>", text))
     return project_local_vasp_parser_result(
         {
-            "status": "ok",
             "path": str(path),
-            "xml_root_seen": bool(root_match),
-            "generator_version": generator_match.group(1).strip() if generator_match else None,
-            "calculation_count": calculation_count,
-            "truncated": path.stat().st_size > int(arguments.get("max_bytes") or 2_000_000),
+            **stream_vasprun_summary(path, int(arguments.get("max_bytes") or 2_000_000)),
         },
         raw_path=raw_path,
         path=path,

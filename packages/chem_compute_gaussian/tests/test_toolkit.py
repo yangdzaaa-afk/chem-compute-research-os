@@ -26,7 +26,7 @@ def test_error_termination_blocks_even_with_normal_history():
     assert result["status"] == "BLOCK"
 
 
-def test_large_log_exposes_final_energy_and_blocks_incomplete_evidence(tmp_path):
+def test_large_log_streams_complete_final_energy(tmp_path):
     log = tmp_path / "large.log"
     log.write_text(
         "SCF Done: E(RHF) = -1.0\n"
@@ -36,8 +36,10 @@ def test_large_log_exposes_final_energy_and_blocks_incomplete_evidence(tmp_path)
     parsed = parse_gaussian_file({"path": str(log), "max_bytes": 512, "use_cclib": False})["parsed"]
     assert parsed["last_scf_energy_hartree"] == -2.0
     assert parsed["normal_termination"]
-    assert parsed["truncated"]
-    assert gate_gaussian_result("single_point", {"parsed": parsed})["status"] == "BLOCK"
+    assert not parsed["truncated"]
+    assert parsed["consumed_bytes"] == log.stat().st_size
+    assert parsed["scf_energy_count"] == 2
+    assert gate_gaussian_result("single_point", {"parsed": parsed})["status"] == "PASS"
 
 
 def test_write_gaussian_input_terminates_geometry_with_blank_line(tmp_path) -> None:

@@ -1,5 +1,14 @@
 # Task Registry
 
+## TASK-0251 Complete audit result evidence
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0251 | Complete streaming log evidence and Gaussian family checks; VASP input/context continuation tracked in TASK-0252 | codex | completed | L2_capability_slice | `readiness/TASK-0251.md`; real/synthetic log regressions, affected parser/MCP tests and static checks |
+| TASK-0252 | Complete project continuation, cancellation and safe recovery | codex | planned | L2_capability_slice | Project facade, reusable authorization, scheduler ports, recovery contracts; durable restart and isolated backend tests |
+| TASK-0253 | Complete independent delivery, upgrade/rollback and truthful capability metadata | codex | planned | L2_capability_slice | Portable installer, plugin contract, queue generators, daily prompts; fresh install and regression checks |
+| TASK-0254 | Close remaining local writer and analysis semantics gaps | codex | planned | L2_capability_slice | Shared artifact/file protection, method adviser and evidence tools; collision/numerical negative tests |
+
 ## TASK-0250 Daily MD analysis semantics
 
 | Task ID | Objective | Owner | Status | Level | Required reading and verification |

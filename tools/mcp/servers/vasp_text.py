@@ -1,9 +1,139 @@
 from __future__ import annotations
 
+import math
 import re
 from pathlib import Path
+from xml.parsers import expat
 
+from chem_compute_core.log_stream import scan_text_log
 from chem_mcp_shared import JsonDict
+
+
+def stream_outcar_summary(path: Path, buffer_bytes: int = 2_000_000) -> JsonDict:
+    summary: JsonDict = {
+        "completed": False,
+        "reached_required_accuracy": False,
+        "nelm_reached": False,
+        "error_markers": [],
+        "version_line": None,
+        "total_energy_ev": None,
+        "max_force_ev_per_ang": None,
+    }
+    tail = ""
+    in_force_block = False
+    force_seen = False
+    current_force = None
+
+    def consume(text: str) -> None:
+        nonlocal tail, in_force_block, force_seen, current_force
+        window = tail + text
+        lower = window.lower()
+        summary["completed"] |= (
+            "general timing and accounting informations" in lower
+            or "voluntary context switches" in lower
+        )
+        summary["reached_required_accuracy"] |= "reached required accuracy" in lower
+        summary["nelm_reached"] |= detect_nelm_reached(window)
+        summary["error_markers"] = sorted(
+            set(summary["error_markers"] + collect_outcar_error_markers(window))
+        )
+        if summary["version_line"] is None:
+            summary["version_line"] = first_matching_line(text, "vasp.")
+        for line in text.splitlines():
+            energy = re.search(r"free\s+energy\s+TOTEN\s*=\s*([+\-\d.Ee]+)", line)
+            if energy:
+                summary["total_energy_ev"] = float(energy[1])
+            if "TOTAL-FORCE" in line.upper():
+                in_force_block, force_seen, current_force = True, False, None
+                continue
+            if in_force_block:
+                parts = line.split()
+                if len(parts) == 6:
+                    try:
+                        values = [float(value) for value in parts]
+                    except ValueError:
+                        values = []
+                    if len(values) == 6 and all(math.isfinite(value) for value in values):
+                        norm = math.hypot(*values[3:])
+                        current_force = max(current_force or 0, norm)
+                        force_seen = True
+                        summary["max_force_ev_per_ang"] = current_force
+                        continue
+                if force_seen:
+                    in_force_block = False
+            force = re.search(r"FORCES\s+max\s+atom\s+([+\-\d.Ee]+)", line, re.I)
+            if force:
+                summary["max_force_ev_per_ang"] = float(force[1])
+        tail = window[-512:]
+
+    summary.update(scan_text_log(path, consume, buffer_bytes=buffer_bytes))
+    return summary
+
+
+def stream_vasprun_summary(path: Path, buffer_bytes: int = 2_000_000) -> JsonDict:
+    """Parse XML events, keeping no calculation trees in memory."""
+    parser = expat.ParserCreate()
+    result: JsonDict = {
+        "xml_root_seen": False,
+        "calculation_count": 0,
+        "generator_version": None,
+        "xml_well_formed": True,
+    }
+    stack: list[str] = []
+    version_parts: list[str] = []
+    reading_version = False
+
+    def start(name: str, attributes: dict[str, str]) -> None:
+        nonlocal reading_version
+        if not stack:
+            result["xml_root_seen"] = name == "modeling"
+        stack.append(name)
+        if len(stack) > 256:
+            raise ValueError("vasprun_xml_depth_exceeds_limit")
+        if name == "i" and attributes.get("name") == "version" and "generator" in stack:
+            version_parts.clear()
+            reading_version = True
+
+    def end(name: str) -> None:
+        nonlocal reading_version
+        if name == "calculation":
+            result["calculation_count"] += 1
+        if name == "i" and reading_version:
+            result["generator_version"] = "".join(version_parts).strip()
+            reading_version = False
+        stack.pop()
+
+    def characters(text: str) -> None:
+        if reading_version:
+            if sum(map(len, version_parts)) + len(text) > 1024:
+                raise ValueError("vasprun_version_exceeds_limit")
+            version_parts.append(text)
+
+    def reject_doctype(*_args: object) -> None:
+        raise ValueError("vasprun_doctype_forbidden")
+
+    parser.StartElementHandler, parser.EndElementHandler = start, end
+    parser.CharacterDataHandler = characters
+    parser.StartDoctypeDeclHandler = reject_doctype
+    parse_error = False
+
+    def consume(text: str) -> None:
+        nonlocal parse_error
+        if not parse_error:
+            try:
+                parser.Parse(text, False)
+            except expat.ExpatError:
+                parse_error = True
+
+    result.update(scan_text_log(path, consume, buffer_bytes=buffer_bytes))
+    if not parse_error:
+        try:
+            parser.Parse("", True)
+        except expat.ExpatError:
+            parse_error = True
+    result["xml_well_formed"] = not parse_error
+    result["status"] = "ok" if not parse_error and not result["truncated"] else "BLOCK"
+    return result
 
 
 def read_bounded(path: Path, max_bytes: int) -> str:
@@ -87,14 +217,22 @@ STDERR_ERROR_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 
 
 def parse_vasp_stderr(path: Path, max_bytes: int = 1_000_000) -> JsonDict:
-    text = read_bounded(path, max_bytes)
-    markers = [marker for marker, pattern in STDERR_ERROR_PATTERNS if pattern.search(text)]
-    nonempty_tail = [line.strip() for line in text.splitlines() if line.strip()][-10:]
+    markers: set[str] = set()
+    nonempty_tail: list[str] = []
+
+    def consume(text: str) -> None:
+        markers.update(marker for marker, pattern in STDERR_ERROR_PATTERNS if pattern.search(text))
+        nonempty_tail[:] = (
+            nonempty_tail + [line.strip() for line in text.splitlines() if line.strip()]
+        )[-10:]
+
+    receipt = scan_text_log(path, consume, buffer_bytes=max_bytes)
     return {
         "path": str(path),
         "size": path.stat().st_size,
-        "markers": markers,
+        "markers": sorted(markers),
         "tail": nonempty_tail,
+        **receipt,
     }
 
 

@@ -668,6 +668,13 @@ def parse_schema() -> JsonDict:
             "path": {"type": "string"},
             "log_text": {"type": "string"},
             "parsed": {"type": "object"},
+            "spin_tolerance": {"type": "number", "minimum": 0},
+            "irc_directions": {
+                "type": "array",
+                "items": {"enum": ["forward", "reverse"]},
+                "minItems": 1,
+                "uniqueItems": True,
+            },
             "max_bytes": {"type": "integer"},
             "use_cclib": {"type": "boolean"},
             "python": {"type": "string"},

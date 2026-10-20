@@ -379,3 +379,5 @@ TASK-0245: independent cross-platform MCP path repair. Changes: shared resolver/
 | TASK-0248 | 2026-10-20 | Audit operation protection | Parent revocation, exclusive output publication and MD project-scope/duplicate/startup guards; TEST-0858; no scientific claim or promotion |
 
 | TASK-0249 | 2026-10-20 | Portable daily delivery | Version/hash manifest, locked compatible SDK and core dependencies, daily docs/skills, mode-aware plans; TEST-0859; isolated startup only, no installed service sync |
+
+| TASK-0251 | Complete streaming evidence and required Gaussian family data | 121 affected tests; no scientific promotion; VASP context follows TASK-0252 |
