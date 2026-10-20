@@ -310,6 +310,8 @@ def check_json_schemas() -> None:
 
 def check_forbidden_imports() -> None:
     for pyfile in (ROOT / "packages").rglob("*.py"):
+        if pyfile.name.startswith("._"):
+            continue
         text = pyfile.read_text(encoding="utf-8")
         for snippet in FORBIDDEN_IMPORT_SNIPPETS:
             if snippet in text:
@@ -337,6 +339,8 @@ def check_production_import_boundaries() -> None:
         package_src = ROOT / "packages" / package / "src" / package
         allowed_project_imports = ALLOWED_PROJECT_IMPORTS[package] | {package}
         for pyfile in package_src.rglob("*.py"):
+            if pyfile.name.startswith("._"):
+                continue
             for import_root in extract_import_roots(pyfile):
                 if import_root in LEGACY_IMPORT_ROOTS:
                     fail(f"Forbidden legacy import in {pyfile}: {import_root}")
@@ -949,6 +953,8 @@ def check_windows_command_safety_contracts() -> None:
         if not root.exists():
             continue
         for path in sorted(root.rglob("*")):
+            if path.name.startswith("._"):
+                continue
             if path.suffix.lower() not in {".ps1", ".psm1"}:
                 continue
             failures = check_powershell_file(path)

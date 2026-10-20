@@ -2740,7 +2740,7 @@ def test_compute_router_real_run_plan_lists_required_vasp_sequence() -> None:
         payload = call_mcp_tool(
             process,
             "chem_compute_real_run_plan",
-            {"engine": "vasp", "task_family": "neb"},
+            {"engine": "vasp", "task_family": "neb", "execution_mode": "controlled"},
             2,
         )
 
@@ -2773,7 +2773,7 @@ def test_compute_router_real_run_plan_lists_required_gaussian_sequence() -> None
         payload = call_mcp_tool(
             process,
             "chem_compute_real_run_plan",
-            {"engine": "gaussian", "task_family": "opt_freq"},
+            {"engine": "gaussian", "task_family": "opt_freq", "execution_mode": "controlled"},
             1,
         )
 

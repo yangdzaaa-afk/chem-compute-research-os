@@ -44,6 +44,18 @@ def test_import_boundary_allows_engine_to_import_core(
     verifier.check_production_import_boundaries()
 
 
+def test_macos_metadata_sidecars_are_not_python_sources(tmp_path: Path, monkeypatch) -> None:
+    verifier = load_verifier()
+    monkeypatch.setattr(verifier, "ROOT", tmp_path)
+    monkeypatch.setattr(verifier, "PACKAGES", ["chem_compute_core"])
+    write_source(tmp_path, "chem_compute_core", "import json\n")
+    (tmp_path / "packages/chem_compute_core/src/chem_compute_core/._module.py").write_bytes(
+        b"\x00\x05\x16\x07\xff"
+    )
+    verifier.check_forbidden_imports()
+    verifier.check_production_import_boundaries()
+
+
 def test_import_boundary_rejects_engine_to_engine_import(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

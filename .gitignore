@@ -17,6 +17,7 @@ runs/
 artifacts/
 *.log
 .DS_Store
+._*
 .code-review-graph/
 
 # 排除真实计算授权文件 - 这些不应该在开发目录中

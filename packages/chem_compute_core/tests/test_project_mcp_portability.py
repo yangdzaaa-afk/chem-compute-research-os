@@ -163,3 +163,42 @@ def test_installed_launcher_is_relocatable(tmp_path: Path) -> None:
     finally:
         process.kill()
         process.communicate(timeout=10)
+
+
+def test_install_manifest_catches_tampering_and_ships_daily_assets(tmp_path: Path) -> None:
+    import json
+    import subprocess
+
+    installer = importlib.import_module("install_portable_mcp")
+    root = installer.install(tmp_path / "auditable-install")
+    manifest = json.loads((root / "install-manifest.json").read_text())
+    assert manifest["package_versions"]["chem-compute-core"]
+    assert (root / "docs/MCP_DAILY_USE.md").is_file()
+    assert (root / "skills/chem-real-compute-orchestration/SKILL.md").is_file()
+    assert not (root / "prompts").exists()
+    assert "--hash=sha256:" in (root / "requirements.txt").read_text()
+    assert "mcp>=1.28.0,<2" in (root / "requirements.in").read_text()
+    command = [sys.executable, "-I", str(root / "launch.py"), "--verify-install"]
+    verified = subprocess.run(command, text=True, capture_output=True, check=True)
+    assert json.loads(verified.stdout)["status"] == "ok"
+    (root / "tools/mcp/chem_mcp_server.py").write_text("tampered")
+    failed = subprocess.run(command, text=True, capture_output=True, check=False)
+    assert failed.returncode != 0
+    assert "installation_integrity_failed" in failed.stderr
+
+
+@pytest.mark.parametrize("mode", ["assist", "reproducible"])
+def test_daily_plan_uses_project_entrypoints_without_research_packets(mode):
+    from test_project_mcp_router import load_chem_mcp_server
+
+    router = load_chem_mcp_server()
+    result = router.chem_compute_real_run_plan({"engine": "vasp", "execution_mode": mode})
+    assert [step["step"] for step in result["steps"]] == [
+        "prepare",
+        "submit",
+        "status",
+        "collect",
+        "analyze",
+    ]
+    assert all(step["tool"].startswith("chem_compute_project_") for step in result["steps"])
+    assert not result["side_effects_executed"]

@@ -3,19 +3,32 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import shutil
+import subprocess
 import sys
 import tomllib
+from datetime import UTC, datetime
 from pathlib import Path
 
 SOURCE_ROOT = Path(__file__).resolve().parents[2]
 LAUNCHER = """from pathlib import Path
+import hashlib
+import json
 import os
 import runpy
 import sys
 
 root = Path(__file__).resolve().parent
+manifest = json.loads((root / "install-manifest.json").read_text(encoding="utf-8"))
+for relative, expected in manifest["files"].items():
+    path = root / relative
+    if not path.resolve().is_relative_to(root) or path.is_symlink() or not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != expected["sha256"]:
+        raise SystemExit("installation_integrity_failed: " + relative)
+if sys.argv[1:] == ["--verify-install"]:
+    print(json.dumps({"status": "ok", "source_commit": manifest["source_commit"], "verified_files": len(manifest["files"])}))
+    raise SystemExit(0)
 os.environ["CHEM_COMPUTE_INSTALL_ROOT"] = str(root)
 os.environ["CHEM_COMPUTE_REPO_ROOT"] = str(root)
 sys.path[:0] = [str(root / "tools" / "mcp"), str(root)] + [str(p) for p in sorted((root / "packages").glob("*/src"))]
@@ -36,25 +49,50 @@ def install(install_root: Path) -> Path:
         )
     root.mkdir(parents=True)
     ignore = shutil.ignore_patterns("__pycache__", "*.pyc", ".*", "*.egg-info")
-    requirements = {"mcp>=1.28.0", "PyYAML>=6.0", "jsonschema>=4.23"}
+    requirements = {"mcp>=1.28.0,<2", "PyYAML>=6.0", "jsonschema>=4.23"}
+    versions = {}
     for package in sorted((SOURCE_ROOT / "packages").iterdir()):
         if not (package / "src").is_dir():
             continue
         destination = root / "packages" / package.name
         shutil.copytree(package / "src", destination / "src", ignore=ignore)
         metadata = tomllib.loads((package / "pyproject.toml").read_text(encoding="utf-8"))
+        versions[metadata["project"]["name"]] = metadata["project"]["version"]
+        shutil.copy2(package / "pyproject.toml", destination / "pyproject.toml")
         requirements.update(
             item
             for item in metadata["project"].get("dependencies", [])
             if not item.startswith("chem-compute-")
         )
+        for name, dependencies in metadata["project"].get("optional-dependencies", {}).items():
+            extras = root / "requirements-extras"
+            extras.mkdir(exist_ok=True)
+            (extras / f"{package.name}-{name}.txt").write_text(
+                "\n".join(dependencies) + "\n", encoding="utf-8"
+            )
     shutil.copytree(SOURCE_ROOT / "tools" / "mcp", root / "tools" / "mcp", ignore=ignore)
     shutil.copy2(SOURCE_ROOT / "tools" / "design_kb.py", root / "tools" / "design_kb.py")
-    for directory in ("schemas", "fixtures", "prompts"):
+    for directory in ("schemas", "fixtures"):
         if (SOURCE_ROOT / directory).is_dir():
             shutil.copytree(SOURCE_ROOT / directory, root / directory, ignore=ignore)
+    (root / "docs").mkdir()
+    for name in ("MCP_DAILY_USE.md", "MCP_PORTABLE_INSTALL.md"):
+        shutil.copy2(SOURCE_ROOT / "docs" / name, root / "docs" / name)
+    shutil.copytree(SOURCE_ROOT / ".codex" / "skills", root / "skills", ignore=ignore)
     (root / "launch.py").write_text(LAUNCHER, encoding="utf-8")
-    (root / "requirements.txt").write_text("\n".join(sorted(requirements)) + "\n", encoding="utf-8")
+    declared = (SOURCE_ROOT / "tools" / "mcp" / "portable-requirements.in").read_text(
+        encoding="utf-8"
+    )
+    if set(declared.splitlines()) != requirements:
+        raise ValueError(
+            "portable_dependency_lock_stale: regenerate portable-requirements.in and lock"
+        )
+    shutil.copy2(
+        SOURCE_ROOT / "tools" / "mcp" / "portable-requirements.in", root / "requirements.in"
+    )
+    shutil.copy2(
+        SOURCE_ROOT / "tools" / "mcp" / "portable-requirements.lock", root / "requirements.txt"
+    )
     # This fragment belongs to the destination computer and never changes the global config.
     config = {
         "mcpServers": {
@@ -65,6 +103,40 @@ def install(install_root: Path) -> Path:
         }
     }
     (root / "mcp-config.json").write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+    try:
+        commit = subprocess.check_output(
+            ["git", "-C", str(SOURCE_ROOT), "rev-parse", "HEAD"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+        dirty = (
+            subprocess.run(
+                ["git", "-C", str(SOURCE_ROOT), "diff", "--quiet"], check=False
+            ).returncode
+            != 0
+        )
+    except (OSError, subprocess.CalledProcessError):
+        commit, dirty = None, None
+    manifest = {
+        "schema_version": "chem.compute.portable-install.v1",
+        "created_at": datetime.now(UTC).isoformat(),
+        "source_commit": commit,
+        "source_tree_dirty": dirty,
+        "package_versions": versions,
+        "files": {
+            str(path.relative_to(root).as_posix()): {
+                "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                "bytes": path.stat().st_size,
+            }
+            for path in sorted(root.rglob("*"))
+            if path.is_file()
+            and not any(part.startswith(".") for part in path.relative_to(root).parts)
+            and path.name != "mcp-config.json"
+        },
+    }
+    (root / "install-manifest.json").write_text(
+        json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
+    )
     return root
 
 

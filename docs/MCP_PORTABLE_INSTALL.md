@@ -8,7 +8,8 @@
 
 ```text
 python tools/mcp/install_portable_mcp.py --install-root "/absolute/path/to/chem-mcp"
-python -m pip install -r "/absolute/path/to/chem-mcp/requirements.txt"
+python -m pip install --require-hashes -r "/absolute/path/to/chem-mcp/requirements.txt"
+python "/absolute/path/to/chem-mcp/launch.py" --verify-install
 ```
 
 Windows 路径可以使用 `C:/...`；macOS/Linux 使用 `/...`。目标目录必须尚不存在，不能位于源码仓库中。命令中的 `python` 应始终是同一个独立环境的解释器。安装器不复制虚拟环境、凭据、开发机配置、历史审计资料或真实项目数据，也不会修改 Codex 全局配置。缺少科学软件时，仍可启动 MCP；需要该软件的具体工具应单独配置。
@@ -30,6 +31,12 @@ tool_timeout_sec = 300
 ```
 
 Windows 的解释器通常位于独立环境的 `Scripts/python.exe`。客户端配置中的绝对路径是这台电脑的安装位置，不是源码内的固定默认值。换电脑应重新建立 Python 环境并安装依赖；移动安装目录后应更新客户端入口路径，不要跨系统复制虚拟环境。
+
+安装目录包含 `install-manifest.json`，记录来源提交、源码是否有未提交修改、包版本、程序文件大小与 SHA-256。启动器每次启动都检查清单；文件缺失或内容改变会拒绝启动。清单用于检查副本完整性，不是发布者数字签名。`mcp-config.json` 是本机连接配置，不参与文件哈希检查，移动目录后可调整它。
+
+核心依赖使用带版本和分发文件哈希的通用锁定清单，适用范围为 Python 3.11/3.12。当前工具注册方式使用 MCP SDK 1.x，依赖范围明确限制为 `mcp>=1.28.0,<2`；SDK 2.x 需要另行迁移，不能直接升级。开发者修改运行依赖后，应更新 `tools/mcp/portable-requirements.in`，再用 `uv pip compile ... --universal --python-version 3.11 --generate-hashes` 重新生成 `portable-requirements.lock`。安装器会检查声明依赖是否与输入清单一致。
+
+随包提供 `docs/MCP_DAILY_USE.md` 和 `skills/` 中的五个计算技能；不打包开发工作流提示词。科学可选依赖按当前包声明导出到 `requirements-extras/`，例如结构建模、声子与可视化。只安装实际任务所需的文件；这些可选集合尚未锁定，也不代表对应平台或科学流程已经验收。Gaussian 的可选 cclib 解析器仍需在指定的科学 Python 环境中单独配置。
 
 ## 项目和远程配置
 

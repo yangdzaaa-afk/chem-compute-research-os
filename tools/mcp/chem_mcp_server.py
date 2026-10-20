@@ -2311,13 +2311,17 @@ def compute_router_tools() -> list[ToolSpec]:
         ToolSpec(
             name="chem_compute_real_run_plan",
             description=(
-                "Plan the required Chem Compute MCP sequence for a VASP or Gaussian real run "
+                "Plan mode-appropriate Chem Compute MCP steps for a real run "
                 "without executing side effects or promoting scientific success."
             ),
             input_schema=object_schema(
                 {
                     "engine": {"type": "string"},
                     "task_family": {"type": "string"},
+                    "execution_mode": {
+                        "type": "string",
+                        "enum": [item.value for item in ExecutionMode],
+                    },
                 },
                 required=["engine"],
             ),
@@ -3003,6 +3007,37 @@ def chem_compute_call_tool(arguments: JsonDict) -> JsonDict:
 def chem_compute_real_run_plan(arguments: JsonDict) -> JsonDict:
     engine = normalize_engine_name(arguments.get("engine"))
     task_family = optional_string(arguments.get("task_family")) or "default"
+    mode = normalize_execution_mode(
+        arguments.get("execution_mode"),
+        default=active_execution_mode() or configured_execution_mode(),
+    )
+    if mode is not ExecutionMode.CONTROLLED:
+        if engine not in {"vasp", "gaussian", "md", "ml", "structure"}:
+            return {
+                "status": "BLOCK",
+                "blockers": ["unsupported_engine"],
+                "engine": engine,
+                "side_effects_executed": False,
+            }
+        return {
+            "status": "ok",
+            "schema_version": "chem_compute_real_run_plan.v1",
+            "execution_mode": mode.value,
+            "engine": engine,
+            "task_family": task_family,
+            "steps": [
+                {"step": action, "server": "compute", "tool": f"chem_compute_project_{action}"}
+                for action in ("prepare", "submit", "status", "collect", "analyze")
+            ],
+            "authorization": "Reuse the project lease for remote writes; internal tickets and records are automatic.",
+            "warnings": [
+                "Plan describes available project entrypoints; backend and task-family checks still determine which operations are implemented."
+            ],
+            "side_effects_executed": False,
+            "scheduler_completed_is_scientific_success": False,
+            "can_promote_to_success": False,
+            "publication_ready": False,
+        }
     if engine == "vasp":
         steps = [
             {

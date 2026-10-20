@@ -41,7 +41,7 @@ dev = [
   "mypy>=1.13",
   "jsonschema>=4.23",
   "types-PyYAML>=6.0.12",
-  "mcp>=1.28.0",
+  "mcp>=1.28.0,<2",
 ]
 
 [tool.pytest.ini_options]

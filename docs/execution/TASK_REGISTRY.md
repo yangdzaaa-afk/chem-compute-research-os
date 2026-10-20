@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0249 Portable daily delivery
+
+| Task ID | Title | Owner | Status | Level | Required reading and acceptance |
+|---|---|---|---|---|---|
+| TASK-0249 | Repair portable packaging and ordinary-mode plan guidance | codex | completed | L2_capability_slice | `readiness/TASK-0249.md`; TEST-0859: relocated startup, manifest tamper tests, mode-aware plans and isolated locked-runtime startup |
+
 ## TASK-0248 Audit operation safety
 
 | Task ID | Title | Owner | Status | Level | Required reading and acceptance |

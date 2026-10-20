@@ -12,7 +12,7 @@
 
 ## 日常调用
 
-先用 `chem_compute_describe_tool` 读取当前接口，再使用项目入口：
+先用 `chem_compute_list_tools` 查询当前工具及输入字段，再使用项目入口。需要普通任务计划时，`chem_compute_real_run_plan` 会按当前 `assist` / `reproducible` 模式返回日常步骤；只有 `controlled` 计划保留科研决策材料要求。
 
 | 目的 | 接口 | 实际行为 |
 |---|---|---|
