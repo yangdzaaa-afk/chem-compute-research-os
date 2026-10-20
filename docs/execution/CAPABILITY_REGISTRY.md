@@ -4,6 +4,10 @@
 
 Ordinary `assist`/`reproducible` computation no longer depends on research-decision, TaskCenter/StateCenter or signed scientific-review capability promotion. Existing operation-level scope, input, budget, path and execution-record checks still apply. Current-source VASP/Gaussian fresh-task submit/status/collect/analyze is backed by two isolated real short jobs and TEST-0856. This is an engineering usability boundary, not a change to any capability promotion level. Scientific qualification, complex/restart workflows, other backend live acceptance and installed-copy freshness remain independently assessed; historical platform completion labels are not proof of those capabilities.
 
+## Supported file adapters / TASK-0253 / 2026-10-20
+
+The four unified engine plugins now materialize explicitly supplied local input files into new directories, verify output size/hash/source identity and parse supported Gaussian logs, GROMACS XVG/logs, finite ML metrics JSON and VASP text/XML output. Their nonempty analyses report file completeness or supplied metrics only. This replaces empty placeholder results for those file paths; it does not connect a generic real submitter, train ML models, qualify unsupported task families or grant scientific/internal production promotion. VASP execution remains owned by VaspSubmissionService; the daily MCP project path and installed CLI share existing operation checks.
+
 ## Purpose
 
 This registry is the source of truth for capability maturity, dependency usability, closure level, mock and dry-run debt, and promotion readiness.

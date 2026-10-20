@@ -73,7 +73,7 @@ def test_reaction_missing_and_zero_energies():
 
 
 def test_vasprun_stream_counts_all_calculations_and_rejects_incomplete_xml(tmp_path):
-    from servers.vasp_text import stream_vasprun_summary
+    from chem_compute_vasp.text_output import stream_vasprun_summary
 
     path = tmp_path / "vasprun.xml"
     text = (

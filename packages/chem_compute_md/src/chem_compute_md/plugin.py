@@ -22,7 +22,6 @@ from chem_compute_core.contracts import (
     RunnerSubmitRequest,
     RunnerSubmitResult,
     RuntimeContext,
-    Severity,
 )
 
 
@@ -31,18 +30,34 @@ class MdEngine:
     engine_family = EngineFamily("md")
 
     def probe(self, context: RuntimeContext) -> ProbeResult:
-        return ProbeResult(plugin_id=self.engine_id, ok=True, message="stub plugin available")
-
-    def validate_task(self, task: CalculationTask) -> GateResult:
-        return GateResult(
-            gate_id=f"{self.engine_id}.validate",
-            status=GateStatus.PASS,
-            severity=Severity.INFO,
-            message="stub validation passed",
+        return ProbeResult(
+            plugin_id=self.engine_id,
+            ok=True,
+            message="MD prepared-input and XVG/log adapters available; GROMACS executable is runner-specific.",
+            capabilities=[
+                "render:explicit_local_tpr",
+                "parse:verified_xvg_or_mdrun_log",
+                "analyze:time_series_summary_only",
+                "submit:authorized_runner",
+            ],
         )
 
+    def validate_task(self, task: CalculationTask) -> GateResult:
+        from chem_compute_core.local_engine_files import local_reference_path, validate_task_files
+
+        gate = validate_task_files(task, family=self.engine_family)
+        if gate.status == GateStatus.PASS and not any(
+            local_reference_path(ref).suffix.lower() == ".tpr" for ref in task.input_refs
+        ):
+            return gate.model_copy(
+                update={"status": GateStatus.BLOCKED, "blockers": ["prepared_tpr_required"]}
+            )
+        return gate
+
     def render_inputs(self, task: CalculationTask, workdir: Path) -> MaterializedInputBundle:
-        return MaterializedInputBundle(task_id=task.task_id, workdir=workdir)
+        from chem_compute_core.local_engine_files import materialize_task_files
+
+        return materialize_task_files(task, workdir, gate=self.validate_task(task))
 
     def submit(self, request: RunnerSubmitRequest, runner: RunnerPort) -> RunnerSubmitResult:
         return runner.submit(request)
@@ -58,12 +73,24 @@ class MdEngine:
         return runner.collect_artifacts(request)
 
     def parse(self, artifacts: ArtifactBundle) -> ParsedResult:
-        return ParsedResult(task_id="unknown", parser_id=f"{self.engine_id}.stub_parser", data={})
+        from chem_compute_md.local_output import parse_md_artifacts
+
+        return parse_md_artifacts(artifacts)
 
     def analyze(self, parsed: ParsedResult) -> AnalysisResult:
         return AnalysisResult(
-            task_id=parsed.task_id, analyzer_id=f"{self.engine_id}.stub_analyzer", summary={}
+            task_id=parsed.task_id,
+            analyzer_id="md.collected_series_summary.v1",
+            summary={
+                "files": parsed.data["files"],
+                "analysis_scope": "raw_series_and_log_summary_only",
+                "rdf_normalized": False,
+                "diffusion_qualified": False,
+                "scientifically_qualified": False,
+            },
         )
 
     def recover(self, failure: FailureRecord) -> RecoveryPlan:
-        return RecoveryPlan(recoverable=False, strategy="no stub recovery")
+        from chem_compute_md.recovery import classify_md_failure
+
+        return classify_md_failure(failure)

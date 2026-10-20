@@ -2131,15 +2131,33 @@ def structure_python_probe(arguments: JsonDict) -> JsonDict:
     return result
 
 
+_ASE_EXCLUSIVE_WRITE = """
+import os, tempfile
+from pathlib import Path
+from ase.io import write as _ase_write
+def write(filename, atoms, **kwargs):
+    destination = Path(filename).absolute()
+    if destination.exists() or destination.is_symlink():
+        raise FileExistsError(str(destination))
+    with tempfile.TemporaryDirectory(prefix=".ase-new-", dir=destination.parent) as staging:
+        staged = Path(staging) / destination.name
+        _ase_write(str(staged), atoms, **kwargs)
+        os.link(staged, destination)
+"""
+
+
 def structure_convert_with_ase(arguments: JsonDict) -> JsonDict:
-    code = """
-from ase.io import read, write
+    code = (
+        _ASE_EXCLUSIVE_WRITE
+        + """
+from ase.io import read
 import sys
 input_path, output_path, input_format, output_format = sys.argv[1:5]
 atoms = read(input_path, format=input_format or None)
 write(output_path, atoms, format=output_format or None)
 print(f"converted {len(atoms)} atoms")
 """
+    )
     input_format = str(arguments.get("input_format") or "")
     output_format = str(arguments.get("output_format") or "")
     workdir = str(Path(str(arguments["output_path"])).absolute().parent)
@@ -2164,15 +2182,17 @@ print(f"converted {len(atoms)} atoms")
 
 
 def structure_build_bulk_with_ase(arguments: JsonDict) -> JsonDict:
-    code = """
+    code = (
+        _ASE_EXCLUSIVE_WRITE
+        + """
 from ase.build import bulk
-from ase.io import write
 import sys
 symbol, crystalstructure, a_text, output_path, output_format = sys.argv[1:6]
 atoms = bulk(symbol, crystalstructure or "fcc", a=float(a_text) if a_text else None)
 write(output_path, atoms, format=output_format or None)
 print(f"built {symbol} {crystalstructure or 'fcc'} atoms={len(atoms)}")
 """
+    )
     workdir = str(Path(str(arguments["output_path"])).absolute().parent)
     return run_process(
         command=[
@@ -2562,8 +2582,10 @@ def structure_build_slab(arguments: JsonDict) -> JsonDict:
     miller = [int(value) for value in arguments.get("miller_index") or [1, 1, 1]]
     layers = int(arguments.get("layers") or 3)
     vacuum = float(arguments.get("vacuum") or 15.0)
-    code = """
-from ase.io import read, write
+    code = (
+        _ASE_EXCLUSIVE_WRITE
+        + """
+from ase.io import read
 from ase.build import surface
 import sys
 inp, out, miller_text, layers_text, vacuum_text = sys.argv[1:6]
@@ -2573,6 +2595,7 @@ slab = surface(atoms, miller, int(layers_text), vacuum=float(vacuum_text))
 write(out, slab, format="vasp", direct=True, sort=False)
 print(f"slab atoms={len(slab)} miller={miller}")
 """
+    )
     result = run_process(
         command=[
             MAIN_PYTHON,

@@ -40,9 +40,9 @@ def test_vasp_engine_registers_and_advertises_no_compute_capabilities(tmp_path) 
     assert probe.ok is True
     assert probe.plugin_id == "vasp.default"
     assert "method_profile:vasp.dry_run.skeleton.v1" in probe.capabilities
-    assert "render_inputs:dry_run_no_write" in probe.capabilities
+    assert "render_inputs:explicit_input_files_or_dry_run_preview" in probe.capabilities
     assert "submit:VaspSubmissionService_only" in probe.capabilities
-    assert "parse:oszicar_fixture_replay" in probe.capabilities
+    assert "parse:verified_outcar_xml_oszicar" in probe.capabilities
 
 
 def test_vasp_engine_validates_supported_profile_and_renders_dry_run_bundle(tmp_path) -> None:

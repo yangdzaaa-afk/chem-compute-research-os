@@ -133,3 +133,40 @@ def test_router_success_remaps_published_paths(tmp_path):
     assert result["output_path"] == str(destination)
     assert result["output_refs"] == [str(destination)]
     assert destination.read_text() == "result"
+
+
+def test_direct_qc_manifest_rejects_dangling_symlink(tmp_path):
+    load_chem_mcp_server()
+    from servers.qc_workflow import qc_workflow_manifest_create
+
+    link = tmp_path / "manifest.json"
+    missing = tmp_path / "missing.json"
+    link.symlink_to(missing)
+    with pytest.raises(FileExistsError):
+        qc_workflow_manifest_create({"manifest_path": str(link), "tasks": []})
+    assert not missing.exists()
+
+
+def test_ase_direct_writer_cannot_clobber_racing_target(tmp_path):
+    load_chem_mcp_server()
+    import sys
+    from types import ModuleType
+    from unittest.mock import patch
+
+    from servers.structure import _ASE_EXCLUSIVE_WRITE
+
+    destination = tmp_path / "POSCAR"
+
+    def fake_write(staged, atoms, **kwargs):
+        Path(staged).write_text("new")
+        destination.write_text("concurrent-owner")
+
+    ase = ModuleType("ase")
+    io = ModuleType("ase.io")
+    io.write = fake_write
+    with patch.dict(sys.modules, {"ase": ase, "ase.io": io}):
+        namespace = {}
+        exec(_ASE_EXCLUSIVE_WRITE, namespace)
+        with pytest.raises(FileExistsError):
+            namespace["write"](destination, None)
+    assert destination.read_text() == "concurrent-owner"

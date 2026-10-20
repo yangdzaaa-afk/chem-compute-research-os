@@ -69,7 +69,7 @@ def qc_workflow_profile(_arguments: JsonDict) -> JsonDict:
 
 
 def qc_workflow_manifest_create(arguments: JsonDict) -> JsonDict:
-    path = Path(str(arguments["manifest_path"])).resolve()
+    path = Path(str(arguments["manifest_path"])).absolute()
     tasks = [normalize_task(row) for row in arguments.get("tasks") or []]
     manifest = {
         "campaign_id": str(arguments.get("campaign_id") or path.stem),

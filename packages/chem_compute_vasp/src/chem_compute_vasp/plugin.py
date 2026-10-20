@@ -29,7 +29,6 @@ from chem_compute_core.contracts import (
     Severity,
 )
 
-from chem_compute_vasp.fixture_replay import OSZICAR_FIXTURE_REPLAY_PARSER_ID
 from chem_compute_vasp.task_families import ForbiddenSideEffectError
 
 VASP_DRY_RUN_METHOD_PROFILE_ID: Final = "vasp.dry_run.skeleton.v1"
@@ -77,12 +76,12 @@ class VaspEngine:
         return ProbeResult(
             plugin_id=self.engine_id,
             ok=True,
-            message="VASP no-real-compute plugin skeleton available",
+            message="VASP input preview and verified output parser available; submission uses VaspSubmissionService",
             capabilities=[
                 f"method_profile:{VASP_DRY_RUN_METHOD_PROFILE.profile_id}",
-                "render_inputs:dry_run_no_write",
+                "render_inputs:explicit_input_files_or_dry_run_preview",
                 "submit:VaspSubmissionService_only",
-                "parse:oszicar_fixture_replay",
+                "parse:verified_outcar_xml_oszicar",
             ],
         )
 
@@ -98,6 +97,15 @@ class VaspEngine:
                 ),
                 blockers=["engine_family_mismatch"],
                 recommendations=["Route the task to a matching engine plugin."],
+            )
+
+        if task.input_refs:
+            from chem_compute_core.local_engine_files import validate_task_files
+
+            return validate_task_files(
+                task,
+                family=self.engine_family,
+                required_names={"INCAR", "POSCAR", "KPOINTS", "POTCAR"},
             )
 
         profile = self._method_profiles.get(str(task.method_profile_id))
@@ -141,6 +149,11 @@ class VaspEngine:
         if gate.status != GateStatus.PASS:
             raise ValueError(gate.message)
 
+        if task.input_refs:
+            from chem_compute_core.local_engine_files import materialize_task_files
+
+            return materialize_task_files(task, workdir, gate=gate)
+
         profile = self._method_profiles[str(task.method_profile_id)]
         required_inputs = [str(item) for item in profile.parameters["required_input_files"]]
         return MaterializedInputBundle(
@@ -170,23 +183,83 @@ class VaspEngine:
         return runner.collect_artifacts(request)
 
     def parse(self, artifacts: ArtifactBundle) -> ParsedResult:
+        from chem_compute_core.local_engine_files import verify_artifact_file
+        from chem_compute_core.log_stream import scan_text_log
+
+        from chem_compute_vasp.fixture_replay import IONIC_SUMMARY_PATTERN
+        from chem_compute_vasp.text_output import stream_outcar_summary, stream_vasprun_summary
+
+        files = {}
+        refs = []
+        if len(artifacts.artifacts) > 128:
+            raise ValueError("artifact_count_exceeds_128")
+        for artifact in artifacts.artifacts:
+            path = verify_artifact_file(artifact)
+            if path.name == "OUTCAR":
+                value = stream_outcar_summary(path)
+            elif path.name == "vasprun.xml":
+                value = stream_vasprun_summary(path)
+            elif path.name == "OSZICAR":
+                value = {"ionic_step_count": 0, "last_energy_ev": None}
+
+                def consume(text, value=value):
+                    matches = list(IONIC_SUMMARY_PATTERN.finditer(text))
+                    value["ionic_step_count"] += len(matches)
+                    if matches:
+                        value["last_energy_ev"] = float(matches[-1][2])
+
+                value.update(scan_text_log(path, consume))
+            else:
+                continue
+            if value["source_sha256"] != artifact.sha256.lower() or value["truncated"]:
+                raise ValueError("artifact_changed_during_parsing")
+            files[path.name] = value
+            refs.append(artifact.artifact_id)
+        if not files:
+            raise ValueError("supported_vasp_output_artifacts_missing")
         return ParsedResult(
-            task_id="unknown",
-            parser_id=OSZICAR_FIXTURE_REPLAY_PARSER_ID,
-            data={
-                "parser_mode": "fixture_replay_entrypoint",
-                "artifact_count": len(artifacts.artifacts),
-            },
-            artifact_refs=[artifact.artifact_id for artifact in artifacts.artifacts],
+            task_id=artifacts.artifacts[0].producer_ref or artifacts.run_id,
+            parser_id="vasp.verified_text_outputs.v1",
+            data={"files": files},
+            artifact_refs=refs,
         )
 
     def analyze(self, parsed: ParsedResult) -> AnalysisResult:
+        files = parsed.data["files"]
+        outcar = files.get("OUTCAR", {})
+        blockers = []
+        if not outcar:
+            blockers.append("outcar_required_for_completion_check")
+        elif (
+            not outcar.get("completed") or outcar.get("nelm_reached") or outcar.get("error_markers")
+        ):
+            blockers.append("outcar_incomplete_or_explicit_failure")
+        if files.get("vasprun.xml", {}).get("xml_well_formed") is False:
+            blockers.append("malformed_vasprun_xml")
         return AnalysisResult(
-            task_id=parsed.task_id, analyzer_id=f"{self.engine_id}.stub_analyzer", summary={}
+            task_id=parsed.task_id,
+            analyzer_id="vasp.output_integrity.v1",
+            summary={
+                "files": files,
+                "validation_scope": "output_integrity_only",
+                "scientifically_qualified": False,
+            },
+            gate_results=[
+                GateResult(
+                    gate_id="vasp.output_integrity.v1",
+                    status=GateStatus.BLOCKED if blockers else GateStatus.PASS,
+                    severity=Severity.HIGH if blockers else Severity.INFO,
+                    message="Output integrity only; convergence thresholds, structure identity and method suitability require their task gates.",
+                    blockers=blockers,
+                )
+            ],
         )
 
     def recover(self, failure: FailureRecord) -> RecoveryPlan:
-        return RecoveryPlan(recoverable=False, strategy="no stub recovery")
+        return RecoveryPlan(
+            recoverable=False,
+            strategy="Inspect failure evidence and prepare verified inputs in a new task directory; no implicit parameter changes or resubmission.",
+        )
 
 
 def create_vasp_engine() -> VaspEngine:

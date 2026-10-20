@@ -385,3 +385,5 @@ TASK-0245: independent cross-platform MCP path repair. Changes: shared resolver/
 | TASK-0254 | Exclusive output publication and truthful method/evidence helper scope | 52 focused passes; repo contracts passed; optional pymatgen absent and two catalog expectations remain recorded |
 
 | TASK-0252 | Durable task continuation, own-job cancellation, safe input recovery and campaign reconciliation | 76 focused tests; real held-job cancel 43669; no scientific engine or promotion |
+
+| TASK-0253 | Independent release management, actual supported engine file adapters and unified installed project CLI | 331 passed/1 skipped; 37-tool relocated MCP+CLI smoke; contracts/static checks passed; Windows CI defined but unrun; no science promotion |

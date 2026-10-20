@@ -50,6 +50,16 @@ from chem_compute_vasp.parse import (
     parse_vasp_real_output_directory,
 )
 from chem_compute_vasp.submission_service import VaspSubmissionLocatorRequest
+from chem_compute_vasp.text_output import (
+    collect_outcar_error_markers,
+    detect_nelm_reached,
+    parse_poscar_summary,
+    parse_runbook_summary,
+    parse_vasp_stderr,
+    read_bounded,
+    stream_outcar_summary,
+    stream_vasprun_summary,
+)
 from chem_mcp_shared import (
     DEFAULT_AUDIT_ROOT,
     PROJECT_ROOT,
@@ -76,16 +86,6 @@ from servers.authorization import (
 )
 from servers.vasp_modeling_tools import vasp_modeling_tools
 from servers.vasp_remote_audit import remote_path_name, safe_snapshot_dir_name
-from servers.vasp_text import (
-    collect_outcar_error_markers,
-    detect_nelm_reached,
-    parse_poscar_summary,
-    parse_runbook_summary,
-    parse_vasp_stderr,
-    read_bounded,
-    stream_outcar_summary,
-    stream_vasprun_summary,
-)
 
 WINDOWS_PATHS = os.name == "nt"
 

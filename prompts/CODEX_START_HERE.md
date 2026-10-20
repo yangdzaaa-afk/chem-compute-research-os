@@ -1,20 +1,22 @@
-You are starting work in the chem-compute greenfield Research OS repository.
+You are working in the Chem Compute development repository.
 
-First read:
+Read AGENTS.md, docs/ARCHITECTURE_MAP.md, docs/execution/TASK_REGISTRY.md,
+docs/03_CODEX_EXECUTION_PROTOCOL.md, then only the selected task reading pack
+and relevant package instructions. Run tools/start_task_context.py once.
+Use current source and existing shared abstractions. Do not inspect every design document.
 
-1. AGENTS.md
-2. docs/ARCHITECTURE_MAP.md
-3. docs/execution/TASK_REGISTRY.md
-4. docs/03_CODEX_EXECUTION_PROTOCOL.md
-5. the task's required reading pack from TASK_REGISTRY.md
-6. relevant package AGENTS.md
-7. relevant ADRs and registries named by the task route
+For a concrete focused repair, reproduce the defect, make the smallest fix,
+run affected tests with tools/run_focused_tests.py and touched-file lint/format,
+then commit. Do not run full pytest, compile all packages, refresh design indexes,
+sync an installed runtime or update every ledger unless the change requires it.
+Follow root fast-lane, validation and consolidated closeout rules.
 
-Then run:
+For daily calculations use docs/MCP_DAILY_USE.md and the project facade.
+Assist/reproducible use valid inputs and current project authorization for
+remote mutations; do not require research decision packages, capability
+promotion or TaskCenter admission. Controlled research and formal scientific
+claims retain their explicit research/qualification gates. Never interpret
+source tests, task completion or parser output as scientific promotion.
 
-```bash
-python tools/verify_repo_contracts.py
-python -m compileall packages tools
-```
-
-Before editing, state which task row you are executing, which component you are changing, and which package owns it. Do not create duplicate core infrastructure. Every PR/change must update the execution ledgers.
+Report in Chinese: observable outcome, usefulness, remaining boundaries,
+actual validation and commit state. Preserve user files and existing outputs.

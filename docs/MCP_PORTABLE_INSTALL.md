@@ -25,7 +25,7 @@ python /absolute/path/to/chem-mcp/launch.py --server compute
 ```toml
 [mcp_servers.chem-compute]
 command = "/absolute/path/to/environment/bin/python"
-args = ["/absolute/path/to/chem-mcp/launch.py", "--server", "compute"]
+args = ["-I", "/absolute/path/to/chem-mcp/launch.py", "--server", "compute"]
 startup_timeout_sec = 120
 tool_timeout_sec = 300
 ```
@@ -36,7 +36,28 @@ Windows 的解释器通常位于独立环境的 `Scripts/python.exe`。客户端
 
 核心依赖使用带版本和分发文件哈希的通用锁定清单，适用范围为 Python 3.11/3.12。当前工具注册方式使用 MCP SDK 1.x，依赖范围明确限制为 `mcp>=1.28.0,<2`；SDK 2.x 需要另行迁移，不能直接升级。开发者修改运行依赖后，应更新 `tools/mcp/portable-requirements.in`，再用 `uv pip compile ... --universal --python-version 3.11 --generate-hashes` 重新生成 `portable-requirements.lock`。安装器会检查声明依赖是否与输入清单一致。
 
-随包提供 `docs/MCP_DAILY_USE.md` 和 `skills/` 中的五个计算技能；不打包开发工作流提示词。科学可选依赖按当前包声明导出到 `requirements-extras/`，例如结构建模、声子与可视化。只安装实际任务所需的文件；这些可选集合尚未锁定，也不代表对应平台或科学流程已经验收。Gaussian 的可选 cclib 解析器仍需在指定的科学 Python 环境中单独配置。
+随包提供 `docs/MCP_DAILY_USE.md` 和 `skills/` 中的五个计算技能；不打包开发工作流提示词。科学可选依赖按当前包声明导出到 `requirements-extras/`，每组都有版本和分发文件哈希锁，包含结构建模、缺陷、声子、机器学习势、搜索、结构审查、Gaussian 的 cclib 解析和可视化。只在隔离科学环境中用 `python -m pip install --require-hashes -r <选择的文件>` 安装实际需要的集合。锁文件不代表对应平台或科学流程已经验收；互斥依赖应保留独立环境。更新包的可选依赖时也要更新 `tools/mcp/portable-extras/` 中对应的 `.in` 与 `.lock`，安装器拒绝过期声明。
+
+## 诊断、升级与回滚
+
+安装副本带有 `manage.py`。管理目录、每个不可变发行目录和 Python 环境都在开发仓库之外。首次启用或升级先建立新的发行目录和对应环境，再执行：
+
+```text
+python /absolute/path/release/manage.py diagnose --release /absolute/path/release --python /absolute/path/env/bin/python
+python /absolute/path/release/manage.py activate --manager-root /absolute/path/manager --release /absolute/path/release --python /absolute/path/env/bin/python
+```
+
+诊断逐项核对文件哈希，再在新进程检查运行依赖。启用时保存当前与上一发行的路径和解释器，并以独占锁保护原子指针切换。相同发行重复启用不改变回滚目标；损坏副本或异常链接被拒绝。下一次启动才使用新副本，已经运行的客户端需要重新载入。回滚会再次验证上一副本：
+
+```text
+python /absolute/path/release/manage.py rollback --manager-root /absolute/path/manager
+```
+
+把 MCP 客户端的入口固定为 `/absolute/path/manager/launch_active.py`，保留 `-I` 和 `--server compute`；后续升级只需切换管理指针。Codex 支持 `codex mcp add chem-compute --env CHEM_COMPUTE_EVIDENCE_ROOT=/absolute/path/evidence -- /absolute/path/env/bin/python -I /absolute/path/manager/launch_active.py --server compute`，配置后按客户端提示重新载入。不要把真实项目或集群设成源码中的默认值。官方说明见 [Codex MCP 配置](https://developers.openai.com/codex/mcp)。安装器本身不会修改客户端配置，注册需明确执行该步骤。
+
+命令行的 `chem-compute project <action> --request /absolute/path/request.json --manager-root /absolute/path/manager` 使用同一已安装 MCP 项目入口，支持准备、提交、状态、回收、分析、列任务、取消、核查和恢复。便携副本也可直接运行 `python -I /absolute/path/manager/launch_active.py --cli project tasks --request /absolute/path/request.json --manager-root /absolute/path/manager`；JSON 中仍需明确项目范围，写入仍检查许可。`chem-compute run` 仅为开发模拟，不生成真实计算证据。
+
+持续验证脚本 `tools/portable_install_smoke.py` 检查新安装、目录移动、启用、切换、回滚、隔离启动与真实协议工具发现。自动工作流覆盖 macOS/Windows/Linux 的 Python 3.11/3.12；未运行的矩阵不能写为通过。
 
 ## 项目和远程配置
 

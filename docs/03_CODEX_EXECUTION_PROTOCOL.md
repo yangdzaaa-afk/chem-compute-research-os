@@ -77,7 +77,7 @@ For every `L2_capability_slice` or `L3_real_compute_or_infra` task or capability
 11. Search existing internal abstractions before adding new ones.
 12. Determine whether legacy code, open-source reuse, provider/source governance, or real compute rules apply.
 13. Identify required ledger updates before editing, and whether they are checkpoint-local or batch-closeout records.
-14. For product code that generates a TaskGraph executable node, final VASP/Gaussian/MD/ML input, product execution path, or scientific route/parameter decision, verify that the product path goes through `ResearchDecisionPackage`; if not, implement that missing product capability. This does not prohibit direct developer validation of the code path.
+14. For explicitly `controlled` research workflows and formal scientific claims, verify the required research decision context. Daily `assist`/`reproducible` preparation, input generation, execution and inspection require valid inputs, project scope, resource budgets and current operation authorization, not ResearchDecisionPackage or TaskCenter admission. Developer validation follows the standing authority above.
 
 Do not default to reading every architecture document. The fast-start context, design KB retrieval result, code graph context, and the task registry's required reading pack are the primary context budget controls. Developer-local design KB, code graph, Serena, and MCP results are navigation aids; after they point to relevant documents or symbols, read the original source documents or symbol bodies before changing product behavior.
 
@@ -128,7 +128,7 @@ Codex must not jump directly from a task title to implementation. For `L2_capabi
 
 ### 0. Research Decision Gate
 
-Chem Compute is an automatic research decision program, not a template runner. Before a product path can affect route selection, method selection, modeling assumptions, parameter selection, TaskGraph executable nodes, final domain input compilation, or product VASP/Gaussian/MD/ML execution, Codex must prove one of these is true:
+This gate applies only to explicitly selected `controlled` research workflows and formal scientific claims. It does not admit or block ordinary `assist`/`reproducible` calculation operations, developer implementation or bounded validation. For controlled route/method/model/parameter decisions and controlled executable nodes, prove one of these is true:
 
 - the task implements one of the C2 research-decision capabilities;
 - the task consumes `ResearchDecisionPackage`, `MethodDecision`, `ModelingDecision`, and `ParameterDecisionSet` refs;

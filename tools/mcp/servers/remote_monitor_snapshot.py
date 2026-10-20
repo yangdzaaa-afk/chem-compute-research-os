@@ -32,6 +32,7 @@ from chem_compute_core.transport_observation import (
     TransportPathStatus,
     TransportReceiptStatus,
 )
+from chem_compute_vasp.text_output import OUTCAR_ERROR_PATTERNS, STDERR_ERROR_PATTERNS
 from chem_mcp_shared import (
     PROJECT_ROOT,
     REMOTE_PROJECT_ROOT,
@@ -42,8 +43,6 @@ from chem_mcp_shared import (
     quote_linux,
     remote_read_path_blocker,
 )
-
-from servers.vasp_text import OUTCAR_ERROR_PATTERNS, STDERR_ERROR_PATTERNS
 
 MONITOR_FRAME_PREFIX = "__CHEM_MONITOR_FRAME__"
 MONITOR_FRAME_VERSION = "v1"

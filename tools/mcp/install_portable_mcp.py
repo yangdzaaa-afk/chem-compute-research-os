@@ -22,17 +22,28 @@ import sys
 
 root = Path(__file__).resolve().parent
 manifest = json.loads((root / "install-manifest.json").read_text(encoding="utf-8"))
-for relative, expected in manifest["files"].items():
+files = manifest.get("files")
+if not isinstance(files, dict) or not files or "launch.py" not in files:
+    raise SystemExit("installation_integrity_failed: invalid_file_manifest")
+for relative, expected in files.items():
     path = root / relative
-    if not path.resolve().is_relative_to(root) or path.is_symlink() or not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != expected["sha256"]:
+    if not isinstance(expected, dict) or Path(relative).is_absolute() or path.resolve() != path.absolute() or not path.resolve().is_relative_to(root) or path.is_symlink() or not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != expected.get("sha256"):
         raise SystemExit("installation_integrity_failed: " + relative)
 if sys.argv[1:] == ["--verify-install"]:
+    import importlib
+    for dependency in ("mcp.server", "yaml", "jsonschema", "pydantic"):
+        importlib.import_module(dependency)
     print(json.dumps({"status": "ok", "source_commit": manifest["source_commit"], "verified_files": len(manifest["files"])}))
     raise SystemExit(0)
 os.environ["CHEM_COMPUTE_INSTALL_ROOT"] = str(root)
 os.environ["CHEM_COMPUTE_REPO_ROOT"] = str(root)
 sys.path[:0] = [str(root / "tools" / "mcp"), str(root)] + [str(p) for p in sorted((root / "packages").glob("*/src"))]
-runpy.run_path(str(root / "tools" / "mcp" / "chem_mcp_server.py"), run_name="__main__")
+if sys.argv[1:2] == ["--cli"]:
+    sys.argv.pop(1)
+    from chem_compute_cli.main import app
+    app()
+else:
+    runpy.run_path(str(root / "tools" / "mcp" / "chem_mcp_server.py"), run_name="__main__")
 """
 
 
@@ -67,9 +78,12 @@ def install(install_root: Path) -> Path:
         for name, dependencies in metadata["project"].get("optional-dependencies", {}).items():
             extras = root / "requirements-extras"
             extras.mkdir(exist_ok=True)
-            (extras / f"{package.name}-{name}.txt").write_text(
-                "\n".join(dependencies) + "\n", encoding="utf-8"
-            )
+            lock_root = SOURCE_ROOT / "tools" / "mcp" / "portable-extras"
+            stem = f"{package.name}-{name}"
+            declared_extra = (lock_root / f"{stem}.in").read_text(encoding="utf-8")
+            if declared_extra.splitlines() != dependencies:
+                raise ValueError("portable_extra_lock_stale:" + stem)
+            shutil.copy2(lock_root / f"{stem}.lock", extras / f"{stem}.txt")
     shutil.copytree(SOURCE_ROOT / "tools" / "mcp", root / "tools" / "mcp", ignore=ignore)
     shutil.copy2(SOURCE_ROOT / "tools" / "design_kb.py", root / "tools" / "design_kb.py")
     for directory in ("schemas", "fixtures"):
@@ -93,12 +107,18 @@ def install(install_root: Path) -> Path:
     shutil.copy2(
         SOURCE_ROOT / "tools" / "mcp" / "portable-requirements.lock", root / "requirements.txt"
     )
+    shutil.copy2(SOURCE_ROOT / "tools" / "mcp" / "manage_portable_mcp.py", root / "manage.py")
+    for stem in ("gaussian-analysis", "visualization"):
+        shutil.copy2(
+            SOURCE_ROOT / "tools" / "mcp" / "portable-extras" / f"{stem}.lock",
+            root / "requirements-extras" / f"{stem}.txt",
+        )
     # This fragment belongs to the destination computer and never changes the global config.
     config = {
         "mcpServers": {
             "chem-compute": {
                 "command": sys.executable,
-                "args": [str(root / "launch.py"), "--server", "compute"],
+                "args": ["-I", str(root / "launch.py"), "--server", "compute"],
             }
         }
     }

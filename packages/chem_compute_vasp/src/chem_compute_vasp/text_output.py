@@ -3,10 +3,12 @@ from __future__ import annotations
 import math
 import re
 from pathlib import Path
+from typing import Any
 from xml.parsers import expat
 
 from chem_compute_core.log_stream import scan_text_log
-from chem_mcp_shared import JsonDict
+
+JsonDict = dict[str, Any]
 
 
 def stream_outcar_summary(path: Path, buffer_bytes: int = 2_000_000) -> JsonDict:

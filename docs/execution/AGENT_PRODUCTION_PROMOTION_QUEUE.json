@@ -1,7 +1,7 @@
 {
   "generated_at": "2026-07-19T17:17:01+08:00",
   "queue_kind": "open_gap_production_promotion_queue",
-  "status": "available",
+  "status": "completed",
   "source_gap_ledger": "docs/execution/PRODUCTION_GAP_LEDGER.md",
   "previous_completion_queue": "docs/execution/AGENT_SYSTEM_COMPLETION_QUEUE.json",
   "claim_unit": "PROM-T####",
@@ -245,7 +245,7 @@
     {
       "package_id": "PROM-P009",
       "title": "Gaussian production scientific qualification",
-      "status": "in_progress",
+      "status": "completed",
       "source_gap_ids": [
         "GAP-010"
       ],
@@ -307,7 +307,7 @@
     {
       "package_id": "PROM-P011",
       "title": "ML production model qualification",
-      "status": "available",
+      "status": "completed",
       "source_gap_ids": [
         "GAP-012"
       ],
@@ -2558,5 +2558,6 @@
         "commit": "pending"
       }
     }
-  ]
+  ],
+  "completion_semantics": "Execution history only; task/package completion does not grant capability promotion, installed availability or scientific qualification."
 }

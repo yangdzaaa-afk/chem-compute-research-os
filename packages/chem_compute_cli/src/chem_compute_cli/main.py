@@ -69,7 +69,9 @@ dev_app = typer.Typer(help="Developer commands")
 plugin_app = typer.Typer(help="Plugin commands")
 mission_app = typer.Typer(help="Mission commands")
 decision_app = typer.Typer(help="Decision commands")
-run_app = typer.Typer(help="Run commands")
+run_app = typer.Typer(
+    help="Development-only local.fake runner demonstration; use project for installed real workflows."
+)
 artifact_app = typer.Typer(help="Artifact commands")
 provenance_app = typer.Typer(help="Provenance commands")
 claim_app = typer.Typer(help="Claim commands")
@@ -180,9 +182,7 @@ def decision_review(
     try:
         package = ResearchDecisionPackageModel(**dict(package_payload))
     except (TypeError, ValueError, ValidationError) as exc:
-        raise typer.BadParameter(
-            f"research decision package is invalid: {exc}"
-        ) from exc
+        raise typer.BadParameter(f"research decision package is invalid: {exc}") from exc
 
     blockers: list[str] = []
     task_graph_payload: dict[str, object] | None = None
@@ -193,13 +193,17 @@ def decision_review(
         try:
             # Build CampaignSpecModel for task graph compilation
             from chem_compute_campaign import CampaignSpecModel
+
             campaign_spec = CampaignSpecModel(
                 campaign_id=campaign_id or f"campaign.{package.research_decision_package_id}",
                 research_decision_package_ref=package.research_decision_package_id,
                 selected_workflow_ref=package.selected_workflow_ref,
                 selected_workflow_type=package.selected_workflow_type,
-                task_graph_ref=task_graph_id or f"task-graph.{package.research_decision_package_id}",
-                domain_nodes=[{"node_id": "preview_node", "type": "placeholder"}],  # Placeholder for CLI preview
+                task_graph_ref=task_graph_id
+                or f"task-graph.{package.research_decision_package_id}",
+                domain_nodes=[
+                    {"node_id": "preview_node", "type": "placeholder"}
+                ],  # Placeholder for CLI preview
                 qualification_ceiling=package.qualification_ceiling,
                 execution_approved=False,
                 final_input_compilation_approved=False,
@@ -237,6 +241,29 @@ def decision_review(
         ],
     }
     typer.echo(json.dumps(payload, indent=2, sort_keys=True))
+
+
+@app.command("project")
+def project_action(
+    action: Annotated[
+        str,
+        typer.Argument(
+            help="prepare, submit, status, collect, analyze, tasks, cancel, reconcile or recover"
+        ),
+    ],
+    request: Annotated[
+        Path, typer.Option("--request", help="JSON project arguments; writes require execute=true")
+    ],
+    manager_root: Annotated[Path | None, typer.Option("--manager-root")] = None,
+) -> None:
+    """Use the installed project MCP runtime; all existing project/authorization checks apply."""
+    from chem_compute_cli.project_client import call_project_action
+
+    arguments = json.loads(request.read_text(encoding="utf-8"))
+    if not isinstance(arguments, dict):
+        raise typer.BadParameter("request must contain a JSON object")
+    result = call_project_action(action, arguments, manager_root=manager_root)
+    typer.echo(json.dumps(result, indent=2, ensure_ascii=False))
 
 
 @run_app.command("submit")
@@ -1039,7 +1066,9 @@ def _execution_package(
         capability_ref=DomainRef(ref_id="capability.runner-port", ref_type="capability"),
         engine_or_provider_ref=DomainRef(ref_id="engine.vasp.default", ref_type="engine"),
         authorization_ticket_ref=authorization.ref(),
-        materialized_input_refs=[DomainRef(ref_id=f"artifact.input.{task_id}", ref_type="artifact")],
+        materialized_input_refs=[
+            DomainRef(ref_id=f"artifact.input.{task_id}", ref_type="artifact")
+        ],
         runner_profile_ref=runner_profile,
         command_or_submission_descriptor=command,
         expected_artifact_roles=[ArtifactRole.LOG],
