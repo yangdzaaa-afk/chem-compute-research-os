@@ -3133,6 +3133,7 @@ asp_final_input_materialization_preflight output is observability metadata only 
 #### `md.analysis.trajectory_analysis`
 - **成熟度**: `not_started`
 - **阻塞原因**: 未实现 RMSD、RDF、MSD 分析
+- **日常辅助统计边界（TASK-0250）**：普通模式允许无科研引用的能量表摘要、距离计数直方图和输入 MSD 线性估算；结果明确未验证单位、采样/PBC、扩散区间和不确定度，不能晋升为科学证据。该源码修复不实现轨迹分析，也不改变本条成熟度；TEST-0860 只验证本地算术和 MCP 行为。
 
 #### `md.evidence.persistence`
 - **成熟度**: `not_started`

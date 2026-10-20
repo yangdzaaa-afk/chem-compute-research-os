@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0250 Daily MD analysis semantics
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0250 | Remove ordinary-statistics reference gate and clarify histogram/MSD limits | codex | completed | L2_capability_slice | `readiness/TASK-0250.md`; TEST-0860: daily/controlled analysis tests, numeric negatives, touched static checks |
+
 ## TASK-0249 Portable daily delivery
 
 | Task ID | Title | Owner | Status | Level | Required reading and acceptance |

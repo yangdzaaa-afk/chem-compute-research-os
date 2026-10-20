@@ -5,8 +5,14 @@ import json
 import math
 import re
 import tempfile
+from itertools import pairwise
 from pathlib import Path
 
+from chem_compute_core.execution_mode import (
+    ExecutionMode,
+    active_execution_mode,
+    configured_execution_mode,
+)
 from chem_mcp_shared import (
     B_DRIVE_MAIN_PYTHON,
     JsonDict,
@@ -54,7 +60,7 @@ def tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="md_analysis_rdf_from_distances",
-            description="Histogram pair distances into RDF-style bins.",
+            description="Count pair distances into a raw histogram; no RDF density/shell normalization.",
             input_schema=object_schema(
                 {
                     "distances": {"type": "array", "items": {"type": "number"}},
@@ -71,7 +77,7 @@ def tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="md_analysis_diffusion_from_msd",
-            description="Estimate diffusion coefficient from a time/MSD line fit.",
+            description="Fit supplied time/MSD values in input units; estimate only, no sampling/PBC qualification.",
             input_schema=object_schema(
                 {
                     "time": {"type": "array", "items": {"type": "number"}},
@@ -144,6 +150,8 @@ def md_analysis_energy_table(arguments: JsonDict) -> JsonDict:
     delimiter = arguments.get("delimiter")
     rows = read_rows(path, str(delimiter) if delimiter else None)
     values = [float(row[column]) for row in rows if column in row and str(row[column]).strip()]
+    if any(not math.isfinite(value) for value in values):
+        raise ValueError("energy table values must be finite")
     return md_boundary_payload(
         {
             "status": "ok",
@@ -156,6 +164,8 @@ def md_analysis_energy_table(arguments: JsonDict) -> JsonDict:
             "mean": sum(values) / len(values) if values else None,
             "last": values[-1] if values else None,
             "readiness": readiness,
+            "units_validated": False,
+            "warnings": ["Descriptive statistics only; units and sampling are unverified."],
         }
     )
 
@@ -164,22 +174,37 @@ def md_analysis_rdf_from_distances(arguments: JsonDict) -> JsonDict:
     readiness = md_analysis_readiness_gate(arguments)
     if readiness["status"] != "PASS":
         return md_analysis_blocked_payload(readiness)
+    if len(arguments["distances"]) > 100_000:
+        raise ValueError("distance count exceeds local analysis limit of 100000")
     distances = [float(value) for value in arguments["distances"]]
     bin_width = float(arguments["bin_width"])
     r_max = float(arguments["r_max"])
-    bin_count = max(1, math.ceil(r_max / bin_width))
+    if not all(math.isfinite(value) and value > 0 for value in (bin_width, r_max)):
+        raise ValueError("bin_width and r_max must be finite and positive")
+    if any(not math.isfinite(value) or value < 0 for value in distances):
+        raise ValueError("distances must be finite and nonnegative")
+    ratio = r_max / bin_width
+    if not math.isfinite(ratio) or ratio > 100_000:
+        raise ValueError("histogram exceeds local bin limit of 100000")
+    bin_count = max(1, math.ceil(ratio))
     counts = [0 for _ in range(bin_count)]
     for distance in distances:
         if 0 <= distance < r_max:
             counts[min(int(distance / bin_width), bin_count - 1)] += 1
     bins = [
-        {"r_min": i * bin_width, "r_max": (i + 1) * bin_width, "count": counts[i]}
+        {"r_min": i * bin_width, "r_max": min((i + 1) * bin_width, r_max), "count": counts[i]}
         for i in range(bin_count)
     ]
     return md_boundary_payload(
         {
             "status": "ok",
             "distance_count": len(distances),
+            "analysis_kind": "pair_distance_histogram",
+            "normalized": False,
+            "units_validated": False,
+            "warnings": [
+                "Raw counts only; no density/shell normalization, particle selection or PBC validation."
+            ],
             "bins": bins,
             "readiness": readiness,
         }
@@ -190,19 +215,40 @@ def md_analysis_diffusion_from_msd(arguments: JsonDict) -> JsonDict:
     readiness = md_analysis_readiness_gate(arguments)
     if readiness["status"] != "PASS":
         return md_analysis_blocked_payload(readiness)
+    if max(len(arguments["time"]), len(arguments["msd"])) > 100_000:
+        raise ValueError("MSD point count exceeds local analysis limit of 100000")
     time = [float(value) for value in arguments["time"]]
     msd = [float(value) for value in arguments["msd"]]
     if len(time) != len(msd) or len(time) < 2:
         raise ValueError("time and msd must have the same length >= 2")
-    dimensions = int(arguments.get("dimensions") or 3)
+    if any(not math.isfinite(value) or value < 0 for value in (*time, *msd)):
+        raise ValueError("time and msd must be finite and nonnegative")
+    if any(right <= left for left, right in pairwise(time)):
+        raise ValueError("time must be strictly increasing")
+    dimensions = arguments.get("dimensions", 3)
+    if isinstance(dimensions, bool) or dimensions not in (1, 2, 3):
+        raise ValueError("dimensions must be 1, 2 or 3")
     x_mean = sum(time) / len(time)
     y_mean = sum(msd) / len(msd)
     denom = sum((x - x_mean) ** 2 for x in time)
+    if not math.isfinite(denom) or denom <= 0:
+        raise ValueError("MSD fit needs a finite nonzero time variance")
     slope = sum((x - x_mean) * (y - y_mean) for x, y in zip(time, msd, strict=True)) / denom
+    if not math.isfinite(slope) or slope < 0:
+        raise ValueError("MSD fit must produce a finite nonnegative slope")
     return md_boundary_payload(
         {
             "status": "ok",
             "points": len(time),
+            "analysis_kind": "linear_msd_estimate",
+            "estimate_only": True,
+            "units_validated": False,
+            "diffusion_units": "input_msd_unit / input_time_unit",
+            "fit_window": [time[0], time[-1]],
+            "warnings": [
+                "Unweighted fit over all supplied points in input units; diffusion regime, PBC, "
+                "correlation, uncertainty and finite-size corrections are unverified."
+            ],
             "slope": slope,
             "dimensions": dimensions,
             "diffusion_coefficient": slope / (2 * dimensions),
@@ -220,16 +266,23 @@ def md_analysis_readiness_gate(arguments: JsonDict) -> JsonDict:
     ]
     refs = {field: optional_string(arguments.get(field)) for field in required_ref_fields}
     missing = [field for field, value in refs.items() if not value]
-    blockers = ["md_analysis_readiness_refs_missing"] if missing else []
+    mode = active_execution_mode() or configured_execution_mode()
+    blockers = (
+        ["md_analysis_readiness_refs_missing"]
+        if missing and mode is ExecutionMode.CONTROLLED
+        else []
+    )
     return md_boundary_payload(
         {
             "status": "PASS" if not blockers else "BLOCK",
+            "execution_mode": mode.value,
             **refs,
             "missing_refs": missing,
+            "references_validated": False,
             "blockers": blockers,
             "qualification_boundary": (
-                "MD analysis requires topology, force-field, method-profile, and sampling refs; "
-                "this MCP tool does not validate trajectory sufficiency or release claim evidence"
+                "Local arithmetic only; controlled mode checks reference presence, not validity. "
+                "Units, trajectory/PBC handling, sampling and scientific qualification are unverified."
             ),
         }
     )

@@ -14,7 +14,7 @@ def md_analysis_refs(ref: str = "fixture") -> dict[str, str]:
     }
 
 
-def test_md_analysis_tools_block_missing_topology_force_field_profile_sampling_refs(
+def test_md_analysis_tools_allow_daily_statistics_without_research_refs(
     tmp_path: Path,
 ) -> None:
     table = tmp_path / "energy.dat"
@@ -44,14 +44,14 @@ def test_md_analysis_tools_block_missing_topology_force_field_profile_sampling_r
         process.kill()
 
     for payload in [energy, rdf, diffusion]:
-        assert payload["status"] == "BLOCK"
-        assert "md_analysis_readiness_refs_missing" in payload["blockers"]
+        assert payload["status"] == "ok"
+        assert payload["readiness"]["references_validated"] is False
         assert {
             "topology_ref",
             "force_field_ref",
             "method_profile_ref",
             "sampling_ref",
-        }.issubset(set(payload["missing_refs"]))
+        }.issubset(set(payload["readiness"]["missing_refs"]))
         assert payload["can_promote_to_success"] is False
         assert payload["can_promote_to_claim_evidence"] is False
         assert payload["publication_ready"] is False

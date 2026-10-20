@@ -10,6 +10,12 @@
 
 本地检查和输入预览不需要这份项目范围。写入本地输入时仍需指定真实项目目录，禁止写出项目或覆盖已有文件。
 
+## MD 辅助统计
+
+普通模式下，能量表摘要、距离直方图和已有 MSD 数组的线性估算无需提供拓扑、力场、方法与采样引用。受控模式仍检查这些引用是否存在，但引用字符串本身不代表证据真实或采样充分。
+
+距离工具返回原始计数，尚未按球壳体积和密度归一化为 RDF。MSD 工具在用户输入的单位中拟合全部给定点，仅返回估算值；用户应先选择合适区间。单位、周期边界处理、相关性、误差和有限尺寸修正尚未验证，结果不能直接用于正式科学结论。此区别与 [MDAnalysis RDF 文档](https://docs.mdanalysis.org/2.9.0/documentation_pages/analysis/rdf.html)及 [MSD 文档](https://docs.mdanalysis.org/2.9.0/documentation_pages/analysis/msd.html)一致；本工具未因此引入 MDAnalysis 运行依赖。
+
 ## 日常调用
 
 先用 `chem_compute_list_tools` 查询当前工具及输入字段，再使用项目入口。需要普通任务计划时，`chem_compute_real_run_plan` 会按当前 `assist` / `reproducible` 模式返回日常步骤；只有 `controlled` 计划保留科研决策材料要求。
