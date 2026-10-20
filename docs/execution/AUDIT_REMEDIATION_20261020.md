@@ -1,6 +1,6 @@
 # 独立审查报告整改状态（2026-10-20）
 
-原报告保留不改：`/Users/yangzhiwei/Downloads/ChemCompute-audit-20261016-independent/《Chem Compute 项目现状与独立审查报告》.md`。本记录对应源码整改，不表示已安装服务已经更新，也不把工程测试等同于科学验收。
+原报告保留不改：`/Users/yangzhiwei/Downloads/ChemCompute-audit-20261016-independent/《Chem Compute 项目现状与独立审查报告》.md`。本记录对应源码整改与本机独立交付；工程测试和工具可调用均不等同于科学验收。
 
 | 报告问题 | 本次结果 | 尚未闭合的边界 |
 | --- | --- | --- |
@@ -22,4 +22,6 @@
 
 对应任务：结果正确性 `TASK-0247`（`8d8cc22`）、操作安全 `TASK-0248`（`7eaa45f`）、独立交付与日常指引 `TASK-0249`（`5ceff48`）、MD 日常分析 `TASK-0250`；完整流式与家族检查 `TASK-0251`；任务续接/取消/恢复 `TASK-0252`；独立交付/真实文件适配器 `TASK-0253`；统一输出保护/辅助语义 `TASK-0254`。验证事实见 `TEST_EVIDENCE.md` 的 `TEST-0857` 至 `TEST-0864`。
 
-验证边界：Gaussian 扩大旧集成集合存在 15 项失败，其中 2 项代表性失败已在整改前基线重现，其余未逐项完成基线归因。因此本记录仅主张所列聚焦回归和实际隔离验证结果，不声称全库测试通过、能力晋升或正式科学结果成立。用户 `.chem-compute/` 数据保持未触碰；独立正式交付与全局配置接入将在源码提交后单独记录，不能用预提交副本充当最终安装。
+验证边界：Gaussian 扩大旧集成集合存在 15 项失败，其中 2 项代表性失败已在整改前基线重现，其余未逐项完成基线归因。因此本记录仅主张所列聚焦回归和实际隔离验证结果，不声称全库测试通过、能力晋升或正式科学结果成立。用户 `.chem-compute/` 数据保持未触碰；正式副本已从干净提交 `7ed8127` 安装到仓库外，新建 Python 3.12 环境并按核心哈希锁安装；37 工具协议发现与安装副本命令行查询均通过。Codex 全局 `chem-compute` 配置已备份、注册并读回，原有其他字段保持；当前聊天尚未重新载入，因此不宣称本会话已发现新服务。
+
+正式交付证据：`/Users/yangzhiwei/.cache/chem-compute/developer-validation/TASK-0253/production-20261020/receipt.json`。固定入口 `/Users/yangzhiwei/.local/share/chem-compute/launch_active.py`；独立解释器 `/Users/yangzhiwei/.local/share/chem-compute/runtimes/audit-20261020/bin/python`；实际运行证据目录 `/Users/yangzhiwei/.local/share/chem-compute-evidence`。未设置真实项目/集群默认值。重新载入 Codex 后才可在新会话实际确认客户端发现；本轮不自动结束当前聊天。Windows/Linux 自动矩阵和在线 PostgreSQL 验收仍未运行，未扩展为科学生产能力承诺。

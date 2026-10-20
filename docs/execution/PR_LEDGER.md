@@ -386,4 +386,4 @@ TASK-0245: independent cross-platform MCP path repair. Changes: shared resolver/
 
 | TASK-0252 | Durable task continuation, own-job cancellation, safe input recovery and campaign reconciliation | 76 focused tests; real held-job cancel 43669; no scientific engine or promotion |
 
-| TASK-0253 | Independent release management, actual supported engine file adapters and unified installed project CLI | 331 passed/1 skipped; 37-tool relocated MCP+CLI smoke; contracts/static checks passed; Windows CI defined but unrun; no science promotion |
+| TASK-0253 | Independent release management, actual supported engine file adapters and unified installed project CLI | 331 passed/1 skipped; 37-tool relocated MCP+CLI smoke; contracts/static checks passed; clean 7ed8127 release installed/registered with TEST-0865; desktop reload and Windows CI unverified; no science promotion |
