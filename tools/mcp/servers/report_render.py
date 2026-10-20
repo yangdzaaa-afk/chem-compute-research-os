@@ -5,6 +5,7 @@ import json
 import tempfile
 from pathlib import Path
 
+from chem_compute_core.file_output import write_new_text
 from chem_mcp_shared import (
     B_DRIVE_MAIN_PYTHON,
     JsonDict,
@@ -80,14 +81,14 @@ def report_render_profile(_arguments: JsonDict) -> JsonDict:
 
 def report_render_markdown_to_html(arguments: JsonDict) -> JsonDict:
     input_path = Path(str(arguments["input_path"])).resolve()
-    output_path = Path(str(arguments["output_path"])).resolve()
+    output_path = Path(str(arguments["output_path"])).absolute()
     code = """
 import sys
 from markdown_it import MarkdownIt
 input_path, output_path = sys.argv[1:3]
 text = open(input_path, encoding="utf-8").read()
 body = MarkdownIt().render(text)
-open(output_path, "w", encoding="utf-8").write("<!doctype html><html><body>" + body + "</body></html>")
+open(output_path, "x", encoding="utf-8").write("<!doctype html><html><body>" + body + "</body></html>")
 print(output_path)
 """
     return run_process(
@@ -106,7 +107,8 @@ def report_render_latex_smoke(arguments: JsonDict) -> JsonDict:
     workdir = Path(tempfile.mkdtemp(prefix="chem-report-latex-"))
     tex_path = workdir / "smoke.tex"
     pdf_path = workdir / "smoke.pdf"
-    tex_path.write_text(
+    write_new_text(
+        tex_path,
         r"\documentclass{article}\begin{document}Chem Compute LaTeX smoke.\end{document}",
         encoding="utf-8",
     )
@@ -133,15 +135,16 @@ def report_render_latex_smoke(arguments: JsonDict) -> JsonDict:
 
 
 def report_render_pdf_smoke(arguments: JsonDict) -> JsonDict:
-    output_path = Path(str(arguments["output_path"])).resolve()
+    output_path = Path(str(arguments["output_path"])).absolute()
     title = str(arguments.get("title") or "Chem Compute report smoke")
     code = """
 import sys
 from reportlab.pdfgen import canvas
 output_path, title = sys.argv[1:3]
-c = canvas.Canvas(output_path)
-c.drawString(72, 720, title)
-c.save()
+with open(output_path, "xb") as output:
+    c = canvas.Canvas(output)
+    c.drawString(72, 720, title)
+    c.save()
 print(output_path)
 """
     return run_process(
@@ -157,7 +160,7 @@ print(output_path)
 
 
 def report_render_bundle_manifest(arguments: JsonDict) -> JsonDict:
-    output_path = Path(str(arguments["output_path"])).resolve()
+    output_path = Path(str(arguments["output_path"])).absolute()
     files = []
     for raw in arguments["files"]:
         path = Path(str(raw)).resolve()
@@ -174,5 +177,7 @@ def report_render_bundle_manifest(arguments: JsonDict) -> JsonDict:
         "html_escaped_title": html.escape("Chem Compute report bundle"),
     }
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
+    write_new_text(
+        output_path, json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
     return {"status": "ok", "manifest_path": str(output_path), "file_count": len(files)}

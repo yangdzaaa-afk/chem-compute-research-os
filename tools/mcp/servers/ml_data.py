@@ -6,6 +6,7 @@ import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 
+from chem_compute_core.file_output import write_new_text
 from chem_mcp_shared import (
     B_DRIVE_MAIN_PYTHON,
     JsonDict,
@@ -110,7 +111,7 @@ print(json.dumps({"dpdata": getattr(dpdata, "__version__", "unknown")}))
 
 def ml_data_freeze_manifest(arguments: JsonDict) -> JsonDict:
     dataset_path = Path(str(arguments["dataset_path"])).resolve()
-    output_path = Path(str(arguments["output_path"])).resolve()
+    output_path = Path(str(arguments["output_path"])).absolute()
     pattern = str(arguments.get("glob") or "**/*")
     files = [path for path in dataset_path.glob(pattern) if path.is_file()]
     entries = []
@@ -130,7 +131,9 @@ def ml_data_freeze_manifest(arguments: JsonDict) -> JsonDict:
         "files": entries,
     }
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
+    write_new_text(
+        output_path, json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
     return {"status": "ok", "manifest_path": str(output_path), "file_count": len(entries)}
 
 

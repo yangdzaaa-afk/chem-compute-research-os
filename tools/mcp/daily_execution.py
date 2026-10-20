@@ -2,12 +2,56 @@
 
 from __future__ import annotations
 
+import os
 import re
+import shutil
+import tempfile
 from collections.abc import Callable
 from pathlib import Path
 
 from chem_mcp_shared import JsonDict, optional_string, quote_linux
 from servers.authorization import AuthorizationTicketRootPolicyError, resolve_project_root
+
+
+def call_with_output_guard(handler: Callable[..., JsonDict], arguments: JsonDict) -> JsonDict:
+    """Render single-file outputs privately, then publish with atomic no-clobber semantics."""
+    raw = arguments.get("output_path")
+    if not raw:
+        return handler(arguments)
+    destination = Path(str(raw)).expanduser().absolute()
+    if destination.exists() or destination.is_symlink():
+        return {"status": "BLOCK", "blockers": ["local_output_exists"]}
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    staging = Path(tempfile.mkdtemp(prefix=".chem-output-", dir=destination.parent))
+    staged = staging / destination.name
+    result = handler({**arguments, "output_path": str(staged)})
+    status = str(result.get("status", "")).lower()
+    if (
+        staged.is_file()
+        and not staged.is_symlink()
+        and status not in {"block", "blocked", "failed", "error", "invalid"}
+    ):
+        try:
+            os.link(staged, destination)
+        except FileExistsError:
+            return {
+                "status": "BLOCK",
+                "blockers": ["local_output_exists"],
+                "staged_output": str(staged),
+            }
+
+        def remap(value):
+            if isinstance(value, dict):
+                return {key: remap(item) for key, item in value.items()}
+            if isinstance(value, list):
+                return [remap(item) for item in value]
+            return str(destination) if value == str(staged) else value
+
+        result = remap(result)
+        shutil.rmtree(staging)
+    elif not any(staging.iterdir()):
+        staging.rmdir()
+    return result
 
 
 def local_output_block(tool: str, arguments: JsonDict) -> JsonDict | None:

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import os
 import sys
 from pathlib import Path
@@ -39,7 +40,7 @@ def tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             "method_advisor_recommend_basis",
-            "Recommend basis/ECP risk class for elements.",
+            "Flag elements outside a small common-element list; heuristic only, no basis/ECP recommendation or validation.",
             object_schema(
                 {
                     "elements": {"type": "array", "items": {"type": "string"}},
@@ -50,7 +51,7 @@ def tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             "method_advisor_resource_risk",
-            "Assess Gaussian resource risk from atoms/method/basis.",
+            "Return an uncalibrated atom/method/basis heuristic score, not a memory, cost or runtime prediction.",
             object_schema(
                 {
                     "atom_count": {"type": "integer"},
@@ -95,16 +96,21 @@ def method_advisor_recommend_basis(arguments: JsonDict) -> JsonDict:
         for element in elements
         if element.lower() not in {"h", "c", "n", "o", "f", "p", "s", "cl", "br", "i"}
     ]
-    recommendations = []
-    if heavy:
-        recommendations.append("use_def2_or_genecp_and_verify_ecp_for_heavy_elements")
-    else:
-        recommendations.append("split_valence_polarized_basis_is_reasonable_starting_point")
     return boundary(
         {
             "elements": elements,
-            "recommendations": recommendations,
-            "risk": "REVIEW" if heavy else "LOW",
+            "elements_outside_common_list": heavy,
+            "recommendations": [],
+            "risk": "REVIEW" if heavy else "NOT_ASSESSED",
+            "assessment_scope": "common_element_list_heuristic_only",
+            "method_suitability_verified": False,
+            "missing_checks": [
+                "basis_coverage",
+                "ecp_core_electrons",
+                "charge_and_spin",
+                "relativistic_treatment",
+                "property_and_convergence",
+            ],
         },
         status="ok",
     )
@@ -112,6 +118,15 @@ def method_advisor_recommend_basis(arguments: JsonDict) -> JsonDict:
 
 def method_advisor_resource_risk(arguments: JsonDict) -> JsonDict:
     atoms = int(arguments.get("atom_count") or 0)
+    memory = arguments.get("memory_gb")
+    cores = arguments.get("nprocshared")
+    if (
+        atoms <= 0
+        or atoms > 1_000_000
+        or (memory is not None and (not math.isfinite(float(memory)) or float(memory) <= 0))
+        or (cores is not None and (isinstance(cores, bool) or int(cores) <= 0))
+    ):
+        return boundary({"blockers": ["invalid_resource_inputs"]}, status="BLOCK")
     method = str(arguments.get("method") or "").lower()
     basis = str(arguments.get("basis") or "").lower()
     score = atoms
@@ -120,7 +135,20 @@ def method_advisor_resource_risk(arguments: JsonDict) -> JsonDict:
     if "def2tz" in basis or "6-311" in basis:
         score *= 2
     risk = "LOW" if score < 80 else "REVIEW" if score < 250 else "HIGH"
-    return boundary({"risk": risk, "cost_score": score}, status="ok")
+    return boundary(
+        {
+            "risk": risk,
+            "cost_score": score,
+            "assessment_scope": "uncalibrated_size_heuristic_only",
+            "score_units": "arbitrary",
+            "runtime_estimated": False,
+            "memory_estimated": False,
+            "warnings": [
+                "Score does not predict runtime, memory, convergence or method suitability."
+            ],
+        },
+        status="ok",
+    )
 
 
 def method_advisor_missing_evidence(arguments: JsonDict) -> JsonDict:

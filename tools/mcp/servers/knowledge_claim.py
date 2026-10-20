@@ -17,7 +17,7 @@ def tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="knowledge_claim_validate_evidence_record",
-            description="Validate a JSON evidence record for required source/result/boundary fields.",
+            description="Check evidence record field shape only; does not verify sources, results or scientific qualification.",
             input_schema=object_schema({"record": {"type": "object"}, "path": {"type": "string"}}),
             handler=knowledge_claim_validate_evidence_record,
         ),
@@ -81,8 +81,30 @@ def knowledge_claim_validate_evidence_record(arguments: JsonDict) -> JsonDict:
     if record is None:
         record = json.loads(Path(str(arguments["path"])).read_text(encoding="utf-8"))
     required = ["evidence_id", "source", "result_type", "qualification_boundary"]
+    if not isinstance(record, dict):
+        return {
+            "status": "invalid",
+            "blockers": ["evidence_record_must_be_object"],
+            "validation_scope": "schema_only",
+            "scientifically_qualified": False,
+        }
     missing = [field for field in required if field not in record]
-    return {"status": "ok" if not missing else "invalid", "missing": missing, "record": record}
+    invalid = [
+        field
+        for field in required
+        if field in record and (not isinstance(record[field], str) or not record[field].strip())
+    ]
+    return {
+        "status": "ok" if not missing and not invalid else "invalid",
+        "missing": missing,
+        "invalid_fields": invalid,
+        "record": record,
+        "validation_scope": "schema_only",
+        "sources_verified": False,
+        "results_verified": False,
+        "scientifically_qualified": False,
+        "can_promote_to_claim_evidence": False,
+    }
 
 
 def knowledge_claim_create_claim_candidate(arguments: JsonDict) -> JsonDict:

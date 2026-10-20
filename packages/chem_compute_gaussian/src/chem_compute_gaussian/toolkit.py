@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from chem_compute_core.file_output import write_new_text
 from chem_compute_core.log_stream import scan_text_log
 
 from chem_compute_gaussian.family_evidence import (
@@ -177,10 +178,10 @@ def render_gaussian_input(kind: str, arguments: JsonDict) -> RenderedInput:
 
 
 def write_gaussian_input(kind: str, arguments: JsonDict) -> JsonDict:
-    output_path = Path(str(arguments["output_path"])).resolve()
+    output_path = Path(str(arguments["output_path"])).absolute()
     output_path.parent.mkdir(parents=True, exist_ok=True)
     rendered = render_gaussian_input(kind, arguments)
-    output_path.write_text(rendered.text, encoding="utf-8")
+    write_new_text(output_path, rendered.text, encoding="utf-8")
     route_audit = audit_route({"route": rendered.route}) if rendered.route else {}
     return boundary_payload(
         {

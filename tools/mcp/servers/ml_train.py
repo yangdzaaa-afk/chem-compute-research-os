@@ -5,6 +5,7 @@ import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 
+from chem_compute_core.file_output import write_new_text
 from chem_mcp_shared import B_DRIVE_MAIN_PYTHON, JsonDict, ToolSpec, object_schema, run_process
 
 MAIN_PYTHON = str(B_DRIVE_MAIN_PYTHON)
@@ -91,7 +92,7 @@ print(json.dumps({"mlflow": getattr(mlflow, "__version__", "unknown")}))
 
 
 def ml_train_create_run_manifest(arguments: JsonDict) -> JsonDict:
-    output_path = Path(str(arguments["output_path"])).resolve()
+    output_path = Path(str(arguments["output_path"])).absolute()
     manifest = {
         "status": "planned",
         "run_name": str(arguments["run_name"]),
@@ -101,7 +102,9 @@ def ml_train_create_run_manifest(arguments: JsonDict) -> JsonDict:
         "created_at": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
     }
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
+    write_new_text(
+        output_path, json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
     return {"status": "ok", "manifest_path": str(output_path), "manifest": manifest}
 
 

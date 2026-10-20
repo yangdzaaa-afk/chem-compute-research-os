@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from chem_compute_core.file_output import write_new_text
 from chem_mcp_shared import JsonDict, ToolSpec, object_schema
 
 
@@ -76,7 +77,7 @@ def qc_workflow_manifest_create(arguments: JsonDict) -> JsonDict:
         "tasks": tasks,
     }
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    write_new_text(path, json.dumps(manifest, indent=2), encoding="utf-8")
     return boundary(
         {"manifest_path": str(path), "task_count": len(tasks), "output_refs": [str(path)]},
         status="ok",
@@ -132,7 +133,7 @@ def qc_workflow_next_batch(arguments: JsonDict) -> JsonDict:
 
 def qc_workflow_lineage_export(arguments: JsonDict) -> JsonDict:
     manifest_path = Path(str(arguments["manifest_path"])).resolve()
-    output_path = Path(str(arguments["output_path"])).resolve()
+    output_path = Path(str(arguments["output_path"])).absolute()
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     edges = []
     for task in manifest.get("tasks", []):
@@ -140,7 +141,7 @@ def qc_workflow_lineage_export(arguments: JsonDict) -> JsonDict:
         for parent in task.get("parents") or []:
             edges.append({"parent": parent, "child": child})
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_text(json.dumps({"edges": edges}, indent=2), encoding="utf-8")
+    write_new_text(output_path, json.dumps({"edges": edges}, indent=2), encoding="utf-8")
     return boundary(
         {
             "manifest_path": str(manifest_path),

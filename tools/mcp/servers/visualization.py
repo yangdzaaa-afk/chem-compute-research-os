@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import tempfile
 from pathlib import Path
 
@@ -82,6 +83,7 @@ def visualization_profile(_arguments: JsonDict) -> JsonDict:
 def visualization_render_structure_png(arguments: JsonDict) -> JsonDict:
     code = """
 import sys
+from pathlib import Path
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -93,7 +95,8 @@ fig, ax = plt.subplots(figsize=(4, 4))
 plot_atoms(atoms, ax, radii=0.35, rotation=("45x,30y,0z"))
 ax.set_axis_off()
 fig.tight_layout()
-fig.savefig(output_path, dpi=150)
+with open(output_path, "xb") as output:
+    fig.savefig(output, format=Path(output_path).suffix.lstrip(".") or "png", dpi=150)
 print(f"rendered atoms={len(atoms)}")
 """
     return run_process(
@@ -116,8 +119,27 @@ print(f"rendered atoms={len(atoms)}")
 
 
 def visualization_render_xy_plot(arguments: JsonDict) -> JsonDict:
+    x, y = arguments["x"], arguments["y"]
+    if (
+        not isinstance(x, list)
+        or not isinstance(y, list)
+        or not x
+        or len(x) != len(y)
+        or len(x) > 100_000
+        or any(
+            isinstance(value, bool)
+            or not isinstance(value, int | float)
+            or not math.isfinite(value)
+            for value in x + y
+        )
+    ):
+        return {
+            "status": "BLOCK",
+            "blockers": ["finite_equal_nonempty_xy_arrays_required_max_100000"],
+        }
     code = """
 import json, sys
+from pathlib import Path
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -131,7 +153,8 @@ ax.set_title(title or "plot")
 ax.set_xlabel("x")
 ax.set_ylabel("y")
 fig.tight_layout()
-fig.savefig(output_path, dpi=150)
+with open(output_path, "xb") as output:
+    fig.savefig(output, format=Path(output_path).suffix.lstrip(".") or "png", dpi=150)
 print(f"rendered points={len(x)}")
 """
     return run_process(

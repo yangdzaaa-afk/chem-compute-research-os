@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from chem_compute_core.file_output import write_new_text
 from chem_mcp_shared import B_DRIVE_MAIN_PYTHON, JsonDict, ToolSpec, object_schema, run_process
 
 MAIN_PYTHON = str(B_DRIVE_MAIN_PYTHON)
@@ -73,7 +74,7 @@ def notebook_experiment_profile(_arguments: JsonDict) -> JsonDict:
 
 
 def notebook_create_minimal(arguments: JsonDict) -> JsonDict:
-    output_path = Path(str(arguments["output_path"])).resolve()
+    output_path = Path(str(arguments["output_path"])).absolute()
     code = str(arguments.get("code") or "print('chem-notebook-ok')")
     script = """
 import sys
@@ -98,7 +99,7 @@ print(output_path)
 
 def notebook_execute(arguments: JsonDict) -> JsonDict:
     input_path = Path(str(arguments["input_path"])).resolve()
-    output_path = Path(str(arguments["output_path"])).resolve()
+    output_path = Path(str(arguments["output_path"])).absolute()
     script = """
 import asyncio
 import sys
@@ -127,7 +128,7 @@ print(output_path)
 
 def notebook_export_html(arguments: JsonDict) -> JsonDict:
     input_path = Path(str(arguments["input_path"])).resolve()
-    output_path = Path(str(arguments["output_path"])).resolve()
+    output_path = Path(str(arguments["output_path"])).absolute()
     script = """
 import sys
 import nbformat
@@ -135,7 +136,7 @@ from nbconvert import HTMLExporter
 input_path, output_path = sys.argv[1:3]
 nb = nbformat.read(input_path, as_version=4)
 body, _resources = HTMLExporter().from_notebook_node(nb)
-open(output_path, "w", encoding="utf-8").write(body)
+open(output_path, "x", encoding="utf-8").write(body)
 print(output_path)
 """
     return run_process(
@@ -152,11 +153,11 @@ print(output_path)
 
 def notebook_clean_outputs(arguments: JsonDict) -> JsonDict:
     input_path = Path(str(arguments["input_path"])).resolve()
-    output_path = Path(str(arguments["output_path"])).resolve()
+    output_path = Path(str(arguments["output_path"])).absolute()
     nb = json.loads(input_path.read_text(encoding="utf-8"))
     for cell in nb.get("cells", []):
         cell["outputs"] = []
         cell["execution_count"] = None
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_text(json.dumps(nb, indent=2, ensure_ascii=False), encoding="utf-8")
+    write_new_text(output_path, json.dumps(nb, indent=2, ensure_ascii=False), encoding="utf-8")
     return {"status": "ok", "output_path": str(output_path), "cell_count": len(nb.get("cells", []))}

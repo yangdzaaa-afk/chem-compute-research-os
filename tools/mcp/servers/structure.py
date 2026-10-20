@@ -14,6 +14,7 @@ import urllib.request
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
+from chem_compute_core.file_output import write_new_bytes, write_new_text
 from chem_mcp_shared import (
     B_DRIVE_MAIN_PYTHON,
     JsonDict,
@@ -1919,7 +1920,7 @@ def source_artifact_suffix(content_format: str | None) -> str:
 
 
 def write_text_lf(path: Path, text: str) -> None:
-    path.write_text(text.replace("\r\n", "\n").replace("\r", "\n"), encoding="utf-8")
+    write_new_text(path, text.replace("\r\n", "\n").replace("\r", "\n"), encoding="utf-8")
 
 
 def source_structure_path(arguments: JsonDict, source_record: JsonDict) -> Path:
@@ -2141,7 +2142,7 @@ print(f"converted {len(atoms)} atoms")
 """
     input_format = str(arguments.get("input_format") or "")
     output_format = str(arguments.get("output_format") or "")
-    workdir = str(Path(str(arguments["output_path"])).resolve().parent)
+    workdir = str(Path(str(arguments["output_path"])).absolute().parent)
     return run_process(
         command=[
             MAIN_PYTHON,
@@ -2172,7 +2173,7 @@ atoms = bulk(symbol, crystalstructure or "fcc", a=float(a_text) if a_text else N
 write(output_path, atoms, format=output_format or None)
 print(f"built {symbol} {crystalstructure or 'fcc'} atoms={len(atoms)}")
 """
-    workdir = str(Path(str(arguments["output_path"])).resolve().parent)
+    workdir = str(Path(str(arguments["output_path"])).absolute().parent)
     return run_process(
         command=[
             MAIN_PYTHON,
@@ -2492,7 +2493,7 @@ def snapshot_structure_remote_workdir(
             if not is_safe_remote_snapshot_basename(name) or is_remote_sensitive_content_name(name):
                 continue
             if src.exists() and src.is_file():
-                (destination / name).write_bytes(src.read_bytes())
+                write_new_bytes(destination / name, src.read_bytes())
                 copied.append(name)
         return {"status": "fixture", "mode": fixture_mode, "copied_files": copied}
     return fetch_remote_file_snapshot(
@@ -2557,7 +2558,7 @@ def join_remote_path(remote_workdir: str, filename: str) -> str:
 
 def structure_build_slab(arguments: JsonDict) -> JsonDict:
     input_path = Path(str(arguments["input_path"])).resolve()
-    output_path = Path(str(arguments["output_path"])).resolve()
+    output_path = Path(str(arguments["output_path"])).absolute()
     miller = [int(value) for value in arguments.get("miller_index") or [1, 1, 1]]
     layers = int(arguments.get("layers") or 3)
     vacuum = float(arguments.get("vacuum") or 15.0)
@@ -2664,7 +2665,8 @@ def structure_build_adsorption_sites(arguments: JsonDict) -> JsonDict:
             )
         )
     manifest = output_dir / "adsorption_candidates.json"
-    manifest.write_text(
+    write_new_text(
+        manifest,
         json.dumps(
             {
                 "selection_policy": {
@@ -2699,7 +2701,7 @@ def structure_build_adsorption_sites(arguments: JsonDict) -> JsonDict:
 def structure_build_interface(arguments: JsonDict) -> JsonDict:
     film = parse_poscar(Path(str(arguments["film_path"])).resolve())
     substrate = parse_poscar(Path(str(arguments["substrate_path"])).resolve())
-    output_path = Path(str(arguments["output_path"])).resolve()
+    output_path = Path(str(arguments["output_path"])).absolute()
     gap = float(arguments.get("gap") or 2.5)
     interface = clone_structure(substrate)
     top_z = max(coord[2] for coord in interface["cartesian"])
@@ -2739,7 +2741,7 @@ def structure_build_interface(arguments: JsonDict) -> JsonDict:
 
 def structure_build_defect(arguments: JsonDict) -> JsonDict:
     structure = parse_poscar(Path(str(arguments["structure_path"])).resolve())
-    output_path = Path(str(arguments["output_path"])).resolve()
+    output_path = Path(str(arguments["output_path"])).absolute()
     defect_type = str(arguments["defect_type"]).lower().replace("-", "_")
     if defect_type == "vacancy":
         site_index = int(arguments.get("site_index") or 0)
@@ -2858,11 +2860,15 @@ def structure_batch_generate_candidates(arguments: JsonDict) -> JsonDict:
     else:
         source = Path(str(arguments["structure_path"])).resolve()
         target = output_dir / source.name
-        target.write_text(source.read_text(encoding="utf-8", errors="replace"), encoding="utf-8")
+        write_new_text(
+            target, source.read_text(encoding="utf-8", errors="replace"), encoding="utf-8"
+        )
         candidates.append({"path": str(target), "candidate_type": family})
     manifest = output_dir / "structure_candidate_manifest.json"
-    manifest.write_text(
-        json.dumps({"task_family": family, "candidates": candidates}, indent=2), encoding="utf-8"
+    write_new_text(
+        manifest,
+        json.dumps({"task_family": family, "candidates": candidates}, indent=2),
+        encoding="utf-8",
     )
     return {
         "status": "ok",
@@ -3180,7 +3186,7 @@ def write_poscar(path: Path, structure: JsonDict, title: str) -> None:
     lines.append(" ".join(str(count) for count in normalized["counts"]))
     lines.append("Cartesian")
     lines.extend(" ".join(f"{value:.10g}" for value in coord) for coord in normalized["cartesian"])
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    write_new_text(path, "\n".join(lines) + "\n", encoding="utf-8")
 
 
 def structure_builder_candidate_payload(
@@ -3455,7 +3461,7 @@ def structure_align_qst_endpoints(arguments: JsonDict) -> JsonDict:
 
 def structure_extract_scan_endpoint(arguments: JsonDict) -> JsonDict:
     trajectory = Path(str(arguments["trajectory_path"])).resolve()
-    output = Path(str(arguments["output_path"])).resolve()
+    output = Path(str(arguments["output_path"])).absolute()
     frames = read_xyz_frames(trajectory)
     frame_index = int(arguments.get("frame_index") or -1)
     frame = frames[frame_index]
@@ -3473,7 +3479,7 @@ def structure_extract_scan_endpoint(arguments: JsonDict) -> JsonDict:
 
 def structure_displace_along_imaginary_mode(arguments: JsonDict) -> JsonDict:
     structure_path = Path(str(arguments["structure_path"])).resolve()
-    output_path = Path(str(arguments["output_path"])).resolve()
+    output_path = Path(str(arguments["output_path"])).absolute()
     frames = read_xyz_frames(structure_path)
     atoms = frames[0]
     vectors = arguments.get("mode_vectors") or []
@@ -3517,7 +3523,7 @@ def structure_build_reaction_complex(arguments: JsonDict) -> JsonDict:
             side_effect_level="P0_readonly",
         )
     separation = float(arguments.get("separation") or 3.0)
-    output_path = Path(str(arguments["output_path"])).resolve()
+    output_path = Path(str(arguments["output_path"])).absolute()
     combined = []
     offset = 0.0
     for fragment in fragments:
@@ -3583,7 +3589,7 @@ def structure_build_surface_adsorbate(arguments: JsonDict) -> JsonDict:
             }
         )
     manifest = output_dir / "surface_adsorbate_candidates.json"
-    manifest.write_text(json.dumps({"candidates": candidates}, indent=2), encoding="utf-8")
+    write_new_text(manifest, json.dumps({"candidates": candidates}, indent=2), encoding="utf-8")
     return structure_boundary(
         {
             "slab_path": str(slab_path),
@@ -3831,4 +3837,4 @@ def write_xyz_frame(path: Path, atoms: list[tuple[str, list[float]]]) -> None:
     lines = [str(len(atoms)), "generated by Chem Compute structure helper"]
     for symbol, coord in atoms:
         lines.append(f"{symbol} {coord[0]:.10f} {coord[1]:.10f} {coord[2]:.10f}")
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    write_new_text(path, "\n".join(lines) + "\n", encoding="utf-8")

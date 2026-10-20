@@ -83,7 +83,7 @@ from chem_mcp_shared import (
 )
 from chem_mcp_shared import local_command_path as resolve_local_command
 from chem_mcp_shared import normalize_remote_target as resolve_remote_target
-from daily_execution import local_output_block
+from daily_execution import call_with_output_guard, local_output_block
 from execution_authority import (
     DECISION_CONTEXT_FIELDS,
     active_decision_authority_receipt,
@@ -1506,7 +1506,18 @@ def invoke_mcp_tool(
                 if execution_mode is not ExecutionMode.CONTROLLED
                 else None
             )
-            payload = output_block if output_block is not None else tool.handler(handler_arguments)
+            try:
+                payload = (
+                    output_block
+                    if output_block is not None
+                    else call_with_output_guard(tool.handler, handler_arguments)
+                )
+            except FileExistsError:
+                payload = {
+                    "status": "BLOCK",
+                    "blockers": ["local_output_exists"],
+                    "message": "输出已存在, 请使用新路径。原文件已保留。",
+                }
     except AuthorizationTicketRootPolicyError as exc:
         error = authorization_root_error_payload(exc)
         lifecycle_error: JsonDict | None = None
