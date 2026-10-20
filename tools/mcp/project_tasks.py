@@ -1,0 +1,577 @@
+"""Small durable daily-task context; history never grants execution authority."""
+
+from __future__ import annotations
+
+import hashlib
+import heapq
+import json
+import os
+import re
+import time
+import uuid
+from contextlib import suppress
+from functools import wraps
+from pathlib import Path
+
+from chem_mcp_shared import JsonDict
+from servers.authorization import (
+    AuthorizationTicketRootPolicyError,
+    assert_no_reparse_path,
+    configured_authorization_context,
+)
+
+CONTEXT_FIELDS = (
+    "engine",
+    "backend",
+    "target",
+    "remote_root",
+    "remote_workdir",
+    "workdir",
+    "task_family",
+    "input_file",
+    "tpr_path",
+    "deffnm",
+    "job_name",
+    "module",
+    "executable",
+    "resources",
+    "parameters",
+    "manifest_path",
+    "project_lease_path",
+    "lease_id",
+    "mpi_type",
+    "mpi_library",
+)
+IDENTITY_FIELDS = ("engine", "target", "remote_workdir")
+
+
+def task_directory(arguments: JsonDict, *, task_id: str | None = None) -> tuple[Path, Path]:
+    context = configured_authorization_context(arguments)
+    root = Path(context["evidence_root"]) / "daily-tasks"
+    task = task_id or str(arguments.get("task_id") or arguments.get("task") or "")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", task):
+        raise ValueError("task_id_invalid")
+    path = root / task
+    assert_no_reparse_path(Path(context["evidence_root"]), path)
+    return path, Path(context["project_root"])
+
+
+def latest_task(arguments: JsonDict) -> JsonDict | None:
+    directory, project = task_directory(arguments)
+    if not directory.exists():
+        return None
+    files = heapq.nlargest(1, directory.glob("*.json"))
+    if not files:
+        return None
+    path = files[0]
+    if path.is_symlink() or path.stat().st_size > 1_000_000:
+        raise ValueError("task_record_invalid")
+    record = json.loads(path.read_text(encoding="utf-8"))
+    if record.get("project_root") != str(project):
+        raise ValueError("task_record_project_mismatch")
+    return record
+
+
+def save_task_event(arguments: JsonDict, *, action: str, result: JsonDict) -> str:
+    directory, project = task_directory(arguments)
+    directory.mkdir(parents=True, exist_ok=True)
+    previous = latest_task(arguments) or {}
+    context = {
+        **previous.get("context", {}),
+        **{key: arguments[key] for key in CONTEXT_FIELDS if arguments.get(key) is not None},
+    }
+    if previous.get("context", {}).get("backend") and action not in {
+        "submit_intent",
+        "recover_inputs",
+    }:
+        context["backend"] = previous["context"]["backend"]
+    if result.get("workdir"):
+        context["workdir"] = result["workdir"]
+    job_ids = result.get("job_ids") or (
+        [str(result["job_id"])] if result.get("job_id") else previous.get("job_ids", [])
+    )
+    identity = result.get("input_identity") or previous.get("input_identity", {})
+    # Copy trusted engine snapshots into the durable task record directory.
+    for name, details in identity.items():
+        snapshot = details.get("snapshot_path")
+        digest = str(details.get("sha256") or "")
+        if not snapshot or Path(name).name != name or not re.fullmatch(r"[a-fA-F0-9]{64}", digest):
+            continue
+        source = Path(snapshot)
+        if source.is_file() and not source.is_symlink() and source.stat().st_size <= 128_000_000:
+            with source.open("rb") as handle:
+                actual = hashlib.file_digest(handle, "sha256").hexdigest()
+            if actual != digest:
+                raise ValueError("input_snapshot_identity_mismatch")
+            destination = directory / "inputs" / digest / name
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            if not destination.exists():
+                from chem_compute_core.file_output import write_new_bytes
+
+                with suppress(FileExistsError):
+                    write_new_bytes(destination, source.read_bytes())
+            with destination.open("rb") as handle:
+                if hashlib.file_digest(handle, "sha256").hexdigest() != digest:
+                    raise ValueError("retained_input_identity_mismatch")
+            details["snapshot_path"] = str(destination)
+    record = {
+        "version": "chem.compute.daily-task.v1",
+        "project_root": str(project),
+        "task_id": str(arguments.get("task_id") or arguments.get("task")),
+        "event_id": uuid.uuid4().hex,
+        "recorded_at_ns": time.time_ns(),
+        "action": action,
+        "status": result.get("status", "unknown"),
+        "context": context,
+        "job_ids": job_ids,
+        "submission_uncertain": bool(result.get("submission_uncertain", False)),
+        "input_identity": identity,
+    }
+    workdir = Path(context.get("workdir") or project / record["task_id"]).resolve()
+    if workdir.is_relative_to(project):
+        for name in (
+            "INCAR",
+            "KPOINTS",
+            "POSCAR",
+            "POTCAR",
+            str(context.get("input_file") or "input.gjf"),
+        ):
+            path = workdir / name
+            if (
+                path.resolve().is_relative_to(workdir)
+                and path.is_file()
+                and not path.is_symlink()
+                and (
+                    action in {"submit_intent", "recover_inputs"}
+                    or name not in record["input_identity"]
+                )
+            ):
+                before = path.stat()
+                with path.open("rb") as handle:
+                    digest = hashlib.file_digest(handle, "sha256").hexdigest()
+                if path.stat().st_mtime_ns != before.st_mtime_ns:
+                    raise ValueError("input_changed_during_identity_capture")
+                record["input_identity"][name] = {
+                    "sha256": digest,
+                    "bytes": before.st_size,
+                    **(
+                        {"text": path.read_text(encoding="utf-8", errors="replace")}
+                        if name == "INCAR" and before.st_size <= 1_000_000
+                        else {}
+                    ),
+                }
+    path = directory / f"{record['recorded_at_ns']:020d}-{record['event_id']}.json"
+    with path.open("x", encoding="utf-8") as handle:
+        json.dump(record, handle, ensure_ascii=False, allow_nan=False)
+        handle.flush()
+        os.fsync(handle.fileno())
+    return str(path)
+
+
+def hydrate_task(arguments: JsonDict) -> tuple[JsonDict, JsonDict | None]:
+    record = latest_task(arguments)
+    if not record:
+        return dict(arguments), None
+    context = record.get("context", {})
+    for key in IDENTITY_FIELDS:
+        if (
+            arguments.get(key) is not None
+            and context.get(key) is not None
+            and arguments[key] != context[key]
+        ):
+            raise ValueError("task_context_conflict:" + key)
+    hydrated = {**context, **arguments}
+    if not arguments.get("job_ids") and not arguments.get("job_id"):
+        hydrated["job_ids"] = record.get("job_ids", [])
+        if len(hydrated["job_ids"]) == 1:
+            hydrated["job_id"] = hydrated["job_ids"][0]
+    return hydrated, record
+
+
+def project_task_call(handler):
+    @wraps(handler)
+    def tracked(arguments):
+        action = handler.__name__.rsplit("_", 1)[-1]
+        try:
+            hydrated, record = hydrate_task(arguments)
+        except AuthorizationTicketRootPolicyError as exc:
+            if exc.code == "evidence_root_not_configured":
+                return handler(arguments)
+            return {"status": "blocked", "blockers": [exc.code]}
+        except (ValueError, OSError) as exc:
+            return {"status": "blocked", "blockers": [str(exc)]}
+        execute = arguments.get("execute") is True and arguments.get("dry_run") is not True
+        if hydrated.get("backend") == "local" and action in {"analyze", "collect", "prepare"}:
+            hydrated.pop("remote_workdir", None)
+        if (
+            action == "submit"
+            and execute
+            and record
+            and (record.get("job_ids") or record.get("submission_uncertain"))
+        ):
+            return {
+                "status": "blocked",
+                "blockers": ["task_submission_requires_reconciliation"],
+                "job_ids": record.get("job_ids", []),
+                "retry_permitted": False,
+            }
+        if action == "submit" and execute:
+            directory, _project = task_directory(hydrated)
+            directory.mkdir(parents=True, exist_ok=True)
+            reservation = directory / "submit-reservation"
+            try:
+                with reservation.open("x", encoding="utf-8") as handle:
+                    handle.write("Submission reserved; reconcile before any retry.\n")
+            except FileExistsError:
+                return {
+                    "status": "blocked",
+                    "blockers": ["task_submission_requires_reconciliation"],
+                    "retry_permitted": False,
+                }
+            save_task_event(
+                hydrated,
+                action="submit_intent",
+                result={"status": "started", "submission_uncertain": True},
+            )
+        result = handler(hydrated)
+        if execute:
+            outcome = dict(result)
+            if action == "submit":
+                submission = (result.get("details") or {}).get("submission") or {}
+                if submission.get("input_identity"):
+                    outcome["input_identity"] = submission["input_identity"]
+                outcome["submission_uncertain"] = bool(
+                    submission.get("submission_attempted") and not result.get("job_id")
+                )
+                if (
+                    not result.get("job_id")
+                    and not outcome["submission_uncertain"]
+                    and str(result.get("status", "")).lower() in {"block", "blocked", "denied"}
+                ):
+                    reservation.unlink(missing_ok=True)
+            try:
+                result["task_record_path"] = save_task_event(
+                    hydrated, action=action, result=outcome
+                )
+            except (ValueError, OSError) as exc:
+                result["recording_error"] = str(exc)
+                result["retry_permitted"] = False
+        if record:
+            result["context_restored"] = True
+        return result
+
+    return tracked
+
+
+def project_task_tools(executor):
+    from chem_compute_core.file_output import write_new_bytes
+    from chem_mcp_shared import ToolSpec, object_schema, quote_linux
+    from servers.authorization import (
+        authorization_record_execution,
+        issue_project_operation_ticket,
+        project_authorization_scope,
+        validate_authorization_ticket_scope,
+    )
+
+    def blocked(code):
+        return {"status": "blocked", "blockers": [code], "retry_permitted": False}
+
+    def listing(arguments):
+        context = configured_authorization_context(arguments)
+        root = Path(context["evidence_root"]) / "daily-tasks"
+        limit = min(int(arguments.get("limit", 20)), 100)
+        if limit < 1:
+            return blocked("limit_invalid")
+        records = []
+        if root.exists():
+            for directory in root.iterdir():
+                if len(records) >= 1000:
+                    return blocked("task_index_scan_limit_exceeded")
+                if directory.is_dir() and not directory.is_symlink():
+                    record = latest_task({**arguments, "task_id": directory.name})
+                    if record:
+                        records.append(record)
+        records.sort(key=lambda r: r["recorded_at_ns"], reverse=True)
+        return {
+            "status": "ok",
+            "tasks": records[:limit],
+            "total": len(records),
+            "history_is_authorization": False,
+        }
+
+    def reconcile(arguments):
+        arguments, record = hydrate_task(arguments)
+        if not record:
+            return blocked("task_record_missing")
+        workdir = str(arguments.get("remote_workdir") or "")
+        if not workdir.startswith("/") or ".." in Path(workdir).parts:
+            return blocked("remote_workdir_invalid")
+        command = "\n".join(
+            [
+                "set -euo pipefail",
+                f"path=$(readlink -f -- {quote_linux(workdir)})",
+                'test -d "$path"',
+                'printf "WORKDIR=%s\\n" "$path"',
+                'squeue --noheader --user="$(id -un)" --format="%i|%Z"',
+                'if test -f "$path/.chem-compute-daily-submit.lock/job-id"; then',
+                'printf "LOCK_JOB="; head -c 128 -- "$path/.chem-compute-daily-submit.lock/job-id"; printf "\\n"; fi',
+            ]
+        )
+        if arguments.get("execute") is not True:
+            return {"status": "planned", "remote_command": command, "retry_permitted": False}
+        execution = executor(
+            target=arguments.get("target"),
+            remote_command="bash -lc " + quote_linux(command),
+            timeout_seconds=30,
+            tool_id="squeue",
+            side_effect_level="P3_remote_probe",
+            expected_outputs=[],
+        )
+        matches = []
+        actual = None
+        for line in str(execution.get("stdout") or "").splitlines():
+            if line.startswith("WORKDIR="):
+                actual = line.removeprefix("WORKDIR=")
+            elif "|" in line:
+                job, wd = line.split("|", 1)
+                if wd == actual and re.fullmatch(r"\d+(?:_\d+)?", job):
+                    matches.append(job)
+        result = {
+            "status": "observed" if execution.get("status") == "completed" else "blocked",
+            "execution": execution,
+            "job_ids": matches or record.get("job_ids", []),
+            "matching_active_job_ids": matches,
+            "retry_permitted": False,
+            "submission_uncertain": not bool(matches or record.get("job_ids")),
+        }
+        if matches:
+            save_task_event(arguments, action="reconcile", result=result)
+        return result
+
+    def cancel(arguments):
+        arguments, record = hydrate_task(arguments)
+        if not record:
+            return blocked("task_record_missing")
+        jobs = record.get("job_ids") or []
+        requested = str(arguments.get("job_id") or (jobs[0] if len(jobs) == 1 else ""))
+        if requested not in jobs or not re.fullmatch(r"\d+(?:_\d+)?", requested):
+            return blocked("indexed_job_id_required")
+        workdir = str(arguments.get("remote_workdir") or "")
+        remote_root = str(arguments.get("remote_root") or "")
+        if not workdir.startswith("/") or not remote_root.startswith("/") or workdir == remote_root:
+            return blocked("remote_project_scope_required")
+        command = "\n".join(
+            [
+                "set -euo pipefail",
+                f"root=$(readlink -f -- {quote_linux(remote_root)})",
+                f"path=$(readlink -f -- {quote_linux(workdir)})",
+                'case "$path" in "$root"/*) ;; *) exit 64;; esac',
+                f"job={quote_linux(requested)}",
+                'actual=$(squeue --noheader --jobs="$job" --format="%u|%Z")',
+                'test "$actual" = "$(id -un)|$path" || { echo JOB_OWNER_OR_WORKDIR_MISMATCH >&2; exit 65; }',
+                'scancel --user="$(id -un)" -- "$job"',
+            ]
+        )
+        if arguments.get("execute") is not True:
+            return {
+                "status": "planned",
+                "job_id": requested,
+                "remote_command": command,
+                "side_effects_executed": False,
+            }
+        with project_authorization_scope(arguments.get("project_root")):
+            ticket = issue_project_operation_ticket(
+                arguments,
+                action="cancel_own_job",
+                engine=arguments["engine"],
+                operation="cancel",
+                target=arguments.get("target"),
+                remote_paths=[workdir],
+                command_candidates=["scancel"],
+            )
+            if ticket.get("status") != "authorized":
+                return ticket
+            checked = validate_authorization_ticket_scope(
+                ticket_path=ticket["ticket_path"],
+                command_candidates=["cancel_own_job"],
+                target=arguments.get("target"),
+                remote_paths=[workdir],
+            )
+            if checked.get("status") != "authorized":
+                return checked
+            record_args = {
+                "ticket_path": ticket["ticket_path"],
+                "target": arguments.get("target"),
+                "run_id": "cancel." + uuid.uuid4().hex,
+                "command": "cancel_own_job",
+                "job_id": requested,
+            }
+            started = authorization_record_execution({**record_args, "status": "started"})
+            if started.get("status") != "ok":
+                return started
+            execution = executor(
+                target=arguments.get("target"),
+                remote_command="bash -lc " + quote_linux(command),
+                timeout_seconds=30,
+                tool_id="scancel",
+                side_effect_level="P5_remote_scheduler_write",
+                expected_outputs=[],
+            )
+            result = {
+                "status": "cancel_requested"
+                if execution.get("status") == "completed"
+                else "blocked",
+                "job_id": requested,
+                "execution": execution,
+                "side_effects_executed": execution.get("status") == "completed",
+                "scheduler_terminal_confirmed": False,
+            }
+            result["execution_record"] = authorization_record_execution(
+                {**record_args, "status": result["status"]}
+            )
+            save_task_event(arguments, action="cancel", result=result)
+            return result
+
+    def recover(arguments):
+        source, record = hydrate_task(arguments)
+        if not record:
+            return blocked("task_record_missing")
+        new_id = str(arguments.get("new_task_id") or "")
+        if new_id == record["task_id"]:
+            return blocked("new_task_identity_required")
+        # Validate task id and project before creating anything.
+        _, project = task_directory({**source, "task_id": new_id})
+        destination = project / new_id
+        if destination.exists() or destination.is_symlink():
+            return blocked("recovery_destination_exists")
+        remote = str(arguments.get("new_remote_workdir") or "")
+        old_remote = str(source.get("remote_workdir") or "")
+        root = str(source.get("remote_root") or "")
+        if source.get("backend", "remote") == "remote" and (
+            not remote.startswith(root.rstrip("/") + "/")
+            or not root.startswith("/")
+            or ".." in Path(remote).parts
+            or remote == old_remote
+        ):
+            return blocked("new_remote_workdir_in_project_required")
+        original = Path(source.get("workdir") or project / record["task_id"]).resolve()
+        if not original.is_relative_to(project):
+            return blocked("recovery_source_outside_project")
+        names = list(record.get("input_identity") or {})
+        inputs = []
+        for name in names:
+            if Path(name).name != name:
+                continue
+            path = original / name
+            snapshot = record["input_identity"][name].get("snapshot_path")
+            allowed_root = original
+            if not path.exists() and snapshot:
+                allowed_root = Path(configured_authorization_context(source)["evidence_root"])
+                path = Path(snapshot)
+            if path.is_symlink() or not path.resolve().is_relative_to(allowed_root):
+                return blocked("recovery_input_symlink_forbidden")
+            if path.is_file():
+                if (
+                    path.stat().st_size > 128_000_000
+                    or sum(len(data) for _, data in inputs) + path.stat().st_size > 256_000_000
+                ):
+                    return blocked("recovery_input_copy_budget_exceeded")
+                data = path.read_bytes()
+                if hashlib.sha256(data).hexdigest() != record["input_identity"][name]["sha256"]:
+                    return blocked("recovery_input_identity_changed")
+                inputs.append((name, data))
+            else:
+                return blocked("recovery_original_input_missing:" + name)
+        if not inputs:
+            return blocked("recovery_original_inputs_missing")
+        if arguments.get("execute") is not True:
+            return {
+                "status": "planned",
+                "new_workdir": str(destination),
+                "new_remote_workdir": remote,
+                "input_files": [name for name, _ in inputs],
+                "submission_performed": False,
+            }
+        destination.mkdir(parents=False, exist_ok=False)
+        for name, data in inputs:
+            write_new_bytes(destination / name, data)
+        next_args = {
+            **{key: source[key] for key in CONTEXT_FIELDS if key in source},
+            "project_root": str(project),
+            "task_id": new_id,
+            "workdir": str(destination),
+            "remote_workdir": remote,
+        }
+        receipt = save_task_event(
+            next_args, action="recover_inputs", result={"status": "inputs_recovered", "job_ids": []}
+        )
+        return {
+            "status": "inputs_recovered",
+            "task_id": new_id,
+            "workdir": str(destination),
+            "remote_workdir": remote,
+            "task_record_path": receipt,
+            "submission_performed": False,
+            "message": "已在新目录恢复原始输入。提交时仍会重新检查许可、资源和远端输入。",
+        }
+
+    def guarded(handler):
+        def call(arguments):
+            try:
+                return handler(arguments)
+            except (ValueError, OSError, KeyError) as exc:
+                return blocked(str(exc))
+
+        return call
+
+    common = {
+        "project_root": {"type": "string"},
+        "task_id": {"type": "string"},
+        "execute": {"type": "boolean"},
+        "job_id": {"type": "string"},
+        "project_lease_path": {"type": "string"},
+        "lease_id": {"type": "string"},
+        "engine": {"type": "string"},
+        "backend": {"type": "string"},
+        "target": {"type": "string"},
+        "remote_root": {"type": "string"},
+        "remote_workdir": {"type": "string"},
+    }
+    return [
+        ToolSpec(
+            "chem_compute_project_tasks",
+            "List recent durable project tasks; history does not grant authority.",
+            object_schema(
+                {
+                    "project_root": {"type": "string"},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 100},
+                }
+            ),
+            guarded(listing),
+        ),
+        ToolSpec(
+            "chem_compute_project_reconcile",
+            "Inspect own queue and submit lock for an uncertain task; never resubmit.",
+            object_schema(common, required=["task_id"]),
+            guarded(reconcile),
+        ),
+        ToolSpec(
+            "chem_compute_project_cancel",
+            "Request cancellation of an indexed own job after current project lease, owner and exact workdir checks.",
+            object_schema(common, required=["task_id"]),
+            guarded(cancel),
+        ),
+        ToolSpec(
+            "chem_compute_project_recover",
+            "Prepare original hash-verified inputs in a new task directory; never submits or overwrites.",
+            object_schema(
+                {
+                    **common,
+                    "new_task_id": {"type": "string"},
+                    "new_remote_workdir": {"type": "string"},
+                },
+                required=["task_id", "new_task_id"],
+            ),
+            guarded(recover),
+        ),
+    ]

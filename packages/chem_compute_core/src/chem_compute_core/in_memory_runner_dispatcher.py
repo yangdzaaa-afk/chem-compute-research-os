@@ -11,16 +11,15 @@ import uuid
 from datetime import UTC, datetime
 
 from chem_compute_core.authorization import (
-    SideEffectLevel,
     evaluate_authorization_ticket_for_side_effect,
 )
-from chem_compute_core.contracts import RunnerQueueState, RunnerQueueStatus, GateStatus
+from chem_compute_core.contracts import GateStatus, RunnerQueueState, RunnerQueueStatus
 from chem_compute_core.runner_dispatcher import (
     EngineRunnerPort,
     RunnerCapabilities,
+    RunnerDispatcherPort,
     RunnerDispatchFailure,
     RunnerDispatchReceipt,
-    RunnerDispatcherPort,
     RunnerDispatchRequest,
 )
 
@@ -34,11 +33,13 @@ class InMemoryRunnerDispatcher(RunnerDispatcherPort):
 
     def __init__(self, *, skip_authorization: bool = True) -> None:
         """Initialize in-memory runner dispatcher.
-        
+
         Args:
             skip_authorization: If True, skip authorization validation (default for testing)
         """
         self._runners: dict[str, EngineRunnerPort] = {}
+        self._runner_heartbeats: dict[str, datetime] = {}
+        self._unhealthy_runners: set[str] = set()
         self._dispatches: dict[str, tuple[str, str]] = {}  # run_id -> (task_id, engine_family)
         self._lock = threading.RLock()
         self._skip_authorization = skip_authorization
@@ -52,13 +53,36 @@ class InMemoryRunnerDispatcher(RunnerDispatcherPort):
         """
         with self._lock:
             self._runners[engine_family] = runner
+            self._runner_heartbeats[engine_family] = datetime.now(UTC)
+            self._unhealthy_runners.discard(engine_family)
+
+    def update_runner_heartbeat(self, *, engine_family: str) -> None:
+        with self._lock:
+            if engine_family not in self._runners:
+                raise ValueError("runner_not_registered")
+            self._runner_heartbeats[engine_family] = datetime.now(UTC)
+            self._unhealthy_runners.discard(engine_family)
+
+    def cleanup_stale_runners(self, *, stale_threshold_seconds: int = 300) -> int:
+        if stale_threshold_seconds <= 0:
+            raise ValueError("stale_threshold_must_be_positive")
+        with self._lock:
+            now = datetime.now(UTC)
+            stale = {
+                engine
+                for engine, heartbeat in self._runner_heartbeats.items()
+                if (now - heartbeat).total_seconds() > stale_threshold_seconds
+            }
+            count = len(stale - self._unhealthy_runners)
+            self._unhealthy_runners.update(stale)
+            return count
 
     def dispatch_task(
         self,
         request: RunnerDispatchRequest,
     ) -> RunnerDispatchReceipt | RunnerDispatchFailure:
         """Dispatch a task to the appropriate runner.
-        
+
         Validates authorization before dispatching (unless skip_authorization is True).
         """
         # Validate authorization ticket before dispatching
@@ -80,7 +104,7 @@ class InMemoryRunnerDispatcher(RunnerDispatcherPort):
                 ],
                 runner_profile_ref=request.runner_profile_ref,
             )
-            
+
             if auth_evaluation.gate.status != GateStatus.PASS:
                 blockers = ", ".join(auth_evaluation.gate.blockers)
                 return RunnerDispatchFailure(
@@ -91,10 +115,12 @@ class InMemoryRunnerDispatcher(RunnerDispatcherPort):
                     failure_message=f"Authorization denied: {blockers}",
                     retryable=False,
                 )
-        
+
         with self._lock:
             # Find runner for this engine family
             runner = self._runners.get(request.engine_family)
+            if request.engine_family in self._unhealthy_runners:
+                raise ValueError("runner_heartbeat_stale")
             if runner is None:
                 return RunnerDispatchFailure(
                     task_id=request.task_id,
@@ -203,7 +229,7 @@ class InMemoryRunnerDispatcher(RunnerDispatcherPort):
             if dispatch_info is None:
                 raise ValueError(f"Run {run_id} not found")
 
-            task_id, engine_family = dispatch_info
+            _task_id, engine_family = dispatch_info
             runner = self._runners.get(engine_family)
             if runner is None:
                 raise ValueError(f"Runner for engine '{engine_family}' no longer available")
@@ -221,7 +247,7 @@ class InMemoryRunnerDispatcher(RunnerDispatcherPort):
             if dispatch_info is None:
                 raise ValueError(f"Run {run_id} not found")
 
-            task_id, engine_family = dispatch_info
+            _task_id, engine_family = dispatch_info
             runner = self._runners.get(engine_family)
             if runner is None:
                 raise ValueError(f"Runner for engine '{engine_family}' no longer available")
@@ -241,7 +267,11 @@ class InMemoryRunnerDispatcher(RunnerDispatcherPort):
 
             try:
                 capabilities = runner.get_capabilities()
-                return (capabilities,)
+                return (
+                    capabilities.model_copy(update={"healthy": False})
+                    if engine_family in self._unhealthy_runners
+                    else capabilities,
+                )
             except Exception:
                 return ()
 
@@ -256,7 +286,7 @@ class InMemoryRunnerDispatcher(RunnerDispatcherPort):
             if dispatch_info is None:
                 raise ValueError(f"Run {run_id} not found")
 
-            task_id, engine_family = dispatch_info
+            _task_id, engine_family = dispatch_info
             runner = self._runners.get(engine_family)
             if runner is None:
                 raise ValueError(f"Runner for engine '{engine_family}' no longer available")

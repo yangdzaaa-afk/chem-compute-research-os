@@ -332,6 +332,8 @@ def tools() -> list[ToolSpec]:
             input_schema=object_schema(
                 {
                     "workdir": {"type": "string"},
+                    "task_type": {"type": "string"},
+                    "incar_text": {"type": "string", "maxLength": 1000000},
                     "oszicar": {"type": "string"},
                     "outcar": {"type": "string"},
                     "vasp_err": {"type": "string"},
@@ -8563,6 +8565,8 @@ def vasp_diagnose_convergence(arguments: JsonDict) -> JsonDict:
     contcar_summary = parse_poscar_summary(contcar_path) if contcar_path.exists() else None
     runbook_summary = parse_runbook_summary(runbook_path) if runbook_path.exists() else None
     incar = parse_incar(Path(workdir) / "INCAR") if workdir else {}
+    if not incar and arguments.get("incar_text"):
+        incar = parse_incar_text(str(arguments["incar_text"]))
     convergence = classify_vasp_convergence(
         task_type=optional_string(arguments.get("task_type")),
         incar=incar,

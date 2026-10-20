@@ -101,6 +101,7 @@ from execution_authority import (
 )
 from mcp.server import InitializationOptions, NotificationOptions, Server
 from mcp.server.stdio import stdio_server
+from project_tasks import project_task_call, project_task_tools
 from servers.authorization import (
     AuthorizationTicketRootPolicyError,
     authorization_record_execution,
@@ -2045,6 +2046,7 @@ def compute_router_tools() -> list[ToolSpec]:
                 },
             ),
         ),
+        *project_task_tools(run_remote_process),
         ToolSpec(
             name="chem_compute_project_prepare",
             description=(
@@ -2143,7 +2145,7 @@ def compute_router_tools() -> list[ToolSpec]:
                         "default": ExecutionMode.ASSIST.value,
                     },
                 },
-                required=["task_id", "engine"],
+                required=["task_id"],
             ),
             handler=chem_compute_project_status,
             output_schema=project_facade_output_schema(),
@@ -2248,7 +2250,7 @@ def compute_router_tools() -> list[ToolSpec]:
                         "default": ExecutionMode.ASSIST.value,
                     },
                 },
-                required=["task_id", "engine"],
+                required=["task_id"],
             ),
             handler=chem_compute_project_collect,
             output_schema=project_facade_output_schema(),
@@ -2307,7 +2309,7 @@ def compute_router_tools() -> list[ToolSpec]:
                         "default": ExecutionMode.ASSIST.value,
                     },
                 },
-                required=["task_id", "engine"],
+                required=["task_id"],
             ),
             handler=chem_compute_project_analyze,
             output_schema=project_facade_output_schema(),
@@ -2553,6 +2555,11 @@ def compute_router_tools() -> list[ToolSpec]:
             input_schema=object_schema(
                 {
                     "engine": {"type": "string"},
+                    "task_id": {"type": "string"},
+                    "project_root": {"type": "string"},
+                    "project_lease_path": {"type": "string"},
+                    "remote_workdir": {"type": "string"},
+                    "remote_root": {"type": "string"},
                     "target": {"type": "string"},
                     "scheduler": {"type": "string"},
                     "job_id": {"type": "string"},
@@ -4794,6 +4801,11 @@ def _project_facade_projection(
         "engine": engine,
         "backend": backend,
         "workdir": str(workdir),
+        **(
+            {"job_id": result["job_id"]}
+            if isinstance(result, dict) and result.get("job_id")
+            else {}
+        ),
         "execution_mode": mode.value,
         "run_id": run_id,
         "execution_allowed": bool(
@@ -4827,6 +4839,22 @@ def _project_facade_projection(
             else "先处理阻塞原因, 再重复当前项目入口。"
         ),
         "details": {
+            **(
+                {
+                    "submission": {
+                        key: result[key]
+                        for key in (
+                            "job_id",
+                            "submission_attempted",
+                            "submission_performed",
+                            "input_identity",
+                        )
+                        if key in result
+                    }
+                }
+                if action == "submit" and isinstance(result, dict)
+                else {}
+            ),
             "target_status": delegated.get("target_result_status"),
             "target_call_status": delegated.get("target_call_status"),
             "target_error": target_error,
@@ -4849,6 +4877,7 @@ def _project_facade_projection(
 
 
 @project_authorization_call
+@project_task_call
 def chem_compute_project_prepare(arguments: JsonDict) -> JsonDict:
     """Prepare one project task through the existing engine preflight facade."""
 
@@ -5005,6 +5034,7 @@ def chem_compute_project_prepare(arguments: JsonDict) -> JsonDict:
 
 
 @project_authorization_call
+@project_task_call
 def chem_compute_project_status(arguments: JsonDict) -> JsonDict:
     """Read one project task's scheduler/progress state through the existing facade."""
 
@@ -5230,6 +5260,7 @@ def _project_facade_daily_submit(
 
 
 @project_authorization_call
+@project_task_call
 def chem_compute_project_submit(arguments: JsonDict) -> JsonDict:
     """Submit a project task without exposing internal ticket/binding fields."""
 
@@ -5473,6 +5504,7 @@ def chem_compute_project_submit(arguments: JsonDict) -> JsonDict:
 
 
 @project_authorization_call
+@project_task_call
 def chem_compute_project_collect(arguments: JsonDict) -> JsonDict:
     """Collect project artifacts while keeping transfer details behind the facade."""
 
@@ -5831,6 +5863,7 @@ def chem_compute_project_collect(arguments: JsonDict) -> JsonDict:
 
 
 @project_authorization_call
+@project_task_call
 def chem_compute_project_analyze(arguments: JsonDict) -> JsonDict:
     """Run and collect one bounded remote GROMACS analysis result."""
 
@@ -6219,7 +6252,7 @@ def _project_facade_vasp_analyze(
     artifact_names = [
         str(name)
         for name in requested_artifact_names
-        or ["OUTCAR", "OSZICAR", "CONTCAR", "vasprun.xml", "vasp.err"]
+        or ["OUTCAR", "OSZICAR", "CONTCAR", "vasprun.xml", "vasp.err", "INCAR"]
     ]
     if not artifact_names or any(
         invalid_remote_artifact_pattern(name) or PurePosixPath(name).name != name
@@ -6457,11 +6490,20 @@ def _project_facade_vasp_parse_local_outputs(
     collection: JsonDict | None = None,
     internal_authorization: JsonDict | None = None,
 ) -> JsonDict:
+    from project_tasks import latest_task
+
+    task_context = (
+        latest_task({"project_root": str(project_root), "task_id": task_id})
+        if os.environ.get("CHEM_COMPUTE_EVIDENCE_ROOT")
+        else None
+    )
+    saved_incar = ((task_context or {}).get("input_identity", {}).get("INCAR") or {}).get("text")
     diagnosis = lifecycle_delegate_tool(
         server="vasp",
         tool="vasp_diagnose_convergence",
         arguments={
             "workdir": str(output_dir),
+            **({"incar_text": saved_incar} if saved_incar else {}),
             **(
                 {"task_type": arguments["task_family"]}
                 if optional_string(arguments.get("task_family"))
@@ -9369,6 +9411,13 @@ def chem_compute_real_run_record(arguments: JsonDict) -> JsonDict:
 
 
 def chem_compute_real_run_cancel(arguments: JsonDict) -> JsonDict:
+    if arguments.get("task_id") or arguments.get("task"):
+        tool = next(
+            tool
+            for tool in project_task_tools(run_remote_process)
+            if tool.name == "chem_compute_project_cancel"
+        )
+        return tool.handler(arguments)
     engine = normalize_engine_name(arguments.get("engine"))
     job_id = optional_string(arguments.get("job_id"))
     if engine != "gaussian":

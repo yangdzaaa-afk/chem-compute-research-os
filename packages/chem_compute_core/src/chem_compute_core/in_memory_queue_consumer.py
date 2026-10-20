@@ -8,13 +8,11 @@ from __future__ import annotations
 
 import threading
 from datetime import UTC, datetime
-from typing import Any
 
 from chem_compute_core.authorization import (
-    SideEffectLevel,
     evaluate_authorization_ticket_for_side_effect,
 )
-from chem_compute_core.contracts import RunnerQueueState, GateStatus
+from chem_compute_core.contracts import GateStatus, RunnerQueueState
 from chem_compute_core.queue_consumer import (
     QueueConsumerMetrics,
     QueueConsumerPort,
@@ -34,7 +32,7 @@ class InMemoryQueueConsumer(QueueConsumerPort):
 
     def __init__(self, *, skip_authorization: bool = True) -> None:
         """Initialize in-memory queue consumer.
-        
+
         Args:
             skip_authorization: If True, skip authorization validation (default for testing)
         """
@@ -44,7 +42,7 @@ class InMemoryQueueConsumer(QueueConsumerPort):
 
     def enqueue_task(self, spec: QueueTaskSpec) -> QueueTaskRecord:
         """Add a task to the queue.
-        
+
         Validates authorization before enqueueing (unless skip_authorization is True).
         """
         # Validate authorization ticket before enqueueing
@@ -66,13 +64,11 @@ class InMemoryQueueConsumer(QueueConsumerPort):
                 ],
                 runner_profile_ref=spec.runner_profile_ref,
             )
-            
+
             if auth_evaluation.gate.status != GateStatus.PASS:
                 blockers = ", ".join(auth_evaluation.gate.blockers)
-                raise ValueError(
-                    f"Authorization denied for task {spec.task_id}: {blockers}"
-                )
-        
+                raise ValueError(f"Authorization denied for task {spec.task_id}: {blockers}")
+
         with self._lock:
             if spec.task_id in self._tasks:
                 raise ValueError(f"Task {spec.task_id} already exists")
@@ -203,7 +199,10 @@ class InMemoryQueueConsumer(QueueConsumerPort):
                 run_id=task.run_id,
                 dispatched_at=task.dispatched_at,
                 started_at=started_at,
-                completed_at=datetime.now(UTC) if new_state in {QueueTaskState.COMPLETED, QueueTaskState.FAILED, QueueTaskState.CANCELLED} else task.completed_at,
+                completed_at=datetime.now(UTC)
+                if new_state
+                in {QueueTaskState.COMPLETED, QueueTaskState.FAILED, QueueTaskState.CANCELLED}
+                else task.completed_at,
                 failure_message=failure_message or task.failure_message,
                 retry_count=task.retry_count,
                 max_retries=task.max_retries,
@@ -302,6 +301,17 @@ class InMemoryQueueConsumer(QueueConsumerPort):
             self._tasks[task_id] = updated
             return updated
 
+    def get_active_tasks(self, *, limit: int = 1000) -> tuple[QueueTaskRecord, ...]:
+        if not 1 <= limit <= 10000:
+            raise ValueError("active_task_limit_invalid")
+        with self._lock:
+            records = (
+                task
+                for task in self._tasks.values()
+                if task.state in {QueueTaskState.DISPATCHED, QueueTaskState.RUNNING}
+            )
+            return tuple(sorted(records, key=lambda task: task.state_updated_at)[:limit])
+
     def get_task(self, task_id: str) -> QueueTaskRecord | None:
         """Get task record by ID."""
         with self._lock:
@@ -365,7 +375,10 @@ class InMemoryQueueConsumer(QueueConsumerPort):
     def _check_and_update_dependents(self, completed_task_id: str) -> None:
         """Check if any pending tasks can now become ready."""
         for task in self._tasks.values():
-            if task.state == QueueTaskState.PENDING and completed_task_id in task.spec.depends_on_task_ids:
+            if (
+                task.state == QueueTaskState.PENDING
+                and completed_task_id in task.spec.depends_on_task_ids
+            ):
                 # Check if all dependencies are now completed
                 all_deps_completed = all(
                     dep_id in self._tasks and self._tasks[dep_id].state == QueueTaskState.COMPLETED

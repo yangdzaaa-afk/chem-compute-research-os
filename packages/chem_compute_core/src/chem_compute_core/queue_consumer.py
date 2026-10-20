@@ -244,6 +244,10 @@ class QueueConsumerPort(Protocol):
         """
         ...
 
+    def get_active_tasks(self, *, limit: int = 1000) -> tuple[QueueTaskRecord, ...]:
+        """Return oldest dispatched/running records for bounded reconciliation."""
+        ...
+
     def get_task(self, task_id: str) -> QueueTaskRecord | None:
         """Get task record by ID.
 

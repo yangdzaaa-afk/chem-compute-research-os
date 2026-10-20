@@ -152,6 +152,19 @@ def daily_vasp_submit(arguments: JsonDict) -> JsonDict:
     hashes = {name: str((metadata.get(name) or {}).get("sha256") or "") for name in _INPUTS}
     if any(not re.fullmatch(r"[a-fA-F0-9]{64}", value) for value in hashes.values()):
         blockers.append("input_hashes_missing")
+    result["input_identity"] = {
+        name: {
+            "sha256": digest,
+            "bytes": (metadata.get(name) or {}).get("size"),
+            "snapshot_path": str(snapshot / name),
+            **(
+                {"text": (snapshot / name).read_text(encoding="utf-8", errors="replace")}
+                if name == "INCAR" and (snapshot / name).is_file()
+                else {}
+            ),
+        }
+        for name, digest in hashes.items()
+    }
     family_check = vasp.vasp_task_family_check(
         {
             "backend": "local",

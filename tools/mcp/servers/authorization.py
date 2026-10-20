@@ -50,6 +50,7 @@ PROJECT_LEASE_DEFAULT_OPERATIONS = (
     "collect",
     "analyze",
     "rerun",
+    "cancel",
 )
 
 
@@ -717,6 +718,7 @@ def issue_project_operation_ticket(
         "collect": ["find", "scp", "rsync", "tar", "sha256sum"],
         "analyze": ["find", "gmx", "scp", "sha256sum", "test"],
         "rerun": ["squeue", "mkdir", "scp", "sbatch"],
+        "cancel": ["squeue", "scancel"],
     }
     descriptor = {
         "lease_id": lease.get("authorization_id"),
