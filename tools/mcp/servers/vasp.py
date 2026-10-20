@@ -8519,6 +8519,7 @@ def vasp_parse_outcar_summary(arguments: JsonDict) -> JsonDict:
             "nelm_reached": detect_nelm_reached(text),
             "error_markers": errors,
             "version_line": first_matching_line(text, "vasp."),
+            "truncated": path.stat().st_size > int(arguments.get("max_bytes") or 2_000_000),
             "total_energy_ev": parse_toten_energy(text),
             "max_force_ev_per_ang": parse_max_force(text),
         },
@@ -8645,7 +8646,13 @@ def classify_vasp_convergence(
     ediff = float_or_none(incar.get("EDIFF"))
     ionic_marker = bool(outcar_summary.get("reached_required_accuracy"))
     completed = bool(outcar_summary.get("completed"))
-    if ionic_marker and completed:
+    if outcar_summary.get("truncated"):
+        return {
+            "status": "unknown",
+            "mode": "incomplete_log",
+            "reason": "OUTCAR was sampled; full evidence is required for qualification.",
+        }
+    if ionic_marker and completed and not outcar_summary.get("nelm_reached"):
         return {
             "status": "converged",
             "mode": "ionic_and_electronic",

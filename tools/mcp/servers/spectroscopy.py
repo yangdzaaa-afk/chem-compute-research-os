@@ -94,21 +94,40 @@ def spectroscopy_parse_gaussian_freq(arguments: JsonDict) -> JsonDict:
 
 def spectroscopy_broaden_ir(arguments: JsonDict) -> JsonDict:
     peaks = [dict(peak) for peak in arguments.get("peaks") or []]
-    fwhm = float(arguments.get("fwhm") or 20.0)
+    fwhm = float(arguments.get("fwhm", 20.0))
     sigma = fwhm / 2.35482
-    x_min = float(arguments.get("x_min") or 0.0)
-    x_max = float(arguments.get("x_max") or 4000.0)
-    step = float(arguments.get("step") or 2.0)
+    x_min = float(arguments.get("x_min", 0.0))
+    x_max = float(arguments.get("x_max", 4000.0))
+    step = float(arguments.get("step", 2.0))
+    if (
+        not all(math.isfinite(v) for v in (fwhm, x_min, x_max, step))
+        or fwhm <= 0
+        or step <= 0
+        or x_max < x_min
+    ):
+        return boundary(
+            {"blockers": ["invalid_spectrum_grid"]}, status="BLOCK", side_effect_level="P0_readonly"
+        )
+    count_ratio = (x_max - x_min) / step
+    if (
+        not math.isfinite(count_ratio)
+        or count_ratio >= 100_000
+        or (int(count_ratio) + 1) * max(1, len(peaks)) > 10_000_000
+    ):
+        return boundary(
+            {"blockers": ["spectrum_work_budget_exceeded"]},
+            status="BLOCK",
+            side_effect_level="P0_readonly",
+        )
     xy = []
-    x = x_min
-    while x <= x_max:
+    for index in range(int(count_ratio) + 1):
+        x = x_min + index * step
         y = 0.0
         for peak in peaks:
             freq = float(peak.get("frequency") or 0.0)
-            intensity = float(peak.get("intensity") or 1.0)
+            intensity = float(peak.get("intensity", 1.0))
             y += intensity * math.exp(-0.5 * ((x - freq) / sigma) ** 2)
         xy.append([round(x, 6), y])
-        x += step
     return boundary(
         {"xy": xy, "point_count": len(xy)}, status="ok", side_effect_level="P0_readonly"
     )

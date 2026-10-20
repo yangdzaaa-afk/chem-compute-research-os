@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0247 Audit result correctness
+
+| Task ID | Title | Owner | Status | Level | Required reading and acceptance |
+|---|---|---|---|---|---|
+| TASK-0247 | Repair audit result correctness defects | codex | completed | L2_capability_slice | `readiness/TASK-0247.md`; parser and gate negatives, bounded analysis tests, touched static checks; no promotion |
+
 ## TASK-0246 Daily Codex Computation
 
 | Task ID | Title | Owner | Status | Level | Area | Side effects | Records | Notes |

@@ -7,8 +7,19 @@ from chem_mcp_shared import JsonDict
 
 
 def read_bounded(path: Path, max_bytes: int) -> str:
+    if max_bytes < 128:
+        raise ValueError("max_bytes must be at least 128")
     with path.open("rb") as handle:
-        data = handle.read(max_bytes)
+        if path.stat().st_size > max_bytes:
+            head = handle.read(max_bytes // 2)
+            handle.seek(-(max_bytes - len(head)), 2)
+            data = (
+                head.rsplit(b"\n", 1)[0]
+                + b"\n[log middle omitted]\n"
+                + handle.read(max_bytes - len(head)).split(b"\n", 1)[-1]
+            )
+        else:
+            data = handle.read(max_bytes)
     return data.decode("utf-8", errors="replace")
 
 
@@ -52,6 +63,10 @@ def collect_outcar_error_markers(text: str) -> list[str]:
 
 
 def detect_nelm_reached(text: str) -> bool:
+    if re.search(
+        r"electronic self-consistency was not achieved.{0,240}\bNELM\b", text, re.I | re.S
+    ):
+        return True
     for line in text.splitlines():
         if any(pattern.search(line) for pattern in NELM_REACHED_PATTERNS):
             return True

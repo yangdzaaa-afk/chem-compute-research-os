@@ -70,7 +70,14 @@ def reaction_profile_energy_table(arguments: JsonDict) -> JsonDict:
             status="BLOCK",
             side_effect_level="P0_readonly",
         )
-    reference = min(node["energy_hartree"] for node in nodes if node["energy_hartree"] is not None)
+    energies = [node["energy_hartree"] for node in nodes if node["energy_hartree"] is not None]
+    if not energies:
+        return boundary(
+            {"blockers": ["energies_missing"], "table": []},
+            status="BLOCK",
+            side_effect_level="P0_readonly",
+        )
+    reference = min(energies)
     table = []
     for index, node in enumerate(nodes):
         rel = (
@@ -121,7 +128,9 @@ def normalize_nodes(raw_nodes: list[object]) -> list[JsonDict]:
         if not isinstance(raw, dict):
             continue
         parsed = raw.get("parsed") if isinstance(raw.get("parsed"), dict) else raw
-        energy = parsed.get("last_scf_energy_hartree") or raw.get("energy_hartree")
+        energy = parsed.get("last_scf_energy_hartree")
+        if energy is None:
+            energy = raw.get("energy_hartree")
         nodes.append(
             {
                 "label": str(raw.get("label") or raw.get("task_id") or len(nodes)),

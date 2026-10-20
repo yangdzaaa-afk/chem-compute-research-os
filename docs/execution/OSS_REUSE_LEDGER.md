@@ -1,5 +1,7 @@
 # OSS Reuse Ledger
 
+TASK-0247 (2026-10-20): searched cclib Gaussian parser/scanenergies/ONIOM and reviewed official sources https://github.com/cclib/cclib/blob/master/cclib/parser/gaussianparser.py and https://cclib.github.io/changelog.html plus https://gaussian.com/keywords/. Retain the existing optional cclib bridge; parsing support is not family scientific acceptance. Selected conservative source gates and standard-library bounded head/tail I/O, with explicit incomplete-evidence blocking. No new dependency, copied source, license obligation, legacy inspection or method defaults.
+
 Every non-trivial implementation must record an open-source reuse check here.
 
 TASK-0246 (2026-10-16): searched `jobflow run_locally jobs workflow` and reviewed the official quickstart (https://materialsproject.github.io/jobflow/tutorials/1-quickstart.html). Compared another workflow framework against the existing mode resolver, scoped project lease, engine preflight and remote runner. Selected existing internal mechanisms plus standard-library records: the issue is coupling routine execution to research governance, not missing scheduling infrastructure. Consulted Slurm's official MPI guide (https://slurm.schedmd.com/mpi_guide.html) for configurable Intel MPI PMI library/plugin selection, verified on the available cluster. No new dependency, source copying, license obligation or legacy reuse. Tests and live scope recorded in TEST-0856.

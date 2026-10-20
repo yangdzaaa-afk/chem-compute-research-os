@@ -1,6 +1,43 @@
 from __future__ import annotations
 
-from chem_compute_gaussian.toolkit import write_gaussian_input
+import pytest
+from chem_compute_gaussian.toolkit import (
+    gate_gaussian_result,
+    parse_gaussian_file,
+    write_gaussian_input,
+)
+
+
+@pytest.mark.parametrize(
+    "kind", ["irc", "scan", "open_shell", "tddft", "nmr", "counterpoise", "oniom", "unknown"]
+)
+def test_single_point_cannot_pass_specialized_gate(kind):
+    result = gate_gaussian_result(
+        kind, {"log_text": "SCF Done: E(RHF) = -1.1\nNormal termination of Gaussian"}
+    )
+    assert result["status"] == "BLOCK"
+
+
+def test_error_termination_blocks_even_with_normal_history():
+    result = gate_gaussian_result(
+        "single_point",
+        {"log_text": "SCF Done: E(RHF) = -1.1\nNormal termination of Gaussian\nError termination"},
+    )
+    assert result["status"] == "BLOCK"
+
+
+def test_large_log_exposes_final_energy_and_blocks_incomplete_evidence(tmp_path):
+    log = tmp_path / "large.log"
+    log.write_text(
+        "SCF Done: E(RHF) = -1.0\n"
+        + "padding\n" * 1000
+        + "SCF Done: E(RHF) = -2.0\nNormal termination of Gaussian\n"
+    )
+    parsed = parse_gaussian_file({"path": str(log), "max_bytes": 512, "use_cclib": False})["parsed"]
+    assert parsed["last_scf_energy_hartree"] == -2.0
+    assert parsed["normal_termination"]
+    assert parsed["truncated"]
+    assert gate_gaussian_result("single_point", {"parsed": parsed})["status"] == "BLOCK"
 
 
 def test_write_gaussian_input_terminates_geometry_with_blank_line(tmp_path) -> None:

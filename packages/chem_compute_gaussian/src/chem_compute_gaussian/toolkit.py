@@ -326,10 +326,28 @@ def parse_gaussian_text(text: str, *, source: str | None = None) -> JsonDict:
 
 def parse_gaussian_file(arguments: JsonDict, *, kind: str = "generic") -> JsonDict:
     path = Path(str(arguments["path"])).resolve()
-    text = path.read_bytes()[: int(arguments.get("max_bytes") or 4_000_000)].decode(
-        "utf-8", errors="replace"
-    )
+    limit = int(arguments.get("max_bytes", 4_000_000))
+    if limit < 128:
+        raise ValueError("max_bytes must be at least 128")
+    size = path.stat().st_size
+    with path.open("rb") as handle:
+        if size > limit:
+            head = handle.read(limit // 2)
+            handle.seek(-(limit - len(head)), 2)
+            data = (
+                head.rsplit(b"\n", 1)[0]
+                + b"\n[log middle omitted]\n"
+                + handle.read(limit - len(head)).split(b"\n", 1)[-1]
+            )
+        else:
+            data = handle.read(limit)
+    text = data.decode("utf-8", errors="replace")
     parsed = parse_gaussian_text(text, source=str(path))
+    parsed.update(
+        truncated=size > limit,
+        source_bytes=size,
+        read_strategy="head_tail" if size > limit else "complete",
+    )
     cclib_data = (
         parse_with_cclib_bridge(path, arguments) if arguments.get("use_cclib", True) else {}
     )
@@ -457,6 +475,19 @@ def gate_gaussian_result(gate_kind: str, arguments: JsonDict) -> JsonDict:
     expectation = GATE_EXPECTATIONS.get(gate_kind, {})
     blockers: list[str] = []
     warnings: list[str] = []
+    if gate_kind not in GATE_EXPECTATIONS:
+        blockers.append("unknown_gate_kind")
+    if gate_kind in {"irc", "scan", "open_shell", "tddft", "nmr", "counterpoise", "oniom"}:
+        blockers.append("specialized_validation_not_implemented")
+    if gate_kind == "open_shell":
+        spin = parsed.get("spin_diagnostics") or {}
+        if not spin.get("available") or not float(spin.get("s2_before") or 0) > 0:
+            blockers.append("open_shell_spin_evidence_missing")
+        warnings.append("spin_evidence_only_method_specific_qualification_required")
+    if parsed.get("error_termination"):
+        blockers.append("gaussian_error_termination")
+    if parsed.get("truncated"):
+        blockers.append("incomplete_log_evidence")
     if expectation.get("require_normal") and not parsed.get("normal_termination"):
         blockers.append("gaussian_normal_termination_missing")
     if expectation.get("require_energy") and parsed.get("last_scf_energy_hartree") is None:

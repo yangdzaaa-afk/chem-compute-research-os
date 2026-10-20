@@ -291,7 +291,8 @@ def test_gaussian_gate_ignores_nonterminal_link9999_when_normal_termination(
     finally:
         process.kill()
 
-    assert payload["status"] == "PASS"
+    assert payload["status"] == "BLOCK"
+    assert "specialized_validation_not_implemented" in payload["blockers"]
     assert "failure_marker:link9999" not in payload["warnings"]
     assert payload["parsed"]["normal_termination"] is True
     assert payload["parsed"]["error_termination"] is False
