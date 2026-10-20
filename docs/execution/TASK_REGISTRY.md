@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0248 Audit operation safety
+
+| Task ID | Title | Owner | Status | Level | Required reading and acceptance |
+|---|---|---|---|---|---|
+| TASK-0248 | Close stale authorization and output-overwrite paths | codex | completed | L2_capability_slice | `readiness/TASK-0248.md`; parent revocation negatives, exclusive output writes, download collision tests; bounded remote guard smoke for MD changes |
+
 ## TASK-0247 Audit result correctness
 
 | Task ID | Title | Owner | Status | Level | Required reading and acceptance |

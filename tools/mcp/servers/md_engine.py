@@ -24,7 +24,10 @@ from chem_mcp_shared import (
     run_remote_process,
 )
 
-from servers.authorization import validate_authorization_ticket_scope
+from servers.authorization import (
+    authorization_record_execution,
+    validate_authorization_ticket_scope,
+)
 
 MAIN_PYTHON = str(B_DRIVE_MAIN_PYTHON)
 
@@ -339,6 +342,25 @@ def md_engine_gromacs_run(arguments: JsonDict) -> JsonDict:
             evidence_ceiling="developer_tool_md_gromacs_boundary_only",
         )
 
+    record_arguments = {
+        "ticket_path": arguments["authorization_ticket_path"],
+        "command": "md_engine_gromacs_run",
+        "target": plan["target"],
+        "run_id": run_id,
+    }
+    try:
+        started = authorization_record_execution({**record_arguments, "status": "started"})
+    except Exception as exc:
+        started = {"status": "failed", "error": type(exc).__name__}
+    if started.get("status") != "ok":
+        return md_engine_boundary_payload(
+            {
+                "status": "BLOCK",
+                "blockers": ["execution_record_not_saved"],
+                "execution_record": started,
+                "submission_performed": False,
+            }
+        )
     command = _gromacs_submit_command(plan)
     execution = run_remote_process(
         target=plan["target"],
@@ -349,7 +371,15 @@ def md_engine_gromacs_run(arguments: JsonDict) -> JsonDict:
     )
     job_id = _parse_job_id(str(execution.get("stdout") or ""))
     status = "submitted" if execution.get("status") == "completed" and job_id else "failed"
-    blockers = [] if status == "submitted" else ["gromacs_scheduler_submit_failed"]
+    blockers = (
+        [] if status == "submitted" else ["gromacs_scheduler_submit_failed_check_lock_before_retry"]
+    )
+    try:
+        record = authorization_record_execution(
+            {**record_arguments, "status": status, "job_id": job_id}
+        )
+    except Exception as exc:
+        record = {"status": "failed", "error": type(exc).__name__}
     return md_engine_boundary_payload(
         {
             "status": status,
@@ -357,6 +387,8 @@ def md_engine_gromacs_run(arguments: JsonDict) -> JsonDict:
             "run_id": run_id,
             "plan": plan,
             "job_id": job_id,
+            "execution_record": record,
+            "retry_permitted": False,
             "authorization": authorization,
             "execution": execution,
             "submission_performed": status == "submitted",
@@ -584,6 +616,21 @@ def _gromacs_submit_command(plan: JsonDict) -> str:
     workdir = str(plan["remote_workdir"])
     tpr_path = str(plan["tpr_path"])
     resources = dict(plan["resources"])
+    protected = [
+        str(plan["deffnm"]) + suffix
+        for suffix in (".log", ".edr", ".xtc", ".trr", ".gro", ".cpt", "_prev.cpt", ".tng")
+    ]
+    output_guard = [
+        f"{{ test ! -e {quote_linux(name)} && test ! -L {quote_linux(name)}; }} || {{ echo EXISTING_OUTPUT >&2; exit 66; }}"
+        for name in protected
+    ]
+    path_guard = [
+        f"resolved_root=$(readlink -f -- {quote_linux(REMOTE_PROJECT_ROOT)})",
+        f"resolved_workdir=$(readlink -f -- {quote_linux(workdir)})",
+        'case "$resolved_workdir" in "$resolved_root"/*) ;; *) exit 64 ;; esac',
+        f"resolved_tpr=$(readlink -f -- {quote_linux(tpr_path)})",
+        'case "$resolved_tpr" in "$resolved_workdir"/*) ;; *) exit 64 ;; esac',
+    ]
     script_lines = [
         "#!/usr/bin/env bash",
         f"#SBATCH --job-name={plan['job_name']}",
@@ -593,6 +640,11 @@ def _gromacs_submit_command(plan: JsonDict) -> str:
         f"#SBATCH --output={plan['deffnm']}.slurm.out",
         f"#SBATCH --error={plan['deffnm']}.slurm.err",
         "set -euo pipefail",
+        *path_guard,
+        f"cd -- {quote_linux(workdir)}",
+        *output_guard,
+        f"test ! -L {quote_linux(tpr_path)}",
+        f"printf '%s  %s\\n' CHEM_TPR_SHA256_PLACEHOLDER {quote_linux(tpr_path)} | sha256sum --status -c -",
         f"module load {plan['module']}",
         f"test -s {quote_linux(tpr_path)}",
         f"{quote_linux(str(plan['executable']))} mdrun -s {quote_linux(tpr_path)} -deffnm {quote_linux(str(plan['deffnm']))}",
@@ -605,18 +657,24 @@ def _gromacs_submit_command(plan: JsonDict) -> str:
         [
             "set -euo pipefail",
             f"cd {quote_linux(workdir)}",
-            f"resolved_root=$(readlink -f -- {quote_linux(REMOTE_PROJECT_ROOT)})",
-            f"resolved_workdir=$(readlink -f -- {quote_linux(workdir)})",
-            'case "$resolved_workdir" in "$resolved_root"|"$resolved_root"/*) ;; *) exit 64 ;; esac',
-            f"resolved_tpr=$(readlink -f -- {quote_linux(tpr_path)})",
-            'case "$resolved_tpr" in "$resolved_workdir"/*) ;; *) exit 64 ;; esac',
+            *path_guard,
             f"test -s {quote_linux(tpr_path)}",
+            f"test ! -L {quote_linux(tpr_path)}",
+            *output_guard,
+            *[
+                f"{{ test ! -e {quote_linux(str(plan['deffnm']) + suffix)} && test ! -L {quote_linux(str(plan['deffnm']) + suffix)}; }} || exit 66"
+                for suffix in (".slurm.out", ".slurm.err")
+            ],
+            "mkdir -- .chem-compute-gromacs-submit.lock || { echo SUBMISSION_ALREADY_ATTEMPTED >&2; exit 65; }",
+            f"expected_tpr_sha256=$(sha256sum -- {quote_linux(tpr_path)} | cut -d ' ' -f 1)",
             "script_path=$(mktemp --tmpdir=. .chem-compute-gromacs.XXXXXX.sbatch)",
             "trap 'rm -f -- \"$script_path\"' EXIT",
             "cat > \"$script_path\" <<'SBATCH_SCRIPT'",
             script,
             "SBATCH_SCRIPT",
+            'sed -i "s/CHEM_TPR_SHA256_PLACEHOLDER/$expected_tpr_sha256/g" "$script_path"',
             f'job_id=$(sbatch --parsable --chdir={quote_linux(workdir)} "$script_path")',
+            'printf "%s\\n" "$job_id" > .chem-compute-gromacs-submit.lock/job-id',
             'printf "JOB_ID=%s\\n" "$job_id"',
         ]
     )
@@ -624,12 +682,6 @@ def _gromacs_submit_command(plan: JsonDict) -> str:
 
 def _gromacs_authorization(arguments: JsonDict, *, plan: JsonDict, operation: str) -> JsonDict:
     mode = active_execution_mode()
-    if mode in {ExecutionMode.ASSIST, ExecutionMode.REPRODUCIBLE} and operation == "submit":
-        return {
-            "status": "not_required",
-            "mode": mode.value,
-            "reason": "bounded_short_exploration_submit",
-        }
     if mode in {ExecutionMode.ASSIST, ExecutionMode.REPRODUCIBLE} and operation in {
         "collect",
         "analyze",

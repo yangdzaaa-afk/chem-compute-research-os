@@ -3928,24 +3928,6 @@ def _project_facade_remote_lease_block(
     }
 
 
-def _project_facade_md_short_submit_mode(
-    arguments: JsonDict, *, engine: str, backend: str, operation: str
-) -> ExecutionMode | None:
-    """Identify the narrow MD submit path that is intentionally lease-free."""
-
-    if engine != "md" or backend == "local" or operation != "submit":
-        return None
-    if arguments.get("execute") is not True:
-        return None
-    mode = normalize_execution_mode(
-        arguments.get("execution_mode"),
-        default=active_execution_mode() or configured_execution_mode(),
-    )
-    if mode not in {ExecutionMode.ASSIST, ExecutionMode.REPRODUCIBLE}:
-        return None
-    return mode
-
-
 def _project_facade_engine_call(
     *,
     engine: str,
@@ -5293,17 +5275,11 @@ def chem_compute_project_submit(arguments: JsonDict) -> JsonDict:
             execution_allowed=False,
             execute_requested=True,
         )
-    md_short_submit_mode = _project_facade_md_short_submit_mode(
-        arguments,
-        engine=engine,
-        backend=backend,
-        operation="submit",
-    )
     nested_submit = arguments.get("submit_arguments")
     nested_submit = nested_submit if isinstance(nested_submit, dict) else {}
     submit_remote_paths: list[str] = []
     submit_path_fields = ("remote_workdir", "submission_locator")
-    if engine != "ml":
+    if engine not in {"ml", "md"}:
         submit_path_fields = (*submit_path_fields, "workdir")
     for key in submit_path_fields:
         value = nested_submit.get(key) or arguments.get(key)
@@ -5311,15 +5287,13 @@ def chem_compute_project_submit(arguments: JsonDict) -> JsonDict:
             submit_remote_paths.append(str(value))
     if engine == "ml" and optional_string(arguments.get("manifest_path")):
         submit_remote_paths.append(str(arguments["manifest_path"]))
-    lease_block = None
-    if md_short_submit_mode is None:
-        lease_block = _project_facade_remote_lease_block(
-            arguments,
-            project_root=project_root,
-            engine=engine,
-            operation="submit",
-            remote_paths=submit_remote_paths,
-        )
+    lease_block = _project_facade_remote_lease_block(
+        arguments,
+        project_root=project_root,
+        engine=engine,
+        operation="submit",
+        remote_paths=submit_remote_paths,
+    )
     if lease_block is not None:
         return _project_facade_projection(
             action="submit",
@@ -5338,7 +5312,6 @@ def chem_compute_project_submit(arguments: JsonDict) -> JsonDict:
         and backend != "local"
         and arguments.get("execute") is True
         and not optional_string(arguments.get("authorization_ticket_path"))
-        and md_short_submit_mode is None
     ):
         md_artifacts = [str(item) for item in arguments.get("artifact_names") or []]
         internal_authorization = issue_project_operation_ticket(
@@ -5352,7 +5325,14 @@ def chem_compute_project_submit(arguments: JsonDict) -> JsonDict:
                     str(value)
                     for value in (
                         arguments.get("remote_workdir"),
-                        arguments.get("tpr_path"),
+                        (
+                            posixpath.join(
+                                str(arguments.get("remote_workdir") or ""),
+                                str(arguments.get("tpr_path")),
+                            )
+                            if engine == "md" and arguments.get("tpr_path")
+                            else arguments.get("tpr_path")
+                        ),
                         arguments.get("manifest_path"),
                     )
                     if optional_string(value)
@@ -17229,6 +17209,13 @@ def resolve_remote_transfer_source(
     return {**result, "path": lines[-1] if lines else None}
 
 
+def _copy_new_download_file(source: str, destination: str) -> str:
+    """Publish without replacing a file created while the transfer was in flight."""
+    with open(source, "rb") as reader, open(destination, "xb") as writer:
+        shutil.copyfileobj(reader, writer)
+    return destination
+
+
 def remote_transfer_get(arguments: JsonDict) -> JsonDict:
     target = normalize_remote_target(optional_string(arguments.get("target")))
     requested_remote_path = str(arguments["remote_path"])
@@ -17273,6 +17260,13 @@ def remote_transfer_get(arguments: JsonDict) -> JsonDict:
     requested_local_path = Path(str(arguments["local_path"])).expanduser()
     if not requested_local_path.is_absolute():
         requested_local_path = allowed_local_root / requested_local_path
+    if requested_local_path.exists() or requested_local_path.is_symlink():
+        return {
+            "status": "BLOCK",
+            "failure_class": "local_write_policy",
+            "blockers": ["local_destination_exists"],
+            "can_promote_to_success": False,
+        }
     local_path_object = requested_local_path.resolve(strict=False)
     local_parent = local_path_object.parent.resolve(strict=False)
     try:
@@ -17314,10 +17308,15 @@ def remote_transfer_get(arguments: JsonDict) -> JsonDict:
             "resolved_remote_path": remote_path,
             "can_promote_to_success": False,
         }
-    local_path = str(local_path_object)
+    final_path = str(local_path_object)
     method = str(arguments.get("method") or "scp").lower()
+    if method not in {"scp", "sftp", "rsync", "rclone"}:
+        raise ValueError(f"unsupported transfer get method: {method}")
     if bool(arguments.get("create_parents")):
         local_parent.mkdir(parents=True, exist_ok=True)
+    staging_root = Path(tempfile.mkdtemp(prefix=".chem-download-", dir=local_parent))
+    staged_path = staging_root / local_path_object.name
+    local_path = str(staged_path)
     stdin_text: str | None = None
     if method == "scp":
         command = [local_command_path("scp"), "-r", f"{target}:{remote_path}", local_path]
@@ -17350,11 +17349,48 @@ def remote_transfer_get(arguments: JsonDict) -> JsonDict:
         stdin_text=stdin_text,
         qualification_boundary="remote transfer result only; not artifact promotion or final scientific success",
     )
+    if result.get("status") == "completed":
+        try:
+            if staged_path.is_symlink() or (
+                staged_path.is_dir() and any(item.is_symlink() for item in staged_path.rglob("*"))
+            ):
+                raise ValueError("download_symlink_forbidden")
+            if local_path_object.parent.resolve() != local_parent:
+                raise ValueError("local_destination_parent_changed")
+            if staged_path.is_dir():
+                shutil.copytree(
+                    staged_path, local_path_object, copy_function=_copy_new_download_file
+                )
+            else:
+                _copy_new_download_file(str(staged_path), final_path)
+        except (OSError, ValueError) as exc:
+            return {
+                **result,
+                "status": "BLOCK",
+                "blockers": [
+                    "local_destination_exists"
+                    if isinstance(exc, FileExistsError)
+                    else "download_publish_failed"
+                ],
+                "local_path": final_path,
+                "staging_path": str(staging_root),
+                "publication_error": type(exc).__name__,
+                "can_promote_to_success": False,
+            }
+        shutil.rmtree(staging_root)
+        result["artifacts"] = [
+            {
+                "path": final_path,
+                "exists": True,
+                "size": local_path_object.stat().st_size if local_path_object.is_file() else None,
+            }
+        ]
     return {
         **result,
         "requested_remote_path": requested_remote_path,
         "resolved_remote_path": remote_path,
-        "local_path": local_path,
+        "local_path": final_path,
+        "staging_path": str(staging_root) if result.get("status") != "completed" else None,
         "allowed_local_root": str(allowed_local_root),
         "remote_source_guard": "PASS",
         "local_destination_guard": "PASS",

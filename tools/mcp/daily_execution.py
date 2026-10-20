@@ -20,7 +20,7 @@ def local_output_block(tool: str, arguments: JsonDict) -> JsonDict | None:
             source = Path(str(arguments.get(field) or workdir / name))
             if source.resolve() != (workdir / name).resolve():
                 paths.append(workdir / name)
-    elif tool.startswith("gaussian_render_") and arguments.get("output_path"):
+    elif arguments.get("output_path"):
         paths = [Path(str(arguments["output_path"]))]
     if not paths:
         return None

@@ -142,6 +142,13 @@ def test_gromacs_submit_uses_engine_command_and_cluster_module(monkeypatch: Any)
         lambda **_kwargs: {"status": "authorized", "authorization_id": "ticket-1"},
     )
     monkeypatch.setattr(module, "run_remote_process", fake_remote_process)
+    records = []
+
+    def record(values):
+        records.append(values)
+        return {"status": "ok"}
+
+    monkeypatch.setattr(module, "authorization_record_execution", record)
 
     payload = module.md_engine_gromacs_run(
         gromacs_request(
@@ -153,6 +160,7 @@ def test_gromacs_submit_uses_engine_command_and_cluster_module(monkeypatch: Any)
 
     assert payload["status"] == "submitted"
     assert payload["job_id"] == "12345"
+    assert [row["status"] for row in records] == ["started", "submitted"]
     assert calls
     command = calls[0]["remote_command"]
     assert "module load" in command and "GROMACS/2022" in command
@@ -163,7 +171,7 @@ def test_gromacs_submit_uses_engine_command_and_cluster_module(monkeypatch: Any)
     assert calls[0]["side_effect_level"] == "P5_remote_scheduler_write"
 
 
-def test_gromacs_assist_submit_uses_bounded_cluster_path_without_ticket(
+def test_gromacs_assist_submit_requires_project_derived_ticket(
     monkeypatch: Any,
 ) -> None:
     module = load_md_engine()
@@ -193,10 +201,9 @@ def test_gromacs_assist_submit_uses_bounded_cluster_path_without_ticket(
             )
         )
 
-    assert payload["status"] == "submitted", payload.get("blockers")
-    assert payload["authorization"]["status"] == "not_required"
-    assert payload["job_id"] == "12345"
-    assert calls and calls[0]["side_effect_level"] == "P5_remote_scheduler_write"
+    assert payload["status"] == "BLOCK", payload
+    assert "authorization_ticket_path_required" in payload["blockers"]
+    assert not calls
 
 
 def test_gromacs_assist_submit_blocks_over_cap_before_transport(monkeypatch: Any) -> None:

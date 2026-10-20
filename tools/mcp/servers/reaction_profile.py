@@ -114,7 +114,15 @@ def reaction_profile_plot_data(arguments: JsonDict) -> JsonDict:
     if arguments.get("output_path"):
         path = Path(str(arguments["output_path"])).resolve()
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"points": points}, indent=2), encoding="utf-8")
+        try:
+            with path.open("x", encoding="utf-8") as handle:
+                handle.write(json.dumps({"points": points}, indent=2))
+        except FileExistsError:
+            return boundary(
+                {"blockers": ["local_output_exists"]},
+                status="BLOCK",
+                side_effect_level="P0_readonly",
+            )
         table["output_refs"] = [str(path)]
         table["output_path"] = str(path)
         table["side_effect_level"] = "P1_local_file_write"

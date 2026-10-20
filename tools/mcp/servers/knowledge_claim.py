@@ -96,7 +96,15 @@ def knowledge_claim_create_claim_candidate(arguments: JsonDict) -> JsonDict:
         "created_at": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
     }
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_text(json.dumps(packet, indent=2, ensure_ascii=False), encoding="utf-8")
+    try:
+        with output_path.open("x", encoding="utf-8") as handle:
+            handle.write(json.dumps(packet, indent=2, ensure_ascii=False))
+    except FileExistsError:
+        return {
+            "status": "BLOCK",
+            "blockers": ["local_output_exists"],
+            "output_path": str(output_path),
+        }
     return {"status": "ok", "packet_path": str(output_path), "packet": packet}
 
 
@@ -124,5 +132,13 @@ def knowledge_claim_negative_result_pack(arguments: JsonDict) -> JsonDict:
         "created_at": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
     }
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_text(json.dumps(packet, indent=2, ensure_ascii=False), encoding="utf-8")
+    try:
+        with output_path.open("x", encoding="utf-8") as handle:
+            handle.write(json.dumps(packet, indent=2, ensure_ascii=False))
+    except FileExistsError:
+        return {
+            "status": "BLOCK",
+            "blockers": ["local_output_exists"],
+            "output_path": str(output_path),
+        }
     return {"status": "ok", "packet_path": str(output_path), "packet": packet}

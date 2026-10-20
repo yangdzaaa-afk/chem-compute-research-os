@@ -138,7 +138,13 @@ def spectroscopy_export_xy(arguments: JsonDict) -> JsonDict:
     path.parent.mkdir(parents=True, exist_ok=True)
     lines = ["x,y"]
     lines.extend(f"{row[0]},{row[1]}" for row in arguments.get("xy") or [])
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    try:
+        with path.open("x", encoding="utf-8") as handle:
+            handle.write("\n".join(lines) + "\n")
+    except FileExistsError:
+        return boundary(
+            {"blockers": ["local_output_exists"]}, status="BLOCK", side_effect_level="P0_readonly"
+        )
     return boundary(
         {"output_path": str(path), "output_refs": [str(path)]},
         status="ok",

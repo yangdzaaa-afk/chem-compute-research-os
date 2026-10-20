@@ -686,10 +686,16 @@ def test_transfer_get_confines_remote_content_and_local_destination(
     assert 'case "$resolved_source" in' in guard_command
     assert '"$resolved_root"|"$resolved_root"/*' in guard_command
     monkeypatch.setattr(server, "resolve_remote_transfer_source", fake_resolve)
+
+    def fake_download(**kwargs):
+        transport_calls.append(kwargs)
+        Path(kwargs["expected_outputs"][0]).write_text("downloaded")
+        return {"status": "completed"}
+
     monkeypatch.setattr(
         server,
         "run_process",
-        lambda **kwargs: transport_calls.append(kwargs) or {"status": "completed"},
+        fake_download,
     )
     base = {
         "target": "default",

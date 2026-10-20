@@ -142,6 +142,170 @@ def test_daily_submit_missing_lease_never_calls_engine(project, monkeypatch):
     assert result["execution_performed"] is False
 
 
+@pytest.mark.parametrize("parent_change", ["revoke", "delete", "narrow"])
+def test_derived_ticket_rechecks_parent_for_low_level_calls(project, parent_change, monkeypatch):
+    _, args, _ = project
+    from servers import authorization
+
+    monkeypatch.setenv("CHEM_COMPUTE_PROJECT_ROOT", args["project_root"])
+
+    lease = authorization.authorization_create_project_lease(
+        {
+            **args,
+            "resource_budget": "nodes<=1; ntasks<=2",
+            "walltime_budget": "00:02:00",
+            "ttl_seconds": 600,
+            "engines": ["vasp"],
+            "allowed_operations": ["submit"],
+        }
+    )
+    ticket = authorization.issue_project_operation_ticket(
+        {**args, "project_lease_path": lease["lease_path"]},
+        action="submit",
+        engine="vasp",
+        operation="submit",
+        target=args["target"],
+        remote_paths=[args["remote_workdir"]],
+        command_candidates=["sbatch"],
+    )
+    query = {
+        "ticket_path": ticket["ticket_path"],
+        "command_candidates": ["sbatch"],
+        "target": args["target"],
+    }
+    checked = authorization.validate_authorization_ticket_scope(**query)
+    assert checked["status"] == "authorized", checked
+    path = Path(lease["lease_path"])
+    if parent_change == "delete":
+        path.unlink()
+    elif parent_change == "revoke":
+        authorization.authorization_revoke_project_lease(
+            {**args, "lease_path": str(path), "reason": "test revocation"}
+        )
+    else:
+        path.write_text(path.read_text().replace("ntasks<=2", "ntasks<=1"))
+    assert authorization.validate_authorization_ticket_scope(**query)["status"] == "denied"
+
+
+def test_daily_claim_output_cannot_replace_existing_file(project, monkeypatch):
+    server, args, _ = project
+    monkeypatch.setenv("CHEM_COMPUTE_PROJECT_ROOT", args["project_root"])
+    path = Path(args["project_root"]) / "claim.json"
+    path.write_text("original")
+    result = server.invoke_mcp_tool(
+        "knowledge-claim",
+        "knowledge_claim_create_claim_candidate",
+        server.build_tools("knowledge-claim"),
+        {
+            "output_path": str(path),
+            "claim": "candidate",
+            "evidence_ids": ["e1"],
+            "boundary": "exploratory",
+        },
+        execution_mode="assist",
+    )
+    assert path.read_text() == "original"
+    assert result["payload"] is not None, result
+    assert result["payload"]["status"] == "BLOCK"
+
+
+def test_download_collision_stops_before_remote_probe(project, monkeypatch):
+    server, args, _ = project
+    root = Path(args["project_root"])
+    destination = root / "saved.out"
+    destination.write_text("original")
+    monkeypatch.setattr(
+        server,
+        "resolve_remote_transfer_source",
+        lambda *a, **k: pytest.fail("remote probe before collision check"),
+    )
+    result = server.remote_transfer_get(
+        {
+            "target": "test-cluster",
+            "remote_path": server.REMOTE_PROJECT_ROOT + "/task/OUTCAR",
+            "local_path": str(destination),
+            "allowed_local_root": str(root),
+        }
+    )
+    assert result["blockers"] == ["local_destination_exists"]
+    assert destination.read_text() == "original"
+
+
+@pytest.mark.parametrize("collision", [False, True])
+def test_download_publishes_exclusively_after_transfer(project, monkeypatch, collision):
+    server, args, _ = project
+    root = Path(args["project_root"])
+    destination = root / "downloaded.out"
+    remote = server.REMOTE_PROJECT_ROOT + "/task/OUTCAR"
+    monkeypatch.setattr(
+        server,
+        "resolve_remote_transfer_source",
+        lambda *a, **k: {"status": "completed", "path": remote},
+    )
+
+    def transfer(**values):
+        Path(values["expected_outputs"][0]).write_text("downloaded content")
+        if collision:
+            destination.write_text("created during transfer")
+        return {"status": "completed"}
+
+    monkeypatch.setattr(server, "run_process", transfer)
+    result = server.remote_transfer_get(
+        {
+            "target": "test-cluster",
+            "remote_path": remote,
+            "local_path": str(destination),
+            "allowed_local_root": str(root),
+        }
+    )
+    assert result["status"] == ("BLOCK" if collision else "completed")
+    assert destination.read_text() == (
+        "created during transfer" if collision else "downloaded content"
+    )
+
+
+def test_md_submission_without_lease_never_calls_engine(project, monkeypatch):
+    server, args, _ = project
+    monkeypatch.setattr(
+        server, "_project_facade_engine_call", lambda **k: pytest.fail("MD without lease")
+    )
+    result = server.chem_compute_project_submit(
+        {**args, "engine": "md", "execute": True, "tpr_path": "md.tpr"}
+    )
+    assert result["status"] == "blocked"
+
+
+def test_md_submission_reuses_project_lease_and_derives_ticket(project, monkeypatch):
+    server, args, _ = project
+    from servers import authorization
+
+    args = {**args, "engine": "md", "execute": True, "tpr_path": "md.tpr"}
+    lease = authorization.authorization_create_project_lease(
+        {
+            **args,
+            "ttl_seconds": 600,
+            "engines": ["md"],
+            "resource_budget": "nodes<=1; cpus_per_task<=2",
+            "walltime_budget": "00:02:00",
+        }
+    )
+
+    def submit(**values):
+        query = values["arguments"]
+        checked = authorization.validate_authorization_ticket_scope(
+            ticket_path=query["authorization_ticket_path"],
+            command_candidates=["md_engine_gromacs_run"],
+            target=query["target"],
+            remote_paths=[query["remote_workdir"]],
+        )
+        assert checked["status"] == "authorized", checked
+        return {"status": "submitted", "job_id": "123"}
+
+    monkeypatch.setattr(server, "_project_facade_engine_call", submit)
+    result = server.chem_compute_project_submit({**args, "project_lease_path": lease["lease_path"]})
+    assert result["status"] == "submitted", result
+
+
 def test_daily_unknown_submission_explains_retry_risk(project, monkeypatch):
     server, args, _ = project
     from servers import vasp_daily

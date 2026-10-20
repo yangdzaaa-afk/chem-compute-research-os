@@ -720,6 +720,7 @@ def issue_project_operation_ticket(
     }
     descriptor = {
         "lease_id": lease.get("authorization_id"),
+        "lease_sha256": hashlib.sha256(lease_path.read_bytes()).hexdigest(),
         "action": action,
         "operation": operation,
         "target": target or lease.get("target"),
@@ -743,6 +744,10 @@ def issue_project_operation_ticket(
             "status": "authorized",
             "authorization_id": ticket_id,
             "project_lease_id": lease.get("authorization_id"),
+            "project_lease_path": str(lease_path),
+            "project_lease_sha256": descriptor["lease_sha256"],
+            "engine": engine,
+            "operation": operation,
             "project_root": lease.get("project_root"),
             "purpose": f"Internal {operation} action derived from project lease",
             "operator": lease.get("operator") or "codex",
@@ -1046,6 +1051,38 @@ def resolve_bound_ticket(arguments: JsonDict) -> tuple[Path, Path, str, JsonDict
         ticket_root_policy_id=ticket_root_policy_id,
         context_arguments=arguments,
     )
+    if ticket.get("project_lease_id"):
+        parent_path = Path(
+            str(
+                ticket.get("project_lease_path")
+                or root / f"{safe_filename(str(ticket['project_lease_id']))}.lease.yaml"
+            )
+        )
+        try:
+            parent_path = assert_confined_ticket_path(parent_path, approved_root=root)
+            parent = authorization_check_project_lease(
+                {
+                    "lease_path": str(parent_path),
+                    "project_root": ticket.get("project_root"),
+                    "target": ticket.get("target"),
+                    "engine": ticket.get("engine"),
+                    "operation": ticket.get("operation"),
+                    "remote_paths": ticket.get("remote_paths") or [],
+                }
+            )
+            if (
+                parent.get("status") != "authorized"
+                or parent.get("lease_id") != ticket["project_lease_id"]
+            ):
+                raise AuthorizationTicketRootPolicyError("project_lease_parent_invalid")
+            if (
+                ticket.get("project_lease_sha256")
+                and hashlib.sha256(parent_path.read_bytes()).hexdigest()
+                != ticket["project_lease_sha256"]
+            ):
+                raise AuthorizationTicketRootPolicyError("project_lease_parent_changed")
+        except (OSError, yaml.YAMLError) as exc:
+            raise AuthorizationTicketRootPolicyError("project_lease_parent_unavailable") from exc
     return candidate, root, ticket_root_policy_id, ticket
 
 

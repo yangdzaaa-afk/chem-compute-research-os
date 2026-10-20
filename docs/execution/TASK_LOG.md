@@ -4138,3 +4138,7 @@
 ## TASK-0247 (2026-10-20)
 
 Repaired independent-audit result defects: unrelated Gaussian family gates now block until specialized qualification exists; error termination and sampled logs block acceptance; VASP reads bounded head/tail and detects the real wrapped NELM warning before ionic success. Spectrum grids have finite positive bounds and work limits; missing reaction energies return BLOCK and zero energy remains valid. Existing optional cclib retained; no legacy reuse, dependency, method-default change, remote write or promotion. TEST-0857 records validation and pre-existing integration limitations. Task-family recovery and full streaming parsing remain follow-up boundaries.
+
+## TASK-0248 (2026-10-20)
+
+Closed audit operation defects: derived tickets recheck parent lease identity, revocation, scope and (for new tickets) content hash; claim/spectrum/profile writers create outputs exclusively. Downloads reject existing paths before remote probing and stage data before exclusive publication, preserving destinations created during transfer. MD no longer bypasses the reusable project lease, automatically records started/submitted outcomes, reserves a workdir atomically, refuses existing outputs and rechecks TPR hash/path at startup. No research-decision prerequisite, scientific-default change or promotion. TEST-0858 covers source tests, exact generated command on remote Linux fake scheduler and a real tiny scp transfer. Full scientific GROMACS execution and installed runtime sync remain outside scope.
