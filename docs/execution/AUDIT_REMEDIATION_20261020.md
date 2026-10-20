@@ -1,6 +1,16 @@
 # 独立审查报告整改状态（2026-10-20）
 
-原报告保留不改：`/Users/yangzhiwei/Downloads/ChemCompute-audit-20261016-independent/《Chem Compute 项目现状与独立审查报告》.md`。本记录对应源码整改与本机独立交付；工程测试和工具可调用均不等同于科学验收。
+## 当前结论与本机安装状态（2026-10-21 更新）
+
+**不能宣称原报告中的所有问题均已修复并验收完成。** 已定位代码缺陷已有整改和聚焦回归，但跨平台实机、真实 GROMACS 验收、在线 PostgreSQL、旧集成失败归因及尚未交付的科学能力仍未闭合；下表的边界属于未完成项，不能用代码存在、字段检查或工程测试取代。
+
+用户明确要求不在本机 Mac 注册此 MCP。已移除全局 `chem-compute` 注册、停止对应运行进程，并删除本轮新建的 `/Users/yangzhiwei/.local/share/chem-compute`（程序、环境、版本指针）及空的 `/Users/yangzhiwei/.local/share/chem-compute-evidence`。其他 Codex 配置字段逐项核对保持不变；源码、原报告、项目数据和历史验证凭据保留。后续开发、测试、升级不得自动在本机 Mac 注册或恢复安装，除非用户另行明确要求。
+
+卸载凭据：`/Users/yangzhiwei/.cache/chem-compute/developer-validation/TASK-0253/uninstall-20261020T160335Z/receipt.json`。CLI 读回为 `No MCP server named 'chem-compute' found.`；不要求用户重启来继续使用该服务。
+
+## 历史整改与验证记录
+
+原报告保留不改：`/Users/yangzhiwei/Downloads/ChemCompute-audit-20261016-independent/《Chem Compute 项目现状与独立审查报告》.md`。以下保留源码整改与历史独立安装验证；该安装现已按用户要求卸载，不能视为当前可用服务。工程测试和工具可调用均不等同于科学验收。
 
 | 报告问题 | 本次结果 | 尚未闭合的边界 |
 | --- | --- | --- |
@@ -22,6 +32,6 @@
 
 对应任务：结果正确性 `TASK-0247`（`8d8cc22`）、操作安全 `TASK-0248`（`7eaa45f`）、独立交付与日常指引 `TASK-0249`（`5ceff48`）、MD 日常分析 `TASK-0250`；完整流式与家族检查 `TASK-0251`；任务续接/取消/恢复 `TASK-0252`；独立交付/真实文件适配器 `TASK-0253`；统一输出保护/辅助语义 `TASK-0254`。验证事实见 `TEST_EVIDENCE.md` 的 `TEST-0857` 至 `TEST-0864`。
 
-验证边界：Gaussian 扩大旧集成集合存在 15 项失败，其中 2 项代表性失败已在整改前基线重现，其余未逐项完成基线归因。因此本记录仅主张所列聚焦回归和实际隔离验证结果，不声称全库测试通过、能力晋升或正式科学结果成立。用户 `.chem-compute/` 数据保持未触碰；正式副本已从干净提交 `7ed8127` 安装到仓库外，新建 Python 3.12 环境并按核心哈希锁安装；37 工具协议发现与安装副本命令行查询均通过。Codex 全局 `chem-compute` 配置已备份、注册并读回，原有其他字段保持；当前聊天尚未重新载入，因此不宣称本会话已发现新服务。
+验证边界：Gaussian 扩大旧集成集合存在 15 项失败，其中 2 项代表性失败已在整改前基线重现，其余未逐项完成基线归因。因此本记录仅主张所列聚焦回归和实际隔离验证结果，不声称全库测试通过、能力晋升或正式科学结果成立。用户 `.chem-compute/` 数据保持未触碰；历史验证时正式副本从干净提交 `7ed8127` 安装到仓库外，新建 Python 3.12 环境并按核心哈希锁安装；37 工具协议发现与安装副本命令行查询均通过。当时曾备份并注册 Codex 全局配置；该注册和独立副本现已卸载，当前状态以上方 2026-10-21 更新为准。
 
-正式交付证据：`/Users/yangzhiwei/.cache/chem-compute/developer-validation/TASK-0253/production-20261020/receipt.json`。固定入口 `/Users/yangzhiwei/.local/share/chem-compute/launch_active.py`；独立解释器 `/Users/yangzhiwei/.local/share/chem-compute/runtimes/audit-20261020/bin/python`；实际运行证据目录 `/Users/yangzhiwei/.local/share/chem-compute-evidence`。未设置真实项目/集群默认值。重新载入 Codex 后才可在新会话实际确认客户端发现；本轮不自动结束当前聊天。Windows/Linux 自动矩阵和在线 PostgreSQL 验收仍未运行，未扩展为科学生产能力承诺。
+正式交付证据：`/Users/yangzhiwei/.cache/chem-compute/developer-validation/TASK-0253/production-20261020/receipt.json`。当时使用的入口（现已删除）`/Users/yangzhiwei/.local/share/chem-compute/launch_active.py`；独立解释器 `/Users/yangzhiwei/.local/share/chem-compute/runtimes/audit-20261020/bin/python`；实际运行证据目录 `/Users/yangzhiwei/.local/share/chem-compute-evidence`。未设置真实项目/集群默认值。该服务已卸载，不再要求重新载入来验证发现，也不得自动恢复本机注册。Windows/Linux 自动矩阵和在线 PostgreSQL 验收仍未运行，未扩展为科学生产能力承诺。
