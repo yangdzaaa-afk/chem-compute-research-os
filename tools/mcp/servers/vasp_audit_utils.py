@@ -7,6 +7,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+from chem_compute_vasp.force_metrics import parse_force_metrics
+
 JsonDict = dict[str, Any]
 
 
@@ -489,45 +491,7 @@ def last_float(text: str, pattern: str) -> float | None:
 
 
 def parse_max_force(text: str) -> float | None:
-    max_force = None
-    in_force_block = False
-    for line in text.splitlines():
-        summary_match = re.search(
-            r"FORCES\s+max\s+atom\s+([+-]?(?:\d+\.\d+|\.\d+|\d+)(?:[Ee][+-]?\d+)?)",
-            line,
-            flags=re.I,
-        )
-        if summary_match:
-            try:
-                value = float(summary_match.group(1))
-            except ValueError:
-                continue
-            if not math.isfinite(value):
-                continue
-            max_force = value if max_force is None else max(max_force, value)
-            continue
-        if "TOTAL-FORCE" in line.upper():
-            in_force_block = True
-            continue
-        if not in_force_block:
-            continue
-        stripped = line.strip()
-        if not stripped:
-            in_force_block = False
-            continue
-        if set(stripped) <= {"-"}:
-            continue
-        values = [
-            float(match)
-            for match in re.findall(r"[+-]?(?:\d+\.\d+|\.\d+|\d+)(?:[Ee][+-]?\d+)?", line)
-        ]
-        if len(values) >= 6:
-            fx, fy, fz = values[3:6]
-            if not all(math.isfinite(value) for value in (fx, fy, fz)):
-                continue
-            norm = math.sqrt(fx * fx + fy * fy + fz * fz)
-            max_force = norm if max_force is None else max(max_force, norm)
-    return max_force
+    return parse_force_metrics(text)["max_force_ev_per_ang"]
 
 
 def int_or_none(value: str | None) -> int | None:

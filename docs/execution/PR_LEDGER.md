@@ -1,5 +1,7 @@
 # PR Ledger
 
+TASK-0255--0258: 日常 VASP 项目适配 G01--G10，涉及最终力解析、总并发和依赖、旧作业接管、集群内输入、新目录几何恢复、项目科学检查、阶段推进及显式 eV 自由能。TEST-0866 记录 149 项定向通过及真实隔离标记 43676/43677/43678；全包及既有 MD 测试残留失败如实保留。无真实 VASP 或 Cu/Ag 项目变更、Mac MCP 注册、科学默认静默变更或能力晋升。原生数组、后台守护和二进制检查点不在此入口支持范围；源代码和用户文档明确边界。
+
 TASK-0246: ordinary Codex computation through unified mode policy, scoped fresh-task VASP/Gaussian submission and automatic records; direct collection/analysis and consistent runbooks. TEST-0856 covers affected regressions and real isolated jobs 43599/43601. Preserves technical safety and controlled research governance. No scientific default, formal claim, capability promotion or global installed-copy replacement. Closeout: task/readiness/log/test/reuse records and daily-use capability boundary.
 
 TASK-0245: independent cross-platform MCP path repair. Changes: shared resolver/router/domain paths, project guards, portable installer, focused fixtures/regressions, and installation documentation. Validation: TEST-0855; current-source read-only SSH completed, no remote write or scientific execution. Compatibility: explicit per-computer configuration replaces historical audit/personal defaults; legacy explicit SSH variable accepted. No capability maturity change; Windows live installation pending. Closeout: TASK_LOG, TASK_REGISTRY, OSS_REUSE_LEDGER, TEST_EVIDENCE.

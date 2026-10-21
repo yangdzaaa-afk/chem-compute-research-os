@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import math
 import re
 from pathlib import Path
 from typing import Any
@@ -8,10 +7,14 @@ from xml.parsers import expat
 
 from chem_compute_core.log_stream import scan_text_log
 
+from chem_compute_vasp.force_metrics import ForceMetrics, poscar_free_mask
+
 JsonDict = dict[str, Any]
 
 
-def stream_outcar_summary(path: Path, buffer_bytes: int = 2_000_000) -> JsonDict:
+def stream_outcar_summary(
+    path: Path, buffer_bytes: int = 2_000_000, *, poscar_path: Path | None = None
+) -> JsonDict:
     summary: JsonDict = {
         "completed": False,
         "reached_required_accuracy": False,
@@ -22,12 +25,17 @@ def stream_outcar_summary(path: Path, buffer_bytes: int = 2_000_000) -> JsonDict
         "max_force_ev_per_ang": None,
     }
     tail = ""
-    in_force_block = False
-    force_seen = False
-    current_force = None
+    structure = poscar_path or path.parent / "POSCAR"
+    mask = None
+    try:
+        mask = poscar_free_mask(structure) if structure.is_file() else None
+    except (ValueError, IndexError, OSError) as exc:
+        summary["force_mask_warning"] = str(exc)
+    forces = ForceMetrics(mask)
 
     def consume(text: str) -> None:
-        nonlocal tail, in_force_block, force_seen, current_force
+        nonlocal tail
+        forces.consume(text)
         window = tail + text
         lower = window.lower()
         summary["completed"] |= (
@@ -45,30 +53,10 @@ def stream_outcar_summary(path: Path, buffer_bytes: int = 2_000_000) -> JsonDict
             energy = re.search(r"free\s+energy\s+TOTEN\s*=\s*([+\-\d.Ee]+)", line)
             if energy:
                 summary["total_energy_ev"] = float(energy[1])
-            if "TOTAL-FORCE" in line.upper():
-                in_force_block, force_seen, current_force = True, False, None
-                continue
-            if in_force_block:
-                parts = line.split()
-                if len(parts) == 6:
-                    try:
-                        values = [float(value) for value in parts]
-                    except ValueError:
-                        values = []
-                    if len(values) == 6 and all(math.isfinite(value) for value in values):
-                        norm = math.hypot(*values[3:])
-                        current_force = max(current_force or 0, norm)
-                        force_seen = True
-                        summary["max_force_ev_per_ang"] = current_force
-                        continue
-                if force_seen:
-                    in_force_block = False
-            force = re.search(r"FORCES\s+max\s+atom\s+([+\-\d.Ee]+)", line, re.I)
-            if force:
-                summary["max_force_ev_per_ang"] = float(force[1])
         tail = window[-512:]
 
     summary.update(scan_text_log(path, consume, buffer_bytes=buffer_bytes))
+    summary.update(forces.result())
     return summary
 
 

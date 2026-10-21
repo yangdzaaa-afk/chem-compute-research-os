@@ -6,6 +6,7 @@ import os
 import re
 from pathlib import Path, PurePosixPath
 
+from chem_compute_core.slurm_queue import validate_dependency
 from chem_mcp_shared import JsonDict, quote_linux, run_remote_process
 from daily_execution import submit_daily_script
 
@@ -48,6 +49,22 @@ def daily_vasp_submit(arguments: JsonDict) -> JsonDict:
         "side_effect_level": "P0_readonly",
     }
     blockers = result["blockers"]
+    launcher_name = arguments.get("launcher", "srun")
+    if launcher_name not in {"srun", "mpirun"}:
+        blockers.append("launcher_must_be_srun_or_mpirun")
+    if arguments.get("array") is not None or resources_array(arguments):
+        blockers.append("array_requires_independent_task_workdirs_use_project_batch")
+    dependency = str(arguments.get("scheduler_dependency") or arguments.get("dependency") or "")
+    if (
+        arguments.get("scheduler_dependency")
+        and arguments.get("dependency")
+        and arguments["scheduler_dependency"] != arguments["dependency"]
+    ):
+        blockers.append("scheduler_dependency_conflicting_aliases")
+    try:
+        validate_dependency(dependency)
+    except ValueError as exc:
+        blockers.append(str(exc))
     target = str(arguments.get("target") or "").strip()
     workdir = str(arguments.get("workdir") or "")
     root = str(arguments.get("remote_root") or os.environ.get("CHEM_REMOTE_PROJECT_ROOT") or "")
@@ -137,6 +154,10 @@ def daily_vasp_submit(arguments: JsonDict) -> JsonDict:
     if not dry_run and authorization.get("status") != "authorized":
         blockers.extend(authorization.get("blockers") or ["authorization_ticket_required"])
         return result
+    maximum_nodes = (authorization.get("resource_limits") or {}).get("max_concurrent_nodes")
+    if maximum_nodes is not None and resources["nodes"] > maximum_nodes:
+        blockers.append("project_concurrency_budget_exceeded")
+        return result
     inputs = vasp.vasp_validate_input_set(checked)
     result["input_set"] = inputs
     if inputs.get("status") != "ok" or (inputs.get("remote") or {}).get("status") != "ok":
@@ -146,6 +167,20 @@ def daily_vasp_submit(arguments: JsonDict) -> JsonDict:
     if not inputs.get("snapshot_workdir") or not snapshot.is_dir():
         blockers.append("input_snapshot_missing")
         return result
+    if arguments.get("scientific_spec"):
+        from chem_compute_vasp.daily_science import compare_geometry_text
+
+        spec = arguments["scientific_spec"]
+        parent = Path(spec.get("parent_path") or snapshot / "POSCAR").resolve()
+        project = Path(str(arguments.get("project_root") or snapshot)).resolve()
+        if not parent.is_relative_to(project) and parent != (snapshot / "POSCAR").resolve():
+            blockers.append("scientific_parent_outside_project")
+        else:
+            scientific = compare_geometry_text(
+                parent.read_text(), (snapshot / "POSCAR").read_text(), spec
+            )
+            result["project_geometry_check"] = scientific
+            blockers.extend(scientific["blockers"])
     metadata = {str(row.get("name")): row for row in (inputs.get("remote") or {}).get("files", [])}
     if any((metadata.get(name) or {}).get("exists") for name in _NO_OVERWRITE):
         blockers.append("existing_outputs_require_new_workdir")
@@ -217,7 +252,7 @@ def daily_vasp_submit(arguments: JsonDict) -> JsonDict:
             and (not whitelist or str(node["node"]) in whitelist)
             and not any(
                 state in str(node.get("state") or "").lower()
-                for state in ("down", "drain", "fail", "alloc", "unknown")
+                for state in ("down", "drain", "fail", "unknown", "maint")
             )
             and int(node.get("cpus") or 0) * resources["nodes"] >= resources["ntasks"]
             and partition in (node.get("eligible_partitions") or node.get("partitions") or [])
@@ -226,6 +261,13 @@ def daily_vasp_submit(arguments: JsonDict) -> JsonDict:
     selected = sorted({str(node["node"]) for node in candidates})[: resources["nodes"]]
     if len(selected) != resources["nodes"]:
         blockers.append("no_nodes_satisfy_explicit_resources")
+    excluded = sorted(
+        {
+            str(node["node"])
+            for node in nodes
+            if whitelist and str(node.get("node")) not in whitelist
+        }
+    )
     node_list = ",".join(selected)
     runtime = vasp.build_vasp_submit_runtime(checked, {"cpus": resources["ntasks"]}, family=family)
     script = vasp.render_vasp_slurm_script(
@@ -239,9 +281,28 @@ def daily_vasp_submit(arguments: JsonDict) -> JsonDict:
     )
     # Keep arbitrary workdir characters out of SBATCH directives; pass cwd as an argument.
     script = (
-        "\n".join(line for line in script.splitlines() if not line.startswith("#SBATCH --chdir="))
+        "\n".join(
+            line
+            for line in script.splitlines()
+            if not line.startswith(("#SBATCH --chdir=", "#SBATCH --nodelist="))
+        )
         + "\n"
     )
+    if excluded:
+        script = script.replace(
+            "set -euo pipefail\n", f"#SBATCH --exclude={','.join(excluded)}\nset -euo pipefail\n", 1
+        )
+    if whitelist and not whitelist.issubset({str(node.get("node")) for node in nodes}):
+        blockers.append("authorized_nodes_missing_from_scheduler_snapshot")
+    if any(not re.fullmatch(r"[A-Za-z0-9_.-]+", node) for node in excluded):
+        blockers.append("scheduler_node_name_invalid")
+    script = script.replace("set -euo pipefail\n", "#SBATCH --exclusive\nset -euo pipefail\n", 1)
+    if dependency:
+        script = script.replace(
+            "set -euo pipefail\n",
+            f"#SBATCH --dependency={dependency}\n#SBATCH --kill-on-invalid-dep=yes\nset -euo pipefail\n",
+            1,
+        )
     if not module:
         script = script.replace("module load __none__\n", "")
     if resources.get("mem"):
@@ -251,7 +312,13 @@ def daily_vasp_submit(arguments: JsonDict) -> JsonDict:
     mpi_setup = ""
     if mpi_library:
         mpi_setup = f"test -f {quote_linux(mpi_library)}\nexport I_MPI_PMI_LIBRARY={quote_linux(mpi_library)}\n"
-    launcher = "srun" + (f" --mpi={quote_linux(mpi_type)}" if mpi_type else "")
+    launcher = (
+        "mpirun -np " + str(resources["ntasks"])
+        if launcher_name == "mpirun"
+        else "srun" + (f" --mpi={quote_linux(mpi_type)}" if mpi_type else "")
+    )
+    if launcher_name == "mpirun" and mpi_type:
+        blockers.append("mpi_type_only_supported_with_srun")
     script = script.replace(f"srun {executable}\n", f"{mpi_setup}{launcher} {executable}\n")
     result.update(
         {
@@ -279,6 +346,15 @@ def daily_vasp_submit(arguments: JsonDict) -> JsonDict:
             protected_outputs=list(_NO_OVERWRITE),
             timeout_seconds=int(arguments.get("timeout_seconds") or 120),
             executor=run_remote_process,
+            maximum_project_nodes=(authorization.get("resource_limits") or {}).get(
+                "max_concurrent_nodes"
+            ),
+            requested_nodes=resources["nodes"],
+            scheduler_dependency=dependency,
         )
     )
     return result
+
+
+def resources_array(arguments: JsonDict) -> bool:
+    return any(key in (arguments.get("resources") or {}) for key in ("array", "dependency"))

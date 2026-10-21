@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import math
 import os
 import subprocess
 import sys
@@ -244,7 +245,9 @@ def test_vasp_parse_max_force_uses_total_force_force_columns_only() -> None:
         ]
     )
 
-    expected = 0.7071067811865476
+    # The final complete ionic block is the current force, not the historic peak.
+    outcar_text += "\n"
+    expected = math.hypot(0.1, 0.2, 0.3)
     assert vasp.parse_max_force(outcar_text) == expected
     assert vasp_audit_utils.parse_max_force(outcar_text) == expected
 

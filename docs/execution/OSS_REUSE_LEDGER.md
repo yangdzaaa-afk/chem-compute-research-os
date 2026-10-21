@@ -1,5 +1,7 @@
 # OSS Reuse Ledger
 
+TASK-0255--0258 (2026-10-21): reviewed official Slurm sbatch dependencies, arrays, node/exclude semantics (https://slurm.schedmd.com/sbatch.html) and ASE public thermochemistry API (https://ase-lib.org/ase/thermochemistry/thermochemistry.html). Selected existing daily lease/executor/file guards, Slurm afterany/afterok under a project lock, and already-declared optional ASE (LGPL-2.1-or-later) for POSCAR/PBC constraints and HarmonicThermo. No new framework, service or dependency declaration. Array-style batches use separate task directories/jobs with a shared project node budget; raw single-workdir arrays are rejected. Base log parsing remains standard-library only. No third-party source copied.
+
 TASK-0247 (2026-10-20): searched cclib Gaussian parser/scanenergies/ONIOM and reviewed official sources https://github.com/cclib/cclib/blob/master/cclib/parser/gaussianparser.py and https://cclib.github.io/changelog.html plus https://gaussian.com/keywords/. Retain the existing optional cclib bridge; parsing support is not family scientific acceptance. Selected conservative source gates and standard-library bounded head/tail I/O, with explicit incomplete-evidence blocking. No new dependency, copied source, license obligation, legacy inspection or method defaults.
 
 Every non-trivial implementation must record an open-source reuse check here.

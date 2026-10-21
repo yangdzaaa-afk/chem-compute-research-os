@@ -277,7 +277,7 @@ def test_daily_vasp_multi_node_preserves_explicit_resources(daily, monkeypatch) 
     assert result["status"] == "planned", result
     assert "#SBATCH --nodes=2" in result["slurm_script"]
     assert "#SBATCH --ntasks=4" in result["slurm_script"]
-    assert "#SBATCH --nodelist=node-a,node-b" in result["slurm_script"]
+    assert "#SBATCH --nodelist=" not in result["slurm_script"]
 
 
 def test_daily_vasp_configures_mpi_after_module_load(daily):

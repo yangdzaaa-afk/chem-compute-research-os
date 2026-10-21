@@ -2046,7 +2046,10 @@ def compute_router_tools() -> list[ToolSpec]:
                 },
             ),
         ),
-        *project_task_tools(run_remote_process),
+        *project_task_tools(
+            run_remote_process,
+            facade={"prepare": chem_compute_project_prepare, "submit": chem_compute_project_submit},
+        ),
         ToolSpec(
             name="chem_compute_project_prepare",
             description=(
@@ -2071,6 +2074,9 @@ def compute_router_tools() -> list[ToolSpec]:
                     "input_file": {"type": "string"},
                     "mpi_library": {"type": "string"},
                     "mpi_type": {"type": "string"},
+                    "launcher": {"type": "string", "enum": ["srun", "mpirun"]},
+                    "remote_input_sources": {"type": "object"},
+                    "scientific_spec": {"type": "object"},
                     "tpr_path": {"type": "string"},
                     "deffnm": {"type": "string"},
                     "job_name": {"type": "string"},
@@ -2180,6 +2186,10 @@ def compute_router_tools() -> list[ToolSpec]:
                     "input_file": {"type": "string"},
                     "mpi_library": {"type": "string"},
                     "mpi_type": {"type": "string"},
+                    "launcher": {"type": "string", "enum": ["srun", "mpirun"]},
+                    "scheduler_dependency": {"type": "string"},
+                    "authorized_nodes": {"type": "array", "items": {"type": "string"}},
+                    "scientific_spec": {"type": "object"},
                     "tpr_path": {"type": "string"},
                     "deffnm": {"type": "string"},
                     "job_name": {"type": "string"},
@@ -3048,6 +3058,20 @@ def chem_compute_real_run_plan(arguments: JsonDict) -> JsonDict:
                 for action in ("prepare", "submit", "status", "collect", "analyze")
             ],
             "authorization": "Reuse the project lease for remote writes; internal tickets and records are automatic.",
+            **(
+                {
+                    "daily_project_tools": {
+                        "route": "chem_compute_project_route",
+                        "existing_job": "chem_compute_project_adopt",
+                        "independent_tasks": "chem_compute_project_batch",
+                        "scientific_check": "chem_compute_project_vasp_assess",
+                        "next_stage": "chem_compute_project_advance",
+                        "free_energy_ev": "chem_compute_project_free_energy",
+                    }
+                }
+                if engine == "vasp"
+                else {}
+            ),
             "warnings": [
                 "Plan describes available project entrypoints; backend and task-family checks still determine which operations are implemented."
             ],
@@ -4438,6 +4462,25 @@ def _project_facade_vasp_prepare(
     target: str | None,
 ) -> tuple[JsonDict, JsonDict, JsonDict | None]:
     """Run optional local input preparation, staging, readback, then preflight."""
+
+    if backend != "local" and arguments.get("remote_input_sources"):
+        from project_vasp import stage_remote_inputs
+        from servers.vasp_daily import daily_vasp_submit
+
+        staged = stage_remote_inputs(
+            {**arguments, "project_root": str(project_root)}, run_remote_process
+        )
+        info = {
+            "remote_staging": staged,
+            "readback_verified": staged.get("readback_verified", False),
+        }
+        if arguments.get("execute") is not True or not staged.get("readback_verified"):
+            return staged, info, None
+        checked = daily_vasp_submit(
+            {**arguments, "workdir": arguments["remote_workdir"], "dry_run": True}
+        )
+        info["submission_preflight"] = checked
+        return checked, info, None
 
     nested_preflight = (
         dict(arguments.get("preflight_arguments"))

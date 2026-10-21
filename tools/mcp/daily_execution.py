@@ -96,6 +96,9 @@ def submit_daily_script(
     protected_symlink_paths: tuple[str, ...] = (),
     timeout_seconds: int,
     executor: Callable[..., JsonDict],
+    maximum_project_nodes: int | None = None,
+    requested_nodes: int = 1,
+    scheduler_dependency: str = "",
 ) -> JsonDict:
     """Atomically reserve a fresh workdir and submit without replacing any output."""
     input_guard = [
@@ -122,10 +125,22 @@ def submit_daily_script(
     if "set -euo pipefail\n" not in script:
         raise ValueError("daily submission script lacks the startup guard marker")
     script = script.replace("set -euo pipefail\n", startup, 1)
+    from chem_compute_core.slurm_queue import project_queue_guard, validate_dependency
+
+    validate_dependency(scheduler_dependency)
+    queue_guard = (
+        project_queue_guard(remote_root, maximum_project_nodes, requested_nodes)
+        if maximum_project_nodes is not None
+        else ["project_dependency=''"]
+    )
     guard = [
         *input_guard,
+        *queue_guard,
+        f"dependency={quote_linux(scheduler_dependency)}",
+        'if test -n "$project_dependency"; then dependency="${dependency:+$dependency,}$project_dependency"; fi',
+        'sbatch_args=(--parsable --chdir="$path"); if test -n "$dependency"; then sbatch_args+=("--dependency=$dependency" "--kill-on-invalid-dep=yes"); fi',
         "mkdir -- .chem-compute-daily-submit.lock || { echo SUBMISSION_ALREADY_ATTEMPTED >&2; exit 65; }",
-        f'job=$(printf %s {quote_linux(script)} | sbatch --parsable --chdir="$path")',
+        f'job=$(printf %s {quote_linux(script)} | sbatch "${{sbatch_args[@]}}")',
         'printf "%s\\n" "$job" > .chem-compute-daily-submit.lock/job-id',
         'printf "%s\\n" "$job"',
     ]

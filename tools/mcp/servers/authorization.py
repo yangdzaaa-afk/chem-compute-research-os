@@ -162,6 +162,7 @@ def project_lease_schema() -> dict[str, object]:
         "remote_root": {"type": "string"},
         "engines": {"type": "array", "items": {"type": "string"}},
         "resource_budget": {"type": "string"},
+        "max_concurrent_nodes": {"type": "integer", "minimum": 1},
         "walltime_budget": {"type": "string"},
         "allowed_operations": {"type": "array", "items": {"type": "string"}},
         "expected_artifacts": {"type": "array", "items": {"type": "string"}},
@@ -414,6 +415,11 @@ def authorization_create_project_lease(arguments: JsonDict) -> JsonDict:
         raise AuthorizationTicketRootPolicyError("project_lease_ttl_invalid")
     target = str(arguments["target"]).strip()
     resource_budget = str(arguments["resource_budget"]).strip()
+    maximum_project_nodes = arguments.get("max_concurrent_nodes")
+    if maximum_project_nodes is not None and (
+        type(maximum_project_nodes) is not int or maximum_project_nodes < 1
+    ):
+        raise AuthorizationTicketRootPolicyError("project_concurrency_budget_invalid")
     walltime_budget = str(arguments["walltime_budget"]).strip()
     if not target or not resource_budget or not walltime_budget:
         raise AuthorizationTicketRootPolicyError("project_lease_invalid")
@@ -440,6 +446,7 @@ def authorization_create_project_lease(arguments: JsonDict) -> JsonDict:
         "remote_root": optional_string(arguments.get("remote_root")),
         "engines": engines,
         "resource_budget": resource_budget,
+        "max_concurrent_nodes": maximum_project_nodes,
         "walltime_budget": walltime_budget,
         "allowed_operations": operations,
         "expected_artifacts": [str(item) for item in arguments.get("expected_artifacts") or []],
@@ -755,6 +762,7 @@ def issue_project_operation_ticket(
             "operator": lease.get("operator") or "codex",
             "target": target or lease.get("target"),
             "resource_budget": lease.get("resource_budget"),
+            "max_concurrent_nodes": lease.get("max_concurrent_nodes"),
             "walltime_budget": lease.get("walltime_budget"),
             "allowed_commands": sorted(
                 set([*command_map.get(operation, []), action, *exact_commands])
@@ -1385,6 +1393,9 @@ def evaluate_resource_scope(ticket: JsonDict, resources: JsonDict) -> JsonDict:
         ]
     )
     limits = {
+        "max_concurrent_nodes": positive_int(ticket.get("max_concurrent_nodes"))
+        or parse_int_limit(budget_text, ["max_concurrent_nodes", "max_project_nodes"])
+        or parse_int_limit(budget_text, ["max_nodes", "nodes"]),
         "nodes": parse_int_limit(budget_text, ["max_nodes", "nodes"]),
         "ntasks": parse_int_limit(budget_text, ["max_ntasks", "ntasks", "tasks", "cores", "cpus"]),
         "walltime_seconds": (

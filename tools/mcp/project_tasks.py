@@ -41,6 +41,12 @@ CONTEXT_FIELDS = (
     "lease_id",
     "mpi_type",
     "mpi_library",
+    "launcher",
+    "scheduler_dependency",
+    "authorized_nodes",
+    "scientific_spec",
+    "remote_input_sources",
+    "restart_files",
 )
 IDENTITY_FIELDS = ("engine", "target", "remote_workdir")
 
@@ -124,6 +130,11 @@ def save_task_event(arguments: JsonDict, *, action: str, result: JsonDict) -> st
         "status": result.get("status", "unknown"),
         "context": context,
         "job_ids": job_ids,
+        "scheduler_terminal_confirmed": bool(
+            result.get(
+                "scheduler_terminal_confirmed", previous.get("scheduler_terminal_confirmed", False)
+            )
+        ),
         "submission_uncertain": bool(result.get("submission_uncertain", False)),
         "input_identity": identity,
     }
@@ -263,7 +274,7 @@ def project_task_call(handler):
     return tracked
 
 
-def project_task_tools(executor):
+def project_task_tools(executor, *, facade=None):
     from chem_compute_core.file_output import write_new_bytes
     from chem_mcp_shared import ToolSpec, object_schema, quote_linux
     from servers.authorization import (
@@ -317,6 +328,15 @@ def project_task_tools(executor):
                 'printf "LOCK_JOB="; head -c 128 -- "$path/.chem-compute-daily-submit.lock/job-id"; printf "\\n"; fi',
             ]
         )
+        indexed_jobs = [str(job) for job in record.get("job_ids", [])]
+        if indexed_jobs and all(re.fullmatch(r"\d+(?:_\d+)?", job) for job in indexed_jobs):
+            command += "\n" + "\n".join(
+                [
+                    f"if accounting=$(sacct -n -P -j {','.join(indexed_jobs)} --format=JobIDRaw,State,ExitCode); then",
+                    "printf '%s\\n' \"$accounting\" | sed 's/^/ACCOUNT|/'",
+                    "else echo ACCOUNTING_UNAVAILABLE; fi",
+                ]
+            )
         if arguments.get("execute") is not True:
             return {"status": "planned", "remote_command": command, "retry_permitted": False}
         execution = executor(
@@ -328,10 +348,15 @@ def project_task_tools(executor):
             expected_outputs=[],
         )
         matches = []
+        accounting = {}
         actual = None
         for line in str(execution.get("stdout") or "").splitlines():
             if line.startswith("WORKDIR="):
                 actual = line.removeprefix("WORKDIR=")
+            elif line.startswith("ACCOUNT|"):
+                fields = line.split("|")
+                if len(fields) >= 4 and fields[1] in indexed_jobs:
+                    accounting[fields[1]] = {"state": fields[2], "exit_code": fields[3]}
             elif "|" in line:
                 job, wd = line.split("|", 1)
                 if wd == actual and re.fullmatch(r"\d+(?:_\d+)?", job):
@@ -341,10 +366,27 @@ def project_task_tools(executor):
             "execution": execution,
             "job_ids": matches or record.get("job_ids", []),
             "matching_active_job_ids": matches,
+            "accounting": accounting,
+            "scheduler_terminal_confirmed": bool(indexed_jobs)
+            and all(
+                accounting.get(job, {}).get("state", "").split(" ", 1)[0]
+                in {
+                    "COMPLETED",
+                    "FAILED",
+                    "CANCELLED",
+                    "TIMEOUT",
+                    "NODE_FAIL",
+                    "OUT_OF_MEMORY",
+                    "PREEMPTED",
+                    "BOOT_FAIL",
+                    "DEADLINE",
+                }
+                for job in indexed_jobs
+            ),
             "retry_permitted": False,
             "submission_uncertain": not bool(matches or record.get("job_ids")),
         }
-        if matches:
+        if matches or accounting:
             save_task_event(arguments, action="reconcile", result=result)
         return result
 
@@ -436,6 +478,10 @@ def project_task_tools(executor):
         source, record = hydrate_task(arguments)
         if not record:
             return blocked("task_record_missing")
+        if arguments.get("recovery_mode", "original") != "original":
+            from project_vasp import recover_remote_geometry
+
+            return recover_remote_geometry(arguments, source, record, executor)
         new_id = str(arguments.get("new_task_id") or "")
         if new_id == record["task_id"]:
             return blocked("new_task_identity_required")
@@ -537,7 +583,10 @@ def project_task_tools(executor):
         "remote_root": {"type": "string"},
         "remote_workdir": {"type": "string"},
     }
+    from project_vasp import project_vasp_tools
+
     return [
+        *project_vasp_tools(executor, facade=facade),
         ToolSpec(
             "chem_compute_project_tasks",
             "List recent durable project tasks; history does not grant authority.",
@@ -569,6 +618,7 @@ def project_task_tools(executor):
                     **common,
                     "new_task_id": {"type": "string"},
                     "new_remote_workdir": {"type": "string"},
+                    "recovery_mode": {"type": "string", "enum": ["original", "final_geometry"]},
                 },
                 required=["task_id", "new_task_id"],
             ),

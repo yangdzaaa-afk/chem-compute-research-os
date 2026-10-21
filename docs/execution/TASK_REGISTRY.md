@@ -1,5 +1,14 @@
 # Task Registry
 
+## Daily VASP Project Usability
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0255 | G03/G04: final complete force blocks and selective-direction metrics | codex | completed | L2_capability_slice | `readiness/TASK-0255-0258.md`; TEST-0866, final force/parser regressions pass; unsupported mixed/skew masks explicitly unavailable |
+| TASK-0256 | G01/G02/G05/G08: queued scheduling, project concurrency and explicit launch configuration | codex | completed | L2_capability_slice | TEST-0866; busy-node, scheduler negatives and isolated Slurm jobs 43676/43677/43678 pass; no VASP product run |
+| TASK-0257 | G06/G08/G10: adopt existing jobs, restart branches and remote-only input preparation | codex | completed | L2_capability_slice | TEST-0866; owner/path/ticket tests, remote input hash readback and live terminal-job adoption; geometry restart only, no binary electronic checkpoints |
+| TASK-0258 | G02/G07/G09/G10: project scientific checks, stage progression and free-energy components | codex | completed | L2_capability_slice | TEST-0866; failed-gate, next-stage and explicit frequency/eV regressions pass; active-session bounded progression, no background service or scientific promotion |
+
 ## TASK-0251 Complete audit result evidence
 
 | Task ID | Objective | Owner | Status | Level | Required reading and verification |

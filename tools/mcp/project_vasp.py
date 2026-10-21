@@ -1,0 +1,662 @@
+"""Daily project VASP operations composed over the existing lease and executor."""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import re
+import uuid
+from pathlib import Path, PurePosixPath
+
+from chem_mcp_shared import ToolSpec, object_schema, quote_linux
+from servers.authorization import (
+    authorization_record_execution,
+    configured_authorization_context,
+    issue_project_operation_ticket,
+    project_authorization_scope,
+)
+
+INPUTS = ("INCAR", "POSCAR", "KPOINTS", "POTCAR")
+
+
+def scoped_paths(arguments, *paths):
+    root = str(arguments.get("remote_root") or "")
+    target = str(arguments.get("target") or "")
+    if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.@-]*", target):
+        raise ValueError("explicit_remote_target_required")
+    if not root.startswith("/") or root == "/" or ".." in PurePosixPath(root).parts:
+        raise ValueError("remote_root_invalid")
+    for path in paths:
+        if (
+            not str(path).startswith(root.rstrip("/") + "/")
+            or any(c in str(path) for c in "\x00\n\r")
+            or ".." in PurePosixPath(path).parts
+        ):
+            raise ValueError("remote_path_outside_project")
+    return root
+
+
+def mutation(arguments, executor, command, *, paths, operation="prepare"):
+    """Reuse project permission and log before calling the existing transport."""
+    with project_authorization_scope(arguments.get("project_root")):
+        ticket = issue_project_operation_ticket(
+            arguments,
+            action="daily_vasp_prepare",
+            engine="vasp",
+            operation=operation,
+            target=arguments["target"],
+            remote_paths=paths,
+            command_candidates=["daily_vasp_prepare"],
+        )
+        if ticket.get("status") != "authorized":
+            return ticket
+        record = dict(
+            ticket_path=ticket["ticket_path"],
+            target=arguments["target"],
+            run_id="prepare." + uuid.uuid4().hex,
+            command="daily_vasp_prepare",
+        )
+        started = authorization_record_execution({**record, "status": "started"})
+        if started.get("status") != "ok":
+            return started
+        result = executor(
+            target=arguments["target"],
+            remote_command="bash -lc " + quote_linux(command),
+            timeout_seconds=120,
+            tool_id="daily_vasp_prepare",
+            side_effect_level="P4_remote_write",
+        )
+        result["execution_record"] = authorization_record_execution(
+            {**record, "status": result["status"]}
+        )
+        return result
+
+
+def stage_remote_inputs(arguments, executor):
+    workdir = str(arguments.get("remote_workdir") or "")
+    sources = dict(arguments.get("remote_input_sources") or {})
+    if set(sources) - set(INPUTS):
+        raise ValueError("remote_input_name_invalid")
+    root = scoped_paths(arguments, workdir, *sources.values())
+    context = configured_authorization_context(arguments)
+    project = Path(context["project_root"])
+    local = Path(
+        arguments.get("local_bundle_dir")
+        or arguments.get("workdir")
+        or project / arguments["task_id"]
+    ).resolve()
+    if not local.is_relative_to(project):
+        raise ValueError("local_input_outside_project")
+    checks, writes = [], []
+    for name in INPUTS:
+        if name in sources:
+            source = str(sources[name])
+            checks.extend(
+                [
+                    f"source=$(readlink -f -- {quote_linux(source)})",
+                    'case "$source" in "$root"/*) ;; *) exit 64;; esac',
+                    f'test ! -L {quote_linux(source)}; test -s "$source"',
+                    f"hash_{name}=$(sha256sum -- \"$source\" | cut -d ' ' -f 1)",
+                ]
+            )
+            expected = (arguments.get("expected_remote_hashes") or {}).get(name)
+            if expected:
+                if not re.fullmatch(r"[a-f0-9]{64}", expected):
+                    raise ValueError("expected_remote_hash_invalid")
+                checks.append(f'test "$hash_{name}" = {quote_linux(expected)}')
+            writes.extend(
+                [
+                    f"cp -- {quote_linux(source)} {quote_linux(workdir + '/' + name)}",
+                    f"printf '%s  %s\\n' \"$hash_{name}\" {quote_linux(workdir + '/' + name)} | sha256sum --status -c -",
+                ]
+            )
+        else:
+            path = local / name
+            if path.is_symlink() or not path.is_file() or path.stat().st_size > 8_000_000:
+                raise ValueError("local_input_missing_or_unsafe:" + name)
+            data = path.read_bytes()
+            encoded = base64.b64encode(data).decode("ascii")
+            writes.extend(
+                [
+                    f"printf %s {quote_linux(encoded)} | base64 --decode > {quote_linux(workdir + '/' + name)}",
+                    f"printf '%s  %s\\n' {hashlib.sha256(data).hexdigest()} {quote_linux(workdir + '/' + name)} | sha256sum --status -c -",
+                ]
+            )
+    command = "\n".join(
+        [
+            "set -euo pipefail",
+            f"root=$(readlink -f -- {quote_linux(root)})",
+            f"path=$(readlink -m -- {quote_linux(workdir)})",
+            'case "$path" in "$root"/*) ;; *) exit 64;; esac',
+            *checks,
+            f"mkdir -- {quote_linux(workdir)}",
+            *writes,
+            f"cd -- {quote_linux(workdir)}",
+            "sha256sum -- INCAR POSCAR KPOINTS POTCAR",
+        ]
+    )
+    if arguments.get("execute") is not True:
+        return {"status": "planned", "remote_command": command, "readback_verified": False}
+    execution = mutation(arguments, executor, command, paths=[workdir, *sources.values()])
+    hashes = {}
+    for line in str(execution.get("stdout") or "").splitlines():
+        match = re.fullmatch(r"([a-f0-9]{64})  (INCAR|POSCAR|KPOINTS|POTCAR)", line)
+        if match:
+            hashes[match[2]] = {"sha256": match[1]}
+    verified = execution.get("status") == "completed" and set(hashes) == set(INPUTS)
+    return {
+        "status": "prepared" if verified else "blocked",
+        "execution": execution,
+        "input_identity": hashes,
+        "readback_verified": verified,
+        "blockers": [] if verified else ["remote_input_staging_not_verified"],
+        "workdir": str(local),
+        "remote_workdir": workdir,
+    }
+
+
+def recover_remote_geometry(arguments, source, record, executor):
+    from project_tasks import latest_task, save_task_event, task_directory
+
+    if arguments.get("recovery_mode") != "final_geometry" or source.get("engine") != "vasp":
+        raise ValueError("recovery_mode_unsupported")
+    new_id = str(arguments.get("new_task_id") or "")
+    task_directory({**source, "task_id": new_id})
+    if new_id == record["task_id"] or latest_task({**source, "task_id": new_id}):
+        raise ValueError("new_task_identity_required")
+    old = str(source["remote_workdir"])
+    new = str(arguments.get("new_remote_workdir") or "")
+    scoped_paths(source, old, new)
+    if new == old:
+        raise ValueError("new_remote_workdir_required")
+    # Source geometry must be parsed and species/count/cell compared before copy.
+    from servers import vasp
+
+    snapshot = vasp.vasp_validate_input_set({**source, "backend": "remote", "workdir": old})
+    if snapshot.get("status") != "ok":
+        return snapshot
+    root = str(source["remote_root"])
+    contcar = old + "/CONTCAR"
+    read_command = "\n".join(
+        [
+            "set -euo pipefail",
+            f"root=$(readlink -f -- {quote_linux(root)})",
+            f"path=$(readlink -f -- {quote_linux(contcar)})",
+            'case "$path" in "$root"/*) ;; *) exit 64;; esac',
+            f'test ! -L {quote_linux(contcar)}; test -s "$path"',
+            'test "$(stat -c %s -- "$path")" -le 8000000',
+            'before=$(sha256sum -- "$path")',
+            'base64 -- "$path"',
+            'test "$before" = "$(sha256sum -- "$path")"',
+        ]
+    )
+    observation = executor(
+        target=source["target"],
+        remote_command="bash -lc " + quote_linux(read_command),
+        timeout_seconds=30,
+        tool_id="read_contcar",
+        side_effect_level="P3_remote_probe",
+    )
+    if observation.get("status") != "completed":
+        return {"status": "blocked", "blockers": ["restart_geometry_read_failed"]}
+    data = base64.b64decode(str(observation.get("stdout") or ""), validate=False)
+    from chem_compute_vasp.daily_science import compare_geometry_text
+
+    reference = (Path(snapshot["snapshot_workdir"]) / "POSCAR").read_text()
+    from chem_compute_vasp.daily_science import incar_values
+
+    incar = incar_values((Path(snapshot["snapshot_workdir"]) / "INCAR").read_text())
+    if incar.get("ISTART", "0") != "0" or incar.get("ICHARG", "2") != "2":
+        raise ValueError("geometry_restart_requires_explicit_fresh_electronic_start")
+    geometry = compare_geometry_text(
+        reference, data.decode("utf-8"), source.get("scientific_spec") or {}
+    )
+    if geometry["blockers"]:
+        return {"status": "blocked", "blockers": geometry["blockers"], "geometry": geometry}
+    next_args = {
+        **source,
+        **arguments,
+        "task_id": new_id,
+        "remote_workdir": new,
+        "workdir": str(Path(source["project_root"]) / new_id),
+        "local_bundle_dir": str(Path(source["project_root"]) / new_id),
+        "remote_input_sources": {
+            name: old + "/" + ("CONTCAR" if name == "POSCAR" else name) for name in INPUTS
+        },
+        "expected_remote_hashes": {"POSCAR": hashlib.sha256(data).hexdigest()},
+    }
+    result = stage_remote_inputs(next_args, executor)
+    if result.get("readback_verified"):
+        result["task_id"] = new_id
+        result["submission_performed"] = False
+        result["task_record_path"] = save_task_event(
+            next_args, action="recover_inputs", result={**result, "job_ids": []}
+        )
+    return result
+
+
+def project_vasp_tools(executor, *, facade=None):
+    from project_tasks import hydrate_task, latest_task, save_task_event, task_directory
+
+    def adopt(arguments):
+        job = str(arguments.get("job_id") or "")
+        if not re.fullmatch(r"\d+(?:_\d+)?", job):
+            raise ValueError("concrete_job_id_required")
+        task_directory(arguments)
+        if latest_task(arguments):
+            raise ValueError("task_record_already_exists")
+        workdir = str(arguments.get("remote_workdir") or "")
+        root = scoped_paths(arguments, workdir)
+        command = "\n".join(
+            [
+                "set -euo pipefail",
+                f"root=$(readlink -f -- {quote_linux(root)})",
+                f"path=$(readlink -f -- {quote_linux(workdir)})",
+                'test -d "$path"',
+                'case "$path" in "$root"/*) ;; *) exit 64;; esac',
+                f"if ! rows=$(squeue --noheader --array --jobs={job} --format='%i|%u|%Z|%T'); then rows=''; fi",
+                f'if test -z "$rows"; then rows=$(sacct -n -P -j {job} --format=JobIDRaw,User,WorkDir,State); fi',
+                'printf "OWNER=%s\\nWORKDIR=%s\\n%s\\n" "$(id -un)" "$path" "$rows"',
+            ]
+        )
+        if arguments.get("execute") is not True:
+            return {"status": "planned", "remote_command": command}
+        observed = executor(
+            target=arguments["target"],
+            remote_command="bash -lc " + quote_linux(command),
+            timeout_seconds=30,
+            tool_id="squeue",
+            side_effect_level="P3_remote_probe",
+        )
+        lines = str(observed.get("stdout") or "").splitlines()
+        owner = next((line[6:] for line in lines if line.startswith("OWNER=")), None)
+        path = next((line[8:] for line in lines if line.startswith("WORKDIR=")), None)
+        matches = [line.rstrip("|").split("|") for line in lines if line.split("|")[0] == job]
+        if (
+            observed.get("status") != "completed"
+            or not owner
+            or path != workdir
+            or len(matches) != 1
+            or matches[0][1:3] != [owner, path]
+        ):
+            return {
+                "status": "blocked",
+                "blockers": ["job_owner_or_workdir_not_verified"],
+                "execution": observed,
+            }
+        result = {
+            "status": "adopted",
+            "job_id": job,
+            "scheduler_state": matches[0][3],
+            "scheduler_terminal_confirmed": matches[0][3].split(" ", 1)[0]
+            in {
+                "COMPLETED",
+                "FAILED",
+                "CANCELLED",
+                "TIMEOUT",
+                "NODE_FAIL",
+                "OUT_OF_MEMORY",
+                "PREEMPTED",
+                "BOOT_FAIL",
+                "DEADLINE",
+            },
+            "history_is_authorization": False,
+        }
+        result["task_record_path"] = save_task_event(
+            {**arguments, "engine": "vasp", "backend": "remote"}, action="adopt", result=result
+        )
+        return result
+
+    def route(arguments):
+        return {
+            "status": "ok",
+            "execution_mode": "assist",
+            "steps": [
+                "chem_compute_project_tasks",
+                "chem_compute_project_adopt (existing SSH job)",
+                "chem_compute_project_prepare",
+                "chem_compute_project_submit",
+                "chem_compute_project_status",
+                "chem_compute_project_collect",
+                "chem_compute_project_vasp_assess",
+                "chem_compute_project_advance",
+            ],
+            "reuse_context": "Pass project_root and task_id after first preparation; lease, launcher and scientific checks persist.",
+            "research_approval_required": False,
+            "array_policy": "Independent task directories via project_batch; aggregate node budget applies across sessions.",
+        }
+
+    def assess(arguments):
+        from chem_compute_vasp.daily_science import assess_directory
+
+        values, _ = hydrate_task(arguments)
+        context = configured_authorization_context(values)
+        project = Path(context["project_root"])
+        directory = Path(
+            values.get("source_dir") or values.get("workdir") or project / values["task_id"]
+        ).resolve()
+        spec = dict(values.get("scientific_spec") or {})
+        if not directory.is_relative_to(project):
+            raise ValueError("scientific_source_outside_project")
+        for key in ("parent_path", "frozen_parent_path"):
+            if spec.get(key) and not Path(spec[key]).resolve().is_relative_to(project):
+                raise ValueError("scientific_parent_outside_project")
+        result = assess_directory(directory, spec, stage=values.get("stage", "relax"))
+        result["source_dir"] = str(directory)
+        return result
+
+    def advance(arguments):
+        from chem_compute_core.file_output import write_new_bytes
+        from chem_compute_vasp.daily_science import incar_values, render_incar_stage
+
+        values, record = hydrate_task(arguments)
+        if not record:
+            raise ValueError("task_record_missing")
+        previous_stage = values.get("stage", "relax")
+        next_stage = {"relax": "static", "static": "frequency"}.get(previous_stage)
+        if next_stage is None:
+            raise ValueError("no_next_calculation_stage")
+        assessment = assess(values)
+        if assessment["status"] != "accepted":
+            return {
+                "status": "blocked",
+                "blockers": assessment["blockers"],
+                "assessment": assessment,
+                "submission_performed": False,
+            }
+        new_id = str(values.get("new_task_id") or "")
+        _, project = task_directory({**values, "task_id": new_id})
+        if new_id == values["task_id"] or latest_task({**values, "task_id": new_id}):
+            raise ValueError("new_task_identity_required")
+        source = Path(assessment["source_dir"])
+        destination = project / new_id
+        if destination.exists() or destination.is_symlink():
+            raise ValueError("stage_destination_exists")
+        updates = dict(values.get("stage_incar_overrides") or {})
+        incar_bytes = (source / "INCAR").read_bytes()
+        if (
+            hashlib.sha256(incar_bytes).hexdigest()
+            != assessment["input_sha256"][str(source / "INCAR")]
+        ):
+            raise ValueError("assessed_stage_parameters_changed")
+        text = render_incar_stage(incar_bytes.decode("utf-8"), updates)
+        incar = incar_values(text)
+        required = (
+            {"IBRION": "-1", "NSW": "0", "ISTART": "0", "ICHARG": "2"}
+            if next_stage == "static"
+            else {"IBRION": "5", "NFREE": "2", "ISTART": "0", "ICHARG": "2"}
+        )
+        if any(incar.get(key) != value for key, value in required.items()) or (
+            next_stage == "frequency"
+            and (float(incar.get("POTIM", "0")) <= 0 or int(incar.get("NSW", "0")) < 1)
+        ):
+            raise ValueError("explicit_stage_incar_parameters_required")
+        geometry = source / ("CONTCAR" if previous_stage == "relax" else "POSCAR")
+        data = {
+            "POSCAR": geometry.read_bytes(),
+            "INCAR": text.encode(),
+            "KPOINTS": (source / "KPOINTS").read_bytes(),
+        }
+        if hashlib.sha256(data["POSCAR"]).hexdigest() != assessment["input_sha256"][str(geometry)]:
+            raise ValueError("assessed_stage_geometry_changed")
+        for name in ("KPOINTS", "POTCAR"):
+            identity = record.get("input_identity", {}).get(name, {})
+            path = source / name
+            if (
+                path.is_file()
+                and identity.get("sha256")
+                and hashlib.sha256(path.read_bytes()).hexdigest() != identity["sha256"]
+            ):
+                raise ValueError("upstream_input_identity_changed:" + name)
+        sources = {}
+        if (source / "POTCAR").is_file():
+            data["POTCAR"] = (source / "POTCAR").read_bytes()
+        else:
+            sources["POTCAR"] = str(values["remote_workdir"]).rstrip("/") + "/POTCAR"
+        remote = str(values.get("new_remote_workdir") or "")
+        scoped_paths(values, remote)
+        next_values = {
+            key: values[key]
+            for key in (
+                "project_root",
+                "engine",
+                "backend",
+                "target",
+                "remote_root",
+                "resources",
+                "module",
+                "executable",
+                "launcher",
+                "mpi_type",
+                "mpi_library",
+                "project_lease_path",
+                "lease_id",
+                "scientific_spec",
+                "authorized_nodes",
+            )
+            if key in values
+        }
+        next_values.update(
+            task_id=new_id,
+            task_family="static" if next_stage == "static" else "phonon",
+            workdir=str(destination),
+            local_bundle_dir=str(destination),
+            remote_workdir=remote,
+            remote_input_sources=sources,
+            execute=values.get("execute") is True,
+        )
+        if arguments.get("scheduler_dependency") is not None:
+            next_values["scheduler_dependency"] = arguments["scheduler_dependency"]
+        elif record.get("job_ids") and not record.get("scheduler_terminal_confirmed"):
+            next_values["scheduler_dependency"] = "afterok:" + ":".join(record["job_ids"])
+        if values.get("execute") is not True:
+            return {
+                "status": "planned",
+                "assessment": assessment,
+                "next_task": next_values,
+                "submission_performed": False,
+            }
+        destination.mkdir(exist_ok=False)
+        for name, content in data.items():
+            write_new_bytes(destination / name, content)
+        save_task_event(
+            next_values, action="prepare", result={"status": "stage_inputs_prepared", "job_ids": []}
+        )
+        result = {
+            "status": "stage_inputs_prepared",
+            "assessment": assessment,
+            "next_task": next_values,
+            "submission_performed": False,
+        }
+        if values.get("submit_next") is True:
+            if not facade:
+                raise ValueError("project_facade_not_available")
+            preparation = facade["prepare"](next_values)
+            result["preparation"] = preparation
+            if preparation.get("status", "").lower() in {"blocked", "block", "failed", "error"}:
+                result["status"] = "blocked"
+                return result
+            submission = facade["submit"](next_values)
+            result.update(
+                status=submission.get("status"),
+                submission=submission,
+                submission_performed=bool(submission.get("submit_executed")),
+            )
+        return result
+
+    def batch(arguments):
+        tasks = arguments.get("tasks") or []
+        if not facade or not 1 <= len(tasks) <= 100:
+            raise ValueError("bounded_task_batch_required")
+        ids, paths = set(), set()
+        for task in tasks:
+            if (
+                task.get("task_id") in ids
+                or task.get("remote_workdir") in paths
+                or not task.get("task_id")
+                or not task.get("remote_workdir")
+            ):
+                raise ValueError("batch_independent_task_directories_required")
+            ids.add(task["task_id"])
+            paths.add(task["remote_workdir"])
+        outcomes = []
+        for task in tasks:
+            values = {
+                **arguments,
+                **task,
+                "execute": arguments.get("execute") is True,
+                "engine": "vasp",
+            }
+            values.pop("tasks", None)
+            preparation = facade["prepare"](values)
+            outcome = {"task_id": task["task_id"], "preparation": preparation}
+            outcomes.append(outcome)
+            if preparation.get("status", "").lower() in {"blocked", "block", "failed", "error"}:
+                break
+            outcome["submission"] = facade["submit"](values)
+            if outcome["submission"].get("status", "").lower() in {
+                "blocked",
+                "block",
+                "failed",
+                "error",
+            }:
+                break
+        ok = len(outcomes) == len(tasks) and all(
+            "submission" in row
+            and row["submission"].get("status", "").lower()
+            not in {"blocked", "block", "failed", "error"}
+            for row in outcomes
+        )
+        return {
+            "status": "completed" if ok else "blocked",
+            "tasks": outcomes,
+            "retry_permitted": False,
+            "batch_is_native_slurm_array": False,
+        }
+
+    def free_energy(arguments):
+        from chem_compute_vasp.daily_science import free_energy_components
+
+        return free_energy_components(
+            arguments["states"],
+            arguments["reference_stoichiometry"],
+            method_profile=arguments["method_profile"],
+            temperature_k=float(arguments["temperature_k"]),
+        )
+
+    def guarded(handler):
+        def call(arguments):
+            try:
+                return handler(arguments)
+            except (ValueError, OSError, KeyError, ImportError) as exc:
+                return {"status": "blocked", "blockers": [str(exc)]}
+
+        return call
+
+    common = {
+        key: {"type": "string"}
+        for key in (
+            "project_root",
+            "task_id",
+            "target",
+            "remote_root",
+            "remote_workdir",
+            "job_id",
+            "workdir",
+            "local_bundle_dir",
+            "project_lease_path",
+            "lease_id",
+            "task_family",
+            "launcher",
+            "module",
+            "executable",
+            "mpi_type",
+            "mpi_library",
+            "scheduler_dependency",
+        )
+    }
+    common.update(
+        {
+            "execute": {"type": "boolean"},
+            "remote_input_sources": {"type": "object"},
+            "scientific_spec": {"type": "object"},
+            "resources": {"type": "object"},
+        }
+    )
+    return [
+        ToolSpec(
+            "chem_compute_project_route",
+            "Shortest daily calculation route and reusable project context.",
+            object_schema({}),
+            guarded(route),
+        ),
+        ToolSpec(
+            "chem_compute_project_adopt",
+            "Adopt an existing own Slurm job after exact path/owner verification; no execution permission granted.",
+            object_schema(
+                common, required=["task_id", "job_id", "target", "remote_root", "remote_workdir"]
+            ),
+            guarded(adopt),
+        ),
+        ToolSpec(
+            "chem_compute_project_vasp_assess",
+            "Check final electronic/ionic convergence, frozen parent, bonds, hydrogen owners and local frequency corrections using a versioned project method.",
+            object_schema(
+                {
+                    **common,
+                    "source_dir": {"type": "string"},
+                    "stage": {"type": "string", "enum": ["relax", "static", "frequency"]},
+                },
+                required=["task_id"],
+            ),
+            guarded(assess),
+        ),
+        ToolSpec(
+            "chem_compute_project_advance",
+            "Assess collected outputs and prepare/optionally submit the next static or local-frequency stage; failed science never advances.",
+            object_schema(
+                {
+                    **common,
+                    "new_task_id": {"type": "string"},
+                    "new_remote_workdir": {"type": "string"},
+                    "source_dir": {"type": "string"},
+                    "stage": {"type": "string", "enum": ["relax", "static"]},
+                    "stage_incar_overrides": {"type": "object"},
+                    "submit_next": {"type": "boolean"},
+                },
+                required=["task_id", "new_task_id", "new_remote_workdir"],
+            ),
+            guarded(advance),
+        ),
+        ToolSpec(
+            "chem_compute_project_batch",
+            "Prepare and queue independent project task directories with shared aggregate resource limits; stop on an uncertain or failed submission.",
+            object_schema(
+                {
+                    **common,
+                    "tasks": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 100,
+                        "items": {"type": "object"},
+                    },
+                },
+                required=["tasks"],
+            ),
+            guarded(batch),
+        ),
+        ToolSpec(
+            "chem_compute_project_free_energy",
+            "Sum explicit VASP eV static, vibrational and signed reference contributions with method/temperature/evidence checks.",
+            object_schema(
+                {
+                    "states": {"type": "array", "items": {"type": "object"}},
+                    "reference_stoichiometry": {"type": "object"},
+                    "method_profile": {"type": "string"},
+                    "temperature_k": {"type": "number", "exclusiveMinimum": 0},
+                },
+                required=["states", "reference_stoichiometry", "method_profile", "temperature_k"],
+            ),
+            guarded(free_energy),
+        ),
+    ]

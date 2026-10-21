@@ -1,5 +1,7 @@
 # Legacy Reuse Ledger
 
+TASK-0255--0258 (2026-10-21): compared user-owned direct-SSH project `zzh-recovery-20261020/gate_library.py` read-only against current Chem Compute daily operations, official Slurm and ASE. Retained project requirements as acceptance cases (final electronic/ionic force, fixed parent, H ownership, local frequency); selected generalized ASE geometry/thermochemistry and current shared executor/authorization instead of copying the project-specific 157-atom indexing, hosts, MPI ranks, retries, runner or workflow architecture. No legacy package import, compatibility CLI or code copy.
+
 This ledger records every meaningful reuse, adaptation, rejection, or behavioral migration from legacy repositories.
 
 | ID | Date | Legacy path | Candidate summary | Class | New target | Action | Tests/fixtures | Coupling removed | Status | PR/task |

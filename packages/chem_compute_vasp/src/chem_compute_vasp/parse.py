@@ -29,6 +29,7 @@ from chem_compute_core.contracts import (
 from pydantic import BaseModel, Field
 
 from chem_compute_vasp.fixture_replay import replay_oszicar_fixture
+from chem_compute_vasp.force_metrics import parse_force_metrics
 
 _NUMBER_PATTERN = r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][-+]?\d+)?"
 _FLOAT_PATTERN = re.compile(_NUMBER_PATTERN)
@@ -359,9 +360,7 @@ def parse_vasp_real_output_directory(
     vasprun = _parse_vasprun_text(
         payloads.get("vasprun.xml", b"").decode("utf-8", errors="replace")
     )
-    contcar = _parse_contcar_text(
-        payloads.get("CONTCAR", b"").decode("utf-8", errors="replace")
-    )
+    contcar = _parse_contcar_text(payloads.get("CONTCAR", b"").decode("utf-8", errors="replace"))
     outcar_blockers = _parser_blockers(outcar=outcar, vasprun=vasprun, contcar=contcar)
     blockers.extend(outcar_blockers)
     if (
@@ -507,7 +506,9 @@ def parse_vasp_real_output_directory(
             artifact_roles=[artifact.role for artifact in artifacts],
             gate_refs=[DomainRef(ref_id=gate.gate_id, ref_type="gate_result")],
             gate_statuses=[gate.status],
-            provenance_event_refs=[DomainRef(ref_id=provenance.event_id, ref_type="provenance_event")],
+            provenance_event_refs=[
+                DomainRef(ref_id=provenance.event_id, ref_type="provenance_event")
+            ],
             extraction_method=_VASP_OUTPUT_REAL_PARSER_ID,
             confidence="bounded_file_and_hash_readback",
             summary="Collected VASP output bytes were parsed and bound to file hashes and a parser gate.",
@@ -564,22 +565,7 @@ def _artifact_sha256(artifacts: list[ArtifactReceipt], filename: str) -> str | N
 
 def _parse_outcar_text(text: str) -> dict[str, object]:
     lower = text.lower()
-    forces: list[float] = []
-    in_force_table = False
-    for raw_line in text.splitlines():
-        line = raw_line.strip()
-        if "total-force" in line.lower():
-            in_force_table = True
-            continue
-        if not in_force_table:
-            continue
-        if "free energy" in line.lower() or "total drift" in line.lower():
-            break
-        values = [float(value) for value in _FLOAT_PATTERN.findall(line)]
-        if len(values) < 6:
-            continue
-        force_x, force_y, force_z = values[-3:]
-        forces.append(math.sqrt(force_x**2 + force_y**2 + force_z**2))
+    forces = parse_force_metrics(text)
     total_energy_matches = _TOTEN_PATTERN.findall(text)
     version_line = next(
         (line.strip() for line in text.splitlines() if "vasp." in line.lower()),
@@ -594,8 +580,7 @@ def _parse_outcar_text(text: str) -> dict[str, object]:
         "nelm_reached": "nelm reached" in lower,
         "version_line": version_line,
         "total_energy_ev": float(total_energy_matches[-1]) if total_energy_matches else None,
-        "max_force_ev_per_ang": max(forces) if forces else None,
-        "force_row_count": len(forces),
+        **forces,
     }
 
 
