@@ -20,7 +20,9 @@
 
 节点白名单表示允许的节点集合，通过排除其他节点表达，不能把整个白名单写成 Slurm 必须同时分配的 `--nodelist`。调度器可在许可集合中选择实际节点。
 
-批量任务使用 `chem_compute_project_batch`，每项必须有不同的任务标识和工作目录。它生成独立的作业，复用同一总并发限制，失败或提交不确定时停止后续提交。此批处理不是原生 Slurm 数组；单目录 `array` 参数会明确拒绝，避免多个元素竞争同一套 VASP 输出。
+批量任务使用 `chem_compute_project_batch`，每项必须有不同的任务标识和工作目录。默认生成独立作业；设置 `submission_mode: "array"` 可提交原生 Slurm 数组，同时提供 `array_concurrency` 和全新的 `array_workdir` 控制目录。各项必须共享目标、项目许可、资源和运行环境。数组索引绑定独立计算目录，每项排队启动前重新检查输入哈希和既有输出；不会让多个子项共用 VASP 文件。
+
+数组按 `array_concurrency × resources.nodes` 检查总并发预算。每项保存具体的 `父作业号_索引`，可独立对账及取消；取消单项不能扩大为取消整个数组。提交结果不确定时保留锁和任务记录，先对账，禁止盲目重投。单目录原始 `array` 参数仍拒绝。
 
 总并发约束适用于经过本提交入口的工作。其他客户端绕过项目锁新提交的作业不受本程序控制；每次新提交会重新观察这些旧作业，但程序不能替代集群账户级调度策略。
 
@@ -49,9 +51,19 @@
 
 已通过接管或调度记账确认结束的历史任务，不自动绑定可能已被调度器清除的旧作业号；科学检查和输入哈希仍须通过。尚未确认结束的父作业默认使用 `afterok`；也可明确声明下一阶段的 `scheduler_dependency`。
 
-从中断优化恢复时，`chem_compute_project_recover` 的 `recovery_mode: "final_geometry"` 使用经过物种、约束及身份检查的 CONTCAR 作为新 POSCAR；原始输入恢复仍使用 `"original"`。CONTCAR 读取与后续复制绑定哈希，变化时停止。几何恢复要求原 INCAR 声明全新电子起点，不自动混用旧 WAVECAR/CHGCAR；二进制电子检查点续算不在本恢复入口内。
+从中断优化恢复时，`chem_compute_project_recover` 的 `recovery_mode: "final_geometry"` 使用经过物种、约束及身份检查的 CONTCAR 作为新 POSCAR；原始输入恢复仍使用 `"original"`。CONTCAR 读取与后续复制绑定哈希，变化时停止。几何恢复要求原 INCAR 声明全新电子起点。
 
-阶段推进是有界的工具操作：Codex 在观察、收集完成后可以继续调用它。它不会安装后台服务，也不承诺在会话结束后继续推进尚未完成的计算。
+需要电子续算时，先对账确认源作业已经结束，再设置 `recovery_mode: "electronic"` 和 `electronic_restart_mode`：`"wavefunction"` 复用 WAVECAR（ISTART=1、ICHARG=0）；`"charge"` 复用 CHGCAR（ISTART=0、ICHARG=1）；`"wavefunction_and_charge"` 同时复用（ISTART=1、ICHARG=1）。必须使用新的任务标识和远端目录。检查点仅在集群内复制，不下载其内容。
+
+续算检查固定晶胞、物种、WAVECAR 头/完整长度/有效 NKPTS 与 NBANDS、自旋和截断能，以及 CHGCAR 密度/磁化网格、增广数据及文件完整性。有效 NBANDS 显式沿用。检查点哈希及恢复生成的四个输入文件绑定，提交和排队启动前再次核对；修改输入后需重新恢复。SOC、非共线、DFT+U、meta-GGA 和可变晶胞的专用续算暂不接受，明确报出原因。
+
+## 会话外自动推进
+
+`chem_compute_project_workflow` 提供 `create`、`start`、`status`、`stop`。创建时提供 `workflow_id`、`max_seconds`、`poll_seconds` 和 `branches`；每个分支的 `stages` 明确列出任务标识、远端目录、阶段和后续阶段的 `stage_incar_overrides`。首项须有已确认的作业号，最多 100 个独立分支，每分支最多 relax → static → frequency 三阶段，总期限最长七天。变更操作需 `execute: true`。
+
+启动后使用独立源代码进程，不依赖聊天会话继续调用，也不安装或注册 MCP/系统服务。工作进程定期对账、收集原始结果、核验输入、执行科学检查，合格后通过已有入口准备并提交下一阶段；每次远端变更重新校验项目许可和预算。失败分支单独停止，其他分支继续。
+
+运行工作进程的主机必须保持开机、联网且能够 SSH；睡眠、关机或进程崩溃期间无法推进。状态保存在仓库外，进程重新启动后可在原期限内恢复；若上次在提交附近中断且无法确认下一作业，则阻断等待对账。`stop` 停止后续推进，不取消已运行作业；到期也不再提交新阶段。源代码变化时拒绝从旧计划重新启动，避免静默更换执行逻辑。工作进程的最终状态及心跳通过 `status` 查看。
 
 ## 局部频率与自由能
 
@@ -61,4 +73,4 @@
 
 `chem_compute_project_free_energy` 汇总三项已经定义好的差值：`delta_static_ev + delta_frequency_ev + delta_reference_ev`。每个状态必须声明 eV 单位、相同方法及温度、证据引用和带符号的参考计量。它保留三项分量，不使用通用 Hartree 最低能归零表代替 VASP 自由能。参考态和科学解释仍需来自项目明确的方法。
 
-官方依据：[Slurm sbatch](https://slurm.schedmd.com/sbatch.html)、[ASE thermochemistry](https://ase-lib.org/ase/thermochemistry/thermochemistry.html)。
+官方依据：[Slurm sbatch](https://slurm.schedmd.com/sbatch.html)、[Slurm 数组](https://slurm.schedmd.com/job_array.html)、[VASP ISTART](https://www.vasp.at/wiki/index.php/ISTART)、[VASP ICHARG](https://www.vasp.at/wiki/index.php/ICHARG)、[ASE thermochemistry](https://ase-lib.org/ase/thermochemistry/thermochemistry.html)。

@@ -34,7 +34,7 @@ _NO_OVERWRITE = (
 )
 
 
-def daily_vasp_submit(arguments: JsonDict) -> JsonDict:
+def daily_vasp_submit(arguments: JsonDict, *, render_only: bool = False) -> JsonDict:
     """Preview or submit an already staged input set within a project lease."""
     dry_run = arguments.get("dry_run", True)
     result: JsonDict = {
@@ -182,9 +182,40 @@ def daily_vasp_submit(arguments: JsonDict) -> JsonDict:
             result["project_geometry_check"] = scientific
             blockers.extend(scientific["blockers"])
     metadata = {str(row.get("name")): row for row in (inputs.get("remote") or {}).get("files", [])}
-    if any((metadata.get(name) or {}).get("exists") for name in _NO_OVERWRITE):
+    restart_identity = arguments.get("restart_identity") or {}
+    if set(restart_identity) - {"WAVECAR", "CHGCAR"}:
+        blockers.append("restart_checkpoint_name_invalid")
+    protected = [name for name in _NO_OVERWRITE if name not in restart_identity]
+    if any((metadata.get(name) or {}).get("exists") for name in protected):
         blockers.append("existing_outputs_require_new_workdir")
     hashes = {name: str((metadata.get(name) or {}).get("sha256") or "") for name in _INPUTS}
+    for name, identity in restart_identity.items():
+        digest = identity.get("sha256")
+        if not digest or digest != (metadata.get(name) or {}).get("sha256"):
+            blockers.append("restart_checkpoint_identity_changed:" + name)
+        binding = identity.get("target_input_sha256") or {}
+        if set(binding) != set(_INPUTS) or any(
+            digest != hashes.get(filename) for filename, digest in binding.items()
+        ):
+            blockers.append("restart_target_inputs_changed:" + name)
+        hashes[name] = str(digest or "")
+    if restart_identity and not blockers:
+        from chem_compute_vasp.daily_science import incar_values
+        from chem_compute_vasp.electronic_restart import validate_restart
+
+        try:
+            incar_text = (snapshot / "INCAR").read_text()
+            required = validate_restart(
+                incar_text,
+                (snapshot / "POSCAR").read_text(),
+                restart_identity,
+                arguments.get("electronic_restart_mode"),
+            )
+            actual = incar_values(incar_text)
+            if any(actual.get(key) != str(value) for key, value in required.items()):
+                blockers.append("explicit_checkpoint_restart_parameters_required")
+        except (ValueError, KeyError, TypeError) as exc:
+            blockers.append("checkpoint_compatibility_failed:" + str(exc))
     if any(not re.fullmatch(r"[a-fA-F0-9]{64}", value) for value in hashes.values()):
         blockers.append("input_hashes_missing")
     result["input_identity"] = {
@@ -334,7 +365,7 @@ def daily_vasp_submit(arguments: JsonDict) -> JsonDict:
     if blockers:
         return result
     result.update({"status": "planned", "can_submit": True})
-    if dry_run:
+    if dry_run or render_only:
         return result
     result.update(
         submit_daily_script(
@@ -343,7 +374,7 @@ def daily_vasp_submit(arguments: JsonDict) -> JsonDict:
             remote_root=root,
             script=script,
             input_hashes=hashes,
-            protected_outputs=list(_NO_OVERWRITE),
+            protected_outputs=protected,
             timeout_seconds=int(arguments.get("timeout_seconds") or 120),
             executor=run_remote_process,
             maximum_project_nodes=(authorization.get("resource_limits") or {}).get(

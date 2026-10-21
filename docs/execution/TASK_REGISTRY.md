@@ -1,5 +1,13 @@
 # Task Registry
 
+## Daily VASP automation completion
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0259 | Native Slurm arrays with independent directories and aggregate budget reservations | codex | completed | L3_real_compute_or_infra | `readiness/TASK-0259-0261.md`; TEST-0867: isolated array 43705; exact child records, budget, hashes, uncertain-reply recovery and cancellation scope |
+| TASK-0260 | Durable detached stage worker with stop, deadlines and fresh operation authorization | codex | completed | L3_real_compute_or_infra | TEST-0867: independent worker submitted frequency job 43707 after accepted static results; zero modes correctly blocked thermochemistry; bounded developer validation only |
+| TASK-0261 | Verified WAVECAR/CHGCAR electronic restart into a new directory | codex | completed | L3_real_compute_or_infra | TEST-0867: 43708/43709/43710 completed with electronic convergence and explicit checkpoint-read log markers; fixed-cell supported methods only; no scientific promotion |
+
 ## Daily VASP Project Usability
 
 | Task ID | Objective | Owner | Status | Level | Required reading and verification |

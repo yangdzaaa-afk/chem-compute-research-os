@@ -13,6 +13,23 @@ from chem_mcp_shared import JsonDict, optional_string, quote_linux
 from servers.authorization import AuthorizationTicketRootPolicyError, resolve_project_root
 
 
+def daily_automation_mode(arguments):
+    from chem_compute_core.execution_mode import (
+        ExecutionMode,
+        active_execution_mode,
+        configured_execution_mode,
+        normalize_execution_mode,
+    )
+
+    mode = normalize_execution_mode(
+        arguments.get("execution_mode"),
+        default=active_execution_mode() or configured_execution_mode(),
+    )
+    if mode is ExecutionMode.CONTROLLED:
+        raise ValueError("controlled_daily_automation_not_supported")
+    return mode.value
+
+
 def call_with_output_guard(handler: Callable[..., JsonDict], arguments: JsonDict) -> JsonDict:
     """Render single-file outputs privately, then publish with atomic no-clobber semantics."""
     raw = arguments.get("output_path")
@@ -85,6 +102,27 @@ def local_output_block(tool: str, arguments: JsonDict) -> JsonDict | None:
     return None
 
 
+def daily_input_guard(
+    remote_root, workdir, input_hashes, protected_outputs, protected_symlink_paths=()
+):
+    return [
+        "set -euo pipefail",
+        f"root=$(readlink -f -- {quote_linux(remote_root)})",
+        f"path=$(readlink -f -- {quote_linux(workdir)})",
+        'case "$path" in "$root"/*) ;; *) exit 64;; esac',
+        'cd -- "$path"',
+        *[
+            f"test ! -e {quote_linux(name)}; test ! -L {quote_linux(name)}"
+            for name in protected_outputs
+        ],
+        *[
+            f"test ! -L {quote_linux(name)}; test -s {quote_linux(name)}; printf '%s  %s\\n' {quote_linux(digest)} {quote_linux(name)} | sha256sum --status -c -"
+            for name, digest in input_hashes.items()
+        ],
+        *[f"test ! -L {quote_linux(name)}" for name in protected_symlink_paths],
+    ]
+
+
 def submit_daily_script(
     *,
     target: str,
@@ -99,6 +137,7 @@ def submit_daily_script(
     maximum_project_nodes: int | None = None,
     requested_nodes: int = 1,
     scheduler_dependency: str = "",
+    pre_submit_guard: tuple[str, ...] = (),
 ) -> JsonDict:
     """Atomically reserve a fresh workdir and submit without replacing any output."""
     input_guard = [
@@ -136,6 +175,9 @@ def submit_daily_script(
     guard = [
         *input_guard,
         *queue_guard,
+        *pre_submit_guard,
+        f"path=$(readlink -f -- {quote_linux(workdir)})",
+        'cd -- "$path"',
         f"dependency={quote_linux(scheduler_dependency)}",
         'if test -n "$project_dependency"; then dependency="${dependency:+$dependency,}$project_dependency"; fi',
         'sbatch_args=(--parsable --chdir="$path"); if test -n "$dependency"; then sbatch_args+=("--dependency=$dependency" "--kill-on-invalid-dep=yes"); fi',

@@ -2048,7 +2048,11 @@ def compute_router_tools() -> list[ToolSpec]:
         ),
         *project_task_tools(
             run_remote_process,
-            facade={"prepare": chem_compute_project_prepare, "submit": chem_compute_project_submit},
+            facade={
+                "prepare": chem_compute_project_prepare,
+                "submit": chem_compute_project_submit,
+                "collect": chem_compute_project_collect,
+            },
         ),
         ToolSpec(
             name="chem_compute_project_prepare",

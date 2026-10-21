@@ -1,5 +1,9 @@
 # Capability Registry
 
+## 日常自动化使用边界 / TASK-0259--0261 / 2026-10-21
+
+源码日常入口现支持同许可/运行环境的独立目录原生 Slurm 数组、有期限的会话外阶段推进，以及固定晶胞普通自旋方法的 WAVECAR/CHGCAR 电子续算。TEST-0867 的隔离集群实算覆盖数组、后台 static → frequency 提交、三种电子检查点读取和收敛，以及丢失回执后的精确子项对账。工作进程依赖宿主机开机联网和有效项目许可，不是远端系统服务。SOC、非共线、DFT+U、meta-GGA、变晶胞专用续算不在该路径内。零频工程模型未通过热化学验收；这些证据只扩展工程使用边界，不更改任何科学能力的晋升级别或历史晋升要求。
+
 ## Daily-use Boundary / TASK-0246 / 2026-10-16
 
 Ordinary `assist`/`reproducible` computation no longer depends on research-decision, TaskCenter/StateCenter or signed scientific-review capability promotion. Existing operation-level scope, input, budget, path and execution-record checks still apply. Current-source VASP/Gaussian fresh-task submit/status/collect/analyze is backed by two isolated real short jobs and TEST-0856. This is an engineering usability boundary, not a change to any capability promotion level. Scientific qualification, complex/restart workflows, other backend live acceptance and installed-copy freshness remain independently assessed; historical platform completion labels are not proof of those capabilities.

@@ -17,6 +17,7 @@ from servers.authorization import (
 )
 
 INPUTS = ("INCAR", "POSCAR", "KPOINTS", "POTCAR")
+CHECKPOINTS = ("WAVECAR", "CHGCAR")
 
 
 def scoped_paths(arguments, *paths):
@@ -65,6 +66,7 @@ def mutation(arguments, executor, command, *, paths, operation="prepare"):
             timeout_seconds=120,
             tool_id="daily_vasp_prepare",
             side_effect_level="P4_remote_write",
+            expected_outputs=[],
         )
         result["execution_record"] = authorization_record_execution(
             {**record, "status": result["status"]}
@@ -75,8 +77,19 @@ def mutation(arguments, executor, command, *, paths, operation="prepare"):
 def stage_remote_inputs(arguments, executor):
     workdir = str(arguments.get("remote_workdir") or "")
     sources = dict(arguments.get("remote_input_sources") or {})
-    if set(sources) - set(INPUTS):
+    if set(sources) - set((*INPUTS, *CHECKPOINTS)):
         raise ValueError("remote_input_name_invalid")
+    checkpoints = set(sources) & set(CHECKPOINTS)
+    identity = arguments.get("restart_identity") or {}
+    if checkpoints and (
+        set(identity) != checkpoints
+        or any(
+            identity[name].get("sha256")
+            != (arguments.get("expected_remote_hashes") or {}).get(name)
+            for name in checkpoints
+        )
+    ):
+        raise ValueError("verified_checkpoint_identity_required")
     root = scoped_paths(arguments, workdir, *sources.values())
     context = configured_authorization_context(arguments)
     project = Path(context["project_root"])
@@ -88,7 +101,7 @@ def stage_remote_inputs(arguments, executor):
     if not local.is_relative_to(project):
         raise ValueError("local_input_outside_project")
     checks, writes = [], []
-    for name in INPUTS:
+    for name in (*INPUTS, *sorted(checkpoints)):
         if name in sources:
             source = str(sources[name])
             checks.extend(
@@ -132,7 +145,7 @@ def stage_remote_inputs(arguments, executor):
             f"mkdir -- {quote_linux(workdir)}",
             *writes,
             f"cd -- {quote_linux(workdir)}",
-            "sha256sum -- INCAR POSCAR KPOINTS POTCAR",
+            "sha256sum -- " + " ".join((*INPUTS, *sorted(checkpoints))),
         ]
     )
     if arguments.get("execute") is not True:
@@ -140,10 +153,10 @@ def stage_remote_inputs(arguments, executor):
     execution = mutation(arguments, executor, command, paths=[workdir, *sources.values()])
     hashes = {}
     for line in str(execution.get("stdout") or "").splitlines():
-        match = re.fullmatch(r"([a-f0-9]{64})  (INCAR|POSCAR|KPOINTS|POTCAR)", line)
+        match = re.fullmatch(r"([a-f0-9]{64})  (INCAR|POSCAR|KPOINTS|POTCAR|WAVECAR|CHGCAR)", line)
         if match:
             hashes[match[2]] = {"sha256": match[1]}
-    verified = execution.get("status") == "completed" and set(hashes) == set(INPUTS)
+    verified = execution.get("status") == "completed" and set(hashes) == set(INPUTS) | checkpoints
     return {
         "status": "prepared" if verified else "blocked",
         "execution": execution,
@@ -158,7 +171,11 @@ def stage_remote_inputs(arguments, executor):
 def recover_remote_geometry(arguments, source, record, executor):
     from project_tasks import latest_task, save_task_event, task_directory
 
-    if arguments.get("recovery_mode") != "final_geometry" or source.get("engine") != "vasp":
+    electronic = arguments.get("recovery_mode") == "electronic"
+    if (
+        arguments.get("recovery_mode") not in {"final_geometry", "electronic"}
+        or source.get("engine") != "vasp"
+    ):
         raise ValueError("recovery_mode_unsupported")
     new_id = str(arguments.get("new_task_id") or "")
     task_directory({**source, "task_id": new_id})
@@ -167,6 +184,8 @@ def recover_remote_geometry(arguments, source, record, executor):
     old = str(source["remote_workdir"])
     new = str(arguments.get("new_remote_workdir") or "")
     scoped_paths(source, old, new)
+    if electronic and not record.get("scheduler_terminal_confirmed"):
+        raise ValueError("electronic_restart_requires_confirmed_terminal_source")
     if new == old:
         raise ValueError("new_remote_workdir_required")
     # Source geometry must be parsed and species/count/cell compared before copy.
@@ -196,6 +215,7 @@ def recover_remote_geometry(arguments, source, record, executor):
         timeout_seconds=30,
         tool_id="read_contcar",
         side_effect_level="P3_remote_probe",
+        expected_outputs=[],
     )
     if observation.get("status") != "completed":
         return {"status": "blocked", "blockers": ["restart_geometry_read_failed"]}
@@ -206,7 +226,7 @@ def recover_remote_geometry(arguments, source, record, executor):
     from chem_compute_vasp.daily_science import incar_values
 
     incar = incar_values((Path(snapshot["snapshot_workdir"]) / "INCAR").read_text())
-    if incar.get("ISTART", "0") != "0" or incar.get("ICHARG", "2") != "2":
+    if not electronic and (incar.get("ISTART", "0") != "0" or incar.get("ICHARG", "2") != "2"):
         raise ValueError("geometry_restart_requires_explicit_fresh_electronic_start")
     geometry = compare_geometry_text(
         reference, data.decode("utf-8"), source.get("scientific_spec") or {}
@@ -225,9 +245,94 @@ def recover_remote_geometry(arguments, source, record, executor):
         },
         "expected_remote_hashes": {"POSCAR": hashlib.sha256(data).hexdigest()},
     }
+    for key in (
+        "scheduler_workdir",
+        "array_task_index",
+        "job_id",
+        "job_ids",
+        "restart_identity",
+        "electronic_restart_mode",
+    ):
+        next_args.pop(key, None)
+    if electronic:
+        import json
+
+        from chem_compute_vasp.daily_science import render_incar_stage
+        from chem_compute_vasp.electronic_restart import validate_restart
+
+        from chem_compute_vasp import checkpoint_probe
+
+        mode = arguments.get("electronic_restart_mode")
+        names = {
+            "wavefunction": ["WAVECAR"],
+            "charge": ["CHGCAR"],
+            "wavefunction_and_charge": ["WAVECAR", "CHGCAR"],
+        }.get(mode)
+        if not names:
+            raise ValueError("explicit_electronic_restart_mode_required")
+        probe = Path(checkpoint_probe.__file__).read_text()
+        observed = executor(
+            target=source["target"],
+            remote_command="python3 -c "
+            + quote_linux(probe)
+            + " "
+            + quote_linux(old)
+            + " "
+            + " ".join(names),
+            timeout_seconds=120,
+            tool_id="checkpoint_integrity",
+            side_effect_level="P3_remote_probe",
+            expected_outputs=[],
+        )
+        if observed.get("status") != "completed":
+            return {
+                "status": "blocked",
+                "blockers": ["checkpoint_integrity_failed"],
+                "inspection": observed,
+            }
+        metadata = json.loads(observed["stdout"])
+        snapshot_dir = Path(snapshot["snapshot_workdir"])
+        incar_text = (snapshot_dir / "INCAR").read_text()
+        updates = validate_restart(incar_text, data.decode(), metadata, mode)
+        local = Path(next_args["local_bundle_dir"])
+        if arguments.get("execute") is not True:
+            return {
+                "status": "planned",
+                "restart_identity": metadata,
+                "incar_overrides": updates,
+                "remote_workdir": new,
+                "submission_performed": False,
+            }
+        local.mkdir(parents=True, exist_ok=False)
+        from chem_compute_core.file_output import write_new_bytes
+
+        write_new_bytes(local / "INCAR", render_incar_stage(incar_text, updates).encode())
+        for name in ("POSCAR", "KPOINTS"):
+            write_new_bytes(
+                local / name, data if name == "POSCAR" else (snapshot_dir / name).read_bytes()
+            )
+        next_args["remote_input_sources"] = {
+            "POTCAR": old + "/POTCAR",
+            **{name: old + "/" + name for name in names},
+        }
+        input_metadata = {row["name"]: row for row in snapshot.get("remote", {}).get("files", [])}
+        next_args["expected_remote_hashes"] = {name: metadata[name]["sha256"] for name in names}
+        if not input_metadata.get("POTCAR", {}).get("sha256"):
+            raise ValueError("source_potential_identity_required")
+        next_args["expected_remote_hashes"]["POTCAR"] = input_metadata["POTCAR"]["sha256"]
+        binding = {
+            name: hashlib.sha256((local / name).read_bytes()).hexdigest()
+            for name in ("INCAR", "POSCAR", "KPOINTS")
+        }
+        binding["POTCAR"] = input_metadata["POTCAR"]["sha256"]
+        for details in metadata.values():
+            details["target_input_sha256"] = binding
+        next_args["restart_identity"] = metadata
+        next_args["electronic_restart_mode"] = mode
     result = stage_remote_inputs(next_args, executor)
     if result.get("readback_verified"):
         result["task_id"] = new_id
+        result["restart_identity"] = next_args.get("restart_identity", {})
         result["submission_performed"] = False
         result["task_record_path"] = save_task_event(
             next_args, action="recover_inputs", result={**result, "job_ids": []}
@@ -255,7 +360,7 @@ def project_vasp_tools(executor, *, facade=None):
                 'test -d "$path"',
                 'case "$path" in "$root"/*) ;; *) exit 64;; esac',
                 f"if ! rows=$(squeue --noheader --array --jobs={job} --format='%i|%u|%Z|%T'); then rows=''; fi",
-                f'if test -z "$rows"; then rows=$(sacct -n -P -j {job} --format=JobIDRaw,User,WorkDir,State); fi',
+                f'if test -z "$rows"; then rows=$(sacct -n -P -j {job} --format=JobID%64,User,WorkDir,State); fi',
                 'printf "OWNER=%s\\nWORKDIR=%s\\n%s\\n" "$(id -un)" "$path" "$rows"',
             ]
         )
@@ -267,6 +372,7 @@ def project_vasp_tools(executor, *, facade=None):
             timeout_seconds=30,
             tool_id="squeue",
             side_effect_level="P3_remote_probe",
+            expected_outputs=[],
         )
         lines = str(observed.get("stdout") or "").splitlines()
         owner = next((line[6:] for line in lines if line.startswith("OWNER=")), None)
@@ -485,6 +591,10 @@ def project_vasp_tools(executor, *, facade=None):
         return result
 
     def batch(arguments):
+        if arguments.get("submission_mode") == "array":
+            from project_array import submit_project_array
+
+            return submit_project_array(arguments, executor, facade)
         tasks = arguments.get("tasks") or []
         if not facade or not 1 <= len(tasks) <= 100:
             raise ValueError("bounded_task_batch_required")
@@ -544,6 +654,11 @@ def project_vasp_tools(executor, *, facade=None):
             temperature_k=float(arguments["temperature_k"]),
         )
 
+    def workflow(arguments):
+        from project_worker import workflow_control
+
+        return workflow_control(arguments)
+
     def guarded(handler):
         def call(arguments):
             try:
@@ -584,6 +699,22 @@ def project_vasp_tools(executor, *, facade=None):
         }
     )
     return [
+        ToolSpec(
+            "chem_compute_project_workflow",
+            "Create, start, inspect or stop bounded detached stage progression; the worker host must stay running and each mutation rechecks project permission.",
+            object_schema(
+                {
+                    **common,
+                    "workflow_id": {"type": "string"},
+                    "action": {"type": "string", "enum": ["create", "start", "status", "stop"]},
+                    "branches": {"type": "array", "items": {"type": "object"}},
+                    "max_seconds": {"type": "integer", "minimum": 1, "maximum": 604800},
+                    "poll_seconds": {"type": "integer", "minimum": 1, "maximum": 3600},
+                },
+                required=["workflow_id"],
+            ),
+            guarded(workflow),
+        ),
         ToolSpec(
             "chem_compute_project_route",
             "Shortest daily calculation route and reusable project context.",
@@ -634,6 +765,9 @@ def project_vasp_tools(executor, *, facade=None):
             object_schema(
                 {
                     **common,
+                    "submission_mode": {"type": "string", "enum": ["independent", "array"]},
+                    "array_concurrency": {"type": "integer", "minimum": 1},
+                    "array_workdir": {"type": "string"},
                     "tasks": {
                         "type": "array",
                         "minItems": 1,

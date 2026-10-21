@@ -1,5 +1,7 @@
 # PR Ledger
 
+TASK-0259--0261: 补齐独立目录原生数组、会话外有界阶段工作进程及经过兼容性/完整性检查的 WAVECAR/CHGCAR 续算；共享现有许可、提交、传输及科学检查，无新依赖。TEST-0867 记录相关回归、正式执行签名检查、集群数组 43705、后台频率 43707、实际读取检查点且电子收敛的 43708/43709/43710，以及丢失回执后的精确子项恢复。工程模型零频正确阻止热化学验收；无科学晋升、Mac MCP 安装注册或实际 Cu/Ag 项目变更。以下 TASK-0255--0258 的三项限制是该历史切片的边界，现已由本轮扩展。
+
 TASK-0255--0258: 日常 VASP 项目适配 G01--G10，涉及最终力解析、总并发和依赖、旧作业接管、集群内输入、新目录几何恢复、项目科学检查、阶段推进及显式 eV 自由能。TEST-0866 记录 149 项定向通过及真实隔离标记 43676/43677/43678；全包及既有 MD 测试残留失败如实保留。无真实 VASP 或 Cu/Ag 项目变更、Mac MCP 注册、科学默认静默变更或能力晋升。原生数组、后台守护和二进制检查点不在此入口支持范围；源代码和用户文档明确边界。
 
 TASK-0246: ordinary Codex computation through unified mode policy, scoped fresh-task VASP/Gaussian submission and automatic records; direct collection/analysis and consistent runbooks. TEST-0856 covers affected regressions and real isolated jobs 43599/43601. Preserves technical safety and controlled research governance. No scientific default, formal claim, capability promotion or global installed-copy replacement. Closeout: task/readiness/log/test/reuse records and daily-use capability boundary.

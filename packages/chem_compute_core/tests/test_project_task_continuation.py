@@ -138,8 +138,10 @@ def test_cancel_does_not_widen_existing_submit_only_lease(project):
 
 
 def test_recovery_uses_new_directory_and_hash_verified_original_inputs(project):
+    from project_tasks import latest_task
+
     server, args, _ = project
-    args = seed(args)
+    args = seed({**args, "scheduler_workdir": args["remote_root"] + "/array-control"})
     recover = task_tool(server, "recover", lambda **kw: pytest.fail("recovery never submits"))
     result = recover(
         {
@@ -151,6 +153,7 @@ def test_recovery_uses_new_directory_and_hash_verified_original_inputs(project):
     )
     assert result["status"] == "inputs_recovered", result
     assert not result["submission_performed"]
+    assert "scheduler_workdir" not in latest_task({**args, "task_id": "retry-1"})["context"]
     assert (Path(result["workdir"]) / "POSCAR").read_text() == "original geometry"
     assert (
         recover(

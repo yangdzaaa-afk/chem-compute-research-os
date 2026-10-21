@@ -47,6 +47,10 @@ CONTEXT_FIELDS = (
     "scientific_spec",
     "remote_input_sources",
     "restart_files",
+    "restart_identity",
+    "electronic_restart_mode",
+    "scheduler_workdir",
+    "array_task_index",
 )
 IDENTITY_FIELDS = ("engine", "target", "remote_workdir")
 
@@ -317,24 +321,46 @@ def project_task_tools(executor, *, facade=None):
         workdir = str(arguments.get("remote_workdir") or "")
         if not workdir.startswith("/") or ".." in Path(workdir).parts:
             return blocked("remote_workdir_invalid")
+        scheduler_workdir = record.get("context", {}).get("scheduler_workdir") or workdir
+        array_index = record.get("context", {}).get("array_task_index")
+        if array_index is not None and (type(array_index) is not int or not 0 <= array_index < 100):
+            return blocked("array_task_index_invalid")
+        lock_path = str(scheduler_workdir).rstrip("/") + "/.chem-compute-daily-submit.lock/job-id"
         command = "\n".join(
             [
                 "set -euo pipefail",
                 f"path=$(readlink -f -- {quote_linux(workdir)})",
                 'test -d "$path"',
                 'printf "WORKDIR=%s\\n" "$path"',
-                'squeue --noheader --user="$(id -un)" --format="%i|%Z"',
-                'if test -f "$path/.chem-compute-daily-submit.lock/job-id"; then',
-                'printf "LOCK_JOB="; head -c 128 -- "$path/.chem-compute-daily-submit.lock/job-id"; printf "\\n"; fi',
+                "lock_job=''",
+                f"if test -f {quote_linux(lock_path)} && test ! -L {quote_linux(lock_path)}; then",
+                f"lock_job=$(head -c 128 -- {quote_linux(lock_path)})",
+                "lock_job=${lock_job%%;*}",
+                "if [[ ! \"$lock_job\" =~ ^[0-9]+(_[0-9]+)?$ ]]; then lock_job=''; fi",
+                *(
+                    [f'if test -n "$lock_job"; then lock_job="${{lock_job}}_{array_index}"; fi']
+                    if array_index is not None
+                    else []
+                ),
+                'if test -n "$lock_job"; then printf "LOCK_JOB=%s\\n" "$lock_job"; fi; fi',
+                'squeue --noheader --array --user="$(id -un)" --format="%i|%Z"',
             ]
         )
         indexed_jobs = [str(job) for job in record.get("job_ids", [])]
         if indexed_jobs and all(re.fullmatch(r"\d+(?:_\d+)?", job) for job in indexed_jobs):
             command += "\n" + "\n".join(
                 [
-                    f"if accounting=$(sacct -n -P -j {','.join(indexed_jobs)} --format=JobIDRaw,State,ExitCode); then",
+                    f"if accounting=$(sacct -n -P -j {','.join(indexed_jobs)} --format=JobID%64,State,ExitCode); then",
                     "printf '%s\\n' \"$accounting\" | sed 's/^/ACCOUNT|/'",
                     "else echo ACCOUNTING_UNAVAILABLE; fi",
+                ]
+            )
+        elif not indexed_jobs:
+            command += '\nif test -n "$lock_job"; then\n' + "\n".join(
+                [
+                    'if accounting=$(sacct -n -P -j "$lock_job" --format=JobID%64,State,ExitCode); then',
+                    "printf '%s\\n' \"$accounting\" | sed 's/^/ACCOUNT|/'",
+                    "else echo ACCOUNTING_UNAVAILABLE; fi\nfi",
                 ]
             )
         if arguments.get("execute") is not True:
@@ -353,18 +379,37 @@ def project_task_tools(executor, *, facade=None):
         for line in str(execution.get("stdout") or "").splitlines():
             if line.startswith("WORKDIR="):
                 actual = line.removeprefix("WORKDIR=")
+            elif line.startswith("LOCK_JOB=") and not indexed_jobs:
+                candidate = line.removeprefix("LOCK_JOB=")
+                if re.fullmatch(r"\d+(?:_\d+)?", candidate) and (
+                    array_index is None or candidate.endswith("_" + str(array_index))
+                ):
+                    indexed_jobs.append(candidate)
             elif line.startswith("ACCOUNT|"):
                 fields = line.split("|")
                 if len(fields) >= 4 and fields[1] in indexed_jobs:
                     accounting[fields[1]] = {"state": fields[2], "exit_code": fields[3]}
             elif "|" in line:
                 job, wd = line.split("|", 1)
-                if wd == actual and re.fullmatch(r"\d+(?:_\d+)?", job):
+                expected_workdir = record.get("context", {}).get("scheduler_workdir") or actual
+                if (
+                    wd == expected_workdir
+                    and re.fullmatch(r"\d+(?:_\d+)?", job)
+                    and (
+                        not record.get("context", {}).get("scheduler_workdir")
+                        or job in indexed_jobs
+                        or (
+                            not indexed_jobs
+                            and array_index is not None
+                            and job.endswith("_" + str(array_index))
+                        )
+                    )
+                ):
                     matches.append(job)
         result = {
             "status": "observed" if execution.get("status") == "completed" else "blocked",
             "execution": execution,
-            "job_ids": matches or record.get("job_ids", []),
+            "job_ids": matches or indexed_jobs,
             "matching_active_job_ids": matches,
             "accounting": accounting,
             "scheduler_terminal_confirmed": bool(indexed_jobs)
@@ -384,9 +429,9 @@ def project_task_tools(executor, *, facade=None):
                 for job in indexed_jobs
             ),
             "retry_permitted": False,
-            "submission_uncertain": not bool(matches or record.get("job_ids")),
+            "submission_uncertain": not bool(matches or indexed_jobs),
         }
-        if matches or accounting:
+        if matches or accounting or (indexed_jobs and not record.get("job_ids")):
             save_task_event(arguments, action="reconcile", result=result)
         return result
 
@@ -400,6 +445,7 @@ def project_task_tools(executor, *, facade=None):
             return blocked("indexed_job_id_required")
         workdir = str(arguments.get("remote_workdir") or "")
         remote_root = str(arguments.get("remote_root") or "")
+        scheduler_workdir = str(record.get("context", {}).get("scheduler_workdir") or workdir)
         if not workdir.startswith("/") or not remote_root.startswith("/") or workdir == remote_root:
             return blocked("remote_project_scope_required")
         command = "\n".join(
@@ -408,9 +454,11 @@ def project_task_tools(executor, *, facade=None):
                 f"root=$(readlink -f -- {quote_linux(remote_root)})",
                 f"path=$(readlink -f -- {quote_linux(workdir)})",
                 'case "$path" in "$root"/*) ;; *) exit 64;; esac',
+                f"scheduler_path=$(readlink -f -- {quote_linux(scheduler_workdir)})",
+                'case "$scheduler_path" in "$root"/*) ;; *) exit 64;; esac',
                 f"job={quote_linux(requested)}",
                 'actual=$(squeue --noheader --jobs="$job" --format="%u|%Z")',
-                'test "$actual" = "$(id -un)|$path" || { echo JOB_OWNER_OR_WORKDIR_MISMATCH >&2; exit 65; }',
+                'test "$actual" = "$(id -un)|$scheduler_path" || { echo JOB_OWNER_OR_WORKDIR_MISMATCH >&2; exit 65; }',
                 'scancel --user="$(id -un)" -- "$job"',
             ]
         )
@@ -428,7 +476,7 @@ def project_task_tools(executor, *, facade=None):
                 engine=arguments["engine"],
                 operation="cancel",
                 target=arguments.get("target"),
-                remote_paths=[workdir],
+                remote_paths=list(dict.fromkeys([workdir, scheduler_workdir])),
                 command_candidates=["scancel"],
             )
             if ticket.get("status") != "authorized":
@@ -437,7 +485,7 @@ def project_task_tools(executor, *, facade=None):
                 ticket_path=ticket["ticket_path"],
                 command_candidates=["cancel_own_job"],
                 target=arguments.get("target"),
-                remote_paths=[workdir],
+                remote_paths=list(dict.fromkeys([workdir, scheduler_workdir])),
             )
             if checked.get("status") != "authorized":
                 return checked
@@ -542,7 +590,11 @@ def project_task_tools(executor, *, facade=None):
         for name, data in inputs:
             write_new_bytes(destination / name, data)
         next_args = {
-            **{key: source[key] for key in CONTEXT_FIELDS if key in source},
+            **{
+                key: source[key]
+                for key in CONTEXT_FIELDS
+                if key in source and key not in {"scheduler_workdir", "array_task_index"}
+            },
             "project_root": str(project),
             "task_id": new_id,
             "workdir": str(destination),
@@ -618,7 +670,14 @@ def project_task_tools(executor, *, facade=None):
                     **common,
                     "new_task_id": {"type": "string"},
                     "new_remote_workdir": {"type": "string"},
-                    "recovery_mode": {"type": "string", "enum": ["original", "final_geometry"]},
+                    "recovery_mode": {
+                        "type": "string",
+                        "enum": ["original", "final_geometry", "electronic"],
+                    },
+                    "electronic_restart_mode": {
+                        "type": "string",
+                        "enum": ["wavefunction", "charge", "wavefunction_and_charge"],
+                    },
                 },
                 required=["task_id", "new_task_id"],
             ),

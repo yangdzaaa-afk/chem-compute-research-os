@@ -41,6 +41,13 @@ def call_project_action(
         "cancel",
         "reconcile",
         "recover",
+        "batch",
+        "workflow",
+        "advance",
+        "vasp_assess",
+        "adopt",
+        "route",
+        "free_energy",
     }:
         raise ValueError("unsupported_project_action")
     root = manager_root or Path(
