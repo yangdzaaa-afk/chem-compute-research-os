@@ -1,5 +1,13 @@
 # Task Log
 
+## TASK-0262 统一科研问题入口与内部项目工具链编排
+
+- 完成一个科研问题 MCP 入口：它接收问题、表征、材料和资源范围，由 Codex 提供内部步骤，再通过现有项目工具依赖顺序执行并返回汇总回执；普通日常计算不要求用户构造 `ResearchDecisionPackage` 或 `TaskGraph`。
+- 输入结构无效、任务问题不明确、材料或步骤缺失、工具不在允许清单、依赖步骤未通过时会阻断；失败后不继续后续步骤。实际远程授权、路径、防覆盖和资源限制仍由既有项目工具执行。
+- 复用 `chem_compute_campaign` 的任务族识别、既有项目 facade、Pydantic 和 MCP 工具分发；不新增工作流框架、服务、数据库或依赖，不复制引擎、SSH、Slurm、传输或解析实现。无旧代码移植。
+- 验证见 TEST-0868。新增能力仅达到 fixture/contract 验证；没有真实作业或远程写入。一个既有 MD 路由测试因未配置外部 `evidence_root` 而失败，未修改其安全行为。
+- 边界：Codex 仍需把科研问题转为内部工具步骤；本功能不是离线代理，也未证明全引擎自动闭环、科学资格、claim release 或 production promotion。未在 Mac 安装、注册或同步 Chem Compute MCP；未读取或改动 `.chem-compute/`。
+
 ## TASK-0259--0261 三项日常自动化补齐
 
 - 最终组合验收：165 项通过（25.84 秒），包含最后补入的断线恢复和数组上下文清除；仓库外 `automation-validation/final-closeout.xml` 保存最终测试结果。

@@ -1,5 +1,23 @@
 # Task Registry
 
+## TASK-0262 统一科研问题入口与内部项目工具链编排
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0262 | 从科研问题、材料、表征和可用资源构造内部计划，并按依赖调用既有项目工具 | codex | completed | L2_capability_slice | 临时执行设计已在登记完成后删除；campaign/DAG/scientific workflow contracts；TEST-0868；聚焦测试、Ruff、compile、repo contracts、diff check |
+
+- requested_change: 用户只提供科研目标、表征、材料和资源；Codex 在内部形成工具步骤，程序统一串接项目工具，用户无需填写任务图或逐步审批。
+- affected_packages: `chem_compute_campaign`; `tools/mcp`; source-backed MCP regression in core tests.
+- dependency_gate: pass for existing project facade, project operation guards, and campaign research-question classifier; fail for autonomous scientific method selection, persistent project discovery, full engine closure, or scientific qualification.
+- closure_gate: before = Codex manually dispatched each project tool call; after = one MCP call executes an explicit internal ordered step list and returns one receipt. The model still authors the internal step list.
+- mock_dry_run_debt_gate: tests use injected invokers and source-backed router dispatch; no live scheduler, remote write, real compute, or result qualification. This remains L2 contract/fixture evidence only.
+- mainline_eligibility: eligible because this connects current project tools into one user-facing research entry and stops at the first blocker.
+- allowed_action_mode: `implementation_allowed`.
+- capability_promotion_target: add `capability.campaign.autonomous_project_tool_orchestration` as fixture-validated candidate; no promotion.
+- completion_standard: stable internal plan identity; Chinese and English common research-question classification; dependency-ordered tool calls; unknown tools and malformed requests blocked; failed prerequisites stop later steps; existing project tools retain operation-level authorization and path/resource checks; no local MCP registration.
+- verification: TEST-0868 focused selectors and touched static checks; repository contracts and diff check.
+- boundary: no scientific reasoning model is implemented; no autonomous end-to-end campaign, remote execution, result acceptance, claim release, or publication-ready conclusion is established.
+
 ## Daily VASP automation completion
 
 | Task ID | Objective | Owner | Status | Level | Required reading and verification |

@@ -1,8 +1,24 @@
 """Cross-engine campaign planner."""
 
+from chem_compute_campaign.autonomous_orchestration import (
+    AutonomousResearchPlan,
+    AutonomousResearchRequest,
+    AutonomousRunReceipt,
+    AutonomousStepResult,
+    AutonomousToolStep,
+    build_autonomous_research_plan,
+    orchestrate_autonomous_research,
+)
 from chem_compute_campaign.campaign_plan import (
     build_campaign_plan_cli_payload,
     build_campaign_spec_validation_cli_payload,
+)
+from chem_compute_campaign.campaign_queue_orchestrator import (
+    CAMPAIGN_QUEUE_ORCHESTRATOR_VERSION,
+    CampaignExecutionStatus,
+    CampaignQueueBinding,
+    CampaignQueueOrchestrator,
+    bind_repair_branch_to_queue,
 )
 from chem_compute_campaign.claim_review import build_claim_review_cli_payload
 from chem_compute_campaign.cli_dry_run import (
@@ -95,19 +111,17 @@ from chem_compute_campaign.vasp_preview_bridge import (
     deliver_vasp_candidate_from_task_center_readiness,
     derive_vasp_structure_review_decision_from_research_decision,
 )
-from chem_compute_campaign.campaign_queue_orchestrator import (
-    CAMPAIGN_QUEUE_ORCHESTRATOR_VERSION,
-    CampaignExecutionStatus,
-    CampaignQueueBinding,
-    CampaignQueueOrchestrator,
-    bind_repair_branch_to_queue,
-)
 
 __all__ = [
     "CAMPAIGN_QUEUE_ORCHESTRATOR_VERSION",
     "RESEARCH_DECISION_TASK_GRAPH_CONTRACT_VERSION",
     "RESEARCH_INPUT_PROVENANCE_CONTRACT_VERSION",
     "SCIENTIFIC_DECISION_CONTRACT_VERSION",
+    "AutonomousResearchPlan",
+    "AutonomousResearchRequest",
+    "AutonomousRunReceipt",
+    "AutonomousStepResult",
+    "AutonomousToolStep",
     "CampaignDagNodeResult",
     "CampaignDagNodeSpec",
     "CampaignDagNodeState",
@@ -158,6 +172,7 @@ __all__ = [
     "audit_research_decision_contracts",
     "bind_repair_branch_to_queue",
     "bind_research_decision_evidence",
+    "build_autonomous_research_plan",
     "build_campaign_dry_run_cli_payload",
     "build_campaign_dry_run_cli_payload_from_spec",
     "build_campaign_plan_cli_payload",
@@ -178,6 +193,7 @@ __all__ = [
     "derive_vasp_structure_review_decision_from_research_decision",
     "generate_candidate_workflows",
     "infer_source_needs_for_research_question",
+    "orchestrate_autonomous_research",
     "orchestrate_campaign_dry_run",
     "orchestrate_campaign_repair_branch",
     "orchestrate_multi_engine_campaign_dry_run",

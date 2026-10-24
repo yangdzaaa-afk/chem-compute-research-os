@@ -1,5 +1,12 @@
 # Test Evidence
 
+## TEST-0868 / TASK-0262 / 2026-10-24
+
+- Focused runner: `/Users/yangzhiwei/.cache/chem-compute/venv/bin/python tools/run_focused_tests.py --no-install --python /Users/yangzhiwei/.cache/chem-compute/venv/bin/python packages/chem_compute_campaign/tests/test_autonomous_orchestration.py packages/chem_compute_core/tests/test_project_mcp_router.py::test_research_orchestration_tool_dispatches_internal_project_steps packages/chem_compute_core/tests/test_project_mcp_router.py::test_research_orchestration_returns_structured_block_for_invalid_request packages/chem_compute_core/tests/test_project_mcp_router.py::test_research_orchestration_does_not_label_read_only_steps_as_side_effects -q`: **9 passed in 5.54s**.
+- Broader diagnostic run of the two full selectors: 188 passed, 1 failed. The failure is the pre-existing `test_compute_router_project_md_assist_submit_bypasses_lease_and_ticket`; its temporary project lacks the externally configured `evidence_root`, then the legacy assertion expects the old lease-bypass path. No change was made to that behavior.
+- Static and contract checks: Ruff check passed; format check passed for all changed source/test files (excluding `research_decision.py`, which contains pre-existing formatting differences outside this task); `py_compile` passed; `tools/verify_repo_contracts.py` passed; `git diff --check` passed before removal of the temporary design document.
+- Ceiling: fake/injected tool calls only; no MCP install/registration, scheduler call, remote mutation, product compute, scientific qualification, claim release or promotion.
+
 ## TEST-0867 / TASK-0259--0261 / 2026-10-21
 
 - Final closeout on all source changes: same nine selectors below, `--junitxml=/Users/yangzhiwei/Downloads/ChemCompute-3AgCu-usability-20261021/automation-validation/final-closeout.xml`: **165 passed, 114 warnings in 25.84s**. Earlier intermediate runs below remain historical evidence.

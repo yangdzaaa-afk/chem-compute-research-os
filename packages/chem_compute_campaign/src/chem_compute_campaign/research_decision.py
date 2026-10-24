@@ -1543,35 +1543,49 @@ class _GoalClassification:
 
 def _classify_goal(user_goal_text: str) -> _GoalClassification:
     goal = user_goal_text.lower()
-    if "adsorption" in goal or "adsorb" in goal:
+    if any(token in goal for token in ("adsorption", "adsorb", "吸附", "吸附能")):
         return _GoalClassification(
             research_task_kind="surface_adsorption",
             normalized_question="surface_adsorption question: adsorption energy and site comparison",
             target_system={"system_class": "surface"},
             target_properties=["adsorption_energy", "adsorption_sites"],
         )
-    if "diffusion" in goal or "barrier" in goal:
+    if any(token in goal for token in ("diffusion", "barrier", "扩散", "迁移势垒")):
         return _GoalClassification(
             research_task_kind="diffusion",
             normalized_question="diffusion question: migration barrier estimation",
             target_system={"system_class": "solid_state"},
             target_properties=["diffusion_barrier"],
         )
-    if "thermochemistry" in goal or "reaction energy" in goal or "formation" in goal:
+    if any(
+        token in goal
+        for token in ("thermochemistry", "reaction energy", "formation", "热化学", "反应能")
+    ):
         return _GoalClassification(
             research_task_kind="thermochemistry",
             normalized_question="thermochemistry question: reaction energy comparison",
             target_system={"system_class": "molecular_or_reaction"},
             target_properties=["reaction_energy"],
         )
-    if "defect" in goal or "vacancy" in goal:
+    if any(token in goal for token in ("defect", "vacancy", "缺陷", "空位")):
         return _GoalClassification(
             research_task_kind="defect_stability",
             normalized_question="defect_stability question: defect formation energy comparison",
             target_system={"system_class": "defect"},
             target_properties=["defect_formation_energy"],
         )
-    if "ml" in goal or "machine learning" in goal or "screen" in goal or "surrogate" in goal:
+    if any(
+        token in goal
+        for token in (
+            "ml",
+            "machine learning",
+            "screen",
+            "surrogate",
+            "机器学习",
+            "筛选",
+            "代理模型",
+        )
+    ):
         return _GoalClassification(
             research_task_kind="ml_screening",
             normalized_question="ml_screening question: candidate ranking before validation",

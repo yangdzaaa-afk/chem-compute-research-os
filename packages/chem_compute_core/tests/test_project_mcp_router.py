@@ -2840,6 +2840,104 @@ def test_compute_router_project_facades_hide_internal_binding_and_do_not_submit(
     assert status["mutating_side_effects_executed"] is False
 
 
+def test_research_orchestration_tool_dispatches_internal_project_steps(monkeypatch) -> None:
+    server = load_chem_mcp_server()
+    tool = next(
+        spec
+        for spec in server.compute_router_tools()
+        if spec.name == "chem_compute_research_orchestrate"
+    )
+    calls: list[str] = []
+
+    def fake_invoke(server_name, tool_name, tools, arguments, **kwargs):
+        calls.append(tool_name)
+        return {
+            "call_status": "ok",
+            "result_status": "ok",
+            "payload": {
+                "status": "ok",
+                "tool": tool_name,
+                "side_effects_executed": tool_name.endswith("batch"),
+            },
+            "error": None,
+        }
+
+    monkeypatch.setattr(server, "invoke_mcp_tool", fake_invoke)
+    result = tool.handler(
+        {
+            "research_question": "Compare adsorption energy on Cu and Ag surfaces.",
+            "characterization": "XPS indicates Cu and Ag are present.",
+            "materials": ["cu.vasp", "ag.vasp"],
+            "available_resources": {"cluster": "test-cluster", "partition": "short"},
+            "steps": [
+                {"step_id": "prepare", "tool_name": "chem_compute_project_prepare"},
+                {
+                    "step_id": "submit",
+                    "tool_name": "chem_compute_project_batch",
+                    "depends_on": ["prepare"],
+                },
+            ],
+            "execute": True,
+        }
+    )
+
+    assert result["status"] == "completed"
+    assert calls == ["chem_compute_project_prepare", "chem_compute_project_batch"]
+    assert result["side_effects_executed"] is True
+
+
+def test_research_orchestration_does_not_label_read_only_steps_as_side_effects(monkeypatch) -> None:
+    server = load_chem_mcp_server()
+    tool = next(
+        spec
+        for spec in server.compute_router_tools()
+        if spec.name == "chem_compute_research_orchestrate"
+    )
+
+    def fake_invoke(*args, **kwargs):
+        return {
+            "call_status": "ok",
+            "result_status": "ok",
+            "payload": {"status": "ok", "side_effects_executed": False},
+            "error": None,
+        }
+
+    monkeypatch.setattr(server, "invoke_mcp_tool", fake_invoke)
+    result = tool.handler(
+        {
+            "research_question": "Compare adsorption energy on Cu and Ag surfaces.",
+            "characterization": "XPS indicates Cu and Ag are present.",
+            "materials": ["cu.vasp", "ag.vasp"],
+            "available_resources": {"cluster": "test-cluster", "partition": "short"},
+            "steps": [{"step_id": "status", "tool_name": "chem_compute_project_status"}],
+            "execute": True,
+        }
+    )
+
+    assert result["status"] == "completed"
+    assert result["side_effects_executed"] is False
+
+
+def test_research_orchestration_returns_structured_block_for_invalid_request() -> None:
+    server = load_chem_mcp_server()
+    tool = next(
+        spec
+        for spec in server.compute_router_tools()
+        if spec.name == "chem_compute_research_orchestrate"
+    )
+
+    result = tool.handler(
+        {
+            "research_question": "Compare adsorption energy on Cu and Ag surfaces.",
+            "available_resources": {},
+        }
+    )
+
+    assert result["status"] == "blocked"
+    assert result["blockers"] == ["invalid_research_orchestration_request"]
+    assert result["side_effects_executed"] is False
+
+
 def test_compute_router_project_facade_blocks_workdir_outside_project(tmp_path: Path) -> None:
     mcp_server = load_chem_mcp_server()
     project_root = tmp_path / "project"

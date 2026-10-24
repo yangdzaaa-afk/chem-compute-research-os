@@ -1338,7 +1338,7 @@ def invoke_mcp_tool(
         execution_mode = normalize_execution_mode(
             arguments.get("execution_mode"), default=execution_mode or configured_execution_mode()
         )
-    except ValueError as exc:
+    except (TypeError, ValueError) as exc:
         return {
             "requested_tool": requested_tool,
             "canonical_tool": canonical_tool,
@@ -2697,6 +2697,54 @@ def compute_router_tools() -> list[ToolSpec]:
                 required=["seeds"],
             ),
             handler=chem_compute_campaign_plan_candidate_structures,
+        ),
+        ToolSpec(
+            name="chem_compute_research_orchestrate",
+            description=(
+                "Single internal orchestration entry for Codex: turn the user's research question, "
+                "characterization, materials, and allowed resources into an inspectable plan, then "
+                "optionally run its ordered project-tool steps. Codex supplies the internal steps; "
+                "users should not be asked to prepare task graphs or tool calls. Uses existing "
+                "project tools and their operation-level authorization. Stops at the first blocker."
+            ),
+            input_schema=object_schema(
+                {
+                    "research_question": {"type": "string", "minLength": 1},
+                    "characterization": {
+                        "oneOf": [
+                            {"type": "string"},
+                            {"type": "array", "items": {"type": "string"}},
+                            {"type": "object"},
+                        ]
+                    },
+                    "materials": {"type": "array", "items": {"type": "string"}},
+                    "available_resources": {"type": "object"},
+                    "steps": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "step_id": {"type": "string", "minLength": 1},
+                                "tool_name": {"type": "string", "minLength": 1},
+                                "arguments": {"type": "object"},
+                                "depends_on": {"type": "array", "items": {"type": "string"}},
+                            },
+                            "required": ["step_id", "tool_name"],
+                            "additionalProperties": False,
+                        },
+                    },
+                    "execute": {"type": "boolean"},
+                },
+                required=["research_question", "available_resources"],
+            ),
+            handler=chem_compute_research_orchestrate,
+            annotations={
+                "title": "Coordinate a research calculation",
+                "readOnlyHint": False,
+                "destructiveHint": False,
+                "idempotentHint": False,
+                "openWorldHint": True,
+            },
         ),
         ToolSpec(
             name="chem_compute_text_input_hygiene",
@@ -10024,6 +10072,82 @@ def chem_compute_campaign_plan_candidate_structures(arguments: JsonDict) -> Json
             ],
         },
         "can_promote_to_success": False,
+    }
+
+
+def chem_compute_research_orchestrate(arguments: JsonDict) -> JsonDict:
+    from chem_compute_campaign.autonomous_orchestration import (
+        AutonomousResearchRequest,
+        AutonomousToolStep,
+        build_autonomous_research_plan,
+        orchestrate_autonomous_research,
+    )
+
+    try:
+        request = AutonomousResearchRequest(
+            research_question=str(arguments.get("research_question") or ""),
+            characterization=arguments.get("characterization") or "",
+            materials=[str(item) for item in arguments.get("materials") or []],
+            available_resources=dict(arguments.get("available_resources") or {}),
+            steps=[
+                AutonomousToolStep.model_validate(step) for step in arguments.get("steps") or []
+            ],
+        )
+    except ValueError as exc:
+        return {
+            "status": "blocked",
+            "blockers": ["invalid_research_orchestration_request"],
+            "details": {"message": str(exc)},
+            "next_action": "Provide a complete research question, resource scope, and valid internal steps.",
+            "side_effects_executed": False,
+        }
+    plan = build_autonomous_research_plan(request)
+    if plan.blockers:
+        return {
+            "status": "blocked",
+            "plan": plan.model_dump(mode="json"),
+            "blockers": plan.blockers,
+            "next_action": "Resolve the missing information before running calculations.",
+            "side_effects_executed": False,
+        }
+    if arguments.get("execute") is not True:
+        return {
+            "status": "planned",
+            "plan": plan.model_dump(mode="json"),
+            "side_effects_executed": False,
+        }
+
+    tools = build_tools("compute")
+
+    def invoke_project_tool(tool_name: str, tool_arguments: dict[str, Any]) -> JsonDict:
+        result = invoke_mcp_tool(
+            "compute",
+            tool_name,
+            tools,
+            tool_arguments,
+            execution_mode=active_execution_mode() or configured_execution_mode(),
+        )
+        if result.get("call_status") != "ok":
+            error = dict(result.get("error") or {})
+            return {
+                "status": result.get("result_status") or "failed",
+                "blockers": [error.get("code") or "project_tool_call_failed"],
+                "details": error.get("details") or {},
+            }
+        payload = result.get("payload")
+        return dict(payload) if isinstance(payload, dict) else {"status": "unknown"}
+
+    receipt = orchestrate_autonomous_research(request, invoke_project_tool)
+    return {
+        **receipt.model_dump(mode="json"),
+        "plan": plan.model_dump(mode="json"),
+        "side_effects_executed": any(
+            step.result.get("side_effects_executed") is True
+            or step.result.get("mutating_side_effects_executed") is True
+            for step in receipt.completed_steps
+        ),
+        "can_promote_to_success": False,
+        "publication_ready": False,
     }
 
 

@@ -1,5 +1,9 @@
 # PR Ledger
 
+| PR/Change ID | Task ID | Summary | Files changed | Real compute impact | Scientific default impact | Validation | Ledger updates |
+|---|---|---|---|---|---|---|---|
+| INIT-0380 | TASK-0262 | 增加科研问题统一入口，由 Codex 生成的内部步骤调用现有项目工具并在失败处停止 | campaign 编排模型/导出/中文识别；MCP 统一入口；campaign 与路由回归；任务、测试、能力及 OSS 登记 | none; fake/source-backed tool dispatch only, no remote mutation or scheduler submission | none; no method/profile change, qualification, claim release or promotion | TEST-0868: focused `8 passed`; Ruff, format, compile, repository contracts and diff check passed; broader router had 1 documented environment-dependent legacy failure | TASK-0262 closeout records; no local MCP registration |
+
 TASK-0259--0261: 补齐独立目录原生数组、会话外有界阶段工作进程及经过兼容性/完整性检查的 WAVECAR/CHGCAR 续算；共享现有许可、提交、传输及科学检查，无新依赖。TEST-0867 记录相关回归、正式执行签名检查、集群数组 43705、后台频率 43707、实际读取检查点且电子收敛的 43708/43709/43710，以及丢失回执后的精确子项恢复。工程模型零频正确阻止热化学验收；无科学晋升、Mac MCP 安装注册或实际 Cu/Ag 项目变更。以下 TASK-0255--0258 的三项限制是该历史切片的边界，现已由本轮扩展。
 
 TASK-0255--0258: 日常 VASP 项目适配 G01--G10，涉及最终力解析、总并发和依赖、旧作业接管、集群内输入、新目录几何恢复、项目科学检查、阶段推进及显式 eV 自由能。TEST-0866 记录 149 项定向通过及真实隔离标记 43676/43677/43678；全包及既有 MD 测试残留失败如实保留。无真实 VASP 或 Cu/Ag 项目变更、Mac MCP 注册、科学默认静默变更或能力晋升。原生数组、后台守护和二进制检查点不在此入口支持范围；源代码和用户文档明确边界。
