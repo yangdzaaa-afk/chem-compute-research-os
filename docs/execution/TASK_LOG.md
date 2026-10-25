@@ -1,5 +1,13 @@
 # Task Log
 
+## TASK-0263 科研工作台期刊式图形投影
+
+- 将工作台输出层从深色仪表盘改成浅色科研工具界面；自由能图使用白底、黑色轴线、衬线字体、明确的 `Free energy (eV)` 与 `Reaction coordinate`、平台实线、路径虚线和多路径图例，并提供 Plotly SVG 导出入口。
+- 投影模型新增可增量合并的 `energy_series`，兼容原有单条 `energy_path`；部分结果不会伪造连接，已到达的能量可立即进入图面，结果表仍可回溯结构查看器。
+- 复用 Plotly.js、3Dmol.js 和现有 Pydantic 投影模型；未增加工作流框架、后端服务、数据库、MCP 安装或本机注册。期刊图形原则参考 ACS 图形要求、`Ten Simple Rules for Better Figures` 和 SciencePlots。
+- 验证：投影聚焦测试 `3 passed`；触及 Python 文件 Ruff/格式通过；`node --check`、`git diff --check` 通过；本地浏览器验证多路径图、结构联动、示例数据回退和窄窗口无横向溢出。
+- 边界：当前仍是本地工作台和 fixture/可选 `projection.json` 投影，尚未连接真实任务状态，也未覆盖所有引擎的专用图形适配器；不代表计算完成、科学资格或论文结论。
+
 ## TASK-0262 统一科研问题入口与内部项目工具链编排
 
 - 完成一个科研问题 MCP 入口：它接收问题、表征、材料和资源范围，由 Codex 提供内部步骤，再通过现有项目工具依赖顺序执行并返回汇总回执；普通日常计算不要求用户构造 `ResearchDecisionPackage` 或 `TaskGraph`。

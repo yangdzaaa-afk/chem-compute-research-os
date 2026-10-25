@@ -156,6 +156,16 @@ from chem_compute_ops.task_center import (
     build_local_execution_readiness_package,
     explain_task_center_admission_state,
 )
+from chem_compute_ops.workbench_projection import (
+    ResearchWorkbenchProjection,
+    WorkbenchEnergyPoint,
+    WorkbenchEnergySeries,
+    WorkbenchReference,
+    WorkbenchStage,
+    WorkbenchStructure,
+    WorkbenchTask,
+    merge_workbench_projection,
+)
 
 __all__ = [
     "DECISION_AUTHORITY_SCHEMA",
@@ -228,6 +238,7 @@ __all__ = [
     "RemoteCommandResult",
     "RemoteFileUploader",
     "RemoteJobStartManifestVerifier",
+    "ResearchWorkbenchProjection",
     "ResolvedReviewImage",
     "RetainedSubmissionObjectBindingV1",
     "RetainedSubmissionObjectStorePort",
@@ -247,6 +258,12 @@ __all__ = [
     "TaskCenterAdmissionRequest",
     "TaskCenterAdmissionState",
     "WindowsDpapiProtector",
+    "WorkbenchEnergyPoint",
+    "WorkbenchEnergySeries",
+    "WorkbenchReference",
+    "WorkbenchStage",
+    "WorkbenchStructure",
+    "WorkbenchTask",
     "__version__",
     "admit_repair_branch",
     "admit_task_graph_to_task_center",
@@ -265,6 +282,7 @@ __all__ = [
     "campaign_ledger_postgresql_migrations",
     "decision_content_sha256",
     "explain_task_center_admission_state",
+    "merge_workbench_projection",
     "plan_recovery_admission_events",
     "read_local_metadata_record",
     "reconstruct_durable_recovery_state",

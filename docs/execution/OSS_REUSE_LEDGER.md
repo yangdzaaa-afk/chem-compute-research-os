@@ -1,5 +1,20 @@
 # OSS Reuse Ledger
 
+TASK-0263 (2026-10-25): reviewed ACS Energy Letters author guidelines, the NIH
+`Ten Simple Rules for Better Figures`, Plotly.js and 3Dmol.js, and the maintained
+SciencePlots repository. The journal-facing requirements used here are explicit
+axis titles/units, final-size legibility, direct labels, restrained line weights,
+and exportable digital figures. Reused the existing Plotly.js/3Dmol.js browser
+libraries and the repository's Pydantic projection models; selected an adapter
+layer instead of copying SciencePlots or importing a second plotting framework.
+No new dependency or copied source was added. Sources:
+https://researcher-resources.acs.org/publish/author_guidelines?coden=aelccp ;
+https://pmc.ncbi.nlm.nih.gov/articles/PMC4161295/ ;
+https://github.com/garrettj403/SciencePlots . Remaining risk: only the
+free-energy profile has a journal-style renderer in this slice; other result
+families still use the generic table/fallback surface until their data contracts
+are available.
+
 TASK-0262 (2026-10-24): searched internal campaign planner, project MCP facade,
 execution-mode/authorization boundary, Pydantic models, and router dispatch. Compared
 the need with jobflow, Prefect, and Temporal-style workflow runtimes; selected a small

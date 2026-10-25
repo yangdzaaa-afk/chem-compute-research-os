@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Chem Compute Research Workbench</title>
+    <link rel="stylesheet" href="./styles.css" />
+    <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+    <script src="https://3dmol.org/build/3Dmol-min.js"></script>
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar" aria-label="科研工作导航">
+        <div class="brand">
+          <span class="brand-mark">CC</span>
+          <div><strong>科研工作台</strong><small>实时结果工作区</small></div>
+        </div>
+        <div class="sidebar-summary">
+          <span>进行中</span><strong id="active-count">0</strong>
+          <span>需关注</span><strong id="attention-count">0</strong>
+        </div>
+        <nav id="task-list" class="task-list" aria-label="当前任务"></nav>
+        <button id="show-results" class="sidebar-action" type="button">查看最近结果</button>
+      </aside>
+
+      <main class="main-content">
+        <header class="topbar">
+          <div>
+            <p class="eyebrow">RESEARCH WORKSPACE</p>
+            <h1 id="workspace-title">科研工作区</h1>
+          </div>
+          <div class="topbar-status"><span class="status-dot"></span><span id="updated-at">等待数据</span><small id="data-source">等待数据</small></div>
+        </header>
+
+        <section class="overview-grid" aria-label="工作区摘要">
+          <article class="metric"><span>当前任务</span><strong id="task-total">0</strong><small>按任务聚合，子任务按需展开</small></article>
+          <article class="metric"><span>已产生结果</span><strong id="result-total">0</strong><small>结果到达即进入工作区</small></article>
+          <article class="metric"><span>自由能状态</span><strong id="energy-total">0 / 0</strong><small>缺失状态保持可见，不伪造连接</small></article>
+        </section>
+
+        <section class="workspace-grid">
+          <article class="panel panel-wide journal-panel">
+            <div class="panel-heading"><div><p class="figure-kicker">Free-energy profile</p><h2>自由能路径</h2></div><span id="energy-badge" class="badge">尚无数据</span></div>
+            <figure class="journal-figure">
+              <div id="energy-chart" class="chart" role="img" aria-label="自由能台阶图"></div>
+              <figcaption>局部结果到达后立即绘制；没有证据的状态保持为空，不自动连接或补值。</figcaption>
+            </figure>
+          </article>
+          <article class="panel">
+            <div class="panel-heading"><div><p class="eyebrow">STRUCTURE</p><h2>当前结构</h2></div><span id="structure-label" class="badge">未选择</span></div>
+            <div id="structure-viewer" class="structure-viewer" aria-label="交互式结构视图"></div>
+            <div id="structure-meta" class="structure-meta">点击自由能状态或结构结果查看结构。</div>
+          </article>
+        </section>
+
+        <section class="panel results-panel">
+          <div class="panel-heading"><div><p class="eyebrow">RESULT TABLE</p><h2>结果记录</h2></div><span class="badge muted">通用后备展示</span></div>
+          <div class="table-wrap"><table><thead><tr><th>结果</th><th>类型</th><th>状态</th><th>数值</th><th>来源</th></tr></thead><tbody id="result-table"></tbody></table></div>
+        </section>
+      </main>
+    </div>
+    <script src="./app.js"></script>
+  </body>
+</html>

@@ -1,5 +1,22 @@
 # Task Registry
 
+## TASK-0263 科研工作台期刊式图形投影
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0263 | 将本地科研工作台的结果展示统一为可读、可导出、可增量更新的科研图形风格，并支持多条自由能路径 | codex | completed | L2_capability_slice | `readiness/TASK-0263.md`; 投影聚焦测试、Ruff/格式/语法、浏览器交互与窄屏检查、`git diff --check` |
+
+- requested_change: 用户需要期刊式科研图形，而不是深色 AI 仪表盘；自由能图、多路径结果、结构查看和结果记录应保持统一的科研图面规范。
+- affected_packages: `chem_compute_ops`; `apps/research_workbench`。
+- dependency_gate: pass for the stable projection model, Plotly.js and 3Dmol.js reuse; fail for a real projection endpoint and engine-specific result adapters, which remain downstream work.
+- closure_gate: before = fixture data was rendered as a dark dashboard chart; after = reusable projection data can render a light journal-style free-energy figure with incremental points, multiple series, source-linked structure access and SVG export.
+- mock_dry_run_debt_gate: fixture-backed only; no scheduler, remote write, real compute, scientific qualification or claim release.
+- mainline_eligibility: eligible as a local presentation capability; not promoted as a scientific-result authority.
+- allowed_action_mode: `implementation_allowed`。
+- completion_standard: white scientific figure surface; explicit axis titles and units; serif publication typography; solid plateaus and dotted transitions; stable series colors; partial states remain visible; result rows retain structure links; narrow layouts do not overflow.
+- verification: `uv run --offline pytest packages/chem_compute_ops/tests/test_workbench_projection.py -q`; touched Ruff/format; `node --check apps/research_workbench/app.js`; browser source/structure interaction and overflow checks; `git diff --check`。
+- boundary: no Codex native sidebar injection, no MCP installation or registration, no real projection service, no automatic self-upgrade, and no publication/scientific claim is established.
+
 ## TASK-0262 统一科研问题入口与内部项目工具链编排
 
 | Task ID | Objective | Owner | Status | Level | Required reading and verification |
