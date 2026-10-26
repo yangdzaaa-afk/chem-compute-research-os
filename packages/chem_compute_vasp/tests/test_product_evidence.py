@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from pathlib import Path
 
 import pytest
@@ -64,6 +65,7 @@ from chem_compute_vasp import (
 _TASK_ID = "task.vasp.product-evidence.fixture"
 _RUN_ID = "run.vasp.product-evidence.fixture"
 _MATERIALIZATION_ID = "materialization.vasp.product-evidence.fixture"
+_POTCAR_BYTES = b"PROM-T0030 synthetic POTCAR fixture\n"
 _PACKAGE_ID = "evidence.package.vasp.product-evidence.fixture"
 _PARSER_REF = DomainRef(
     ref_id="parsed.result.vasp.product-evidence.fixture",
@@ -533,6 +535,15 @@ def _materialization_receipt(
         )
         for relative_path, kind, role in file_specs
     ]
+    files.append(
+        VaspMaterializedInputFile(
+            relative_path="POTCAR",
+            absolute_path=workdir / "POTCAR",
+            role="pseudopotential_input",
+            content_sha256=sha256(_POTCAR_BYTES).hexdigest(),
+            byte_size=len(_POTCAR_BYTES),
+        )
+    )
     bundle = MaterializedInputBundle(
         task_id=_TASK_ID,
         workdir=workdir,
@@ -546,7 +557,10 @@ def _materialization_receipt(
                 would_write=True,
                 limitations=["PROM-T0030 unit fixture"],
             )
-            for relative_path, _, role in file_specs
+            for relative_path, role in (
+                *((path, role) for path, _, role in file_specs),
+                ("POTCAR", "pseudopotential_input"),
+            )
         ],
     )
 
@@ -571,6 +585,8 @@ def _materialization_receipt(
             ref_type="final_input_approval",
         ),
         potcar_policy_ref="potcar.policy.vasp.product-evidence.fixture",
+        potcar_content_sha256=sha256(_POTCAR_BYTES).hexdigest(),
+        potcar_byte_length=len(_POTCAR_BYTES),
         authorization_ref=DomainRef(
             ref_id="compute.authorization.vasp.product-evidence.fixture",
             ref_type="compute_authorization",

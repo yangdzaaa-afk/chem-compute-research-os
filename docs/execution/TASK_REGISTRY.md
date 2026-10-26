@@ -1,5 +1,14 @@
 # Task Registry
 
+## TASK-0278 VASP 旧夹具跨平台修复
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0278 | 修复提交与产品证据测试中 Windows 专用路径及遗漏的现行材料证据字段 | codex | completed | L1_repair | affected VASP tests and current source validators; focused pytest; Ruff/format/compile/diff; TASK_LOG closeout |
+
+- scope: existing test fixtures only; no product contract, authorization check or scientific default relaxed.
+- completion_standard: submission service, product evidence and NEB continuation tests exercise their intended branches on POSIX and Windows using existing safe tmp_path roots and current evidence contracts.
+
 ## TASK-0277 跨平台科学依赖安装兼容
 
 | Task ID | Objective | Owner | Status | Level | Required reading and verification |

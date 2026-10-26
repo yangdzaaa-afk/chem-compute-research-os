@@ -359,6 +359,8 @@ def test_factory_prepares_then_issues_from_root_bound_formal_authority(
     ticket_path.write_text(json.dumps(ticket), encoding="utf-8")
 
     monkeypatch.setenv("CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT", str(approved_root))
+    monkeypatch.setenv("CHEM_COMPUTE_EVIDENCE_ROOT", str(approved_root))
+    monkeypatch.setenv("CHEM_COMPUTE_PROJECT_ROOT", str(project_root))
     monkeypatch.setattr(
         vasp_submission_factory,
         "_load_structure_review_runtime",

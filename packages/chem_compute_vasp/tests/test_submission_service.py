@@ -7,6 +7,7 @@ import json
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
+from tempfile import gettempdir
 
 import pytest
 from chem_compute_core.contracts import (
@@ -542,7 +543,7 @@ class _Staging:
         self.include_remote_binding = include_remote_binding
         self.source_manifest = source_manifest or _manifest("local/materialized.fixture")
         self.expected_staged_manifest = staged_manifest or _manifest("sealed/vasp.fixture")
-        self.staged_locator = Path("C:/sealed/vasp.fixture")
+        self.staged_locator = Path(gettempdir()).resolve() / "sealed" / "vasp.fixture"
         self.staged_ref = core.DomainRef(
             ref_id="immutable-vasp-staging.fixture",
             ref_type="immutable_vasp_staging",

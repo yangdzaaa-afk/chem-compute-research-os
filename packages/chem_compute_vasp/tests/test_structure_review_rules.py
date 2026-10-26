@@ -531,11 +531,16 @@ def test_actual_ovito_v1_near_black_panel_fails_atom_style_gate() -> None:
 
 def test_backend_finalization_binds_content_addressed_scene_atom_styles(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     rules = importlib.import_module("chem_compute_vasp.structure_review_rules")
     ovito = importlib.import_module("chem_compute_vasp.render_ovito")
     profiles = importlib.import_module("chem_compute_vasp.structure_review_profiles")
     runtime = importlib.import_module("chem_compute_vasp.structure_review_runtime")
+    # Synthetic manifests exercise style integrity; real workers verify installed versions.
+    monkeypatch.setattr(
+        runtime, "_probe_package_versions", lambda _interpreter, _names: {"ovito": "3.15.5"}
+    )
     output = tmp_path / "bound-style-output"
     output.mkdir()
     request = vasp.RawVaspRenderRequest.create(
