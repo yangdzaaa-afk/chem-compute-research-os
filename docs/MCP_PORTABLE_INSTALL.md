@@ -6,6 +6,46 @@
 
 ## 安装
 
+### Codex 安装接口
+
+Codex 应优先调用仓库根目录的 `tools/codex_install.py`，而不是拼接多条安装命令。该接口只管理当前 Chem Compute 项目：它检查 Python 和项目运行依赖、复制独立项目副本、验证安装清单，并以文本或 JSON 返回下一步。它不会安装 VASP、Gaussian、Slurm、MPI、GROMACS、ML 软件，不会自动安装缺失的 Python 库，也不会修改 Codex 全局配置。
+
+先检查目标电脑：
+
+```text
+python tools/codex_install.py check --json
+```
+
+如返回 `missing_python_dependencies`，接口只提示用户安装锁定清单中的依赖；命令不会由接口自动执行。Python 库由用户按实际环境决定是否安装。
+
+安装当前项目的独立副本：
+
+```text
+python tools/codex_install.py install \
+  --install-root "/absolute/path/to/chem-mcp" \
+  --json
+```
+
+安装完成后验证：
+
+```text
+python tools/codex_install.py verify \
+  --install-root "/absolute/path/to/chem-mcp" \
+  --json
+```
+
+三个动作都不会注册 MCP。若将来确实要让某个 Codex 客户端使用该副本，再由用户明确执行客户端自己的注册步骤；安装接口不提供隐式注册入口。
+
+返回结果保留所调用虚拟环境的 Python 路径；Codex 可直接使用 `launch_argv`、
+`verify_argv` 和依赖提示中的 `argv` 参数数组。文本命令按当前系统引用空格和特殊字符，
+Windows 使用 PowerShell 字面量参数。源码目录不完整时检查不会报告就绪；验证超过
+120 秒或启动失败时返回结构化诊断。缺少依赖属于待处理提示，不等于副本文件已损坏。
+`check` 检查 Python 范围和依赖发行包是否存在，不能替代安装后的清单与导入验证；
+它不证明所有可选科学软件或其版本已经兼容。
+
+当前开发 Mac 只用于源码开发与隔离验证，不执行本节的安装或注册命令。其他目标电脑
+可使用这些接口；实际 Windows/Linux 安装应在相应目标系统上验证。
+
 需要 Python 3.11 或 3.12。先在源码仓库之外准备 Python 虚拟环境，使用该环境的 Python 运行安装器：
 
 ```text

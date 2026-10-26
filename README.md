@@ -2,6 +2,8 @@
 
 这是给 Codex 调用的计算化学工具开发仓库。当前优先完善实际使用中的输入准备、检查、提交、进度查询、结果回收和解释。使用说明见 [日常计算流程](docs/MCP_DAILY_USE.md)，安装说明见 [跨电脑独立安装](docs/MCP_PORTABLE_INSTALL.md)。真实项目和运行记录保存在开发仓库之外。
 
+面向 Codex 的安装入口是 `python tools/codex_install.py`，支持 `check`、`install` 和 `verify` 三个动作。它只安装当前项目程序，缺失 Python 库只提示用户处理，不安装集群软件、不修改 Codex 全局配置。
+
 安装后可以通过 MCP 项目入口完成日常操作；命令行的 `chem-compute project <action> --request /absolute/path/request.json` 调用同一独立运行环境。便携副本可用 `python -I /absolute/path/manager/launch_active.py --cli project tasks --request /absolute/path/request.json`。旧 `chem-compute run` 是开发用模拟运行器，帮助信息已明确标示。项目参数、写入许可和预算检查在两种入口中相同。
 
 ## 目标形态

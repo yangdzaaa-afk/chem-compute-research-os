@@ -105,6 +105,21 @@ Representation fingerprints describe the observed text representation only; they
 
 ## Install Into Local Codex
 
+For a Codex-facing, non-registering installation flow, use the repository
+bootstrap interface from the source root:
+
+```text
+python tools/codex_install.py check --json
+python tools/codex_install.py install --install-root "/absolute/path/to/chem-mcp" --json
+python tools/codex_install.py verify --install-root "/absolute/path/to/chem-mcp" --json
+```
+
+This interface copies only the current Chem Compute project, reports missing
+Python distributions without installing them, and never changes Codex global
+configuration or installs cluster software. The `install_local_codex_mcp.ps1`
+path below is a separate Windows registration helper and is not the portable
+cross-platform interface.
+
 Install a runtime copy into the Codex MCP directory:
 
 ```powershell

@@ -1,5 +1,10 @@
 # Test Evidence
 
+## TEST-0884 / TASK-0264 / 2026-10-26
+
+- Regression before repair: **7 failed / 2 passed / 0.78s**, including lost virtualenv interpreter identity, invalid source marked ready, absent argv fields and unbounded verifier. Focused current interface tests after repair: **13 passed / 1.48s**; final exact-index verification **13 passed / 0.96s**, Ruff/format/compile/contracts/diff all passed; exact commands in external `staged-source-receipt.json`. Installer dispatch uses an injected stub, and verify uses self-authored tiny launcher fixtures; no Chem MCP copy was installed or registered.
+- Actual source `tools/codex_install.py check --json` subprocess: **exit 0 / ready**, Python **3.12.15**, interpreter `/Users/yangzhiwei/.cache/chem-compute/venv/bin/python`, **missing_python_dependencies=[]**. External evidence: `~/.cache/chem-compute/development-validation/20261026-installer-interface/`. Presence check is not full version/optional-scientific-software compatibility. No Codex configuration, cluster software, remote path, installation/activation or scientific state was changed. Windows quoting is source-tested, without claiming actual Windows/Linux deployment.
+
 ## TEST-0883 / TASK-0283 / 2026-10-26
 
 - Parser regressions before implementation: **8 failed**. Projection regressions before implementation: **2 failed**. A subsequent duplicate-order merge defect was reproduced and corrected. Expanded intermediate run: **157 passed / 1 failed / 6.45s** (new router assertion against accidentally unchanged single-point fixture, not counted as GREEN); corrected router test **1 passed / 4.84s**. Final working-tree MD+ops packages, GROMACS engine and project-analysis selectors: **495 passed / 5 skipped / 14.34s**. Skips require separately configured PostgreSQL, Qdrant, MinIO and Redis acceptance services; no Python dependency is missing. Existing frontend Node tests **7 passed**. Repository contracts passed. Final exact-index replay: **495 passed / 5 service-profile skips / 17.46s**; Ruff, format, compile, contracts, Node **7 passed** and diff check all passed; external `staged-source-receipt.json` and log retain exact commands.

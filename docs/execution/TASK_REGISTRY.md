@@ -1,5 +1,16 @@
 # Task Registry
 
+## TASK-0264 Codex 项目安装接口
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0264 | 为当前项目提供 Codex 可调用的环境检查、独立副本安装和验证接口；只报告缺失 Python 库，不自动安装外部软件或修改 Codex 配置 | codex | completed | L2_capability_slice | `readiness/TASK-0264.md`; portable installer/interface tests; Ruff/format/compile; `git diff --check` |
+
+- requested_change: Codex 可以用一个稳定入口检查目标电脑、安装本仓库运行副本、得到缺失 Python 依赖提示和机器可读结果；集群软件与科研依赖只作为提示。
+- boundary: 不注册本机 MCP、不写全局 Codex 配置、不安装 VASP/Gaussian/Slurm/MPI/MD/ML，不执行真实计算。
+- implementation: `tools/codex_install.py` provides `check`, `install`, and `verify`; it reuses the existing portable snapshot installer and returns versioned JSON payloads.
+- verification: TEST-0884; current isolated interface regressions and real read-only check; Ruff/format/compile/diff. No actual project installation or MCP registration on this development Mac; Windows/Linux deployment requires target-system verification.
+
 ## TASK-0283 真实 MD 曲线进入科研工作台
 
 | Task ID | Objective | Owner | Status | Level | Required reading and verification |
