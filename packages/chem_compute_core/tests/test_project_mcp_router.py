@@ -2734,6 +2734,7 @@ def test_compute_router_real_run_plan_lists_required_vasp_sequence() -> None:
             "log",
             "output",
             "convergence",
+            "dos",
         ]
         assert "analysis_kind" not in analyze_schema["required"]
 
@@ -4771,6 +4772,86 @@ def test_compute_router_project_vasp_analyze_parses_local_outputs_and_returns_fe
     assert result["can_promote_to_success"] is False
     assert delegated_calls[0]["tool"] == "vasp_diagnose_convergence"
     assert delegated_calls[0]["arguments"]["workdir"] == str(output_dir.resolve())
+
+
+@pytest.mark.parametrize("failure", [False, True])
+def test_compute_router_project_vasp_dos_is_hash_bound_and_nonblocking(
+    monkeypatch, tmp_path, failure
+):
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    output_dir = project_root / "results" / "dos"
+    output_dir.mkdir(parents=True)
+    xml = output_dir / "vasprun.xml"
+    xml.write_text("<modeling/>")
+    calls = []
+
+    def delegate(**kwargs):
+        calls.append(kwargs)
+        if kwargs["tool"] == "vasp_diagnose_convergence":
+            payload = {
+                "status": "ok",
+                "convergence": {"status": "unknown"},
+                "failure_class": "missing_outputs",
+            }
+        elif kwargs["tool"] == "vasp_parse_dos":
+            payload = (
+                {
+                    "status": "blocked",
+                    "reason": "vasp_dos_projection_missing",
+                    "blockers": ["vasp_dos_unavailable"],
+                }
+                if failure
+                else {
+                    "status": "ok",
+                    "plot_data": {"schema_version": "chem.compute.vasp.dos-plot.v1"},
+                }
+            )
+        else:
+            pytest.fail(kwargs["tool"])
+        return router_stub_result(mcp_server, kwargs, payload)
+
+    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", delegate)
+    result = mcp_server.chem_compute_project_analyze(
+        {
+            "project_root": str(project_root),
+            "task_id": "dos-A",
+            "engine": "vasp",
+            "backend": "local",
+            "analysis_kind": "dos",
+            "dos_projection": "element_spd",
+            "dos_elements": ["Fe"],
+            "vasp_output_dir": "results/dos",
+        }
+    )
+    assert result["status"] == "ok"
+    analysis = result["analysis_result"]
+    assert analysis["analysis_kind"] == "dos"
+    assert ("plot_data" in analysis) is not failure
+    assert ("vasp_dos_unavailable" in analysis["scientific_warnings"]) is failure
+    if not failure:
+        assert "vasp_force_missing" not in analysis["scientific_warnings"]
+        assert "vasp_dos_settings_not_evaluated" in analysis["scientific_warnings"]
+        assert "vasp_dos_convergence_not_evaluated" in analysis["scientific_warnings"]
+    assert result["can_promote_to_success"] is False
+    assert calls[-1]["arguments"] == {
+        "path": str(xml),
+        "source_sha256": hashlib.sha256(xml.read_bytes()).hexdigest(),
+        "projection": "element_spd",
+        "elements": ["Fe"],
+    }
+
+
+def test_compute_router_vasp_dos_tool_rejects_changed_source(tmp_path):
+    load_chem_mcp_server()
+    from servers.vasp import vasp_parse_dos_curves
+
+    path = tmp_path / "vasprun.xml"
+    path.write_text("<modeling/>")
+    result = vasp_parse_dos_curves({"path": str(path), "source_sha256": "0" * 64})
+    assert result["status"] == "blocked"
+    assert result["blockers"] == ["vasp_dos_unavailable"]
+    assert "hash" in result["reason"]
 
 
 def test_compute_router_project_vasp_analyze_blocks_output_path_escape(

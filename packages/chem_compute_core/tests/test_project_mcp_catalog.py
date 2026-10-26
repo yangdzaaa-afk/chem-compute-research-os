@@ -456,6 +456,7 @@ def test_third_wave_mcp_servers_list_expected_tools() -> None:
             "vasp_restart_check",
             "vasp_parse_neb",
             "vasp_parse_dos_band",
+            "vasp_parse_dos",
             "vasp_parse_aimd",
             "vasp_parse_phonon",
             "vasp_parse_elastic_eos",

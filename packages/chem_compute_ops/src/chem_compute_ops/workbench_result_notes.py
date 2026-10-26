@@ -38,6 +38,18 @@ _MESSAGES = {
     "vasp_vasprun_missing": ("review", "尚未收回完整 XML 输出"),
     "vasp_energy_missing": ("review", "尚未解析到能量"),
     "vasp_force_missing": ("review", "尚未解析到最大力"),
+    "vasp_dos_settings_not_evaluated": (
+        "info",
+        "态密度的方法、k 点采样、展宽和投影设置尚未独立评估",
+    ),
+    "vasp_dos_convergence_not_evaluated": (
+        "info",
+        "态密度曲线已读取, 电子自洽与采样收敛仍需单独核查",
+    ),
+    "vasp_dos_unavailable": (
+        "review",
+        "本次态密度解析未完成; 若已有有效曲线则保留上次结果, 请核查 XML 完整性、费米能和投影数据。",
+    ),
     "gaussian_normal_termination_missing": ("review", "输出未提供正常终止标记"),
     "gaussian_error_termination": ("review", "输出中出现异常终止标记"),
     "gaussian_failure_marker": ("review", "输出包含需要核查的错误诊断"),
@@ -69,6 +81,15 @@ def build_result_note(
     findings: list[str] = []
     actions: list[str] = []
     if engine == "vasp":
+        is_dos = (
+            isinstance(data.get("plot_data"), Mapping)
+            and data["plot_data"].get("schema_version") == "chem.compute.vasp.dos-plot.v1"
+        )
+        if is_dos:
+            findings.append("已读取态密度曲线, 能量以本次输出的费米能为零点; 自旋通道保留原值。")
+            actions.append(
+                "核对态密度所用结构、k 点采样、展宽及投影设置; 不同任务各自归零不代表共同绝对能量参考。"
+            )
         convergence = data.get("convergence")
         convergence = convergence if isinstance(convergence, Mapping) else {}
         outcar = data.get("outcar_summary")
@@ -83,9 +104,13 @@ def build_result_note(
             codes.append("vasp_not_converged")
         if convergence.get("status") == "converged":
             findings.append("现有解析报告出现收敛标志; 仍需核对其任务类型和方法条件。")
-        elif convergence.get("status") != "not_converged":
+        elif convergence.get("status") != "not_converged" and not is_dos:
             findings.append("收敛证据尚未提供; 能量或最大力的单个数值不能替代收敛检查。")
-        actions.append("结合任务类型检查电子与几何收敛、最终结构及参考态, 再决定后续分析。")
+        actions.append(
+            "核对电子自洽与采样收敛、所用结构和参考态, 再决定态密度的科研用途。"
+            if is_dos
+            else "结合任务类型检查电子与几何收敛、最终结构及参考态, 再决定后续分析。"
+        )
     elif engine == "gaussian":
         if data.get("normal_termination") is True:
             findings.append("输出包含正常终止标记; 方法、优化和频率检查仍需分别核对。")

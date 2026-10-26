@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0286 VASP 态密度输出接入科研工作台
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0286 | 复用成熟 XML 解析，将真实 DOS/PDOS 按参考、单位、自旋和来源接入项目分析及已有曲线 | codex | completed | L2_capability_slice | readiness/TASK-0286.md; TEST-0887; engine/data/scientific contracts; VASP/ops package tests; router/catalog/parser/projection/browser; static/contracts |
+
 ## TASK-0285 结果证据与用途边界可读化
 
 | Task ID | Objective | Owner | Status | Level | Required reading and verification |

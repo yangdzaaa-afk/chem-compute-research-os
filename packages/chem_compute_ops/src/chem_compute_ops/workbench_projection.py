@@ -641,7 +641,112 @@ def _numeric_figures(
             )
         )
     figures.extend(_xvg_plot_figures(analysis, engine=engine, task_id=task_id))
+    figures.extend(_dos_plot_figures(analysis, engine=engine, task_id=task_id))
     return figures
+
+
+def _dos_plot_figures(
+    analysis: Mapping[str, Any], *, engine: str, task_id: str
+) -> list[WorkbenchFigure]:
+    plot = analysis.get("plot_data")
+    if (
+        engine != "vasp"
+        or not isinstance(plot, Mapping)
+        or plot.get("schema_version") != "chem.compute.vasp.dos-plot.v1"
+    ):
+        return []
+    digest = plot.get("source_sha256")
+    fermi = plot.get("fermi_energy_ev")
+    projection = plot.get("projection")
+    elements = plot.get("elements", [])
+    candidates = plot.get("series")
+    if (
+        not isinstance(digest, str)
+        or not re.fullmatch(r"[a-f0-9]{64}", digest)
+        or plot.get("energy_reference") != "E-E_F"
+        or plot.get("x_axis_unit") != "eV"
+        or plot.get("y_axis_unit") != "states/eV/cell"
+        or isinstance(fermi, bool)
+        or not isinstance(fermi, (float, int))
+        or not math.isfinite(fermi)
+        or not isinstance(projection, str)
+        or projection not in {"total", "spd", "element_spd"}
+        or not isinstance(elements, list)
+        or len(elements) > 4
+        or (projection == "element_spd" and not elements)
+        or (projection != "element_spd" and bool(elements))
+        or any(not isinstance(el, str) or not re.fullmatch(r"[A-Z][a-z]?", el) for el in elements)
+        or len(set(elements)) != len(elements)
+        or not isinstance(candidates, list)
+        or not 1 <= len(candidates) <= 32
+    ):
+        return []
+    source = WorkbenchReference(ref_id=f"sha256:{digest}", ref_type="artifact")
+    task_key = f"{_identifier(engine)}:{_identifier(task_id)}"
+    slot = json.dumps([engine, task_id, projection, sorted(elements)], ensure_ascii=False)
+    series = []
+    total_points = 0
+    for index, candidate in enumerate(candidates):
+        values = candidate.get("points") if isinstance(candidate, Mapping) else None
+        if not isinstance(values, list) or not 2 <= len(values) <= 10000:
+            return []
+        total_points += len(values)
+        if total_points > 50000:
+            return []
+        points = []
+        previous = None
+        for order, pair in enumerate(values):
+            if (
+                not isinstance(pair, list)
+                or len(pair) != 2
+                or any(
+                    isinstance(v, bool) or not isinstance(v, (float, int)) or not math.isfinite(v)
+                    for v in pair
+                )
+            ):
+                return []
+            if previous is not None and pair[0] <= previous:
+                return []
+            previous = pair[0]
+            points.append(
+                WorkbenchFigurePoint(
+                    task_ids=[task_key],
+                    point_id=_stable_id(f"dos:{slot}:{index}:{order}"),
+                    x=pair[0],
+                    y=pair[1],
+                    source_ref=source,
+                )
+            )
+        series.append(
+            WorkbenchFigureSeries(
+                task_ids=[task_key],
+                series_id=_stable_id(f"dos-series:{slot}:{index}"),
+                label=_safe_text(candidate.get("label"), fallback=f"DOS {index + 1}"),
+                points=points,
+            )
+        )
+    label = {
+        "total": "总态密度",
+        "spd": "轨道投影态密度",
+        "element_spd": f"{' / '.join(elements)} 轨道投影态密度",
+    }[projection]
+    return [
+        WorkbenchFigure(
+            task_ids=[task_key],
+            figure_id=_stable_id(f"dos-figure:{slot}"),
+            figure_type="dos",
+            chart_type="line",
+            title=f"{task_id} · {label}",
+            x_axis_label="E - E_F",
+            x_axis_unit="eV",
+            y_axis_label="DOS",
+            y_axis_unit="states/eV/cell",
+            series=series,
+            source_ref=source,
+            point_update="replace",
+            data_note=f"E_F = {fermi:.6g} eV; 原始自旋通道, 未镜像、平滑或归一化; 投影为所选原子在计算晶胞内的总和, 不保证补足总 DOS。方法、收敛与科学用途需另行核查。",
+        )
+    ]
 
 
 def _xvg_plot_figures(

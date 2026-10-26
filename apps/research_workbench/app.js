@@ -293,6 +293,7 @@ function renderEnergyPath() {
 }
 
 const figureTypeLabels = {
+  dos: "态密度 / 投影态密度",
   energy_comparison: "能量对比",
   adsorption_energy: "吸附能",
   activation_barrier: "反应能垒",
@@ -306,10 +307,18 @@ function axisTitle(label, unit) {
   return unit ? `${label} (${unit})` : label;
 }
 
-function renderFallbackSvg(host, { title, series, chartType, xAxisLabel, yAxisLabel, xAxisUnit, yAxisUnit }) {
+function scientificSeriesStyle(figureType, series, index) {
+  const colors = ["#2856a3", "#b24d36", "#43836b", "#8a6c9d", "#b07826", "#444444", "#8a4747", "#247e8e", "#6e7b32", "#9b6093", "#5c7190", "#9a6a45", "#40634b", "#66548c", "#984a75", "#548281"];
+  const polarized = figureType === "dos" && /[↑↓]$/.test(series.label || "");
+  const colorIndex = polarized ? Math.floor(index / 2) : index;
+  return { color: series.color || colors[colorIndex % colors.length], dash: polarized && /↓$/.test(series.label) ? "dash" : "solid" };
+}
+
+function renderFallbackSvg(host, { title, series, chartType, figureType, xAxisLabel, yAxisLabel, xAxisUnit, yAxisUnit }) {
   const width = 720;
-  const height = 300;
-  const margin = { top: 18, right: 20, bottom: 58, left: 68 };
+  const legendExtra = Math.max(0, Math.ceil(series.length / 4) - 1) * 16;
+  const height = 300 + legendExtra;
+  const margin = { top: 18, right: 20, bottom: 58 + legendExtra, left: 68 };
   const plotWidth = width - margin.left - margin.right;
   const plotHeight = height - margin.top - margin.bottom;
   const points = series.flatMap(item => item.points || []).filter(point => Number.isFinite(point.y));
@@ -322,18 +331,18 @@ function renderFallbackSvg(host, { title, series, chartType, xAxisLabel, yAxisLa
   const ys = points.map(point => Number(point.y));
   const numericX = xs.length === allPoints.length;
   const categories = [...new Set(allPoints.map(point => String(point.x)))];
-  const xMin = numericX ? Math.min(...xs) : 0;
-  const xMax = numericX ? Math.max(...xs, xMin + 1) : Math.max(categories.length - 1, 1);
-  const yMin = Math.min(0, ...ys);
-  const yMax = Math.max(...ys, yMin + 1);
+  const xMin = numericX ? xs.reduce((a, b) => Math.min(a, b), Infinity) : 0;
+  const xMax = numericX ? Math.max(xs.reduce((a, b) => Math.max(a, b), -Infinity), xMin + 1) : Math.max(categories.length - 1, 1);
+  const yMin = ys.reduce((a, b) => Math.min(a, b), 0);
+  const yMax = ys.reduce((a, b) => Math.max(a, b), yMin + 1);
   const xPosition = value => margin.left + ((numericX ? Number(value) : categories.indexOf(String(value))) - xMin) / (xMax - xMin) * plotWidth;
   const yPosition = value => margin.top + (yMax - Number(value)) / (yMax - yMin) * plotHeight;
-  const palette = ["#2856a3", "#b24d36", "#43836b", "#8a6c9d", "#d28a36", "#444444"];
   const ticks = [0, 0.5, 1].map(fraction => yMin + (yMax - yMin) * fraction);
-  const grid = ticks.map(value => `<line x1="${margin.left}" y1="${yPosition(value).toFixed(1)}" x2="${width - margin.right}" y2="${yPosition(value).toFixed(1)}" stroke="#deded8" stroke-width="1"/><text x="${margin.left - 10}" y="${(yPosition(value) + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="#5f5f59">${value.toFixed(2)}</text>`).join("");
+  const grid = ticks.map(value => `<line x1="${figureType === "dos" ? margin.left - 4 : margin.left}" y1="${yPosition(value).toFixed(1)}" x2="${figureType === "dos" ? margin.left : width - margin.right}" y2="${yPosition(value).toFixed(1)}" stroke="#deded8" stroke-width="1"/><text x="${margin.left - 10}" y="${(yPosition(value) + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="#5f5f59">${value.toFixed(2)}</text>`).join("");
   const traces = series.map((item, seriesIndex) => {
     const valid = (item.points || []).filter(point => Number.isFinite(point.y));
-    const color = item.color || palette[seriesIndex % palette.length];
+    const style = scientificSeriesStyle(figureType, item, seriesIndex);
+    const color = style.color;
     if (chartType === "bar") {
       const barWidth = Math.max(10, Math.min(34, plotWidth / Math.max(valid.length * Math.max(series.length, 1) * 1.8, 1)));
       return valid.map(point => {
@@ -351,12 +360,14 @@ function renderFallbackSvg(host, { title, series, chartType, xAxisLabel, yAxisLa
       connected = true;
       return `${command} ${xPosition(point.x).toFixed(1)} ${yPosition(point.y).toFixed(1)}`;
     }).join(" ") : "";
-    const dots = valid.map(point => `<circle cx="${xPosition(point.x).toFixed(1)}" cy="${yPosition(point.y).toFixed(1)}" r="3.2" fill="${color}"><title>${escapeHtml(point.label || point.x)}: ${escapeHtml(point.y)}</title></circle>`).join("");
-    return `${path ? `<path d="${path}" fill="none" stroke="${color}" stroke-width="2"/>` : ""}${dots}`;
+    const dots = figureType === "dos" ? "" : valid.map(point => `<circle cx="${xPosition(point.x).toFixed(1)}" cy="${yPosition(point.y).toFixed(1)}" r="3.2" fill="${color}"><title>${escapeHtml(point.label || point.x)}: ${escapeHtml(point.y)}</title></circle>`).join("");
+    return `${path ? `<path d="${path}" fill="none" stroke="${color}" stroke-width="2"${style.dash === "dash" ? ' stroke-dasharray="5 3"' : ""}/>` : ""}${dots}`;
   }).join("");
-  const xLabels = [...new Set(allPoints.map(point => point.x))].map(value => `<text x="${xPosition(value).toFixed(1)}" y="${height - margin.bottom + 22}" text-anchor="middle" font-size="10" fill="#5f5f59">${escapeHtml(value)}</text>`).join("");
-  const legend = series.map((item, index) => `<text x="${margin.left + index * 140}" y="${height - 8}" font-size="10" fill="${item.color || palette[index % palette.length]}">${escapeHtml(item.label)}</text>`).join("");
-  host.innerHTML = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(title)}" xmlns="http://www.w3.org/2000/svg"><rect width="100%" height="100%" fill="#ffffff"/><text x="${margin.left}" y="14" font-size="11" fill="#5f5f59">${escapeHtml(title)}</text>${grid}<line x1="${margin.left}" y1="${margin.top + plotHeight}" x2="${width - margin.right}" y2="${margin.top + plotHeight}" stroke="#111111" stroke-width="1.2"/><line x1="${margin.left}" y1="${margin.top}" x2="${margin.left}" y2="${margin.top + plotHeight}" stroke="#111111" stroke-width="1.2"/>${traces}${xLabels}<text x="${width / 2}" y="${height - 30}" text-anchor="middle" font-size="11" fill="#111111">${escapeHtml(axisTitle(xAxisLabel, xAxisUnit))}</text><text x="14" y="${height / 2}" text-anchor="middle" font-size="11" fill="#111111" transform="rotate(-90 14 ${height / 2})">${escapeHtml(axisTitle(yAxisLabel, yAxisUnit))}</text>${legend}</svg>`;
+  const tickValues = numericX ? [0, 0.25, 0.5, 0.75, 1].map(fraction => Number((xMin + (xMax - xMin) * fraction).toPrecision(5))) : [...new Set(allPoints.map(point => point.x))];
+  const xLabels = tickValues.map(value => `<text x="${xPosition(value).toFixed(1)}" y="${height - margin.bottom + 22}" text-anchor="middle" font-size="10" fill="#5f5f59">${escapeHtml(numericX ? Number(Number(value).toPrecision(3)) : value)}</text>`).join("");
+  const reference = figureType === "dos" && xMin <= 0 && xMax >= 0 ? `<line x1="${xPosition(0).toFixed(1)}" x2="${xPosition(0).toFixed(1)}" y1="${margin.top}" y2="${margin.top + plotHeight}" stroke="#666666" stroke-dasharray="4 4"/>` : "";
+  const legend = series.map((item, index) => `<text x="${margin.left + (index % 4) * 155}" y="${height - 8 - legendExtra + Math.floor(index / 4) * 16}" font-size="10" fill="${scientificSeriesStyle(figureType, item, index).color}">${escapeHtml(item.label)}</text>`).join("");
+  host.innerHTML = `<svg style="font-family: Georgia, Times New Roman, serif" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(title)}" xmlns="http://www.w3.org/2000/svg"><rect width="100%" height="100%" fill="#ffffff"/><text x="${margin.left}" y="14" font-size="11" fill="#5f5f59">${escapeHtml(title)}</text>${grid}${reference}<line x1="${margin.left}" y1="${margin.top + plotHeight}" x2="${width - margin.right}" y2="${margin.top + plotHeight}" stroke="#111111" stroke-width="1.2"/><line x1="${margin.left}" y1="${margin.top}" x2="${margin.left}" y2="${margin.top + plotHeight}" stroke="#111111" stroke-width="1.2"/>${traces}${xLabels}<text x="${width / 2}" y="${height - 30 - legendExtra}" text-anchor="middle" font-size="11" fill="#111111">${escapeHtml(axisTitle(xAxisLabel, xAxisUnit))}</text><text x="14" y="${height / 2}" text-anchor="middle" font-size="11" fill="#111111" transform="rotate(-90 14 ${height / 2})">${escapeHtml(axisTitle(yAxisLabel, yAxisUnit))}</text>${legend}</svg>`;
 }
 
 function renderFallbackEnergyChart(host, series) {
@@ -408,6 +419,7 @@ function renderScientificFigures() {
       card.innerHTML = `<header class="scientific-figure-heading"><div><p class="figure-kicker"></p><h3></h3></div><span class="badge"></span></header><div class="figure-chart" role="img"></div><figcaption></figcaption>`;
       card.querySelector(".figure-chart").id = `figure-${figure.figure_id}`;
     }
+    card.classList.toggle("scientific-figure-wide", figure.figure_type === "dos" && figure.series.length > 6);
     card.querySelector(".figure-kicker").textContent = figureTypeLabels[figure.figure_type] || "计算结果";
     card.querySelector("h3").textContent = figure.title;
     card.querySelector(".badge").textContent = `${figure.series.length} 组数据`;
@@ -421,6 +433,7 @@ function renderScientificFigures() {
       title: figure.title,
       series: figure.series,
       chartType: figure.chart_type,
+      figureType: figure.figure_type,
       xAxisLabel: figure.x_axis_label,
       xAxisUnit: figure.x_axis_unit,
       yAxisLabel: figure.y_axis_label,
@@ -428,11 +441,11 @@ function renderScientificFigures() {
     }));
     return;
   }
-  const palette = ["#2856a3", "#b24d36", "#43836b", "#8a6c9d", "#d28a36", "#444444"];
   figures.forEach(figure => {
     const chart = byId(`figure-${figure.figure_id}`);
     const traces = figure.series.map((series, index) => {
-      const color = series.color || palette[index % palette.length];
+      const style = scientificSeriesStyle(figure.figure_type, series, index);
+      const color = style.color;
       const customdata = series.points.map(point => [point.status || "未标注", point.source_ref?.ref_id || ""]);
       const common = {
         uid: series.series_id,
@@ -448,9 +461,9 @@ function renderScientificFigures() {
       return {
         ...common,
         type: "scatter",
-        mode: figure.chart_type === "line" ? "lines+markers" : "markers",
+        mode: figure.chart_type === "line" ? (figure.figure_type === "dos" ? "lines" : "lines+markers") : "markers",
         connectgaps: false,
-        line: { color, width: 1.8 },
+        line: { color, width: 1.8, dash: style.dash },
       };
     });
     Plotly.react(chart, traces, {
@@ -461,6 +474,7 @@ function renderScientificFigures() {
       plot_bgcolor: "#ffffff",
       font: { family: "Georgia, Times New Roman, serif", color: "#111111", size: 12 },
       barmode: figure.chart_type === "bar" ? "group" : undefined,
+      shapes: figure.figure_type === "dos" ? [{ type: "line", x0: 0, x1: 0, yref: "paper", y0: 0, y1: 1, line: { color: "#666666", width: 1, dash: "dash" } }] : [],
       xaxis: {
         title: { text: axisTitle(figure.x_axis_label, figure.x_axis_unit), standoff: 10 },
         showline: true, mirror: true, linewidth: 1.2, linecolor: "#111111", ticks: "outside", tickcolor: "#111111",

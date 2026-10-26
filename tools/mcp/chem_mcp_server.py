@@ -2280,7 +2280,7 @@ def compute_router_tools() -> list[ToolSpec]:
             name="chem_compute_project_analyze",
             description=(
                 "Run one bounded MD energy/MSD analysis with cluster GROMACS, parse a Gaussian "
-                "log, or inspect collected VASP outputs from the project/cluster, then return "
+                "log, or inspect collected VASP outputs/DOS from the project/cluster, then return "
                 "non-promoting observations plus scientific warnings."
             ),
             input_schema=object_schema(
@@ -2297,8 +2297,10 @@ def compute_router_tools() -> list[ToolSpec]:
                     "executable": {"type": "string"},
                     "analysis_kind": {
                         "type": "string",
-                        "enum": ["energy", "msd", "log", "output", "convergence"],
+                        "enum": ["energy", "msd", "log", "output", "convergence", "dos"],
                     },
+                    "dos_projection": {"type": "string", "enum": ["total", "spd", "element_spd"]},
+                    "dos_elements": {"type": "array", "items": {"type": "string"}, "maxItems": 4},
                     "analysis_source_path": {"type": "string"},
                     "analysis_output_name": {"type": "string"},
                     "analysis_selection": {"type": "string"},
@@ -6310,7 +6312,7 @@ def _project_facade_vasp_analyze(
         ExecutionMode.REPRODUCIBLE,
     }
     analysis_kind = optional_string(arguments.get("analysis_kind")) or "output"
-    if analysis_kind not in {"output", "convergence"}:
+    if analysis_kind not in {"output", "convergence", "dos"}:
         return _project_facade_projection(
             action="analyze",
             project_root=project_root,
@@ -6321,7 +6323,7 @@ def _project_facade_vasp_analyze(
             delegated={
                 "status": "blocked",
                 "blockers": ["vasp_output_analysis_kind_required"],
-                "supported_analysis_kinds": ["output", "convergence"],
+                "supported_analysis_kinds": ["output", "convergence", "dos"],
             },
             execution_allowed=False,
             execute_requested=execute_requested,
@@ -6685,6 +6687,60 @@ def _project_facade_vasp_parse_local_outputs(
         oszicar=oszicar,
         output_dir=output_dir,
     )
+    if arguments.get("analysis_kind") == "dos":
+        analysis_result["analysis_kind"] = "dos"
+        xml = output_dir / "vasprun.xml"
+        digest = next(
+            (
+                item.get("local_sha256")
+                for item in (collection or {}).get("artifacts", [])
+                if item.get("name") == "vasprun.xml"
+            ),
+            None,
+        )
+        if not digest and xml.is_file():
+            digest = file_sha256(xml)
+        dos_result = lifecycle_delegate_tool(
+            server="vasp",
+            tool="vasp_parse_dos",
+            arguments={
+                "path": str(xml),
+                "source_sha256": digest or "0" * 64,
+                "projection": arguments.get("dos_projection", "total"),
+                "elements": arguments.get("dos_elements", []),
+            },
+        )
+        dos_payload = _project_facade_result_payload(dos_result)
+        if not _project_facade_delegated_blocked(dos_result) and isinstance(
+            dos_payload.get("plot_data"), dict
+        ):
+            analysis_result["plot_data"] = dos_payload["plot_data"]
+            analysis_result["observations"].append("vasp_dos_raw_curves_observed")
+            # These files/metrics are not required to read DOS from a complete XML.
+            # Keep their absence in files/diagnosis, without treating it as a plot failure.
+            scientific_warnings = [
+                code
+                for code in scientific_warnings
+                if code
+                not in {
+                    "vasp_contcar_missing",
+                    "vasp_force_missing",
+                    "vasp_energy_missing",
+                    "vasp_output_missing",
+                }
+            ]
+            scientific_warnings.append("vasp_dos_settings_not_evaluated")
+            if analysis_result.get("convergence", {}).get("status") not in {
+                "converged",
+                "not_converged",
+            }:
+                scientific_warnings.append("vasp_dos_convergence_not_evaluated")
+        else:
+            scientific_warnings = sorted(set([*scientific_warnings, "vasp_dos_unavailable"]))
+            analysis_result["dos_diagnostic"] = (
+                dos_payload.get("reason") or "vasp_dos_parser_failed"
+            )
+        analysis_result["scientific_warnings"] = scientific_warnings
     enriched = {
         **diagnosis,
         "side_effects_executed": bool(collection),

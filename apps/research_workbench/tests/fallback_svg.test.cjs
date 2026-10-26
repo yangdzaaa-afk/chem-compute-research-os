@@ -12,10 +12,11 @@ const context = vm.createContext({
   escapeHtml: value => String(value),
   axisTitle: (label, unit) => unit ? `${label} (${unit})` : label,
 });
-vm.runInContext(source.slice(start, end), context);
-function render(series, chartType = "line") {
+const styleStart = source.indexOf("function scientificSeriesStyle(");
+vm.runInContext(source.slice(styleStart, start) + source.slice(start, end), context);
+function render(series, chartType = "line", figureType) {
   const host = { innerHTML: "" };
-  context.renderFallbackSvg(host, { title: "Test", series, chartType, xAxisLabel: "State", yAxisLabel: "Energy" });
+  context.renderFallbackSvg(host, { title: "Test", series, chartType, figureType, xAxisLabel: "State", yAxisLabel: "Energy" });
   return host.innerHTML;
 }
 
@@ -26,6 +27,17 @@ test("categorical gaps retain axis positions and do not fabricate zeros or join 
   assert.match(svg, /<circle cx="700.0"/);
   assert.match(svg, /<path d="M 68.0 [\d.]+  M 700.0 [\d.]+"/);
   assert.match(svg, /<text x="384.0"[^>]*>B<\/text>/);
+});
+
+test("dense DOS uses raw continuous curves, bounded ticks, a Fermi reference and wrapped legends", () => {
+  const series = Array.from({ length: 10 }, (_, i) => ({ label: `orbital-${i}`, points: Array.from({ length: 301 }, (_, j) => ({ x: j / 10 - 15, y: i + j / 100 })) }));
+  const svg = render(series, "line", "dos");
+  assert.equal((svg.match(/<circle /g) || []).length, 0);
+  assert.equal((svg.match(/<path /g) || []).length, 10);
+  assert.equal((svg.match(/font-size="10" fill="#5f5f59"/g) || []).length, 5);
+  assert.match(svg, /stroke-dasharray="4 4"/);
+  assert.match(svg, /orbital-9<\/text>/);
+  assert.doesNotMatch(svg, /NaN|Infinity/);
 });
 
 test("shared category positions remain aligned when series arrive in different orders", () => {
@@ -41,4 +53,15 @@ test("scatter points remain unconnected and unavailable numeric samples are omit
   assert.equal((svg.match(/<circle /g) || []).length, 2);
   assert.doesNotMatch(svg, /<path /);
   assert.match(svg, /<circle cx="700.0"/);
+});
+
+
+test("spin partners share an orbital color and use different line styles without changing data", () => {
+  const up = context.scientificSeriesStyle("dos", { label: "Fe d ↑" }, 4);
+  const down = context.scientificSeriesStyle("dos", { label: "Fe d ↓" }, 5);
+  assert.equal(up.color, down.color);
+  assert.equal(up.dash, "solid");
+  assert.equal(down.dash, "dash");
+  const svg = render([{ label: "Fe d ↓", points: [{ x: -1, y: 2 }, { x: 1, y: 3 }] }], "line", "dos");
+  assert.match(svg, /stroke-dasharray="5 3"/);
 });

@@ -13,6 +13,7 @@ from pathlib import Path, PurePosixPath
 from types import ModuleType
 from typing import Literal, Protocol
 
+from chem_compute_core.contracts import ArtifactReceipt
 from chem_compute_core.monitor_snapshot import MonitorLogObservation, MonitorSnapshotReceipt
 from chem_compute_core.text_hygiene import write_text_lf
 from chem_compute_core.transport_observation import (
@@ -30,6 +31,7 @@ from chem_compute_vasp.analyze import (
     VaspRealAdsorptionAnalysisRequest,
     analyze_vasp_real_adsorption_outputs,
 )
+from chem_compute_vasp.dos import parse_vasp_dos
 from chem_compute_vasp.force_metrics import parse_force_metrics
 from chem_compute_vasp.neb_barrier_qualification import (
     VaspNebBarrierQualificationRequest,
@@ -625,6 +627,20 @@ def tools() -> list[ToolSpec]:
                     "remote_workdir": "/home/user/vasp/neb",
                 },
             ),
+        ),
+        ToolSpec(
+            name="vasp_parse_dos",
+            description="Read hash-bound vasprun.xml DOS/PDOS curves with explicit E-E_F, raw spin channels and states/eV/cell units; no scientific qualification.",
+            input_schema=object_schema(
+                {
+                    "path": {"type": "string"},
+                    "source_sha256": {"type": "string", "pattern": "^[a-fA-F0-9]{64}$"},
+                    "projection": {"type": "string", "enum": ["total", "spd", "element_spd"]},
+                    "elements": {"type": "array", "items": {"type": "string"}, "maxItems": 4},
+                },
+                required=["path", "source_sha256"],
+            ),
+            handler=vasp_parse_dos_curves,
         ),
         ToolSpec(
             name="vasp_parse_dos_band",
@@ -7809,6 +7825,42 @@ def vasp_parse_oszicar(arguments: JsonDict) -> JsonDict:
         raw_path=raw_path,
         path=path,
         logical_name="OSZICAR",
+    )
+
+
+def vasp_parse_dos_curves(arguments: JsonDict) -> JsonDict:
+    raw_path = str(arguments["path"])
+    path, blocked = local_vasp_parser_input(raw_path, logical_name="vasprun.xml")
+    if blocked is not None:
+        return blocked
+    try:
+        if path is None or Path(raw_path).is_symlink() or not path.is_file():
+            raise ValueError("vasp_dos_xml_missing")
+        artifact = ArtifactReceipt(
+            artifact_id="vasp.dos.xml",
+            uri=str(path),
+            sha256=str(arguments["source_sha256"]),
+            byte_size=path.stat().st_size,
+            media_type="application/xml",
+            role="output",
+        )
+        plot = parse_vasp_dos(
+            artifact,
+            projection=arguments.get("projection", "total"),
+            elements=arguments.get("elements", []),
+        )
+    except (ValueError, OSError, TypeError) as exc:
+        return {
+            "status": "blocked",
+            "blockers": ["vasp_dos_unavailable"],
+            "reason": str(exc),
+            "can_promote_to_success": False,
+        }
+    return project_local_vasp_parser_result(
+        {"status": "ok", "plot_data": plot, "can_promote_to_success": False},
+        raw_path=raw_path,
+        path=path,
+        logical_name="vasprun.xml",
     )
 
 

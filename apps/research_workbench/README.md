@@ -83,3 +83,19 @@ are a read-only presentation layer: `projection_state`, `stale`, `blockers`,
 `warnings`, `evidence_refs`, `authoritative_refs`, and `qualification_ceiling`
 must be shown as boundaries, not interpreted as scientific success or publication
 approval.
+
+VASP 项目分析新增 `analysis_kind="dos"`，只读解析收回的 `vasprun.xml`。
+`dos_projection` 可选 `total`、`spd`、`element_spd`；最后一种配合 `dos_elements`
+指定最多四个元素。复用已有可选建模库 pymatgen，不读取 POTCAR、不计算新能量。
+坐标为 E - E_F (eV)，纵轴为 states/eV/cell（所选原子在计算晶胞内的总和）。
+自旋通道保留原始数值；同一轨道同色、上下自旋实虚线区分，不镜像、不平滑、不归一化。
+图示 E_F=0 参考线，保留来源及输出原始 E_F 数值；该数值沿用原文件的能量参考，
+不代表真空能级对齐。各任务各自归零不等于共有绝对能量参考。
+投影总和不保证等于总 DOS。多曲线图使用整行图幅；图例、悬停、缩放和 SVG 导出
+沿用现有组件，CDN 不可用时仍有带有限刻度和换行图例的原生 SVG。
+
+DOS 解析前后核实 SHA-256，文件最多 128 MB、每系列 10000 点、32 系列，
+单幅最多 50000 点；超限明确提示，不暗中丢点。缺少费米能或投影、坏 XML、
+非有限值和非共线/SOC 输出暂不绘制本次新图；保留原文件和上次有效图并显示诊断。
+该能力是已有输出的解析展示；k 点、展宽、方法及科学资格仍需单独核查。
+普通 `output` / `convergence` 分析和旧的 DOSCAR/EIGENVAL 摘要入口保持兼容。
