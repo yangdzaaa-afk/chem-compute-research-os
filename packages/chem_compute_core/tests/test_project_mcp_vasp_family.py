@@ -1916,6 +1916,7 @@ def test_vasp_required_task_family_tools_run_on_fixture(tmp_path: Path) -> None:
             process,
             "vasp_input_bundle_compile",
             {
+                "project_root": str(tmp_path),
                 "workdir": str(tmp_path / "compiled"),
                 "task_family": "dos",
                 "poscar_path": str(tmp_path / "POSCAR"),
@@ -1976,12 +1977,46 @@ def test_vasp_required_task_family_tools_run_on_fixture(tmp_path: Path) -> None:
         process.kill()
 
 
+@pytest.mark.parametrize("artifact_kind", ["empty_file", "directory"])
+def test_vasp_restart_plan_does_not_offer_unusable_local_checkpoints(
+    tmp_path: Path, monkeypatch, artifact_kind: str
+) -> None:
+    monkeypatch.syspath_prepend(str(ROOT / "tools" / "mcp"))
+    vasp = importlib.import_module("servers.vasp")
+    write_completed_vasp_task(tmp_path, task_family="relax", logical_task_id="restart")
+    for name in ("WAVECAR", "CHGCAR"):
+        path = tmp_path / name
+        if artifact_kind == "directory":
+            path.mkdir()
+        else:
+            path.touch()
+
+    plan = vasp.vasp_restart_plan({"workdir": str(tmp_path), "task_family": "relax"})
+
+    assert plan["status"] == "ok"
+    assert plan["restart_mode"] == "geometry_only"
+    assert not {"WAVECAR", "CHGCAR"}.intersection(plan["copy_files"])
+    assert plan["missing_restart_artifacts"] == ["WAVECAR", "CHGCAR"]
+    assert plan["incar_edits"] == []
+
+
+@pytest.mark.parametrize(
+    ("checkpoints", "restart_mode"),
+    [
+        ({}, "geometry_only"),
+        ({"WAVECAR": "wavefunction\n"}, "wavefunction_only"),
+        ({"CHGCAR": "charge\n"}, "charge_density_only"),
+        ({"WAVECAR": "wave\n", "CHGCAR": "charge\n"}, "wavefunction_and_charge"),
+        ({"WAVECAR": "", "CHGCAR": ""}, "geometry_only"),
+    ],
+)
 def test_vasp_restart_plan_remote_backend_preserves_source_path(
-    tmp_path: Path,
+    tmp_path: Path, checkpoints: dict[str, str], restart_mode: str
 ) -> None:
     workdir = tmp_path / "remote_campaign" / "parent_dual_relax"
     write_completed_vasp_task(workdir, task_family="relax", logical_task_id="parent_dual_relax")
-    (workdir / "WAVECAR").write_text("wavefunction\n", encoding="utf-8")
+    for name, content in checkpoints.items():
+        (workdir / name).write_text(content, encoding="utf-8")
     process = start_mcp_server("vasp")
     try:
         initialize_mcp(process)
@@ -2004,7 +2039,19 @@ def test_vasp_restart_plan_remote_backend_preserves_source_path(
         assert payload["snapshot_workdir"] != payload["source_workdir"]
         assert payload["status"] == "ok"
         assert "CONTCAR" in payload["copy_files"]
-        assert "WAVECAR" in payload["copy_files"]
+        assert payload["restart_mode"] == restart_mode
+        remote_files = {item["name"]: item for item in payload["remote"]["files"]}
+        for name in ("WAVECAR", "CHGCAR"):
+            nonempty_source = bool(checkpoints.get(name))
+            assert (name in payload["copy_files"]) is nonempty_source
+            assert (name in payload["missing_restart_artifacts"]) is not nonempty_source
+            assert not (Path(payload["snapshot_workdir"]) / name).exists()
+            assert remote_files[name]["fetched"] is False
+            if nonempty_source:
+                assert remote_files[name]["size"] == len(checkpoints[name].encode("utf-8"))
+                assert len(remote_files[name]["sha256"]) == 64
+        if any(checkpoints.values()):
+            assert any("compatibility" in item for item in payload["recommendations"])
         assert "D:\\home" not in payload["workdir"]
     finally:
         process.kill()

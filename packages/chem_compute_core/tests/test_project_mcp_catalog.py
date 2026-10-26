@@ -4,6 +4,7 @@ import base64
 import json
 from pathlib import Path
 
+import pytest
 from _mcp_test_helpers import (
     ROOT,
     initialize_mcp,
@@ -189,7 +190,7 @@ def test_design_kb_mcp_query_defaults_to_fast_local_mode(tmp_path: Path) -> None
         process.kill()
 
 
-def test_direct_local_runtime_execution_requires_router_authority() -> None:
+def test_direct_controlled_local_runtime_requires_router_authority() -> None:
     process = start_mcp_server("local-runtime")
     try:
         initialize_mcp(process)
@@ -205,6 +206,7 @@ def test_direct_local_runtime_execution_requires_router_authority() -> None:
                         "env_id": "main-python",
                         "code": "print('chem-mcp-ok')",
                         "timeout_seconds": 30,
+                        "execution_mode": "controlled",
                     },
                 },
             },
@@ -218,8 +220,14 @@ def test_direct_local_runtime_execution_requires_router_authority() -> None:
         process.kill()
 
 
-def test_legacy_reuse_mcp_lists_roots() -> None:
-    process = start_mcp_server("legacy-reuse")
+@pytest.mark.parametrize("root_exists", [False, True])
+def test_legacy_reuse_mcp_lists_configured_roots(tmp_path: Path, root_exists: bool) -> None:
+    legacy_root = tmp_path / "legacy-reference"
+    if root_exists:
+        legacy_root.mkdir()
+    process = start_mcp_server(
+        "legacy-reuse", env_overrides={"CHEM_COMPUTE_LEGACY_ROOT": str(legacy_root)}
+    )
     try:
         initialize_mcp(process)
         response = mcp_request(
@@ -234,11 +242,7 @@ def test_legacy_reuse_mcp_lists_roots() -> None:
         payload = json.loads(response["result"]["content"][0]["text"])
 
         assert payload["status"] == "ok"
-        legacy_roots = [
-            root for root in payload["roots"] if root["path"] == str((ROOT / "legacy").resolve())
-        ]
-        assert len(legacy_roots) == 1
-        assert isinstance(legacy_roots[0]["exists"], bool)
+        assert {"path": str(legacy_root), "exists": root_exists} in payload["roots"]
     finally:
         process.kill()
 

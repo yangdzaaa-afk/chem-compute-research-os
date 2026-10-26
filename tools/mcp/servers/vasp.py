@@ -2657,7 +2657,14 @@ def vasp_restart_plan(arguments: JsonDict) -> JsonDict:
             prefix="chem_compute_vasp_restart_",
         )
         result = vasp_restart_plan(
-            {**arguments, "backend": "local", "workdir": str(snapshot["local_workdir"])}
+            {
+                **arguments,
+                "backend": "local",
+                "workdir": str(snapshot["local_workdir"]),
+                "remote_file_metadata": {
+                    str(item["name"]): item for item in snapshot.get("files", [])
+                },
+            }
         )
         result["backend"] = "remote"
         result["target"] = target
@@ -2677,8 +2684,9 @@ def vasp_restart_plan(arguments: JsonDict) -> JsonDict:
     workdir = Path(raw_workdir).resolve()
     target_workdir = optional_string(arguments.get("target_workdir"))
     family = normalize_task_family(str(arguments.get("task_family") or "restart"))
-    advice = vasp_recovery_advice(workdir)
-    files = {path.name: path for path in workdir.iterdir()} if workdir.exists() else {}
+    remote_file_metadata = arguments.get("remote_file_metadata")
+    advice = vasp_recovery_advice(workdir, remote_file_metadata=remote_file_metadata)
+    files = vasp_restart_observed_files(workdir, remote_file_metadata=remote_file_metadata)
     copy_files = [
         name
         for name in ["CONTCAR", "WAVECAR", "CHGCAR", "POTCAR", "KPOINTS", "INCAR"]
@@ -10423,9 +10431,29 @@ def postprocess_tool_ready(tool: str, files: dict[str, Path]) -> bool:
     return any(name in files for name in required)
 
 
-def vasp_recovery_advice(workdir: Path) -> JsonDict:
+def vasp_restart_observed_files(
+    workdir: Path, *, remote_file_metadata: object | None = None
+) -> dict[str, Path]:
+    """Observe source availability without downloading or qualifying checkpoints."""
+    files = (
+        {
+            path.name: path
+            for path in workdir.iterdir()
+            if path.is_file() and path.stat().st_size > 0
+        }
+        if workdir.exists()
+        else {}
+    )
+    metadata = remote_file_metadata if isinstance(remote_file_metadata, dict) else {}
+    for name in ("POTCAR", "WAVECAR", "CHGCAR"):
+        if vasp_snapshot_input_present(workdir, metadata, name):
+            files[name] = workdir / name
+    return files
+
+
+def vasp_recovery_advice(workdir: Path, *, remote_file_metadata: object | None = None) -> JsonDict:
     diagnosis = vasp_diagnose_convergence({"workdir": str(workdir)})
-    files = {path.name: path for path in workdir.iterdir()} if workdir.exists() else {}
+    files = vasp_restart_observed_files(workdir, remote_file_metadata=remote_file_metadata)
     failure_class = str(diagnosis.get("failure_class"))
     markers = set((diagnosis.get("outcar_summary") or {}).get("error_markers") or [])
     markers.update((diagnosis.get("stderr_summary") or {}).get("markers") or [])
@@ -10470,6 +10498,11 @@ def vasp_recovery_advice(workdir: Path) -> JsonDict:
     if "CHGCAR" in files and "WAVECAR" not in files:
         recommendations.append(
             "WAVECAR missing; charge-density restart with ICHARG = 1 may be possible"
+        )
+    if "WAVECAR" in files or "CHGCAR" in files:
+        recommendations.append(
+            "Checkpoint presence does not verify compatibility; validate checkpoint headers "
+            "and the requested method before electronic restart."
         )
     restart_mode = classify_restart_mode(files)
     missing_restart_artifacts = [
