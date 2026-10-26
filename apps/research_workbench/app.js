@@ -104,7 +104,7 @@ sampleProjection.figures.forEach(figure => { figure.task_ids = ["task.experiment
 
 const statusLabels = {
   ok: "已返回",
-  completed: "已完成", failed: "失败", preliminary: "初步结果", pending: "等待计算",
+  completed: "已完成", failed: "失败", cancelled: "已取消", preliminary: "初步结果", pending: "等待计算",
   qualified: "已通过检查", running: "进行中", waiting: "等待输入", submitted: "已提交",
   collected: "已收回", planned: "已规划", blocked: "受阻", review: "需复核", unknown: "状态未知",
 };

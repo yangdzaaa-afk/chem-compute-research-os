@@ -25,6 +25,7 @@ from chem_compute_ops._file_lock import project_file_lock as _projection_lock
 from chem_compute_ops.workbench_result_notes import (
     WorkbenchResultNote,
     build_result_note,
+    build_status_note,
     diagnostic_needs_attention,
 )
 
@@ -350,7 +351,7 @@ def _operation_projection_update(
     stage_key = (
         f"stage.{_identifier(safe_engine)}.{_identifier(safe_task)}.{_identifier(safe_action)}"
     )
-    status = _project_status(result.get("status"))
+    status = _operation_status(result, action=safe_action)
     warnings = _safe_messages(
         _as_list(result.get("warnings"))
         + _as_list(result.get("scientific_warnings"))
@@ -372,6 +373,14 @@ def _operation_projection_update(
             recorded_at=recorded_at,
         )
         if safe_action == "analyze"
+        else build_status_note(
+            status=status if result.get("scheduler_terminal_confirmed") is True else "unknown",
+            diagnosis=_result_scheduler_details(result).get("failure_diagnosis"),
+            job_id=result.get("job_id"),
+            source_id=source_id,
+            recorded_at=recorded_at,
+        )
+        if safe_action == "status" and status in {"failed", "cancelled", "unknown", "blocked"}
         else None
     )
     stage = WorkbenchStage(
@@ -960,9 +969,33 @@ def _project_status(value: Any) -> str:
         "review": "review",
         "pending": "pending",
         "waiting": "waiting",
+        "cancelled": "cancelled",
         "unknown": "unknown",
     }.get(status)
     return normalized or "review"
+
+
+def _result_scheduler_details(result: Mapping[str, Any]) -> Mapping[str, Any]:
+    details = result.get("details")
+    return details if isinstance(details, Mapping) else result
+
+
+def _operation_status(result: Mapping[str, Any], *, action: str) -> str:
+    status = _project_status(result.get("status"))
+    if action != "status":
+        return status
+    scheduler = _result_scheduler_details(result).get("scheduler")
+    if not isinstance(scheduler, Mapping):
+        return status
+    job_id = result.get("job_id")
+    if not isinstance(job_id, str) or not job_id or scheduler.get("job_id") != job_id:
+        return "unknown"
+    observed = _project_status(scheduler.get("status"))
+    if observed in {"failed", "cancelled", "completed"}:
+        return observed if result.get("scheduler_terminal_confirmed") is True else "unknown"
+    if status in {"blocked", "failed"}:
+        return status
+    return observed if observed in {"running", "pending", "waiting"} else "unknown"
 
 
 def _stage_status(status: str) -> str:
@@ -1088,6 +1121,7 @@ def _status_label(status: str) -> str:
         "running": "进行中",
         "planned": "已规划",
         "blocked": "受阻",
+        "cancelled": "已取消",
         "failed": "失败",
         "review": "需复核",
         "unknown": "状态未知",

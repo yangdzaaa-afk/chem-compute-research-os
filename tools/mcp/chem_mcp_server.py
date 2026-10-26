@@ -5029,7 +5029,7 @@ def _project_facade_projection(
             "monitoring_evidence_status": delegated.get("monitoring_evidence_status"),
             **{
                 key: delegated[key] if key in delegated else result[key]
-                for key in ("scheduler", "progress", "monitor_snapshot")
+                for key in ("scheduler", "progress", "monitor_snapshot", "failure_diagnosis")
                 if key in delegated or (isinstance(result, dict) and key in result)
             },
         },

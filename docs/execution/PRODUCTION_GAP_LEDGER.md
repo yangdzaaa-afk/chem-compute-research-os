@@ -1,5 +1,9 @@
 # Production Gap Ledger
 
+## TASK-0291 bounded failure visibility update / 2026-10-26
+
+TEST-0892 closes the bounded gap where successful status queries masked failed GROMACS jobs in the workbench. Confirmed failure now obtains confined byte-limited log observations and fixed symptom/next-step notes; source read-only jobs43762/43763 and browser were verified. Detailed log adapter remains GROMACS-only, directory logs are not independently bound to the scheduler job, root-cause confirmation/automatic recovery/all-engine science and production operation remain open. No GAP row is closed or promoted by this update.
+
 ## TASK-0289 多输入工程链更新 / 2026-10-26
 
 多个已准备 MD 输入现在可以在不同子目录内自动分为子任务、限制计划内并发并跨进程继续，逐项回收/分析/展示已用真实作业 43756–43758 验证（TEST-0890）。不再将“任何多输入都无法自动推进”列为现状；任务失败后的独立分支继续、输入自动建模/搬运、跨计划统一资源协调、长期采样与生产资格仍开放。既有完整生产缺口行与总目标不关闭。

@@ -1,5 +1,14 @@
 # Test Evidence
 
+## TEST-0892 / TASK-0291 / 2026-10-26
+
+- Source: focused runner over `packages/chem_compute_md`, `packages/chem_compute_ops`, core tests `test_remote_log_tail.py`, `test_research_entry_md.py`, `test_md_engine_gromacs.py`, `test_project_task_continuation.py`, `test_research_entry_recovery.py` with `-q`: **614 passed, 5 skipped / 28.49s**. Skips are existing isolated PostgreSQL, Qdrant, MinIO and Redis acceptance profiles, not missing Python dependencies or failures. Exact command/log: /Users/yangzhiwei/.cache/chem-compute/development-validation/20261026-failure-diagnosis/tests-final.log.
+- RED: missing domain observation module reproduced before implementation; initial package run exposed old assertion rejecting all status notes; updated expectation retains no analysis evidence for running/completed and separately proves query failure cannot assert job failure. Final tests cover bounded tails/empty/missing/unsafe/FIFO/symlink/changed/corrupt/long names; symptom-only classification; failed log read preserving terminal; facade passthrough; identity/source mismatch and new-run separation.
+- Source-backed live read-only: existing jobs43762 FAILED and43763 COMPLETED via project status; failed task automatically reads708B stderr,0B stdout,6589B log with exact ranges/hashes and recognizes segmentation fault only as symptom. No submissions, cancellation, remote writes, parameter change or scientific promotion. Final source hashes unchanged during observation.
+- Fixed workbench: task filter shows failure and next check, completed task remains distinct; actual browser screenshot and standalone HTML report in /Users/yangzhiwei/.cache/chem-compute/development-validation/20261026-failure-diagnosis/attempt-20261026T103721Z. First harness-only evidence-root failure is separately preserved and occurred before remote access.
+- `node --test apps/research_workbench/tests/*.test.cjs`:16 passed; Node syntax, touched12 Python Ruff/format/compile, repository contracts and diff check passed. No full-repository-green claim; unrelated service integrations were not requalified.
+- 包级静态只读基线：1项既有lint诊断和40个既有格式文件；所有相关文件与HEAD逐字节一致，未批量格式化。触及文件检查通过；外部 package-static-baseline.json 保留证据。
+
 ## TEST-0891 / TASK-0290 / 2026-10-26
 
 - RED: failure-isolation tests reproduced immediate global exit for a failed monitor and a failed preparation. A later-parent failure regression independently reproduced a stale skipped-join validation block. The initial sibling-test import was repaired as a test-layout issue, not treated as missing dependency or acceptance evidence.

@@ -126,7 +126,7 @@ def test_result_notes_keep_sanitization_and_do_not_consume_untrusted_claims(tmp_
 
 
 def test_running_or_completed_status_does_not_create_analysis_evidence(tmp_path):
-    for status in ("running", "completed", "failed"):
+    for status in ("running", "completed"):
         path = record_project_operation_result(
             project_root=tmp_path,
             task_id="sample",
@@ -136,7 +136,7 @@ def test_running_or_completed_status_does_not_create_analysis_evidence(tmp_path)
         )
         task = json.loads(path.read_text())["tasks"][0]
         assert task["stages"][0]["result_note"] is None
-        assert task["needs_attention"] is (status == "failed")
+        assert task["needs_attention"] is False
 
 
 def test_new_run_does_not_inherit_previous_analysis_alarm(tmp_path):

@@ -118,3 +118,17 @@ def test_project_status_preserves_md_scheduler_evidence(
     result = server.chem_compute_project_status({**args, "job_ids": ["123"]})
     assert result["details"]["scheduler"]["status"] == observed
     assert result["scheduler_terminal_confirmed"] is terminal
+    if observed == "failed":
+        assert result["details"]["failure_diagnosis"]["job_id"] == "123"
+        assert (
+            result["details"]["failure_diagnosis"]["observations"][0]["code"]
+            == "scheduler_time_limit"
+        )
+    import json
+    from pathlib import Path
+
+    path = Path(args["project_root"]) / ".chem-compute" / "workbench" / "projection.json"
+    task = json.loads(path.read_text())["tasks"][0]
+    assert task["status"] == observed
+    if observed == "failed":
+        assert "时间上限" in str(task["stages"][-1]["result_note"])

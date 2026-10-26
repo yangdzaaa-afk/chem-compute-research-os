@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0291 失败作业诊断与工作台状态
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0291 | 区分查询与作业状态，自动有界读取失败 MD 日志并提供可追溯症状及安全下一步 | codex | completed | L2_capability_slice | readiness/TASK-0291.md; engine/data/security/authorization/OSS contracts; MD/ops AGENTS; focused log/status/router/projection; MD/ops packages; existing remote failure read-only smoke; static/contracts |
+
 ## TASK-0290 多子任务失败隔离与资源等待
 
 | Task ID | Objective | Owner | Status | Level | Required reading and verification |

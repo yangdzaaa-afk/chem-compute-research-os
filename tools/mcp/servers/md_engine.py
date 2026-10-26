@@ -29,6 +29,7 @@ from chem_mcp_shared import (
     run_remote_process,
 )
 from daily_execution import record_daily_execution
+from remote_log_tail import build_remote_log_tail_command, decode_remote_log_tails
 
 from servers.authorization import (
     authorization_record_execution,
@@ -830,6 +831,11 @@ def _gromacs_status(arguments: JsonDict, *, plan: JsonDict, run_id: str) -> Json
         # on the strength of an empty, otherwise successful query.
         lifecycle = "waiting"
     status = "ok" if transport_ok and lifecycle else "BLOCK"
+    failure_diagnosis = (
+        _gromacs_failure_diagnosis(plan=plan, raw_state=raw_state, job_id=job_id)
+        if transport_ok and lifecycle in {"failed", "cancelled"}
+        else None
+    )
     return md_engine_boundary_payload(
         {
             "status": status,
@@ -852,12 +858,49 @@ def _gromacs_status(arguments: JsonDict, *, plan: JsonDict, run_id: str) -> Json
                 "exit_code": execution.get("exit_code"),
             },
             "execution": execution,
+            **({"failure_diagnosis": failure_diagnosis} if failure_diagnosis else {}),
             "submission_performed": False,
             "collection_performed": False,
             "scientific_warnings": _gromacs_scientific_warnings(),
         },
         evidence_ceiling="developer_tool_md_gromacs_scheduler_observation_only",
     )
+
+
+def _gromacs_failure_diagnosis(*, plan: JsonDict, raw_state: str, job_id: str) -> JsonDict:
+    from chem_compute_md.failure_diagnosis import diagnose_gromacs_failure
+
+    names = [f"{plan['deffnm']}{suffix}" for suffix in (".slurm.err", ".slurm.out", ".log")]
+    rows = [{"name": name, "status": "unavailable"} for name in names]
+    try:
+        execution = run_remote_process(
+            target=plan["target"],
+            remote_command=build_remote_log_tail_command(
+                workdir=plan["remote_workdir"], names=names, remote_root=REMOTE_PROJECT_ROOT
+            ),
+            timeout_seconds=min(plan["timeout_seconds"], 30),
+            tool_id="md-gromacs-failure-logs",
+            side_effect_level="P3_remote_probe",
+        )
+        if execution.get("status") == "completed" and execution.get("exit_code") == 0:
+            rows = decode_remote_log_tails(str(execution.get("stdout") or ""), names=names)
+    except (OSError, ValueError, RuntimeError):
+        # Diagnosis is supplemental; never erase confirmed accounting evidence.
+        pass
+    observations = diagnose_gromacs_failure(
+        raw_state=raw_state,
+        logs={row["name"]: row["text"] for row in rows if row["status"] == "observed"},
+    )
+    return {
+        "schema_version": "chem.compute.md.failure-diagnosis.v1",
+        "job_id": job_id,
+        "raw_state": raw_state,
+        "log_binding": "task_directory_only",
+        "logs": [{key: value for key, value in row.items() if key != "text"} for row in rows],
+        "observations": observations,
+        "retry_performed": False,
+        "root_cause_confirmed": False,
+    }
 
 
 def _gromacs_collect(arguments: JsonDict, *, plan: JsonDict, run_id: str) -> JsonDict:

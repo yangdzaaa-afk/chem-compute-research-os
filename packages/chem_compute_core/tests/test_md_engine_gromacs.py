@@ -163,6 +163,45 @@ def test_gromacs_empty_parent_accounting_waits_without_early_collection(monkeypa
     assert result["scheduler_terminal_confirmed"] is False
 
 
+def test_gromacs_failure_diagnosis_preserves_terminal_when_logs_unavailable(monkeypatch):
+    module = load_md_engine()
+    calls = []
+
+    def remote(**kwargs):
+        calls.append(kwargs["tool_id"])
+        if kwargs["tool_id"] == "md-gromacs-failure-logs":
+            raise OSError("connection dropped")
+        return {
+            "status": "completed",
+            "exit_code": 0,
+            "stdout": "123|OUT_OF_MEMORY|0:9|00:00:02|cn1\n",
+        }
+
+    monkeypatch.setattr(module, "run_remote_process", remote)
+    result = module.md_engine_gromacs_run(gromacs_request(operation="status", job_id="123"))
+    assert calls == ["md-gromacs-status", "md-gromacs-failure-logs"]
+    assert result["scheduler_terminal_confirmed"] is True
+    assert result["scheduler"]["status"] == "failed" and result["status"] == "ok"
+    diagnosis = result["failure_diagnosis"]
+    assert all(row["status"] == "unavailable" for row in diagnosis["logs"])
+    assert diagnosis["observations"][0]["code"] == "scheduler_out_of_memory"
+    assert diagnosis["retry_performed"] is False
+
+
+def test_gromacs_success_does_not_read_failure_logs(monkeypatch):
+    module = load_md_engine()
+    calls = []
+
+    def remote(**kwargs):
+        calls.append(kwargs["tool_id"])
+        return {"status": "completed", "exit_code": 0, "stdout": "123|COMPLETED|0:0|00:00:02|cn1\n"}
+
+    monkeypatch.setattr(module, "run_remote_process", remote)
+    result = module.md_engine_gromacs_run(gromacs_request(operation="status", job_id="123"))
+    assert calls == ["md-gromacs-status"]
+    assert "failure_diagnosis" not in result
+
+
 def test_gromacs_controlled_submit_requires_lightweight_ticket_before_transport(
     monkeypatch: Any,
 ) -> None:

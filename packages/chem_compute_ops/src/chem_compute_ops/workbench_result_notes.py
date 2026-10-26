@@ -65,6 +65,108 @@ def diagnostic_needs_attention(code: str) -> bool:
     return _MESSAGES.get(code, ("review", ""))[0] == "review"
 
 
+_FAILURE_MESSAGES = {
+    "scheduler_time_limit": (
+        "调度器报告作业达到时间上限。",
+        "核查实际运行时长和可用续算文件, 在原资源范围内制定续算方案。",
+    ),
+    "scheduler_out_of_memory": (
+        "调度器报告内存不足。",
+        "核查申请内存、峰值用量与体系规模; 超出已允许资源范围时再询问。",
+    ),
+    "scheduler_node_failure": (
+        "调度器报告节点故障。",
+        "核查节点与软件环境, 保留原输出后制定恢复方案。",
+    ),
+    "scheduler_cancelled": (
+        "调度器报告作业已取消。",
+        "核对取消原因和当前计划, 避免恢复已经主动停止的任务。",
+    ),
+    "scheduler_preempted": ("调度器报告作业被抢占。", "核查检查点和队列策略后制定恢复方案。"),
+    "gromacs_segmentation_fault": (
+        "任务目录日志出现段错误; 该症状不能单独确定是输入、内存还是软件环境问题。",
+        "核对日志所属运行, 检查 TPR 可读性及 GROMACS/MPI 环境, 再定位异常来源。",
+    ),
+    "gromacs_constraint_warning": (
+        "任务目录日志出现约束警告; 尚未确定根因。",
+        "核查结构接触、拓扑、平衡过程及时间步设置, 不直接放宽约束或修改科学参数。",
+    ),
+    "gromacs_fatal_error": (
+        "任务目录日志出现 GROMACS 致命错误标记; 具体原因仍需读取对应上下文。",
+        "核对原始错误上下文和输入一致性后制定修复方案。",
+    ),
+    "gromacs_domain_decomposition": (
+        "任务目录日志报告无法进行当前并行域分解。",
+        "核对模拟盒尺寸、相互作用范围和并行规模的匹配。",
+    ),
+    "gromacs_disk_full": (
+        "任务目录日志出现存储空间不足标记。",
+        "检查目标文件系统容量与配额, 保留现有输出并避免自动删除。",
+    ),
+}
+
+
+def build_status_note(
+    *, status: str, diagnosis: Any, job_id: Any, source_id: str, recorded_at: str
+) -> WorkbenchResultNote:
+    """Fixed language over scheduler evidence and recognized codes; no raw log text."""
+    findings: list[str] = []
+    actions: list[str] = []
+    diagnostics: list[WorkbenchDiagnostic] = []
+    data = diagnosis if isinstance(diagnosis, Mapping) else {}
+    if (
+        status not in {"failed", "cancelled"}
+        or data.get("schema_version") != "chem.compute.md.failure-diagnosis.v1"
+        or data.get("job_id") != job_id
+    ):
+        data = {}
+    seen: set[str] = set()
+    observations = data.get("observations", [])
+    for item in observations if isinstance(observations, list) else []:
+        code = item.get("code") if isinstance(item, Mapping) else None
+        if isinstance(code, str) and code in _FAILURE_MESSAGES and code not in seen:
+            seen.add(code)
+            message, action = _FAILURE_MESSAGES[code]
+            findings.append(message)
+            actions.append(action)
+            diagnostics.append(WorkbenchDiagnostic(code=code, message=message))
+    if data:
+        logs = data.get("logs", [])
+        observed = (
+            [row for row in logs if isinstance(row, Mapping) and row.get("status") == "observed"]
+            if isinstance(logs, list)
+            else []
+        )
+        findings.append("日志来自当前任务目录; 尚未独立证明属于此次作业, 需核对运行与文件时间。")
+        if len(observed) != 3:
+            findings.append("部分诊断日志缺失、读取失败或不安全; 这不改变已确认的作业状态。")
+        if any(row.get("truncated") is True for row in observed):
+            findings.append("仅检查了日志末尾片段; 更早的错误可能未包含在本次读取中。")
+        if not any(code.startswith("gromacs_") for code in seen):
+            findings.append("已读取的日志片段未识别出已知错误标记; 不能据此排除错误或确定根因。")
+    elif status in {"failed", "cancelled"}:
+        findings.append("作业已确认终止; 尚无可用于定位原因的日志诊断。")
+    else:
+        findings.append("本次操作未提供可靠的作业终态; 查询失败不代表计算作业已失败或停止。")
+    if not actions:
+        actions.append(
+            "核查作业记录、原始日志与输入, 由 Codex 在已允许范围内制定下一步; 不重复提交状态不明的任务。"
+        )
+    return WorkbenchResultNote(
+        state="review",
+        summary={
+            "failed": "计算作业失败, 已保留状态与可用诊断",
+            "cancelled": "计算作业已取消, 需核对停止原因",
+        }.get(status, "作业状态尚未确认, 继续核查队列与连接"),
+        findings=findings,
+        next_actions=list(dict.fromkeys(actions)),
+        diagnostics=diagnostics,
+        source_id=source_id,
+        recorded_at=recorded_at,
+        use_limit="本记录用于定位运行问题, 不确认根因、不触发重投, 也不代表科学结果合格。",
+    )
+
+
 def build_result_note(
     *,
     engine: str,
