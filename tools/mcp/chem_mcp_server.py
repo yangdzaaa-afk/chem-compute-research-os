@@ -5173,6 +5173,7 @@ def chem_compute_project_prepare(arguments: JsonDict) -> JsonDict:
                 "details": {"preflight": daily, "preparation": preparation},
                 "input_file": daily.get("input_file") or arguments.get("input_file"),
                 "input_identity": daily.get("input_identity", {}),
+                "visualization_structures": preparation.get("visualization_structures", []),
             },
         )
     if engine not in {"vasp", "gaussian"}:
@@ -6762,6 +6763,20 @@ def _project_facade_vasp_parse_local_outputs(
                 collection=collection,
                 internal_authorization=internal_authorization,
             )
+            geometry = snapshot.directory / "CONTCAR"
+            if (
+                not _project_facade_delegated_blocked(result)
+                and geometry.is_file()
+                and 0 < geometry.stat().st_size <= 2_000_000
+            ):
+                result["visualization_structures"] = [
+                    {
+                        "role": "observed",
+                        "format": "vasp",
+                        "source_name": "CONTCAR",
+                        "data": geometry.read_text(encoding="utf-8"),
+                    }
+                ]
         if not _project_facade_delegated_blocked(result):
             result.update(
                 output_identity=snapshot.identity,
@@ -7272,15 +7287,30 @@ def _project_facade_gaussian_parse_snapshot(
                 tool=parser_tool,
                 arguments={
                     "path": str(snapshot.directory / path.name),
+                    "use_cclib": True,
                     **({"max_bytes": max_bytes} if max_bytes is not None else {}),
                 },
             )
         if not _project_facade_delegated_blocked(delegated):
+            parsed = _project_facade_result_payload(delegated).get("parsed", {})
+            cclib = parsed.get("cclib", {}) if isinstance(parsed, dict) else {}
+            geometry_xyz = cclib.get("geometry_xyz") if isinstance(cclib, dict) else None
             delegated["output_binding"] = {
                 "output_identity": snapshot.identity,
                 "output_origin": snapshot.origin,
-                "parser_contract": "chem.compute.gaussian.text-summary.v1",
+                "parser_contract": "chem.compute.gaussian.text-summary.v2",
                 "parser_parameters": {"max_bytes": max_bytes},
+                "structure_preview_unavailable": not bool(geometry_xyz),
+                "visualization_structures": [
+                    {
+                        "role": "observed",
+                        "format": "xyz",
+                        "source_name": path.name,
+                        "data": geometry_xyz,
+                    }
+                ]
+                if geometry_xyz
+                else [],
             }
         return delegated
     except (ValueError, OSError) as exc:

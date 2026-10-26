@@ -1,5 +1,12 @@
 # OSS Reuse Ledger
 
+### TASK-0301 — existing scientific structure readers and viewer
+
+Search2026-10-27: `3Dmol.js GLViewer addModel xyz vasp parser official documentation`; read official https://github.com/3dmol/3Dmol.js and https://3dmol.org/doc/parsers_VASP.ts.html developer passages, then https://cclib.github.io/data_notes.html#atomcoords and local installedcclib1.8.1 public `ccwrite` signature/writer behavior. Gaussian atomcoords preserve orientation frames and atomnos ordering; reuse cclib's complete last-frame XYZ writer instead of the old20-atom preview. Existing3Dmol(BSD-3-Clause) renders XYZ/VASP and unit cells; cclib1.8.1 installed metadata confirmsBSD-3-Clause. ASE is an independently installed validation oracle only. No dependency adopted or upstream code copied; no legacy inspection. Existing project byte snapshots, Pydantic projection, task currentness, event service and fixed report remain owners; adding another chemistry parser, viewer or workflow framework was rejected as duplicate infrastructure.
+
+TEST-0902 validates bound full geometry, incomplete/unbound rejection, task/version isolation, actualGaussian archive replay and independent coordinates, periodic development fixture display, browser interaction and graceful viewer failure. Presentation does not establish geometry optimization or scientific acceptance. Development libraries already available; no projectMCP installation performed.
+
+
 ### TASK-0300 — molecule-to-Gaussian preparation composition
 
 Search (2026-10-27): `ASE Gaussian write_gaussian_in method basis charge mult nprocshared mem Cartesian input documentation`. Read official [ASE Gaussian I/O source](https://gitlab.com/ase/ase/-/blob/ed8d7527ace22a675d689a22e658efcd888db709/ase/io/gaussian.py) after the guessed ase-lib documentation URLs returned404. Reuse current Chem Compute Gaussian writer/audit and existing optional RDKit(BSD-3-Clause) geometry and XYZ reader; ASE(LGPL-2.1-or-later) is an independently installed input-reading/coordinate oracle only, with no code copied. No dependency or new scientific framework adopted. Actual Gaussian16A.03 input parsing independently confirmed1G is invalid, then1024MB succeeds.

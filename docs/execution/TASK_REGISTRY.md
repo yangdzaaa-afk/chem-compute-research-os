@@ -1,5 +1,15 @@
 # Task Registry
 
+## TASK-0301 真实结构进入交互式工作台
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0301 | Gaussian 初始模型及 Gaussian/VASP 输出结构进入现有查看器，绑定真实字节和计算版本，可切换并回溯 | codex | completed | L2_capability_slice | readiness/TASK-0301.md; architecture/artifact/data/OSS contracts; ops/Gaussian AGENTS; projection/molecular/parser/identity regressions; real archived-output replay and browser; affected packages/static/contracts |
+
+
+- 验收：TEST-0902 / INIT-0409；678包级/关联通过、16同HEAD既有失败及5专用服务配置跳过；最终92针对性、27前端通过，真实43775归档源码MCP/独立坐标、周期夹具及浏览器/静态/契约核查。科学/全程序目标开放，执行设计登记后删除。
+
+
 ## TASK-0300 分子结构直接准备 Gaussian 计算
 
 | Task ID | Objective | Owner | Status | Level | Required reading and verification |

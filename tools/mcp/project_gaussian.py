@@ -239,6 +239,14 @@ def prepare_molecular_input(arguments, executor):
         result["input_file"] = name
         if result.get("can_submit"):
             result["input_identity"] = staged["input_identity"]
+            info["visualization_structures"] = [
+                {
+                    "role": "initial",
+                    "format": "xyz",
+                    "source_name": name,
+                    "data": f"{geometry['atom_count']}\nInitial molecular geometry (angstrom)\n{geometry['coordinates'].strip()}\n",
+                }
+            ]
         return result, info
     except (ValueError, OSError) as exc:
         return blocked(str(exc))

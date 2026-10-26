@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib
+import json
 import shlex
 import subprocess
 import sys
@@ -130,6 +131,15 @@ def test_smiles_prepares_real_geometry_and_verified_gaussian_input(
     info = result["details"]["preparation"]
     assert info["readback_verified"]
     assert result["side_effects_executed"]
+    structures = json.loads(
+        (Path(args["project_root"]) / ".chem-compute/workbench/projection.json").read_text()
+    )["structures"]
+    assert structures[0]["geometry_role"] == "initial"
+    assert structures[0]["data"].splitlines()[0] == "3"
+    assert (
+        structures[0]["source_ref"]["ref_id"]
+        == "sha256:" + result["input_identity"][name]["sha256"]
+    )
     local = Path(info["input_path"])
     assert "%mem=1024MB" in local.read_text()
     assert local.read_bytes() == (Path(args["remote_workdir"]) / name).read_bytes()

@@ -1,5 +1,15 @@
 # Test Evidence
 
+## TEST-0902 / TASK-0301 / 2026-10-27
+
+- Command/environment: `/Users/yangzhiwei/.cache/chem-compute/venv/bin/python tools/run_focused_tests.py` with ops/Gaussian packages plus molecular prepare, structure projection, output identity, project Gaussian/postprocess and task continuation selectors; isolated temporary PostgreSQL. `package_checks.py` recorded678 passed,16 failed,5 dedicated-service profile skips in286.33s; server stopped. `baseline_check.py` exported exact HEAD1e103237 and reproduced the same16 failures in84.20s. Do not call this a green full run.
+- Final GREEN: workbench structures/projection/runtime/report/task-scope/currentness/output-identity plus core molecular prepare/structure projection/output-identity selectors:92 passed in41.66s. `node --test apps/research_workbench/tests/*.test.cjs`:27 passed. Initial RED5 failures and intermediate checks retained. Final warning wording changed punctuation only after GREEN; touched static validation passed.
+- Source replay: existing realGaussian43775 archived `input.log` SHA256 `d7e93202f070767e732f0744ec06ce0622f618bc33d1a390c3063fa3d32b1190` passed a fresh source MCP analyze call; full3-atom XYZ matches independently read cclib coordinates via ASE. Original initial geometry replayed with input hash; fixed report contains structures/identities. Repeated replay reused structure IDs; harness expectations were corrected for retained prior structures and export refused overwriting its previous report before a new explicit filename was used. No calculation resubmitted.
+- Periodic display: source facade read a byte-verified archived development CONTCAR fixture, independently read byASE, then existing3Dmol displayed atoms and cell. This is format/snapshot evidence, not a verified realVASP calculation. Browser checked task filtering, initial/output selection and rotation; screenshots external. Source/figure data remain scoped; missingenergy/convergence stays visible.
+- Static: touched Ruff check/format and AST, full ops/Gaussian source lint, Node syntax, `tools/verify_repo_contracts.py`, diff hygiene passed. Full-package format check still lists21 files; each is byte-identical toHEAD and untouched. No broad formatting performed.
+- Evidence directory: `/Users/yangzhiwei/.cache/chem-compute/development-validation/20261027-workbench-structures/`; `postgres-receipt.json`, `baseline-test-receipt.json`, `final-focused.txt`, `frontend-final.txt`, `replay-receipt.json`, `vasp-replay-receipt.json`, `static-receipt.json`, `format-baseline.json`, browser screenshots and reports. Actual receipts/logs/artifacts remain outside source. No MCP install/register/sync, remote action, new compute, science promotion, subagent or push.
+
+
 ## TEST-0901 / TASK-0300 / 2026-10-27
 
 - RED: molecular source facade3 failures; automatic molecular plan4 failures; preview input identity1 failure; memory/side-effect reporting2 failures; explicit route extra options1 failure. External logs preserve each checkpoint; no RED run is presented as acceptance.

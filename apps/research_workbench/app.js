@@ -116,6 +116,7 @@ const state = {
   expandedTasks: new Set(),
   view: sampleProjection,
   structureSignature: null,
+  structureViewer: null,
   loadSequence: 0,
   dataSource: "示例数据（尚未连接投影）",
   serviceMode: false,
@@ -521,27 +522,48 @@ function selectStructure(structureId) {
   if (!structure) {
     state.selectedStructure = null;
     state.structureSignature = null;
+    state.structureViewer = null;
     byId("structure-label").textContent = "结构未到达";
     byId("structure-meta").textContent = "该结果已有能量，但结构文件尚未进入工作区。";
     viewerHost.replaceChildren();
     return;
   }
   state.selectedStructure = structureId;
+  byId("structure-choice").value = structureId;
   byId("structure-label").textContent = structure.label;
-  byId("structure-meta").textContent = `${structure.format.toUpperCase()} · ${structure.structure_id} · ${WorkbenchTaskScope.versionLabel(structure.result_version)} · 点击结果可回溯来源`;
+  const role = ({ initial: "初始模型，未经量化优化", observed: "输出中最后观察的结构，收敛状态需核查" })[structure.geometry_role] || "结构来源需核查";
+  byId("structure-meta").textContent = `${structure.format.toUpperCase()} · ${WorkbenchTaskScope.versionLabel(structure.result_version)} · ${role} · ${structure.source_ref?.ref_id || "来源待核查"}`;
   const signature = JSON.stringify([structure.structure_id, structure.format, structure.data]);
   if (signature === state.structureSignature) return;
   state.structureSignature = signature;
-  viewerHost.replaceChildren();
   if (!window.$3Dmol) {
+    state.structureSignature = null;
     viewerHost.textContent = "结构查看器未加载，原始结构数据仍保留在投影中。";
     return;
   }
-  const viewer = $3Dmol.createViewer(viewerHost, { backgroundColor: "#ffffff" });
-  viewer.addModel(structure.data, structure.format);
-  viewer.setStyle({}, { stick: { radius: 0.14 }, sphere: { scale: 0.3 } });
-  viewer.zoomTo();
-  viewer.render();
+  try {
+    const freshViewer = !state.structureViewer;
+    if (!state.structureViewer) {
+      viewerHost.replaceChildren();
+      state.structureViewer = $3Dmol.createViewer(viewerHost, { backgroundColor: "#ffffff" });
+    }
+    const viewer = state.structureViewer;
+    viewer.clear();
+    const model = viewer.addModel(structure.data, structure.format);
+    if (!model.selectedAtoms({}).length) throw new Error("empty structure");
+    viewer.setStyle({}, { stick: { radius: 0.14 }, sphere: { scale: 0.3 } });
+    if (structure.format === "vasp") viewer.addUnitCell(model);
+    viewer.zoomTo();
+    if (freshViewer) {
+      viewer.rotate(30, "y");
+      viewer.rotate(20, "x");
+    }
+    viewer.render();
+  } catch {
+    state.structureSignature = null;
+    state.structureViewer = null;
+    viewerHost.textContent = "暂时无法显示此结构；可切换其他结构，原始数据仍保留在投影中。";
+  }
 }
 
 function outputSourcesHtml(item) {
@@ -558,7 +580,7 @@ function renderResults() {
   const results = WorkbenchTaskScope.resultRows(state.view);
   const structureByCalculation = new Map(state.view.energy_series?.flatMap(series => series.points) .filter(point => point.calculation_ref && point.structure_ref).map(point => [point.calculation_ref.ref_id, point.structure_ref.ref_id]) || []);
   byId("result-table").innerHTML = results.length
-    ? results.map(result => `<tr class="result-row" data-structure="${escapeHtml(structureByCalculation.get(result.source) || "")}"><td>${escapeHtml(result.label)}</td><td>${escapeHtml(({ operation_status: "操作记录", scheduler_job_status: "作业状态", energy_ev: "计算能量", last_scf_energy_hartree: "SCF 总能量", max_force_ev_per_ang: "最大受力", diffusion_coefficient: "扩散系数" })[result.type] || result.type)}</td><td class="state-${escapeHtml(result.status)}">${escapeHtml(result.type === "operation_status" ? "已记录" : statusLabel(result.status))}</td><td>${escapeHtml(result.value ?? "等待")}</td><td>${escapeHtml(result.source)}${["operation_status", "scheduler_job_status"].includes(result.type) ? "" : `<br><small>${escapeHtml(WorkbenchTaskScope.versionLabel(result.result_version))}</small>${outputSourcesHtml(result)}`}</td></tr>`).join("")
+    ? results.map(result => `<tr class="result-row" data-structure="${escapeHtml(result.structure_ref?.ref_id || structureByCalculation.get(result.source) || "")}"><td>${escapeHtml(result.label)}</td><td>${escapeHtml(({ operation_status: "操作记录", scheduler_job_status: "作业状态", energy_ev: "计算能量", last_scf_energy_hartree: "SCF 总能量", max_force_ev_per_ang: "最大受力", diffusion_coefficient: "扩散系数" })[result.type] || result.type)}</td><td class="state-${escapeHtml(result.status)}">${escapeHtml(result.type === "operation_status" ? "已记录" : statusLabel(result.status))}</td><td>${escapeHtml(result.value ?? "等待")}</td><td>${escapeHtml(result.source)}${["operation_status", "scheduler_job_status"].includes(result.type) ? "" : `<br><small>${escapeHtml(WorkbenchTaskScope.versionLabel(result.result_version))}</small>${outputSourcesHtml(result)}`}</td></tr>`).join("")
     : '<tr><td colspan="5" class="empty-state">暂时没有结果，后续结果到达后会增量显示。</td></tr>';
   byId("result-table").querySelectorAll("tr[data-structure]").forEach(row => row.addEventListener("click", () => row.dataset.structure && selectStructure(row.dataset.structure)));
 }
@@ -599,14 +621,18 @@ function render() {
     state.selectedStructure = state.view.structures[0]?.structure_id || null;
     state.structureSignature = null;
   }
+  byId("structure-choice").innerHTML = state.view.structures.map(item => `<option value="${escapeHtml(item.structure_id)}">${escapeHtml(item.label)} · ${escapeHtml(WorkbenchTaskScope.versionLabel(item.result_version))}</option>`).join("");
   if (state.selectedStructure) selectStructure(state.selectedStructure);
   else {
     byId("structure-label").textContent = "尚无结构";
     byId("structure-meta").textContent = "当前任务范围还没有可查看的结构。";
     byId("structure-viewer").replaceChildren();
+    state.structureViewer = null;
     state.structureSignature = null;
   }
 }
+
+byId("structure-choice").addEventListener("change", event => selectStructure(event.target.value));
 
 byId("all-tasks").addEventListener("click", () => { state.selectedTask = null; render(); });
 

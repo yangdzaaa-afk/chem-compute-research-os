@@ -77,6 +77,9 @@ h2 { font-size: 18px; }
 .badge.muted { color: var(--muted); }
 .structure-viewer { position: relative; overflow: hidden; height: 285px; margin-top: 12px; background: #ffffff; border: 1px solid var(--line); }
 .structure-meta { color: var(--muted); font-size: 12px; min-height: 42px; padding-top: 10px; }
+#structure-choice { max-width: 100%; }
+#structure-panel .badge { white-space: normal; overflow-wrap: anywhere; text-align: right; }
+#structure-panel .structure-meta { overflow-wrap: anywhere; }
 .results-panel { margin-top: 22px; }
 .results-panel .panel-heading { border-bottom: 1px solid var(--line); padding-bottom: 10px; }
 .table-wrap { overflow-x: auto; margin-top: 12px; }

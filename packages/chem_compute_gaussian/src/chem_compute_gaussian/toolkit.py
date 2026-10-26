@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -410,7 +411,9 @@ def parse_gaussian_file(arguments: JsonDict, *, kind: str = "generic") -> JsonDi
 
 
 def parse_with_cclib_bridge(path: Path, arguments: JsonDict | None = None) -> JsonDict:
-    python = _optional_string((arguments or {}).get("python")) or DEFAULT_MAIN_PYTHON
+    python = _optional_string((arguments or {}).get("python")) or (
+        DEFAULT_MAIN_PYTHON if Path(DEFAULT_MAIN_PYTHON).is_file() else sys.executable
+    )
     if not Path(python).exists():
         return {"status": "BLOCK", "blockers": ["cclib_python_missing"], "python": python}
     code = r"""
@@ -440,6 +443,19 @@ try:
                     attrs[name] = jsonable(value)
                 except Exception:
                     attrs[name] = str(value)
+        try:
+            import numpy as np
+            if not 0 < len(data.atomnos) <= 10000:
+                raise ValueError("geometry_atom_limit")
+            frame = data.atomcoords[-1]
+            if frame.shape != (len(data.atomnos), 3) or not np.isfinite(frame).all():
+                raise ValueError("geometry_incomplete_or_nonfinite")
+            xyz = cclib.io.ccwrite(data, outputtype="xyz", indices=[len(data.atomcoords)-1], returnstr=True)
+            lines = xyz.splitlines()
+            lines[1] = "Last observed Gaussian geometry (angstrom)"
+            attrs["geometry_xyz"] = "\n".join(lines) + "\n"
+        except (AttributeError, ValueError, IndexError, TypeError):
+            attrs["geometry_diagnostic"] = "complete_geometry_unavailable"
         print(json.dumps({"status": "ok", "version": getattr(cclib, "__version__", "unknown"), "data": attrs}))
 except Exception as exc:
     print(json.dumps({"status": "BLOCK", "blockers": ["cclib_exception"], "error": type(exc).__name__ + ": " + str(exc)}))
@@ -475,6 +491,9 @@ except Exception as exc:
 
 def summarize_cclib_data(data: JsonDict) -> JsonDict:
     summary: JsonDict = {}
+    for name in ("geometry_xyz", "geometry_diagnostic"):
+        if name in data:
+            summary[name] = data[name]
     if data.get("scfenergies"):
         values = data["scfenergies"]
         summary["scfenergies_count"] = len(values)

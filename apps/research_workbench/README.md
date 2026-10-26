@@ -104,6 +104,10 @@ replace real work with the fixture. The service sends an update event when the
 projection file changes, so partial results appear without generating a new page
 or chart implementation.
 
+Gaussian molecular preparation now supplies the complete checked initial XYZ model once the prepared input is bound. Daily Gaussian analysis reuses cclib's complete last observed geometry and XYZ writer; VASP analysis carries CONTCAR from the same verified output snapshot. The operation adapter accepts bounded inline `visualization_structures` (`role`, `format`, `data`, `source_name`) only with the corresponding input/output file identity. It never opens a path from presentation data. Structure IDs bind task, calculation, role, original file hash and displayed data, and result rows/free-energy points link to that exact structure. New Gaussian analysis records use parser contract `chem.compute.gaussian.text-summary.v2`.
+
+“查看结构” switches initial and observed models without recreating the viewer. The existing task and history selectors apply to structures as well. Incomplete or unbound geometry is omitted with a notice; no atoms are silently truncated (XYZ preview limit: 10,000 atoms and 2 MB). A missing viewer or failed model leaves other figures and results usable. These are observed geometries, not scientific acceptance; remote intermediate snapshots still require an active session to collect/analyze them. Offline reports retain structure text and identities but do not bundle the 3D viewer.
+
 The sidebar starts at “全部任务”. Selecting a task filters its figures, result
 rows, and structures together. Optional `task_ids` on figures, series, points,
 and structures identify ownership; a point's explicit ownership overrides its

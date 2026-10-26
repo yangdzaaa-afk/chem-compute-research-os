@@ -190,6 +190,11 @@ class WorkbenchStructure(BaseModel):
 
     task_ids: list[str] = Field(default_factory=list)
     calculation_id: str | None = None
+    analysis_id: str | None = None
+    input_identity: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    output_identity: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    output_origin: str | None = None
+    geometry_role: Literal["initial", "observed", "unspecified"] = "unspecified"
     structure_id: str = Field(min_length=1)
     label: str = Field(min_length=1)
     format: str = Field(min_length=1)
@@ -398,6 +403,13 @@ def _operation_projection_update(
         r"calculation\.[a-f0-9]{64}", calculation_id
     ):
         calculation_id = None
+    structures = _operation_structures(
+        result=result, action=safe_action, task_key=task_key, calculation_id=calculation_id
+    )
+    if result.get("visualization_structures") and not structures:
+        warnings.append("结构数据不完整或缺少文件来源, 暂时无法显示; 其他结果继续保留")
+    if result.get("structure_preview_unavailable") is True:
+        warnings.append("尚未提取到完整结构; 请查看解析器诊断, 其他结果继续保留")
     recorded_at = _utc_now()
     result_note = (
         build_result_note(
@@ -585,6 +597,13 @@ def _operation_projection_update(
         point.calculation_id = calculation_id
         for key, value in _output_binding(result).items():
             setattr(point, key, value)
+    if structures:
+        reference = WorkbenchReference(ref_id=structures[-1].structure_id, ref_type="structure")
+        for row in raw_results:
+            if row["type"] not in {"warning", "blocker"}:
+                row["structure_ref"] = reference.model_dump()
+        for point in energy_path:
+            point.structure_ref = reference
     refs: list[WorkbenchReference] = []
     if source_id:
         refs.append(WorkbenchReference(ref_id=source_id, ref_type="run"))
@@ -611,10 +630,81 @@ def _operation_projection_update(
             [WorkbenchReference(ref_id=task_key, ref_type="task")],
         ),
         tasks=[task],
+        structures=structures,
         energy_path=energy_path,
         figures=figures,
         raw_results=raw_results,
     )
+
+
+def _operation_structures(*, result, action, task_key, calculation_id):
+    """Accept bounded inline geometry only when its original file is identified."""
+    if action not in {"prepare", "analyze"}:
+        return []
+    binding = _output_binding(result)
+    sources = binding["input_identity"] if action == "prepare" else binding["output_identity"]
+    structures = []
+    for item in _as_list(result.get("visualization_structures"))[:8]:
+        if not isinstance(item, Mapping):
+            continue
+        role = "initial" if action == "prepare" else "observed"
+        name, data, fmt = item.get("source_name"), item.get("data"), item.get("format")
+        if (
+            item.get("role") != role
+            or not isinstance(name, str)
+            or name not in sources
+            or not isinstance(fmt, str)
+            or fmt not in {"xyz", "vasp"}
+            or not isinstance(data, str)
+            or not 0 < len(data.encode("utf-8")) <= 2_000_000
+            or "\x00" in data
+        ):
+            continue
+        lines = data.splitlines()
+        if fmt == "xyz":
+            try:
+                count = int(lines[0])
+                if not 0 < count <= 10_000 or len(lines) != count + 2:
+                    continue
+                for line in lines[2:]:
+                    parts = line.split()
+                    if len(parts) != 4 or not re.fullmatch(r"[A-Z][a-z]?", parts[0]):
+                        raise ValueError("invalid_xyz_atom")
+                    if not all(math.isfinite(float(value)) for value in parts[1:]):
+                        raise ValueError("invalid_xyz_coordinate")
+                lines[1] = (
+                    "Initial geometry (angstrom)"
+                    if role == "initial"
+                    else "Observed geometry (angstrom)"
+                )
+            except (ValueError, IndexError):
+                continue
+        elif len(lines) < 8:
+            continue
+        else:
+            lines[0] = "Observed periodic geometry"
+        data = "\n".join(lines) + "\n"
+        source_hash = sources[name]["sha256"]
+        key = json.dumps([task_key, calculation_id, role, source_hash, data], ensure_ascii=False)
+        structures.append(
+            WorkbenchStructure(
+                task_ids=[task_key],
+                calculation_id=calculation_id,
+                **binding,
+                geometry_role=role,
+                structure_id="structure." + hashlib.sha256(key.encode()).hexdigest(),
+                label=f"{task_key} · {name} · "
+                + (
+                    "初始模型 · 未经量化优化"
+                    if role == "initial"
+                    else "输出中最后观察的结构 · 收敛需核查"
+                ),
+                format=fmt,
+                data=data,
+                source_ref=WorkbenchReference(ref_id="sha256:" + source_hash, ref_type="artifact"),
+            )
+        )
+    return structures
 
 
 def _read_projection_or_default(
