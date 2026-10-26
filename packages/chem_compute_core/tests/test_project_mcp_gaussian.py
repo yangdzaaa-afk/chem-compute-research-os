@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -9,8 +11,28 @@ import pytest
 from _mcp_test_helpers import (
     call_mcp_tool,
     initialize_mcp,
-    start_mcp_server,
 )
+from _mcp_test_helpers import (
+    start_mcp_server as _start_mcp_server,
+)
+
+
+@pytest.fixture(autouse=True)
+def scoped_gaussian_project(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("CHEM_COMPUTE_PROJECT_ROOT", str(tmp_path))
+    monkeypatch.setenv("CHEM_COMPUTE_EVIDENCE_ROOT", str(tmp_path))
+    monkeypatch.setenv("CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT", str(tmp_path))
+    # Every remote response is a fixture. A missed mock must fail locally:
+    # Python cannot execute the SSH host argument as a script or open a network connection.
+    monkeypatch.setenv("CHEM_COMPUTE_COMMAND_SSH", sys.executable)
+
+
+def start_mcp_server(server: str, *, env_overrides: dict[str, str] | None = None) -> Any:
+    return _start_mcp_server(
+        server,
+        env_overrides=env_overrides,
+        fixture_evidence_root=Path(os.environ["CHEM_COMPUTE_EVIDENCE_ROOT"]),
+    )
 
 
 def gaussian_submit_chain_refs(ref: str = "fixture") -> dict[str, str]:
@@ -33,6 +55,8 @@ def gaussian_decision_refs(ref: str = "fixture") -> dict[str, str]:
 def write_gaussian_submit_scope_ticket(workdir: Path, *, scope: str | None = None) -> Path:
     ticket_path = workdir / "authorization.submit.yaml"
     authorized_scope = scope or workdir.as_posix()
+    ticket_root = Path(os.environ["CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT"]).resolve()
+    policy_digest = hashlib.sha256(os.path.normcase(str(ticket_root)).encode()).hexdigest()[:16]
     ticket_path.write_text(
         "\n".join(
             [
@@ -47,6 +71,8 @@ def write_gaussian_submit_scope_ticket(workdir: Path, *, scope: str | None = Non
                 f"stop_condition: stop if path outside {authorized_scope} or resources exceed max_nodes=1 max_ntasks=52",
                 "created_at: '2026-07-19T00:00:00Z'",
                 "expires_at: '2099-01-01T00:00:00Z'",
+                f"ticket_root: {ticket_root}",
+                f"ticket_root_policy_id: authorization-ticket-root.v1:{policy_digest}",
                 "",
             ]
         ),
@@ -58,6 +84,8 @@ def write_gaussian_submit_scope_ticket(workdir: Path, *, scope: str | None = Non
 def write_exact_remote_mutation_ticket(
     path: Path, *, command: str, scope: str, expected_artifacts: list[str]
 ) -> Path:
+    ticket_root = Path(os.environ["CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT"]).resolve()
+    policy_digest = hashlib.sha256(os.path.normcase(str(ticket_root)).encode()).hexdigest()[:16]
     path.write_text(
         "\n".join(
             [
@@ -74,6 +102,8 @@ def write_exact_remote_mutation_ticket(
                 f"stop_condition: stop if path outside {scope}",
                 "created_at: '2026-07-19T00:00:00Z'",
                 "expires_at: '2099-01-01T00:00:00Z'",
+                f"ticket_root: {ticket_root}",
+                f"ticket_root_policy_id: authorization-ticket-root.v1:{policy_digest}",
                 "",
             ]
         ),
@@ -271,6 +301,7 @@ def test_gaussian_gate_ignores_nonterminal_link9999_when_normal_termination(
         "\n".join(
             [
                 " Entering Link 9999 -- final archive step",
+                " Charge = 0 Multiplicity = 3",
                 " SCF Done:  E(UB3LYP) =  -100.123456 A.U. after 8 cycles",
                 " Frequencies --   45.0  120.0  315.0",
                 " S**2 before annihilation     2.0586,   after     2.0015",
@@ -285,14 +316,14 @@ def test_gaussian_gate_ignores_nonterminal_link9999_when_normal_termination(
         payload = call_mcp_tool(
             process,
             "gaussian_gate_open_shell",
-            {"path": str(log), "max_bytes": 50000000},
+            {"path": str(log), "max_bytes": 50000000, "spin_tolerance": 0.01},
             1,
         )
     finally:
         process.kill()
 
-    assert payload["status"] == "BLOCK"
-    assert "specialized_validation_not_implemented" in payload["blockers"]
+    assert payload["status"] == "PASS"
+    assert payload["blockers"] == []
     assert "failure_marker:link9999" not in payload["warnings"]
     assert payload["parsed"]["normal_termination"] is True
     assert payload["parsed"]["error_termination"] is False
@@ -1860,7 +1891,7 @@ def test_remote_canonical_gaussian_submit_allows_authorized_pending_queue_with_s
     assert payload["link0_check"]["status"] == "PASS"
     assert "--cpus-per-task=104" in payload["submission"]["command_preview"]
     assert payload["post_submit_verification"]["status"] == "PASS"
-    assert ledger.exists()
+    assert ledger.exists(), payload.get("recovery_lineage")
     lineage = json.loads(ledger.read_text(encoding="utf-8"))
     assert lineage["entries"][0]["supersedes_job_ids"] == ["40857"]
     assert lineage["entries"][0]["replacement_job_id"] == "40870"

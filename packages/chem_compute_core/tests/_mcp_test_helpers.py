@@ -278,6 +278,7 @@ def start_mcp_server(
     server: str,
     *,
     env_overrides: dict[str, str] | None = None,
+    fixture_evidence_root: Path | None = None,
 ) -> subprocess.Popen[bytes]:
     env = os.environ.copy()
     env.setdefault("CHEM_COMPUTE_REPO_ROOT", str(ROOT))
@@ -294,10 +295,17 @@ def start_mcp_server(
     authority_context: dict[str, object] | None = None
     explicit_authority = env_overrides and "CHEM_COMPUTE_AUTHORITY_DB" in env_overrides
     if server in {"gaussian", "remote-cluster", "remote-transfer"} and not explicit_authority:
-        fixture_dir = Path(tempfile.mkdtemp(prefix="chem-mcp-authority-"))
-        evidence_root = fixture_dir / "evidence"
-        evidence_root.mkdir()
-        database_path, authority_context = persistent_authority_fixture(evidence_root)
+        if fixture_evidence_root is not None:
+            evidence_root = fixture_evidence_root.resolve(strict=True)
+            # Keep the test's explicitly scoped ticket/evidence boundary, with
+            # a fresh authority database for each subprocess under that root.
+            authority_root = Path(tempfile.mkdtemp(prefix="chem-mcp-authority-", dir=evidence_root))
+        else:
+            fixture_dir = Path(tempfile.mkdtemp(prefix="chem-mcp-authority-"))
+            evidence_root = fixture_dir / "evidence"
+            evidence_root.mkdir()
+            authority_root = evidence_root
+        database_path, authority_context = persistent_authority_fixture(authority_root)
         env["CHEM_COMPUTE_AUTHORITY_DB"] = str(database_path)
         env["CHEM_COMPUTE_EVIDENCE_ROOT"] = str(evidence_root)
     # Authorization tests historically supplied only a ticket root. The

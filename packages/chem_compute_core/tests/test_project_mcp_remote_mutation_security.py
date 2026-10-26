@@ -12,6 +12,13 @@ import pytest
 from _mcp_test_helpers import ROOT
 
 
+@pytest.fixture(autouse=True)
+def scoped_mutation_project(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("CHEM_COMPUTE_PROJECT_ROOT", str(tmp_path))
+    monkeypatch.setenv("CHEM_COMPUTE_EVIDENCE_ROOT", str(tmp_path))
+    monkeypatch.setenv("CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT", str(tmp_path))
+
+
 def import_mcp_server() -> Any:
     mcp_path = str(ROOT / "tools" / "mcp")
     if mcp_path not in sys.path:
@@ -40,8 +47,6 @@ def write_ticket(
     policy_digest = hashlib.sha256(os.path.normcase(str(ticket_root)).encode("utf-8")).hexdigest()[
         :16
     ]
-    os.environ["CHEM_COMPUTE_EVIDENCE_ROOT"] = str(ticket_root)
-    os.environ["CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT"] = str(ticket_root)
     path.write_text(
         "\n".join(
             [
