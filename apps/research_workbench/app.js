@@ -113,6 +113,7 @@ const state = {
   selectedTask: null,
   resultVersion: "current",
   selectedStructure: null,
+  structureFollowLatest: true,
   expandedTasks: new Set(),
   view: sampleProjection,
   structureSignature: null,
@@ -216,6 +217,10 @@ function renderTasks() {
     </button>`).join("");
   list.querySelectorAll(".task-item").forEach(button => {
     button.addEventListener("click", () => {
+      if (state.selectedTask !== button.dataset.task) {
+        state.selectedStructure = null;
+        state.structureFollowLatest = true;
+      }
       state.selectedTask = button.dataset.task;
       state.expandedTasks.has(button.dataset.task)
         ? state.expandedTasks.delete(button.dataset.task)
@@ -516,7 +521,7 @@ function renderScientificFigures() {
   });
 }
 
-function selectStructure(structureId) {
+function selectStructure(structureId, userSelected = true) {
   const structure = state.view.structures.find(item => item.structure_id === structureId);
   const viewerHost = byId("structure-viewer");
   if (!structure) {
@@ -529,6 +534,8 @@ function selectStructure(structureId) {
     return;
   }
   state.selectedStructure = structureId;
+  if (userSelected) state.structureFollowLatest = false;
+  byId("structure-follow").checked = state.structureFollowLatest;
   byId("structure-choice").value = structureId;
   byId("structure-label").textContent = structure.label;
   const role = ({ initial: "初始模型，未经量化优化", observed: "输出中最后观察的结构，收敛状态需核查" })[structure.geometry_role] || "结构来源需核查";
@@ -617,12 +624,10 @@ function render() {
   renderScientificFigures();
   renderResults();
   document.querySelectorAll("details.output-sources").forEach(item => { item.open = openedSources.has(item.dataset.outputSourceKey); });
-  if (!state.view.structures.some(item => item.structure_id === state.selectedStructure)) {
-    state.selectedStructure = state.view.structures[0]?.structure_id || null;
-    state.structureSignature = null;
-  }
-  byId("structure-choice").innerHTML = state.view.structures.map(item => `<option value="${escapeHtml(item.structure_id)}">${escapeHtml(item.label)} · ${escapeHtml(WorkbenchTaskScope.versionLabel(item.result_version))}</option>`).join("");
-  if (state.selectedStructure) selectStructure(state.selectedStructure);
+  state.selectedStructure = WorkbenchTaskScope.structureSelection(state.view.structures, state.selectedStructure, state.structureFollowLatest);
+  byId("structure-choice").innerHTML = WorkbenchTaskScope.structureChoices(state.view.structures).map(item => `<option value="${escapeHtml(item.structure_id)}">${escapeHtml(item.choice_label)}</option>`).join("");
+  byId("structure-follow").checked = state.structureFollowLatest;
+  if (state.selectedStructure) selectStructure(state.selectedStructure, false);
   else {
     byId("structure-label").textContent = "尚无结构";
     byId("structure-meta").textContent = "当前任务范围还没有可查看的结构。";
@@ -633,11 +638,12 @@ function render() {
 }
 
 byId("structure-choice").addEventListener("change", event => selectStructure(event.target.value));
+byId("structure-follow").addEventListener("change", event => { state.structureFollowLatest = event.target.checked; render(); });
 
-byId("all-tasks").addEventListener("click", () => { state.selectedTask = null; render(); });
+byId("all-tasks").addEventListener("click", () => { state.selectedTask = null; state.selectedStructure = null; state.structureFollowLatest = true; render(); });
 
 byId("show-results").addEventListener("click", () => byId("result-table").closest(".results-panel").scrollIntoView({ behavior: "smooth" }));
-byId("result-version").addEventListener("change", event => { state.resultVersion = event.target.value; render(); });
+byId("result-version").addEventListener("change", event => { state.resultVersion = event.target.value; state.selectedStructure = null; state.structureFollowLatest = true; render(); });
 
 function projectEndpoint(path, projectId = state.projectId) {
   return `./${path}${projectId == null ? "" : `?project=${encodeURIComponent(projectId)}`}`;
@@ -676,6 +682,7 @@ async function switchProject(projectId, { updateUrl = true } = {}) {
   state.projection = { ...emptyProjection, title: state.projects.find(project => project.project_id === projectId)?.title || "科研工作区" };
   state.selectedTask = null;
   state.selectedStructure = null;
+  state.structureFollowLatest = true;
   state.structureSignature = null;
   state.expandedTasks = new Set();
   state.resultVersion = "current";

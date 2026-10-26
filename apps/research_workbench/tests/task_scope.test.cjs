@@ -130,3 +130,30 @@ test("refresh retains a live selection, deletion and workspace changes reset it"
   assert.equal(changed.selectedStructure, null);
   assert.equal(changed.expandedTasks.size, 0);
 });
+
+test("structure refresh follows the latest observation of the viewed task without jumping to another task", () => {
+  const initial = { structure_id: "initial-a", task_ids: ["a"], geometry_role: "initial" };
+  const first = { structure_id: "first-a", task_ids: ["a"], geometry_role: "observed" };
+  const second = { structure_id: "second-a", task_ids: ["a"], geometry_role: "observed" };
+  const other = { structure_id: "latest-b", task_ids: ["b"], geometry_role: "observed" };
+  assert.equal(scope.structureSelection([initial], null), initial.structure_id);
+  assert.equal(scope.structureSelection([initial, first], initial.structure_id), first.structure_id);
+  assert.equal(scope.structureSelection([initial, first, second, other], first.structure_id), second.structure_id);
+  assert.equal(scope.structureSelection([initial, first, second, other], first.structure_id, false), first.structure_id);
+  assert.equal(scope.structureSelection([second], first.structure_id, false), second.structure_id);
+  assert.equal(scope.structureSelection([], first.structure_id), null);
+});
+
+test("structure choices distinguish repeated snapshots with a per-task sequence and latest marker", () => {
+  const items = [
+    { structure_id: "a1", label: "模型", task_ids: ["a"], geometry_role: "observed" },
+    { structure_id: "b1", label: "其他模型", task_ids: ["b"], geometry_role: "observed" },
+    { structure_id: "a2", label: "模型", task_ids: ["a"], geometry_role: "observed" },
+  ];
+  const labels = scope.structureChoices(items).map(item => item.choice_label);
+  assert.match(labels[0], /观察 1/);
+  assert.doesNotMatch(labels[0], /最新/);
+  assert.match(labels[1], /观察 1 · 最新/);
+  assert.match(labels[2], /观察 2 · 最新/);
+  assert.equal(items[0].choice_label, undefined);
+});

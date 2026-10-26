@@ -464,7 +464,14 @@ def _save_task_event_locked(arguments: JsonDict, *, action: str, result: JsonDic
     )
     for key in ("output_origin", "parser_contract", "analysis_id"):
         record[key] = result.get(key, previous.get(key) if same_calculation else None)
-    if action == "analyze" and result.get("output_identity") and result.get("parser_contract"):
+    if (
+        (
+            action == "analyze"
+            or (action == "status" and result.get("intermediate_observation") is True)
+        )
+        and result.get("output_identity")
+        and result.get("parser_contract")
+    ):
         binding = {
             "schema": "chem.compute.analysis-identity.v1",
             "project": record["project_root_sha256"],
@@ -481,7 +488,9 @@ def _save_task_event_locked(arguments: JsonDict, *, action: str, result: JsonDic
                 json.dumps(binding, sort_keys=True, ensure_ascii=True, allow_nan=False).encode()
             ).hexdigest()
         )
-    elif action in {"collect", "analyze"} and "output_identity" in result:
+    elif (
+        action in {"collect", "analyze"} or "intermediate_observation_status" in result
+    ) and "output_identity" in result:
         # Collected bytes without a successful parser cannot inherit an older analysis.
         record["analysis_id"] = None
     path = directory / f"{record['recorded_at_ns']:020d}-{record['event_id']}.json"
@@ -589,7 +598,9 @@ def project_task_call(handler):
         result.pop("calculation_id", None)
         if execute:
             outcome = dict(result)
-            if action == "analyze" and not result.get("output_identity"):
+            if (
+                action == "analyze" or "intermediate_observation_status" in result
+            ) and not result.get("output_identity"):
                 # This attempt did not bind parsed bytes; do not label it with a
                 # prior successful parser's identity, even within the same run.
                 outcome.update(output_identity={}, output_origin=None, parser_contract=None)

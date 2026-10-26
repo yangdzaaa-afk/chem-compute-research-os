@@ -109,6 +109,32 @@ const WorkbenchTaskScope = (() => {
     return (projection.raw_results || []).filter(item => !["warning", "blocker"].includes(item.type));
   }
 
+  function structureSelection(structures, selectedId, followLatest = true) {
+    const selected = structures.find(item => item.structure_id === selectedId);
+    if (selected && !followLatest) return selectedId;
+    const bound = owners(selected);
+    const candidates = bound.length ? structures.filter(item => owners(item).some(id => bound.includes(id))) : structures;
+    // Snapshots arrive in capture order. Prefer output geometry over an input model.
+    const observed = candidates.filter(item => item.geometry_role === "observed");
+    return (observed.at(-1) || candidates.at(-1))?.structure_id || null;
+  }
+
+  function structureChoices(structures) {
+    const group = item => JSON.stringify([owners(item).slice().sort(), item.calculation_id || "", item.geometry_role || ""]);
+    const groups = new Map();
+    for (const item of structures) {
+      const key = group(item);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(item.structure_id);
+    }
+    return structures.map(item => {
+      const snapshots = groups.get(group(item));
+      const index = snapshots.indexOf(item.structure_id);
+      const snapshot = item.geometry_role === "observed" ? ` · 观察 ${index + 1}${index === snapshots.length - 1 ? " · 最新" : ""}` : "";
+      return { ...item, choice_label: `${item.label}${snapshot} · ${versionLabel(item.result_version)}` };
+    });
+  }
+
   function unavailableProjection(previous, fallback) {
     const canRetain = previous && !["demo", "unavailable", "unspecified"].includes(previous.projection_state);
     return canRetain ? { ...previous, stale: true, stale_reason: "暂时无法读取最新数据；保留上次结果，请核对更新时间。" } : fallback;
@@ -127,19 +153,21 @@ const WorkbenchTaskScope = (() => {
 
   function reconcileSelection(previous, projection) {
     if (previous.projection?.workspace_id !== projection.workspace_id) {
-      return { selectedTask: null, selectedStructure: null, expandedTasks: new Set() };
+      return { selectedTask: null, selectedStructure: null, structureFollowLatest: true, expandedTasks: new Set() };
     }
     const ids = new Set((projection.tasks || []).map(task => task.task_id));
     const selectedTask = ids.has(previous.selectedTask) ? previous.selectedTask : null;
     const visible = selectProjection(projection, selectedTask);
+    const selectedStructure = visible.structures?.some(item => item.structure_id === previous.selectedStructure) ? previous.selectedStructure : null;
     return {
       selectedTask,
       expandedTasks: new Set([...(previous.expandedTasks || [])].filter(id => ids.has(id))),
-      selectedStructure: visible.structures?.some(item => item.structure_id === previous.selectedStructure) ? previous.selectedStructure : null,
+      selectedStructure,
+      structureFollowLatest: selectedStructure ? previous.structureFollowLatest !== false : true,
     };
   }
 
-  return { outputSources, selectProjection, selectResultVersion, currentness, versionLabel, reconcileSelection, unassignedCount, resultNote, resultRows, unavailableProjection };
+  return { outputSources, selectProjection, selectResultVersion, currentness, versionLabel, reconcileSelection, unassignedCount, resultNote, resultRows, structureSelection, structureChoices, unavailableProjection };
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = WorkbenchTaskScope;

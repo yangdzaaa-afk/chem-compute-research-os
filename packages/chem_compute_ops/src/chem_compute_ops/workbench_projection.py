@@ -387,6 +387,10 @@ def _operation_projection_update(
         + _as_list(result.get("scientific_warnings"))
         + _analysis_warnings(result.get("analysis_result"))
     )
+    intermediate = safe_action == "status" and result.get("intermediate_observation") is True
+    intermediate_notice = "计算运行中: 能量和结构仅为临时观察, 不代表最终收敛或自由能结果"
+    if intermediate and intermediate_notice not in warnings:
+        warnings.append(intermediate_notice)
     blockers = _safe_messages(_as_list(result.get("blockers")))
     scheduler_rows = (
         _scheduler_result_rows(result, task_id=safe_task, engine=safe_engine)
@@ -432,6 +436,16 @@ def _operation_projection_update(
         if safe_action == "status" and status in {"failed", "cancelled", "unknown", "blocked"}
         else None
     )
+    if intermediate:
+        result_note = WorkbenchResultNote(
+            state="observed",
+            summary="计算仍在运行, 已读取当前阶段的输出。",
+            findings=["仅展示当前文件已能提取的字段; 缺项保持空缺。"],
+            next_actions=["继续查看计算进度; 后续输出到达时更新能量和结构。"],
+            use_limit=intermediate_notice,
+            source_id=source_id,
+            recorded_at=recorded_at,
+        )
     if result_note is not None:
         result_note.calculation_id = calculation_id
     stage = WorkbenchStage(
@@ -482,7 +496,24 @@ def _operation_projection_update(
     )
     needs_attention = any(
         item.blockers
-        or any(diagnostic_needs_attention(code) for code in item.warnings)
+        or any(
+            diagnostic_needs_attention(code)
+            for code in item.warnings
+            if not (
+                intermediate
+                and item.stage_id == stage_key
+                and code
+                in {
+                    intermediate_notice,
+                    "vasp_force_missing",
+                    "vasp_contcar_missing",
+                    "vasp_vasprun_missing",
+                    "gaussian_normal_termination_missing",
+                    "gaussian_thermochemistry_unavailable",
+                    "gaussian_thermochemistry_incomplete",
+                }
+            )
+        )
         or item.status in {"blocked", "failed", "review"}
         or (item.result_note is not None and item.result_note.state == "review")
         for item in stages
@@ -570,7 +601,7 @@ def _operation_projection_update(
     for row in raw_results:
         row["task_ids"] = [task_key]
         row["calculation_id"] = calculation_id
-        row.update(_output_binding(result) if safe_action == "analyze" else {})
+        row.update(_output_binding(result) if safe_action == "analyze" or intermediate else {})
     figures = _numeric_figures(
         engine=safe_engine,
         task_id=safe_task,
@@ -578,12 +609,16 @@ def _operation_projection_update(
         source_id=source_id,
         result=result,
     )
-    energy_path = _free_energy_points(
-        current=current,
-        task_id=safe_task,
-        task_key=task_key,
-        source_id=source_id,
-        result=result,
+    energy_path = (
+        []
+        if intermediate
+        else _free_energy_points(
+            current=current,
+            task_id=safe_task,
+            task_key=task_key,
+            source_id=source_id,
+            result=result,
+        )
     )
     for figure in figures:
         figure.calculation_id = calculation_id
@@ -639,7 +674,9 @@ def _operation_projection_update(
 
 def _operation_structures(*, result, action, task_key, calculation_id):
     """Accept bounded inline geometry only when its original file is identified."""
-    if action not in {"prepare", "analyze"}:
+    if action not in {"prepare", "analyze"} and not (
+        action == "status" and result.get("intermediate_observation") is True
+    ):
         return []
     binding = _output_binding(result)
     sources = binding["input_identity"] if action == "prepare" else binding["output_identity"]
@@ -819,7 +856,7 @@ def _numeric_figures(
         point = WorkbenchFigurePoint(
             task_ids=[task_key],
             point_id=_stable_id(f"point:{engine}:{task_id}:{action}:{key}"),
-            x=f"{task_id} · {_action_label(action)}",
+            x=f"{task_id} · {'中途观察' if result.get('intermediate_observation') is True else _action_label(action)}",
             y=float(value),
             label=task_id,
             status="preliminary",
@@ -836,6 +873,7 @@ def _numeric_figures(
                 y_axis_label=y_label,
                 y_axis_unit=unit,
                 data_note="计算结果观察值 暂不代表科学资格或论文结论",
+                point_update="replace",
                 series=[
                     WorkbenchFigureSeries(
                         task_ids=[task_key],
@@ -846,6 +884,8 @@ def _numeric_figures(
                 ],
             )
         )
+        if result.get("intermediate_observation") is True:
+            figures[-1].data_note = "计算运行中的临时能量观察, 不代表最终收敛或自由能结果"
     figures.extend(_xvg_plot_figures(analysis, engine=engine, task_id=task_id))
     figures.extend(_dos_plot_figures(analysis, engine=engine, task_id=task_id))
     return figures
@@ -1067,7 +1107,7 @@ def _numeric_result_rows(
         rows.append(
             {
                 "result_id": _stable_id(f"metric:{engine}:{task_id}:{action}:{key}"),
-                "label": f"{task_id} · {label}",
+                "label": f"{task_id} · {'中途观察 · ' if action == 'status' else ''}{label}",
                 "type": key,
                 "status": "preliminary",
                 "value": f"{value:.8g} {unit}".strip(),

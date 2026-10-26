@@ -1,5 +1,14 @@
 # Task Registry
 
+## TASK-0302 运行中能量和结构进入工作台
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0302 | 运行中状态查询有界读取VASP/Gaussian已写出结果，复用解析与图形，保留运行状态及临时观察边界 | codex | completed | L2_capability_slice | readiness/TASK-0302.md; TEST-0903 / INIT-0410; archived execution design (external); artifact/data/gate/authorization/OSS contracts; ops AGENTS; status/identity/transport/projection regressions; source MCP live observation and browser; affected ops/static/contracts |
+
+- 验收：604包级/关联通过、5专用服务配置跳过；最终独立提交源码102针对性及30前端通过；真实Slurm43776分阶段归档/开发夹具回放、跨进程中途观察及终态分析、浏览器/报告/静态/契约通过。另一次宽选195通过/28失败后中止，28项在原HEAD逐项同样失败；不宣称全套GREEN。登记后外存并删除临时设计，总目标仍开放。
+
+
 ## TASK-0301 真实结构进入交互式工作台
 
 | Task ID | Objective | Owner | Status | Level | Required reading and verification |

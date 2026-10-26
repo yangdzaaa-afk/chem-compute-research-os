@@ -2138,7 +2138,8 @@ def compute_router_tools() -> list[ToolSpec]:
             description=(
                 "Read one task's scheduler and engine progress through a compact project facade. "
                 "By default this returns a read-only plan; explicit execution keeps the existing "
-                "remote authorization and ownership checks."
+                "remote authorization and ownership checks. Running single VASP/Gaussian tasks "
+                "also attempt a bounded provisional result read unless include_intermediate=false."
             ),
             input_schema=object_schema(
                 {
@@ -2159,6 +2160,7 @@ def compute_router_tools() -> list[ToolSpec]:
                     "job_ids": {"type": "array", "items": {"type": "string"}},
                     "include_scheduler": {"type": "boolean"},
                     "include_progress": {"type": "boolean"},
+                    "include_intermediate": {"type": "boolean", "default": True},
                     "manifest_path": {"type": "string"},
                     "execute": {"type": "boolean"},
                     "execution_mode": {
@@ -5351,7 +5353,7 @@ def chem_compute_project_status(arguments: JsonDict) -> JsonDict:
     if arguments.get("manifest_path") is not None:
         status_arguments["manifest_path"] = arguments["manifest_path"]
     delegated = chem_compute_real_run_status(status_arguments)
-    return _project_facade_projection(
+    projected = _project_facade_projection(
         action="status",
         project_root=project_root,
         task_id=task_id,
@@ -5363,6 +5365,129 @@ def chem_compute_project_status(arguments: JsonDict) -> JsonDict:
         execute_requested=arguments.get("execute") is True,
         extra={"status_executed": bool(arguments.get("execute", False))},
     )
+    return _project_facade_observe_running(
+        arguments,
+        projected,
+        project_root=project_root,
+        task_id=task_id,
+        engine=engine,
+        workdir=workdir,
+        backend=backend,
+    )
+
+
+def _project_facade_observe_running(
+    arguments: JsonDict,
+    result: JsonDict,
+    *,
+    project_root: Path,
+    task_id: str,
+    engine: str,
+    workdir: Path,
+    backend: str,
+) -> JsonDict:
+    """A best-effort read is part of observation, never a terminal DAG event."""
+    mode = normalize_execution_mode(
+        arguments.get("execution_mode"),
+        default=active_execution_mode() or configured_execution_mode(),
+    )
+    if (
+        arguments.get("execute") is not True
+        or arguments.get("dry_run") is True
+        or arguments.get("include_progress") is False
+        or arguments.get("include_intermediate") is False
+        or mode not in {ExecutionMode.ASSIST, ExecutionMode.REPRODUCIBLE}
+        or result.get("status") != "running"
+        or len(arguments.get("job_ids") or []) != 1
+        or backend == "local"
+    ):
+        return result
+    output = dict(result)
+    output.update(
+        intermediate_observation_status="unavailable",
+        output_identity={},
+        output_origin=None,
+        parser_contract=None,
+    )
+    warning = "计算运行中: 能量和结构仅为临时观察, 不代表最终收敛或自由能结果"
+    output["warnings"] = [
+        *result.get("warnings", []),
+        "计算仍在运行, 本次未取得稳定的中途输出; 如有此前观察则继续保留, 稍后重查。",
+    ]
+    options = {
+        **arguments,
+        "timeout_seconds": min(int(arguments.get("timeout_seconds") or 15), 15),
+        "_observation_max_bytes": 8_000_000,
+        "analysis_kind": "output",
+        "parser": "text_summary",
+        "max_bytes": 8_000_000,
+        "local_dir": str(
+            project_root / ".chem-compute" / "observations" / task_id / uuid.uuid4().hex
+        ),
+    }
+    # A status request cannot smuggle a separate analysis destination or path.
+    options.pop("analyze_arguments", None)
+    try:
+        if engine == "vasp":
+            names = []
+            for name in ("OUTCAR", "OSZICAR", "CONTCAR"):
+                probe = resolve_remote_transfer_source(
+                    optional_string(arguments.get("target")),
+                    posixpath.join(str(arguments.get("remote_workdir") or ""), name),
+                    timeout_seconds=options["timeout_seconds"],
+                    max_file_bytes=options["_observation_max_bytes"],
+                )
+                if probe.get("status") == "completed" and probe.get("path"):
+                    names.append(name)
+            if not names:
+                output["intermediate_observation_blockers"] = ["intermediate_outputs_unavailable"]
+                return output
+            options["artifact_names"] = names
+            analyze = _project_facade_vasp_analyze
+        else:
+            options["gaussian_log_name"] = (
+                Path(str(arguments.get("input_file") or "input.gjf")).stem + ".log"
+            )
+            analyze = _project_facade_gaussian_analyze
+        observation = analyze(
+            options,
+            project_root=project_root,
+            task_id=task_id,
+            workdir=workdir,
+            backend=backend,
+            execute_requested=True,
+        )
+    except Exception as exc:
+        output["intermediate_observation_blockers"] = [
+            "intermediate_read_failed:" + type(exc).__name__
+        ]
+        return output
+    if (
+        _project_facade_delegated_blocked(observation)
+        or not observation.get("output_identity")
+        or not observation.get("parser_contract")
+    ):
+        output["intermediate_observation_blockers"] = observation.get("blockers") or [
+            "intermediate_output_not_bound"
+        ]
+        return output
+    for key in (
+        "analysis_result",
+        "output_identity",
+        "output_origin",
+        "parser_contract",
+        "visualization_structures",
+        "structure_preview_unavailable",
+    ):
+        if key in observation:
+            output[key] = observation[key]
+    output["parser_parameters"] = {
+        **observation.get("parser_parameters", {}),
+        "intermediate_observation": True,
+    }
+    output["warnings"] = [*result.get("warnings", []), warning]
+    output.update(intermediate_observation=True, intermediate_observation_status="observed")
+    return output
 
 
 def _project_facade_daily_submit(
@@ -7106,6 +7231,11 @@ def _project_facade_collect_vasp_read_only_outputs(
                 "method": "scp",
                 "create_parents": True,
                 "timeout_seconds": timeout_seconds,
+                **(
+                    {"max_bytes": arguments["_observation_max_bytes"]}
+                    if "_observation_max_bytes" in arguments
+                    else {}
+                ),
                 "expected_outputs": [str(local_path)],
             }
         )
@@ -7908,6 +8038,11 @@ def _project_facade_collect_gaussian_read_only_log(
                 "method": "scp",
                 "create_parents": True,
                 "timeout_seconds": timeout_seconds,
+                **(
+                    {"max_bytes": arguments["_observation_max_bytes"]}
+                    if "_observation_max_bytes" in arguments
+                    else {}
+                ),
                 "expected_outputs": [str(local_path)],
             }
         )
@@ -18058,7 +18193,12 @@ def build_guarded_remote_transfer_source_command(
     *,
     remote_root: str = REMOTE_PROJECT_ROOT,
     scan_descendants: bool = True,
+    max_file_bytes: int | None = None,
 ) -> str:
+    if max_file_bytes is not None and (
+        type(max_file_bytes) is not int or not 1 <= max_file_bytes <= 128_000_000
+    ):
+        raise ValueError("remote_file_size_limit_invalid")
     descendant_checks = (
         [
             'if [ -d "$resolved_source" ]; then',
@@ -18087,6 +18227,15 @@ def build_guarded_remote_transfer_source_command(
             'source_name_upper=$(printf "%s" "$source_name" | tr "[:lower:]" "[:upper:]")',
             'case "$source_name_upper" in POTCAR|WAVECAR|CHGCAR|LOCPOT|AECCAR*) transfer_read_block remote_sensitive_content_forbidden 68 ;; esac',
             *descendant_checks,
+            *(
+                [
+                    '[ -f "$resolved_source" ] || transfer_read_block remote_file_required 71',
+                    'source_size=$(stat -c %s -- "$resolved_source" 2>/dev/null || stat -f %z -- "$resolved_source") || transfer_read_block remote_file_size_unknown 71',
+                    f'[ "$source_size" -le {max_file_bytes} ] || transfer_read_block remote_file_too_large 71',
+                ]
+                if max_file_bytes is not None
+                else []
+            ),
             'printf "%s\\n" "$resolved_source"',
         ]
     )
@@ -18099,12 +18248,14 @@ def resolve_remote_transfer_source(
     *,
     timeout_seconds: int = 120,
     scan_descendants: bool = True,
+    max_file_bytes: int | None = None,
 ) -> JsonDict:
     result = run_remote_process(
         target=target,
         remote_command=build_guarded_remote_transfer_source_command(
             path,
             scan_descendants=scan_descendants,
+            max_file_bytes=max_file_bytes,
         ),
         timeout_seconds=timeout_seconds,
         expected_outputs=[],
@@ -18191,6 +18342,7 @@ def remote_transfer_get(arguments: JsonDict) -> JsonDict:
         target,
         requested_remote_path,
         timeout_seconds=timeout_seconds,
+        **({"max_file_bytes": arguments["max_bytes"]} if "max_bytes" in arguments else {}),
     )
     if resolve_result.get("status") != "completed" or not resolve_result.get("path"):
         return {
@@ -18261,6 +18413,10 @@ def remote_transfer_get(arguments: JsonDict) -> JsonDict:
                 staged_path.is_dir() and any(item.is_symlink() for item in staged_path.rglob("*"))
             ):
                 raise ValueError("download_symlink_forbidden")
+            if "max_bytes" in arguments and (
+                not staged_path.is_file() or staged_path.stat().st_size > arguments["max_bytes"]
+            ):
+                raise ValueError("download_file_too_large")
             if local_path_object.parent.resolve() != local_parent:
                 raise ValueError("local_destination_parent_changed")
             if staged_path.is_dir():

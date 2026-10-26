@@ -43,6 +43,19 @@ test('switching real structures reuses one viewer; identical updates preserve th
   assert.match(byId('structure-meta').textContent, /收敛状态需核查/);
 });
 
+test('automatic updates keep following; explicit structure selection pauses following', () => {
+  const { select, state, byId } = setup();
+  state.structureFollowLatest = true;
+  select('initial', false);
+  assert.equal(state.structureFollowLatest, true);
+  assert.equal(byId('structure-follow').checked, true);
+  select('output');
+  assert.equal(state.structureFollowLatest, false);
+  assert.equal(byId('structure-follow').checked, false);
+  select('output', false);
+  assert.equal(state.structureFollowLatest, false);
+});
+
 test('incomplete geometry and missing library remain visible failures and permit retry', () => {
   const { select, byId, context, state } = setup();
   select('bad');
