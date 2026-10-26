@@ -119,3 +119,28 @@ def test_rdf_different_windows_and_groups_keep_separate_curves(tmp_path):
     assert len(figures) == 3
     assert len({fig["figure_id"] for fig in figures}) == 3
     assert all(fig["figure_type"] == "rdf" for fig in figures)
+
+
+def test_analysis_input_versions_preserve_old_curves_and_portable_sources(tmp_path):
+    ids = []
+    for digest in ("b", "c", "b"):
+        observation = result([[0, -2]])
+        identity = {"source": {"sha256": digest * 64, "bytes": 100}}
+        observation["analysis_input_identity"] = identity
+        observation["analysis_result"]["analysis_input_identity"] = identity
+        path = record_project_operation_result(
+            project_root=tmp_path, engine="md", task_id="A", action="analyze", result=observation
+        )
+        view = json.loads(path.read_text())
+        ids.append(view["figures"][-1]["figure_id"])
+    figures = view["figures"]
+    assert len(figures) == 2
+    assert {f["analysis_input_identity"]["source"]["sha256"] for f in figures} == {
+        "b" * 64,
+        "c" * 64,
+    }
+    assert any(
+        "前后内容" in finding
+        for stage in view["tasks"][0]["stages"]
+        for finding in (stage.get("result_note") or {}).get("findings", [])
+    )

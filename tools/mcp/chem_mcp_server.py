@@ -6471,7 +6471,13 @@ def chem_compute_project_analyze(arguments: JsonDict) -> JsonDict:
                 {
                     **{
                         key: analysis_result[key]
-                        for key in ("output_identity", "output_origin", "parser_contract")
+                        for key in (
+                            "output_identity",
+                            "output_origin",
+                            "parser_contract",
+                            "analysis_input_identity",
+                            "parser_parameters",
+                        )
                         if key in analysis_result
                     },
                     "gromacs_analysis": collection,

@@ -645,7 +645,11 @@ def test_gromacs_controlled_analyze_builds_cluster_energy_command_and_manifest(
         calls.append(kwargs)
         return {
             "status": "completed",
-            "stdout": f"{'a' * 64} potential.xvg\n",
+            "stdout": (
+                f"CHEM_MD_INPUT before source {'b' * 64} 12\n"
+                f"CHEM_MD_INPUT after source {'b' * 64} 12\n"
+                f"{'a' * 64} potential.xvg\n"
+            ),
             "stderr": "",
             "exit_code": 0,
         }
@@ -699,7 +703,11 @@ def test_gromacs_assist_analyze_does_not_require_ticket(monkeypatch: Any) -> Non
         "run_remote_process",
         lambda **_kwargs: {
             "status": "completed",
-            "stdout": f"{'a' * 64} potential.xvg\n",
+            "stdout": (
+                f"CHEM_MD_INPUT before source {'b' * 64} 12\n"
+                f"CHEM_MD_INPUT after source {'b' * 64} 12\n"
+                f"{'a' * 64} potential.xvg\n"
+            ),
             "stderr": "",
             "exit_code": 0,
         },

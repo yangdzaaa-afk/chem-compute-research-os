@@ -83,6 +83,7 @@ class WorkbenchEnergyPoint(BaseModel):
     calculation_id: str | None = None
     analysis_id: str | None = None
     input_identity: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    analysis_input_identity: dict[str, dict[str, Any]] = Field(default_factory=dict)
     output_identity: dict[str, dict[str, Any]] = Field(default_factory=dict)
     output_origin: str | None = None
     point_id: str = Field(min_length=1)
@@ -142,6 +143,7 @@ class WorkbenchFigure(BaseModel):
     calculation_id: str | None = None
     analysis_id: str | None = None
     input_identity: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    analysis_input_identity: dict[str, dict[str, Any]] = Field(default_factory=dict)
     output_identity: dict[str, dict[str, Any]] = Field(default_factory=dict)
     output_origin: str | None = None
     figure_id: str = Field(min_length=1)
@@ -197,6 +199,7 @@ class WorkbenchStructure(BaseModel):
     calculation_id: str | None = None
     analysis_id: str | None = None
     input_identity: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    analysis_input_identity: dict[str, dict[str, Any]] = Field(default_factory=dict)
     output_identity: dict[str, dict[str, Any]] = Field(default_factory=dict)
     output_origin: str | None = None
     geometry_role: Literal["initial", "observed", "unspecified"] = "unspecified"
@@ -1100,6 +1103,11 @@ def _xvg_plot_figures(
     identity = {
         "selection": analysis.get("selection"),
         **(
+            {"analysis_inputs": _portable_file_identity(analysis.get("analysis_input_identity"))}
+            if analysis.get("analysis_input_identity")
+            else {}
+        ),
+        **(
             {"rdf_parameters": analysis.get("rdf_parameters")}
             if analysis.get("analysis_kind") == "rdf"
             else {}
@@ -1147,6 +1155,17 @@ def _xvg_plot_figures(
             )
         )
     note = "原文件数据, 统计收敛与科学资格尚未评估"
+    parameters = analysis.get("parser_parameters")
+    files = parameters.get("input_files") if isinstance(parameters, Mapping) else None
+    if analysis.get("analysis_input_identity") and isinstance(files, Mapping):
+        labels = {"source": "分析源", "tpr": "TPR", "index": "索引"}
+        names = [
+            f"{label}: {_safe_text(files[role], fallback='文件名未提供')}"
+            for role, label in labels.items()
+            if isinstance(files.get(role), str)
+        ]
+        if names:
+            note += "; " + ", ".join(names)
     if plot.get("sampled"):
         note += f"; 原文件 {plot.get('row_count')} 点, 显示最多 {max(len(s.points) for s in series)} 个原始代表点, 保留极值, 未平滑"
     if plot.get("warnings"):
@@ -1464,6 +1483,7 @@ def _output_binding(result: Mapping[str, Any]) -> dict[str, Any]:
         analysis_id = None
     return {
         "input_identity": _portable_file_identity(result.get("input_identity")),
+        "analysis_input_identity": _portable_file_identity(result.get("analysis_input_identity")),
         "output_identity": outputs,
         "analysis_id": analysis_id,
         "output_origin": result.get("output_origin")

@@ -577,10 +577,13 @@ function outputSourcesHtml(item) {
   const files = WorkbenchTaskScope.outputSources(item);
   if (!files.length) return '<small>输出文件来源待核查</small>';
   const inputs = WorkbenchTaskScope.outputSources({ output_identity: item.input_identity });
+  const analysisInputs = WorkbenchTaskScope.outputSources({ output_identity: item.analysis_input_identity });
   const origin = item.output_origin === "collected" ? "本次收集文件" : "本地导入文件，作业归属待核查";
   const rows = entries => entries.map(file => `<div>${escapeHtml(file.name)} · ${file.bytes ?? "未知"} 字节<br>SHA-256: <code>${escapeHtml(file.sha256)}</code></div>`).join("");
-  const key = JSON.stringify([item.analysis_id || "", files, inputs]);
-  return `<details class="output-sources" data-output-source-key="${escapeHtml(key)}"><summary>${escapeHtml(origin)} · ${files.length} 个文件</summary>${rows(files)}<p>输入文件</p>${inputs.length ? rows(inputs) : "输入哈希未登记"}<br><small>文件身份一致不代表科学合格；输入哈希不证明参数实际生效</small></details>`;
+  const key = JSON.stringify([item.analysis_id || "", files, inputs, analysisInputs]);
+  const roleLabels = { source: "分析源文件（轨迹或能量）", tpr: "拓扑与运行参数（TPR）", index: "原子组索引" };
+  const analysisRows = analysisInputs.map(file => ({ ...file, name: roleLabels[file.name] || file.name }));
+  return `<details class="output-sources" data-output-source-key="${escapeHtml(key)}"><summary>${escapeHtml(origin)} · ${files.length} 个文件</summary>${rows(files)}<p>计算输入文件</p>${inputs.length ? rows(inputs) : "输入哈希未登记"}<p>本次分析输入</p>${analysisRows.length ? rows(analysisRows) : "分析输入哈希未登记"}<br><small>${analysisRows.length ? "分析前后内容与文件信息核对一致；此核对不提供不可变快照，也不证明轨迹属于某次作业。" : ""}文件身份一致不代表科学合格；输入哈希不证明参数实际生效</small></details>`;
 }
 
 function renderResults() {

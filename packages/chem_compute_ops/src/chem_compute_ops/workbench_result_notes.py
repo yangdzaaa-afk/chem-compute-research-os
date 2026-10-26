@@ -281,6 +281,10 @@ def build_result_note(
         actions.append("核对方法、基组、荷电与自旋, 以及该任务所需的优化和热化学证据。")
     elif engine in {"gromacs", "md"}:
         findings.append("曲线可用于查看已采集区间的变化; 统计收敛与采样充分性尚需单独核查。")
+        if data.get("analysis_input_identity"):
+            findings.append(
+                "本次分析输入已进行前后内容与文件信息核对; 未检测到变化。此核对不提供不可变快照, 也不证明轨迹属于某次作业。"
+            )
         rdf = data.get("rdf_parameters")
         if (
             data.get("analysis_kind") == "rdf"

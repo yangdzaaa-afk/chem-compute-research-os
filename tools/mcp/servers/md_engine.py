@@ -538,6 +538,8 @@ def _gromacs_run_plan(arguments: JsonDict, *, run_id: str) -> tuple[JsonDict, li
             except ValueError:
                 blockers.append("gromacs_rdf_parameters_invalid")
         if analysis_index_path:
+            if analysis_kind == "energy":
+                blockers.append("gromacs_energy_index_not_supported")
             resolved_analysis_index = _gromacs_remote_path(remote_workdir, analysis_index_path)
             if resolved_analysis_index is None:
                 blockers.append("gromacs_analysis_index_path_invalid")
@@ -1065,7 +1067,11 @@ def _gromacs_analyze(arguments: JsonDict, *, plan: JsonDict, run_id: str) -> Jso
         and not missing
         and any(item.get("name") == output_name for item in present)
     )
+    input_identity = _gromacs_analysis_input_identity(str(execution.get("stdout") or ""), plan=plan)
     blockers = [] if completed else ["gromacs_analysis_output_missing"]
+    if not input_identity:
+        completed = False
+        blockers.append("gromacs_analysis_input_identity_unverified")
     status = "ok" if completed else "failed"
     analysis_kind = str(plan.get("analysis_kind") or "")
     observations = {
@@ -1073,6 +1079,21 @@ def _gromacs_analyze(arguments: JsonDict, *, plan: JsonDict, run_id: str) -> Jso
         "source_path": plan.get("analysis_source_path"),
         "output_path": posixpath.join(str(plan["remote_workdir"]), output_name),
         "selection": plan.get("analysis_selection"),
+        "analysis_input_identity": input_identity if completed else {},
+        "parser_parameters": {
+            "analysis_kind": analysis_kind,
+            "selection": plan.get("analysis_selection"),
+            "input_files": {
+                role: posixpath.relpath(str(path), str(plan["remote_workdir"]))
+                for role, path in {
+                    "source": plan.get("analysis_source_path"),
+                    "tpr": plan.get("tpr_path") if analysis_kind in {"msd", "rdf"} else None,
+                    "index": plan.get("analysis_index_path"),
+                }.items()
+                if path
+            },
+            **({"rdf_parameters": plan["rdf_parameters"]} if analysis_kind == "rdf" else {}),
+        },
         **({"rdf_parameters": plan["rdf_parameters"]} if analysis_kind == "rdf" else {}),
         "observations": ([f"{analysis_kind}_xvg_generated"]) if completed else [],
         "scientific_interpretation": (
@@ -1099,6 +1120,7 @@ def _gromacs_analyze(arguments: JsonDict, *, plan: JsonDict, run_id: str) -> Jso
             "analysis_result": observations,
             "execution": execution,
             "analysis_performed": completed,
+            "retry_permitted": completed,
             "collection_performed": False,
             "blockers": blockers,
             "scientific_warnings": _gromacs_scientific_warnings(),
@@ -1148,13 +1170,13 @@ def _gromacs_analysis_command(plan: JsonDict) -> str:
     if analysis_kind == "energy":
         command = (
             f"printf '%s\\n' {selection} | {executable} energy"
-            f" -f {quote_linux(source)} -o {quote_linux(output)} -xvg xmgrace"
+            f' -f "$resolved_source" -o {quote_linux(output)} -xvg xmgrace'
         )
     elif analysis_kind == "rdf":
         params = plan["rdf_parameters"]
         command = (
-            f"{executable} rdf -f {quote_linux(source)}"
-            f" -s {quote_linux(str(plan['tpr_path']))} -o {quote_linux(output)} -xvg xmgrace"
+            f'{executable} rdf -f "$resolved_source"'
+            f' -s "$resolved_tpr" -o {quote_linux(output)} -xvg xmgrace'
             f" -ref {quote_linux(GromacsRdfParameters.group_expression(params['analysis_reference']))}"
             f" -sel {quote_linux(GromacsRdfParameters.group_expression(params['analysis_selection']))}"
             f" -bin {params['rdf_bin_width_nm']} -rmax {params['rdf_max_radius_nm']}"
@@ -1163,22 +1185,86 @@ def _gromacs_analysis_command(plan: JsonDict) -> str:
             + (" -excl" if params["rdf_use_exclusions"] else " -noexcl")
         )
         if index_path:
-            command += f" -n {quote_linux(str(index_path))}"
+            command += ' -n "$resolved_index"'
     else:
         command = (
             f"printf '%s\\n' {selection} | {executable} msd"
-            f" -f {quote_linux(source)} -s {quote_linux(str(plan['tpr_path']))}"
+            ' -f "$resolved_source" -s "$resolved_tpr"'
             f" -o {quote_linux(output)} -xvg xmgrace"
         )
         if index_path:
-            command += f" -n {quote_linux(str(index_path))}"
+            command += ' -n "$resolved_index"'
+    inputs = {"source": source}
+    if analysis_kind in {"msd", "rdf"}:
+        inputs["tpr"] = str(plan["tpr_path"])
+    if index_path:
+        inputs["index"] = str(index_path)
+    # Pin resolved paths, inspect metadata around each streaming hash and around
+    # the analysis. This detects ordinary replacement/growth; it is not a lock
+    # or an immutable snapshot and does not prove scheduler/job ownership.
+    before_lines = []
+    after_lines = []
+    for role, path in inputs.items():
+        resolved = f'"$resolved_{role}"'
+        stamp = f"stat -Lc '%d:%i:%s:%y:%z' -- {resolved}"
+        before_lines.extend(
+            [
+                f"{role}_stamp=$({stamp})",
+                f"{role}_hash=$(sha256sum < {resolved})",
+                f"{role}_hash=${{{role}_hash%% *}}",
+                f'test "${role}_stamp" = "$({stamp})"',
+                f"{role}_bytes=$(stat -Lc '%s' -- {resolved})",
+                f'printf \'CHEM_MD_INPUT before {role} %s %s\\n\' "${role}_hash" "${role}_bytes"',
+            ]
+        )
+        after_lines.extend(
+            [
+                f'test {resolved} = "$(readlink -f -- {quote_linux(path)})"',
+                f'test "${role}_stamp" = "$({stamp})"',
+                f"{role}_after_hash=$(sha256sum < {resolved})",
+                f"{role}_after_hash=${{{role}_after_hash%% *}}",
+                f'test "${role}_hash" = "${role}_after_hash"',
+                f'test "${role}_stamp" = "$({stamp})"',
+                f'printf \'CHEM_MD_INPUT after {role} %s %s\\n\' "${role}_after_hash" "${role}_bytes"',
+            ]
+        )
+    lines.extend(before_lines)
     lines.extend(
         [
             command,
+            *after_lines,
             f"if [ -f {quote_linux(output)} ]; then sha256sum {quote_linux(str(plan['analysis_output_name']))}; else printf 'MISSING %s\\n' {quote_linux(str(plan['analysis_output_name']))}; fi",
         ]
     )
     return "bash -lc " + quote_linux("\n".join(lines))
+
+
+def _gromacs_analysis_input_identity(stdout: str, *, plan: JsonDict) -> JsonDict:
+    """Accept exactly one matching before/after identity for every actual input."""
+    roles = {"source"}
+    if plan.get("analysis_kind") in {"msd", "rdf"}:
+        roles.add("tpr")
+    if plan.get("analysis_index_path"):
+        roles.add("index")
+    observed: dict[tuple[str, str], JsonDict] = {}
+    for line in stdout.splitlines():
+        if not line.startswith("CHEM_MD_INPUT"):
+            continue
+        match = re.fullmatch(
+            r"CHEM_MD_INPUT (before|after) (source|tpr|index) ([a-f0-9]{64}) ([0-9]{1,20})", line
+        )
+        if match is None:
+            return {}
+        phase, role, digest, size = match.groups()
+        key = (phase, role)
+        if role not in roles or key in observed or int(size) <= 0:
+            return {}
+        observed[key] = {"sha256": digest, "bytes": int(size)}
+    if set(observed) != {(phase, role) for phase in ("before", "after") for role in roles}:
+        return {}
+    if any(observed["before", role] != observed["after", role] for role in roles):
+        return {}
+    return {role: observed["before", role] for role in sorted(roles)}
 
 
 def _parse_gromacs_artifact_manifest(stdout: str, *, remote_workdir: str) -> list[JsonDict]:

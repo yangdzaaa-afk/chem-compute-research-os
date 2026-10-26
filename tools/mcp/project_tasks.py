@@ -166,6 +166,8 @@ def _authority_payload(record: JsonDict) -> JsonDict:
         "submission_uncertain": bool(record.get("submission_uncertain")),
         "input_identity": identity,
         "output_identity": safe_file_identity(record.get("output_identity")),
+        "analysis_input_identity": safe_file_identity(record.get("analysis_input_identity")),
+        "parser_parameters": deepcopy(record.get("parser_parameters", {})),
         "output_origin": record.get("output_origin")
         if record.get("output_origin") in {"collected", "local_import"}
         else None,
@@ -459,11 +461,22 @@ def _save_task_event_locked(arguments: JsonDict, *, action: str, result: JsonDic
         result.get("output_identity")
         if "output_identity" in result
         else previous.get("output_identity")
-        if same_calculation
+        if same_calculation and action != "analyze"
         else {}
     )
     for key in ("output_origin", "parser_contract", "analysis_id"):
-        record[key] = result.get(key, previous.get(key) if same_calculation else None)
+        record[key] = result.get(
+            key, previous.get(key) if same_calculation and action != "analyze" else None
+        )
+    # Analysis inputs are separate from simulation inputs: importing a trajectory
+    # cannot create or change the identity of a purported simulation.
+    for key in ("analysis_input_identity", "parser_parameters"):
+        value = result.get(
+            key, previous.get(key, {}) if same_calculation and action != "analyze" else {}
+        )
+        record[key] = (
+            safe_file_identity(value) if key == "analysis_input_identity" else deepcopy(value)
+        )
     if (
         (
             action == "analyze"
@@ -478,9 +491,14 @@ def _save_task_event_locked(arguments: JsonDict, *, action: str, result: JsonDic
             "task": record["task_id"],
             "calculation": record["calculation_id"],
             "outputs": record["output_identity"],
+            **(
+                {"analysis_inputs": record["analysis_input_identity"]}
+                if record["analysis_input_identity"]
+                else {}
+            ),
             "origin": record["output_origin"],
             "parser": record["parser_contract"],
-            "options": result.get("parser_parameters", {}),
+            "options": record["parser_parameters"],
         }
         record["analysis_id"] = (
             "analysis."
@@ -631,7 +649,14 @@ def project_task_call(handler):
                 )
                 result["calculation_id"] = _calculation_id(saved)
                 result["input_identity"] = _authority_payload(saved)["input_identity"]
-                for key in ("output_identity", "output_origin", "parser_contract", "analysis_id"):
+                for key in (
+                    "output_identity",
+                    "output_origin",
+                    "parser_contract",
+                    "analysis_id",
+                    "analysis_input_identity",
+                    "parser_parameters",
+                ):
                     result[key] = saved.get(key)
                 result["task_event_recorded_at_ns"] = saved["recorded_at_ns"]
             except (ValueError, OSError) as exc:

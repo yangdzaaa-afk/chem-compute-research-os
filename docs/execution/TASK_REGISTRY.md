@@ -1,5 +1,14 @@
 # Task Registry
 
+## TASK-0307 分析输入来源绑定
+
+| task_id | scope | owner | status | level | reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0307 | GROMACS分析实际输入前后核验，绑定参数及输出，持久化版本并在工作台查看 | codex | completed | L2_capability_slice | readiness/TASK-0307.md; TEST-0908 / INIT-0415; archived execution design (external); artifact/data/gate/authorization/OSS contracts; MD/core/ops AGENTS; GNU coreutils; shell/engine/project/authority/projection tests; source MCP live GROMACS; frontend/static/contracts |
+
+- 验收：独立源码940相关包通过/2服务跳过/3集成未选；末次156回归、31前端、真实GROMACS/9远端Shell场景、浏览器及新进程防重通过；静态/契约通过。两次读取核验不提供不可变快照/作业归属/科学资格；无新模拟或MCP安装注册。登记后设计外存删除，总目标开放。
+
+
 ## TASK-0306 真实轨迹的归一化径向分布分析
 
 | Task ID | Objective | Owner | Status | Level | Required reading and verification |

@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+## TASK-0307 分析输入来源绑定
+
+- 搜索 `GNU coreutils sha256sum stat file information`，核对 [官方SHA-2](https://www.gnu.org/software/coreutils/manual/html_node/sha2-utilities.html) 和 [stat](https://www.gnu.org/software/coreutils/manual/html_node/stat-invocation.html)。采用后端现有 GNU sha256sum/stat/readlink 流式核验，复用项目 safe_file_identity、分析ID、SQLite权威及工作台固定来源详情；无新增Python/前端依赖、无复制捆绑GNU代码（Coreutils GPL-3.0-or-later，仅调用现有可执行程序）。
+- 未采用完整轨迹复制、第二套CAS/溯源框架或外部状态服务：该切片只需前后身份核对及既有分析绑定；复制大轨迹成本更高且并不自动提供科学资格。无需旧仓库能力，无旧代码复用。前后核验不提供不可变快照或作业归属证明。
+
+
 ## TASK-0306 / 2026-10-27 — normalized trajectory RDF
 
 - Search: `site:manual.gromacs.org/2022/onlinehelp/gmx-rdf.html normalization ref sel bin rmax cn exclusions`; primary [GROMACS2022 RDF](https://manual.gromacs.org/2022/onlinehelp/gmx-rdf.html) read in full; actual cluster binary2022.2 independently checked. Official [v2022.2 COPYING](https://raw.githubusercontent.com/gromacs/gromacs/v2022.2/COPYING) verifies LGPL2.1 text and bundled notices.

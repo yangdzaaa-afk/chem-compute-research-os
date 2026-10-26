@@ -1,5 +1,14 @@
 # Test Evidence
 
+## TEST-0908 / TASK-0307 / 2026-10-27
+
+- 源码权威：父提交 `b9d30db29c6324b88d97e9518ffb1fa00626d3ec` 独立导出，仅叠加本批代码及共享文档增量，排除原9文件改动；CHEM_COMPUTE_REPO_ROOT指向导出，移除继承PYTHONPATH。外部 `package-verification.json` / `source-verification.json` 保存逐命令与源码哈希。
+- `tools/run_focused_tests.py --pytest-target <external>/exact-pytest-target`：MD/ops整包及GROMACS、任务权威、输出身份、运行中观察、日常流程/项目路由相关core，`-m 'not integration' -q --junitxml=<external>/final-tests.xml`：**940 passed,2 skipped,3 deselected，XML176.143s**。跳过为独立PostgreSQL campaign-ledger / Redis lease验收配置未提供；外部集成未验证。最后文件名/参数和未使用索引拒绝补丁后，7个直接相关文件 **156 passed，XML14.119s**；最终前端 **31 passed**，触及Ruff/格式通过；契约exit0，编译及精确暂存核查另见外部回执。首轮8项RED确认旧逻辑缺陷；最初验收选择器误含不存在文件，未运行测试，修正后才得到上述包级结果，原日志保留。
+- 真验证：当前源码compute router的research入口只安排一次已有轨迹RDF分析，最终输出 `rdf-bound-20261026T221124Z.xvg`，2371字节，SHA-256 `cf756a79941ed742028a384ffa649a7b752fe4d7e87683e2c48d0a0fe4406797`；实际source1672字节与TPR3136字节的前后身份吻合独立检查。55个数值与TEST-0907独立归一化核对过的原曲线完全一致。此前同批初版窄运行已保留，未覆盖。
+- 最终源码生成Shell在真实GNU工具上9场景：energy/MSD/RDF稳定成功；源增长/替换/同字节换inode、索引变化、TPR删除、链接切换均非零退出、身份拒绝且输出保留。使用小文件和测试GROMACS函数，只检验Shell保护，不冒充MD数值验收。新源码MCP进程重放原科研请求返回相同分析身份/参数，side_effects_executed=false；浏览器实际展示文件名及输入输出身份，0错误/警告；固定报告生成并校验，未验证file协议浏览器预览。
+- 全部运行证据/命令/资源/截图位于 `/Users/yangzhiwei/.cache/chem-compute/development-validation/20261027-md-input-binding/`。无新模拟/调度作业、依赖安装、全局配置或本机MCP安装注册。源前后核验不提供不可变锁、不证明轨迹生成作业或科学资格；总目标开放。
+
+
 ## TEST-0907 / TASK-0306 / 2026-10-27
 
 - Source authority: exported parent `30468ccd29812232e403315f88bb2bcf2d8ae310`; only task files/own task-row delta overlaid, original9 dirty files excluded. `CHEM_COMPUTE_REPO_ROOT` points to export; inherited PYTHONPATH removed. External `source-verification.json` and final source hashes preserve exact commands/bytes.
