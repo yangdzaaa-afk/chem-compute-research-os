@@ -178,9 +178,15 @@ def build_autonomous_research_plan(
     if not resolved_materials:
         needs_information.append("materials_or_structure_source")
     blockers: list[str] = []
+    md_missing = (
+        _md_scope_needs_information(request, resolved_materials)
+        if research_task_kind == "molecular_dynamics" and not request.steps
+        else []
+    )
+    needs_information.extend(md_missing)
     steps = list(request.steps) or (
         []
-        if len(task_kinds) > 1
+        if len(task_kinds) > 1 or md_missing
         else _default_tool_steps(
             request,
             research_task_kind=research_task_kind,
@@ -210,6 +216,15 @@ def build_autonomous_research_plan(
         candidate_methods=candidate_methods,
         route_candidates=route_candidates,
         planning_status=planning_status,
+        **(
+            {
+                "automatic_boundary": "已准备的单个 GROMACS 输入:只推进到结果收回;未声明分析,不自动选择分析项或判断科学合格。"
+            }
+            if research_task_kind == "molecular_dynamics"
+            and not request.available_resources.get("analysis_kind")
+            and not request.steps
+            else {}
+        ),
     )
 
 
@@ -220,6 +235,7 @@ _EXECUTABLE_TASK_FAMILIES = frozenset(
         "thermochemistry",
         "defect_stability",
         "ml_screening",
+        "molecular_dynamics",
     }
 )
 
@@ -259,6 +275,7 @@ def _route_candidates_for_question(
         "thermochemistry": "gaussian_sp_opt_freq",
         "defect_stability": "vasp_defect_formation_energy",
         "ml_screening": "ml_screening",
+        "molecular_dynamics": "md_molecular_dynamics",
     }
     candidates = []
     for spec in route_specs_for_question(routed_question):
@@ -278,6 +295,52 @@ def _route_candidates_for_question(
             )
         )
     return candidates
+
+
+_MD_ANALYSIS_FIELDS = (
+    "analysis_kind",
+    "analysis_source_path",
+    "analysis_output_name",
+    "analysis_selection",
+)
+
+
+def _md_scope_needs_information(
+    request: AutonomousResearchRequest,
+    materials: Sequence[str],
+) -> list[str]:
+    """Admit only the prepared-input route, without inventing MD scientific choices."""
+    scope = request.available_resources
+    missing = []
+    if len(materials) > 1:
+        missing.append("md_independent_workdirs_required")
+    elif not materials or not materials[0].lower().endswith(".tpr"):
+        missing.append("md_prepared_tpr_required")
+    for key, aliases in (
+        ("target", ("target", "cluster")),
+        ("remote_workdir", ("remote_workdir",)),
+    ):
+        if not _scope_string(scope, *aliases):
+            missing.append(f"{key}_required")
+    if not isinstance(scope.get("resources"), dict) or not scope["resources"]:
+        missing.append("md_resources_required")
+    if str(scope.get("backend") or "remote").strip().lower() not in {
+        "remote",
+        "gromacs",
+        "gromacs-slurm",
+        "gromacs_slurm",
+    }:
+        missing.append("md_gromacs_remote_backend_required")
+    if any(scope.get(key) is not None for key in (*_MD_ANALYSIS_FIELDS, "analysis_index_path")):
+        missing.extend(
+            f"gromacs_{key}_required"
+            for key in _MD_ANALYSIS_FIELDS
+            if not _scope_string(scope, key)
+        )
+        kind = _scope_string(scope, "analysis_kind")
+        if kind and kind not in {"energy", "msd"}:
+            missing.append("gromacs_analysis_kind_unsupported")
+    return missing
 
 
 def _default_tool_steps(
@@ -310,6 +373,7 @@ def _default_tool_steps(
         "thermochemistry": "gaussian",
         "defect_stability": "vasp",
         "ml_screening": "ml",
+        "molecular_dynamics": "md",
     }[research_task_kind]
     target = _scope_string(scope, "target", "cluster")
     backend = _scope_string(scope, "backend")
@@ -343,10 +407,27 @@ def _default_tool_steps(
             arguments["workdir"] = workdir
         if isinstance(declared_resources, dict):
             arguments["resources"] = dict(declared_resources)
+        if engine == "md":
+            arguments["backend"] = backend or "remote"
+            arguments["run_id"] = _scope_string(scope, "run_id") or (
+                f"{task_id}-{plan_id.rsplit('.', 1)[-1][:12]}"
+            )
+            for key in (
+                "remote_workdir",
+                "deffnm",
+                "module",
+                "executable",
+                "job_name",
+                "execution_mode",
+                "timeout_seconds",
+            ):
+                if scope.get(key) is not None:
+                    arguments[key] = scope[key]
         material_field = {
             "vasp": "structure_path",
             "gaussian": "input_file",
             "ml": "structure",
+            "md": "tpr_path",
         }.get(engine)
         if material_field:
             arguments[material_field] = material
@@ -356,76 +437,102 @@ def _default_tool_steps(
             if key in arguments
         }
         status_arguments["execute"] = request.execute_requested
+        if engine == "md":
+            # Later stages resolve the remote directory from the existing external
+            # task authority. The derived research plan never stores that path.
+            for key in (
+                "tpr_path",
+                "deffnm",
+                "module",
+                "executable",
+                "job_name",
+                "run_id",
+                "timeout_seconds",
+                "execution_mode",
+            ):
+                if key in arguments:
+                    status_arguments[key] = arguments[key]
+        collect_arguments = dict(status_arguments)
+        if engine == "md" and scope.get("artifact_names") is not None:
+            collect_arguments["artifact_names"] = scope["artifact_names"]
+        analyze_arguments = dict(status_arguments)
+        if engine == "md":
+            analyze_arguments.pop("deffnm", None)
+            analyze_arguments.pop("job_name", None)
+            for key in (*_MD_ANALYSIS_FIELDS, "analysis_index_path"):
+                if scope.get(key) is not None:
+                    analyze_arguments[key] = scope[key]
+        branch_steps = [
+            AutonomousToolStep(
+                step_id=prepare_id,
+                tool_name="chem_compute_project_prepare",
+                arguments=arguments,
+                stage_kind="prepare",
+                terminal_statuses=["planned", "ok", "completed", "blocked", "failed"],
+                result_requirements=["input_ready_or_explicit_blocker"],
+            ),
+            AutonomousToolStep(
+                step_id=submit_id,
+                tool_name="chem_compute_project_submit",
+                arguments={**arguments, "execute": request.execute_requested},
+                depends_on=[prepare_id],
+                stage_kind="submit",
+                terminal_statuses=[
+                    "planned",
+                    "submitted",
+                    "ok",
+                    "completed",
+                    "blocked",
+                    "failed",
+                ],
+                result_requirements=["submission_or_explicit_blocker"],
+            ),
+            AutonomousToolStep(
+                step_id=monitor_id,
+                tool_name="chem_compute_project_status",
+                arguments=status_arguments,
+                depends_on=[submit_id],
+                stage_kind="monitor",
+                resume_policy="continue_until_terminal",
+                terminal_statuses=[
+                    "completed",
+                    "collected",
+                    "failed",
+                    "blocked",
+                    "cancelled",
+                    "review",
+                ],
+                poll_after_seconds=30,
+                result_requirements=["scheduler_or_engine_terminal_observation"],
+            ),
+            AutonomousToolStep(
+                step_id=collect_id,
+                tool_name="chem_compute_project_collect",
+                arguments=collect_arguments,
+                depends_on=[monitor_id],
+                stage_kind="collect",
+                terminal_statuses=[
+                    "planned",
+                    "collected",
+                    "ok",
+                    "completed",
+                    "blocked",
+                    "failed",
+                ],
+                result_requirements=["declared_artifacts_collected_or_explicit_blocker"],
+            ),
+            AutonomousToolStep(
+                step_id=analyze_id,
+                tool_name="chem_compute_project_analyze",
+                arguments=analyze_arguments,
+                depends_on=[collect_id],
+                stage_kind="analyze",
+                terminal_statuses=["planned", "ok", "completed", "review", "blocked", "failed"],
+                result_requirements=["parsed_result_or_scientific_review"],
+            ),
+        ]
         steps.extend(
-            [
-                AutonomousToolStep(
-                    step_id=prepare_id,
-                    tool_name="chem_compute_project_prepare",
-                    arguments=arguments,
-                    stage_kind="prepare",
-                    terminal_statuses=["planned", "ok", "completed", "blocked", "failed"],
-                    result_requirements=["input_ready_or_explicit_blocker"],
-                ),
-                AutonomousToolStep(
-                    step_id=submit_id,
-                    tool_name="chem_compute_project_submit",
-                    arguments={**arguments, "execute": request.execute_requested},
-                    depends_on=[prepare_id],
-                    stage_kind="submit",
-                    terminal_statuses=[
-                        "planned",
-                        "submitted",
-                        "ok",
-                        "completed",
-                        "blocked",
-                        "failed",
-                    ],
-                    result_requirements=["submission_or_explicit_blocker"],
-                ),
-                AutonomousToolStep(
-                    step_id=monitor_id,
-                    tool_name="chem_compute_project_status",
-                    arguments=status_arguments,
-                    depends_on=[submit_id],
-                    stage_kind="monitor",
-                    resume_policy="continue_until_terminal",
-                    terminal_statuses=[
-                        "completed",
-                        "collected",
-                        "failed",
-                        "blocked",
-                        "cancelled",
-                        "review",
-                    ],
-                    poll_after_seconds=30,
-                    result_requirements=["scheduler_or_engine_terminal_observation"],
-                ),
-                AutonomousToolStep(
-                    step_id=collect_id,
-                    tool_name="chem_compute_project_collect",
-                    arguments={**status_arguments, "execute": request.execute_requested},
-                    depends_on=[monitor_id],
-                    stage_kind="collect",
-                    terminal_statuses=[
-                        "planned",
-                        "collected",
-                        "ok",
-                        "completed",
-                        "blocked",
-                        "failed",
-                    ],
-                    result_requirements=["declared_artifacts_collected_or_explicit_blocker"],
-                ),
-                AutonomousToolStep(
-                    step_id=analyze_id,
-                    tool_name="chem_compute_project_analyze",
-                    arguments={**status_arguments, "execute": request.execute_requested},
-                    depends_on=[collect_id],
-                    stage_kind="analyze",
-                    terminal_statuses=["planned", "ok", "completed", "review", "blocked", "failed"],
-                    result_requirements=["parsed_result_or_scientific_review"],
-                ),
-            ]
+            branch_steps[:-1] if engine == "md" and not scope.get("analysis_kind") else branch_steps
         )
     return steps
 
@@ -440,7 +547,7 @@ def _resolve_materials(request: AutonomousResearchRequest) -> list[str]:
             candidates.append(value)
         elif isinstance(value, Sequence) and not isinstance(value, (str, bytes, bytearray)):
             candidates.extend(value)
-    for key in ("structure_path", "input_file", "structure", "material"):
+    for key in ("structure_path", "input_file", "structure", "material", "tpr_path"):
         value = request.available_resources.get(key)
         if isinstance(value, str):
             candidates.append(value)

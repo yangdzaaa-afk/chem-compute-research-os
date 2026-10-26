@@ -63,6 +63,13 @@ class ResearchPlanStore:
             # Only step arguments are dispatched during continuation. Redacting
             # unused planning hints must not block a resolvable project operation.
             payload["execution_context_redacted"] = redacted.get("steps") != payload.get("steps")
+            payload["redacted_step_ids"] = [
+                original["step_id"]
+                for original, safe in zip(
+                    payload.get("steps") or [], redacted.get("steps") or [], strict=True
+                )
+                if original != safe
+            ]
             return self._write(payload)
 
     @contextmanager
@@ -188,6 +195,7 @@ def _logical_plan(plan: Mapping[str, Any]) -> dict[str, Any]:
         "store_schema",
         "plan_content_sha256",
         "execution_context_redacted",
+        "redacted_step_ids",
     }
     # Copy nested values; callers' execution arguments must remain untouched.
     logical = json.loads(

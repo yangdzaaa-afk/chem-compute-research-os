@@ -70,6 +70,49 @@ def test_preview_execution_and_fresh_store_continue_share_identity(entry):
     assert calls == []
 
 
+def test_prepared_md_scope_survives_wait_and_resumes_without_submission_replay(entry):
+    server, args, calls, states, store = entry
+    args = {
+        **args,
+        "research_question": "Run classical molecular dynamics with GROMACS",
+        "materials": [],
+        "available_resources": {
+            "project_root": str(store.project_root),
+            "target": "test",
+            "remote_workdir": "/isolated/md",
+            "tpr_path": "short.tpr",
+            "deffnm": "short",
+            "resources": {"nodes": 1, "cpus_per_task": 1, "walltime": "00:01:00"},
+            "module": "GROMACS/test",
+            "analysis_kind": "energy",
+            "analysis_source_path": "short.edr",
+            "analysis_output_name": "potential.xvg",
+            "analysis_selection": "Potential",
+        },
+    }
+    first = server.chem_compute_research_orchestrate(args)
+    assert first["status"] == "waiting"
+    assert [stage for stage, _ in calls] == ["prepare", "submit", "monitor"]
+    calls.clear()
+    assert server.chem_compute_research_orchestrate(args)["status"] == "waiting"
+    assert calls == []
+    saved = ResearchPlanStore(store.project_root).read(first["plan_id"])
+    assert saved["steps"][-1]["arguments"]["analysis_selection"] == "Potential"
+    states["monitor"] = "completed"
+    final = server.chem_compute_research_continue(
+        {
+            "project_root": str(store.project_root),
+            "plan_id": first["plan_id"],
+            "resume_token": first["resume_token"],
+        }
+    )
+    assert final["status"] == "completed"
+    assert [stage for stage, _ in calls] == ["monitor", "collect", "analyze"]
+    assert calls[-1][1]["analysis_source_path"] == "short.edr"
+    assert calls[-1][1]["analysis_selection"] == "Potential"
+    assert final["publication_ready"] is False
+
+
 def test_repeated_execute_and_preview_preserve_progress_without_replay(entry):
     server, args, calls, _, store = entry
     first = server.chem_compute_research_orchestrate(args)
@@ -184,14 +227,36 @@ def test_in_progress_marker_exists_before_first_project_call(entry, monkeypatch)
     assert server.chem_compute_research_orchestrate(args)["status"] == "waiting"
 
 
-def test_redacted_execution_argument_is_never_used_as_a_real_path(entry):
-    server, args, calls, _, _ = entry
+@pytest.mark.parametrize("legacy_wait_list", [False, True])
+def test_redacted_execution_argument_is_never_used_as_a_real_path(entry, legacy_wait_list):
+    server, args, calls, _, store = entry
     args["steps"] = [
         {
             "step_id": "monitor",
             "stage_kind": "monitor",
             "tool_name": "chem_compute_project_status",
             "arguments": {"remote_workdir": "/private/remote/job"},
+        }
+    ]
+    first = server.chem_compute_research_orchestrate(args)
+    if legacy_wait_list:
+        receipt = store.read(first["plan_id"])["latest_receipt"]
+        store.write_receipt(first["plan_id"], {**receipt, "waiting_stages": []})
+    calls.clear()
+    result = _continue(entry, first)
+    assert result["status"] == "blocked"
+    assert "research_execution_context_redacted" in result["blockers"]
+    assert calls == []
+
+
+def test_removed_secret_on_a_pending_step_still_prevents_continuation(entry):
+    server, args, calls, _, _ = entry
+    args["steps"] = [
+        {
+            "step_id": "monitor",
+            "stage_kind": "monitor",
+            "tool_name": "chem_compute_project_status",
+            "arguments": {"password": "private"},
         }
     ]
     first = server.chem_compute_research_orchestrate(args)

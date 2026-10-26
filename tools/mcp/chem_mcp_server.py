@@ -2063,6 +2063,8 @@ def compute_router_tools() -> list[ToolSpec]:
             ),
             input_schema=object_schema(
                 {
+                    "run_id": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
                     "project_root": {"type": "string", "minLength": 1},
                     "task_id": {"type": "string", "minLength": 1},
                     "engine": {"type": "string", "minLength": 1},
@@ -2132,6 +2134,8 @@ def compute_router_tools() -> list[ToolSpec]:
             ),
             input_schema=object_schema(
                 {
+                    "run_id": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
                     "project_root": {"type": "string", "minLength": 1},
                     "task_id": {"type": "string", "minLength": 1},
                     "engine": {"type": "string", "minLength": 1},
@@ -2176,6 +2180,8 @@ def compute_router_tools() -> list[ToolSpec]:
             ),
             input_schema=object_schema(
                 {
+                    "run_id": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
                     "project_root": {"type": "string", "minLength": 1},
                     "task_id": {"type": "string", "minLength": 1},
                     "engine": {"type": "string", "minLength": 1},
@@ -2235,6 +2241,8 @@ def compute_router_tools() -> list[ToolSpec]:
             ),
             input_schema=object_schema(
                 {
+                    "run_id": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
                     "project_root": {"type": "string", "minLength": 1},
                     "task_id": {"type": "string", "minLength": 1},
                     "engine": {"type": "string", "minLength": 1},
@@ -2285,6 +2293,8 @@ def compute_router_tools() -> list[ToolSpec]:
             ),
             input_schema=object_schema(
                 {
+                    "run_id": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
                     "project_root": {"type": "string", "minLength": 1},
                     "task_id": {"type": "string", "minLength": 1},
                     "engine": {"type": "string", "enum": ["md", "gaussian", "vasp"]},
@@ -4136,6 +4146,19 @@ def _project_facade_engine_call(
 
     if engine == "md":
         if action == "prepare":
+            if (
+                optional_string(arguments.get("tpr_path"))
+                and normalize_execution_mode(
+                    arguments.get("execution_mode"),
+                    default=active_execution_mode() or configured_execution_mode(),
+                )
+                is not ExecutionMode.CONTROLLED
+            ):
+                # Reuse the actual submission checks without any remote access or
+                # mutation. A prepared TPR does not need the research object chain.
+                return _project_facade_engine_call(
+                    engine="md", action="submit", arguments={**arguments, "execute": False}
+                )
             call_arguments = lifecycle_filtered_target_arguments(
                 server="md-engine",
                 tool="md_system_preflight",
@@ -4994,14 +5017,22 @@ def _project_facade_projection(
             "target_status": delegated.get("target_result_status"),
             "target_call_status": delegated.get("target_call_status"),
             "target_error": target_error,
-            "status_evidence_complete": delegated.get("status_evidence_complete"),
+            "status_evidence_complete": delegated.get(
+                "status_evidence_complete",
+                result.get("status_evidence_complete") if isinstance(result, dict) else None,
+            ),
             "monitoring_evidence_status": delegated.get("monitoring_evidence_status"),
             **{
-                key: delegated[key]
+                key: delegated[key] if key in delegated else result[key]
                 for key in ("scheduler", "progress", "monitor_snapshot")
-                if key in delegated
+                if key in delegated or (isinstance(result, dict) and key in result)
             },
         },
+        **(
+            {"scheduler_terminal_confirmed": result["scheduler_terminal_confirmed"]}
+            if isinstance(result, dict) and "scheduler_terminal_confirmed" in result
+            else {}
+        ),
         "side_effects_executed": execution_performed,
         "mutating_side_effects_executed": bool(
             delegated.get("mutating_side_effects_executed")
@@ -10501,8 +10532,16 @@ def chem_compute_research_continue(arguments: JsonDict) -> JsonDict:
                     "side_effects_executed": False,
                     "plan_persistence": {"status": "saved", "recoverable": True},
                 }
-            if plan.get("execution_context_redacted") or _research_contains_redacted(
-                [step.arguments for step in steps]
+            waiting_ids = previous.waiting_stages or (
+                [previous.current_stage] if previous.current_stage else []
+            )
+            finished_ids = {step.step_id for step in previous.completed_steps} - set(waiting_ids)
+            pending_steps = [step for step in steps if step.step_id not in finished_ids]
+            redacted_ids = plan.get("redacted_step_ids")
+            if (
+                (not isinstance(redacted_ids, list) and plan.get("execution_context_redacted"))
+                or any(step.step_id in (redacted_ids or []) for step in pending_steps)
+                or _research_contains_redacted([step.arguments for step in pending_steps])
             ):
                 return _research_blocked(
                     "research_execution_context_redacted", plan=_research_plan_view(plan)

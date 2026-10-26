@@ -37,6 +37,23 @@ def test_plan_store_round_trips_and_redacts_sensitive_fields(tmp_path) -> None:
     assert arguments["remote_workdir"] == "[redacted]"
     assert "password" not in arguments
     assert arguments["resume_token"] == "safe-token"
+    assert payload["redacted_step_ids"] == ["monitor"]
+
+
+def test_store_records_only_steps_whose_execution_context_was_redacted(tmp_path) -> None:
+    plan = _plan()
+    plan["steps"].append(
+        {
+            "step_id": "collect",
+            "tool_name": "chem_compute_project_collect",
+            "arguments": {"task_id": "task-1"},
+        }
+    )
+    store = ResearchPlanStore(tmp_path)
+    store.write(plan)
+    saved = store.read(plan["plan_id"])
+    assert saved["execution_context_redacted"] is True
+    assert saved["redacted_step_ids"] == ["monitor"]
 
 
 def test_plan_store_rejects_symlinked_plan(tmp_path) -> None:

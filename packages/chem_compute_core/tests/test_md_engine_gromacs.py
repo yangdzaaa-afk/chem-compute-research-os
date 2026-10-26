@@ -86,6 +86,83 @@ def test_gromacs_preview_blocks_control_characters_in_remote_workdir() -> None:
     assert "gromacs_remote_workdir_invalid" in payload["blockers"]
 
 
+@pytest.mark.parametrize(
+    ("row", "expected", "terminal"),
+    [
+        ("123|PENDING|0:0|00:00:00|None\n", "pending", False),
+        ("123|RUNNING|0:0|00:00:02|cn1\n", "running", False),
+        ("123|COMPLETING|0:0|00:00:02|cn1\n", "running", False),
+        ("123|COMPLETED|0:0|00:00:06|cn1\n", "completed", True),
+        ("123|COMPLETED|1:0|00:00:06|cn1\n", "failed", True),
+        ("123|TIMEOUT|0:15|00:01:00|cn1\n", "failed", True),
+        ("123|CANCELLED by 1|0:15|00:00:06|cn1\n", "cancelled", True),
+    ],
+)
+def test_gromacs_status_distinguishes_transport_from_job_state(
+    monkeypatch, row, expected, terminal
+):
+    module = load_md_engine()
+    monkeypatch.setattr(
+        module,
+        "run_remote_process",
+        lambda **_: {
+            "status": "completed",
+            "stdout": row + "123.batch|COMPLETED|0:0|00:00:06|cn1\n",
+            "stderr": "",
+            "exit_code": 0,
+        },
+    )
+    result = module.md_engine_gromacs_run(gromacs_request(operation="status", job_id="123"))
+    assert result["status"] == "ok"
+    assert result["scheduler"]["status"] == expected
+    assert result["scheduler_terminal_confirmed"] is terminal
+
+
+@pytest.mark.parametrize(
+    "stdout",
+    [
+        "124|COMPLETED|0:0|00:00:06|cn1\n",
+        "123|UNKNOWN|0:0||\n",
+    ],
+)
+def test_gromacs_status_never_infers_completion_without_exact_job_evidence(monkeypatch, stdout):
+    module = load_md_engine()
+    monkeypatch.setattr(
+        module,
+        "run_remote_process",
+        lambda **_: {
+            "status": "completed",
+            "stdout": stdout,
+            "stderr": "",
+            "exit_code": 0,
+        },
+    )
+    result = module.md_engine_gromacs_run(gromacs_request(operation="status", job_id="123"))
+    assert result["status"] == "BLOCK"
+    assert result["scheduler_terminal_confirmed"] is False
+
+
+@pytest.mark.parametrize("stdout", ["", "123.batch|COMPLETED|0:0|00:00:06|cn1\n"])
+def test_gromacs_empty_parent_accounting_waits_without_early_collection(monkeypatch, stdout):
+    module = load_md_engine()
+    monkeypatch.setattr(
+        module,
+        "run_remote_process",
+        lambda **_: {
+            "status": "completed",
+            "stdout": stdout,
+            "stderr": "",
+            "exit_code": 0,
+        },
+    )
+    result = module.md_engine_gromacs_run(gromacs_request(operation="status", job_id="123"))
+    assert result["status"] == "ok"
+    assert result["scheduler"]["status"] == "waiting"
+    assert result["scheduler"]["observation_pending"] is True
+    assert result["status_evidence_complete"] is False
+    assert result["scheduler_terminal_confirmed"] is False
+
+
 def test_gromacs_controlled_submit_requires_lightweight_ticket_before_transport(
     monkeypatch: Any,
 ) -> None:

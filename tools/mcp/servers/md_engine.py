@@ -34,6 +34,7 @@ from servers.authorization import (
     authorization_record_execution,
     validate_authorization_ticket_scope,
 )
+from servers.remote_cluster import parse_sacct_jobs
 
 MAIN_PYTHON = str(B_DRIVE_MAIN_PYTHON)
 
@@ -792,7 +793,43 @@ def _gromacs_status(arguments: JsonDict, *, plan: JsonDict, run_id: str) -> Json
         tool_id="md-gromacs-status",
         side_effect_level="P3_remote_probe",
     )
-    status = "ok" if execution.get("status") == "completed" else "failed"
+    # A completed SSH query does not establish that the job has finished.
+    jobs = parse_sacct_jobs(
+        "JobID|State|ExitCode|Elapsed|NodeList\n" + str(execution.get("stdout") or "")
+    )
+    matching = [job for job in jobs if job.get("JobId") == job_id]
+    state = str(matching[0].get("JobState") or "").split() if len(matching) == 1 else []
+    raw_state = state[0].upper().rstrip("+") if state else ""
+    lifecycle = {
+        "PENDING": "pending",
+        "CONFIGURING": "pending",
+        "REQUEUED": "pending",
+        "REQUEUE_HOLD": "pending",
+        "RUNNING": "running",
+        "COMPLETING": "running",
+        "SUSPENDED": "running",
+        "RESIZING": "running",
+        "STAGE_OUT": "running",
+        "COMPLETED": "completed",
+        "CANCELLED": "cancelled",
+        "PREEMPTED": "cancelled",
+        "FAILED": "failed",
+        "TIMEOUT": "failed",
+        "NODE_FAIL": "failed",
+        "OUT_OF_MEMORY": "failed",
+        "BOOT_FAIL": "failed",
+        "DEADLINE": "failed",
+        "REVOKED": "failed",
+    }.get(raw_state)
+    if lifecycle == "completed" and matching[0].get("ExitCode") != "0:0":
+        lifecycle = "failed" if matching[0].get("ExitCode") else None
+    transport_ok = execution.get("status") == "completed"
+    accounting_pending = transport_ok and not jobs
+    if accounting_pending:
+        # sacct may lag immediately after sbatch. Keep observing; never collect
+        # on the strength of an empty, otherwise successful query.
+        lifecycle = "waiting"
+    status = "ok" if transport_ok and lifecycle else "BLOCK"
     return md_engine_boundary_payload(
         {
             "status": status,
@@ -800,7 +837,16 @@ def _gromacs_status(arguments: JsonDict, *, plan: JsonDict, run_id: str) -> Json
             "run_id": run_id,
             "plan": plan,
             "job_id": job_id,
+            "blockers": [] if status == "ok" else ["gromacs_scheduler_observation_incomplete"],
+            "status_evidence_complete": transport_ok and bool(matching) and not accounting_pending,
+            "scheduler_terminal_confirmed": transport_ok
+            and lifecycle in {"completed", "failed", "cancelled"},
             "scheduler": {
+                "status": lifecycle if transport_ok and lifecycle else "unknown",
+                "job_id": job_id,
+                "raw_state": raw_state,
+                "observation_pending": accounting_pending,
+                "job_exit_code": matching[0].get("ExitCode") if len(matching) == 1 else None,
                 "stdout": execution.get("stdout", ""),
                 "stderr": execution.get("stderr", ""),
                 "exit_code": execution.get("exit_code"),

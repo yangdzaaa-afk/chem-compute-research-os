@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0287 已准备 GROMACS 输入接入科研问题入口
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0287 | 复用日常准备与持久阶段推进，自动执行已准备 MD 输入并回收/分析，不要求用户手写工具步骤 | codex | completed | L2_capability_slice | readiness/TASK-0287.md; TEST-0888; workflow/scientific/authorization/OSS contracts; campaign AGENTS; campaign/MD/router/recovery tests; isolated real GROMACS entry/continue; static/contracts |
+
 ## TASK-0286 VASP 态密度输出接入科研工作台
 
 | Task ID | Objective | Owner | Status | Level | Required reading and verification |

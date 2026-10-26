@@ -1,5 +1,7 @@
 # OSS Reuse Ledger
 
+TASK-0287 (2026-10-26): searched `site:manual.gromacs.org mdrun tpr energy selection gmxapi workflow`; read https://manual.gromacs.org/2022.2/user-guide/getting-started.html , https://manual.gromacs.org/2022.2/onlinehelp/gmx-energy.html and https://slurm.schedmd.com/job_state_codes.html . Selected current GROMACS executable adapter, shared `parse_sacct_jobs`, project task authority, Pydantic, campaign stage DAG, research plan store and existing MD figure path. gmxapi/new workflow frameworks would duplicate existing scheduling/persistence and add dependencies without closing this input-routing gap; no new package or external code copied (official docs are behavior references). GROMACS remains an external GPL executable, Pydantic MIT and existing project components retain current licenses. No legacy code inspected. TEST-0888 validates actual backend plus source regressions; no scientific or production promotion.
+
 TASK-0269 (2026-10-26 closeout): retained the recorded existing ExecutionMode/GROMACS/project-facade versus AiiDA/FireWorks comparison. Reused the existing external authorization-context project isolation, path/reparse guards, JSON/fsync, remote TPR hash/lock and Slurm/GROMACS command template. No new scheduler, workflow engine, Python dependency, copied code, legacy reuse or scientific default. Resource parsing and receipt return-status repairs are narrow project policy glue. Current-source real backend validation is TEST-0882; data-to-workbench curve adaptation is not claimed.
 
 

@@ -55,6 +55,36 @@ VASP 的 MPI 配置必须匹配集群。Intel MPI 可能需要显式 `mpi_librar
 
 VASP 可显式设置 `resources.mem`，例如 `2G`，检查值会实际写入调度脚本；项目范围声明内存上限时必须提供该请求。Gaussian 始终要求显式内存，并与输入中的 `%mem` 一致。
 
+## 从科研问题推进已准备的 MD 输入
+
+Codex 已根据计算方案准备好集群中的 GROMACS `.tpr` 后，可以调用 `chem_compute_research_orchestrate`，由程序生成准备、提交、监控、收回及可选分析阶段，无需手写内部工具步骤。输入准备属于 Codex 的工作；这条入口本身暂不负责从任意科研问题自动选择力场或构造 MD 体系。
+
+```json
+{
+  "research_question": "Run classical molecular dynamics with GROMACS",
+  "available_resources": {
+    "project_root": "/path/to/research-project",
+    "target": "my-cluster",
+    "backend": "remote",
+    "remote_workdir": "/remote/path/to/project/md-001",
+    "tpr_path": "short.tpr",
+    "deffnm": "short",
+    "module": "site-specific-gromacs-module",
+    "executable": "gmx_mpi",
+    "resources": {"nodes": 1, "cpus_per_task": 1, "walltime": "00:01:00", "partition": "compute"},
+    "analysis_kind": "energy",
+    "analysis_source_path": "short.edr",
+    "analysis_output_name": "potential.xvg",
+    "analysis_selection": "Potential"
+  },
+  "execute": true
+}
+```
+
+路径、模块和资源由实际环境提供。普通模式仍限单个 `.tpr`、单节点、最多 16 CPU、最多 30 分钟。准备只做无远端访问的提交计划检查；实际提交继续核对远端输入、防覆盖和防重。若不传分析字段，流程停在原始结果收回，并说明尚未分析；部分分析设置缺失时先暂停，不计算后再猜选择。已有分析只支持明确指定的能量或 MSD，不代表完成采样和统计合格检查。
+
+排队、运行以及提交后暂未出现在 accounting 中的作业保持等待。Codex 用返回的 `plan_id` 与当前 `resume_token` 调用 `chem_compute_research_continue`，新进程也能继续，重复初始调用不会重提作业。这些标识由 Codex 管理。后续阶段从外部任务记录补齐远端目录；派生计划继续隐藏路径和秘密。当前入口依赖活动调用推进，不是常驻后台服务。单次自动计划支持一个已准备输入；多个输入需要独立任务和远端目录，不能共用一个目录提交。
+
 ## 失败处理与边界
 
 - 返回阻塞原因时，修正真实缺失项，不编造审批或检查通过的记录。

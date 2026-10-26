@@ -34,11 +34,6 @@ def _request(*steps: AutonomousToolStep) -> AutonomousResearchRequest:
         ("研究显式溶剂的影响", "solvent_interface", "vasp_solvation_interface"),
         ("Calculate charged defect formation energy", "charged_defect", "vasp_charged_defect"),
         ("Analyze trajectory RDF", "md_trajectory_analysis", "md_trajectory_analysis"),
-        (
-            "Run classical molecular dynamics with GROMACS",
-            "molecular_dynamics",
-            "md_molecular_dynamics",
-        ),
     ],
 )
 def test_unconnected_routes_are_informative_and_never_submit(goal, family, route) -> None:
@@ -80,6 +75,88 @@ def test_only_the_connected_route_advertises_project_chain_availability() -> Non
         "not_backend_or_scientific_readiness"
         in plan.route_candidates[1].execution_availability_scope
     )
+
+
+def _md_request(**scope_overrides) -> AutonomousResearchRequest:
+    return AutonomousResearchRequest(
+        research_question="Run classical molecular dynamics with GROMACS",
+        available_resources={
+            "project_root": "/project",
+            "target": "test-cluster",
+            "backend": "remote",
+            "remote_workdir": "/remote/isolated-md",
+            "tpr_path": "short.tpr",
+            "deffnm": "short",
+            "module": "GROMACS/test",
+            "executable": "gmx_mpi",
+            "resources": {"nodes": 1, "cpus_per_task": 1, "walltime": "00:01:00"},
+            **scope_overrides,
+        },
+        execute_requested=True,
+    )
+
+
+def test_md_prepared_input_gets_a_collect_only_chain_without_guessed_analysis() -> None:
+    plan = build_autonomous_research_plan(_md_request())
+
+    assert plan.planning_status == "ready"
+    assert [s.stage_kind for s in plan.steps] == ["prepare", "submit", "monitor", "collect"]
+    assert any(c.execution_available for c in plan.route_candidates)
+    assert "分析" in plan.automatic_boundary
+    for step in plan.steps:
+        assert step.arguments["tpr_path"] == "short.tpr"
+        if step.stage_kind in {"prepare", "submit"}:
+            assert step.arguments["remote_workdir"] == "/remote/isolated-md"
+        else:
+            assert "remote_workdir" not in step.arguments
+        assert step.arguments["module"] == "GROMACS/test"
+        assert step.arguments["executable"] == "gmx_mpi"
+        assert "job_id" not in step.arguments
+        assert "analysis_selection" not in step.arguments
+    assert len({s.arguments["run_id"] for s in plan.steps}) == 1
+
+
+def test_md_analysis_settings_reach_only_the_analysis_stage() -> None:
+    plan = build_autonomous_research_plan(
+        _md_request(
+            analysis_kind="energy",
+            analysis_source_path="short.edr",
+            analysis_output_name="potential.xvg",
+            analysis_selection="Potential",
+            artifact_names=["short.edr", "short.log"],
+            run_id="explicit-run",
+        )
+    )
+
+    assert plan.planning_status == "ready"
+    assert len(plan.steps) == 5
+    assert plan.steps[-1].depends_on == ["collect"]
+    assert plan.steps[-1].arguments["analysis_selection"] == "Potential"
+    assert plan.steps[-1].arguments["analysis_source_path"] == "short.edr"
+    assert plan.steps[3].arguments["artifact_names"] == ["short.edr", "short.log"]
+    assert all("analysis_kind" not in s.arguments for s in plan.steps[:-1])
+    assert all(s.arguments["run_id"] == "explicit-run" for s in plan.steps)
+
+
+@pytest.mark.parametrize(
+    ("overrides", "missing"),
+    [
+        ({"tpr_path": ""}, "md_prepared_tpr_required"),
+        ({"tpr_path": "structure.gro"}, "md_prepared_tpr_required"),
+        ({"remote_workdir": ""}, "remote_workdir_required"),
+        ({"target": ""}, "target_required"),
+        ({"resources": {}}, "md_resources_required"),
+        ({"backend": "local"}, "md_gromacs_remote_backend_required"),
+        ({"materials": ["a.tpr", "b.tpr"]}, "md_independent_workdirs_required"),
+        ({"analysis_kind": "energy"}, "gromacs_analysis_selection_required"),
+    ],
+)
+def test_md_incomplete_scope_never_calls_a_tool(overrides, missing) -> None:
+    plan = build_autonomous_research_plan(_md_request(**overrides))
+
+    assert plan.planning_status == "needs_information"
+    assert missing in plan.needs_information
+    assert plan.steps == []
 
 
 def test_compound_question_keeps_both_topics_without_executing_half_the_request() -> None:

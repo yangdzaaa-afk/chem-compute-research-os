@@ -1,5 +1,14 @@
 # Test Evidence
 
+## TEST-0888 / TASK-0287 / 2026-10-26
+
+- RED：原自动入口/准备链 12 个新增断言失败；真实源入口作业 43753 暴露丢失生命周期而提前回收，43754 暴露空 accounting 不应结束计划。失败收据保持原样；另一个只准备未提交目录记录 source drift 原因，不复用目录重提。
+- 最终命令：`CHEM_COMPUTE_TEST_DB_USER=chem_compute_dev /Users/yangzhiwei/.cache/chem-compute/venv/bin/python tools/run_focused_tests.py packages/chem_compute_campaign packages/chem_compute_ops packages/chem_compute_core/tests/test_research_entry_md.py packages/chem_compute_core/tests/test_research_entry_recovery.py packages/chem_compute_core/tests/test_project_mcp_router.py packages/chem_compute_core/tests/test_project_mcp_md.py packages/chem_compute_core/tests/test_md_engine_gromacs.py -q`：**935 passed, 5 skipped in 170.41s**。5 项是独立 PostgreSQL/Qdrant/MinIO/Redis 验收 profile 未配置，非缺库；本轮真实隔离 PostgreSQL 已运行 campaign 全部协调测试。早期广测的旧模块夹具和改动前 accounting 断言失败均已修正，最终选集绿色。
+- 精确父作业、退出码、运行/排队/清理/取消/失败、缺目标/未知状态与空 accounting 受测试；公开 schema 校验、普通/受控准备、资源上限、跨阶段恢复、未完成路径及删密字段拒绝、历史等待回执均覆盖。
+- 真运行：外部 `20261026-md-entry/attempt-20261026T082849Z`，GROMACS 2022.2 / Slurm 作业 **43755**；1 node/CPU、1 min 上限、8 Ar/100 steps，实际 6 秒及 6 CPU s。初始调用 waiting，重复调用无副作用；独立新进程继续只观察/收回/分析，完成后再次初始调用也无副作用。4 原始产物及显式 Potential XVG 的远端/本地 SHA256 相同；工作台 11 个点逐值匹配 XVG，单位 ps、kJ/mol，归属 md:entry-short-md；publication_ready=false。
+- 浏览器打开独立 loopback 端口 51583，确认真实固定科研曲线/轴/来源与用途边界，截图 `20261026-md-entry/workbench-entry-energy.png`；仅关闭本轮临时标签和服务，用户 4173 页未动。临时 PostgreSQL 也关闭，无全局服务/项目 MCP 安装注册。
+- 外部总回执、版本/源码哈希、准备脚本、实际调用、原始失败与最终日志：`/Users/yangzhiwei/.cache/chem-compute/development-validation/20261026-md-entry/closeout-receipt.json`。静态、编译、契约和精确暂存差异另记同目录；不声明长程采样、统计收敛、科学晋升或完整程序已完成。
+
 ## TEST-0887 / TASK-0286 / 2026-10-26
 
 - Final exact-index source verification partition: **945 passed / 5 isolated-service profile skips; Node 13 passed**. First isolated segment completed 347 cases (345 passed, 2 Git-source identity failures because checkout-index export had no Git metadata); supplied a separate Git context with read-only object alternates and reran the two failures plus every remaining collected case. Coverage partition records all 950 collected cases; no uncompleted case was counted as passing. Static Ruff/format/compile, JS syntax, repository contracts and staged diff passed. Commands/results: `staged-source-receipt.json`, `staged-validation-partition.json`, `staged-resumed-receipt.json`, logs outside the repository.
