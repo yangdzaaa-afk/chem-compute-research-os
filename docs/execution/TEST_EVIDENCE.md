@@ -1,5 +1,14 @@
 # Test Evidence
 
+## TEST-0874 / TASK-0275 / 2026-10-26
+
+- Initial isolated PostgreSQL regression: **20 passed, 4 failed**, including cached expired leadership, expired heartbeat revival, failure to clear authority on database error, and host-clock dependence. The same-name generation assertion was strengthened to inspect the database rather than trust another object's cached boolean.
+- Final isolated current-source PostgreSQL run: **26 passed in 9.89s**. Harness `/tmp/chem_validate_postgres.py` uses pgserver's bundled PostgreSQL binaries, a fresh external data directory, localhost:5432, 20 connections, 16MB buffers, 10s statement timeout and <=180s test budget. Receipt/logs: `/Users/yangzhiwei/.cache/chem-compute/development-validation/20261026-coordination-repair/attempt-ko1wzqbw/receipt.json`; `stopped=true`. No existing database was contacted or modified. Initial RED attempt remains in `attempt-fmrb_52g`.
+- Monitoring: original 7 fixture/API failures repaired; added measured throughput regression first failed on invented `1.0` throughput, then final **14 passed in 3.21s**.
+- Package closeout: `python tools/run_focused_tests.py --no-install packages/chem_compute_campaign/tests -m 'not integration' -q --tb=short`: **242 passed, 12 deselected in 8.90s**. Real coordination integrations are covered by the isolated run above; other deselected backend integrations were not claimed.
+- Adjacent existing source changes verified together: ops `test_sqlite_durable_state_store.py`, `test_workbench_projection.py`, `test_workbench_runtime.py`; core `test_project_task_continuation.py`, `test_daily_execution.py`, `test_codex_install_interface.py`, `test_md_engine_gromacs.py`: **66 passed in 14.90s**.
+- Ruff `check --ignore UP042` on the four touched campaign files: pass (two pre-existing str/Enum classes retained for compatibility); format check, compilation, JavaScript syntax, and `git diff --check`: pass. No scientific result, scheduler execution or production promotion is established.
+
 ## TEST-0868 / TASK-0262 / 2026-10-24
 
 - Focused runner: `/Users/yangzhiwei/.cache/chem-compute/venv/bin/python tools/run_focused_tests.py --no-install --python /Users/yangzhiwei/.cache/chem-compute/venv/bin/python packages/chem_compute_campaign/tests/test_autonomous_orchestration.py packages/chem_compute_core/tests/test_project_mcp_router.py::test_research_orchestration_tool_dispatches_internal_project_steps packages/chem_compute_core/tests/test_project_mcp_router.py::test_research_orchestration_returns_structured_block_for_invalid_request packages/chem_compute_core/tests/test_project_mcp_router.py::test_research_orchestration_does_not_label_read_only_steps_as_side_effects -q`: **9 passed in 5.54s**.

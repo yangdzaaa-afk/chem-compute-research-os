@@ -1,5 +1,13 @@
 # Task Log
 
+## TASK-0275 协调者失效与监控回归修复
+
+- 领导者资格改为检查数据库所有者、随机接管代际和数据库时钟下的有效心跳。过期心跳不能复活资格，同名旧对象不能续租或删除新代际，查询错误会清除缓存资格。每次短事务正常结束，关闭连接时仍只释放自己实际持有的代际。
+- 复用既有 PostgreSQL 表的 metadata 字段，无数据库迁移；动态表名使用 psycopg2 标识符组合。官方 PostgreSQL 时钟/条件 upsert 与 psycopg2 文档为行为依据，不新增依赖或调度器。
+- 校正 7 项监控旧夹具：使用当前队列/引用/执行器接口；多个同引擎执行器用协议替身验证聚合；明确断言空调度构造错误，不吞异常。去掉虚构的每分钟一个完成任务，改为两个真实采样间的计数变化/时间，首次采样、计数回退或时间不前进返回零速率；透传已有调度延迟观测。
+- TEST-0874：隔离真实 PostgreSQL 最终 26 passed；监控 14 passed；campaign 非集成测试 242 passed / 12 deselected；相关状态/工作台/项目/安装接口/MD 回归 66 passed。触及 Ruff（保留已有 Enum 兼容行为，排除既有 UP042 风格建议）、格式、编译、JavaScript 语法和差异检查通过。
+- 外部真实验证：`~/.cache/chem-compute/development-validation/20261026-coordination-repair/attempt-ko1wzqbw/receipt.json`，本地临时 PostgreSQL 20 connections / 16MB buffers，完成后正常关闭；保留初次失败尝试 `attempt-fmrb_52g`。没有用户数据库、集群作业、生产晋升、安装系统服务或注册 Chem MCP。
+
 ## TASK-0263 科研工作台期刊式图形投影
 
 - 将工作台输出层从深色仪表盘改成浅色科研工具界面；自由能图使用白底、黑色轴线、衬线字体、明确的 `Free energy (eV)` 与 `Reaction coordinate`、平台实线、路径虚线和多路径图例，并提供 Plotly SVG 导出入口。

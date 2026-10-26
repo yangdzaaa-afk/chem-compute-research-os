@@ -10,19 +10,18 @@ import time
 from datetime import UTC, datetime
 
 import pytest
-
-from chem_compute_core.authorization import SideEffectLevel
-from chem_compute_core.contracts import SecretRef, SecretScope
-from chem_compute_core.metadata_store import (
-    MetadataStoreBackend,
-    MetadataStoreProfile,
-)
 from chem_compute_campaign.distributed_coordination import (
     CoordinatorRole,
     DistributedCoordinator,
     DistributedLock,
     LeaderElection,
     TaskSharding,
+)
+from chem_compute_core.authorization import SideEffectLevel
+from chem_compute_core.contracts import SecretRef, SecretScope
+from chem_compute_core.metadata_store import (
+    MetadataStoreBackend,
+    MetadataStoreProfile,
 )
 
 
@@ -57,13 +56,13 @@ def test_task_sharding_deterministic() -> None:
     """Test that task sharding is deterministic."""
     sharding1 = TaskSharding(total_shards=16, instance_id="instance-1")
     sharding2 = TaskSharding(total_shards=16, instance_id="instance-2")
-    
+
     campaign_id = "campaign-test-001"
-    
+
     # Same campaign_id should always map to same shard
     shard1 = sharding1.get_shard_id(campaign_id)
     shard2 = sharding2.get_shard_id(campaign_id)
-    
+
     assert shard1 == shard2
     assert 0 <= shard1 < 16
 
@@ -71,15 +70,15 @@ def test_task_sharding_deterministic() -> None:
 def test_task_sharding_distribution() -> None:
     """Test that task sharding distributes campaigns across shards."""
     sharding = TaskSharding(total_shards=16, instance_id="instance-1")
-    
+
     # Generate many campaign IDs and check distribution
     campaign_ids = [f"campaign-{i:04d}" for i in range(1000)]
     shard_counts = [0] * 16
-    
+
     for campaign_id in campaign_ids:
         shard_id = sharding.get_shard_id(campaign_id)
         shard_counts[shard_id] += 1
-    
+
     # Each shard should get roughly 1000/16 = 62.5 campaigns
     # Check that no shard is empty and distribution is reasonable
     assert all(count > 0 for count in shard_counts)
@@ -89,7 +88,7 @@ def test_task_sharding_distribution() -> None:
 def test_task_sharding_responsibility_all_shards() -> None:
     """Test responsibility when assigned all shards."""
     sharding = TaskSharding(total_shards=16, instance_id="instance-1")
-    
+
     # Should be responsible for all campaigns
     assert sharding.is_responsible_for("campaign-001")
     assert sharding.is_responsible_for("campaign-002")
@@ -104,21 +103,21 @@ def test_task_sharding_responsibility_subset() -> None:
         instance_id="instance-1",
         assigned_shard_ids=tuple(range(8)),
     )
-    
+
     # Instance 2 gets shards 8-15
     sharding2 = TaskSharding(
         total_shards=16,
         instance_id="instance-2",
         assigned_shard_ids=tuple(range(8, 16)),
     )
-    
+
     # Test many campaigns - each should be handled by exactly one instance
     campaign_ids = [f"campaign-{i:04d}" for i in range(100)]
-    
+
     for campaign_id in campaign_ids:
         responsible1 = sharding1.is_responsible_for(campaign_id)
         responsible2 = sharding2.is_responsible_for(campaign_id)
-        
+
         # Exactly one instance should be responsible
         assert responsible1 != responsible2
 
@@ -130,9 +129,9 @@ def test_task_sharding_reassign() -> None:
         instance_id="instance-1",
         assigned_shard_ids=(0, 1, 2, 3),
     )
-    
+
     assert sharding.get_assigned_shards() == (0, 1, 2, 3)
-    
+
     # Reassign to different shards
     sharding.reassign_shards((4, 5, 6, 7))
     assert sharding.get_assigned_shards() == (4, 5, 6, 7)
@@ -141,10 +140,10 @@ def test_task_sharding_reassign() -> None:
 def test_task_sharding_invalid_shard_id() -> None:
     """Test that invalid shard IDs are rejected."""
     sharding = TaskSharding(total_shards=16, instance_id="instance-1")
-    
+
     with pytest.raises(ValueError, match="Invalid shard_id"):
         sharding.reassign_shards((0, 1, 16))  # 16 is out of range
-    
+
     with pytest.raises(ValueError, match="Invalid shard_id"):
         sharding.reassign_shards((-1, 0, 1))  # -1 is out of range
 
@@ -178,17 +177,17 @@ def test_distributed_lock_key_generation() -> None:
         requested_side_effect_level=SideEffectLevel.P4,
         local_only=False,
     )
-    
+
     lock1 = DistributedLock(profile=profile)
     lock2 = DistributedLock(profile=profile)
-    
+
     # Same resource should generate same key
     key1 = lock1._lock_key("campaign-001")
     key2 = lock2._lock_key("campaign-001")
-    
+
     assert key1 == key2
     assert isinstance(key1, int)
-    
+
     # Different resources should generate different keys
     key3 = lock1._lock_key("campaign-002")
     assert key3 != key1
@@ -201,7 +200,7 @@ def test_leader_election_initialization(test_profile: MetadataStoreProfile) -> N
         profile=test_profile,
         instance_id="instance-1",
     )
-    
+
     assert election._instance_id == "instance-1"
     assert election._is_leader is False
 
@@ -212,7 +211,7 @@ def test_leader_election_not_leader_initially(test_profile: MetadataStoreProfile
         profile=test_profile,
         instance_id="instance-1",
     )
-    
+
     assert not election.is_leader()
 
 
@@ -224,7 +223,7 @@ def test_distributed_coordinator_initialization(test_profile: MetadataStoreProfi
         instance_id="instance-1",
         total_shards=16,
     )
-    
+
     assert coordinator._instance_id == "instance-1"
     assert coordinator.sharding.get_assigned_shards() == tuple(range(16))
     assert not coordinator.election.is_leader()
@@ -238,9 +237,9 @@ def test_distributed_coordinator_metadata(test_profile: MetadataStoreProfile) ->
         total_shards=8,
         assigned_shard_ids=(0, 1, 2, 3),
     )
-    
+
     metadata = coordinator.get_instance_metadata()
-    
+
     assert metadata.instance_id == "instance-1"
     assert metadata.role == CoordinatorRole.FOLLOWER  # Not leader initially
     assert metadata.task_shard_ids == (0, 1, 2, 3)
@@ -255,21 +254,21 @@ def test_distributed_coordinator_sharding_integration(test_profile: MetadataStor
         total_shards=16,
         assigned_shard_ids=tuple(range(8)),
     )
-    
+
     coordinator2 = DistributedCoordinator(
         profile=test_profile,
         instance_id="instance-2",
         total_shards=16,
         assigned_shard_ids=tuple(range(8, 16)),
     )
-    
+
     # Test that campaigns are properly distributed
     campaign_ids = [f"campaign-{i:04d}" for i in range(100)]
-    
+
     for campaign_id in campaign_ids:
         responsible1 = coordinator1.sharding.is_responsible_for(campaign_id)
         responsible2 = coordinator2.sharding.is_responsible_for(campaign_id)
-        
+
         # Exactly one coordinator should be responsible
         assert responsible1 != responsible2
 
@@ -281,7 +280,7 @@ def test_distributed_coordinator_close(test_profile: MetadataStoreProfile) -> No
         instance_id="instance-1",
         total_shards=16,
     )
-    
+
     # Should not raise
     coordinator.close()
 
@@ -293,19 +292,20 @@ def test_distributed_coordinator_close(test_profile: MetadataStoreProfile) -> No
 # These tests are marked as integration tests and can be run separately
 # with pytest -m integration when the test environment is ready.
 
+
 @pytest.mark.integration
 def test_distributed_lock_acquire_release_real(test_profile: MetadataStoreProfile) -> None:
     """Test distributed lock acquire/release with real PostgreSQL.
-    
+
     This test requires a running PostgreSQL instance.
     """
     lock = DistributedLock(profile=test_profile)
-    
+
     try:
         # Acquire lock
         acquired = lock.acquire(resource_name="test-resource", timeout_seconds=5.0)
         assert acquired
-        
+
         # Release lock
         released = lock.release(resource_name="test-resource")
         assert released
@@ -316,29 +316,29 @@ def test_distributed_lock_acquire_release_real(test_profile: MetadataStoreProfil
 @pytest.mark.integration
 def test_distributed_lock_concurrent_access_real(test_profile: MetadataStoreProfile) -> None:
     """Test that distributed locks prevent concurrent access.
-    
+
     This test requires a running PostgreSQL instance.
     """
     lock1 = DistributedLock(profile=test_profile)
     lock2 = DistributedLock(profile=test_profile)
-    
+
     try:
         # Lock 1 acquires
         acquired1 = lock1.acquire(resource_name="test-resource", timeout_seconds=5.0)
         assert acquired1
-        
+
         # Lock 2 should fail to acquire with timeout
         acquired2 = lock2.acquire(resource_name="test-resource", timeout_seconds=0.5)
         assert not acquired2
-        
+
         # Lock 1 releases
         released1 = lock1.release(resource_name="test-resource")
         assert released1
-        
+
         # Lock 2 should now succeed
         acquired2 = lock2.acquire(resource_name="test-resource", timeout_seconds=5.0)
         assert acquired2
-        
+
         released2 = lock2.release(resource_name="test-resource")
         assert released2
     finally:
@@ -349,7 +349,7 @@ def test_distributed_lock_concurrent_access_real(test_profile: MetadataStoreProf
 @pytest.mark.integration
 def test_leader_election_become_leader_real(test_profile: MetadataStoreProfile) -> None:
     """Test leader election with real PostgreSQL.
-    
+
     This test requires a running PostgreSQL instance.
     """
     election = LeaderElection(
@@ -357,13 +357,13 @@ def test_leader_election_become_leader_real(test_profile: MetadataStoreProfile) 
         instance_id="instance-1",
         lease_duration_seconds=30,
     )
-    
+
     try:
         # Try to become leader
         became_leader = election.try_become_leader()
         assert became_leader
         assert election.is_leader()
-        
+
         # Get current leader
         current_leader = election.get_current_leader()
         assert current_leader == "instance-1"
@@ -374,7 +374,7 @@ def test_leader_election_become_leader_real(test_profile: MetadataStoreProfile) 
 @pytest.mark.integration
 def test_leader_election_single_leader_real(test_profile: MetadataStoreProfile) -> None:
     """Test that only one instance can be leader at a time.
-    
+
     This test requires a running PostgreSQL instance.
     """
     election1 = LeaderElection(
@@ -382,24 +382,24 @@ def test_leader_election_single_leader_real(test_profile: MetadataStoreProfile) 
         instance_id="instance-1",
         lease_duration_seconds=30,
     )
-    
+
     election2 = LeaderElection(
         profile=test_profile,
         instance_id="instance-2",
         lease_duration_seconds=30,
     )
-    
+
     try:
         # Instance 1 becomes leader
         became_leader1 = election1.try_become_leader()
         assert became_leader1
         assert election1.is_leader()
-        
+
         # Instance 2 should fail to become leader
         became_leader2 = election2.try_become_leader()
         assert not became_leader2
         assert not election2.is_leader()
-        
+
         # Both should see instance-1 as leader
         assert election1.get_current_leader() == "instance-1"
         assert election2.get_current_leader() == "instance-1"
@@ -411,7 +411,7 @@ def test_leader_election_single_leader_real(test_profile: MetadataStoreProfile) 
 @pytest.mark.integration
 def test_leader_election_heartbeat_real(test_profile: MetadataStoreProfile) -> None:
     """Test leader heartbeat mechanism with real PostgreSQL.
-    
+
     This test requires a running PostgreSQL instance.
     """
     election = LeaderElection(
@@ -420,17 +420,17 @@ def test_leader_election_heartbeat_real(test_profile: MetadataStoreProfile) -> N
         lease_duration_seconds=30,
         heartbeat_interval_seconds=5,
     )
-    
+
     try:
         # Become leader
         election.try_become_leader()
         assert election.is_leader()
-        
+
         # Send heartbeat
         heartbeat_ok = election.send_heartbeat()
         assert heartbeat_ok
         assert election.is_leader()
-        
+
         # Multiple heartbeats should work
         for _ in range(3):
             time.sleep(1)
@@ -443,7 +443,7 @@ def test_leader_election_heartbeat_real(test_profile: MetadataStoreProfile) -> N
 @pytest.mark.integration
 def test_leader_election_lease_expiry_real(test_profile: MetadataStoreProfile) -> None:
     """Test that leader lease expires without heartbeat.
-    
+
     This test requires a running PostgreSQL instance.
     """
     election1 = LeaderElection(
@@ -451,28 +451,111 @@ def test_leader_election_lease_expiry_real(test_profile: MetadataStoreProfile) -
         instance_id="instance-1",
         lease_duration_seconds=2,  # Short lease for testing
     )
-    
+
     election2 = LeaderElection(
         profile=test_profile,
         instance_id="instance-2",
         lease_duration_seconds=2,
     )
-    
+
     try:
         # Instance 1 becomes leader
         election1.try_become_leader()
         assert election1.is_leader()
-        
+
         # Wait for lease to expire (no heartbeat)
         time.sleep(3)
-        
+
         # Instance 2 should now be able to become leader
         became_leader2 = election2.try_become_leader()
         assert became_leader2
         assert election2.is_leader()
-        
+
         # Instance 1 is no longer leader
         assert not election1.is_leader()
     finally:
         election1.close()
         election2.close()
+
+
+def _expire_leader(election: LeaderElection) -> None:
+    from psycopg2 import sql
+
+    with election._connection.cursor() as cursor:
+        cursor.execute(
+            sql.SQL(
+                "UPDATE {} SET leader_heartbeat_at = clock_timestamp() - interval '1 hour'"
+            ).format(sql.Identifier(election._profile.schema_name, election._election_table))
+        )
+    election._connection.commit()
+
+
+@pytest.mark.integration
+def test_expired_leader_cannot_revive_itself_with_heartbeat(test_profile) -> None:
+    election = LeaderElection(profile=test_profile, instance_id="expired")
+    try:
+        assert election.try_become_leader()
+        _expire_leader(election)
+        assert not election.send_heartbeat()
+        assert not election.is_leader()
+        assert election.get_current_leader() is None
+    finally:
+        election.close()
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("action", ["resign", "send_heartbeat", "is_leader"])
+def test_same_name_old_generation_cannot_delete_new_leader(test_profile, action) -> None:
+    old = LeaderElection(profile=test_profile, instance_id="same-name")
+    new = LeaderElection(profile=test_profile, instance_id="same-name")
+    try:
+        assert old.try_become_leader()
+        _expire_leader(old)
+        assert new.try_become_leader()
+        result = getattr(old, action)()
+        if action != "resign":
+            assert result is False
+        assert new.get_current_leader() == "same-name"
+        assert new.is_leader()
+    finally:
+        old.close()
+        new.close()
+
+
+@pytest.mark.integration
+def test_database_error_clears_cached_leadership(test_profile, monkeypatch) -> None:
+    election = LeaderElection(profile=test_profile, instance_id="connection-error")
+    try:
+        assert election.try_become_leader()
+
+        def fail():
+            raise OSError("simulated disconnected database")
+
+        with monkeypatch.context() as context:
+            context.setattr(election, "_connect", fail)
+            with pytest.raises(OSError):
+                election.is_leader()
+        assert election._is_leader is False
+    finally:
+        election.close()
+
+
+@pytest.mark.integration
+def test_leader_lease_uses_database_clock(test_profile, monkeypatch) -> None:
+    import chem_compute_campaign.distributed_coordination as coordination
+
+    class UnavailableLocalClock:
+        @staticmethod
+        def now(*_args):
+            raise AssertionError("local clock must not determine database leases")
+
+    election = LeaderElection(profile=test_profile, instance_id="database-clock")
+    try:
+        with monkeypatch.context() as context:
+            context.setattr(coordination, "datetime", UnavailableLocalClock)
+            assert election.try_become_leader()
+            assert election.is_leader()
+            assert election.send_heartbeat()
+            assert election.get_current_leader() == "database-clock"
+    finally:
+        election.close()

@@ -1,5 +1,15 @@
 # Task Registry
 
+## TASK-0275 协调者失效与监控回归修复
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0275 | 修复数据库领导者过期后仍可自认有效及过期心跳复活，校正监控测试并使用实际采样吞吐量 | codex | completed | L2_capability_slice | readiness/TASK-0275.md; TEST-0874; docs/14_REAL_COMPUTE_AUTHORIZATION.md; focused campaign monitoring/distributed tests; isolated PostgreSQL smoke; Ruff/compile/diff |
+
+- scope: existing campaign coordination and monitoring; external temporary database only, no user jobs or existing database mutations.
+- acceptance: expired/stolen/old-generation leader cannot authorize work or renew; database error clears cached leadership; actual interval/count throughput; current-contract monitoring fixtures pass.
+- boundary: no distributed worker promotion, scheduler submission, scientific defaults, MCP installation or global configuration changes.
+
 ## TASK-0263 科研工作台期刊式图形投影
 
 | Task ID | Objective | Owner | Status | Level | Required reading and verification |

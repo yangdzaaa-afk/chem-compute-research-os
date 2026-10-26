@@ -1,5 +1,7 @@
 # OSS Reuse Ledger
 
+TASK-0275 (2026-10-26): searched `PostgreSQL clock_timestamp transaction current_timestamp INSERT ON CONFLICT WHERE RETURNING` and read official current datetime/INSERT docs plus psycopg2 SQL-composition docs: https://www.postgresql.org/docs/current/functions-datetime.html ; https://www.postgresql.org/docs/current/sql-insert.html ; https://www.psycopg.org/docs/sql.html . Selected existing PostgreSQL/psycopg2 and the existing election table, with database-clock conditional updates, a random per-claim generation in existing metadata, and quoted identifiers. No new coordination framework, table migration, dependency or copied source. PostgreSQL and psycopg2 remain already-declared dependencies; no new license obligation. Monitoring reuses the existing queue/dispatcher protocols and measured counter deltas. Validation: TEST-0874; no legacy code compared or ported.
+
 TASK-0263 (2026-10-25): reviewed ACS Energy Letters author guidelines, the NIH
 `Ten Simple Rules for Better Figures`, Plotly.js and 3Dmol.js, and the maintained
 SciencePlots repository. The journal-facing requirements used here are explicit

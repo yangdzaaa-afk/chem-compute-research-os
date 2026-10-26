@@ -2,15 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
-
 from chem_compute_campaign.monitoring import (
-    CampaignProgressSnapshot,
     MetricsCollector,
     QueueMetricsSnapshot,
-    RunnerHealthSnapshot,
     create_metrics_collector,
 )
 from chem_compute_campaign.task_graph import (
@@ -19,13 +17,14 @@ from chem_compute_campaign.task_graph import (
     CampaignDagScheduledNode,
     CampaignDagScheduleStatus,
 )
+from pydantic import ValidationError
+
 from chem_compute_core import (
     InMemoryQueueConsumer,
     InMemoryRunnerDispatcher,
     MockEngineRunner,
     QueueConsumerMetrics,
     QueueTaskSpec,
-    RunnerCapabilities,
 )
 
 
@@ -66,9 +65,12 @@ def test_queue_metrics_snapshot_immutable() -> None:
         blocked_count=0,
         tasks_completed_per_minute=1.5,
         tasks_failed_per_minute=0.1,
+        oldest_pending_age_seconds=None,
+        average_dispatch_latency_seconds=None,
+        average_execution_time_seconds=None,
     )
-    
-    with pytest.raises(Exception):  # Pydantic frozen model error
+
+    with pytest.raises(ValidationError, match="frozen_instance"):
         snapshot.pending_count = 10  # type: ignore
 
 
@@ -77,7 +79,7 @@ def test_collect_queue_metrics_empty_queue(
 ) -> None:
     """Test collecting metrics from empty queue."""
     snapshot = metrics_collector.collect_queue_metrics()
-    
+
     assert snapshot.pending_count == 0
     assert snapshot.ready_count == 0
     assert snapshot.dispatched_count == 0
@@ -86,6 +88,39 @@ def test_collect_queue_metrics_empty_queue(
     assert snapshot.failed_count == 0
     assert snapshot.blocked_count == 0
     assert snapshot.oldest_pending_age_seconds is None
+
+
+def test_queue_throughput_uses_observed_count_changes(metrics_collector):
+    def metrics(completed, failed, observed_at):
+        return QueueConsumerMetrics(
+            pending_count=0,
+            ready_count=0,
+            dispatched_count=0,
+            running_count=0,
+            completed_count=completed,
+            failed_count=failed,
+            blocked_count=0,
+            observed_at=observed_at,
+        )
+
+    now = datetime.now(UTC)
+    values = iter(
+        [
+            metrics(10, 2, now),
+            metrics(14, 4, now + timedelta(minutes=2)),
+            metrics(0, 0, now + timedelta(minutes=3)),
+        ]
+    )
+    metrics_collector._queue = SimpleNamespace(get_metrics=lambda: next(values))
+    first = metrics_collector.collect_queue_metrics()
+    assert first.tasks_completed_per_minute == 0
+    assert first.tasks_failed_per_minute == 0
+    second = metrics_collector.collect_queue_metrics()
+    assert second.tasks_completed_per_minute == 2
+    assert second.tasks_failed_per_minute == 1
+    reset = metrics_collector.collect_queue_metrics()
+    assert reset.tasks_completed_per_minute == 0
+    assert reset.tasks_failed_per_minute == 0
 
 
 def test_collect_queue_metrics_with_tasks(
@@ -99,14 +134,19 @@ def test_collect_queue_metrics_with_tasks(
             QueueTaskSpec(
                 task_id=f"task_{i}",
                 campaign_id="campaign_001",
+                graph_id="graph_001",
+                node_id=f"node_{i}",
+                engine_family="vasp",
+                runner_profile_ref="local.mock",
                 task_payload={"index": i},
                 depends_on_task_ids=(),
-                authorization_ref="auth_001",
+                authorization_ref={"ref_id": "auth_001", "ref_type": "test.authorization"},
+                decision_package_ref={"ref_id": "decision_001", "ref_type": "test.decision"},
             )
         )
-    
+
     snapshot = metrics_collector.collect_queue_metrics()
-    
+
     assert snapshot.ready_count == 5  # All tasks ready (no dependencies)
     assert snapshot.pending_count == 0
     assert snapshot.completed_count == 0
@@ -117,7 +157,7 @@ def test_collect_runner_health_no_runners(
 ) -> None:
     """Test collecting runner health when no runners registered."""
     snapshot = metrics_collector.collect_runner_health()
-    
+
     assert snapshot.total_runners == 0
     assert snapshot.healthy_runners == 0
     assert snapshot.total_capacity == 0
@@ -130,24 +170,20 @@ def test_collect_runner_health_with_runners(
 ) -> None:
     """Test collecting runner health with registered runners."""
     # Register some runners
-    mock_runner = MockEngineRunner(runner_id="runner_001")
+    mock_runner = MockEngineRunner(engine_family="vasp", max_concurrent=5)
     mock_runner_dispatcher.register_runner(
-        runner_id="runner_001",
         runner=mock_runner,
         engine_family="vasp",
-        max_concurrent_runs=5,
     )
-    
-    mock_runner_2 = MockEngineRunner(runner_id="runner_002")
+
+    mock_runner_2 = MockEngineRunner(engine_family="gaussian", max_concurrent=3)
     mock_runner_dispatcher.register_runner(
-        runner_id="runner_002",
         runner=mock_runner_2,
         engine_family="gaussian",
-        max_concurrent_runs=3,
     )
-    
+
     snapshot = metrics_collector.collect_runner_health()
-    
+
     assert snapshot.total_runners == 2
     assert snapshot.healthy_runners == 2
     assert snapshot.total_capacity == 8  # 5 + 3
@@ -156,40 +192,33 @@ def test_collect_runner_health_with_runners(
 
 
 def test_collect_runner_health_by_engine_family(
-    mock_runner_dispatcher: InMemoryRunnerDispatcher,
     metrics_collector: MetricsCollector,
 ) -> None:
     """Test collecting runner health broken down by engine family."""
-    # Register VASP runners
-    for i in range(3):
-        runner = MockEngineRunner(runner_id=f"vasp_runner_{i}")
-        mock_runner_dispatcher.register_runner(
-            runner_id=f"vasp_runner_{i}",
-            runner=runner,
-            engine_family="vasp",
-            max_concurrent_runs=5,
-        )
-    
-    # Register Gaussian runners
-    for i in range(2):
-        runner = MockEngineRunner(runner_id=f"gaussian_runner_{i}")
-        mock_runner_dispatcher.register_runner(
-            runner_id=f"gaussian_runner_{i}",
-            runner=runner,
-            engine_family="gaussian",
-            max_concurrent_runs=3,
-        )
-    
+    # The real in-memory dispatcher has one runner per family. Use a protocol
+    # fixture to exercise aggregation of multiple advertised remote runners.
+    capabilities = {
+        "vasp": tuple(
+            MockEngineRunner("vasp", max_concurrent=5).get_capabilities() for _ in range(3)
+        ),
+        "gaussian": tuple(
+            MockEngineRunner("gaussian", max_concurrent=3).get_capabilities() for _ in range(2)
+        ),
+    }
+    metrics_collector._dispatcher = SimpleNamespace(
+        get_capabilities=lambda *, engine_family: capabilities.get(engine_family, ())
+    )
+
     snapshot = metrics_collector.collect_runner_health()
-    
+
     assert snapshot.total_runners == 5
     assert snapshot.total_capacity == 21  # 3*5 + 2*3
-    
+
     # Check by_engine_family
     assert "vasp" in snapshot.by_engine_family
     assert snapshot.by_engine_family["vasp"]["total_runners"] == 3
     assert snapshot.by_engine_family["vasp"]["total_capacity"] == 15
-    
+
     assert "gaussian" in snapshot.by_engine_family
     assert snapshot.by_engine_family["gaussian"]["total_runners"] == 2
     assert snapshot.by_engine_family["gaussian"]["total_capacity"] == 6
@@ -197,31 +226,16 @@ def test_collect_runner_health_by_engine_family(
 
 def test_collect_campaign_progress_empty_schedule() -> None:
     """Test collecting campaign progress for empty schedule."""
-    schedule = CampaignDagSchedule(
-        schedule_id="schedule_001",
-        graph_id="graph_001",
-        nodes=(),
-        execution_order=(),
-        status=CampaignDagScheduleStatus.PENDING,
-    )
-    
-    collector = create_metrics_collector(
-        queue_consumer=InMemoryQueueConsumer(),
-        runner_dispatcher=InMemoryRunnerDispatcher(),
-    )
-    
-    # This will fail because empty schedule requires at least 1 node
-    # Adjust to use a minimal valid schedule
-    try:
-        snapshot = collector.collect_campaign_progress(
-            campaign_id="campaign_001",
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError, match="at least 1 item"):
+        CampaignDagSchedule(
+            schedule_id="schedule_001",
             graph_id="graph_001",
-            schedule=schedule,
+            nodes=(),
+            execution_order=(),
+            status=CampaignDagScheduleStatus.PENDING,
         )
-        assert False, "Should have raised validation error"
-    except Exception:
-        # Expected - empty schedule is invalid
-        pass
 
 
 def test_collect_campaign_progress_with_tasks() -> None:
@@ -265,7 +279,7 @@ def test_collect_campaign_progress_with_tasks() -> None:
             state=CampaignDagNodeState.FAILED,
         ),
     )
-    
+
     schedule = CampaignDagSchedule(
         schedule_id="schedule_001",
         graph_id="graph_001",
@@ -273,18 +287,18 @@ def test_collect_campaign_progress_with_tasks() -> None:
         execution_order=("task_001", "task_002", "task_003", "task_004"),
         status=CampaignDagScheduleStatus.RUNNING,
     )
-    
+
     collector = create_metrics_collector(
         queue_consumer=InMemoryQueueConsumer(),
         runner_dispatcher=InMemoryRunnerDispatcher(),
     )
-    
+
     snapshot = collector.collect_campaign_progress(
         campaign_id="campaign_001",
         graph_id="graph_001",
         schedule=schedule,
     )
-    
+
     assert snapshot.total_tasks == 4
     assert snapshot.completed_tasks == 1
     assert snapshot.running_tasks == 1
@@ -309,7 +323,7 @@ def test_detect_bottlenecks_dependency_blocked() -> None:
         )
         for i in range(10)
     )
-    
+
     schedule = CampaignDagSchedule(
         schedule_id="schedule_001",
         graph_id="graph_001",
@@ -317,14 +331,14 @@ def test_detect_bottlenecks_dependency_blocked() -> None:
         execution_order=tuple(f"task_{i:03d}" for i in range(10)),
         status=CampaignDagScheduleStatus.RUNNING,
     )
-    
+
     collector = create_metrics_collector(
         queue_consumer=InMemoryQueueConsumer(),
         runner_dispatcher=InMemoryRunnerDispatcher(),
     )
-    
+
     bottlenecks = collector.detect_bottlenecks(schedule=schedule)
-    
+
     assert len(bottlenecks) > 0
     # Should detect dependency_blocked bottleneck
     assert any(b["type"] == "dependency_blocked" for b in bottlenecks)
@@ -341,31 +355,34 @@ def test_get_metrics_summary(
         QueueTaskSpec(
             task_id="task_001",
             campaign_id="campaign_001",
+            graph_id="graph_001",
+            node_id="node_001",
+            engine_family="vasp",
+            runner_profile_ref="local.mock",
             task_payload={"test": "data"},
             depends_on_task_ids=(),
-            authorization_ref="auth_001",
+            authorization_ref={"ref_id": "auth_001", "ref_type": "test.authorization"},
+            decision_package_ref={"ref_id": "decision_001", "ref_type": "test.decision"},
         )
     )
-    
+
     # Register a runner
-    runner = MockEngineRunner(runner_id="runner_001")
+    runner = MockEngineRunner(engine_family="vasp", max_concurrent=5)
     mock_runner_dispatcher.register_runner(
-        runner_id="runner_001",
         runner=runner,
         engine_family="vasp",
-        max_concurrent_runs=5,
     )
-    
+
     summary = metrics_collector.get_metrics_summary()
-    
+
     assert "queue" in summary
     assert "runners" in summary
     assert "timestamp" in summary
-    
+
     # Check queue metrics
     assert summary["queue"]["depth"]["ready"] == 1
     assert summary["queue"]["depth"]["completed"] == 0
-    
+
     # Check runner metrics
     assert summary["runners"]["health"]["total"] == 1
     assert summary["runners"]["health"]["healthy"] == 1
@@ -380,11 +397,11 @@ def test_metrics_history_retention(
     for _ in range(5):
         metrics_collector.collect_queue_metrics()
         metrics_collector.collect_runner_health()
-    
+
     # Check history exists
     assert len(metrics_collector._queue_history) == 5
     assert len(metrics_collector._runner_history) == 5
-    
+
     # Cleanup should preserve recent snapshots
     metrics_collector._cleanup_old_snapshots()
     assert len(metrics_collector._queue_history) == 5
@@ -397,16 +414,14 @@ def test_runner_health_utilization_calculation(
 ) -> None:
     """Test runner utilization percentage calculation."""
     # Register runner with capacity 10
-    runner = MockEngineRunner(runner_id="runner_001")
+    runner = MockEngineRunner(engine_family="vasp", max_concurrent=10)
     mock_runner_dispatcher.register_runner(
-        runner_id="runner_001",
         runner=runner,
         engine_family="vasp",
-        max_concurrent_runs=10,
     )
-    
+
     snapshot = metrics_collector.collect_runner_health()
-    
+
     # With no load, utilization should be 0
     assert snapshot.utilization_percent == 0.0
     assert snapshot.available_capacity == 10
@@ -415,8 +430,6 @@ def test_runner_health_utilization_calculation(
 
 def test_campaign_progress_estimation() -> None:
     """Test campaign progress time estimation."""
-    started_at = datetime.now(UTC).timestamp() - 3600  # Started 1 hour ago
-    
     nodes = []
     # 3 completed tasks
     for i in range(3):
@@ -444,9 +457,11 @@ def test_campaign_progress_estimation() -> None:
                 state=CampaignDagNodeState.PENDING,
             )
         )
-    
-    execution_order = tuple(f"completed_{i}" for i in range(3)) + tuple(f"pending_{i}" for i in range(6))
-    
+
+    execution_order = tuple(f"completed_{i}" for i in range(3)) + tuple(
+        f"pending_{i}" for i in range(6)
+    )
+
     schedule = CampaignDagSchedule(
         schedule_id="schedule_001",
         graph_id="graph_001",
@@ -454,18 +469,18 @@ def test_campaign_progress_estimation() -> None:
         execution_order=execution_order,
         status=CampaignDagScheduleStatus.RUNNING,
     )
-    
+
     collector = create_metrics_collector(
         queue_consumer=InMemoryQueueConsumer(),
         runner_dispatcher=InMemoryRunnerDispatcher(),
     )
-    
+
     snapshot = collector.collect_campaign_progress(
         campaign_id="campaign_001",
         graph_id="graph_001",
         schedule=schedule,
     )
-    
+
     # Should have basic progress metrics
     assert snapshot.completion_percent > 0
     assert snapshot.completed_tasks == 3
