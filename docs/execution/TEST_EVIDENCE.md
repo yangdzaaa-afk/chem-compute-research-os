@@ -1,5 +1,12 @@
 # Test Evidence
 
+## TEST-0910 / TASK-0309 / 2026-10-27
+
+- 父提交473bd73ceb15c8210538cdb8035972d85634cc97独立git archive，仅叠本批代码和共享文档增量，排除原9dirty；CHEM_COMPUTE_REPO_ROOT指向导出，清除继承PYTHONPATH。source-verification.json、final-verification.json保存命令与源码hash。
+- focused runner: campaign/tests整包 + core test_md_sampling_workflow/test_gromacs_rdf/test_gromacs_analysis_identity/test_project_mcp_router，`-m 'not integration' -q`，**550 passed, 0 skipped**；最后措辞补全后campaign整包与直接两个core文件 **354 passed, 0 skipped**。Ruff/format/py_compile及仓库契约exit0。初始16失败/3通过证明缺陷；后续两轮11/10测试断言错误修正，未将失败算通过；最终25个新入口测试通过。初次最终命令漏选非集成标记，额外12项独立PostgreSQL服务测试连接localhost失败，已保存原日志；恢复本任务声明的非集成范围后通过，12项未计入通过。一次新增中文全角逗号lint失败已纠正。原始日志全保留。
+- 实际默认科研请求无steps/materials/TPR，在yzw-cluster旧隔离命名空间读取short.edr，仅一次GROMACS/2022 gmx_mpi energy，1CPU/60s。新XVG 1222字节，SHA-256 `dacf1ce9e9163b5098f61dc815c23d6083a0a0039e28f0d2ced73b970933c906`，远端、本地与收回字节一致。自动11点诊断too_few_samples、固定曲线1项，未授科学资格。预览无副作用，首次执行完成，两个新进程恢复同分析ID `analysis.46bca8255db4ee4eb88e077d33ce519cdaf408c9e4758e7ac6f7a393458d1ee7` 且side_effects_executed=false。
+- 最终helper措辞扩展位于真实验证之后：final-plan-equivalence.json证明最终生成计划与执行前完整计划逐字段相等，最终源码缓存恢复通过；不重复远端分析。无前端样式变动/浏览器重测/新模拟/Slurm/安装注册。证据 `/Users/yangzhiwei/.cache/chem-compute/development-validation/20261027-md-energy-entry`；live-start/结果及失败日志不改写。
+
 ## TEST-0909 / TASK-0308 / 2026-10-27
 
 - 父提交 `3d0a9d24d3fd5e242b10974dfa17d36986cb8cce` 独立导出, 仅叠加本批, 排除原9文件改动。CHEM_COMPUTE_REPO_ROOT指向独立导出, 清除继承PYTHONPATH; source-verification.json/package-verification.json保存每条命令/源码哈希。

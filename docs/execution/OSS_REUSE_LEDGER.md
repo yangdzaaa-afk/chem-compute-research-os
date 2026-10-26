@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+## TASK-0309 / 2026-10-27 — existing GROMACS energy planning
+
+- Search: `site.manual.gromacs.org 2022 gmx energy -f edr -s optional`; official [GROMACS2022.2 energy](https://manual.gromacs.org/documentation/2022.2/onlinehelp/gmx-energy.html) read in full; [official repository](https://github.com/gromacs/gromacs) license LGPL2.1.
+- Selected: current campaign normalizer/route/planner, existing source-backed GROMACS command facade and verified collection/statistics/workbench/cached-result chain. Official energy uses EDR and optional TPR; retain explicit energy terms. XVG frame statistics do not replace EDR full-precision step averages. Narrow classification needed to connect current tools; mature MDAnalysis/MDTraj analysis parsers do not solve intent planning and are unnecessary dependencies here.
+- No copied/vendored code, new framework/dependency/NOTICE change, legacy inspection, installation or scientific method/default change. TEST-0910 includes bilingual default plan/public schema, preserved simulation and composite boundaries, real energy and new-process replay. Metadata candidate is not promotion.
+
 ## TASK-0308 / 2026-10-27 — 能量采样诊断复用决定
 
 - 选择PyMBAR 4.0.3 public timeseries.statistical_inefficiency(fft=True,mintime=3)，配套statsmodels 0.15.0 FFT及既有NumPy/SciPy统计；MIT/BSD，延迟导入的MD optional sampling extra，不复制源码。官方文档与4.0.3源码明确有限采样和慢模低估风险；statsmodels许可证核对官方v0.15.0 LICENSE.txt。工作台复用现有科研图与Plotly error_y及离线SVG，未新增绘图库。

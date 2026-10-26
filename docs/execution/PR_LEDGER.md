@@ -1,5 +1,11 @@
 # PR Ledger
 
+## INIT-0417 / TASK-0309 / 2026-10-27
+
+| id | scope | validation | limits |
+|---|---|---|---|
+| INIT-0417 | 已有GROMACS能量科研请求自动选分析，保留模拟/复合/缺参边界 | TEST-0910: 550整包关联通过，最终354直接整包通过；真实默认energy、身份/科研曲线、新进程防重、静态/契约 | MSD默认入口、正式采样资格及通用科研决策仍开放；无新模拟/安装注册 |
+
 ## INIT-0416 / TASK-0308 / 2026-10-27
 
 | id | change | validation | boundary |

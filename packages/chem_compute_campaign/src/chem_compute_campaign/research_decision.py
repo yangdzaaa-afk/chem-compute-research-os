@@ -1677,6 +1677,17 @@ def _classify_goal(user_goal_text: str) -> _GoalClassification:
         for kind, system_class, terms, properties in rules
         if any(_goal_has_term(goal, term) for term in terms)
     ]
+    if _existing_md_energy_goal(goal) and not any(
+        kind == "md_trajectory_analysis" for kind, _, _ in matches
+    ):
+        matches.insert(
+            0,
+            (
+                "md_trajectory_analysis",
+                "molecular_dynamics_output",
+                ("energy_time_series", "sampling_diagnostics"),
+            ),
+        )
     kinds = {item[0] for item in matches}
     # Keep the more specific route; do not infer an unrelated extra calculation.
     suppressed: set[str] = set()
@@ -1707,6 +1718,29 @@ def _classify_goal(user_goal_text: str) -> _GoalClassification:
         },
         target_properties=properties,
     )
+
+
+def _existing_md_energy_goal(goal: str) -> bool:
+    """Recognize output analysis without consuming an explicit new MD run."""
+    edr = re.search(r"\.edr(?![a-z0-9_])", goal) is not None
+    md_context = edr or any(
+        _goal_has_term(goal, term) for term in ("gromacs", "molecular dynamics", "分子动力学")
+    )
+    energy = edr or any(
+        _goal_has_term(goal, term) for term in ("energy", "potential", "能量", "势能")
+    )
+    analysis = any(
+        _goal_has_term(goal, term)
+        for term in ("analyze", "analyse", "analysis", "plot", "分析", "解析", "绘制")
+    )
+    new_run = re.search(
+        r"\bsimulate\b|\b(?:run|start|launch)\s+(?:(?:a|new|classical)\s+)*"
+        r"(?:simulation|molecular dynamics|gromacs(?!\s+(?:energy|analysis)\b))\b|"
+        r"(?:运行|启动|开展|进行|执行)\s*(?:新的?|一次|经典)?\s*"
+        r"(?:分子动力学|模拟|gromacs(?!\s*(?:能量分析|势能分析|energy|analysis)))",
+        goal,
+    )
+    return bool(md_context and energy and analysis and not new_run)
 
 
 def _goal_has_term(goal: str, term: str) -> bool:
@@ -2404,6 +2438,23 @@ def _route_specs_for_question(question: ResearchQuestionModel) -> list[dict[str,
             ),
         ]
     if research_task_kind == "md_trajectory_analysis":
+        if question.target_system.get("md_analysis_kind") == "energy":
+            return [
+                _route_spec(
+                    workflow_type="gromacs_energy_analysis",
+                    modeling_assumptions=[
+                        "existing EDR and explicit energy terms; TPR is optional for energy extraction",
+                        "XVG frame statistics differ from full-precision EDR step averages; diagnostics do not qualify sampling",
+                    ],
+                    method_profile_candidates=["method.md.gromacs.energy.v1"],
+                    parameter_decision_candidates=["parameter.md.energy_terms"],
+                    required_capabilities=["capability.md.gromacs_analysis"],
+                    required_tools=["tool-audit:gromacs"],
+                    required_authorizations=[],
+                    expected_artifacts=["energy_curve", "sampling_diagnostics"],
+                    expected_evidence_level="analysis_candidate",
+                )
+            ]
         return [
             _route_spec(
                 workflow_type="gromacs_rdf_analysis",

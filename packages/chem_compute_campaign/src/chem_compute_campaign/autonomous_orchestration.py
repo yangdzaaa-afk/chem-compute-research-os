@@ -179,7 +179,7 @@ def build_autonomous_research_plan(
             question,
             research_task_kind=task_kind,
             composite=len(task_kinds) > 1,
-            rdf_analysis=request.available_resources.get("analysis_kind") == "rdf",
+            md_analysis_kind=_scope_string(request.available_resources, "analysis_kind"),
         )
     ]
     if not candidate_methods:
@@ -212,12 +212,12 @@ def build_autonomous_research_plan(
         else []
     )
     needs_information.extend(md_missing)
-    rdf_missing = (
-        _md_rdf_analysis_needs_information(request)
+    analysis_missing = (
+        _md_existing_analysis_needs_information(request)
         if trajectory_analysis and not request.steps
         else []
     )
-    needs_information.extend(rdf_missing)
+    needs_information.extend(analysis_missing)
     quantum_missing = (
         _quantum_scope_needs_information(
             request,
@@ -232,7 +232,7 @@ def build_autonomous_research_plan(
     needs_information.extend(quantum_missing)
     steps = list(request.steps) or (
         []
-        if len(task_kinds) > 1 or md_missing or rdf_missing or quantum_missing
+        if len(task_kinds) > 1 or md_missing or analysis_missing or quantum_missing
         else _default_tool_steps(
             request,
             research_task_kind=research_task_kind,
@@ -246,7 +246,7 @@ def build_autonomous_research_plan(
                 task_kind not in _EXECUTABLE_TASK_FAMILIES
                 or (
                     task_kind == "md_trajectory_analysis"
-                    and request.available_resources.get("analysis_kind") != "rdf"
+                    and request.available_resources.get("analysis_kind") not in {"rdf", "energy"}
                 )
             ) and task_kind != "ambiguous":
                 needs_information.append(f"execution_route_unavailable:{task_kind}")
@@ -312,13 +312,17 @@ def _route_candidates_for_question(
     *,
     research_task_kind: str,
     composite: bool = False,
-    rdf_analysis: bool = False,
+    md_analysis_kind: str | None = None,
 ) -> list[RouteCandidate]:
     if research_task_kind == "ambiguous":
         return []
     routed_question = question.model_copy(
         update={
-            "target_system": {**question.target_system, "research_task_kind": research_task_kind}
+            "target_system": {
+                **question.target_system,
+                "research_task_kind": research_task_kind,
+                "md_analysis_kind": md_analysis_kind,
+            }
         }
     )
     # Only these exact routes correspond to the existing default project chain.
@@ -331,8 +335,8 @@ def _route_candidates_for_question(
         "ml_screening": "ml_screening",
         "molecular_dynamics": "md_molecular_dynamics",
     }
-    if rdf_analysis:
-        connected_routes["md_trajectory_analysis"] = "gromacs_rdf_analysis"
+    if md_analysis_kind in {"rdf", "energy"}:
+        connected_routes["md_trajectory_analysis"] = f"gromacs_{md_analysis_kind}_analysis"
     candidates = []
     for spec in route_specs_for_question(routed_question):
         workflow_type = str(spec["workflow_type"])
@@ -369,14 +373,17 @@ _MD_RDF_FIELDS = (
 )
 
 
-def _md_rdf_analysis_needs_information(request: AutonomousResearchRequest) -> list[str]:
-    """Existing-trajectory RDF is one analysis, never an implicit new simulation."""
+def _md_existing_analysis_needs_information(request: AutonomousResearchRequest) -> list[str]:
+    """Analyze declared existing output, never implicitly start a simulation."""
     scope = request.available_resources
-    if scope.get("analysis_kind") != "rdf":
-        return ["gromacs_existing_trajectory_rdf_route_required"]
+    if scope.get("analysis_kind") not in {"rdf", "energy"}:
+        return ["gromacs_existing_output_analysis_route_required"]
+    fields = (*_MD_ANALYSIS_FIELDS, "remote_workdir")
+    if scope["analysis_kind"] == "rdf":
+        fields += (*_MD_RDF_FIELDS, "tpr_path")
     missing = [
         f"gromacs_{key}_required"
-        for key in (*_MD_ANALYSIS_FIELDS, *_MD_RDF_FIELDS, "tpr_path", "remote_workdir")
+        for key in fields
         if scope.get(key) is None or scope.get(key) == ""
     ]
     if not _scope_string(scope, "target", "cluster"):
@@ -776,7 +783,7 @@ def _default_tool_steps(
     )
     project_root = _scope_string(scope, "project_root", "workspace_root")
     if research_task_kind == "md_trajectory_analysis":
-        if _md_rdf_analysis_needs_information(request):
+        if _md_existing_analysis_needs_information(request):
             return []
         arguments = {
             key: deepcopy(scope[key])

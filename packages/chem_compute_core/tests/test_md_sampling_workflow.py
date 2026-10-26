@@ -11,6 +11,35 @@ from test_project_mcp_router import load_chem_mcp_server
 pytest_plugins = ["test_daily_project_flow"]
 
 
+def test_existing_energy_default_plan_matches_project_schema_without_tpr(tmp_path):
+    from chem_compute_campaign.autonomous_orchestration import (
+        AutonomousResearchRequest,
+        build_autonomous_research_plan,
+    )
+
+    server = load_chem_mcp_server()
+    plan = build_autonomous_research_plan(
+        AutonomousResearchRequest(
+            research_question="Analyze energy from existing GROMACS output",
+            available_resources={
+                "project_root": str(tmp_path),
+                "target": "test-cluster",
+                "remote_workdir": "/remote/md",
+                "resources": {"cpus_per_task": 1, "walltime": "00:01:00"},
+                "analysis_kind": "energy",
+                "analysis_source_path": "short.edr",
+                "analysis_output_name": "energy.xvg",
+                "analysis_selection": "Potential",
+            },
+        )
+    )
+    assert plan.planning_status == "ready", plan.needs_information
+    (step,) = plan.steps
+    schema = server.build_tools("compute")[step.tool_name].input_schema
+    assert not server.validate_mcp_arguments(schema, step.arguments)
+    assert "tpr_path" not in step.arguments
+
+
 def energy_result(tmp_path, kind="energy"):
     path = tmp_path / "energy.xvg"
     values = np.random.default_rng(812).normal(-11, 1, 257)

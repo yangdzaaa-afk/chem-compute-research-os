@@ -1,5 +1,12 @@
 # Task Registry
 
+## TASK-0309 已有 GROMACS 能量输出的自动分析入口
+
+| task_id | scope | owner | status | level | reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0309 | 科研请求自动选择已有EDR能量分析，复用统计/科研图/缓存，不要求新模拟TPR | codex | completed | L2_capability_slice | readiness/TASK-0309.md; archived execution design (external); TEST-0910 / INIT-0417; package/workflow/scientific/OSS/real-compute contracts; campaign AGENTS; GROMACS2022.2 energy; normalization/planner/router regressions, campaign package/static/contracts, isolated source real energy and restart |
+
+
 ## TASK-0308 能量时间序列的实际采样诊断
 
 | task_id | scope | owner | status | level | reading / acceptance |
