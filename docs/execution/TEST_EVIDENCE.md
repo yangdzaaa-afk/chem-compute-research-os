@@ -1,5 +1,15 @@
 # Test Evidence
 
+## TEST-0909 / TASK-0308 / 2026-10-27
+
+- 父提交 `3d0a9d24d3fd5e242b10974dfa17d36986cb8cce` 独立导出, 仅叠加本批, 排除原9文件改动。CHEM_COMPUTE_REPO_ROOT指向独立导出, 清除继承PYTHONPATH; source-verification.json/package-verification.json保存每条命令/源码哈希。
+- focused runner对MD/ops整包及MD采样/输入身份/GROMACS/RDF/任务权威/输出身份/运行中观察/日常项目/路由core文件, `-m 'not integration' -q --junitxml=.../final-tests.xml`: **959 passed, 2 skipped, 3 deselected; XML约185s**。2项为独立PostgreSQL/Redis验收配置缺失, 3项外部集成未选, 均不计通过。最后log₂横轴修改后独立导出再跑直接相关三个文件 **22 passed**; 前端 **32 passed**; 触及Ruff/format/compile、仓库包边界契约和uv lock --check --offline exit0。
+- 数值: IID、AR(1)理论g量级、完整25001点与抽稀均值不同、手工分块SEM和已知t(3)分位数核对; 恒定/短/溢出/异常时间/行及总标量容量/缺库, RDF/MSD隔离, 输出hash与参数摘要、profile变更后的分析身份/权威, 现有图/报告通过。初始11 RED确认缺能力; 工作流初版2项fixture断言问题修正后GREEN。首次包测试选择器含不存在文件导致0项执行, 原日志保留, 修正后才得959结果。uv离线解析初次缺其他平台缓存失败, 随后在线解析及最终离线锁核对通过。
+- 真实: yzw-cluster既有开发隔离目录short.edr仅调用一次GROMACS energy (GROMACS/2022, gmx_mpi), 新建唯一 energy-sampling-20261026T223428Z.xvg, 1222字节, SHA-256 `e05687eacb64c992d4a59c659d076e1d85ca713274e121890ad50cdf41a8af0e`。收回与远端哈希一致; 原始11点明确too_few_samples且曲线保留, 不是采样充分证据。新源码MCP进程重放内部分析步骤, 相同analysis_id/诊断, side_effects_executed=false。首次泛化问题入口返回needs_information且无远端副作用, 暴露energy-only规划仍索要TPR; 第2次由Codex显式构建分析步骤后完成, 不计为默认规划能力。
+- 浏览器: 真实短数据和明确非MD结果的AR1统计夹具, 4图、11组实际DOM误差棒、2个log₂横轴, 0控制台错误/警告; 截图workbench-sampling-final.png。保存报告生成/嵌入数据核查通过; 直接导航报告下载返回ERR_BLOCKED_BY_CLIENT, 不计浏览器报告预览通过。临时页与服务关闭。
+- 开发环境新增PyMBAR4.0.3/statsmodels0.15.0及其5个间接库, 复用NumPy2.5.1/SciPy1.18.0; 依赖版本及跨平台hash清单在外部receipt/源码锁。未安装/注册/同步项目MCP, 未改全局设置, 无新MD模拟/Slurm或科学资格晋升。全证据位于 `/Users/yangzhiwei/.cache/chem-compute/development-validation/20261027-md-sampling/`。
+
+
 ## TEST-0908 / TASK-0307 / 2026-10-27
 
 - 源码权威：父提交 `b9d30db29c6324b88d97e9518ffb1fa00626d3ec` 独立导出，仅叠加本批代码及共享文档增量，排除原9文件改动；CHEM_COMPUTE_REPO_ROOT指向导出，移除继承PYTHONPATH。外部 `package-verification.json` / `source-verification.json` 保存逐命令与源码哈希。

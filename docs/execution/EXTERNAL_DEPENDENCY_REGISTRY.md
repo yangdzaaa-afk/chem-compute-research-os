@@ -1,5 +1,16 @@
 # External Dependency Registry
 
+## TASK-0308 / energy sampling optional extra / 2026-10-27
+
+| Package | Owner | Purpose / admission | License / source | Boundary |
+|---|---|---|---|---|
+| PyMBAR >=4.0.3,<5 | chem_compute_md | optional sampling; maintained public time-series statistical inefficiency, lazy imported | MIT; official 4.0.3 timeseries source and installed metadata, https://pymbar.readthedocs.io/en/stable/timeseries.html | 4.0.3 observed; no vendoring, no compute/secrets/storage, not a convergence authority |
+| statsmodels >=0.14.4,<0.16 | chem_compute_md | optional sampling; FFT autocorrelation dependency required by PyMBAR FFT path | BSD-3-Clause; official v0.15.0 LICENSE.txt and installed metadata | 0.15.0 observed; lazy local numerical adapter only |
+| NumPy >=1.26,<3; SciPy >=1.11,<2 | chem_compute_md | optional sampling; arrays, sample statistics, Student-t quantile; existing libraries reused | BSD-3-Clause upstream; installed versions in external receipt | universal workspace and hashed portable-extra locks; no new mandatory core dependencies |
+
+Core cannot own this engine-specific scalar MD interpretation; libraries stay behind MD's optional adapter. Transitive formulaic/interface-meta/numexpr/patsy/wrapt are resolved and hashed in the extra lock. No external service, scientific executable, project installation or MCP registration is performed by the extra declaration.
+
+
 | Package/System | Type | Owning package | Purpose | Runtime/optional | License note | Source | Status |
 |---|---|---|---|---|---|---|---|
 | uv | tool | repo | workspace package/environment manager | dev/runtime tool | check before release | Astral official docs | accepted |

@@ -1,5 +1,12 @@
 # PR Ledger
 
+## INIT-0416 / TASK-0308 / 2026-10-27
+
+| id | change | validation | boundary |
+|---|---|---|---|
+| INIT-0416 | 完整能量时间序列采样诊断、方法/身份/缓存绑定、固定科研分块图/条件区间及误差棒; optional科学依赖与锁 | TEST-0909:959通过/2服务跳过/3集成未选; 最后22回归/32前端; 一次真实energy/重启防重, IID/AR1/独立分块oracle、浏览器11误差棒、报告数据/静态/契约/锁 | 真实11点正确拒绝估计; 科学资格/自动energy选路仍开放; 无模拟/Slurm或项目MCP安装注册 |
+
+
 ## INIT-0415 / TASK-0307 / 2026-10-27
 
 | id | change | validation | boundary |

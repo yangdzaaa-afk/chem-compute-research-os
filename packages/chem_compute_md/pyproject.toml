@@ -7,6 +7,14 @@ dependencies = [
   "chem-compute-core",
 ]
 
+[project.optional-dependencies]
+sampling = [
+  "numpy>=1.26,<3",
+  "scipy>=1.11,<2",
+  "pymbar>=4.0.3,<5",
+  "statsmodels>=0.14.4,<0.16",
+]
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"

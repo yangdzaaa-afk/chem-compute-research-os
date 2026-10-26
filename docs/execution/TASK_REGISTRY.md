@@ -1,5 +1,14 @@
 # Task Registry
 
+## TASK-0308 能量时间序列的实际采样诊断
+
+| task_id | scope | owner | status | level | reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0308 | 已验证完整XVG能量序列的相关性、有效样本与分块误差，自动进入既有科研图/报告 | codex | completed | L2_capability_slice | readiness/TASK-0308.md; TEST-0909 / INIT-0416; archived execution design (external); engine/scientific/data/gate/dependency/OSS contracts; MD/ops AGENTS; PyMBAR timeseries; source/domain/router/projection tests; actual-output replay/browser; affected packages/static/contracts |
+
+
+- 验收:959相关测试通过/2服务跳过/3集成未选, 末次22回归/32前端; 真实11点energy/新进程防重、数值oracle/浏览器误差棒、报告数据/静态/契约/锁通过。未评科学资格; 默认energy选路和数量资格问题另批。设计外存删除, 无模拟/MCP安装注册, 总目标开放。
+
 ## TASK-0307 分析输入来源绑定
 
 | task_id | scope | owner | status | level | reading / acceptance |

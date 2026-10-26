@@ -305,6 +305,8 @@ function renderEnergyPath() {
 
 const figureTypeLabels = {
   dos: "态密度 / 投影态密度",
+  md_timeseries: "分子动力学时间序列",
+  sampling_diagnostics: "采样统计诊断",
   energy_comparison: "能量对比",
   adsorption_energy: "吸附能",
   activation_barrier: "反应能垒",
@@ -325,6 +327,18 @@ function scientificSeriesStyle(figureType, series, index) {
   return { color: series.color || colors[colorIndex % colors.length], dash: polarized && /↓$/.test(series.label) ? "dash" : "solid" };
 }
 
+function scientificPointError(point) {
+  const valid = value => Number.isFinite(value) && value >= 0;
+  if (valid(point.error_low) && valid(point.error_high)) return [point.error_low, point.error_high];
+  return valid(point.error) ? [point.error, point.error] : null;
+}
+
+function scientificSeriesErrors(series) {
+  const ranges = series.points.map(scientificPointError);
+  if (!ranges.some(Boolean)) return null;
+  return { type: "data", symmetric: false, array: ranges.map(range => range ? range[1] : null), arrayminus: ranges.map(range => range ? range[0] : null), visible: true, thickness: 1.2, width: 4 };
+}
+
 function renderFallbackSvg(host, { title, series, chartType, figureType, xAxisLabel, yAxisLabel, xAxisUnit, yAxisUnit }) {
   const width = 720;
   const legendExtra = Math.max(0, Math.ceil(series.length / 4) - 1) * 16;
@@ -339,13 +353,17 @@ function renderFallbackSvg(host, { title, series, chartType, figureType, xAxisLa
   }
   const allPoints = series.flatMap(item => item.points || []);
   const xs = allPoints.map(point => point.x).filter(value => value !== null && value !== "" && Number.isFinite(Number(value))).map(Number);
-  const ys = points.map(point => Number(point.y));
+  const ys = points.flatMap(point => { const error = scientificPointError(point); return error ? [point.y - error[0], point.y + error[1]] : [Number(point.y)]; });
   const numericX = xs.length === allPoints.length;
   const categories = [...new Set(allPoints.map(point => String(point.x)))];
   const xMin = numericX ? xs.reduce((a, b) => Math.min(a, b), Infinity) : 0;
   const xMax = numericX ? Math.max(xs.reduce((a, b) => Math.max(a, b), -Infinity), xMin + 1) : Math.max(categories.length - 1, 1);
-  const yMin = ys.reduce((a, b) => Math.min(a, b), 0);
-  const yMax = ys.reduce((a, b) => Math.max(a, b), yMin + 1);
+  let yMin = ys.reduce((a, b) => Math.min(a, b), figureType === "sampling_diagnostics" ? Infinity : 0);
+  let yMax = ys.reduce((a, b) => Math.max(a, b), figureType === "sampling_diagnostics" ? -Infinity : yMin + 1);
+  if (figureType === "sampling_diagnostics") {
+    const pad = Math.max((yMax - yMin) * 0.08, Math.abs(yMin) * 1e-12, 1e-12);
+    yMin -= pad; yMax += pad;
+  }
   const xPosition = value => margin.left + ((numericX ? Number(value) : categories.indexOf(String(value))) - xMin) / (xMax - xMin) * plotWidth;
   const yPosition = value => margin.top + (yMax - Number(value)) / (yMax - yMin) * plotHeight;
   const ticks = [0, 0.5, 1].map(fraction => yMin + (yMax - yMin) * fraction);
@@ -371,8 +389,14 @@ function renderFallbackSvg(host, { title, series, chartType, figureType, xAxisLa
       connected = true;
       return `${command} ${xPosition(point.x).toFixed(1)} ${yPosition(point.y).toFixed(1)}`;
     }).join(" ") : "";
+    const errorBars = valid.map(point => {
+      const error = scientificPointError(point);
+      if (!error) return "";
+      const x = xPosition(point.x), low = yPosition(point.y - error[0]), high = yPosition(point.y + error[1]);
+      return `<path data-error-bar="true" d="M ${x} ${low} L ${x} ${high} M ${x - 4} ${low} L ${x + 4} ${low} M ${x - 4} ${high} L ${x + 4} ${high}" stroke="${color}" stroke-width="1.2" fill="none"/>`;
+    }).join("");
     const dots = figureType === "dos" ? "" : valid.map(point => `<circle cx="${xPosition(point.x).toFixed(1)}" cy="${yPosition(point.y).toFixed(1)}" r="3.2" fill="${color}"><title>${escapeHtml(point.label || point.x)}: ${escapeHtml(point.y)}</title></circle>`).join("");
-    return `${path ? `<path d="${path}" fill="none" stroke="${color}" stroke-width="2"${style.dash === "dash" ? ' stroke-dasharray="5 3"' : ""}/>` : ""}${dots}`;
+    return `${path ? `<path d="${path}" fill="none" stroke="${color}" stroke-width="2"${style.dash === "dash" ? ' stroke-dasharray="5 3"' : ""}/>` : ""}${errorBars}${dots}`;
   }).join("");
   const tickValues = numericX ? [0, 0.25, 0.5, 0.75, 1].map(fraction => Number((xMin + (xMax - xMin) * fraction).toPrecision(5))) : [...new Set(allPoints.map(point => point.x))];
   const xLabels = tickValues.map(value => `<text x="${xPosition(value).toFixed(1)}" y="${height - margin.bottom + 22}" text-anchor="middle" font-size="10" fill="#5f5f59">${escapeHtml(numericX ? Number(Number(value).toPrecision(3)) : value)}</text>`).join("");
@@ -471,6 +495,7 @@ function renderScientificFigures() {
         x: series.points.map(point => point.x),
         y: series.points.map(point => point.y),
         customdata,
+        ...(scientificSeriesErrors(series) ? { error_y: scientificSeriesErrors(series) } : {}),
         text: series.points.map(point => point.label || ""),
         name: series.label,
         marker: { color, size: 7, line: { color: "#ffffff", width: 0.8 } },

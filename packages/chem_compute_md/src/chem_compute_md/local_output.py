@@ -9,8 +9,12 @@ from chem_compute_core.contracts import ArtifactBundle, ParsedResult
 from chem_compute_core.local_engine_files import verify_artifact_file
 from chem_compute_core.log_stream import scan_text_log
 
+from chem_compute_md.sampling_diagnostics import MAX_ROWS, MAX_SCALARS, sampling_diagnostics
+
 _XVG_HEADER = re.compile(r'^@\s*(title|xaxis\s+label|yaxis\s+label|s(\d+)\s+legend)\s+"(.*)"\s*$')
+
 _MAX_PLOT_POINTS = 10_000
+_MAX_SAMPLING_ROWS = MAX_ROWS
 
 
 def _compact_plot_points(points: list[list[float]]) -> list[list[float]]:
@@ -23,7 +27,12 @@ def _compact_plot_points(points: list[list[float]]) -> list[list[float]]:
     return [points[i] for i in sorted(kept)]
 
 
-def parse_md_artifacts(bundle: ArtifactBundle, *, include_plot_data: bool = False) -> ParsedResult:
+def parse_md_artifacts(
+    bundle: ArtifactBundle,
+    *,
+    include_plot_data: bool = False,
+    include_sampling_diagnostics: bool = False,
+) -> ParsedResult:
     files = []
     refs = []
     if len(bundle.artifacts) > 128:
@@ -44,6 +53,8 @@ def parse_md_artifacts(bundle: ArtifactBundle, *, include_plot_data: bool = Fals
         metadata = {}
         legends = {}
         plot_series = []
+        raw_rows = []
+        sampling_state = {"exceeded": False, "scalars": 0}
 
         def consume(
             text,
@@ -52,13 +63,17 @@ def parse_md_artifacts(bundle: ArtifactBundle, *, include_plot_data: bool = Fals
             metadata=metadata,
             legends=legends,
             plot_series=plot_series,
+            raw_rows=raw_rows,
+            sampling_state=sampling_state,
         ):
             for line in text.splitlines():
                 line = line.strip()
                 if line.startswith("@"):
                     if "axis" in line and "label" in line:
                         summary["axis_labels"] = (summary["axis_labels"] + [line])[-4:]
-                    if include_plot_data and path.suffix.lower() == ".xvg":
+                    if (
+                        include_plot_data or include_sampling_diagnostics
+                    ) and path.suffix.lower() == ".xvg":
                         match = _XVG_HEADER.fullmatch(line)
                         if match:
                             key, index, label = match.groups()
@@ -87,6 +102,16 @@ def parse_md_artifacts(bundle: ArtifactBundle, *, include_plot_data: bool = Fals
                     if summary["first_row"] is None:
                         summary["first_row"] = values
                     summary["last_row"] = values
+                    if include_sampling_diagnostics and not sampling_state["exceeded"]:
+                        sampling_state["scalars"] += len(values)
+                        if (
+                            len(raw_rows) >= _MAX_SAMPLING_ROWS
+                            or sampling_state["scalars"] > MAX_SCALARS
+                        ):
+                            sampling_state["exceeded"] = True
+                            raw_rows.clear()
+                        else:
+                            raw_rows.append(values)
                     if include_plot_data:
                         if len(values) > 33:
                             raise ValueError("xvg_plot_series_limit_exceeded")
@@ -121,6 +146,15 @@ def parse_md_artifacts(bundle: ArtifactBundle, *, include_plot_data: bool = Fals
                     for i, points in enumerate(plot_series)
                 ],
             }
+        if include_sampling_diagnostics and path.suffix.lower() == ".xvg":
+            summary["sampling_diagnostics"] = sampling_diagnostics(
+                raw_rows,
+                sample_count=summary["row_count"],
+                source_sha256=receipt["source_sha256"],
+                metadata=metadata,
+                legends=legends,
+                limit_exceeded=sampling_state["exceeded"],
+            )
         files.append({**summary, **receipt})
         refs.append(artifact.artifact_id)
     if not files:

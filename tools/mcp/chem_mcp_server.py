@@ -8216,6 +8216,7 @@ def _project_facade_gromacs_plot_result(
     from output_identity import verified_output_snapshot
 
     result = dict(analysis_result) if isinstance(analysis_result, dict) else {}
+    result.pop("sampling_diagnostics", None)
     artifacts = [
         item
         for item in collection.get("artifacts", [])
@@ -8245,8 +8246,24 @@ def _project_facade_gromacs_plot_result(
                         ],
                     ),
                     include_plot_data=True,
+                    include_sampling_diagnostics=result.get("analysis_kind") == "energy",
                 )
-                plot_data = parsed.data["files"][0]["plot_data"]
+                file_data = parsed.data["files"][0]
+                plot_data = file_data["plot_data"]
+                if "sampling_diagnostics" in file_data:
+                    diagnostic = file_data["sampling_diagnostics"]
+                    result["sampling_diagnostics"] = diagnostic
+                    result["parser_parameters"] = {
+                        **result.get("parser_parameters", {}),
+                        "sampling_diagnostics": {
+                            key: diagnostic[key]
+                            for key in ("profile_id", "parameters", "software_versions", "status")
+                            if key in diagnostic
+                        },
+                        "sampling_diagnostics_sha256": hashlib.sha256(
+                            json.dumps(diagnostic, sort_keys=True, allow_nan=False).encode()
+                        ).hexdigest(),
+                    }
             except (ValueError, KeyError):
                 result.pop("plot_data", None)
                 result["plot_warning"] = "曲线未更新: XVG 数据格式无法解析; 已回收的原文件保留"

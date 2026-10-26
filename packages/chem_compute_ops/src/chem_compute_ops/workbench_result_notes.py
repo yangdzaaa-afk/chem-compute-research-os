@@ -285,6 +285,7 @@ def build_result_note(
             findings.append(
                 "本次分析输入已进行前后内容与文件信息核对; 未检测到变化。此核对不提供不可变快照, 也不证明轨迹属于某次作业。"
             )
+        findings.extend(_md_sampling_findings(data))
         rdf = data.get("rdf_parameters")
         if (
             data.get("analysis_kind") == "rdf"
@@ -441,3 +442,46 @@ def _gaussian_observed_conditions(data: Mapping[str, Any]) -> list[str]:
 
 def _finite_observation(value: Any) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and isfinite(value)
+
+
+def _md_sampling_findings(data: Mapping) -> list[str]:
+    diagnostic = data.get("sampling_diagnostics")
+    if data.get("analysis_kind") != "energy" or not isinstance(diagnostic, Mapping):
+        return []
+    findings = [
+        "采样诊断使用全部原始时间点, 未删除平衡段或使用绘图抽稀点。误差估计以平稳采样为前提, 不证明科学收敛; 慢时间尺度与独立重复尚未评估。"
+    ]
+    reasons = {
+        "too_few_samples": "原始时间点过少, 暂不能估计相关性误差",
+        "constant_series": "序列恒定, 不能据此推断独立样本量或零误差",
+        "numerical_estimate_failed": "数值条件不足以可靠估计误差",
+        "time_grid_not_uniform_increasing": "时间点未等间距严格递增, 未自动插值或重采样",
+        "raw_statistics_limit_exceeded": "原始统计数据超出本次容量上限, 未用部分点替代",
+        "sampling_dependencies_unavailable": "缺少统计依赖, 需安装 chem-compute-md[sampling] 所列科学库",
+    }
+    if diagnostic.get("reason") in reasons:
+        findings.append(reasons[diagnostic["reason"]] + "; 原曲线保留。")
+    count = diagnostic.get("sample_count")
+    unit = str(diagnostic.get("value_axis_label", "单位未标注"))[:160]
+    for series in diagnostic.get("series", [])[:32]:
+        if not isinstance(series, Mapping):
+            continue
+        label = str(series.get("label", "数据列"))[:160]
+        keys = (
+            "mean",
+            "sample_sd",
+            "statistical_inefficiency",
+            "effective_sample_count",
+            "correlated_sem",
+        )
+        values = [series.get(k) for k in keys]
+        if series.get("status") == "estimated" and all(_finite_observation(v) for v in values):
+            mean, sd, g, effective, error = values
+            findings.append(
+                f"{label}: 原始 {count} 点, 均值 {mean:.6g}, 样本标准差 {sd:.6g}, 相关性因子 {g:.5g}, 估计有效样本 {effective:.6g}, 相关性修正均值标准误 {error:.6g}; 数值单位沿用 {unit}。"
+            )
+        else:
+            findings.append(
+                f"{label}: {reasons.get(series.get('reason'), '暂无法可靠估计采样误差')}。"
+            )
+    return findings

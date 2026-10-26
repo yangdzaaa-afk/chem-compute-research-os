@@ -1,5 +1,13 @@
 # OSS Reuse Ledger
 
+## TASK-0308 / 2026-10-27 — 能量采样诊断复用决定
+
+- 选择PyMBAR 4.0.3 public timeseries.statistical_inefficiency(fft=True,mintime=3)，配套statsmodels 0.15.0 FFT及既有NumPy/SciPy统计；MIT/BSD，延迟导入的MD optional sampling extra，不复制源码。官方文档与4.0.3源码明确有限采样和慢模低估风险；statsmodels许可证核对官方v0.15.0 LICENSE.txt。工作台复用现有科研图与Plotly error_y及离线SVG，未新增绘图库。
+- 比较现有XVG抽稀（仅显示，不可统计）、数量资格门禁（不计算相关性）、自写ACF（维护/数值风险）、现有GROMACS导出（仍可作为原始来源）；选择成熟数值实现加窄原始序列适配。没有检查/移植legacy代码。
+- 依赖影响：新增PyMBAR/statsmodels及其解析依赖；既有NumPy/SciPy复用，工作区锁与跨平台hash清单同步。开发环境已安装；未安装/注册项目MCP。实际版本与参数进入分析身份，输出为条件诊断，不晋升科学资格。测试/真实输出/界面事实在TEST-0909登记。
+- Sources: https://pymbar.readthedocs.io/en/stable/timeseries.html ; https://github.com/choderalab/pymbar/blob/4.0.3/pymbar/timeseries.py ; https://raw.githubusercontent.com/statsmodels/statsmodels/v0.15.0/LICENSE.txt ; https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.sem.html .
+
+
 ## TASK-0307 分析输入来源绑定
 
 - 搜索 `GNU coreutils sha256sum stat file information`，核对 [官方SHA-2](https://www.gnu.org/software/coreutils/manual/html_node/sha2-utilities.html) 和 [stat](https://www.gnu.org/software/coreutils/manual/html_node/stat-invocation.html)。采用后端现有 GNU sha256sum/stat/readlink 流式核验，复用项目 safe_file_identity、分析ID、SQLite权威及工作台固定来源详情；无新增Python/前端依赖、无复制捆绑GNU代码（Coreutils GPL-3.0-or-later，仅调用现有可执行程序）。

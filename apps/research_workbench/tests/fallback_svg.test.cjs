@@ -65,3 +65,16 @@ test("spin partners share an orbital color and use different line styles without
   const svg = render([{ label: "Fe d ↓", points: [{ x: -1, y: 2 }, { x: 1, y: 3 }] }], "line", "dos");
   assert.match(svg, /stroke-dasharray="5 3"/);
 });
+
+test("scientific uncertainty uses asymmetric bars and does not invent missing errors", () => {
+  const points = [{ x: 1, y: 10, error_low: 2, error_high: 3 }, { x: 2, y: 12 }, { x: 3, y: 9, error: 1 }];
+  const errors = context.scientificSeriesErrors({ points });
+  assert.deepEqual(Array.from(errors.array), [3, null, 1]);
+  assert.deepEqual(Array.from(errors.arrayminus), [2, null, 1]);
+  assert.equal(errors.symmetric, false);
+  assert.equal(context.scientificPointError({ error_low: -1, error_high: 2 }), null);
+  assert.equal(context.scientificSeriesErrors({ points: [{ x: 1, y: 1 }] }), null);
+  const svg = render([{ label: "Mean and conditional CI", points }], "line", "sampling_diagnostics");
+  assert.equal((svg.match(/data-error-bar="true"/g) || []).length, 2);
+  assert.doesNotMatch(svg, /NaN|Infinity/);
+});

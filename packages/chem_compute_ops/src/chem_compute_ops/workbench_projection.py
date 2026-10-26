@@ -900,6 +900,7 @@ def _numeric_figures(
         if result.get("intermediate_observation") is True:
             figures[-1].data_note = "计算运行中的临时能量观察, 不代表最终收敛或自由能结果"
     figures.extend(_xvg_plot_figures(analysis, engine=engine, task_id=task_id))
+    figures.extend(_md_sampling_figures(analysis, engine=engine, task_id=task_id))
     figures.extend(_dos_plot_figures(analysis, engine=engine, task_id=task_id))
     if engine == "gaussian":
         figures.extend(_gaussian_geometry_figures(analysis, task_id=task_id, source_id=source_id))
@@ -1110,6 +1111,11 @@ def _xvg_plot_figures(
         **(
             {"rdf_parameters": analysis.get("rdf_parameters")}
             if analysis.get("analysis_kind") == "rdf"
+            else {}
+        ),
+        **(
+            {"sampling_profile": analysis["sampling_diagnostics"].get("profile_id")}
+            if isinstance(analysis.get("sampling_diagnostics"), Mapping)
             else {}
         ),
         "x_axis_label": plot.get("x_axis_label"),
@@ -1803,3 +1809,105 @@ __all__ = [
     "WorkbenchTask",
     "merge_workbench_projection",
 ]
+
+
+def _md_sampling_figures(analysis, *, engine, task_id):
+    if not isinstance(analysis, Mapping) or analysis.get("analysis_kind") != "energy":
+        return []
+    diagnostic = analysis.get("sampling_diagnostics")
+    plot = analysis.get("plot_data")
+    if not isinstance(diagnostic, Mapping) or not isinstance(plot, Mapping):
+        return []
+    digest = diagnostic.get("source_sha256")
+    if (
+        diagnostic.get("schema_version") != "chem.compute.md.sampling-diagnostics.v1"
+        or not isinstance(digest, str)
+        or not re.fullmatch(r"[a-f0-9]{64}", digest)
+        or plot.get("source_sha256") != digest
+    ):
+        return []
+    # Share the curve's version slot, source and input-file explanation.
+    original = _xvg_plot_figures(analysis, engine=engine, task_id=task_id)
+    if not original:
+        return []
+    original = original[0]
+    figures = []
+    for index, item in enumerate(diagnostic.get("series", [])[:32]):
+        if not isinstance(item, Mapping) or item.get("status") != "estimated":
+            continue
+        blocks = item.get("blocks")
+        if not isinstance(blocks, list) or not 1 <= len(blocks) <= 32:
+            continue
+        error_points, mean_points = [], []
+        slot = f"sampling:{original.figure_id}:{index}"
+        for block in blocks:
+            if not isinstance(block, Mapping):
+                break
+            size, mean, sem = [block.get(k) for k in ("block_size", "mean", "sem")]
+            ci = block.get("conditional_ci95")
+            if (
+                any(
+                    isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v)
+                    for v in (size, mean, sem)
+                )
+                or size < 1
+                or sem < 0
+                or not isinstance(ci, list)
+                or len(ci) != 2
+                or any(
+                    isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v)
+                    for v in ci
+                )
+                or not ci[0] <= mean <= ci[1]
+            ):
+                break
+            common = {
+                "task_ids": original.task_ids,
+                "x": math.log2(size),
+                "source_ref": original.source_ref,
+                "label": f"每块 {size:g} 点; {block.get('block_count')} 块; 舍弃尾点 {block.get('discarded_tail_count')}",
+            }
+            error_points.append(
+                WorkbenchFigurePoint(**common, point_id=_stable_id(f"{slot}:sem:{size}"), y=sem)
+            )
+            mean_points.append(
+                WorkbenchFigurePoint(
+                    **common,
+                    point_id=_stable_id(f"{slot}:mean:{size}"),
+                    y=mean,
+                    error_low=mean - ci[0],
+                    error_high=ci[1] - mean,
+                )
+            )
+        else:
+            label = _safe_text(item.get("label"), fallback="数据列")
+            for suffix, title, points in (
+                ("sem", "分块均值标准误", error_points),
+                ("mean", "分块均值与条件95%区间", mean_points),
+            ):
+                figures.append(
+                    WorkbenchFigure(
+                        task_ids=original.task_ids,
+                        figure_id=_stable_id(f"{slot}:{suffix}"),
+                        figure_type="sampling_diagnostics",
+                        chart_type="line",
+                        title=f"{engine.upper()} · {task_id} · {label} · {title}",
+                        x_axis_label="log₂(每块原始样本数)",
+                        y_axis_label=_safe_text(
+                            diagnostic.get("value_axis_label"), fallback="原始单位未标注"
+                        ),
+                        source_ref=original.source_ref,
+                        point_update="replace",
+                        data_note=f"全部原始 {diagnostic.get('sample_count')} 点; 未删除平衡段; 各分块不足整块的尾点不参与该级分块, 数量见各点提示。区间以平稳且块近似独立为条件, 未自动选择平台, 不证明收敛。方法 {diagnostic.get('profile_id')}; "
+                        + original.data_note,
+                        series=[
+                            WorkbenchFigureSeries(
+                                task_ids=original.task_ids,
+                                series_id=_stable_id(f"{slot}:{suffix}:series"),
+                                label=label,
+                                points=points,
+                            )
+                        ],
+                    )
+                )
+    return figures
