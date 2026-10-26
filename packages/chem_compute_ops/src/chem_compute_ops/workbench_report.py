@@ -27,6 +27,7 @@ from .workbench_runtime import ProjectionFileStore, ProjectionSnapshot
 _ASSETS = ("index.html", "styles.css", "task_scope.js", "app.js")
 _COLUMNS = (
     "kind",
+    "calculation_id",
     "task_ids",
     "figure_id",
     "series_id",
@@ -119,6 +120,9 @@ def _figure_rows(projection: dict[str, Any]) -> list[dict[str, Any]]:
                 rows.append(
                     {
                         "kind": "figure",
+                        "calculation_id": point["calculation_id"]
+                        or series["calculation_id"]
+                        or figure["calculation_id"],
                         "task_ids": point["task_ids"] or series["task_ids"] or figure["task_ids"],
                         "figure_id": figure["figure_id"],
                         "series_id": series["series_id"],
@@ -152,6 +156,7 @@ def _figure_rows(projection: dict[str, Any]) -> list[dict[str, Any]]:
             rows.append(
                 {
                     "kind": "energy",
+                    "calculation_id": point["calculation_id"],
                     "task_ids": point["task_ids"] or series["task_ids"],
                     "figure_id": "energy_path",
                     "series_id": series["series_id"],

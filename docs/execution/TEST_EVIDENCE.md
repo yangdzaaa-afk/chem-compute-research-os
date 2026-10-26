@@ -1,5 +1,13 @@
 # Test Evidence
 
+## TEST-0894 / TASK-0293 / 2026-10-26
+
+- Managed focused runner: `packages/chem_compute_ops`, core `test_project_task_continuation.py`, `test_project_mcp_router.py`, `test_daily_project_flow.py`, MD `test_xvg_plot.py` with `-q`: **663 passed, 5 skipped / 179.56s**. Existing isolated PostgreSQL/Qdrant/MinIO/Redis profiles are unconfigured; no missing dependency failure. Node four existing test files: **19 passed**.
+- Touched7 Python Ruff/check-format/compile; both JavaScript syntax; repository contracts and diff check passed. Ops package baseline:1 existing I001 and32 format files, each byte-identical toHEAD. No out-of-scope formatter ran. Exact logs under `/Users/yangzhiwei/.cache/chem-compute/development-validation/20261026-result-currentness`.
+- New regressions cover stable identity across operations, job/input/settings change, exact saved event versus newer authority, in-flight context change refusal, old-task replacement, restart reconstruction, old values/notes retained, figure whole-version replacement/deduplication, repeated free-energy analysis, task/point inheritance, version-separated curve gaps, unknown binding and CSV/report identity.
+- Current-source local replay verifies actual XVG hash `2c1c8e039275e1fecf3578c5b07e4e162fa7ecdc759d291967d6a2c2ef509d45` and11 unchanged points from prior job43750. The changed-settings scenario is an explicit fixture, not a new calculation. Final source hashes/observations:`/Users/yangzhiwei/.cache/chem-compute/development-validation/20261026-result-currentness/attempt-20261026T115340Z/receipt.json`; browser task/history and offline report confirmed. Screenshots:`/Users/yangzhiwei/.cache/chem-compute/development-validation/20261026-result-currentness/history-workbench-final.png` and `history-report-final.png`.
+- No new remote call, job, scientific promotion, project installation/registration or global configuration change. Temporary servers/tabs closed. Source replay establishes recorded-input presentation only, not scientific qualification or continuous environment/output consistency monitoring.
+
 ## TEST-0893 / TASK-0292 / 2026-10-26
 
 - Source checks through managed Python `tools/run_focused_tests.py --python /Users/yangzhiwei/.cache/chem-compute/venv/bin/python`: ops package + quantum status + project continuation + bounded reader: 471 passed, 5 skipped (isolated PostgreSQL/Qdrant/MinIO/Redis profiles unconfigured, not missing Python dependencies). Router/remote selectors `status or monitor_snapshot or job_detail or facade`: 56 passed. Final focused quantum/status:48 passed after stricter array-step and directory-conflict handling. Full commands/results: `/Users/yangzhiwei/.cache/chem-compute/development-validation/20261026-quantum-status`.

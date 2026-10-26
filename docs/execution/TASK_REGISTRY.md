@@ -1,5 +1,13 @@
 # Task Registry
 
+## TASK-0293 计算身份与历史结果隔离
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0293 | 同一作业查询分析保持稳定身份，新运行的旧结果明确标为历史并防止图形混接 | codex | completed | L2_capability_slice | readiness/TASK-0293.md; data/artifact/workflow/security/OSS contracts; task authority and ops/frontend/report tests; source-backed current artifact replay and browser; touched static/contracts |
+
+- 验收：TEST-0894；663 passed / 5 isolated-service profile skips，Node 19 passed；真实 XVG 的 11 点本地重放、网页与离线报告历史筛选、并发事件及重建通过。身份只覆盖已登记输入与设置，不证明输入输出匹配或科学资格。未安装注册项目 MCP。
+
 ## TASK-0292 VASP与Gaussian作业状态和失败说明
 
 | Task ID | Objective | Owner | Status | Level | Required reading and verification |

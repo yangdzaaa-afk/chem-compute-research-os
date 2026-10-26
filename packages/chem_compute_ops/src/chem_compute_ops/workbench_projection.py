@@ -75,6 +75,7 @@ class WorkbenchEnergyPoint(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     task_ids: list[str] = Field(default_factory=list)
+    calculation_id: str | None = None
     point_id: str = Field(min_length=1)
     label: str = Field(min_length=1)
     order: int = Field(ge=0)
@@ -102,6 +103,7 @@ class WorkbenchFigurePoint(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     task_ids: list[str] = Field(default_factory=list)
+    calculation_id: str | None = None
     point_id: str = Field(min_length=1)
     x: float | str
     y: float | None = None
@@ -117,6 +119,7 @@ class WorkbenchFigureSeries(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     task_ids: list[str] = Field(default_factory=list)
+    calculation_id: str | None = None
     series_id: str = Field(min_length=1)
     label: str = Field(min_length=1)
     color: str | None = None
@@ -127,6 +130,7 @@ class WorkbenchFigure(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     task_ids: list[str] = Field(default_factory=list)
+    calculation_id: str | None = None
     figure_id: str = Field(min_length=1)
     figure_type: str = Field(min_length=1)
     chart_type: str = Field(min_length=1)
@@ -167,6 +171,9 @@ class WorkbenchTask(BaseModel):
     total: int = Field(default=0, ge=0)
     needs_attention: bool = False
     current_run_id: str | None = None
+    current_calculation_id: str | None = None
+    current_event_recorded_at_ns: int = 0
+    result_history: list[WorkbenchResultNote] = Field(default_factory=list)
     stages: list[WorkbenchStage] = Field(default_factory=list)
 
 
@@ -174,6 +181,7 @@ class WorkbenchStructure(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     task_ids: list[str] = Field(default_factory=list)
+    calculation_id: str | None = None
     structure_id: str = Field(min_length=1)
     label: str = Field(min_length=1)
     format: str = Field(min_length=1)
@@ -293,6 +301,8 @@ def rebuild_project_projection_from_authority(
                 "job_ids": list(payload.get("job_ids") or [])[:32],
                 "submission_uncertain": bool(payload.get("submission_uncertain")),
                 "scheduler_terminal_confirmed": bool(payload.get("scheduler_terminal_confirmed")),
+                "calculation_id": payload.get("calculation_id"),
+                "task_event_recorded_at_ns": payload.get("event_recorded_at_ns", 0),
                 "run_id": _safe_reference(
                     f"authority:{task_id}:r{authority.get('revision', 0)}"
                     if isinstance(authority, Mapping)
@@ -307,6 +317,13 @@ def rebuild_project_projection_from_authority(
                 result=result,
             )
             rebuilt = merge_workbench_projection(rebuilt, update)
+        for task in rebuilt.tasks:
+            prior = next((item for item in current.tasks if item.task_id == task.task_id), None)
+            if prior:
+                task.result_history = [
+                    *prior.result_history,
+                    *(stage.result_note for stage in prior.stages if stage.result_note),
+                ][-32:]
         rebuilt.projection_state = "live" if authority_records else "unspecified"
         rebuilt.stale = False
         for field in (
@@ -368,6 +385,11 @@ def _operation_projection_update(
     if status in {"blocked", "failed"} and not blockers:
         blockers = [f"project_operation_{status}"]
     source_id = _source_id(result, safe_engine, safe_task, safe_action)
+    calculation_id = result.get("calculation_id")
+    if not isinstance(calculation_id, str) or not re.fullmatch(
+        r"calculation\.[a-f0-9]{64}", calculation_id
+    ):
+        calculation_id = None
     recorded_at = _utc_now()
     result_note = (
         build_result_note(
@@ -390,6 +412,8 @@ def _operation_projection_update(
         if safe_action == "status" and status in {"failed", "cancelled", "unknown", "blocked"}
         else None
     )
+    if result_note is not None:
+        result_note.calculation_id = calculation_id
     stage = WorkbenchStage(
         stage_id=stage_key,
         label=_action_label(safe_action),
@@ -401,6 +425,30 @@ def _operation_projection_update(
         result_note=result_note,
     )
     prior_task = next((item for item in current.tasks if item.task_id == task_key), None)
+    current_calculation_id = (
+        result.get("current_calculation_id")
+        if "current_calculation_id" in result
+        else calculation_id
+        if "calculation_id" in result
+        else prior_task.current_calculation_id
+        if prior_task
+        else None
+    )
+    if not isinstance(current_calculation_id, str) or not re.fullmatch(
+        r"calculation\.[a-f0-9]{64}", current_calculation_id
+    ):
+        current_calculation_id = None
+    history = list(prior_task.result_history) if prior_task else []
+    if prior_task:
+        for prior_stage in prior_task.stages:
+            note = prior_stage.result_note
+            if (
+                note
+                and note.calculation_id
+                and note.calculation_id != current_calculation_id
+                and note not in history
+            ):
+                history.append(note)
     prior_stages = list(prior_task.stages) if prior_task else []
     stages = _replace_by_id(prior_stages, stage, "stage_id")
     current_run_id = (
@@ -419,17 +467,42 @@ def _operation_projection_update(
         or (item.result_note is not None and item.result_note.state == "review")
         for item in stages
         if not (
-            item.result_note and current_run_id and item.result_note.source_id != current_run_id
+            item.result_note
+            and (
+                (
+                    current_calculation_id
+                    and item.result_note.calculation_id
+                    and item.result_note.calculation_id != current_calculation_id
+                )
+                or (
+                    not current_calculation_id
+                    and current_run_id
+                    and item.result_note.source_id != current_run_id
+                )
+            )
         )
     )
     task = WorkbenchTask(
         task_id=task_key,
         title=f"{safe_engine.upper()} · {safe_task}",
-        status=status,
+        status=_project_status(result.get("current_status"))
+        if "current_status" in result
+        else status,
         completed=sum(item.completed for item in stages),
         total=sum(item.total for item in stages),
         needs_attention=needs_attention,
         current_run_id=current_run_id,
+        current_calculation_id=current_calculation_id,
+        current_event_recorded_at_ns=(
+            result["current_event_recorded_at_ns"]
+            if type(result.get("current_event_recorded_at_ns")) is int
+            else result["task_event_recorded_at_ns"]
+            if type(result.get("task_event_recorded_at_ns")) is int
+            else prior_task.current_event_recorded_at_ns
+            if prior_task
+            else 0
+        ),
+        result_history=history[-32:],
         stages=stages,
     )
     raw_results = [
@@ -476,6 +549,7 @@ def _operation_projection_update(
     )
     for row in raw_results:
         row["task_ids"] = [task_key]
+        row["calculation_id"] = calculation_id
     figures = _numeric_figures(
         engine=safe_engine,
         task_id=safe_task,
@@ -490,6 +564,14 @@ def _operation_projection_update(
         source_id=source_id,
         result=result,
     )
+    for figure in figures:
+        figure.calculation_id = calculation_id
+        for series in figure.series:
+            series.calculation_id = calculation_id
+            for point in series.points:
+                point.calculation_id = calculation_id
+    for point in energy_path:
+        point.calculation_id = calculation_id
     refs: list[WorkbenchReference] = []
     if source_id:
         refs.append(WorkbenchReference(ref_id=source_id, ref_type="run"))
@@ -909,8 +991,13 @@ def _free_energy_points(
         return []
     if not isinstance(reference, str) or not reference.strip():
         return []
-    point_id = _stable_id(f"free-energy:{task_id}:{source_id}")
-    order = max((point.order for point in current.energy_path), default=-1) + 1
+    point_id = _stable_id(f"free-energy:{task_id}:{reference}")
+    prior = next((point for point in current.energy_path if point.point_id == point_id), None)
+    order = (
+        prior.order
+        if prior
+        else max((point.order for point in current.energy_path), default=-1) + 1
+    )
     return [
         WorkbenchEnergyPoint(
             task_ids=[task_key],
@@ -1230,13 +1317,19 @@ def merge_workbench_projection(
     ):
         if field_name in update_model.model_fields_set:
             setattr(merged, field_name, getattr(update_model, field_name))
-    merged.tasks = _merge_by_id(current_model.tasks, update_model.tasks, "task_id")
-    merged.structures = _merge_by_id(
+    tasks = {task.task_id: task for task in current_model.tasks}
+    for task in update_model.tasks:
+        prior = tasks.get(task.task_id)
+        if prior and task.current_event_recorded_at_ns < prior.current_event_recorded_at_ns:
+            continue
+        tasks[task.task_id] = task
+    merged.tasks = list(tasks.values())
+    merged.structures = _merge_versioned(
         current_model.structures,
         update_model.structures,
         "structure_id",
     )
-    merged.energy_path = _merge_by_id(
+    merged.energy_path = _merge_versioned(
         current_model.energy_path,
         update_model.energy_path,
         "point_id",
@@ -1283,10 +1376,23 @@ def _merge_raw_results(
         result_id = result.get("result_id")
         if not isinstance(result_id, str) or not result_id:
             continue
+        prior = by_id.get(result_id)
+        if (
+            prior
+            and prior.get("calculation_id") != result.get("calculation_id")
+            and result.get("type")
+            not in {"operation_status", "scheduler_job_status", "warning", "blocker"}
+        ):
+            archive_id = _versioned_id(result_id, prior.get("calculation_id"))
+            by_id[archive_id] = {**prior, "result_id": archive_id}
+            if archive_id not in order:
+                order.append(archive_id)
         if result_id not in by_id:
             order.append(result_id)
         by_id[result_id] = dict(result)
-    return [by_id[result_id] for result_id in order[-_MAX_RAW_RESULTS:]]
+        duplicate = _versioned_id(result_id, result.get("calculation_id"))
+        by_id.pop(duplicate, None)
+    return [by_id[result_id] for result_id in order if result_id in by_id][-_MAX_RAW_RESULTS:]
 
 
 def _merge_energy_series(
@@ -1299,7 +1405,7 @@ def _merge_energy_series(
         if series.series_id in by_id:
             prior = by_id[series.series_id]
             series = series.model_copy(
-                update={"points": _merge_by_id(prior.points, series.points, "point_id")}
+                update={"points": _merge_versioned(prior.points, series.points, "point_id")}
             )
         else:
             order.append(series.series_id)
@@ -1314,15 +1420,41 @@ def _merge_figures(
     by_id = {figure.figure_id: figure for figure in current}
     order = [figure.figure_id for figure in current]
     for figure in update:
+        prior = by_id.get(figure.figure_id)
+        changed = prior is not None and prior.calculation_id != figure.calculation_id
+        if changed:
+            archive_id = _versioned_id(figure.figure_id, prior.calculation_id)
+            by_id[archive_id] = prior.model_copy(update={"figure_id": archive_id})
+            if archive_id not in order:
+                order.append(archive_id)
         if figure.figure_id not in by_id:
             order.append(figure.figure_id)
-        elif figure.point_update != "replace":
+        elif not changed and figure.point_update != "replace":
             prior = by_id[figure.figure_id]
             figure = figure.model_copy(
                 update={"series": _merge_figure_series(prior.series, figure.series)}
             )
         by_id[figure.figure_id] = figure
-    return [by_id[figure_id] for figure_id in order]
+        by_id.pop(_versioned_id(figure.figure_id, figure.calculation_id), None)
+    return [by_id[figure_id] for figure_id in order if figure_id in by_id]
+
+
+def _versioned_id(item_id: str, calculation_id: str | None) -> str:
+    return item_id + ".history." + hashlib.sha256(str(calculation_id).encode()).hexdigest()[:16]
+
+
+def _merge_versioned(current, update, field_name):
+    """Retain a displaced data version without assigning it the new identity."""
+    by_id = {getattr(item, field_name): item for item in current}
+    for item in update:
+        key = getattr(item, field_name)
+        prior = by_id.get(key)
+        if prior is not None and prior.calculation_id != item.calculation_id:
+            archived = _versioned_id(key, prior.calculation_id)
+            by_id[archived] = prior.model_copy(update={field_name: archived})
+        by_id[key] = item
+        by_id.pop(_versioned_id(key, item.calculation_id), None)
+    return list(by_id.values())
 
 
 def _merge_figure_series(
@@ -1334,7 +1466,7 @@ def _merge_figure_series(
         if series.series_id in by_id:
             prior = by_id[series.series_id]
             series = series.model_copy(
-                update={"points": _merge_by_id(prior.points, series.points, "point_id")}
+                update={"points": _merge_versioned(prior.points, series.points, "point_id")}
             )
         else:
             order.append(series.series_id)

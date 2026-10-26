@@ -40,6 +40,83 @@ def seed(args, *, job=True):
     return args
 
 
+def test_calculation_identity_survives_operations_and_changes_with_recorded_inputs(project):
+    _, args, _ = project
+    from project_tasks import latest_task, read_task_authority, save_task_event
+
+    args = seed(args)
+    first = latest_task(args)["calculation_id"]
+    save_task_event(args, action="status", result={"status": "running", "run_id": "query.2"})
+    assert latest_task(args)["calculation_id"] == first
+    assert read_task_authority(args)["payload"]["calculation_id"] == first
+    save_task_event(args, action="analyze", result={"status": "ok", "job_id": "124"})
+    second = latest_task(args)["calculation_id"]
+    assert second != first
+    save_task_event(
+        args,
+        action="prepare",
+        result={"status": "ok", "input_identity": {"INCAR": {"sha256": "b" * 64, "bytes": 1}}},
+    )
+    third = latest_task(args)["calculation_id"]
+    assert third not in {first, second}
+    save_task_event(
+        {**args, "parameters": {"ENCUT": 520}}, action="prepare", result={"status": "ok"}
+    )
+    assert latest_task(args)["calculation_id"] != third
+
+
+def test_projection_binds_exact_saved_event_even_if_a_later_call_finishes(project, monkeypatch):
+    _, args, _ = project
+    import project_tasks
+
+    args = seed(args)
+    original = project_tasks.save_task_event
+    saved = []
+
+    def interleaved(values, *, action, result, **kwargs):
+        path = original(values, action=action, result=result, **kwargs)
+        saved.append(json.loads(Path(path).read_text())["calculation_id"])
+        original(values, action="status", result={"status": "running", "job_id": "999"})
+        return path
+
+    monkeypatch.setattr(project_tasks, "save_task_event", interleaved)
+
+    @project_tasks.project_task_call
+    def fake_project_analyze(values):
+        return {"status": "ok", "run_id": "analysis.1"}
+
+    result = fake_project_analyze({**args, "execute": True})
+    assert result["calculation_id"] == saved[0]
+    assert result["calculation_id"] != project_tasks.latest_task(args)["calculation_id"]
+    projection = json.loads(
+        (Path(args["project_root"]) / ".chem-compute/workbench/projection.json").read_text()
+    )
+    assert (
+        projection["tasks"][0]["current_calculation_id"]
+        == project_tasks.latest_task(args)["calculation_id"]
+    )
+    row = next(row for row in projection["raw_results"] if row["type"] == "operation_status")
+    assert row["calculation_id"] == saved[0]
+
+
+def test_inflight_analysis_cannot_inherit_a_concurrent_new_job(project):
+    _, args, _ = project
+    from project_tasks import latest_task, project_task_call, save_task_event
+
+    args = seed(args)
+
+    @project_task_call
+    def fake_project_analyze(values):
+        save_task_event(values, action="submit", result={"status": "submitted", "job_id": "999"})
+        return {"status": "ok", "analysis_result": {"energy_ev": -10}}
+
+    result = fake_project_analyze({**args, "execute": True})
+    assert result["recording_error"] == "task_context_changed_during_operation"
+    assert result["workbench_projection_error"] == "task_record_not_committed"
+    assert "calculation_id" not in result
+    assert latest_task(args)["job_ids"] == ["999"]
+
+
 def test_new_session_status_restores_engine_target_job_and_input_context(project, monkeypatch):
     server, args, _ = project
     args = seed(args)

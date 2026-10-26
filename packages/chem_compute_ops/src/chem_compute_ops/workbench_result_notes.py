@@ -21,6 +21,7 @@ class WorkbenchResultNote(BaseModel):
     next_actions: list[str] = Field(default_factory=list)
     diagnostics: list[WorkbenchDiagnostic] = Field(default_factory=list)
     source_id: str
+    calculation_id: str | None = None
     recorded_at: str
     use_limit: str = "可查看输出和阶段趋势; 正式科学结论仍需按计算目的核查方法、参考态与证据。"
 

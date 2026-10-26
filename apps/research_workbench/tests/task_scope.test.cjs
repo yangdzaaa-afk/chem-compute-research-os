@@ -51,6 +51,42 @@ const projection = {
   ],
 };
 
+test("calculation identity survives changing operation sources; absent binding is unknown", () => {
+  const task = { current_run_id: "query.2", current_calculation_id: "a", stages: [{ result_note: { source_id: "analyze.1", calculation_id: "a" } }] };
+  assert.equal(scope.resultNote(task).bound, true);
+  assert.equal(scope.resultNote(task).historical, false);
+  assert.equal(scope.resultNote({ ...task, current_calculation_id: "b" }).historical, true);
+  assert.equal(scope.resultNote({ ...task, current_calculation_id: null }).bound, false);
+});
+
+test("current, unknown and historical curves retain gaps and do not join across versions", () => {
+  const p = { tasks: [{ task_id: "a", current_calculation_id: "new" }], energy_path: [
+    { point_id: "one", task_ids: ["a"], calculation_id: "new", order: 0, relative_energy: 0 },
+    { point_id: "two", task_ids: ["a"], calculation_id: "old", order: 1, relative_energy: 1 },
+    { point_id: "three", task_ids: ["a"], calculation_id: "new", order: 2, relative_energy: 2 },
+    { point_id: "four", task_ids: ["a"], order: 3, relative_energy: 3 },
+  ], raw_results: [{ task_ids: ["a"], calculation_id: "old", type: "energy" }], figures: [] };
+  const current = scope.selectResultVersion(p);
+  assert.deepEqual(current.energy_series.find(s => s.series_id.endsWith(":current")).points.map(p => p.relative_energy), [0, null, 2, null]);
+  assert.deepEqual(current.energy_series.find(s => s.series_id.endsWith(":unknown")).points.map(p => p.relative_energy), [null, null, null, 3]);
+  assert.equal(current.raw_results.length, 0);
+  const history = scope.selectResultVersion(p, "history");
+  assert.deepEqual(history.energy_series[0].points.map(p => p.relative_energy), [null, 1, null, null]);
+  assert.equal(history.raw_results[0].result_version, "historical");
+  assert.equal(p.energy_path[1].relative_energy, 1);
+});
+
+test("shared figures evaluate per-point task and calculation bindings", () => {
+  const p = { tasks: [{ task_id: "a", current_calculation_id: "a1" }, { task_id: "b", current_calculation_id: "b2" }], figures: [{ figure_id: "mixed", series: [{ series_id: "s", label: "s", points: [
+    { point_id: "a", task_ids: ["a"], calculation_id: "a1", x: 0, y: 1 },
+    { point_id: "b", task_ids: ["b"], calculation_id: "b1", x: 1, y: 2 },
+  ] }] }] };
+  const selected = scope.selectResultVersion(scope.selectProjection(p, "a"));
+  assert.deepEqual(selected.figures[0].series[0].points.map(p => p.y), [1]);
+  assert.equal(scope.selectResultVersion(scope.selectProjection(p, "b")).figures.length, 0);
+  assert.equal(scope.selectResultVersion(scope.selectProjection(p, "b"), "history").figures[0].series[0].points[0].y, 2);
+});
+
 test("a task includes only bound results, shared points and referenced structures", () => {
   const selected = scope.selectProjection(projection, "a");
   assert.deepEqual(selected.raw_results.map(item => item.result_id), ["ra"]);

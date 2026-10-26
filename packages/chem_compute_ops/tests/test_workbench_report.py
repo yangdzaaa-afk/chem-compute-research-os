@@ -144,6 +144,24 @@ def test_report_refuses_nonresult_projection(tmp_path: Path, state: str) -> None
         build_workbench_report(ProjectionFileStore(path).read(), static_root=STATIC)
 
 
+def test_report_keeps_current_and_historical_bindings_in_snapshot_and_csv(tmp_path):
+    from chem_compute_ops.workbench_report import build_workbench_report
+
+    path = _source(tmp_path)
+    payload = json.loads(path.read_text())
+    payload["tasks"][0]["current_calculation_id"] = "calculation.new"
+    payload["figures"][0]["calculation_id"] = "calculation.old"
+    payload["energy_path"][0]["calculation_id"] = "calculation.new"
+    path.write_text(json.dumps(payload))
+    report = build_workbench_report(ProjectionFileStore(path).read(), static_root=STATIC)
+    snapshot = _embedded(report)
+    assert snapshot["projection"]["tasks"][0]["current_calculation_id"] == "calculation.new"
+    assert snapshot["projection"]["figures"][0]["calculation_id"] == "calculation.old"
+    assert _csv(report, "figure-data.csv")[0]["calculation_id"] == "calculation.old"
+    assert _csv(report, "figure-data.csv")[-1]["calculation_id"] == "calculation.new"
+    assert b'id="result-version"' in report
+
+
 def test_report_rejects_nonfinite_data_before_output(tmp_path: Path) -> None:
     from chem_compute_ops.workbench_report import export_workbench_report
 

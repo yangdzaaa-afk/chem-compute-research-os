@@ -10,6 +10,7 @@ import re
 import time
 import uuid
 from contextlib import suppress
+from copy import deepcopy
 from datetime import UTC, datetime
 from functools import wraps
 from pathlib import Path
@@ -56,6 +57,46 @@ CONTEXT_FIELDS = (
 IDENTITY_FIELDS = ("engine", "target", "remote_workdir")
 TASK_AUTHORITY_SCHEMA = "chem_compute.daily-task-authority.v1"
 TASK_AUTHORITY_SCOPE = "daily_task"
+
+
+def _calculation_id(record: JsonDict) -> str | None:
+    """Derive a display reference from recorded computation facts, never a call ID."""
+    context = record.get("context") or {}
+    inputs = _authority_payload(record)["input_identity"]
+    jobs = sorted({str(value) for value in record.get("job_ids", [])})
+    if not jobs and not inputs:
+        return None
+    identity = {
+        "version": "chem.compute.calculation-identity.v1",
+        "project": record.get("project_root_sha256"),
+        "task": record.get("task_id"),
+        "context": {
+            key: context[key]
+            for key in (
+                "engine",
+                "backend",
+                "target",
+                "task_family",
+                "input_file",
+                "tpr_path",
+                "deffnm",
+                "parameters",
+                "scientific_spec",
+                "module",
+                "executable",
+                "restart_identity",
+                "electronic_restart_mode",
+            )
+            if key in context
+        },
+        "directory": context.get("remote_workdir") or context.get("workdir"),
+        "jobs": jobs,
+        "inputs": inputs,
+    }
+    digest = hashlib.sha256(
+        json.dumps(identity, sort_keys=True, ensure_ascii=True, allow_nan=False).encode("utf-8")
+    ).hexdigest()
+    return "calculation." + digest
 
 
 def _task_authority_database(arguments: JsonDict) -> Path:
@@ -123,6 +164,7 @@ def _authority_payload(record: JsonDict) -> JsonDict:
         "scheduler_terminal_confirmed": bool(record.get("scheduler_terminal_confirmed")),
         "submission_uncertain": bool(record.get("submission_uncertain")),
         "input_identity": identity,
+        "calculation_id": record.get("calculation_id"),
     }
 
 
@@ -288,12 +330,18 @@ def _read_task_record(
     return record
 
 
-def save_task_event(arguments: JsonDict, *, action: str, result: JsonDict) -> str:
+def save_task_event(
+    arguments: JsonDict, *, action: str, result: JsonDict, expected_record: JsonDict | None = None
+) -> str:
     from chem_compute_ops._file_lock import project_file_lock
 
     directory, _project = task_directory(arguments)
     directory.mkdir(parents=True, exist_ok=True)
     with project_file_lock(directory / "events"):
+        if expected_record is not None:
+            latest = latest_task(arguments) or {}
+            if _calculation_id(latest) != _calculation_id(expected_record):
+                raise ValueError("task_context_changed_during_operation")
         return _save_task_event_locked(arguments, action=action, result=result)
 
 
@@ -315,7 +363,7 @@ def _save_task_event_locked(arguments: JsonDict, *, action: str, result: JsonDic
     job_ids = result.get("job_ids") or (
         [str(result["job_id"])] if result.get("job_id") else previous.get("job_ids", [])
     )
-    identity = result.get("input_identity") or previous.get("input_identity", {})
+    identity = deepcopy(result.get("input_identity") or previous.get("input_identity", {}))
     # Copy trusted engine snapshots into the durable task record directory.
     for name, details in identity.items():
         snapshot = details.get("snapshot_path")
@@ -392,6 +440,7 @@ def _save_task_event_locked(arguments: JsonDict, *, action: str, result: JsonDic
                         else {}
                     ),
                 }
+    record["calculation_id"] = _calculation_id(record)
     path = directory / f"{record['recorded_at_ns']:020d}-{record['event_id']}.json"
     event_bytes = json.dumps(record, ensure_ascii=False, allow_nan=False).encode("utf-8")
     with path.open("xb") as handle:
@@ -429,6 +478,8 @@ def project_task_call(handler):
         action = handler.__name__.rsplit("_", 1)[-1]
 
         def finish(call_arguments, result):
+            if result.get("recording_error"):
+                return {**result, "workbench_projection_error": "task_record_not_committed"}
             return _record_workbench_projection(
                 call_arguments,
                 action=action,
@@ -490,6 +541,9 @@ def project_task_call(handler):
                 {"status": "blocked", "blockers": ["project_operation_interrupted"]},
             )
             raise
+        # Only our exact committed event may supply the calculation binding.
+        # Engine output or a later concurrent latest-task record is not that event.
+        result.pop("calculation_id", None)
         if execute:
             outcome = dict(result)
             if action == "submit":
@@ -507,8 +561,18 @@ def project_task_call(handler):
                     reservation.unlink(missing_ok=True)
             try:
                 result["task_record_path"] = save_task_event(
-                    hydrated, action=action, result=outcome
+                    hydrated,
+                    action=action,
+                    result=outcome,
+                    expected_record=(record or {})
+                    if action in {"status", "collect", "analyze"}
+                    else None,
                 )
+                saved = _read_task_record(
+                    Path(result["task_record_path"]), Path(hydrated["project_root"]).resolve()
+                )
+                result["calculation_id"] = _calculation_id(saved)
+                result["task_event_recorded_at_ns"] = saved["recorded_at_ns"]
             except (ValueError, OSError) as exc:
                 result["recording_error"] = str(exc)
                 result["retry_permitted"] = False
@@ -531,12 +595,22 @@ def _record_workbench_projection(arguments: JsonDict, *, action: str, result: Js
     try:
         from chem_compute_ops.workbench_projection import record_project_operation_result
 
+        projection_result = dict(output)
+        if type(output.get("task_event_recorded_at_ns")) is int:
+            authority = read_task_authority(arguments)
+            latest = authority["payload"] if authority else {}
+            if latest.get("event_recorded_at_ns", 0) > output["task_event_recorded_at_ns"]:
+                projection_result.update(
+                    current_calculation_id=latest.get("calculation_id"),
+                    current_event_recorded_at_ns=latest["event_recorded_at_ns"],
+                    current_status=latest.get("status"),
+                )
         record_project_operation_result(
             project_root=project_root,
             task_id=task_id,
             engine=engine,
             action=action,
-            result=output,
+            result=projection_result,
         )
     except Exception as exc:
         error = str(exc)

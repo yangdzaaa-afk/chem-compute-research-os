@@ -1,5 +1,11 @@
 # Capability Registry
 
+## TASK-0293 — 已登记计算版本的结果展示边界
+
+`capability.ops.workbench_result_projection` 继续保持候选及受限集成验证；新增TEST-0894证明同一计算的操作身份分离、按确切事件关联、权威重建、历史数据保留与新旧曲线隔离。网页、离线报告及CSV共享计算来源标识，未绑定旧数据明确待核查。
+
+已验证的是当前源码对既有真实XVG的本地重放和明确版本切换测试。未新增科学、共享生产或长期监控晋升；任意文件/软件环境漂移、完整输入输出一致性、长期归档与科学资格仍不由此保证。
+
 ## TASK-0292 bounded quantum status update / 2026-10-26
 
 TEST-0893 extends truthful workbench status and fixed failure explanations to VASP/Gaussian using current monitor/accounting evidence. Exact allocation identity, unique records, coherent terminal/exit facts, mixed-job aggregation and historical Gaussian fallback are validated. Existing isolated VASP completion and Gaussian failure/completion were observed; Gaussian input-parse symptom reaches the workbench/report. VASP failure logs are fixture/local-reader evidence this round. Task-directory logs are not independently bound to a job; root-cause determination, automatic retry, full-engine scientific qualification and production promotion remain open. No capability maturity is promoted.

@@ -1,5 +1,27 @@
 # Interface Registry
 
+## TASK-0293 calculation identity and currentness
+
+Additive optional fields on existing v1 task authority/project results/projection:
+`calculation_id` is `calculation.<64 lower-case SHA256>` derived from the exact
+saved task event's project/task, engine/backend/target, calculation directory,
+job IDs, retained input digests and explicit scientific settings. `run_id`
+continues to identify an operation. No jobs or input digests means no binding.
+New records persist the derived ID in existing authority; old events are not
+retroactively asserted hash-bound. Status/collect/analyze refuse recording when
+the in-flight calculation context changes. A newer authority may supply current
+task identity/status without rebinding the older operation's data. Event times
+guard projection task replacement; they are same-host task-event ordering only.
+
+Tasks expose `current_calculation_id`, `current_event_recorded_at_ns`, and bounded
+`result_history`; notes, figures/series/points, energy points, structures and raw
+result rows can retain `calculation_id`. Different calculation versions archive
+displaced data and do not merge figure points. Rebuild retains note bindings.
+Current/unknown/history filtering is presentation-only, preserves curve gaps and
+is reused in offline HTML; figure CSV includes the binding. No background file
+watching, environment-drift detection, method/output consistency proof,
+scientific promotion, new state authority or execution permission is implied.
+
 ## TASK-0292 quantum status observation
 
 The existing project status facade for VASP/Gaussian now returns the observed

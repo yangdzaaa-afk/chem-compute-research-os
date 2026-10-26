@@ -111,6 +111,7 @@ const statusLabels = {
 const state = {
   projection: sampleProjection,
   selectedTask: null,
+  resultVersion: "current",
   selectedStructure: null,
   expandedTasks: new Set(),
   view: sampleProjection,
@@ -171,8 +172,8 @@ function renderResultNotes() {
   host.dataset.scope = state.selectedTask || "";
   const tasks = state.projection.tasks.filter(task => !state.selectedTask || task.task_id === state.selectedTask);
   host.innerHTML = tasks.map(task => {
-    const { note, bound, historical } = WorkbenchTaskScope.resultNote(task);
-    const summary = historical ? "新一轮计算尚未分析；下方保留上次结果" : note?.summary || "尚无结果检查记录";
+    const { note, bound, historical } = WorkbenchTaskScope.resultNote(task, state.resultVersion);
+    const summary = historical ? (state.resultVersion === "history" ? `历史检查：${note.summary}` : "新一轮计算尚未分析；下方保留上次结果") : note?.summary || "尚无结果检查记录";
     const findings = note?.findings || ["操作状态只说明当前进度；结果到达并完成解析后显示检查证据。"];
     const described = new Set((note?.diagnostics || []).map(item => item.code));
     const diagnostics = [...new Set((task.stages || []).flatMap(stage => [...(stage.blockers || []), ...(stage.warnings || [])]))].filter(code => !described.has(code));
@@ -431,7 +432,7 @@ function renderScientificFigures() {
     card.querySelector("h3").textContent = figure.title;
     card.querySelector(".badge").textContent = `${figure.series.length} 组数据`;
     card.querySelector(".figure-chart").setAttribute("aria-label", figure.title);
-    card.querySelector("figcaption").innerHTML = `${escapeHtml(figure.data_note || "")}${figure.source_ref ? ` · 图源 ${escapeHtml(figure.source_ref.ref_id)}` : ""}<span class="figure-point-source"></span>`;
+    card.querySelector("figcaption").innerHTML = `${escapeHtml(figure.version_note || "")} · ${escapeHtml(figure.data_note || "")}${figure.source_ref ? ` · 图源 ${escapeHtml(figure.source_ref.ref_id)}` : ""}<span class="figure-point-source"></span>`;
     gallery.appendChild(card);
   }
 
@@ -522,7 +523,7 @@ function selectStructure(structureId) {
   }
   state.selectedStructure = structureId;
   byId("structure-label").textContent = structure.label;
-  byId("structure-meta").textContent = `${structure.format.toUpperCase()} · ${structure.structure_id} · 点击结果可回溯来源`;
+  byId("structure-meta").textContent = `${structure.format.toUpperCase()} · ${structure.structure_id} · ${WorkbenchTaskScope.versionLabel(structure.result_version)} · 点击结果可回溯来源`;
   const signature = JSON.stringify([structure.structure_id, structure.format, structure.data]);
   if (signature === state.structureSignature) return;
   state.structureSignature = signature;
@@ -542,7 +543,7 @@ function renderResults() {
   const results = WorkbenchTaskScope.resultRows(state.view);
   const structureByCalculation = new Map(state.view.energy_series?.flatMap(series => series.points) .filter(point => point.calculation_ref && point.structure_ref).map(point => [point.calculation_ref.ref_id, point.structure_ref.ref_id]) || []);
   byId("result-table").innerHTML = results.length
-    ? results.map(result => `<tr class="result-row" data-structure="${escapeHtml(structureByCalculation.get(result.source) || "")}"><td>${escapeHtml(result.label)}</td><td>${escapeHtml(({ operation_status: "操作记录", scheduler_job_status: "作业状态", energy_ev: "计算能量", last_scf_energy_hartree: "SCF 总能量", max_force_ev_per_ang: "最大受力", diffusion_coefficient: "扩散系数" })[result.type] || result.type)}</td><td class="state-${escapeHtml(result.status)}">${escapeHtml(result.type === "operation_status" ? "已记录" : statusLabel(result.status))}</td><td>${escapeHtml(result.value ?? "等待")}</td><td>${escapeHtml(result.source)}</td></tr>`).join("")
+    ? results.map(result => `<tr class="result-row" data-structure="${escapeHtml(structureByCalculation.get(result.source) || "")}"><td>${escapeHtml(result.label)}</td><td>${escapeHtml(({ operation_status: "操作记录", scheduler_job_status: "作业状态", energy_ev: "计算能量", last_scf_energy_hartree: "SCF 总能量", max_force_ev_per_ang: "最大受力", diffusion_coefficient: "扩散系数" })[result.type] || result.type)}</td><td class="state-${escapeHtml(result.status)}">${escapeHtml(result.type === "operation_status" ? "已记录" : statusLabel(result.status))}</td><td>${escapeHtml(result.value ?? "等待")}</td><td>${escapeHtml(result.source)}${["operation_status", "scheduler_job_status"].includes(result.type) ? "" : `<br><small>${escapeHtml(WorkbenchTaskScope.versionLabel(result.result_version))}</small>`}</td></tr>`).join("")
     : '<tr><td colspan="5" class="empty-state">暂时没有结果，后续结果到达后会增量显示。</td></tr>';
   byId("result-table").querySelectorAll("tr[data-structure]").forEach(row => row.addEventListener("click", () => row.dataset.structure && selectStructure(row.dataset.structure)));
 }
@@ -550,7 +551,8 @@ function renderResults() {
 function render() {
   const projection = state.projection;
   byId("save-report").hidden = Boolean(state.reportMode || !state.serviceMode || ["demo", "unavailable"].includes(projection.projection_state));
-  state.view = WorkbenchTaskScope.selectProjection(projection, state.selectedTask);
+  state.view = WorkbenchTaskScope.selectResultVersion(WorkbenchTaskScope.selectProjection(projection, state.selectedTask), state.resultVersion);
+  byId("energy-version-note").textContent = `${state.resultVersion === "history" ? "历史结果；按计算来源分别绘制。" : "当前与来源待核查；两类数据分别绘制。"} `;
   const task = projection.tasks.find(item => item.task_id === state.selectedTask);
   byId("view-scope").textContent = task ? task.title : "全部任务";
   byId("all-tasks").setAttribute("aria-pressed", String(!state.selectedTask));
@@ -591,6 +593,7 @@ function render() {
 byId("all-tasks").addEventListener("click", () => { state.selectedTask = null; render(); });
 
 byId("show-results").addEventListener("click", () => byId("result-table").closest(".results-panel").scrollIntoView({ behavior: "smooth" }));
+byId("result-version").addEventListener("change", event => { state.resultVersion = event.target.value; render(); });
 
 async function loadProjection({ serviceMode = state.serviceMode } = {}) {
   const sequence = ++state.loadSequence;

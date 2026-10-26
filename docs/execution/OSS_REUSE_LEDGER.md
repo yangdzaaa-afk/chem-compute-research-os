@@ -1,5 +1,23 @@
 # OSS Reuse Ledger
 
+### TASK-0293 — calculation identity and historical presentation
+
+Search (2026-10-26): `AiiDA process caching calculation hash inputs provenance
+node identity immutable inputs`; read official
+https://aiida.readthedocs.io/projects/aiida-core/en/stable/topics/provenance/caching.html .
+Input content identity is distinct from operation/process identity. Selected
+existing daily-task event authority, retained input hashes, canonical JSON/SHA256,
+Pydantic projection merge and fixed task-scope/report renderer. AiiDA is a
+behavior reference only; adopting a second workflow/database framework would
+duplicate current authority. No upstream code copied, dependency added or legacy
+source inspected; existing Python PSF and project dependencies retained.
+Owner: tools task glue and ops presentation. Verify exact-event binding,
+restart reconstruction, version isolation, current/unknown/history display,
+multi-task curve gaps and offline report. Identity covers recorded inputs and
+settings, not background detection of arbitrary file/environment changes.
+Validated by TEST-0894: exact-event binding, concurrency refusal, authority rebuild,
+versioned curves, live-page/offline-report history and real-output local replay.
+
 ### TASK-0292 — quantum scheduler observations and failure explanations
 
 Search: `Slurm sacct JobIDRaw ExitCode COMPLETED CANCELLED job steps scontrol show job`.

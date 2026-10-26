@@ -34,12 +34,66 @@ const WorkbenchTaskScope = (() => {
     };
   }
 
-  function resultNote(task) {
-    const notes = (task.stages || []).map(stage => stage.result_note).filter(Boolean)
+  function resultNote(task, mode = "current") {
+    const notes = [...(task.result_history || []), ...(task.stages || []).map(stage => stage.result_note)].filter(Boolean)
       .sort((a, b) => (b.recorded_at || "").localeCompare(a.recorded_at || ""));
-    const note = notes[0] || null;
-    const bound = Boolean(note && task.current_run_id && note.source_id === task.current_run_id);
-    return { note, bound, historical: Boolean(note && task.current_run_id && !bound) };
+    const legacy = !Object.hasOwn(task, "current_calculation_id");
+    const matches = note => task.current_calculation_id
+      ? note.calculation_id === task.current_calculation_id
+      : Boolean(legacy && task.current_run_id && note.source_id === task.current_run_id);
+    const historical = note => task.current_calculation_id
+      ? Boolean(note.calculation_id && note.calculation_id !== task.current_calculation_id)
+      : Boolean(legacy && task.current_run_id && note.source_id !== task.current_run_id);
+    const note = notes.find(mode === "history" ? historical : matches) || (mode === "history" ? null : notes[0]) || null;
+    return { note, bound: Boolean(note && matches(note)), historical: Boolean(note && historical(note)) };
+  }
+
+  function currentness(item, projection, inherited = {}) {
+    const bound = owners(item, owners(inherited));
+    const calculation = item.calculation_id || inherited.calculation_id;
+    const tasks = bound.map(id => (projection.tasks || []).find(task => task.task_id === id));
+    if (!calculation || !tasks.length || tasks.some(task => !task?.current_calculation_id)) return "unknown";
+    const matches = tasks.map(task => task.current_calculation_id === calculation);
+    if (matches.every(Boolean)) return "current";
+    return matches.every(value => !value) ? "historical" : "unknown";
+  }
+
+  function versionLabel(version) {
+    return ({ current: "当前计算", historical: "历史结果", unknown: "来源待核查" })[version] || "来源待核查";
+  }
+
+  function selectResultVersion(projection, mode = "current") {
+    const allowed = version => mode === "history" ? version === "historical" : version !== "historical";
+    const annotate = (item, inherited = {}) => ({ ...item, result_version: currentness(item, projection, inherited) });
+    const rows = (items, status = false) => (items || []).map(item => annotate(item)).filter(item =>
+      status && ["operation_status", "scheduler_job_status", "warning", "blocker"].includes(item.type) ? mode !== "history" : allowed(item.result_version));
+    // Keep holes and split versions into separate traces; filtering alone would join across a missing state.
+    function seriesVersions(series, inherited = {}) {
+      const parent = { ...inherited, ...series, task_ids: owners(series, owners(inherited)), calculation_id: series.calculation_id || inherited.calculation_id };
+      const points = (series.points || []).map(point => annotate(point, parent));
+      const key = point => point.result_version === "historical" ? `historical:${point.calculation_id || parent.calculation_id}` : point.result_version;
+      const keys = [...new Set(points.filter(point => allowed(point.result_version)).map(key))];
+      return keys.map(group => {
+        const accepted = points.filter(point => key(point) === group);
+        const selected = new Map(accepted.map(point => [point.order ?? point.point_id, point]));
+        const seen = new Set();
+        const masked = points.flatMap(point => {
+          const id = point.order ?? point.point_id;
+          if (seen.has(id)) return [];
+          seen.add(id);
+          return [selected.get(id) || { ...point, y: null, energy: null, relative_energy: null, status: "pending", structure_ref: null }];
+        });
+        return { ...series, series_id: `${series.series_id}:${group}`, label: `${series.label} · ${versionLabel(accepted[0].result_version)}${group.startsWith("historical:") ? ` ${group.slice(-8)}` : ""}`, points: masked };
+      });
+    }
+    const energy_path = rows(projection.energy_path);
+    const energy_series = (projection.energy_series?.length ? projection.energy_series : [{ series_id: "default", label: "反应路径", points: projection.energy_path || [] }]).flatMap(series => seriesVersions(series));
+    const figures = (projection.figures || []).flatMap(figure => {
+      const series = (figure.series || []).flatMap(item => seriesVersions(item, figure));
+      const versions = [...new Set(series.flatMap(item => item.points.filter(point => point.y != null).map(point => point.result_version)))];
+      return series.length ? [{ ...figure, series, version_note: versions.map(versionLabel).join("；") || versionLabel(currentness(figure, projection)) }] : [];
+    });
+    return { ...projection, energy_path, energy_series, figures, raw_results: rows(projection.raw_results, true), structures: rows(projection.structures) };
   }
 
   function resultRows(projection) {
@@ -76,7 +130,7 @@ const WorkbenchTaskScope = (() => {
     };
   }
 
-  return { selectProjection, reconcileSelection, unassignedCount, resultNote, resultRows, unavailableProjection };
+  return { selectProjection, selectResultVersion, currentness, versionLabel, reconcileSelection, unassignedCount, resultNote, resultRows, unavailableProjection };
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = WorkbenchTaskScope;
