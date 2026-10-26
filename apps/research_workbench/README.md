@@ -17,8 +17,31 @@ The launcher selects its bundled static directory and reuses the same ops
 server; it does not register an MCP, install libraries, or start a daemon.
 Project data and development tests are excluded from the static payload.
 
+真实项目连接服务后，侧栏的“保存整个项目报告”可下载当前阶段的独立 HTML。
+它在内存中读取一次校验通过的投影，复用同一科研图、任务筛选和结果说明，
+并内嵌 Plotly；离线打开不访问 CDN、集群或工作台服务，不再接收更新。
+无效或演示投影不导出，已有过期提示、空点和用途边界原样保留。
+
+Codex 也可调用公开命令（输出文件的父目录须已存在）：
+
+```bash
+chem-compute ops report \
+  --projection /path/to/project/projection.json \
+  --static-root /path/to/program/apps/research_workbench \
+  --output /path/to/reports/stage-001.html
+```
+
+输出必须是新文件；程序拒绝覆盖和软链接输出路径。报告可下载完整投影 JSON、
+图形精确数据 CSV、结果记录 CSV 和带生成时间/版本/哈希的报告记录。
+CSV 保留任务、序列、空值、误差、单位和来源；以公式字符开头的文本加单引号，
+完整原值保留在 JSON。报告保存全部任务，页内仍可按任务筛选。
+
+这是结果审阅快照，不是原始文件备份或正式科学报告发布。它不跟随来源路径读取
+原始文件，未打包完整输入/输出/日志和方法参数；已有来源引用仅作为追溯标识。
+结构原文保留，但离线三维结构查看器尚未打包。原始计算证据与科学资格仍需核查。
+
 The service binds to `127.0.0.1`, validates the projection schema, serves
-`/health`, `/projection.json`, and `/events`, and never runs an engine or writes
+`/health`, `/projection.json`, `/report.html`, and `/events`, and never runs an engine or writes
 authoritative task state. The page can still be opened directly for the embedded
 fixture, but that view is explicitly labelled as demonstration data. The page
 uses Plotly.js for scientific charts and 3Dmol.js for the structure viewer; the

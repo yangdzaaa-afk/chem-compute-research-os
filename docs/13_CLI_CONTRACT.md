@@ -39,6 +39,7 @@ chem-compute hypothesis create
 chem-compute hypothesis status
 chem-compute claim review
 chem-compute ops projection
+chem-compute ops report
 chem-compute ops repair-admit
 chem-compute ops repair-verify
 chem-compute ops repair-reenter
@@ -51,6 +52,7 @@ chem-compute ops health
 - CLI must call application services, not implement scientific logic.
 - CLI output must support machine-readable JSON for automation.
 - `chem-compute ops projection` must expose a read-only projection gap audit covering result level, evidence ceiling, release-decision gaps, overclaim risks, and negative-result structure gaps.
+- `chem-compute ops report --projection FILE --static-root DIR --output NEW_HTML` exports a fixed local review snapshot using the existing workbench assets. It returns JSON with the output hash and source fingerprint, never overwrites existing files, follows no source references, preserves qualification/stale/partial-result boundaries, and performs no claim release or calculation. It is a presentation export, not an evidence-store write or scientific-publication route.
 - Commands that may trigger real compute must require an authorization ID or authorization file.
 - Commands must log provenance events when they mutate state.
 

@@ -127,3 +127,16 @@ summary { cursor: pointer; }
 
 .scientific-figure-wide { grid-column: 1 / -1; }
 .scientific-figure-wide .figure-chart { height: 390px; }
+/* A saved report uses the same scientific figures and navigation as the workbench. */
+.report-summary { margin-bottom: 20px; overflow-wrap: anywhere; }
+.report-summary h2 { margin-top: 0; }
+.report-downloads { display: flex; flex-wrap: wrap; gap: 10px; margin: 14px 0; }
+.report-downloads a { text-decoration: none; }
+.report-summary li { margin-bottom: 6px; }
+.report-summary details { margin-top: 12px; }
+@media print {
+  .sidebar, .report-downloads, .modebar { display: none !important; }
+  .app-shell { display: block !important; }
+  .main-content { margin: 0; padding: 0; }
+  .panel, .scientific-figure { break-inside: avoid; }
+}

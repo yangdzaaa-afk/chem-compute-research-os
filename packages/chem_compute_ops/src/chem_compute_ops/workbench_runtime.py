@@ -173,7 +173,7 @@ def _handler_factory(server: WorkbenchServer) -> type[BaseHTTPRequestHandler]:
         def handle(self) -> None:
             try:
                 super().handle()
-            except ConnectionResetError:
+            except (BrokenPipeError, ConnectionResetError):
                 return
 
         def do_GET(self) -> None:
@@ -184,6 +184,8 @@ def _handler_factory(server: WorkbenchServer) -> type[BaseHTTPRequestHandler]:
                 self._figure_capabilities()
             elif path == "/projection.json":
                 self._projection()
+            elif path == "/report.html":
+                self._report()
             elif path == "/events":
                 self._events()
             else:
@@ -219,6 +221,29 @@ def _handler_factory(server: WorkbenchServer) -> type[BaseHTTPRequestHandler]:
 
         def _figure_capabilities(self) -> None:
             self._json(figure_capability_registry())
+
+        def _report(self) -> None:
+            from .workbench_report import build_workbench_report
+
+            if server.static_root is None:
+                self._json(
+                    {"status": "unavailable", "error": "static_root_not_configured"}, status=409
+                )
+                return
+            try:
+                data = build_workbench_report(server.store.read(), static_root=server.static_root)
+            except (OSError, ValueError, ProjectionReadError) as exc:
+                self._json({"status": "unavailable", "error": str(exc)}, status=409)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header(
+                "Content-Disposition", 'attachment; filename="chem-compute-report.html"'
+            )
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
 
         def _events(self) -> None:
             self.send_response(200)

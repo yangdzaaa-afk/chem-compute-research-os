@@ -542,6 +542,7 @@ function renderResults() {
 
 function render() {
   const projection = state.projection;
+  byId("save-report").hidden = Boolean(state.reportMode || !state.serviceMode || ["demo", "unavailable"].includes(projection.projection_state));
   state.view = WorkbenchTaskScope.selectProjection(projection, state.selectedTask);
   const task = projection.tasks.find(item => item.task_id === state.selectedTask);
   byId("view-scope").textContent = task ? task.title : "全部任务";
@@ -557,6 +558,7 @@ function render() {
   byId("task-total").textContent = projection.tasks.length;
   byId("result-total").textContent = WorkbenchTaskScope.resultRows(state.view).length;
   renderProjectionNotices();
+  if (state.reportMode) byId("projection-state").textContent = "固定阶段报告";
   renderTasks();
   renderResultNotes();
   const hasEnergy = state.view.energy_path.length || state.view.energy_series.some(series => series.points.length);
@@ -609,6 +611,24 @@ async function loadProjection({ serviceMode = state.serviceMode } = {}) {
 }
 
 async function connectWorkbench() {
+  const reportElement = byId("workbench-report-data");
+  if (reportElement) {
+    // A snapshot must never probe a service or fall back to illustrative data.
+    state.reportMode = true;
+    state.projection = emptyProjection;
+    try {
+      const report = JSON.parse(reportElement.textContent);
+      if (report?.manifest?.schema_version !== "chem_compute.ops.workbench_report.v1" || report?.projection?.schema_version !== sampleProjection.schema_version) throw new Error("unsupported report schema");
+      if (!["tasks", "figures", "structures", "energy_path", "energy_series", "raw_results"].every(key => Array.isArray(report.projection[key])) || typeof report.projection.workspace_id !== "string" || typeof report.projection.title !== "string") throw new Error("incomplete report projection");
+      state.projection = report.projection;
+      state.dataSource = "内嵌结果快照 · 不接收后续更新";
+    } catch (error) {
+      state.dataSource = "报告数据损坏，无法展示";
+      console.error("Invalid report snapshot", error.message);
+    }
+    render();
+    return;
+  }
   try {
     const health = await fetch("./health", { cache: "no-store" });
     if (health.ok) {

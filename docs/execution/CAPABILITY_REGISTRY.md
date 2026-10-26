@@ -1,5 +1,11 @@
 # Capability Registry
 
+## 固定阶段审阅报告 / TASK-0288 / 2026-10-26
+
+既有真实项目投影可以通过只读 HTTP 或 `chem-compute ops report` 保存为可离线打开的固定 HTML，复用任务筛选、科研图与结果说明，提供投影/CSV/来源/版本哈希。保留原数值、空点、误差、过期和资格边界；不重新连接计算，不回退示例，不覆盖旧文件。TEST-0889 对已验证真实 MD 的 11 点完成报告、CSV 和浏览器核对。
+
+Status: `integration_validated` for local presentation snapshot; promotion level: `candidate`。报告不是 ArtifactStore/EvidenceStore 或完整科学报告发布；原始文件与完整方法不包含，离线三维查看器未打包。已有共享存储、科学方法与正式发布的晋升限制保持；未据此提升其他计算族。
+
 ## 已准备 MD 输入的科研入口 / TASK-0287 / 2026-10-26
 
 单个已准备 GROMACS `.tpr` 在明确项目/目标/目录/资源范围内，无手写内部步骤即可准备、提交、等待、跨进程续接并收回；显式完整能量/MSD 设置接入已有分析与科研曲线，未声明分析只收回，不猜科学选择。普通准备不要求研究对象链，受控模式保持；未完成脱敏步骤、预算、无覆盖与防重边界保持。空 accounting 等待，真实调度状态传给编排，避免提前回收。

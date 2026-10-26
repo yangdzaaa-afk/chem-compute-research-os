@@ -774,6 +774,23 @@ def ops_projection(
     typer.echo(json.dumps(payload, indent=2, sort_keys=True))
 
 
+@ops_app.command("report")
+def ops_report(
+    projection: Annotated[Path, typer.Option(help="Existing workbench projection.json")],
+    static_root: Annotated[Path, typer.Option(help="Research workbench static assets")],
+    output: Annotated[Path, typer.Option(help="New standalone HTML file; never overwritten")],
+) -> None:
+    """Save a fixed offline review report without running a calculation."""
+    from chem_compute_ops.workbench_report import export_workbench_report
+    from chem_compute_ops.workbench_runtime import ProjectionReadError
+
+    try:
+        result = export_workbench_report(projection, static_root=static_root, output_path=output)
+    except (OSError, ValueError, ProjectionReadError) as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    typer.echo(json.dumps(result, ensure_ascii=False, indent=2))
+
+
 @validate_app.command("campaign-spec")
 def validate_campaign_spec(
     spec: Annotated[str | None, typer.Option()] = None,

@@ -1,5 +1,14 @@
 # Test Evidence
 
+## TEST-0889 / TASK-0288 / 2026-10-26
+
+- RED：新增导出、CLI、HTTP 和精确数据要求最初 7 failed；浏览器关闭下载时发现 BrokenPipeError，新增取消回归 1 failed，修复后通过。中间结果 13 focused passed、8 refined report passed，均保留原始日志。
+- 最终：`/Users/yangzhiwei/.cache/chem-compute/venv/bin/python tools/run_focused_tests.py packages/chem_compute_ops packages/chem_compute_cli packages/chem_compute_core/tests/test_portable_workbench_delivery.py packages/chem_compute_core/tests/test_codex_install_interface.py -q`，**440 passed, 6 skipped in 13.44s**。5 项独立 PostgreSQL/Qdrant/MinIO/Redis profile 未配置、1 项旧受控科研绑定材料验收，非缺少依赖。`node --test apps/research_workbench/tests/*.test.cjs`：**15 passed**。
+- 数据与错误路径：原始精度、空点、非对称误差、单位、任务归属、来源和资格上限保留；恶意闭合脚本文本安全编码、CSV 公式文本转义、非有限数/演示/不可用/模板缺锚点拒绝，输出独占创建且拒绝软链接父路径。损坏的快照只显示不可用、不发网络、不显示示例。HTTP 下载内容/header 和读取失败 409 通过；取消连接不再打印服务异常。
+- 实际源：只读复制 TEST-0888 / 作业 43755 的投影，11 个势能点逐值匹配 HTML 嵌入 JSON 与 CSV，保留已有原始轴标签；原文件 SHA-256 不变。最终报告 `attempt-20261026T090750Z/md-stage-report.html`，4,963,141 bytes，内嵌 Plotly 6.9.0 随包 JS，浏览器实际打开、任务筛选、检查说明和科研曲线截图。预览请求记录仅 `/report.html`；工作台保存入口可见且点击已触发，关闭时取消的 UI 下载不计作已保存文件，实际保存能力另由 CLI/HTTP 测试与外部 HTML 证明。
+- 当前修改文件 Ruff/format/compile、JS syntax、`uv lock --check` 和仓库契约通过。完整包 Ruff 通过；非修改 format 探测在 18 个既有未改源码文件失败，未格式化这些文件。便携锁初始缓存/错误 Python 范围解析失败后，以项目支持的 3.11 最低版本、原版本约束和网络解析成功；锁只新增绘图相关条目。
+- 外部总回执及原始日志：`/Users/yangzhiwei/.cache/chem-compute/development-validation/20261026-workbench-report/closeout-receipt.json`。临时浏览器页和 54717/54718/55400/55401 服务均已关闭；用户 4173 页未动，无本机项目安装/注册或远端计算。不声明全部引擎、完整方法谱系、科学资格或程序生产完成。
+
 ## TEST-0888 / TASK-0287 / 2026-10-26
 
 - RED：原自动入口/准备链 12 个新增断言失败；真实源入口作业 43753 暴露丢失生命周期而提前回收，43754 暴露空 accounting 不应结束计划。失败收据保持原样；另一个只准备未提交目录记录 source drift 原因，不复用目录重提。

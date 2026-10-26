@@ -5,6 +5,7 @@ jsonschema>=4.23
 mcp>=1.28.0,<2
 nats-py>=2.15,<3
 openai>=2.48,<3
+plotly>=6,<7
 psycopg[binary]>=3.3.4,<4
 pydantic>=2.10
 qdrant-client>=1.18,<2

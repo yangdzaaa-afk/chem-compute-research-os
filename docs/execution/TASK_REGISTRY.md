@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0288 可离线核对的阶段结果报告
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0288 | 将当前真实投影保存为固定的离线科研报告，复用既有图形并提供精确数据与来源，保留证据用途边界 | codex | completed | L2_capability_slice | readiness/TASK-0288.md; TEST-0889; data/artifact/CLI/OSS contracts; ops/CLI AGENTS; focused report/runtime/CLI and affected package tests; actual MD snapshot/browser; static/contracts |
+
 ## TASK-0287 已准备 GROMACS 输入接入科研问题入口
 
 | Task ID | Objective | Owner | Status | Level | Required reading and verification |

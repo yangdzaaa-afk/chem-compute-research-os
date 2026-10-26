@@ -9,6 +9,7 @@ dependencies = [
   "cryptography>=46,<49",
   "nats-py>=2.15,<3",
   "openai>=2.48,<3",
+  "plotly>=6,<7",
   "psycopg[binary]>=3.3.4,<4",
   "PyYAML>=6.0",
   "qdrant-client>=1.18,<2",
