@@ -1,5 +1,13 @@
 # Task Registry
 
+## TASK-0306 真实轨迹的归一化径向分布分析
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0306 | 复用集群GROMACS从实际轨迹生成归一化RDF，贯通科研计划、项目回收和既有科研图 | codex | completed | L2_capability_slice | readiness/TASK-0306.md; TEST-0907 / INIT-0414; archived execution design (external); engine/scientific/data/gate/authorization/OSS contracts; MD/campaign/ops AGENTS; GROMACS official RDF; engine/project/research/XVG/figure tests; isolated backend source MCP smoke/browser; affected packages/static/contracts |
+
+- 验收：已有轨迹只生成一次分析；1162源测试、最后100直接回归、30前端及实际GROMACS/55点归一化独立核对/浏览器/新进程防重通过。2项服务验收跳过、23项外部集成未选；不计为通过。仅三维原子组RDF单XVG，统计资格、完整输入来源绑定与通用MD仍开放；无新模拟或MCP安装注册。登记后设计外存删除。
+
 ## TASK-0305 Gaussian优化判据的中途观察与科研曲线
 
 | Task ID | Objective | Owner | Status | Level | Required reading and verification |

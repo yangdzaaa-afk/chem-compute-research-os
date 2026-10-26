@@ -1099,6 +1099,11 @@ def _xvg_plot_figures(
     # Keep unlike observables and units separate, including older results without selection.
     identity = {
         "selection": analysis.get("selection"),
+        **(
+            {"rdf_parameters": analysis.get("rdf_parameters")}
+            if analysis.get("analysis_kind") == "rdf"
+            else {}
+        ),
         "x_axis_label": plot.get("x_axis_label"),
         "y_axis_label": plot.get("y_axis_label"),
         "labels": [item.get("label") for item in candidates if isinstance(item, Mapping)],
@@ -1153,7 +1158,7 @@ def _xvg_plot_figures(
         WorkbenchFigure(
             task_ids=[task_key],
             figure_id=_stable_id(f"xvg-figure:{slot}"),
-            figure_type="md_timeseries",
+            figure_type="rdf" if analysis.get("analysis_kind") == "rdf" else "md_timeseries",
             chart_type="line",
             title=f"{engine.upper()} · {task_id} · {title}",
             x_axis_label=_safe_text(plot.get("x_axis_label"), fallback="X (单位未标注)"),

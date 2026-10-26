@@ -2406,6 +2406,26 @@ def _route_specs_for_question(question: ResearchQuestionModel) -> list[dict[str,
     if research_task_kind == "md_trajectory_analysis":
         return [
             _route_spec(
+                workflow_type="gromacs_rdf_analysis",
+                modeling_assumptions=[
+                    "existing TPR and trajectory; explicit static atom groups, ps window, nm bins and radius, topology exclusions",
+                    "three-dimensional periodic bulk density normalization; no uncertainty or scientific acceptance implied",
+                ],
+                method_profile_candidates=["method.md.gromacs.rdf.atom-pair.v1"],
+                parameter_decision_candidates=[
+                    "parameter.md.atom_groups",
+                    "parameter.md.frame_window",
+                    "parameter.md.rdf_bins",
+                    "parameter.md.rdf_radius",
+                    "parameter.md.topology_exclusions",
+                ],
+                required_capabilities=["capability.md.gromacs_analysis"],
+                required_tools=["tool-audit:gromacs"],
+                required_authorizations=[],
+                expected_artifacts=["rdf_curve", "rdf_analysis_parameters"],
+                expected_evidence_level="analysis_candidate",
+            ),
+            _route_spec(
                 workflow_type="md_trajectory_analysis",
                 modeling_assumptions=[
                     "trajectory observables require a declared frame range, stride, periodic-boundary treatment, and uncertainty method"

@@ -281,6 +281,40 @@ def build_result_note(
         actions.append("核对方法、基组、荷电与自旋, 以及该任务所需的优化和热化学证据。")
     elif engine in {"gromacs", "md"}:
         findings.append("曲线可用于查看已采集区间的变化; 统计收敛与采样充分性尚需单独核查。")
+        rdf = data.get("rdf_parameters")
+        if (
+            data.get("analysis_kind") == "rdf"
+            and isinstance(rdf, Mapping)
+            and rdf.get("profile_id") == "gromacs.rdf.atom-pair.v1"
+        ):
+            findings.append(
+                "径向分布采用三维周期原子对模型, 按球壳体积和所选粒子密度归一化; 非均匀界面/薄层不能直接套用均匀体相解释。"
+            )
+            groups = [rdf.get(key) for key in ("analysis_reference", "analysis_selection")]
+            if all(
+                isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 _+().:-]{0,119}", v)
+                for v in groups
+            ):
+                findings.append(f"参考原子组 {groups[0]}, 邻居原子组 {groups[1]}。")
+            numbers = [
+                rdf.get(key)
+                for key in (
+                    "analysis_start_ps",
+                    "analysis_end_ps",
+                    "rdf_bin_width_nm",
+                    "rdf_max_radius_nm",
+                )
+            ]
+            if all(_finite_observation(v) for v in numbers):
+                findings.append(
+                    f"分析窗口 {numbers[0]:.6g} 至 {numbers[1]:.6g} ps, 分箱宽度 {numbers[2]:.6g} nm, 最大距离 {numbers[3]:.6g} nm。"
+                )
+            if type(rdf.get("rdf_use_exclusions")) is bool:
+                findings.append(
+                    "已使用拓扑中的排除关系。"
+                    if rdf["rdf_use_exclusions"]
+                    else "未使用拓扑中的排除关系; 同组归一化仍按 N*M, 不按排除后的配对数重标。"
+                )
         actions.append("检查分析区间、选择组、单位和周期边界, 再评估有效采样量、自相关与重复轨迹。")
     else:
         findings.append("已返回的输出可供查看; 其方法适用性和收敛证据需按计算目的核查。")

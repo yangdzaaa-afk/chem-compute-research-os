@@ -1,5 +1,12 @@
 # OSS Reuse Ledger
 
+## TASK-0306 / 2026-10-27 — normalized trajectory RDF
+
+- Search: `site:manual.gromacs.org/2022/onlinehelp/gmx-rdf.html normalization ref sel bin rmax cn exclusions`; primary [GROMACS2022 RDF](https://manual.gromacs.org/2022/onlinehelp/gmx-rdf.html) read in full; actual cluster binary2022.2 independently checked. Official [v2022.2 COPYING](https://raw.githubusercontent.com/gromacs/gromacs/v2022.2/COPYING) verifies LGPL2.1 text and bundled notices.
+- Selected: invoke existing GROMACS binary with explicit `-norm rdf`, static atom groups, 3D/PBC/atom positions/time/radius/bin/exclusion choices; reuse existing project collector/verified output snapshot/XVG/fixed line/report, add only MD-owned validated method parameters and planner forwarding. Existing raw histogram remains raw. MDAnalysis/MDTraj are alternatives for future local/general trajectory support; adding either now duplicates an installed backend and is not necessary. GROMACS native cumulative CN would add a second output; deliberately leave that capability open rather than expand the single-XVG transfer contract in this task.
+- No source copied or binary bundled, new local/remote package installed, dependency/NOTICE change, legacy inspection, or second runner/store/plotting library. Owners: MD method choices; existing MCP glue; ops data projection.
+- TEST-0907: actual source research-to-GROMACS-to-verified-RDF-to-workbench, independent exact shell/density oracle within output rounding, fresh-process no-repeat, package/direct/frontend/static checks and browser. Interface/slab/dynamic/COM analyses and scientific/statistical acceptance are not inferred from a valid RDF file.
+
 ## TASK-0305 / 2026-10-27 — printed Gaussian geometry criteria
 
 - Search: `site:gaussian.com opt convergence threshold force displacement` and optimizer coordinates/units; official [Opt](https://gaussian.com/opt/), [Overlay1](https://gaussian.com/overlay1/), installed [cclib1.8.1 Gaussian parser](https://github.com/cclib/cclib/blob/v1.8.1/cclib/parser/gaussianparser.py), existing shared log-scope/projection/Plotly/report. Opt targeted scrape did not establish special convergence exceptions; no new acceptance rule is inferred. Optimizer coordinates are not universally Cartesian Å; retain printed values/flags and dimensionless per-table ratios.

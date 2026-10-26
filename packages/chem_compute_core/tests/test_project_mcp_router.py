@@ -2731,6 +2731,7 @@ def test_compute_router_real_run_plan_lists_required_vasp_sequence() -> None:
         assert analyze_schema["properties"]["analysis_kind"]["enum"] == [
             "energy",
             "msd",
+            "rdf",
             "log",
             "output",
             "convergence",

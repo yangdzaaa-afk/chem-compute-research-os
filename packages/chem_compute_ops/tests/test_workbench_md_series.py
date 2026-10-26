@@ -95,3 +95,27 @@ def test_failed_curve_update_keeps_prior_points_and_visible_warning(tmp_path):
     assert after["figures"] == before
     assert "曲线未更新; 保留上次图与原文件" in after["warnings"]
     assert after["tasks"][0]["needs_attention"] is True
+
+
+def test_rdf_different_windows_and_groups_keep_separate_curves(tmp_path):
+    for reference, end in (("Oxygen", 1.0), ("Water", 1.0), ("Oxygen", 2.0)):
+        observation = result([[0, 0], [0.2, 1.1]])
+        data = observation["analysis_result"]
+        data.update(
+            analysis_kind="rdf",
+            selection="Water",
+            rdf_parameters={
+                "profile_id": "gromacs.rdf.atom-pair.v1",
+                "analysis_reference": reference,
+                "analysis_selection": "Water",
+                "analysis_end_ps": end,
+            },
+        )
+        data["plot_data"].update(x_axis_label="r (nm)", y_axis_label="g(r)")
+        path = record_project_operation_result(
+            project_root=tmp_path, engine="md", task_id="A", action="analyze", result=observation
+        )
+    figures = json.loads(path.read_text())["figures"]
+    assert len(figures) == 3
+    assert len({fig["figure_id"] for fig in figures}) == 3
+    assert all(fig["figure_type"] == "rdf" for fig in figures)

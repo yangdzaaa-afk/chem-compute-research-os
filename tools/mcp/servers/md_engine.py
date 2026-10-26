@@ -12,6 +12,7 @@ from chem_compute_core.execution_mode import (
     configured_execution_mode,
     normalize_execution_mode,
 )
+from chem_compute_md.rdf_profile import GromacsRdfParameters
 from chem_mcp_shared import (
     B_DRIVE_MAIN_PYTHON,
     REMOTE_DEFAULT_TARGET,
@@ -103,7 +104,8 @@ def tools() -> list[ToolSpec]:
                     "executable": {"type": "string"},
                     "resources": {"type": "object"},
                     "artifact_names": {"type": "array", "items": {"type": "string"}},
-                    "analysis_kind": {"type": "string", "enum": ["energy", "msd"]},
+                    "analysis_kind": {"type": "string", "enum": ["energy", "msd", "rdf"]},
+                    **GromacsRdfParameters.model_json_schema()["properties"],
                     "analysis_source_path": {"type": "string"},
                     "analysis_output_name": {"type": "string"},
                     "analysis_selection": {"type": "string", "minLength": 1, "maxLength": 120},
@@ -242,10 +244,11 @@ GROMACS_ASSIST_RESOURCE_KEYS = frozenset(
     {"nodes", "cpus_per_task", "cpus", "walltime", "partition"}
 )
 GROMACS_DEFAULT_ARTIFACTS = ("{deffnm}.log", "{deffnm}.edr", "{deffnm}.xtc", "{deffnm}.gro")
-GROMACS_ANALYSIS_KINDS = {"energy", "msd"}
+GROMACS_ANALYSIS_KINDS = {"energy", "msd", "rdf"}
 GROMACS_ANALYSIS_SOURCE_SUFFIXES = {
     "energy": frozenset({".edr"}),
     "msd": frozenset({".xtc", ".trr", ".dcd"}),
+    "rdf": frozenset({".xtc", ".trr", ".tng"}),
 }
 _SAFE_BASENAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,119}$")
 _SAFE_MODULE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.+-]*(?:/[A-Za-z0-9][A-Za-z0-9_.+-]*)*$")
@@ -501,6 +504,7 @@ def _gromacs_run_plan(arguments: JsonDict, *, run_id: str) -> tuple[JsonDict, li
     analysis_index_path = optional_string(arguments.get("analysis_index_path"))
     resolved_analysis_source = None
     resolved_analysis_index = None
+    rdf_parameters = None
     if operation == "analyze":
         if analysis_kind not in GROMACS_ANALYSIS_KINDS:
             blockers.append("gromacs_analysis_kind_required")
@@ -522,8 +526,17 @@ def _gromacs_run_plan(arguments: JsonDict, *, run_id: str) -> tuple[JsonDict, li
             blockers.append("gromacs_analysis_output_type_invalid")
         if not analysis_selection or _remote_path_has_control_characters(analysis_selection):
             blockers.append("gromacs_analysis_selection_invalid")
-        if analysis_kind == "msd" and not requested_tpr_path:
+        if analysis_kind in {"msd", "rdf"} and not requested_tpr_path:
             blockers.append("gromacs_tpr_path_required")
+        if analysis_kind == "rdf":
+            if not requested_tpr_path or Path(requested_tpr_path).suffix.lower() != ".tpr":
+                blockers.append("gromacs_rdf_tpr_required")
+            try:
+                rdf_parameters = GromacsRdfParameters.model_validate(
+                    {key: arguments.get(key) for key in GromacsRdfParameters.model_fields}
+                ).observation()
+            except ValueError:
+                blockers.append("gromacs_rdf_parameters_invalid")
         if analysis_index_path:
             resolved_analysis_index = _gromacs_remote_path(remote_workdir, analysis_index_path)
             if resolved_analysis_index is None:
@@ -555,6 +568,7 @@ def _gromacs_run_plan(arguments: JsonDict, *, run_id: str) -> tuple[JsonDict, li
         "analysis_output_name": analysis_output_name,
         "analysis_selection": analysis_selection,
         "analysis_index_path": resolved_analysis_index,
+        **({"rdf_parameters": rdf_parameters} if analysis_kind == "rdf" else {}),
     }
     return plan, blockers
 
@@ -760,7 +774,7 @@ def _gromacs_authorization(arguments: JsonDict, *, plan: JsonDict, operation: st
     if not ticket_path:
         return {"status": "missing", "blockers": ["authorization_ticket_path_required"]}
     remote_paths = [str(plan["remote_workdir"])]
-    if operation != "analyze" or plan.get("analysis_kind") == "msd":
+    if operation != "analyze" or plan.get("analysis_kind") in {"msd", "rdf"}:
         remote_paths.append(str(plan["tpr_path"]))
     if plan.get("analysis_source_path"):
         remote_paths.append(str(plan["analysis_source_path"]))
@@ -1059,13 +1073,12 @@ def _gromacs_analyze(arguments: JsonDict, *, plan: JsonDict, run_id: str) -> Jso
         "source_path": plan.get("analysis_source_path"),
         "output_path": posixpath.join(str(plan["remote_workdir"]), output_name),
         "selection": plan.get("analysis_selection"),
-        "observations": (
-            ["energy_xvg_generated"] if analysis_kind == "energy" else ["msd_xvg_generated"]
-        )
-        if completed
-        else [],
+        **({"rdf_parameters": plan["rdf_parameters"]} if analysis_kind == "rdf" else {}),
+        "observations": ([f"{analysis_kind}_xvg_generated"]) if completed else [],
         "scientific_interpretation": (
-            "GROMACS 已生成分析表; 该文件还不代表统计收敛、单位/PBC 校验或可发布扩散结论。"
+            "GROMACS 已生成三维周期原子对 RDF, 使用球壳体积和所选粒子密度归一化; 需核对原子组、分析窗口、盒长与均匀体系假设, 尚未评估统计收敛。"
+            if completed and analysis_kind == "rdf"
+            else "GROMACS 已生成分析表; 该文件还不代表统计收敛、单位/PBC 校验或可发布扩散结论。"
             if completed
             else "未生成可用的分析文件。"
         ),
@@ -1112,6 +1125,7 @@ def _gromacs_analysis_command(plan: JsonDict) -> str:
         'case "$resolved_source" in "$resolved_workdir"/*) ;; *) exit 64 ;; esac',
         f"test -s {quote_linux(source)}",
         f"test ! -e {quote_linux(output)}",
+        f"test ! -L {quote_linux(output)}",
         f"module load {plan['module']}",
     ]
     if index_path:
@@ -1122,11 +1136,34 @@ def _gromacs_analysis_command(plan: JsonDict) -> str:
                 f"test -s {quote_linux(str(index_path))}",
             ]
         )
+    if analysis_kind in {"msd", "rdf"}:
+        tpr = quote_linux(str(plan["tpr_path"]))
+        lines.extend(
+            [
+                f"resolved_tpr=$(readlink -f -- {tpr})",
+                'case "$resolved_tpr" in "$resolved_workdir"/*) ;; *) exit 64 ;; esac',
+                f"test -s {tpr}",
+            ]
+        )
     if analysis_kind == "energy":
         command = (
             f"printf '%s\\n' {selection} | {executable} energy"
             f" -f {quote_linux(source)} -o {quote_linux(output)} -xvg xmgrace"
         )
+    elif analysis_kind == "rdf":
+        params = plan["rdf_parameters"]
+        command = (
+            f"{executable} rdf -f {quote_linux(source)}"
+            f" -s {quote_linux(str(plan['tpr_path']))} -o {quote_linux(output)} -xvg xmgrace"
+            f" -ref {quote_linux(GromacsRdfParameters.group_expression(params['analysis_reference']))}"
+            f" -sel {quote_linux(GromacsRdfParameters.group_expression(params['analysis_selection']))}"
+            f" -bin {params['rdf_bin_width_nm']} -rmax {params['rdf_max_radius_nm']}"
+            f" -b {params['analysis_start_ps']} -e {params['analysis_end_ps']} -tu ps"
+            " -norm rdf -selrpos atom -seltype atom -pbc -rmpbc -noxy -surf no -cut 0"
+            + (" -excl" if params["rdf_use_exclusions"] else " -noexcl")
+        )
+        if index_path:
+            command += f" -n {quote_linux(str(index_path))}"
     else:
         command = (
             f"printf '%s\\n' {selection} | {executable} msd"

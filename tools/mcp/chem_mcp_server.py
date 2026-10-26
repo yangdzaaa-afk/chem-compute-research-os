@@ -62,6 +62,7 @@ from chem_compute_core.transport_observation import (
     TransportPathObservation,
     TransportPathStatus,
 )
+from chem_compute_md.rdf_profile import GromacsRdfParameters
 from chem_compute_ops.ssh_slurm_runner import SshSlurmTransportProfile
 from chem_mcp_shared import (
     B_DRIVE_DEFECTS_PYTHON,
@@ -2299,7 +2300,7 @@ def compute_router_tools() -> list[ToolSpec]:
         ToolSpec(
             name="chem_compute_project_analyze",
             description=(
-                "Run one bounded MD energy/MSD analysis with cluster GROMACS, parse a Gaussian "
+                "Run one bounded MD energy/MSD/RDF analysis with cluster GROMACS, parse a Gaussian "
                 "log, or inspect collected VASP outputs/DOS from the project/cluster, then return "
                 "non-promoting observations plus scientific warnings."
             ),
@@ -2319,8 +2320,9 @@ def compute_router_tools() -> list[ToolSpec]:
                     "executable": {"type": "string"},
                     "analysis_kind": {
                         "type": "string",
-                        "enum": ["energy", "msd", "log", "output", "convergence", "dos"],
+                        "enum": ["energy", "msd", "rdf", "log", "output", "convergence", "dos"],
                     },
+                    **GromacsRdfParameters.model_json_schema()["properties"],
                     "dos_projection": {"type": "string", "enum": ["total", "spd", "element_spd"]},
                     "dos_elements": {"type": "array", "items": {"type": "string"}, "maxItems": 4},
                     "analysis_source_path": {"type": "string"},
@@ -4356,6 +4358,11 @@ def _project_facade_md_gromacs_arguments(arguments: JsonDict, *, operation: str)
         "analysis_output_name": value("analysis_output_name"),
         "analysis_selection": value("analysis_selection"),
         "analysis_index_path": value("analysis_index_path"),
+        **{
+            key: value(key)
+            for key in GromacsRdfParameters.model_fields
+            if key != "analysis_selection"
+        },
         "execution_mode": (
             active_execution_mode()
             or normalize_execution_mode(
