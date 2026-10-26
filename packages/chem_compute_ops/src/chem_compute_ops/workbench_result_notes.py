@@ -26,6 +26,7 @@ class WorkbenchResultNote(BaseModel):
 
 
 _MESSAGES = {
+    "scheduler_branch_requires_review": ("review", "部分作业已失败或取消, 请核查对应作业状态"),
     "thermodynamic_convergence_not_evaluated": ("info", "热力学统计收敛尚未评估"),
     "statistical_convergence_not_evaluated": ("info", "统计收敛尚未评估"),
     "trajectory_sampling_not_qualified": ("info", "轨迹的有效采样量尚未核查"),
@@ -105,6 +106,41 @@ _FAILURE_MESSAGES = {
     ),
 }
 
+_QUANTUM_FAILURES = {
+    "vasp_zbrent_fatal_error": "VASP 日志出现 ZBRENT 搜索错误。",
+    "vasp_edddav_error": "VASP 日志出现 EDDDAV 对角化错误。",
+    "vasp_eddrmm_error": "VASP 日志出现 EDDRMM 迭代错误。",
+    "vasp_very_bad_news": "VASP 日志出现严重错误标记。",
+    "vasp_brmix_serious": "VASP 日志出现电荷混合异常标记。",
+    "vasp_zhegv_failed": "VASP 日志出现 ZHEGV 求解失败。",
+    "vasp_internal_error": "VASP 日志出现内部子程序错误。",
+    "vasp_segmentation_fault": "任务目录日志出现段错误。",
+    "vasp_walltime_stop": "任务目录日志出现运行时间限制标记。",
+    "vasp_out_of_memory": "任务目录日志出现内存不足标记。",
+    "vasp_mpi_abort": "任务目录日志出现 MPI 中止标记。",
+    "vasp_forrtl_error": "任务目录日志出现 Fortran 运行错误。",
+    "vasp_traceback": "任务目录日志出现程序异常回溯。",
+    "vasp_slurm_cancelled": "任务目录日志出现调度取消标记。",
+    "vasp_vasp_error": "任务目录日志出现 VASP 迭代错误。",
+    "gaussian_scf_convergence": "Gaussian 日志出现自洽迭代未收敛标记。",
+    "gaussian_opt_convergence": "Gaussian 日志出现结构优化停止或迭代上限标记。",
+    "gaussian_input_parse_error": "Gaussian 日志出现输入数值解析错误。",
+    "gaussian_basis_error": "Gaussian 日志出现基组数据或输入读取错误。",
+    "gaussian_memory_error": "Gaussian 日志出现内存分配错误。",
+    "gaussian_syntax_error": "Gaussian 日志出现输入语法错误。",
+    "gaussian_link9999": "Gaussian 日志出现 Link 9999 异常终止。",
+    "gaussian_error_termination": "Gaussian 日志出现异常终止标记。",
+}
+_FAILURE_MESSAGES.update(
+    {
+        code: (
+            message + " 该症状尚不能单独确定根因。",
+            "核对日志所属运行、原始上下文、输入和软件环境, 再制定修复方案; 不直接修改科学参数或重投。",
+        )
+        for code, message in _QUANTUM_FAILURES.items()
+    }
+)
+
 
 def build_status_note(
     *, status: str, diagnosis: Any, job_id: Any, source_id: str, recorded_at: str
@@ -116,7 +152,12 @@ def build_status_note(
     data = diagnosis if isinstance(diagnosis, Mapping) else {}
     if (
         status not in {"failed", "cancelled"}
-        or data.get("schema_version") != "chem.compute.md.failure-diagnosis.v1"
+        or data.get("schema_version")
+        not in {
+            "chem.compute.md.failure-diagnosis.v1",
+            "chem.compute.vasp.failure-diagnosis.v1",
+            "chem.compute.gaussian.failure-diagnosis.v1",
+        }
         or data.get("job_id") != job_id
     ):
         data = {}
@@ -138,11 +179,13 @@ def build_status_note(
             else []
         )
         findings.append("日志来自当前任务目录; 尚未独立证明属于此次作业, 需核对运行与文件时间。")
-        if len(observed) != 3:
+        if len(observed) != data.get("expected_log_count", 3):
             findings.append("部分诊断日志缺失、读取失败或不安全; 这不改变已确认的作业状态。")
+        if data.get("log_observation") == "scheduler_workdir_conflict":
+            findings.append("调度记录的目录与当前任务目录不一致; 本次未额外读取任务日志。")
         if any(row.get("truncated") is True for row in observed):
             findings.append("仅检查了日志末尾片段; 更早的错误可能未包含在本次读取中。")
-        if not any(code.startswith("gromacs_") for code in seen):
+        if not any(code.startswith(("gromacs_", "vasp_", "gaussian_")) for code in seen):
             findings.append("已读取的日志片段未识别出已知错误标记; 不能据此排除错误或确定根因。")
     elif status in {"failed", "cancelled"}:
         findings.append("作业已确认终止; 尚无可用于定位原因的日志诊断。")

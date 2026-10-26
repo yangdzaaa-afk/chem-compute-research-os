@@ -1,5 +1,12 @@
 # Test Evidence
 
+## TEST-0893 / TASK-0292 / 2026-10-26
+
+- Source checks through managed Python `tools/run_focused_tests.py --python /Users/yangzhiwei/.cache/chem-compute/venv/bin/python`: ops package + quantum status + project continuation + bounded reader: 471 passed, 5 skipped (isolated PostgreSQL/Qdrant/MinIO/Redis profiles unconfigured, not missing Python dependencies). Router/remote selectors `status or monitor_snapshot or job_detail or facade`: 56 passed. Final focused quantum/status:48 passed after stricter array-step and directory-conflict handling. Full commands/results: `/Users/yangzhiwei/.cache/chem-compute/development-validation/20261026-quantum-status`.
+- Node existing 4 frontend test files:16 passed. Touched8 Python Ruff/check-format/compile, frontend syntax, repository contracts and diff check pass. Ops package static baseline has1 existing I001 and32 existing format files, all confirmed byte-identical toHEAD; no package-wide formatting.
+- Live current-source read-only: VASP43599 COMPLETED/0:0; Gaussian43600 FAILED/1:0, `h2.log`4962bytes, `gaussian_input_parse_error` symptom, stdout/stderr missing retained; Gaussian43601 COMPLETED/0:0. Final source hashes in `/Users/yangzhiwei/.cache/chem-compute/development-validation/20261026-quantum-status/attempt-20261026T111642Z/receipt.json`. No new job, remote write, runtime install or scientific promotion.
+- Three task statuses and per-job rows persisted, fixed report exported, browser failure note expanded and Chinese labels verified. Screenshot:`/Users/yangzhiwei/.cache/chem-compute/development-validation/20261026-quantum-status/workbench-final.png`. Existing logs remain task-directory evidence only; no root cause/retry/science claim. VASP failed-log behavior is fixture/local-reader validated, not a newly failed live VASP run.
+
 ## TEST-0892 / TASK-0291 / 2026-10-26
 
 - Source: focused runner over `packages/chem_compute_md`, `packages/chem_compute_ops`, core tests `test_remote_log_tail.py`, `test_research_entry_md.py`, `test_md_engine_gromacs.py`, `test_project_task_continuation.py`, `test_research_entry_recovery.py` with `-q`: **614 passed, 5 skipped / 28.49s**. Skips are existing isolated PostgreSQL, Qdrant, MinIO and Redis acceptance profiles, not missing Python dependencies or failures. Exact command/log: /Users/yangzhiwei/.cache/chem-compute/development-validation/20261026-failure-diagnosis/tests-final.log.

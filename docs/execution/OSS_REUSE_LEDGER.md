@@ -1,5 +1,20 @@
 # OSS Reuse Ledger
 
+### TASK-0292 — quantum scheduler observations and failure explanations
+
+Search: `Slurm sacct JobIDRaw ExitCode COMPLETED CANCELLED job steps scontrol show job`.
+Official source: https://slurm.schedmd.com/sacct.html (read 2026-10-26): full
+allocation IDs distinguish arrays and steps; COMPLETED means all processes exited
+zero. Reuse existing Chem Compute scontrol/sacct parsers, framed monitor,
+bounded log reader and VASP/Gaussian marker collectors. Existing pymatgen/cclib
+remain full-output parsers; parsing partial tails through them would not improve
+scheduler identity or evidence completeness. AiiDA/FireWorks remain rejected
+second workflow engines. Selected narrow adapter over current contracts and
+official behavior reference; no copied upstream code, new dependency or legacy
+inspection. Python standard library is PSF-2.0; existing project code is reused
+under its current terms. Verify exact IDs, duplicate/conflicting records,
+successful fallback, terminal/exit semantics, logs and workbench projection.
+
 ## TASK-0291 / 2026-10-26 / failure observations
 
 - Search: `GROMACS common errors segmentation fault LINCS warnings Slurm job state OUT_OF_MEMORY TIMEOUT MDAnalysis license`; current shared monitor tails, snapshot readers, MD recovery and ops result notes.

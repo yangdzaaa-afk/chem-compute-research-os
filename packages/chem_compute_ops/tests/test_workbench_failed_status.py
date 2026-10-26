@@ -96,3 +96,64 @@ def test_failed_query_does_not_claim_job_failed(tmp_path):
     note = json.loads(path.read_text())["tasks"][0]["stages"][0]["result_note"]
     assert "尚未确认" in note["summary"]
     assert "查询失败不代表" in str(note["findings"])
+
+
+def test_quantum_mixed_jobs_show_individual_states_without_early_completion(tmp_path):
+    result = {
+        "status": "running",
+        "job_ids": ["123", "124"],
+        "scheduler_terminal_confirmed": False,
+        "details": {
+            "scheduler_observation": {
+                "schema_version": "chem.compute.scheduler-observation.v1",
+                "job_ids": ["123", "124"],
+                "status": "running",
+                "terminal_confirmed": False,
+                "jobs": [
+                    {"job_id": "123", "status": "failed", "terminal_confirmed": True},
+                    {"job_id": "124", "status": "running", "terminal_confirmed": False},
+                ],
+            }
+        },
+    }
+    path = record_project_operation_result(
+        project_root=tmp_path, task_id="batch", engine="vasp", action="status", result=result
+    )
+    data = json.loads(path.read_text())
+    assert data["tasks"][0]["status"] == "running"
+    assert data["tasks"][0]["needs_attention"] is True
+    rows = [r for r in data["raw_results"] if r["type"] == "scheduler_job_status"]
+    assert [(r["source"], r["value"]) for r in rows] == [("123", "失败"), ("124", "进行中")]
+    result["details"]["scheduler_observation"]["job_ids"] = ["999"]
+    record_project_operation_result(
+        project_root=tmp_path, task_id="batch", engine="vasp", action="status", result=result
+    )
+    assert json.loads(path.read_text())["tasks"][0]["status"] == "unknown"
+
+
+@pytest.mark.parametrize(
+    "engine,code", [("vasp", "vasp_brmix_serious"), ("gaussian", "gaussian_scf_convergence")]
+)
+def test_quantum_failure_note_uses_fixed_wording(tmp_path, engine, code):
+    result = {
+        "status": "failed",
+        "job_id": "123",
+        "scheduler_terminal_confirmed": True,
+        "details": {
+            "failure_diagnosis": {
+                "schema_version": f"chem.compute.{engine}.failure-diagnosis.v1",
+                "job_id": "123",
+                "observations": [{"code": code, "message": "untrusted token=secret"}],
+                "logs": [],
+                "expected_log_count": 3,
+            }
+        },
+    }
+    path = record_project_operation_result(
+        project_root=tmp_path, task_id="one", engine=engine, action="status", result=result
+    )
+    text = path.read_text()
+    assert "secret" not in text
+    note = json.loads(text)["tasks"][0]["stages"][0]["result_note"]
+    assert code in [d["code"] for d in note["diagnostics"]]
+    assert "根因" in str(note) and "部分诊断日志" in str(note)

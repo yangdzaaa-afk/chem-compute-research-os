@@ -1,5 +1,9 @@
 # Production Gap Ledger
 
+## TASK-0292 quantum status visibility update / 2026-10-26
+
+TEST-0893 closes the bounded interface gap where nested VASP/Gaussian scheduler query success could hide actual job states. Workbench and durable task state consume exact per-allocation observations; missing, conflicting and nonzero-completion evidence cannot release resources as successful completion. Confirmed single-job failures obtain bounded fixed-log symptoms; historical Gaussian jobs reuse accounting fallback. Old isolated jobs43599/43600/43601 and report/browser were verified. Full scientific acceptance, causal diagnosis, automatic recovery, other-engine coverage and shared production operations remain open. No GAP row is closed or promoted.
+
 ## TASK-0291 bounded failure visibility update / 2026-10-26
 
 TEST-0892 closes the bounded gap where successful status queries masked failed GROMACS jobs in the workbench. Confirmed failure now obtains confined byte-limited log observations and fixed symptom/next-step notes; source read-only jobs43762/43763 and browser were verified. Detailed log adapter remains GROMACS-only, directory logs are not independently bound to the scheduler job, root-cause confirmation/automatic recovery/all-engine science and production operation remain open. No GAP row is closed or promoted by this update.

@@ -945,18 +945,27 @@ def _job_observations(
             if sacct and sacct["status"] == "observed"
             else []
         )
-        account = next((row for row in account_rows if str(row.get("JobId")) == job_id), None)
-        found = next((row for row in primary if str(row.get("JobId")) == job_id), None) or account
+        from quantum_job_status import allocation_job_id
+
+        primary_matches = [row for row in primary if allocation_job_id(row) == job_id]
+        account_matches = [row for row in account_rows if allocation_job_id(row) == job_id]
+        duplicate = len(primary_matches) > 1 or len(account_matches) > 1
+        account = account_matches[0] if len(account_matches) == 1 else None
+        found = None if duplicate else (primary_matches[0] if primary_matches else account)
         lookup[job_id] = found
         accounting[job_id] = account
         if found is None:
-            failure = next(
-                (
-                    frame.get("failure_class")
-                    for frame in (scontrol, sacct)
-                    if frame and frame.get("failure_class")
-                ),
-                "scheduler_job_not_found",
+            failure = (
+                "scheduler_job_duplicate"
+                if duplicate
+                else next(
+                    (
+                        frame.get("failure_class")
+                        for frame in (scontrol, sacct)
+                        if frame and frame.get("failure_class")
+                    ),
+                    "scheduler_job_not_found",
+                )
             )
             errors[job_id] = TransportObservationError(
                 failure_class=str(failure),

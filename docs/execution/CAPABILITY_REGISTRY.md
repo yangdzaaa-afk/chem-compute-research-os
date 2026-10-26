@@ -1,5 +1,9 @@
 # Capability Registry
 
+## TASK-0292 bounded quantum status update / 2026-10-26
+
+TEST-0893 extends truthful workbench status and fixed failure explanations to VASP/Gaussian using current monitor/accounting evidence. Exact allocation identity, unique records, coherent terminal/exit facts, mixed-job aggregation and historical Gaussian fallback are validated. Existing isolated VASP completion and Gaussian failure/completion were observed; Gaussian input-parse symptom reaches the workbench/report. VASP failure logs are fixture/local-reader evidence this round. Task-directory logs are not independently bound to a job; root-cause determination, automatic retry, full-engine scientific qualification and production promotion remain open. No capability maturity is promoted.
+
 ## 失败状态与GROMACS日志观察 / TASK-0291 / 2026-10-26
 
 工程集成已验证（`integration_validated`），科学晋升仍为候选（`candidate`）。工作台区分查询和作业状态，终态须有匹配身份及明确证据；确认失败后自动读取固定日志尾部，保留读取元数据与已识别症状，并在既有说明中展示下一步。读取失败不改变终态、不重投，任意日志文本不进入投影。

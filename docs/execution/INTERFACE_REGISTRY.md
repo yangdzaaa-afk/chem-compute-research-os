@@ -1,5 +1,24 @@
 # Interface Registry
 
+## TASK-0292 quantum status observation
+
+The existing project status facade for VASP/Gaussian now returns the observed
+job status (`running`/`pending`/`waiting`/`completed`/`failed`/`cancelled`/`unknown`),
+not the success status of a scheduler query. Original query wrappers remain in
+`details.scheduler`/`progress`; query completeness remains separate.
+`details.scheduler_observation` uses `chem.compute.scheduler-observation.v1`
+with requested `job_ids`, per-job `jobs` and `terminal_confirmed`; the facade
+exposes the matching `job_id` for one job and `scheduler_terminal_confirmed`.
+Completion requires one exact allocation record and explicit zero exit; arrays
+and job steps remain distinct. All requested jobs must be terminal before the
+aggregate terminal flag is true. Failed/cancelled single-job responses may carry
+`chem.compute.vasp.failure-diagnosis.v1` or
+`chem.compute.gaussian.failure-diagnosis.v1`, with fixed symptoms and bounded
+log metadata only. No root-cause claim, automatic retry or scientific promotion.
+The Gaussian scheduler tool accepts optional `include_sacct`; lifecycle status
+enables its existing accounting fallback by default. Current-source validation
+only; no installed MCP registration or runtime synchronization.
+
 | Interface ID | Name | Package | Schema/Contract | Stability | Notes |
 |---|---|---|---|---|---|
 | IF-0181 | DailyTaskAuthorityAndProjectionRebuildV1 | tools/mcp + chem_compute_ops | `chem_compute.daily-task-authority.v1`; `SqliteDurableStateStore.read_scope`; `chem_compute_project_rebuild_projection` | candidate | TASK-0268 persists compact task state externally, selects committed detailed events and binds new events by `event_sha256`. Existing project scope and file locks are reused. Literal-prefix scope queries fail on overflow. Rebuild replaces task status while retaining existing historical results with a warning; corrupt projections are not overwritten. Legacy events retain their original integrity boundary until upgraded on write. Local source/synthetic multi-process validation only; no execution permission, shared-production authority, scientific promotion or MCP registration. |

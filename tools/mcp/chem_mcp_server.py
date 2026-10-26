@@ -102,6 +102,8 @@ from execution_authority import (
 from mcp.server import InitializationOptions, NotificationOptions, Server
 from mcp.server.stdio import stdio_server
 from project_tasks import project_task_call, project_task_tools
+from quantum_failure_diagnosis import quantum_failure_diagnosis
+from quantum_job_status import scheduler_observation
 from servers.authorization import (
     AuthorizationTicketRootPolicyError,
     authorization_record_execution,
@@ -4885,6 +4887,8 @@ def _project_facade_projection(
     """Expose a compact project result while keeping lifecycle internals private."""
 
     result = delegated.get("result")
+    status_observation = delegated.get("scheduler_observation")
+    job_context = result if isinstance(result, dict) else delegated
     result_status = result.get("status") if isinstance(result, dict) else None
     raw_status = (
         str(result_status or delegated.get("result_status") or delegated.get("status") or "unknown")
@@ -4899,6 +4903,8 @@ def _project_facade_projection(
         status = "ok"
     else:
         status = raw_status or "unknown"
+    if action == "status" and isinstance(status_observation, dict):
+        status = str(status_observation.get("status") or "unknown")
     blockers: list[str] = []
     for key in ("blockers", "status_evidence_blockers", "qualification_blockers"):
         values = delegated.get(key)
@@ -4965,11 +4971,8 @@ def _project_facade_projection(
         "engine": engine,
         "backend": backend,
         "workdir": str(workdir),
-        **(
-            {"job_id": result["job_id"]}
-            if isinstance(result, dict) and result.get("job_id")
-            else {}
-        ),
+        **({"job_id": job_context["job_id"]} if job_context.get("job_id") else {}),
+        **({"job_ids": job_context["job_ids"]} if job_context.get("job_ids") else {}),
         "execution_mode": mode.value,
         "run_id": run_id,
         "execution_allowed": bool(
@@ -4994,6 +4997,14 @@ def _project_facade_projection(
             if status == "submitted"
             else "结果文件已收回并核对哈希, 可以继续解析和检查计算质量。"
             if status == "collected"
+            else "作业已确认失败或取消, 请查看失败说明并核对原始日志后安排下一步。"
+            if action == "status" and status in {"failed", "cancelled"}
+            else "调度器已确认作业完成, 可收回输出并检查收敛和科学适用性。"
+            if action == "status" and status == "completed"
+            else "作业仍在队列或运行中, 可继续查看进度与中间结果。"
+            if action == "status" and status in {"running", "pending", "waiting"}
+            else "作业状态尚未确认, 先核查队列与连接, 不重复提交。"
+            if action == "status" and status == "unknown"
             else "已读取进度, 请根据返回的队列和日志观察判断作业状态。"
             if action == "status" and status == "ok"
             else "根据返回的观察和科学警告检查结果, 需要时调整下一步计算。"
@@ -5029,13 +5040,19 @@ def _project_facade_projection(
             "monitoring_evidence_status": delegated.get("monitoring_evidence_status"),
             **{
                 key: delegated[key] if key in delegated else result[key]
-                for key in ("scheduler", "progress", "monitor_snapshot", "failure_diagnosis")
+                for key in (
+                    "scheduler",
+                    "scheduler_observation",
+                    "progress",
+                    "monitor_snapshot",
+                    "failure_diagnosis",
+                )
                 if key in delegated or (isinstance(result, dict) and key in result)
             },
         },
         **(
-            {"scheduler_terminal_confirmed": result["scheduler_terminal_confirmed"]}
-            if isinstance(result, dict) and "scheduler_terminal_confirmed" in result
+            {"scheduler_terminal_confirmed": job_context["scheduler_terminal_confirmed"]}
+            if "scheduler_terminal_confirmed" in job_context
             else {}
         ),
         "side_effects_executed": execution_performed,
@@ -5287,6 +5304,9 @@ def chem_compute_project_status(arguments: JsonDict) -> JsonDict:
         "job_ids": [str(item) for item in arguments.get("job_ids") or []],
         "workdir": str(workdir),
         "workdirs": [remote_workdir] if remote_workdir else [],
+        "remote_workdir": remote_workdir,
+        "input_file": arguments.get("input_file"),
+        "timeout_seconds": arguments.get("timeout_seconds"),
         "backend": backend,
         "include_scheduler": arguments.get("include_scheduler", True),
         "include_progress": arguments.get("include_progress", True),
@@ -8893,9 +8913,9 @@ def chem_compute_real_run_status(arguments: JsonDict) -> JsonDict:
         )
     else:
         scheduler_args = merge_lifecycle_arguments(
-            {"target": target, "job_ids": job_ids},
+            {"target": target, "job_ids": job_ids, "include_sacct": True},
             arguments.get("scheduler_arguments"),
-            ["target", "job_ids"],
+            ["target", "job_ids", "include_sacct"],
         )
         progress_args = merge_lifecycle_arguments(
             {"target": target, "job_ids": job_ids},
@@ -8966,12 +8986,25 @@ def chem_compute_real_run_status(arguments: JsonDict) -> JsonDict:
         scheduler=scheduler,
         progress=progress,
     )
+    observation = scheduler_observation(scheduler, job_ids)
+    diagnosis = quantum_failure_diagnosis(
+        engine=engine,
+        observation=observation,
+        arguments=arguments,
+        remote_root=REMOTE_PROJECT_ROOT,
+        run_remote=run_remote_process,
+    )
     return {
         "status": monitoring["status"],
         "schema_version": "chem_compute_real_run_status.v1",
         "engine": engine,
         "action": "status",
         "scheduler": scheduler,
+        "scheduler_observation": observation,
+        "job_ids": job_ids,
+        **({"job_id": job_ids[0]} if len(job_ids) == 1 else {}),
+        "scheduler_terminal_confirmed": observation["terminal_confirmed"],
+        **({"failure_diagnosis": diagnosis} if diagnosis is not None else {}),
         "progress": progress,
         **({"monitor_snapshot": monitor_snapshot} if monitor_snapshot is not None else {}),
         "monitoring_evidence_status": monitoring["monitoring_evidence_status"],
@@ -12664,6 +12697,7 @@ def remote_cluster_tools() -> list[ToolSpec]:
                 {
                     "target": {"type": "string"},
                     "job_ids": {"type": "array", "items": {"type": "string"}},
+                    "include_sacct": {"type": "boolean"},
                     "job_name": {"type": "string"},
                     "fixture_stdout": {"type": "string"},
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300},

@@ -358,6 +358,13 @@ def _operation_projection_update(
         + _analysis_warnings(result.get("analysis_result"))
     )
     blockers = _safe_messages(_as_list(result.get("blockers")))
+    scheduler_rows = (
+        _scheduler_result_rows(result, task_id=safe_task, engine=safe_engine)
+        if safe_action == "status"
+        else []
+    )
+    if any(row["status"] == "failed" or row["value"] == "已取消" for row in scheduler_rows):
+        warnings.append("scheduler_branch_requires_review")
     if status in {"blocked", "failed"} and not blockers:
         blockers = [f"project_operation_{status}"]
     source_id = _source_id(result, safe_engine, safe_task, safe_action)
@@ -457,6 +464,7 @@ def _operation_projection_update(
         }
         for blocker in blockers
     )
+    raw_results.extend(scheduler_rows)
     raw_results.extend(
         _numeric_result_rows(
             analysis=result.get("analysis_result"),
@@ -980,10 +988,67 @@ def _result_scheduler_details(result: Mapping[str, Any]) -> Mapping[str, Any]:
     return details if isinstance(details, Mapping) else result
 
 
+def _scheduler_result_rows(
+    result: Mapping[str, Any], *, task_id: str, engine: str
+) -> list[dict[str, Any]]:
+    observation = _result_scheduler_details(result).get("scheduler_observation")
+    if (
+        not isinstance(observation, Mapping)
+        or observation.get("schema_version") != "chem.compute.scheduler-observation.v1"
+    ):
+        return []
+    job_ids = result.get("job_ids") or ([result["job_id"]] if result.get("job_id") else [])
+    rows = observation.get("jobs")
+    if (
+        not job_ids
+        or observation.get("job_ids") != job_ids
+        or not isinstance(rows, list)
+        or len(rows) != len(job_ids)
+        or [r.get("job_id") for r in rows if isinstance(r, Mapping)] != job_ids
+    ):
+        return []
+    return [
+        {
+            "result_id": _stable_id(f"scheduler:{engine}:{task_id}:{row['job_id']}"),
+            "label": f"{engine.upper()} 作业 {_safe_reference(row['job_id'])}",
+            "type": "scheduler_job_status",
+            "status": row.get("status", "unknown"),
+            "value": _status_label(row.get("status", "unknown")),
+            "source": _safe_reference(row["job_id"]),
+        }
+        for row in rows
+    ]
+
+
 def _operation_status(result: Mapping[str, Any], *, action: str) -> str:
     status = _project_status(result.get("status"))
     if action != "status":
         return status
+    observation = _result_scheduler_details(result).get("scheduler_observation")
+    if isinstance(observation, Mapping):
+        job_ids = result.get("job_ids") or ([result["job_id"]] if result.get("job_id") else [])
+        rows = observation.get("jobs")
+        if (
+            observation.get("schema_version") != "chem.compute.scheduler-observation.v1"
+            or not job_ids
+            or observation.get("job_ids") != job_ids
+            or not isinstance(rows, list)
+            or len(rows) != len(job_ids)
+            or [row.get("job_id") for row in rows if isinstance(row, Mapping)] != job_ids
+        ):
+            return "unknown"
+        observed = observation.get("status")
+        if observed in {"failed", "cancelled", "completed"}:
+            return (
+                observed
+                if (
+                    result.get("scheduler_terminal_confirmed") is True
+                    and observation.get("terminal_confirmed") is True
+                    and all(row.get("terminal_confirmed") is True for row in rows)
+                )
+                else "unknown"
+            )
+        return observed if observed in {"running", "pending", "waiting"} else "unknown"
     scheduler = _result_scheduler_details(result).get("scheduler")
     if not isinstance(scheduler, Mapping):
         return status
@@ -1119,6 +1184,8 @@ def _status_label(status: str) -> str:
         "collected": "已收回",
         "submitted": "已提交",
         "running": "进行中",
+        "pending": "排队中",
+        "waiting": "等待中",
         "planned": "已规划",
         "blocked": "受阻",
         "cancelled": "已取消",

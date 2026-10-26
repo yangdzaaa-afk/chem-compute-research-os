@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0292 VASP与Gaussian作业状态和失败说明
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0292 | 从既有监控封装提取真实调度状态，安全读取已失败任务日志并在工作台统一解释 | codex | completed | L2_capability_slice | readiness/TASK-0292.md; engine/scientific/security/authorization/OSS contracts; focused status/facade/diagnosis/projection; source-backed existing remote observations; ops package and static/contracts |
+
 ## TASK-0291 失败作业诊断与工作台状态
 
 | Task ID | Objective | Owner | Status | Level | Required reading and verification |
