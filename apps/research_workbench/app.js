@@ -119,6 +119,10 @@ const state = {
   loadSequence: 0,
   dataSource: "示例数据（尚未连接投影）",
   serviceMode: false,
+  projectId: null,
+  projects: [],
+  projectStream: null,
+  catalogSequence: 0,
 };
 
 const emptyProjection = {
@@ -406,6 +410,7 @@ function renderScientificFigures() {
   const gallery = byId("figure-gallery");
   byId("figure-total").textContent = figures.length;
   if (!figures.length) {
+    if (window.Plotly?.purge) gallery.querySelectorAll(".figure-chart").forEach(chart => Plotly.purge(chart));
     gallery.innerHTML = '<p class="empty-state">还没有其他计算图。结果数据到达后会按图形类型自动展示。</p>';
     return;
   }
@@ -561,6 +566,7 @@ function renderResults() {
 function render() {
   const openedSources = new Set([...document.querySelectorAll("details.output-sources[open]")].map(item => item.dataset.outputSourceKey));
   const projection = state.projection;
+  byId("save-report").href = projectEndpoint("report.html");
   byId("save-report").hidden = Boolean(state.reportMode || !state.serviceMode || ["demo", "unavailable"].includes(projection.projection_state));
   state.view = WorkbenchTaskScope.selectResultVersion(WorkbenchTaskScope.selectProjection(projection, state.selectedTask), state.resultVersion);
   byId("energy-version-note").textContent = `${state.resultVersion === "history" ? "历史结果；按计算来源分别绘制。" : "当前与来源待核查；两类数据分别绘制。"} `;
@@ -607,20 +613,84 @@ byId("all-tasks").addEventListener("click", () => { state.selectedTask = null; r
 byId("show-results").addEventListener("click", () => byId("result-table").closest(".results-panel").scrollIntoView({ behavior: "smooth" }));
 byId("result-version").addEventListener("change", event => { state.resultVersion = event.target.value; render(); });
 
-async function loadProjection({ serviceMode = state.serviceMode } = {}) {
+function projectEndpoint(path, projectId = state.projectId) {
+  return `./${path}${projectId == null ? "" : `?project=${encodeURIComponent(projectId)}`}`;
+}
+
+function renderProjects() {
+  byId("project-navigation").hidden = state.reportMode || !state.projects.length;
+  byId("project-list").innerHTML = state.projects.map((project, index) => `<button type="button" class="project-choice" data-project="${escapeHtml(project.project_id)}" aria-pressed="${project.project_id === state.projectId}"><strong>${escapeHtml(project.title)}${state.projects.filter(other => other.title === project.title).length > 1 ? ` · 项目 ${index + 1}` : ""}</strong><small>${project.status === "unavailable" ? "暂时无法读取" : `${project.running_tasks ?? 0} 项进行中 · ${project.attention_tasks ?? 0} 项需关注${project.stale ? " · 数据已过期" : ""}`}</small></button>`).join("");
+  byId("project-list").querySelectorAll("button[data-project]").forEach(button => button.addEventListener("click", () => switchProject(button.dataset.project)));
+}
+
+async function loadProjectCatalog() {
+  const sequence = ++state.catalogSequence;
+  try {
+    const response = await fetch("./projects", { cache: "no-store" });
+    if (!response.ok) throw new Error("project catalog unavailable");
+    const catalog = await response.json();
+    if (catalog?.schema_version !== "chem_compute.ops.workbench_projects.v1" || !Array.isArray(catalog.projects)) throw new Error("invalid project catalog");
+    if (sequence !== state.catalogSequence) return null;
+    state.projects = catalog.projects.slice(0, 32).filter(project => /^project\.[a-f0-9]{24}$/.test(project.project_id) && typeof project.title === "string");
+    byId("project-catalog-note").textContent = "";
+    renderProjects();
+    return catalog;
+  } catch (_error) {
+    if (sequence === state.catalogSequence && state.projects.length) byId("project-catalog-note").textContent = "项目摘要暂时无法更新；当前项目数据单独读取。";
+    return null;
+  }
+}
+
+async function switchProject(projectId, { updateUrl = true } = {}) {
+  const generation = state.projectGeneration = (state.projectGeneration || 0) + 1;
+  ++state.loadSequence;
+  state.projectStream?.close();
+  state.projectStream = null;
+  state.projectId = projectId;
+  state.projection = { ...emptyProjection, title: state.projects.find(project => project.project_id === projectId)?.title || "科研工作区" };
+  state.selectedTask = null;
+  state.selectedStructure = null;
+  state.structureSignature = null;
+  state.expandedTasks = new Set();
+  state.resultVersion = "current";
+  byId("result-version").value = "current";
+  state.dataSource = "正在读取所选项目";
+  if (updateUrl) {
+    const url = new URL(window.location.href);
+    if (projectId == null) url.searchParams.delete("project");
+    else url.searchParams.set("project", projectId);
+    window.history.replaceState(null, "", url);
+  }
+  renderProjects();
+  render();
+  await loadProjection({ serviceMode: true, projectId });
+  if (state.projectId !== projectId || state.projectGeneration !== generation) return;
+  const events = new EventSource(projectEndpoint("events", projectId));
+  state.projectStream = events;
+  const current = () => state.projectStream === events && state.projectId === projectId && state.projectGeneration === generation;
+  events.addEventListener("projection.updated", () => { if (current()) loadProjection({ serviceMode: true, projectId }); });
+  events.addEventListener("projects.updated", () => { if (current()) loadProjectCatalog(); });
+  events.onerror = () => {
+    if (!current()) return;
+    loadProjection({ serviceMode: true, projectId });
+    loadProjectCatalog();
+  };
+}
+
+async function loadProjection({ serviceMode = state.serviceMode, projectId = state.projectId } = {}) {
   const sequence = ++state.loadSequence;
   try {
-    const response = await fetch("./projection.json", { cache: "no-store" });
+    const response = await fetch(projectEndpoint("projection.json", projectId), { cache: "no-store" });
     if (!response.ok) throw new Error(`projection.json: ${response.status}`);
     const projection = await response.json();
     if (projection?.schema_version !== sampleProjection.schema_version) throw new Error("unsupported projection schema");
-    if (sequence !== state.loadSequence) return;
+    if (sequence !== state.loadSequence || projectId !== state.projectId) return;
     Object.assign(state, WorkbenchTaskScope.reconcileSelection(state, projection));
     state.projection = projection;
     state.dataSource = serviceMode ? "本地只读工作台服务" : "同目录 projection.json";
     state.serviceMode = serviceMode;
   } catch (error) {
-    if (sequence !== state.loadSequence) return;
+    if (sequence !== state.loadSequence || projectId !== state.projectId) return;
     if (serviceMode) {
       state.projection = WorkbenchTaskScope.unavailableProjection(state.projection, emptyProjection);
       state.dataSource = "暂时无法读取最新投影，等待重新连接";
@@ -655,12 +725,9 @@ async function connectWorkbench() {
     const health = await fetch("./health", { cache: "no-store" });
     if (health.ok) {
       state.serviceMode = true;
-      await loadProjection({ serviceMode: true });
-      const events = new EventSource("./events");
-      events.addEventListener("projection.updated", () => loadProjection({ serviceMode: true }));
-      // The bounded event stream closes normally too. Verify current data before
-      // reporting an outage; a failed read preserves the last real projection.
-      events.onerror = () => loadProjection({ serviceMode: true });
+      const catalog = await loadProjectCatalog();
+      const requested = new URLSearchParams(window.location.search).get("project");
+      await switchProject(requested ?? catalog?.default_project ?? null, { updateUrl: false });
       return;
     }
   } catch (error) {

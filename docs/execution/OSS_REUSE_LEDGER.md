@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+### TASK-0295 — explicit multi-project workbench views
+
+Search (2026-10-26): `JupyterLab workspaces URL isolation EventSource close MDN AbortController fetch`. Read official https://jupyterlab.readthedocs.io/en/stable/user/urls.html and https://developer.mozilla.org/en-US/docs/Web/API/EventSource/close . Named URL workspace selection and explicitly closing a previous stream are behavior references. Reuse existing Python HTTP server, ProjectionFileStore, Pydantic projection, report builder and browser EventSource; no new UI framework, JupyterLab installation or second project/state authority. JupyterLab (BSD-3-Clause project) is not copied; MDN documentation only, no copied example implementation. Existing Plotly/3Dmol dependencies remain. Filesystem traversal discovery and heavier portals are rejected for this explicit local view because they expand scope without improving project isolation. No legacy inspection or dependency adoption. Verify opaque path-free catalog, selected projection/report/stream, invalid IDs, missing/corrupt project isolation, late asynchronous results and actual-file multi-project browser use.
+
+Validated by TEST-0896:438 Python and25 frontend passes,5 isolated-service profile skips; actual archived output view isolation, fault/recovery, fixed report and browser screenshots. Existing dependencies only; no external source copied or new dependency adopted.
+
 ### TASK-0294 — collected output and parsed-result identity
 
 Search (2026-10-26): `AiiDA provenance immutable nodes calculation inputs outputs content hash DVC`; read official https://aiida.readthedocs.io/projects/aiida-core/en/stable/topics/provenance/concepts.html . Data inputs/create links must remain distinct from workflow return links. Reuse current collectors, task event authority, Python hashlib, Pydantic projection and fixed report renderer; AiiDA is a behavior reference only (MIT project, no source copied). DVC/AiiDA framework adoption would duplicate existing authority without fixing this adapter gap; no new dependency, vendoring or legacy source inspection. Owner: tools task/engine glue and ops presentation. Verify collection allowlist, parser-time hash stability, status/restart/reset, historical isolation and report/CSV hashes. Byte provenance does not establish scientific acceptance or effective remote input settings.

@@ -17,6 +17,33 @@ The launcher selects its bundled static directory and reuses the same ops
 server; it does not register an MCP, install libraries, or start a daemon.
 Project data and development tests are excluded from the static payload.
 
+同一个工作台可在侧栏切换多个科研项目。启动时重复传入 `--projection`，
+每项对应一个明确指定的项目投影，最多 32 项；不自动扫描磁盘：
+
+```bash
+python tools/serve_research_workbench.py \
+  --projection /path/to/project-a/projection.json \
+  --projection /path/to/project-b/projection.json \
+  --static-root apps/research_workbench
+```
+
+便携快照的 `launch.py --workbench` 同样支持重复的 `--projection`。这些参数由
+Codex 根据已知项目路径组织，用户无需手工生成项目编号。侧栏汇总各项目的进行中、
+需关注或不可读状态；选中后任务、图、结构、来源和报告只展示该项目。切换立即清空
+上个项目视图、关闭旧事件连接并作废迟到响应；不恢复上个项目的任务选择或缩放。
+未选中项目的文件变化也会更新侧栏摘要。文件缺失或损坏不回退其他项目或演示数据；
+切换到不可读项目为空视图，文件恢复后自动重读。当前项目断线时仍按既有规则保留
+该项目的上次结果并标为过期。
+
+服务新增只含安全摘要的 `/projects`。`/health`、`/projection.json`、`/report.html`
+和 `/events` 接受同一个 `project` 查询编号；未指定时保持原默认项目，空、未知或
+重复编号明确拒绝。编号由服务映射到启动配置，API 不接受任意文件路径，也不返回
+投影路径。页面 URL 保留所选编号，可用于重开该服务中仍配置的项目；同一解析后
+绝对路径跨重启和配置重排保持编号，搬动路径会产生新编号。
+
+固定离线报告仍是单个项目的快照，隐藏项目切换且不连接实时服务。多项目入口只聚合
+已配置的只读展示，不负责发现项目、跨项目资源调度、持续后台计算或多用户共享服务。
+
 真实项目连接服务后，侧栏的“保存整个项目报告”可下载当前阶段的独立 HTML。
 它在内存中读取一次校验通过的投影，复用同一科研图、任务筛选和结果说明，
 并内嵌 Plotly；离线打开不访问 CDN、集群或工作台服务，不再接收更新。

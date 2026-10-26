@@ -12,12 +12,13 @@ import json
 import mimetypes
 import threading
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from ipaddress import ip_address
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from .workbench_projection import ResearchWorkbenchProjection, figure_capability_registry
 
@@ -79,12 +80,13 @@ class ProjectionFileStore:
 
 
 class WorkbenchServer:
-    """Serve one projection and optional workbench static files on loopback."""
+    """Serve explicitly selected, isolated project projections on loopback."""
 
     def __init__(
         self,
         projection_path: str | Path,
         *,
+        additional_projections: Sequence[str | Path] = (),
         static_root: str | Path | None = None,
         host: str = "127.0.0.1",
         port: int = 0,
@@ -95,7 +97,23 @@ class WorkbenchServer:
             raise ValueError("workbench server must bind to a loopback address")
         if event_timeout_seconds <= 0 or poll_interval_seconds <= 0:
             raise ValueError("event and poll intervals must be positive")
-        self.store = ProjectionFileStore(projection_path)
+        paths = [
+            Path(path).expanduser().absolute()
+            for path in (projection_path, *additional_projections)
+        ]
+        if len(paths) > 32:
+            raise ValueError("at most 32 workbench projects are supported")
+        if len({path.resolve() for path in paths}) != len(paths):
+            raise ValueError("duplicate workbench project projection")
+        self.stores = {
+            "project."
+            + hashlib.sha256(str(path.resolve()).encode()).hexdigest()[:24]: ProjectionFileStore(
+                path
+            )
+            for path in paths
+        }
+        self.default_project = next(iter(self.stores))
+        self.store = self.stores[self.default_project]
         self.static_root = Path(static_root).expanduser().resolve() if static_root else None
         self.event_timeout_seconds = event_timeout_seconds
         self.poll_interval_seconds = poll_interval_seconds
@@ -143,6 +161,7 @@ class WorkbenchServer:
 def serve_workbench(
     projection_path: str | Path,
     *,
+    additional_projections: Sequence[str | Path] = (),
     static_root: str | Path | None = None,
     host: str = "127.0.0.1",
     port: int = 0,
@@ -151,6 +170,7 @@ def serve_workbench(
 
     return WorkbenchServer(
         projection_path,
+        additional_projections=additional_projections,
         static_root=static_root,
         host=host,
         port=port,
@@ -178,8 +198,27 @@ def _handler_factory(server: WorkbenchServer) -> type[BaseHTTPRequestHandler]:
 
         def do_GET(self) -> None:
             path = urlsplit(self.path).path
+            if path in {"/health", "/projection.json", "/report.html", "/events"}:
+                projects = parse_qs(urlsplit(self.path).query, keep_blank_values=True).get(
+                    "project"
+                )
+                project = (
+                    server.default_project
+                    if projects is None
+                    else projects[0]
+                    if len(projects) == 1
+                    else None
+                )
+                if project not in server.stores:
+                    self._json(
+                        {"status": "not_found", "error": "workbench_project_unknown"}, status=404
+                    )
+                    return
+                self.project_store = server.stores[project]
             if path == "/health":
                 self._health()
+            elif path == "/projects":
+                self._projects()
             elif path == "/figure-capabilities":
                 self._figure_capabilities()
             elif path == "/projection.json":
@@ -195,7 +234,7 @@ def _handler_factory(server: WorkbenchServer) -> type[BaseHTTPRequestHandler]:
             fingerprint = None
             projection_state = "unavailable"
             try:
-                snapshot = server.store.read()
+                snapshot = self.project_store.read()
                 fingerprint = snapshot.fingerprint
                 projection_state = snapshot.projection.projection_state
             except ProjectionReadError:
@@ -208,12 +247,46 @@ def _handler_factory(server: WorkbenchServer) -> type[BaseHTTPRequestHandler]:
                     "projection_fingerprint": fingerprint,
                     "read_only": True,
                     "authoritative_state": False,
+                    "project_catalog": "chem_compute.ops.workbench_projects.v1",
+                }
+            )
+
+        def _projects(self) -> None:
+            projects = []
+            for index, (project_id, store) in enumerate(server.stores.items()):
+                item: dict[str, Any] = {
+                    "project_id": project_id,
+                    "title": f"项目 {index + 1}",
+                    "status": "unavailable",
+                    "running_tasks": None,
+                    "attention_tasks": None,
+                }
+                try:
+                    snapshot = store.read()
+                    projection = snapshot.projection
+                    item.update(
+                        title=projection.title,
+                        status=projection.projection_state,
+                        stale=projection.stale,
+                        running_tasks=sum(
+                            task.status in {"running", "submitted"} for task in projection.tasks
+                        ),
+                        attention_tasks=sum(task.needs_attention for task in projection.tasks),
+                    )
+                except (ProjectionReadError, OSError):
+                    item["error"] = "projection_unavailable"
+                projects.append(item)
+            self._json(
+                {
+                    "schema_version": "chem_compute.ops.workbench_projects.v1",
+                    "default_project": server.default_project,
+                    "projects": projects,
                 }
             )
 
         def _projection(self) -> None:
             try:
-                snapshot = server.store.read()
+                snapshot = self.project_store.read()
             except ProjectionReadError as exc:
                 self._json({"status": "unavailable", "error": str(exc)}, status=404)
                 return
@@ -231,7 +304,9 @@ def _handler_factory(server: WorkbenchServer) -> type[BaseHTTPRequestHandler]:
                 )
                 return
             try:
-                data = build_workbench_report(server.store.read(), static_root=server.static_root)
+                data = build_workbench_report(
+                    self.project_store.read(), static_root=server.static_root
+                )
             except (OSError, ValueError, ProjectionReadError) as exc:
                 self._json({"status": "unavailable", "error": str(exc)}, status=409)
                 return
@@ -251,27 +326,54 @@ def _handler_factory(server: WorkbenchServer) -> type[BaseHTTPRequestHandler]:
             self.send_header("Cache-Control", "no-cache")
             self.send_header("Connection", "close")
             self.end_headers()
+
+            def signatures() -> dict[str, tuple | None]:
+                # Notifications are hints; validated full reads remain authoritative.
+                # Stat each file instead of hashing 32 large projections every tick.
+                result = {}
+                for project_id, store in server.stores.items():
+                    try:
+                        stat = store.path.lstat()
+                        result[project_id] = (
+                            stat.st_dev,
+                            stat.st_ino,
+                            stat.st_size,
+                            stat.st_mtime_ns,
+                            stat.st_ctime_ns,
+                            stat.st_mode,
+                        )
+                    except OSError:
+                        result[project_id] = None
+                return result
+
+            current = signatures()
+            selected = next(
+                key for key, store in server.stores.items() if store is self.project_store
+            )
+
+            def notice() -> dict[str, Any]:
+                try:
+                    fingerprint = self.project_store.fingerprint()
+                except (ProjectionReadError, OSError):
+                    fingerprint = None
+                return {"project_id": selected, "fingerprint": fingerprint}
+
             try:
-                current = server.store.fingerprint()
-            except ProjectionReadError:
-                current = None
-            try:
-                self._send_event("projection.updated", {"fingerprint": current})
+                self._send_event("projection.updated", notice())
             except (BrokenPipeError, ConnectionResetError):
                 return
             deadline = time.monotonic() + server.event_timeout_seconds
             while time.monotonic() < deadline:
                 time.sleep(server.poll_interval_seconds)
-                try:
-                    next_fingerprint = server.store.fingerprint()
-                except ProjectionReadError:
-                    next_fingerprint = None
-                if next_fingerprint != current:
-                    current = next_fingerprint
+                following = signatures()
+                if following != current:
                     try:
-                        self._send_event("projection.updated", {"fingerprint": current})
+                        if following[selected] != current[selected]:
+                            self._send_event("projection.updated", notice())
+                        self._send_event("projects.updated", {})
                     except (BrokenPipeError, ConnectionResetError):
                         return
+                    current = following
                 try:
                     self.wfile.write(b": keepalive\n\n")
                     self.wfile.flush()
@@ -322,13 +424,19 @@ def _handler_factory(server: WorkbenchServer) -> type[BaseHTTPRequestHandler]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Serve a local Chem Compute workbench projection")
-    parser.add_argument("--projection", required=True, help="path to projection.json")
+    parser.add_argument(
+        "--projection",
+        action="append",
+        required=True,
+        help="path to projection.json; repeat for multiple projects",
+    )
     parser.add_argument("--static-root", help="optional research_workbench directory")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=4173)
     args = parser.parse_args(argv)
     server = WorkbenchServer(
-        args.projection,
+        args.projection[0],
+        additional_projections=args.projection[1:],
         static_root=args.static_root,
         host=args.host,
         port=args.port,

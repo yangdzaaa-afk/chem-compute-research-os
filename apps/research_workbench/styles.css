@@ -144,3 +144,10 @@ summary { cursor: pointer; }
 .output-sources { font-size: 0.78rem; margin-top: 0.4rem; }
 .output-sources code { overflow-wrap: anywhere; word-break: break-all; }
 .output-sources div { margin: 0.45rem 0; }
+.project-navigation { border-bottom: 1px solid var(--border, #d6d6ce); margin-bottom: 16px; padding-bottom: 14px; }
+.project-navigation h2 { font-size: 12px; font-weight: 600; margin: 0 0 8px; }
+.project-choice { display: block; width: 100%; padding: 9px 6px; border: 0; border-left: 2px solid transparent; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+.project-choice[aria-pressed="true"] { border-left-color: #2856a3; background: #eeeeea; }
+.project-choice strong, .project-choice small { display: block; overflow-wrap: anywhere; }
+.project-choice strong { font-size: 13px; }
+.project-choice small, #project-catalog-note { font-size: 11px; color: #66665e; }

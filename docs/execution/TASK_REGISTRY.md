@@ -1,5 +1,13 @@
 # Task Registry
 
+## TASK-0295 同一科研工作台切换多个项目
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0295 | 单一服务侧栏列出明确指定的多个项目，各项目任务/图形/报告/事件流隔离，异常不回退其他项目 | codex | completed | L2_capability_slice | readiness/TASK-0295.md; data/workflow/OSS contracts; ops AGENTS; runtime/frontend/report/portable tests; multi-project actual-file replay and browser; ops package/static/contracts |
+
+- 验收：TEST-0896；ops434+便携4通过/5项独立服务配置跳过，前端25通过；三个既有真实输出本地重放及浏览器切换/故障/恢复/报告/URL核查通过。未安装注册MCP、远端执行或晋升科学资格；总目标开放。临时设计在登记后删除。
+
 ## TASK-0294 输出文件与解析结果绑定
 
 | Task ID | Objective | Owner | Status | Level | Required reading and verification |
