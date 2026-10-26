@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+import json
+import os
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -108,6 +113,251 @@ def test_project_task_operation_updates_workbench_projection(project):
     )
     assert projection.tasks[0].task_id == "vasp:daily-1"
     assert projection.figures[0].series[0].points[0].y == -4.25
+
+
+def test_daily_task_authority_round_trip_redacts_context_and_survives_new_store(project):
+    _, args, _evidence = project
+    from project_tasks import read_task_authority, save_task_event, task_directory
+
+    save_task_event(
+        args,
+        action="status",
+        result={
+            "status": "running",
+            "job_id": "123",
+            "input_identity": {
+                "INCAR": {
+                    "sha256": "a" * 64,
+                    "bytes": 18,
+                    "text": "secret-like input text must not enter authority",
+                }
+            },
+        },
+    )
+
+    authority = read_task_authority(args)
+    assert authority is not None
+    assert authority["revision"] >= 1
+    payload = authority["payload"]
+    assert payload["status"] == "running"
+    assert payload["job_ids"] == ["123"]
+    assert payload["input_identity"] == {"INCAR": {"sha256": "a" * 64, "bytes": 18}}
+    assert "remote_workdir" not in payload
+    assert "text" not in payload["input_identity"]["INCAR"]
+    task_path, _ = task_directory(args)
+    assert (task_path.parent / "authority.sqlite3").is_file()
+
+    restored = read_task_authority({**args})
+    assert restored == authority
+
+
+def test_authority_rebuilds_a_clean_workbench_projection(project):
+    _, args, _evidence = project
+    from project_tasks import save_task_event
+
+    save_task_event(
+        {**args, "engine": "vasp", "task_family": "static"},
+        action="status",
+        result={"status": "running", "job_id": "123"},
+    )
+    rebuild = task_tool(_, "rebuild_projection", lambda **_kwargs: pytest.fail("no remote call"))
+
+    result = rebuild({"project_root": args["project_root"]})
+
+    assert result["status"] == "ok"
+    assert result["projection_is_derived"] is True
+    from chem_compute_ops.workbench_projection import ResearchWorkbenchProjection
+
+    projection_path = Path(args["project_root"]) / ".chem-compute" / "workbench" / "projection.json"
+    projection = ResearchWorkbenchProjection.model_validate_json(
+        projection_path.read_text(encoding="utf-8")
+    )
+    assert projection.projection_state == "live"
+    assert projection.tasks[0].task_id == "vasp:daily-1"
+    assert projection.tasks[0].stages[0].status == "running"
+
+
+def test_stale_daily_task_event_cannot_replace_newer_authority(project):
+    _, args, _ = project
+    from project_tasks import _persist_task_authority, read_task_authority, save_task_event
+
+    save_task_event(args, action="status", result={"status": "completed", "job_id": "123"})
+    current = read_task_authority(args)
+    assert current is not None
+    stale = {
+        "project_root_sha256": current["payload"]["project_root_sha256"],
+        "task_id": args["task_id"],
+        "event_id": "stale-event",
+        "recorded_at_ns": current["payload"]["event_recorded_at_ns"] - 1,
+        "action": "status",
+        "status": "running",
+        "context": {"engine": "vasp", "backend": "remote", "task_family": "static"},
+        "job_ids": ["999"],
+        "input_identity": {},
+    }
+
+    outcome = _persist_task_authority(args, stale)
+    assert outcome["status"] == "superseded"
+    assert read_task_authority(args)["payload"]["status"] == "completed"
+    assert read_task_authority(args)["payload"]["job_ids"] == ["123"]
+
+
+def test_failed_authority_commit_never_restores_uncommitted_event(project, monkeypatch):
+    _, args, _ = project
+    import project_tasks
+
+    monkeypatch.setattr(
+        project_tasks,
+        "_persist_task_authority",
+        lambda *_: (_ for _ in ()).throw(OSError("disk failure")),
+    )
+    with pytest.raises(OSError, match="disk failure"):
+        project_tasks.save_task_event(args, action="status", result={"status": "running"})
+    with pytest.raises(ValueError, match="authority_write_incomplete"):
+        project_tasks.latest_task(args)
+
+
+def test_failed_followup_keeps_last_committed_event(project, monkeypatch):
+    _, args, _ = project
+    import project_tasks
+
+    project_tasks.save_task_event(
+        args, action="status", result={"status": "running", "job_id": "123"}
+    )
+    committed = project_tasks.latest_task(args)
+
+    def fail(*_):
+        raise OSError("disk failure")
+
+    monkeypatch.setattr(project_tasks, "_persist_task_authority", fail)
+    with pytest.raises(OSError):
+        project_tasks.save_task_event(args, action="status", result={"status": "completed"})
+    assert project_tasks.latest_task(args) == committed
+
+
+def test_committed_event_hash_and_missing_event_are_checked(project):
+    _, args, _ = project
+    from project_tasks import latest_task, save_task_event
+
+    path = Path(save_task_event(args, action="status", result={"status": "running"}))
+    original = path.read_bytes()
+    path.write_bytes(original.replace(b'"running"', b'"failed"'))
+    with pytest.raises(ValueError, match="authority_event_integrity"):
+        latest_task(args)
+    path.unlink()
+    with pytest.raises(ValueError, match="authority_event_missing"):
+        latest_task(args)
+
+
+def test_same_named_tasks_in_two_projects_share_evidence_safely(project):
+    server, args, _ = project
+    from project_tasks import latest_task, save_task_event
+
+    other = Path(args["project_root"]).with_name("another-project")
+    other.mkdir()
+    other_args = {**args, "project_root": str(other)}
+    a = save_task_event(args, action="status", result={"status": "running", "job_id": "123"})
+    b = save_task_event(
+        other_args, action="status", result={"status": "completed", "job_id": "456"}
+    )
+    assert Path(a).parent != Path(b).parent
+    assert latest_task(args)["job_ids"] == ["123"]
+    assert latest_task(other_args)["job_ids"] == ["456"]
+    listing = task_tool(server, "tasks", lambda **_: pytest.fail("no remote call"))
+    assert [r["job_ids"] for r in listing({"project_root": args["project_root"]})["tasks"]] == [
+        ["123"]
+    ]
+
+
+def test_concurrent_writes_and_fresh_process_readback(project, tmp_path):
+    _, args, _ = project
+    import project_tasks
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        paths = list(
+            pool.map(
+                lambda i: project_tasks.save_task_event(
+                    args, action="status", result={"status": "running", "job_id": str(i + 100)}
+                ),
+                range(12),
+            )
+        )
+    records = [json.loads(Path(path).read_text()) for path in paths]
+    newest = max(records, key=lambda record: record["recorded_at_ns"])
+    assert project_tasks.latest_task(args) == newest
+    assert len({record["recorded_at_ns"] for record in records}) == 12
+    probe = tmp_path / "authority_probe.py"
+    probe.write_text(
+        "import json,sys\nfrom project_tasks import latest_task\nprint(json.dumps(latest_task({'project_root':sys.argv[1], 'task_id':sys.argv[2]})['job_ids']))\n"
+    )
+    env = dict(os.environ)
+    env["PYTHONPATH"] = (
+        str(Path(project_tasks.__file__).parent) + os.pathsep + env.get("PYTHONPATH", "")
+    )
+    result = subprocess.run(
+        [sys.executable, str(probe), args["project_root"], args["task_id"]],
+        env=env,
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert json.loads(result.stdout) == newest["job_ids"]
+
+    writer = tmp_path / "authority_writer.py"
+    writer.write_text(
+        "import sys\nfrom project_tasks import save_task_event\nfor i in range(3):\n save_task_event({'project_root':sys.argv[1], 'task_id':sys.argv[2]}, action='status', result={'status':'running','job_id':sys.argv[3]})\n"
+    )
+    children = [
+        subprocess.Popen(
+            [sys.executable, str(writer), args["project_root"], args["task_id"], str(i + 200)],
+            env=env,
+            cwd=tmp_path,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        for i in range(2)
+    ]
+    for child in children:
+        _, stderr = child.communicate(timeout=30)
+        assert child.returncode == 0, stderr
+    directory, _ = project_tasks.task_directory(args)
+    events = [json.loads(path.read_text()) for path in directory.glob("*.json")]
+    assert len(events) == 18
+    assert project_tasks.latest_task(args) == max(events, key=lambda event: event["recorded_at_ns"])
+
+
+@pytest.mark.parametrize("with_authority", [False, True])
+def test_legacy_event_can_upgrade_to_hash_bound_authority(project, with_authority):
+    _, args, _ = project
+    from project_tasks import (
+        _persist_task_authority,
+        latest_task,
+        read_task_authority,
+        save_task_event,
+        task_directory,
+    )
+
+    directory, project_root = task_directory(args)
+    directory.mkdir(parents=True)
+    event = {
+        "task_id": args["task_id"],
+        "project_root": str(project_root),
+        "event_id": "a" * 32,
+        "recorded_at_ns": 1,
+        "context": {"engine": "vasp"},
+        "action": "status",
+        "status": "running",
+        "job_ids": ["123"],
+    }
+    (directory / f"{1:020d}-{'a' * 32}.json").write_text(json.dumps(event))
+    if with_authority:
+        _persist_task_authority(args, event)
+    assert latest_task(args)["job_ids"] == ["123"]
+    save_task_event(args, action="status", result={"status": "completed"})
+    assert len(read_task_authority(args)["payload"]["event_sha256"]) == 64
+    assert latest_task(args)["status"] == "completed"
 
 
 def test_project_task_projection_failure_does_not_change_operation_outcome(project, monkeypatch):

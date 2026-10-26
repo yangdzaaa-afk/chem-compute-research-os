@@ -1,5 +1,14 @@
 # Test Evidence
 
+## TEST-0881 / TASK-0268 / 2026-10-26
+
+- Initial diagnostic returned **4 failed, 1 passed** (uncommitted read, missing hash check, wildcard prefix and destructive rebuild). Source edits overlapped that diagnostic, so it is diagnostic evidence rather than a reproducible RED snapshot. After implementation: **41 passed / 1 fixture-path failure**, then **45 passed in 9.75s**; the redundant namespace was removed after confirming existing authorization-context project isolation.
+- Expanded mixed-working-tree check: **402 passed, 2 failed, 5 skipped in 21.64s**. Both failures are existing daily-MD tests expecting the old universal lease/ticket path under the separately pending TASK-0269 source changes. Log preserved at `~/.cache/chem-compute/development-validation/20261026-task-authority/validation.log`; this mixed result is not reported as GREEN.
+- Exact staged snapshot excludes pending MD/installer changes. `/Users/yangzhiwei/.cache/chem-compute/venv/bin/python tools/run_focused_tests.py --no-install packages/chem_compute_ops/tests packages/chem_compute_core/tests/test_project_task_continuation.py packages/chem_compute_core/tests/test_daily_project_flow.py -q -rs --tb=short`: **404 passed, 5 skipped in 25.11s**. Skips are separate isolated PostgreSQL/Qdrant/MinIO/Redis service profiles, not Python dependencies. Touched Ruff check/format, compile and repository contracts passed. Receipt/log: `~/.cache/chem-compute/development-validation/20261026-task-authority/staged-source-receipt.json` and `staged-source.log`.
+- Covers safe compact state, stale events, hash-bound committed-event selection, first/followup persistence failure, missing/tampered event, legacy upgrade with/without old authority, same task ID in separate projects, 12 thread writes, 2 fresh writer processes / 6 writes, a separate reader process, literal prefix, explicit overflow and preserved results/corrupt-projection refusal.
+- Only source-backed local synthetic projects/SQLite and short Python subprocesses; no MCP installation/registration, remote backend, user computation, shared migration, scientific qualification or capability promotion. Old-format records retain their original integrity boundary until the next write.
+
+
 ## TEST-0879 / TASK-0282 / 2026-10-26
 
 - New Python task-ownership regressions: initially **3 failed**, then **3 passed in 2.72s**. Projection/runtime/continuation/task-scope selection: **42 passed in 7.05s**.

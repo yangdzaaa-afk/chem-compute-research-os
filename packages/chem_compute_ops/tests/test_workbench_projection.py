@@ -6,6 +6,7 @@ import pytest
 from chem_compute_ops.workbench_projection import (
     ResearchWorkbenchProjection,
     merge_workbench_projection,
+    rebuild_project_projection_from_authority,
     record_project_operation_result,
 )
 
@@ -66,6 +67,72 @@ def test_projection_accepts_partial_path_and_merges_later_points() -> None:
     assert [point.point_id for point in merged.energy_path] == ["state.a", "state.b"]
     assert merged.energy_path[1].status == "preliminary"
     assert merged.tasks[0].completed == 1
+
+
+def test_rebuild_projection_discards_stale_tasks_and_uses_authority_records(tmp_path) -> None:
+    record_project_operation_result(
+        project_root=tmp_path,
+        task_id="stale",
+        engine="vasp",
+        action="status",
+        result={"status": "completed"},
+    )
+
+    path = rebuild_project_projection_from_authority(
+        project_root=tmp_path,
+        authority_records=[
+            {
+                "revision": 2,
+                "payload": {
+                    "task_id": "current",
+                    "engine": "gaussian",
+                    "status": "running",
+                    "action": "status",
+                    "job_ids": ["42"],
+                    "submission_uncertain": False,
+                    "scheduler_terminal_confirmed": False,
+                },
+            }
+        ],
+    )
+
+    projection = ResearchWorkbenchProjection.model_validate_json(path.read_text(encoding="utf-8"))
+    assert [task.task_id for task in projection.tasks] == ["gaussian:current"]
+    assert projection.tasks[0].status == "running"
+    assert projection.authoritative_refs
+    assert projection.projection_state == "live"
+
+
+def test_authority_rebuild_preserves_results_and_rejects_corrupt_view(tmp_path) -> None:
+    path = record_project_operation_result(
+        project_root=tmp_path,
+        task_id="a",
+        engine="vasp",
+        action="analyze",
+        result={"status": "ok", "analysis_result": {"energy_ev": -4.2}},
+    )
+    before = ResearchWorkbenchProjection.model_validate_json(path.read_text())
+    rebuilt = rebuild_project_projection_from_authority(
+        project_root=tmp_path,
+        authority_records=[
+            {
+                "payload": {
+                    "task_id": "a",
+                    "engine": "vasp",
+                    "action": "status",
+                    "status": "completed",
+                }
+            }
+        ],
+    )
+    after = ResearchWorkbenchProjection.model_validate_json(rebuilt.read_text())
+    assert after.raw_results == before.raw_results
+    assert after.figures == before.figures
+    assert any("历史" in message for message in after.warnings)
+    path.write_text("{corrupt")
+    with pytest.raises(ValueError, match="existing_projection_invalid"):
+        rebuild_project_projection_from_authority(project_root=tmp_path, authority_records=[])
+    assert path.read_text() == "{corrupt"
 
 
 def test_projection_updates_existing_point_without_losing_history_shape() -> None:

@@ -169,6 +169,7 @@ from chem_compute_ops.workbench_projection import (
     WorkbenchTask,
     figure_capability_registry,
     merge_workbench_projection,
+    rebuild_project_projection_from_authority,
     record_project_operation_result,
     workbench_projection_path,
 )
@@ -304,6 +305,7 @@ __all__ = [
     "merge_workbench_projection",
     "plan_recovery_admission_events",
     "read_local_metadata_record",
+    "rebuild_project_projection_from_authority",
     "reconstruct_durable_recovery_state",
     "record_project_operation_result",
     "record_reentry_decision",

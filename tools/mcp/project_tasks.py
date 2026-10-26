@@ -10,6 +10,7 @@ import re
 import time
 import uuid
 from contextlib import suppress
+from datetime import UTC, datetime
 from functools import wraps
 from pathlib import Path
 
@@ -53,6 +54,170 @@ CONTEXT_FIELDS = (
     "array_task_index",
 )
 IDENTITY_FIELDS = ("engine", "target", "remote_workdir")
+TASK_AUTHORITY_SCHEMA = "chem_compute.daily-task-authority.v1"
+TASK_AUTHORITY_SCOPE = "daily_task"
+
+
+def _task_authority_database(arguments: JsonDict) -> Path:
+    """Return the external, project-independent authority database path."""
+    context = configured_authorization_context(arguments)
+    evidence_root = Path(context["evidence_root"]).resolve()
+    project_root = Path(context["project_root"]).resolve()
+    if evidence_root == project_root or evidence_root.is_relative_to(project_root):
+        raise ValueError("task_authority_root_must_be_external")
+    path = evidence_root / "daily-tasks" / "authority.sqlite3"
+    assert_no_reparse_path(evidence_root, path)
+    return path
+
+
+def _task_authority_key(arguments: JsonDict):
+    from chem_compute_core.durable_state import DurableStateKey
+
+    context = configured_authorization_context(arguments)
+    project_digest = hashlib.sha256(
+        str(Path(context["project_root"]).resolve()).encode("utf-8")
+    ).hexdigest()
+    task_id = str(arguments.get("task_id") or arguments.get("task") or "")
+    return DurableStateKey(
+        scope=TASK_AUTHORITY_SCOPE,
+        entity_id=f"{project_digest}:{task_id}",
+    )
+
+
+def _authority_payload(record: JsonDict) -> JsonDict:
+    """Reduce a detailed task event to safe state needed for recovery."""
+    context = record.get("context") if isinstance(record.get("context"), dict) else {}
+    raw_identity = record.get("input_identity")
+    identity: JsonDict = {}
+    if isinstance(raw_identity, dict):
+        for name, details in raw_identity.items():
+            if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", name):
+                continue
+            if not isinstance(details, dict):
+                continue
+            digest = str(details.get("sha256") or "")
+            if not re.fullmatch(r"[a-fA-F0-9]{64}", digest):
+                continue
+            size = details.get("bytes")
+            identity[name] = {
+                "sha256": digest.lower(),
+                "bytes": int(size) if type(size) is int and size >= 0 else None,
+            }
+    job_ids = record.get("job_ids")
+    if not isinstance(job_ids, list):
+        job_ids = []
+    safe_job_ids = [str(value)[:256] for value in job_ids if isinstance(value, (str, int))]
+    return {
+        "version": TASK_AUTHORITY_SCHEMA,
+        "project_root_sha256": str(record.get("project_root_sha256") or ""),
+        "task_id": str(record.get("task_id") or ""),
+        "event_id": str(record.get("event_id") or ""),
+        "event_sha256": str(record.get("event_sha256") or ""),
+        "event_recorded_at_ns": int(record.get("recorded_at_ns") or 0),
+        "action": str(record.get("action") or "unknown"),
+        "status": str(record.get("status") or "unknown"),
+        "engine": str(context.get("engine") or ""),
+        "backend": str(context.get("backend") or ""),
+        "task_family": str(context.get("task_family") or ""),
+        "job_ids": safe_job_ids,
+        "scheduler_terminal_confirmed": bool(record.get("scheduler_terminal_confirmed")),
+        "submission_uncertain": bool(record.get("submission_uncertain")),
+        "input_identity": identity,
+    }
+
+
+def _authority_recorded_at(record: JsonDict) -> datetime:
+    timestamp_ns = record.get("recorded_at_ns")
+    if type(timestamp_ns) is int and timestamp_ns > 0:
+        try:
+            return datetime.fromtimestamp(timestamp_ns / 1_000_000_000, tz=UTC)
+        except (OverflowError, OSError, ValueError):
+            pass
+    return datetime.now(UTC)
+
+
+def _persist_task_authority(arguments: JsonDict, record: JsonDict) -> dict[str, object]:
+    """Persist the latest safe task state with stale-event protection."""
+    from chem_compute_core.durable_state import DurableStateWriteRequest
+    from chem_compute_ops.sqlite_durable_state_store import SqliteDurableStateStore
+
+    key = _task_authority_key(arguments)
+    database = _task_authority_database(arguments)
+    store = SqliteDurableStateStore(database_path=database)
+    payload = _authority_payload(record)
+    current = store.read(key)
+    current_event_ns = int((current.payload if current else {}).get("event_recorded_at_ns") or 0)
+    candidate_event_ns = int(payload.get("event_recorded_at_ns") or 0)
+    if current is not None and current_event_ns > candidate_event_ns:
+        return {"status": "superseded", "revision": current.revision}
+
+    expected_revision = current.revision if current is not None else 0
+    request = DurableStateWriteRequest(
+        key=key,
+        schema_ref=TASK_AUTHORITY_SCHEMA,
+        expected_revision=expected_revision,
+        payload=payload,
+        recorded_at=_authority_recorded_at(record),
+    )
+    receipt = store.compare_and_set(request)
+    if receipt.status.value == "conflict":
+        latest = store.read(key)
+        latest_event_ns = int((latest.payload if latest else {}).get("event_recorded_at_ns") or 0)
+        if latest is not None and latest_event_ns >= candidate_event_ns:
+            return {"status": "superseded", "revision": latest.revision}
+        retry = DurableStateWriteRequest(
+            key=key,
+            schema_ref=TASK_AUTHORITY_SCHEMA,
+            expected_revision=latest.revision if latest is not None else 0,
+            payload=payload,
+            recorded_at=_authority_recorded_at(record),
+        )
+        receipt = store.compare_and_set(retry)
+    if receipt.status.value == "conflict":
+        raise ValueError("task_authority_revision_conflict")
+    return {"status": receipt.status.value, "revision": receipt.current_revision}
+
+
+def read_task_authority(arguments: JsonDict) -> JsonDict | None:
+    """Read the compact latest task state for restart-safe consumers."""
+    from chem_compute_ops.sqlite_durable_state_store import SqliteDurableStateStore
+
+    record = SqliteDurableStateStore(database_path=_task_authority_database(arguments)).read(
+        _task_authority_key(arguments)
+    )
+    if record is None:
+        return None
+    return {
+        "revision": record.revision,
+        "schema_ref": record.schema_ref,
+        "recorded_at": record.recorded_at.isoformat(),
+        "payload": dict(record.payload),
+    }
+
+
+def read_task_authority_scope(arguments: JsonDict, *, limit: int = 1000) -> list[JsonDict]:
+    """Read all current task authority records for one project identity."""
+
+    from chem_compute_ops.sqlite_durable_state_store import SqliteDurableStateStore
+
+    context = configured_authorization_context(arguments)
+    project_digest = hashlib.sha256(
+        str(Path(context["project_root"]).resolve()).encode("utf-8")
+    ).hexdigest()
+    records = SqliteDurableStateStore(database_path=_task_authority_database(arguments)).read_scope(
+        TASK_AUTHORITY_SCOPE,
+        entity_prefix=project_digest + ":",
+        limit=limit,
+    )
+    return [
+        {
+            "revision": record.revision,
+            "schema_ref": record.schema_ref,
+            "recorded_at": record.recorded_at.isoformat(),
+            "payload": dict(record.payload),
+        }
+        for record in records
+    ]
 
 
 def task_directory(arguments: JsonDict, *, task_id: str | None = None) -> tuple[Path, Path]:
@@ -68,21 +233,71 @@ def task_directory(arguments: JsonDict, *, task_id: str | None = None) -> tuple[
 
 def latest_task(arguments: JsonDict) -> JsonDict | None:
     directory, project = task_directory(arguments)
-    if not directory.exists():
-        return None
+    authority = (
+        read_task_authority(arguments) if _task_authority_database(arguments).is_file() else None
+    )
+    if authority:
+        payload = authority["payload"]
+        event_id = payload.get("event_id")
+        timestamp = payload.get("event_recorded_at_ns")
+        if (
+            not isinstance(event_id, str)
+            or not re.fullmatch(r"[a-f0-9]{32}", event_id)
+            or type(timestamp) is not int
+            or timestamp <= 0
+        ):
+            raise ValueError("task_authority_event_identity_invalid")
+        filename = f"{timestamp:020d}-{event_id}.json"
+        path = directory / filename
+        if not path.exists() and not path.is_symlink():
+            raise ValueError("task_authority_event_missing")
+        digest = payload.get("event_sha256")
+        if digest and (not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest)):
+            raise ValueError("task_authority_event_integrity")
+        record = _read_task_record(path, project, expected_sha256=digest or None)
+        if not digest and record.get("authority_schema"):
+            raise ValueError("task_authority_event_integrity")
+        if record.get("event_id") != event_id or record.get("task_id") != directory.name:
+            raise ValueError("task_authority_event_identity_invalid")
+        return record
     files = heapq.nlargest(1, directory.glob("*.json"))
     if not files:
         return None
     path = files[0]
-    if path.is_symlink() or path.stat().st_size > 1_000_000:
+    record = _read_task_record(path, project)
+    if record.get("authority_schema"):
+        raise ValueError("task_authority_write_incomplete")
+    return record
+
+
+def _read_task_record(
+    path: Path, project: Path | None, *, expected_sha256: str | None = None
+) -> JsonDict:
+    if path.is_symlink() or not path.is_file() or path.stat().st_size > 1_000_000:
         raise ValueError("task_record_invalid")
-    record = json.loads(path.read_text(encoding="utf-8"))
-    if record.get("project_root") != str(project):
+    data = path.read_bytes()
+    if len(data) > 1_000_000:
+        raise ValueError("task_record_invalid")
+    if expected_sha256 is not None and hashlib.sha256(data).hexdigest() != expected_sha256:
+        raise ValueError("task_authority_event_integrity")
+    record = json.loads(data)
+    if not isinstance(record, dict):
+        raise ValueError("task_record_invalid")
+    if project is not None and record.get("project_root") != str(project):
         raise ValueError("task_record_project_mismatch")
     return record
 
 
 def save_task_event(arguments: JsonDict, *, action: str, result: JsonDict) -> str:
+    from chem_compute_ops._file_lock import project_file_lock
+
+    directory, _project = task_directory(arguments)
+    directory.mkdir(parents=True, exist_ok=True)
+    with project_file_lock(directory / "events"):
+        return _save_task_event_locked(arguments, action=action, result=result)
+
+
+def _save_task_event_locked(arguments: JsonDict, *, action: str, result: JsonDict) -> str:
     directory, project = task_directory(arguments)
     directory.mkdir(parents=True, exist_ok=True)
     previous = latest_task(arguments) or {}
@@ -126,10 +341,12 @@ def save_task_event(arguments: JsonDict, *, action: str, result: JsonDict) -> st
             details["snapshot_path"] = str(destination)
     record = {
         "version": "chem.compute.daily-task.v1",
+        "authority_schema": TASK_AUTHORITY_SCHEMA,
         "project_root": str(project),
+        "project_root_sha256": hashlib.sha256(str(project).encode("utf-8")).hexdigest(),
         "task_id": str(arguments.get("task_id") or arguments.get("task")),
         "event_id": uuid.uuid4().hex,
-        "recorded_at_ns": time.time_ns(),
+        "recorded_at_ns": max(time.time_ns(), int(previous.get("recorded_at_ns") or 0) + 1),
         "action": action,
         "status": result.get("status", "unknown"),
         "context": context,
@@ -176,10 +393,13 @@ def save_task_event(arguments: JsonDict, *, action: str, result: JsonDict) -> st
                     ),
                 }
     path = directory / f"{record['recorded_at_ns']:020d}-{record['event_id']}.json"
-    with path.open("x", encoding="utf-8") as handle:
-        json.dump(record, handle, ensure_ascii=False, allow_nan=False)
+    event_bytes = json.dumps(record, ensure_ascii=False, allow_nan=False).encode("utf-8")
+    with path.open("xb") as handle:
+        handle.write(event_bytes)
         handle.flush()
         os.fsync(handle.fileno())
+    record["event_sha256"] = hashlib.sha256(event_bytes).hexdigest()
+    _persist_task_authority(arguments, record)
     return str(path)
 
 
@@ -663,6 +883,28 @@ def project_task_tools(executor, *, facade=None):
             "message": "已在新目录恢复原始输入。提交时仍会重新检查许可、资源和远端输入。",
         }
 
+    def rebuild_projection(arguments):
+        project_root = arguments.get("project_root")
+        if not isinstance(project_root, str) or not project_root.strip():
+            return blocked("project_root_required")
+        records = read_task_authority_scope(arguments, limit=int(arguments.get("limit", 1000)))
+        from chem_compute_ops.workbench_projection import (
+            rebuild_project_projection_from_authority,
+        )
+
+        path = rebuild_project_projection_from_authority(
+            project_root=project_root,
+            authority_records=records,
+            title=str(arguments.get("title") or "科研工作区"),
+        )
+        return {
+            "status": "ok",
+            "projection_path": str(path),
+            "authority_record_count": len(records),
+            "authoritative_state": True,
+            "projection_is_derived": True,
+        }
+
     def guarded(handler):
         def call(arguments):
             try:
@@ -699,6 +941,19 @@ def project_task_tools(executor, *, facade=None):
                 }
             ),
             guarded(listing),
+        ),
+        ToolSpec(
+            "chem_compute_project_rebuild_projection",
+            "Rebuild the derived workbench projection from current task authority; never executes a calculation.",
+            object_schema(
+                {
+                    "project_root": {"type": "string"},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 10000},
+                    "title": {"type": "string"},
+                },
+                required=["project_root"],
+            ),
+            guarded(rebuild_projection),
         ),
         ToolSpec(
             "chem_compute_project_reconcile",

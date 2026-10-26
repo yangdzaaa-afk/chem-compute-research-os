@@ -90,6 +90,52 @@ class SqliteDurableStateStore:
             return None
         return _record_from_row(row, expected_key=checked_key)
 
+    def read_scope(
+        self,
+        scope: str,
+        *,
+        entity_prefix: str | None = None,
+        limit: int = 1000,
+    ) -> list[DurableStateRecord]:
+        """Read current records in one scope for projection/recovery rebuilds.
+
+        The method returns only current records, never history, and bounds the
+        result so a malformed or unexpectedly large evidence root cannot turn a
+        read-only rebuild into an unbounded operation.
+        """
+
+        if not isinstance(scope, str) or not scope.strip():
+            raise ValueError("durable state scope must be non-empty")
+        if type(limit) is not int or limit < 1 or limit > 10_000:
+            raise ValueError("durable state scope limit invalid")
+        if entity_prefix is not None and not isinstance(entity_prefix, str):
+            raise ValueError("durable state scope prefix invalid")
+        prefix = entity_prefix
+        try:
+            with self._connect() as connection:
+                rows = connection.execute(
+                    """
+                    select scope, entity_id, schema_ref, revision,
+                           payload_json, payload_sha256, recorded_at
+                    from durable_state_records
+                    where scope = ? and (? is null or substr(entity_id, 1, length(?)) = ?)
+                    order by entity_id
+                    limit ?
+                    """,
+                    (scope, prefix, prefix, prefix, limit + 1),
+                ).fetchall()
+        except sqlite3.Error as exc:
+            raise DurableStateIntegrityError("durable state scope read failed") from exc
+        if len(rows) > limit:
+            raise ValueError("durable state scope limit exceeded")
+        return [
+            _record_from_row(
+                row,
+                expected_key=DurableStateKey(scope=str(row[0]), entity_id=str(row[1])),
+            )
+            for row in rows
+        ]
+
     def read_revision(self, key: DurableStateKey, revision: int) -> DurableStateRecord | None:
         """Read an immutable historical revision for a durable state key."""
         checked_key = DurableStateKey.model_validate(key.model_dump(mode="python"))

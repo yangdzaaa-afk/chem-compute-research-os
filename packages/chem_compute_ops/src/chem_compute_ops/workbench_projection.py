@@ -238,6 +238,94 @@ def record_project_operation_result(
     return path
 
 
+def rebuild_project_projection_from_authority(
+    *,
+    project_root: str | Path,
+    authority_records: Sequence[Mapping[str, Any]],
+    title: str = "科研工作区",
+) -> Path:
+    """Rebuild the derived workbench view from current task authority records.
+
+    Authority records are reduced to task status and safe scheduler identity;
+    they never become authoritative through this function. Rebuilding replaces
+    task status while retaining existing result data as explicitly historical.
+    """
+
+    path = workbench_projection_path(project_root)
+    _ensure_projection_parent(path)
+    _validate_projection_location(path)
+    workspace_id = (
+        "workspace."
+        + hashlib.sha256(
+            str(Path(project_root).expanduser().resolve()).encode("utf-8")
+        ).hexdigest()[:20]
+    )
+    with _projection_lock(path):
+        current = _read_projection_or_default(path, project_root=project_root)
+        rebuilt = ResearchWorkbenchProjection(
+            workspace_id=workspace_id,
+            title=_safe_text(title, fallback="科研工作区"),
+            projection_state="live" if authority_records else "unspecified",
+            stale=False,
+            next_actions=["检查结果来源和科学警告再决定是否进入后续分析"],
+        )
+        for authority in authority_records:
+            payload = authority.get("payload") if isinstance(authority, Mapping) else None
+            if not isinstance(payload, Mapping):
+                payload = authority
+            task_id = payload.get("task_id")
+            engine = payload.get("engine") or "unknown"
+            if not isinstance(task_id, str) or not task_id.strip():
+                continue
+            action = payload.get("action") if isinstance(payload.get("action"), str) else "status"
+            result: dict[str, Any] = {
+                "status": payload.get("status") or "unknown",
+                "job_ids": list(payload.get("job_ids") or [])[:32],
+                "submission_uncertain": bool(payload.get("submission_uncertain")),
+                "scheduler_terminal_confirmed": bool(payload.get("scheduler_terminal_confirmed")),
+                "run_id": _safe_reference(
+                    f"authority:{task_id}:r{authority.get('revision', 0)}"
+                    if isinstance(authority, Mapping)
+                    else f"authority:{task_id}"
+                ),
+            }
+            update = _operation_projection_update(
+                current=rebuilt,
+                task_id=task_id,
+                engine=str(engine),
+                action=action,
+                result=result,
+            )
+            rebuilt = merge_workbench_projection(rebuilt, update)
+        rebuilt.projection_state = "live" if authority_records else "unspecified"
+        rebuilt.stale = False
+        for field in (
+            "structures",
+            "energy_path",
+            "energy_series",
+            "figures",
+            "raw_results",
+            "evidence_refs",
+        ):
+            setattr(rebuilt, field, getattr(current, field))
+        rebuilt.qualification_ceiling = current.qualification_ceiling
+        if (
+            current.raw_results
+            or current.figures
+            or current.energy_path
+            or current.energy_series
+            or current.structures
+        ):
+            rebuilt.warnings = _merge_messages(
+                current.warnings,
+                [
+                    "任务状态已从权威记录重建。保留的历史图、结构和结果未重新解析。请核对来源及更新时间。"
+                ],
+            )
+        _atomic_write_projection(path, rebuilt)
+    return path
+
+
 def _operation_projection_update(
     *,
     current: ResearchWorkbenchProjection,

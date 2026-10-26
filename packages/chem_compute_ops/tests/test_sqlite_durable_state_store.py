@@ -87,3 +87,47 @@ def test_sqlite_durable_state_store_rejects_tampered_payload(tmp_path) -> None:
 def test_sqlite_durable_state_store_is_exported() -> None:
     assert ops.SqliteDurableStateStore is not None
     assert ops.DurableStateIntegrityError is not None
+
+
+def test_sqlite_durable_state_store_reads_bounded_current_scope(tmp_path) -> None:
+    store = ops.SqliteDurableStateStore(database_path=(tmp_path / "scope.sqlite3").absolute())
+    for entity_id, state in (
+        ("project:a", "running"),
+        ("project:b", "completed"),
+        ("other:c", "queued"),
+    ):
+        key = core.DurableStateKey(scope="daily_task", entity_id=entity_id)
+        store.compare_and_set(
+            core.DurableStateWriteRequest(
+                key=key,
+                schema_ref="test.scope.v1",
+                expected_revision=0,
+                payload={"state": state},
+                recorded_at=NOW,
+            )
+        )
+
+    records = store.read_scope("daily_task", entity_prefix="project:")
+
+    assert [record.key.entity_id for record in records] == ["project:a", "project:b"]
+    assert [record.payload["state"] for record in records] == ["running", "completed"]
+
+
+def test_scope_prefix_is_literal_and_truncation_is_explicit(tmp_path) -> None:
+    store = ops.SqliteDurableStateStore(database_path=(tmp_path / "literal.sqlite3").absolute())
+    for entity_id in ("a_b:1", "axb:2", "a_b:3"):
+        store.compare_and_set(
+            core.DurableStateWriteRequest(
+                key=core.DurableStateKey(scope="daily", entity_id=entity_id),
+                schema_ref="test.scope.v1",
+                expected_revision=0,
+                payload={"state": "running"},
+                recorded_at=NOW,
+            )
+        )
+    assert [r.key.entity_id for r in store.read_scope("daily", entity_prefix="a_b:")] == [
+        "a_b:1",
+        "a_b:3",
+    ]
+    with pytest.raises(ValueError, match="limit exceeded"):
+        store.read_scope("daily", entity_prefix="a_b:", limit=1)

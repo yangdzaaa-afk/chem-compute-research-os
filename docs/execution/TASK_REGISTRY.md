@@ -1,5 +1,20 @@
 # Task Registry
 
+## TASK-0268 项目任务权威状态与投影重建
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0268 | 将日常项目任务事件接入外部证据根下的 SQLite 权威状态，并提供可重启读取的安全任务快照，作为工作台投影和后续恢复的事实来源 | codex | completed | L2_capability_slice | `readiness/TASK-0268.md`; TEST-0881; `docs/09_DATA_PLATFORM_CONTRACT.md`; `docs/16_OBSERVABILITY_AND_OPERATIONS.md`; `docs/execution/CAPABILITY_REGISTRY.md`; focused project-task/durable-state tests; touched Ruff/format/compile; repository contracts; `git diff --check` |
+
+- requested_change: 保留现有 JSONL/JSON 详细事件记录，同时在 `CHEM_COMPUTE_EVIDENCE_ROOT` 下写入安全、可比较版本的任务最新状态；跨进程重启后可以读取任务状态，冲突不得静默覆盖；工作台仍是派生投影，不提升科学资格。
+- affected_packages: `tools/mcp`; `chem_compute_ops`; `chem_compute_core` tests。
+- dependency_gate: pass for the existing `DurableStateKey`/`DurableStateWriteRequest` contract and `SqliteDurableStateStore`; fail for shared PostgreSQL/object-store migration, real compute, queue consumer promotion, or scientific claim release.
+- real_compute_impact: none; tests use `tmp_path` evidence roots and no scheduler or remote connection.
+- completion_standard: every saved daily task event updates one authority record keyed by project identity and task ID; payload contains only redacted status/job/input-hash fields; compare-and-set conflicts are handled without stale overwrite; latest authority state can be read after a new Python process; existing operation responses and detailed event files remain compatible; projection failures remain separate from authority failures.
+- verification: focused durable-state and project-task continuation selectors; Python compile; touched Ruff/format; repository contracts; `git diff --check`.
+- boundary: this slice does not create a background daemon, submit jobs, alter engine scientific defaults, or make the projection authoritative.
+
+
 ## TASK-0282 工作台任务归属与稳定刷新
 
 | Task ID | Objective | Owner | Status | Level | Required reading and verification |
