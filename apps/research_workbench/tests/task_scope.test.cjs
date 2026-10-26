@@ -2,6 +2,37 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const scope = require("../task_scope.js");
 
+test("a real outage preserves last results and timestamp; embedded demo never becomes real history", () => {
+  const previous = { projection_state: "live", updated_at: "previous-time", raw_results: [{ value: 1 }] };
+  const fallback = { projection_state: "unavailable", raw_results: [] };
+  const stale = scope.unavailableProjection(previous, fallback);
+  assert.equal(stale.stale, true);
+  assert.equal(stale.updated_at, "previous-time");
+  assert.deepEqual(stale.raw_results, previous.raw_results);
+  assert.equal(previous.stale, undefined);
+  assert.equal(scope.unavailableProjection({ projection_state: "demo" }, fallback), fallback);
+});
+
+test("operation notices follow their task; legacy notices stay in all-task view", () => {
+  const p = { tasks: [], blockers: ["failure-b"], warnings: ["warning-b"], next_actions: ["check-b"], notice_task_ids: ["b"] };
+  assert.deepEqual(scope.selectProjection(p, "a").blockers, []);
+  assert.deepEqual(scope.selectProjection(p, "b").warnings, ["warning-b"]);
+  assert.deepEqual(scope.selectProjection({ ...p, notice_task_ids: [] }, "a").next_actions, []);
+  assert.equal(scope.selectProjection(p, null), p);
+});
+
+test("old notes cannot describe a newly submitted run and missing source is explicit", () => {
+  const task = { current_run_id: "run.2", stages: [{ result_note: { source_id: "run.1", recorded_at: "2026-10-25" } }] };
+  assert.equal(scope.resultNote(task).historical, true);
+  assert.equal(scope.resultNote({ ...task, current_run_id: "run.1" }).bound, true);
+  assert.equal(scope.resultNote({ ...task, current_run_id: null }).bound, false);
+  assert.equal(scope.resultNote({ stages: [] }).note, null);
+});
+
+test("numeric and operation rows stay available while repeated diagnostics use details", () => {
+  assert.deepEqual(scope.resultRows({ raw_results: [{ type: "warning" }, { type: "blocker" }, { type: "energy" }, { type: "operation_status" }] }).map(item => item.type), ["energy", "operation_status"]);
+});
+
 const projection = {
   workspace_id: "project-a",
   tasks: [{ task_id: "a" }, { task_id: "b" }],

@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0285 结果证据与用途边界可读化
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0285 | 分开显示操作进度、已观察事实和待核查事项，保留来源且按任务筛选，避免内部诊断重复堆积 | codex | completed | L2_capability_slice | readiness/TASK-0285.md; TEST-0886; docs/12_VALIDATION_AND_GATE_CONTRACT.md; ops AGENTS; workbench projection/scope/result-note regressions; ops package/Node/browser/static/contracts/diff |
+
 ## TASK-0284 科研工作台随便携程序交付
 
 | Task ID | Objective | Owner | Status | Level | Required reading and verification |

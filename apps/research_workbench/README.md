@@ -55,6 +55,17 @@ is intentionally lightweight so it does not visually compete with the figure.
 Additional result families should add a reusable renderer against the same
 projection instead of generating page code per result.
 
+结果说明将操作进度、现有输出证据和后续检查分别显示。全部任务默认收起说明，选中
+任务后展开；原始诊断、来源和记录时间仍可查看。已知 MD 统计未评估仅作信息，未知
+诊断、错误和未收敛仍提示复核；Gaussian 虚频按稳定态或过渡态目的判断。该展示层
+不设置收敛阈值，也不根据正常终止或调度完成自动认定科学成功。
+
+新投影在分析阶段增加可选 `result_note`，任务增加 `current_run_id`，操作提示通过
+`notice_task_ids` 归属任务。旧投影可读取；新字段需使用同一版本的服务和网页。
+后续状态查询保留既有说明，新运行将不同来源的旧说明标为历史记录。正常事件流
+重连先读取当前数据；实际读取失败保留上次真实数据、标明过期，并保留更新时间。
+初次读取失败不会把内置演示当作真实历史。无数据的结构和自由能面板自动收起。
+
 GROMACS 项目分析在回收并核实 XVG 的哈希后，复用现有时间序列组件展示。
 标题、坐标和系列名读取 Grace 头；无头文件明确显示单位未标注，不猜单位或换算。
 一个点即可展示，后续完整快照在同一任务、观察量和坐标单位下替换旧点；不同任务、

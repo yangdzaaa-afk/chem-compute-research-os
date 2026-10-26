@@ -25,7 +25,30 @@ const WorkbenchTaskScope = (() => {
     const referenced = new Set([...energy_path, ...energy_series.flatMap(item => item.points), ...raw_results]
       .map(item => item.structure_ref?.ref_id).filter(Boolean));
     const structures = (projection.structures || []).filter(item => owners(item).includes(taskId) || referenced.has(item.structure_id));
-    return { ...projection, energy_path, energy_series, figures, raw_results, structures };
+    // Unbound legacy notices remain available in the all-task view only.
+    const noticesApply = (projection.notice_task_ids || []).includes(taskId);
+    return { ...projection, energy_path, energy_series, figures, raw_results, structures,
+      blockers: noticesApply ? projection.blockers : [],
+      warnings: noticesApply ? projection.warnings : [],
+      next_actions: noticesApply ? projection.next_actions : [],
+    };
+  }
+
+  function resultNote(task) {
+    const notes = (task.stages || []).map(stage => stage.result_note).filter(Boolean)
+      .sort((a, b) => (b.recorded_at || "").localeCompare(a.recorded_at || ""));
+    const note = notes[0] || null;
+    const bound = Boolean(note && task.current_run_id && note.source_id === task.current_run_id);
+    return { note, bound, historical: Boolean(note && task.current_run_id && !bound) };
+  }
+
+  function resultRows(projection) {
+    return (projection.raw_results || []).filter(item => !["warning", "blocker"].includes(item.type));
+  }
+
+  function unavailableProjection(previous, fallback) {
+    const canRetain = previous && !["demo", "unavailable", "unspecified"].includes(previous.projection_state);
+    return canRetain ? { ...previous, stale: true, stale_reason: "暂时无法读取最新数据；保留上次结果，请核对更新时间。" } : fallback;
   }
 
   function unassignedCount(projection) {
@@ -53,7 +76,7 @@ const WorkbenchTaskScope = (() => {
     };
   }
 
-  return { selectProjection, reconcileSelection, unassignedCount };
+  return { selectProjection, reconcileSelection, unassignedCount, resultNote, resultRows, unavailableProjection };
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = WorkbenchTaskScope;

@@ -22,6 +22,11 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from chem_compute_ops._file_lock import project_file_lock as _projection_lock
+from chem_compute_ops.workbench_result_notes import (
+    WorkbenchResultNote,
+    build_result_note,
+    diagnostic_needs_attention,
+)
 
 WORKBENCH_PROJECTION_RELATIVE_PATH = Path(".chem-compute") / "workbench" / "projection.json"
 _MAX_TEXT_LENGTH = 160
@@ -148,6 +153,7 @@ class WorkbenchStage(BaseModel):
     total: int = Field(default=0, ge=0)
     blockers: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
+    result_note: WorkbenchResultNote | None = None
 
 
 class WorkbenchTask(BaseModel):
@@ -159,6 +165,7 @@ class WorkbenchTask(BaseModel):
     completed: int = Field(default=0, ge=0)
     total: int = Field(default=0, ge=0)
     needs_attention: bool = False
+    current_run_id: str | None = None
     stages: list[WorkbenchStage] = Field(default_factory=list)
 
 
@@ -187,6 +194,7 @@ class ResearchWorkbenchProjection(BaseModel):
     blockers: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
     next_actions: list[str] = Field(default_factory=list)
+    notice_task_ids: list[str] = Field(default_factory=list)
     evidence_refs: list[WorkbenchReference] = Field(default_factory=list)
     authoritative_refs: list[WorkbenchReference] = Field(default_factory=list)
     tasks: list[WorkbenchTask] = Field(default_factory=list)
@@ -351,6 +359,21 @@ def _operation_projection_update(
     blockers = _safe_messages(_as_list(result.get("blockers")))
     if status in {"blocked", "failed"} and not blockers:
         blockers = [f"project_operation_{status}"]
+    source_id = _source_id(result, safe_engine, safe_task, safe_action)
+    recorded_at = _utc_now()
+    result_note = (
+        build_result_note(
+            engine=safe_engine,
+            analysis=result.get("analysis_result"),
+            warnings=warnings,
+            blockers=blockers,
+            operation_status=status,
+            source_id=source_id,
+            recorded_at=recorded_at,
+        )
+        if safe_action == "analyze"
+        else None
+    )
     stage = WorkbenchStage(
         stage_id=stage_key,
         label=_action_label(safe_action),
@@ -359,13 +382,29 @@ def _operation_projection_update(
         total=1,
         blockers=blockers,
         warnings=warnings,
+        result_note=result_note,
     )
     prior_task = next((item for item in current.tasks if item.task_id == task_key), None)
     prior_stages = list(prior_task.stages) if prior_task else []
     stages = _replace_by_id(prior_stages, stage, "stage_id")
+    current_run_id = (
+        source_id
+        if any(
+            isinstance(result.get(key), str) and result[key].strip() for key in ("run_id", "job_id")
+        )
+        else prior_task.current_run_id
+        if prior_task
+        else None
+    )
     needs_attention = any(
-        item.blockers or item.warnings or item.status in {"blocked", "failed", "review"}
+        item.blockers
+        or any(diagnostic_needs_attention(code) for code in item.warnings)
+        or item.status in {"blocked", "failed", "review"}
+        or (item.result_note is not None and item.result_note.state == "review")
         for item in stages
+        if not (
+            item.result_note and current_run_id and item.result_note.source_id != current_run_id
+        )
     )
     task = WorkbenchTask(
         task_id=task_key,
@@ -374,9 +413,9 @@ def _operation_projection_update(
         completed=sum(item.completed for item in stages),
         total=sum(item.total for item in stages),
         needs_attention=needs_attention,
+        current_run_id=current_run_id,
         stages=stages,
     )
-    source_id = _source_id(result, safe_engine, safe_task, safe_action)
     raw_results = [
         {
             "result_id": _stable_id(f"operation:{safe_engine}:{safe_task}:{safe_action}"),
@@ -449,6 +488,7 @@ def _operation_projection_update(
         blockers=blockers,
         warnings=warnings,
         next_actions=_next_actions(status, blockers),
+        notice_task_ids=[task_key],
         evidence_refs=_merge_refs(current.evidence_refs, refs),
         authoritative_refs=_merge_refs(
             current.authoritative_refs,
@@ -978,6 +1018,7 @@ def merge_workbench_projection(
         "blockers",
         "warnings",
         "next_actions",
+        "notice_task_ids",
         "evidence_refs",
         "authoritative_refs",
     ):

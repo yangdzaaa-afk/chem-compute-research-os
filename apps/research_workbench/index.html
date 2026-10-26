@@ -30,7 +30,7 @@
             <p class="eyebrow">RESEARCH WORKSPACE</p>
             <h1 id="workspace-title">科研工作区</h1>
           </div>
-          <div class="topbar-status"><span class="status-dot"></span><span id="projection-state">状态未声明</span><span id="updated-at">等待数据</span><small id="data-source">等待数据</small><small>资格上限：<span id="qualification-ceiling">not_qualified</span></small></div>
+          <div class="topbar-status"><span class="status-dot"></span><span id="projection-state">状态未声明</span><span id="updated-at">等待数据</span><small id="data-source">等待数据</small><small>结果用途：<span id="qualification-ceiling">尚待核查</span></small></div>
         </header>
 
         <section class="overview-grid" aria-label="工作区摘要">
@@ -42,16 +42,17 @@
 
         <section id="projection-notices" class="projection-notices" aria-live="polite"></section>
         <div class="view-scope" aria-live="polite"><strong id="view-scope">全部任务</strong><span id="scope-note">图、结果和结构随任务一起切换。</span></div>
+        <section id="result-notes" class="result-notes" aria-label="结果证据与后续检查"></section>
 
         <section class="workspace-grid">
-          <article class="panel panel-wide journal-panel">
+          <article id="energy-panel" class="panel panel-wide journal-panel">
             <div class="panel-heading"><div><p class="figure-kicker">Free-energy profile</p><h2>自由能路径</h2></div><span id="energy-badge" class="badge">尚无数据</span></div>
             <figure class="journal-figure">
               <div id="energy-chart" class="chart" role="img" aria-label="自由能台阶图"></div>
               <figcaption>局部结果到达后立即绘制；没有证据的状态保持为空，不自动连接或补值。</figcaption>
             </figure>
           </article>
-          <article class="panel">
+          <article id="structure-panel" class="panel">
             <div class="panel-heading"><div><p class="eyebrow">STRUCTURE</p><h2>当前结构</h2></div><span id="structure-label" class="badge">未选择</span></div>
             <div id="structure-viewer" class="structure-viewer" aria-label="交互式结构视图"></div>
             <div id="structure-meta" class="structure-meta">点击自由能状态或结构结果查看结构。</div>

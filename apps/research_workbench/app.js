@@ -103,6 +103,7 @@ sampleProjection.raw_results.forEach(result => { result.task_ids = ["task.path"]
 sampleProjection.figures.forEach(figure => { figure.task_ids = ["task.experiment"]; });
 
 const statusLabels = {
+  ok: "已返回",
   completed: "已完成", failed: "失败", preliminary: "初步结果", pending: "等待计算",
   qualified: "已通过检查", running: "进行中", waiting: "等待输入", submitted: "已提交",
   collected: "已收回", planned: "已规划", blocked: "受阻", review: "需复核", unknown: "状态未知",
@@ -137,7 +138,6 @@ const emptyProjection = {
 };
 
 function byId(id) { return document.getElementById(id); }
-function percent(done, total) { return total ? Math.min(100, Math.round((done / total) * 100)) : 0; }
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>\"']/g, character => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;",
@@ -151,17 +151,48 @@ function projectionStateLabel(stateValue, stale = false) {
 }
 
 function renderProjectionNotices() {
-  const projection = state.projection;
-  const notices = [
-    ...(projection.stale_reason ? [`<span class="notice notice-warning">${escapeHtml(projection.stale_reason)}</span>`] : []),
-    ...(projection.blockers || []).map(item => `<span class="notice notice-danger">阻塞：${escapeHtml(item)}</span>`),
-    ...(projection.warnings || []).map(item => `<span class="notice notice-warning">${escapeHtml(item)}</span>`),
-    ...(projection.next_actions || []).map(item => `<span class="notice notice-next">下一步：${escapeHtml(item)}</span>`),
-  ];
-  const host = byId("projection-notices");
-  host.innerHTML = notices.length ? notices.join("") : '<span class="notice notice-ok">投影已加载，当前没有额外提示。</span>';
+  const projection = state.view;
+  const notices = projection.stale_reason ? [`<span class="notice notice-warning">${escapeHtml(projection.stale_reason)}</span>`] : [];
+  // Operation diagnostics live with their task; only legacy/global notices use this box.
+  if (!(projection.notice_task_ids || []).length) {
+    const messages = [...(projection.blockers || []), ...(projection.warnings || []), ...(projection.next_actions || [])];
+    if (messages.length) notices.push(`<details class="notice"><summary>工作区提示（${messages.length}）</summary>${messages.map(item => `<p>${escapeHtml(item)}</p>`).join("")}</details>`);
+  }
+  byId("projection-notices").innerHTML = notices.join("");
+  byId("projection-notices").hidden = !notices.length;
   byId("projection-state").textContent = projectionStateLabel(projection.projection_state, projection.stale);
-  byId("qualification-ceiling").textContent = projection.qualification_ceiling || "not_qualified";
+  byId("qualification-ceiling").textContent = ({not_qualified: "尚待核查", engineering_validation: "已验证工具运行，科学条件仍需核查"})[projection.qualification_ceiling] || "按来源记录核查使用条件";
+}
+
+function renderResultNotes() {
+  const host = byId("result-notes");
+  const opened = new Set([...host.querySelectorAll("details[open]")].map(item => item.dataset.noteKey));
+  const sameScope = host.dataset.scope === (state.selectedTask || "");
+  host.dataset.scope = state.selectedTask || "";
+  const tasks = state.projection.tasks.filter(task => !state.selectedTask || task.task_id === state.selectedTask);
+  host.innerHTML = tasks.map(task => {
+    const { note, bound, historical } = WorkbenchTaskScope.resultNote(task);
+    const summary = historical ? "新一轮计算尚未分析；下方保留上次结果" : note?.summary || "尚无结果检查记录";
+    const findings = note?.findings || ["操作状态只说明当前进度；结果到达并完成解析后显示检查证据。"];
+    const described = new Set((note?.diagnostics || []).map(item => item.code));
+    const diagnostics = [...new Set((task.stages || []).flatMap(stage => [...(stage.blockers || []), ...(stage.warnings || [])]))].filter(code => !described.has(code));
+    const key = task.task_id;
+    return `<article class="result-note" data-assessment="${escapeHtml(historical ? "historical" : note?.state || "missing")}">
+      <div class="result-note-heading"><h2>${escapeHtml(task.title)}</h2><span class="badge">操作进度：${escapeHtml(statusLabel(task.status))}</span></div>
+      <details class="note-body" data-note-key="${escapeHtml(key)}:body" ${(sameScope ? opened.has(`${key}:body`) : state.selectedTask) ? "open" : ""}>
+      <summary class="result-note-summary">${escapeHtml(summary)}</summary>
+      ${note && !bound ? `<p class="note-history">${historical ? "历史结果，仅对应下方标注的来源。" : "这条检查尚未绑定当前运行来源，请先核对。"}</p>` : ""}
+      <ul class="note-findings">${findings.map(item => `<li>${escapeHtml(item)}</li>`).join("")}</ul>
+      ${note ? `<p class="note-next"><strong>${historical ? "上次结果的后续检查" : "后续检查"}：</strong>${note.next_actions.map(escapeHtml).join(" ")}</p><p class="note-limit">${escapeHtml(note.use_limit)}</p>` : ""}
+      <details data-note-key="${escapeHtml(key)}" ${opened.has(key) ? "open" : ""}><summary>原始诊断与来源</summary>
+        ${note ? `<p>结果来源：<code>${escapeHtml(note.source_id)}</code> · 记录时间：${escapeHtml(note.recorded_at)}</p>` : ""}
+        ${note?.diagnostics?.map(item => `<p>${escapeHtml(item.message)} <code>${escapeHtml(item.code)}</code></p>`).join("") || ""}
+        ${diagnostics.length ? `<p>其他阶段记录：${diagnostics.map(item => `<code>${escapeHtml(item)}</code>`).join(" · ")}</p>` : ""}
+      </details>
+      </details>
+    </article>`;
+  }).join("");
+  host.hidden = !tasks.length;
 }
 
 function renderTasks() {
@@ -172,14 +203,9 @@ function renderTasks() {
   }
   list.innerHTML = state.projection.tasks.map(task => `
     <button class="task-item ${task.task_id === state.selectedTask ? "active" : ""} ${state.expandedTasks.has(task.task_id) ? "expanded" : ""}" data-task="${escapeHtml(task.task_id)}" aria-expanded="${state.expandedTasks.has(task.task_id)}" type="button">
-      <span class="task-line"><strong>${escapeHtml(task.title)}</strong><span>${task.completed}/${task.total}${task.needs_attention ? " · 需关注" : ""}</span></span>
-      <span class="task-progress"><i style="width:${percent(task.completed, task.total)}%"></i></span>
+      <span class="task-line"><strong>${escapeHtml(task.title)}</strong><span>${escapeHtml(statusLabel(task.status))}${task.needs_attention ? " · 需关注" : ""}</span></span>
       <span class="stage-list">${task.stages.map(stage => {
-        const notices = [
-          ...(stage.blockers || []).map(item => `阻塞：${item}`),
-          ...(stage.warnings || []).map(item => `提示：${item}`),
-        ];
-        return `<span class="stage" data-status="${escapeHtml(stage.status)}"><span>${escapeHtml(stage.label)}</span><span class="stage-status">${statusLabel(stage.status)}</span><span>${stage.completed}/${stage.total || "-"}</span>${notices.map(item => `<span class="stage-notice">${escapeHtml(item)}</span>`).join("")}</span>`;
+        return `<span class="stage" data-status="${escapeHtml(stage.status)}"><span>${escapeHtml(stage.label)}</span><span class="stage-status">${escapeHtml(statusLabel(stage.status))}</span><span>${stage.completed}/${stage.total || "-"}</span></span>`;
       }).join("")}</span>
     </button>`).join("");
   list.querySelectorAll(".task-item").forEach(button => {
@@ -492,10 +518,10 @@ function selectStructure(structureId) {
 }
 
 function renderResults() {
-  const results = state.view.raw_results;
+  const results = WorkbenchTaskScope.resultRows(state.view);
   const structureByCalculation = new Map(state.view.energy_series?.flatMap(series => series.points) .filter(point => point.calculation_ref && point.structure_ref).map(point => [point.calculation_ref.ref_id, point.structure_ref.ref_id]) || []);
   byId("result-table").innerHTML = results.length
-    ? results.map(result => `<tr class="result-row" data-structure="${escapeHtml(structureByCalculation.get(result.source) || "")}"><td>${escapeHtml(result.label)}</td><td>${escapeHtml(result.type)}</td><td class="state-${escapeHtml(result.status)}">${escapeHtml(statusLabel(result.status))}</td><td>${escapeHtml(result.value ?? "等待")}</td><td>${escapeHtml(result.source)}</td></tr>`).join("")
+    ? results.map(result => `<tr class="result-row" data-structure="${escapeHtml(structureByCalculation.get(result.source) || "")}"><td>${escapeHtml(result.label)}</td><td>${escapeHtml(({ operation_status: "操作记录", energy_ev: "计算能量", last_scf_energy_hartree: "SCF 总能量", max_force_ev_per_ang: "最大受力", diffusion_coefficient: "扩散系数" })[result.type] || result.type)}</td><td class="state-${escapeHtml(result.status)}">${escapeHtml(result.type === "operation_status" ? "已记录" : statusLabel(result.status))}</td><td>${escapeHtml(result.value ?? "等待")}</td><td>${escapeHtml(result.source)}</td></tr>`).join("")
     : '<tr><td colspan="5" class="empty-state">暂时没有结果，后续结果到达后会增量显示。</td></tr>';
   byId("result-table").querySelectorAll("tr[data-structure]").forEach(row => row.addEventListener("click", () => row.dataset.structure && selectStructure(row.dataset.structure)));
 }
@@ -515,9 +541,14 @@ function render() {
   byId("active-count").textContent = projection.tasks.filter(task => task.status === "running").length;
   byId("attention-count").textContent = projection.tasks.filter(task => task.needs_attention).length;
   byId("task-total").textContent = projection.tasks.length;
-  byId("result-total").textContent = state.view.raw_results.length;
+  byId("result-total").textContent = WorkbenchTaskScope.resultRows(state.view).length;
   renderProjectionNotices();
   renderTasks();
+  renderResultNotes();
+  const hasEnergy = state.view.energy_path.length || state.view.energy_series.some(series => series.points.length);
+  byId("energy-panel").hidden = !hasEnergy;
+  byId("structure-panel").hidden = !state.view.structures.length;
+  document.querySelector(".workspace-grid").hidden = !hasEnergy && !state.view.structures.length;
   renderEnergyPath();
   renderScientificFigures();
   renderResults();
@@ -553,8 +584,8 @@ async function loadProjection({ serviceMode = state.serviceMode } = {}) {
   } catch (error) {
     if (sequence !== state.loadSequence) return;
     if (serviceMode) {
-      state.projection = emptyProjection;
-      state.dataSource = "工作台服务已连接，但没有可用投影";
+      state.projection = WorkbenchTaskScope.unavailableProjection(state.projection, emptyProjection);
+      state.dataSource = "暂时无法读取最新投影，等待重新连接";
       state.serviceMode = true;
     } else {
       console.info("Using embedded workbench fixture", error.message);
@@ -571,11 +602,9 @@ async function connectWorkbench() {
       await loadProjection({ serviceMode: true });
       const events = new EventSource("./events");
       events.addEventListener("projection.updated", () => loadProjection({ serviceMode: true }));
-      events.onerror = () => {
-        state.dataSource = "本地只读工作台服务连接中断";
-        state.projection = { ...state.projection, stale: true, stale_reason: "连接中断；当前保留上次收到的数据，等待重新连接。" };
-        render();
-      };
+      // The bounded event stream closes normally too. Verify current data before
+      // reporting an outage; a failed read preserves the last real projection.
+      events.onerror = () => loadProjection({ serviceMode: true });
       return;
     }
   } catch (error) {
