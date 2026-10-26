@@ -21,11 +21,10 @@ from chem_compute_core.contracts import (
 )
 from pydantic import BaseModel, Field
 
-from chem_compute_gaussian.log_metadata import frequency_values, parse_log_metadata
-from chem_compute_gaussian.toolkit import parse_gaussian_text
+from chem_compute_gaussian.toolkit import GaussianLogScanner
 
-_GAUSSIAN_LOG_FIXTURE_PARSER_ID = "gaussian.log.fixture_parser.v1"
-_GAUSSIAN_LOG_FIXTURE_SCHEMA_VERSION = "gaussian.log.fixture_parser.v1"
+_GAUSSIAN_LOG_FIXTURE_PARSER_ID = "gaussian.log.fixture_parser.v2"
+_GAUSSIAN_LOG_FIXTURE_SCHEMA_VERSION = "gaussian.log.fixture_parser.v2"
 
 
 class GaussianParsedOutputPackage(BaseModel):
@@ -65,8 +64,7 @@ def parse_gaussian_log_fixture(
         run_handle=run_handle,
         canonical_execution_context=canonical_execution_context,
     )
-    parsed = parse_gaussian_text(text, source=artifact.uri)
-    parsed.update(_parse_gaussian_log_text(text, source=artifact.uri))
+    parsed = _parse_gaussian_log_text(text, source=artifact.uri)
     parsed_result = ParsedResult(
         task_id=task_id,
         parser_id=_GAUSSIAN_LOG_FIXTURE_PARSER_ID,
@@ -96,7 +94,7 @@ def parse_gaussian_log_fixture(
         gate_refs=[DomainRef(ref_id=gate.gate_id, ref_type="gate_result")],
         gate_statuses=[gate.status],
         provenance_event_refs=[DomainRef(ref_id=provenance.event_id, ref_type="provenance_event")],
-        extraction_method="chem_compute_gaussian.toolkit.parse_gaussian_text",
+        extraction_method="chem_compute_gaussian.toolkit.GaussianLogScanner",
         confidence="fixture_replay",
         summary="Gaussian log fixture parsed into engineering-only structured data.",
         limitations=[
@@ -180,24 +178,16 @@ def _parser_quality_gate(
 
 
 def _parse_gaussian_log_text(text: str, *, source: str | None = None) -> dict[str, object]:
-    lower = text.lower()
-    frequencies = frequency_values(text)
-    metadata = parse_log_metadata(text)
-    normal_termination = "normal termination of gaussian" in lower
-    error_termination = "error termination" in lower
+    scanner = GaussianLogScanner(source=source, all_frequencies=True)
+    scanner.consume(text)
+    parsed = scanner.result()
     return {
+        **parsed,
         "schema_version": _GAUSSIAN_LOG_FIXTURE_SCHEMA_VERSION,
-        "source": source,
-        "normal_termination": normal_termination,
-        "error_termination": error_termination,
         "termination_status": _termination_status(
-            normal_termination=normal_termination,
-            error_termination=error_termination,
+            normal_termination=parsed["normal_termination"],
+            error_termination=parsed["error_termination"],
         ),
-        **metadata,
-        "frequency_count": len(frequencies),
-        "frequencies_cm1": frequencies,
-        "imaginary_frequency_count": sum(1 for value in frequencies if value < 0),
     }
 
 

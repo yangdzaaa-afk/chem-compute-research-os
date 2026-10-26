@@ -7430,7 +7430,7 @@ def _project_facade_gaussian_parse_snapshot(
             delegated["output_binding"] = {
                 "output_identity": snapshot.identity,
                 "output_origin": snapshot.origin,
-                "parser_contract": "chem.compute.gaussian.text-summary.v2",
+                "parser_contract": "chem.compute.gaussian.text-summary.v3",
                 "parser_parameters": {"max_bytes": max_bytes},
                 "structure_preview_unavailable": not bool(geometry_xyz),
                 "visualization_structures": [

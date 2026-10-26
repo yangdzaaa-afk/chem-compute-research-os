@@ -23,6 +23,7 @@ from chem_compute_gaussian.log_metadata import (
     frequency_values,
     parse_log_metadata,
 )
+from chem_compute_gaussian.log_segments import GaussianLogBoundary
 
 JsonDict = dict[str, Any]
 
@@ -306,7 +307,7 @@ def audit_charge_multiplicity(arguments: JsonDict) -> JsonDict:
     )
 
 
-def parse_gaussian_text(text: str, *, source: str | None = None) -> JsonDict:
+def _parse_gaussian_segment(text: str, *, source: str | None = None) -> JsonDict:
     lower = text.lower()
     scf_matches = re.findall(rf"SCF Done:\s+E\([^)]+\)\s+=\s+({NUMBER_PATTERN})(?=\s|$)", text)
     scf_values = [finite_number(value) for value in scf_matches]
@@ -341,30 +342,90 @@ def parse_gaussian_text(text: str, *, source: str | None = None) -> JsonDict:
     return parsed
 
 
-def parse_gaussian_file(arguments: JsonDict, *, kind: str = "generic") -> JsonDict:
-    path = Path(str(arguments["path"])).resolve()
-    limit = int(arguments.get("max_bytes", 4_000_000))
-    if limit < 128:
-        raise ValueError("max_bytes must be at least 128")
-    parsed = parse_gaussian_text("", source=str(path))
-    family_scanner = FamilyEvidenceScanner()
-    metadata_scanner = GaussianMetadataScanner()
+class GaussianLogScanner:
+    """Current-step observations and bounded history; no inherited scientific values."""
 
-    def consume(text: str) -> None:
-        metadata_scanner.consume(text)
-        part = parse_gaussian_text(text, source=str(path))
+    def __init__(self, *, source: str | None = None, all_frequencies: bool = False) -> None:
+        self.source = source
+        self.all_frequencies = all_frequencies
+        self.boundary = GaussianLogBoundary()
+        self.history: list[JsonDict] = []
+        self.history_truncated = False
+        self.route_history: list[JsonDict] = []
+        self.route_history_truncated = False
+        self._reset()
+
+    def _reset(self) -> None:
+        self.parsed = _parse_gaussian_segment("", source=self.source)
+        self.metadata = GaussianMetadataScanner()
+        self.family = FamilyEvidenceScanner()
+
+    def _archive(self, *, end_line: int) -> None:
+        current = self._current_result()
+        self.history.append(
+            {
+                "segment_index": self.boundary.segment_count - 2,
+                "start_line": self._start_line,
+                "end_line": end_line,
+                **{
+                    key: current[key]
+                    for key in (
+                        "normal_termination",
+                        "error_termination",
+                        "last_scf_energy_hartree",
+                        "frequency_count",
+                        "imaginary_frequency_count",
+                        "optimization_completed",
+                        "route_metadata",
+                    )
+                },
+            }
+        )
+        if len(self.history) > 64:
+            del self.history[0]
+            self.history_truncated = True
+        self.route_history += current["route_history"]
+        self.route_history_truncated |= current["route_history_truncated"]
+        if len(self.route_history) > 64:
+            self.route_history = self.route_history[-64:]
+            self.route_history_truncated = True
+        self._reset()
+
+    def consume(self, text: str) -> None:
+        # Shared file reader supplies complete lines, including the last partial line.
+        block: list[str] = []
+        self._start_line = self.boundary.start_line
+        for line in text.splitlines(keepends=True):
+            if self.boundary.consume_line(line):
+                self._consume_part("".join(block))
+                block = []
+                self._archive(end_line=self.boundary.line_number - 1)
+                self._start_line = self.boundary.start_line
+            block.append(line)
+        self._consume_part("".join(block))
+
+    def _consume_part(self, text: str) -> None:
+        if not text:
+            return
+        self.metadata.consume(text)
+        self.family.consume(text)
+        part = _parse_gaussian_segment(text, source=self.source)
+        parsed = self.parsed
         for key in (
             "normal_termination",
             "error_termination",
             "optimization_completed",
             "stationary_point_found",
         ):
-            parsed[key] = parsed[key] or part[key]
+            parsed[key] |= part[key]
         for key in ("scf_energy_count", "frequency_count", "imaginary_frequency_count"):
             parsed[key] += part[key]
         if part["last_scf_energy_hartree"] is not None:
             parsed["last_scf_energy_hartree"] = part["last_scf_energy_hartree"]
-        parsed["frequencies_cm1"] = (parsed["frequencies_cm1"] + part["frequencies_cm1"])[-12:]
+        frequencies = frequency_values(text) if self.all_frequencies else part["frequencies_cm1"]
+        parsed["frequencies_cm1"] += frequencies
+        if not self.all_frequencies:
+            parsed["frequencies_cm1"] = parsed["frequencies_cm1"][-12:]
         parsed["error_markers"] = sorted(set(parsed["error_markers"] + part["error_markers"]))
         if part["failure_class"] != "none":
             parsed["failure_class"] = part["failure_class"]
@@ -384,13 +445,54 @@ def parse_gaussian_file(arguments: JsonDict, *, kind: str = "generic") -> JsonDi
             parsed["spin_diagnostics"] = part["spin_diagnostics"]
         if part["wavefunction_stability"].get("checked"):
             parsed["wavefunction_stability"] = part["wavefunction_stability"]
-        family_scanner.consume(text)
 
-    parsed.update(scan_text_log(path, consume, buffer_bytes=limit))
-    parsed.update(metadata_scanner.result())
-    parsed["family_evidence"] = family_scanner.result()
+    def _current_result(self) -> JsonDict:
+        current = dict(self.parsed)
+        current.update(self.metadata.result())
+        current["family_evidence"] = self.family.result()
+        if current["normal_termination"] and not current["error_termination"]:
+            current.update(failure_class="none", error_markers=[])
+        return current
+
+    def result(self) -> JsonDict:
+        current = self._current_result()
+        routes = self.route_history + current["route_history"]
+        current["route_history"] = routes[-64:]
+        current["route_history_truncated"] |= self.route_history_truncated or len(routes) > 64
+        current["log_scope"] = {
+            "policy": "current_segment_only",
+            "segment_count": self.boundary.segment_count,
+            "segment_index": self.boundary.segment_count - 1,
+            "start_line": self.boundary.start_line,
+            "end_line": self.boundary.line_number,
+            "history": list(self.history),
+            "history_truncated": self.history_truncated,
+        }
+        return current
+
+
+def parse_gaussian_text(text: str, *, source: str | None = None) -> JsonDict:
+    scanner = GaussianLogScanner(source=source)
+    scanner.consume(text)
+    return scanner.result()
+
+
+def parse_gaussian_file(arguments: JsonDict, *, kind: str = "generic") -> JsonDict:
+    path = Path(str(arguments["path"])).resolve()
+    limit = int(arguments.get("max_bytes", 4_000_000))
+    scanner = GaussianLogScanner(source=str(path))
+    readback = scan_text_log(path, scanner.consume, buffer_bytes=limit)
+    parsed = scanner.result()
+    parsed.update(readback)
     cclib_data = (
-        parse_with_cclib_bridge(path, arguments) if arguments.get("use_cclib", True) else {}
+        parse_with_cclib_bridge(
+            path,
+            arguments,
+            segment_start_line=parsed["log_scope"]["start_line"],
+            source_sha256=parsed["source_sha256"],
+        )
+        if arguments.get("use_cclib", True)
+        else {}
     )
     if cclib_data:
         parsed["cclib_status"] = {
@@ -398,7 +500,10 @@ def parse_gaussian_file(arguments: JsonDict, *, kind: str = "generic") -> JsonDi
             "version": cclib_data.get("version"),
             "blockers": cclib_data.get("blockers", []),
             "python": cclib_data.get("python"),
+            "segment_start_line": parsed["log_scope"]["start_line"],
         }
+    if "cclib_source_changed" in cclib_data.get("blockers", []):
+        parsed.update(source_unchanged=False, truncated=True)
     if cclib_data.get("status") == "ok":
         parsed["cclib"] = cclib_data.get("data", {})
     return boundary_payload(
@@ -410,7 +515,25 @@ def parse_gaussian_file(arguments: JsonDict, *, kind: str = "generic") -> JsonDi
     )
 
 
-def parse_with_cclib_bridge(path: Path, arguments: JsonDict | None = None) -> JsonDict:
+def parse_with_cclib_bridge(
+    path: Path,
+    arguments: JsonDict | None = None,
+    *,
+    segment_start_line: int | None = None,
+    source_sha256: str | None = None,
+) -> JsonDict:
+    if segment_start_line is None:
+        boundary = GaussianLogBoundary()
+
+        def observe(text: str) -> None:
+            for line in text.splitlines(keepends=True):
+                boundary.consume_line(line)
+
+        readback = scan_text_log(path, observe)
+        if not readback["source_unchanged"]:
+            return {"status": "BLOCK", "blockers": ["cclib_source_changed"]}
+        segment_start_line = boundary.start_line
+        source_sha256 = readback["source_sha256"]
     python = _optional_string((arguments or {}).get("python")) or (
         DEFAULT_MAIN_PYTHON if Path(DEFAULT_MAIN_PYTHON).is_file() else sys.executable
     )
@@ -431,7 +554,21 @@ def jsonable(value):
 
 try:
     import cclib
-    data = cclib.io.ccread(sys.argv[1])
+    import hashlib
+    import tempfile
+    # cclib rewinds file objects; isolate this step with bounded temporary spooling.
+    with tempfile.NamedTemporaryFile(mode="w+", suffix=".log", encoding="utf-8") as segment:
+        digest = hashlib.sha256()
+        with open(sys.argv[1], "rb") as source:
+            for number, raw in enumerate(source, 1):
+                digest.update(raw)
+                if number >= int(sys.argv[2]):
+                    segment.write(raw.decode("utf-8", errors="replace"))
+        if sys.argv[3] and digest.hexdigest() != sys.argv[3]:
+            print(json.dumps({"status": "BLOCK", "blockers": ["cclib_source_changed"]}))
+            sys.exit(0)
+        segment.seek(0)
+        data = cclib.parser.Gaussian(segment.file, loglevel=50).parse()
     if data is None:
         print(json.dumps({"status": "BLOCK", "blockers": ["cclib_parse_returned_none"]}))
     else:
@@ -462,7 +599,7 @@ except Exception as exc:
 """
     try:
         completed = subprocess.run(
-            [python, "-c", code, str(path)],
+            [python, "-c", code, str(path), str(segment_start_line), source_sha256 or ""],
             text=True,
             stdin=subprocess.DEVNULL,
             capture_output=True,

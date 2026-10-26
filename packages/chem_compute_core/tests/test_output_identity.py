@@ -269,3 +269,59 @@ def test_md_hash_mismatch_cannot_retain_engine_numeric_result(project):
     path.write_text("changed")
     rejected = server._project_facade_gromacs_plot_result({"energy": -11}, collection=collection)
     assert rejected == {"output_binding_error": "output_manifest_hash_mismatch"}
+
+
+@pytest.mark.parametrize("current", ["running", "restarted", "completed"])
+def test_gaussian_daily_analysis_uses_current_step_for_facts_and_structure(project, current):
+    server, args, _ = project
+    root = Path(args["project_root"])
+    path = root / "input.log"
+    fixture = Path(__file__).parent / "fixtures/reference_state_calibration/h2_thermo_41472.log"
+    text = fixture.read_text()
+    marker = " Link1:  Proceeding to internal job step number  2."
+    if current == "running":
+        text = text[: text.index(marker)] + marker + "\n"
+    elif current == "restarted":
+        text += " Entering Gaussian System, Link 0=g16\n#p MP2/cc-pVDZ Freq\n-----\n"
+    path.write_text(text)
+    result = server.chem_compute_project_analyze(
+        {**args, "engine": "gaussian", "backend": "local", "execute": True, "log_path": str(path)}
+    )
+    assert result["status"] == "ok", result
+    data = result["analysis_result"]
+    assert data["log_scope"]["segment_count"] == (3 if current == "restarted" else 2)
+    assert result["parser_contract"] == "chem.compute.gaussian.text-summary.v3"
+    assert (
+        result["output_identity"]["input.log"]["sha256"]
+        == hashlib.sha256(path.read_bytes()).hexdigest()
+    )
+    if current == "completed":
+        assert data["normal_termination"] is True
+        assert data["frequencies_cm1"] == [5481.1263]
+        assert result["visualization_structures"][0]["data"].startswith("2\n")
+    else:
+        assert data["normal_termination"] is False
+        assert data["last_scf_energy_hartree"] is None
+        assert data["frequencies_cm1"] == []
+        assert result["visualization_structures"] == []
+        assert result["structure_preview_unavailable"] is True
+        assert "gaussian_normal_termination_missing" in data["scientific_warnings"]
+        assert "gaussian_normal_termination_observed" not in data["observations"]
+
+
+def test_gaussian_progress_excerpt_does_not_keep_previous_stage():
+    from servers.gaussian import parse_gaussian_progress_log_stage
+
+    text = (
+        "Entering Link 1 = l9999.exe\nStep number 8\nCycle 40\nFreq\n"
+        "Error termination via Lnk1e\n"
+        "Entering Gaussian System, Link 0=g16\n#p HF/STO-3G SP\n-----\n"
+    )
+    stage = parse_gaussian_progress_log_stage(text)
+    assert stage == {
+        "current_link": None,
+        "scf_cycle": None,
+        "opt_step": None,
+        "in_frequency": False,
+        "error_markers": [],
+    }

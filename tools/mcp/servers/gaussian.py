@@ -1613,6 +1613,9 @@ def read_tail_text(path: Path | None, *, max_chars: int) -> str:
 
 
 def parse_gaussian_progress_log_stage(text: str) -> JsonDict:
+    from chem_compute_gaussian.log_segments import current_gaussian_segment_text
+
+    text = current_gaussian_segment_text(text)
     link_matches = re.findall(r"Entering Link\s+\d+\s*=\s*([A-Za-z0-9_.-]+)", text)
     scf_matches = re.findall(r"\bCycle\s+(\d+)\b", text, flags=re.I)
     opt_matches = re.findall(r"\bStep number\s+(\d+)\b", text, flags=re.I)

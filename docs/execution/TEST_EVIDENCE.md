@@ -1,5 +1,14 @@
 # Test Evidence
 
+## TEST-0905 / TASK-0304 / 2026-10-27
+
+- Scope: current Gaussian log segment, bounded previous-step summaries, parser/fixture/bridge/progress consistency, and daily source MCP/workbench consumption. No scheduler execution or scientific qualification.
+- Final authoritative source: parent `b787d093fe44a991b1bcaebeb276ab4404ea03a5` exported outside repository, overlay only task files and own task registration; original9 dirty files excluded. `CHEM_COMPUTE_REPO_ROOT` explicitly set to export and inherited PYTHONPATH removed.
+- Managed Python `tools/run_focused_tests.py --pytest-target <external>/pytest-target packages/chem_compute_gaussian/tests packages/chem_compute_core/tests/test_output_identity.py packages/chem_compute_core/tests/test_project_intermediate_observation.py packages/chem_compute_core/tests/test_project_mcp_gaussian.py packages/chem_compute_ops/tests/test_workbench_result_notes.py packages/chem_compute_ops/tests/test_workbench_report.py`: **264 passed / 232.87s**. Includes21 segment tests and4 daily/progress integration cases. Development-only initial selected207 passed/35.21s.
+- `tools/verify_repo_contracts.py`, touched Ruff check/format, AST and embedded cclib subprocess syntax: pass. Final runtime code bytes match independently tested export. Original RED:18 failed/1passed; test setup/temp-wrapper errors corrected before final green; originals and investigation scripts retained externally.
+- Actual archived `h2_thermo_41472.log` locally replayed through3 separate current-source MCP processes. Frequency-started and appended-incomplete: normal=false, frequency_count=0, no old geometry. Completed: normal=true, one5481.1263 cm^-1 mode, current H2 geometry; full-source SHA256 independently checked. No Gaussian executable, SSH or job submission was invoked for this parsing repair.
+- Evidence root: `/Users/yangzhiwei/.cache/chem-compute/development-validation/20261027-gaussian-log-segments/`; `source-verification.json`, `exact-source-tests.txt`, `exact-source-contracts.txt`, `mcp-replay-receipt.json`, source/hash and closeout receipts. Engine/scientific success and full-program production readiness are not established here.
+
 ## TEST-0904 / TASK-0303 / 2026-10-27
 
 - RED: original POSIX-local regression with explicit location failed before implementation; original-green.txt then1 passed/9.25s. New ledger selectors initially24 passed/3 canonical-directory fixture failures, corrected to27 passed. First expanded joint144 passed/17 failed due to the new test's import-time remote-root leak; isolation corrected, new+security106 passed/13.67s. First independent export162 passed/1 failed because inherited CHEM_COMPUTE_REPO_ROOT still pointed to the original checkout; final export verification explicitly sets its own root and drops inherited PYTHONPATH.

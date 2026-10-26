@@ -1,5 +1,11 @@
 # PR Ledger
 
+## INIT-0412 / TASK-0304 / 2026-10-27
+
+| ID | Change | Validation | Boundary |
+| --- | --- | --- | --- |
+| INIT-0412 | Gaussian当前日志段不借用旧结束/能量/频率/专项输出/结构，保留有界历史及来源范围 | TEST-0905:264独立源码通过；3个实际归档源码MCP进程回放；静态/AST/契约通过 | 仅解析修复，无新计算/依赖/MCP安装注册或科学晋升；边界被删的摘录无法恢复，整体目标开放 |
+
 ## INIT-0411 / TASK-0303 / 2026-10-27
 
 | Batch | Change | Evidence | Boundary |

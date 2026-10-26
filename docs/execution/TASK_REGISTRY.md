@@ -1,5 +1,13 @@
 # Task Registry
 
+## TASK-0304 Gaussian多段日志的当前结果隔离
+
+| task_id | scope | owner | status | level | reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0304 | 当前结束、能量、频率、方法、家族证据与结构绑定同一日志分段，保留历史摘要 | codex | completed | L2_capability_slice | readiness/TASK-0304.md; TEST-0905 / INIT-0412; archived execution design (external); architecture/engine/scientific/gate/OSS contracts; Gaussian AGENTS; text/file/fixture/bridge tests; real archived OptFreq replay; package/static/contracts |
+
+- 验收：独立源码264项通过、真实归档日志3个独立源码MCP进程回放、静态/AST/契约通过。当前段结束/能量/频率/结构不借用旧段；此前优化保留历史摘要。无新计算、依赖或MCP安装注册；科学及全程序目标开放，临时设计登记后外存删除。
+
 ## TASK-0303 Gaussian续算记录的明确位置和失败保护
 
 | Task ID | Objective | Owner | Status | Level | Required reading and verification |
