@@ -2504,6 +2504,8 @@ def snapshot_structure_remote_workdir(
     max_file_bytes: int,
     fixture_mode: str,
 ) -> JsonDict:
+    # The preferred name can also be a fallback; snapshot each file only once.
+    filenames = list(dict.fromkeys(filenames))
     if fixture_mode == "local_snapshot":
         source = Path(remote_workdir).resolve()
         destination.mkdir(parents=True, exist_ok=True)

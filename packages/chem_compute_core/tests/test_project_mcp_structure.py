@@ -1056,6 +1056,41 @@ def test_structure_adsorption_preflight_rejects_unexpected_fixed_atoms(tmp_path:
     assert payload["selective_dynamics"]["unexpected_fixed_indices"] == [1]
 
 
+@pytest.mark.parametrize("preferred", ["POSCAR", "CONTCAR"])
+def test_structure_snapshot_duplicate_names_do_not_overwrite(
+    tmp_path: Path, preferred: str
+) -> None:
+    structure = import_structure_server()
+    source = tmp_path / "input"
+    source.mkdir()
+    for name in ("POSCAR", "CONTCAR"):
+        (source / name).write_text(f"original {name}\n", encoding="utf-8")
+    original = {path.name: path.read_bytes() for path in source.iterdir()}
+    destination = tmp_path / "snapshot"
+    result = structure.snapshot_structure_remote_workdir(
+        remote_workdir=str(source),
+        target="fixture-target",
+        destination=destination,
+        filenames=[preferred, "POSCAR", "CONTCAR"],
+        max_file_bytes=2000,
+        fixture_mode="local_snapshot",
+    )
+    assert result["status"] == "fixture"
+    assert len(result["copied_files"]) == 2
+    assert {path.name: path.read_bytes() for path in destination.iterdir()} == original
+    assert {path.name: path.read_bytes() for path in source.iterdir()} == original
+    with pytest.raises(FileExistsError):
+        structure.snapshot_structure_remote_workdir(
+            remote_workdir=str(source),
+            target="fixture-target",
+            destination=destination,
+            filenames=[preferred],
+            max_file_bytes=2000,
+            fixture_mode="local_snapshot",
+        )
+    assert {path.name: path.read_bytes() for path in destination.iterdir()} == original
+
+
 def test_structure_remote_adsorption_batch_preflight_uses_snapshot_and_infers_indices(
     tmp_path: Path,
 ) -> None:
@@ -1307,7 +1342,9 @@ def test_structure_required_high_level_builders_run_on_fixtures(tmp_path: Path) 
     adsorbate.write_text("1\nH\nH 0 0 0\n", encoding="utf-8")
     potcar = tmp_path / "POTCAR"
     potcar.write_text("VRHFIN =Pt: d9s1\nVRHFIN =H: s1\n", encoding="utf-8")
-    process = start_mcp_server("structure")
+    process = start_mcp_server(
+        "structure", env_overrides={"CHEM_COMPUTE_PROJECT_ROOT": str(tmp_path)}
+    )
     try:
         initialize_mcp(process)
         slab = call_mcp_tool(
