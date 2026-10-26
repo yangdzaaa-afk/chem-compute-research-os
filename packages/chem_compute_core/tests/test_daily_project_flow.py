@@ -264,22 +264,34 @@ def test_download_publishes_exclusively_after_transfer(project, monkeypatch, col
     )
 
 
-def test_md_submission_without_lease_never_calls_engine(project, monkeypatch):
+def test_controlled_md_submission_without_lease_never_calls_engine(project, monkeypatch):
     server, args, _ = project
     monkeypatch.setattr(
         server, "_project_facade_engine_call", lambda **k: pytest.fail("MD without lease")
     )
     result = server.chem_compute_project_submit(
-        {**args, "engine": "md", "execute": True, "tpr_path": "md.tpr"}
+        {
+            **args,
+            "engine": "md",
+            "execute": True,
+            "tpr_path": "md.tpr",
+            "execution_mode": "controlled",
+        }
     )
     assert result["status"] == "blocked"
 
 
-def test_md_submission_reuses_project_lease_and_derives_ticket(project, monkeypatch):
+def test_controlled_md_submission_reuses_project_lease_and_derives_ticket(project, monkeypatch):
     server, args, _ = project
     from servers import authorization
 
-    args = {**args, "engine": "md", "execute": True, "tpr_path": "md.tpr"}
+    args = {
+        **args,
+        "engine": "md",
+        "execute": True,
+        "tpr_path": "md.tpr",
+        "execution_mode": "controlled",
+    }
     lease = authorization.authorization_create_project_lease(
         {
             **args,
