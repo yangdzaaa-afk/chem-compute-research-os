@@ -28,6 +28,10 @@ _ASSETS = ("index.html", "styles.css", "task_scope.js", "app.js")
 _COLUMNS = (
     "kind",
     "calculation_id",
+    "analysis_id",
+    "input_identity",
+    "output_identity",
+    "output_origin",
     "task_ids",
     "figure_id",
     "series_id",
@@ -120,6 +124,10 @@ def _figure_rows(projection: dict[str, Any]) -> list[dict[str, Any]]:
                 rows.append(
                     {
                         "kind": "figure",
+                        "analysis_id": figure["analysis_id"],
+                        "input_identity": figure["input_identity"],
+                        "output_identity": figure["output_identity"],
+                        "output_origin": figure["output_origin"],
                         "calculation_id": point["calculation_id"]
                         or series["calculation_id"]
                         or figure["calculation_id"],
@@ -156,6 +164,10 @@ def _figure_rows(projection: dict[str, Any]) -> list[dict[str, Any]]:
             rows.append(
                 {
                     "kind": "energy",
+                    "analysis_id": point["analysis_id"],
+                    "input_identity": point["input_identity"],
+                    "output_identity": point["output_identity"],
+                    "output_origin": point["output_origin"],
                     "calculation_id": point["calculation_id"],
                     "task_ids": point["task_ids"] or series["task_ids"],
                     "figure_id": "energy_path",

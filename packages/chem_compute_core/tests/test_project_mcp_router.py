@@ -4198,7 +4198,12 @@ def test_compute_router_project_gaussian_analyze_parses_local_log_and_returns_fe
     assert len(delegated_calls) == 1
     assert delegated_calls[0]["server"] == "gaussian"
     assert delegated_calls[0]["tool"] == "gaussian_parse_log_summary"
-    assert delegated_calls[0]["arguments"]["path"] == str(log_path.resolve())
+    assert Path(delegated_calls[0]["arguments"]["path"]).name == log_path.name
+    assert delegated_calls[0]["arguments"]["path"] != str(log_path.resolve())
+    assert (
+        result["output_identity"][log_path.name]["sha256"]
+        == hashlib.sha256(log_path.read_bytes()).hexdigest()
+    )
 
 
 def test_compute_router_project_gaussian_analyze_blocks_log_path_escape(
@@ -4771,7 +4776,8 @@ def test_compute_router_project_vasp_analyze_parses_local_outputs_and_returns_fe
     assert result["analysis_feedback"]["publication_ready"] is False
     assert result["can_promote_to_success"] is False
     assert delegated_calls[0]["tool"] == "vasp_diagnose_convergence"
-    assert delegated_calls[0]["arguments"]["workdir"] == str(output_dir.resolve())
+    assert delegated_calls[0]["arguments"]["workdir"] != str(output_dir.resolve())
+    assert set(result["output_identity"]) == {"OUTCAR", "OSZICAR", "CONTCAR"}
 
 
 @pytest.mark.parametrize("failure", [False, True])
@@ -4834,8 +4840,9 @@ def test_compute_router_project_vasp_dos_is_hash_bound_and_nonblocking(
         assert "vasp_dos_settings_not_evaluated" in analysis["scientific_warnings"]
         assert "vasp_dos_convergence_not_evaluated" in analysis["scientific_warnings"]
     assert result["can_promote_to_success"] is False
-    assert calls[-1]["arguments"] == {
-        "path": str(xml),
+    assert calls[-1]["arguments"]["path"] != str(xml)
+    assert Path(calls[-1]["arguments"]["path"]).name == xml.name
+    assert {key: value for key, value in calls[-1]["arguments"].items() if key != "path"} == {
         "source_sha256": hashlib.sha256(xml.read_bytes()).hexdigest(),
         "projection": "element_spd",
         "elements": ["Fe"],

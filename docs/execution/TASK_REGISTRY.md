@@ -1,5 +1,13 @@
 # Task Registry
 
+## TASK-0294 输出文件与解析结果绑定
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0294 | 本次收集输出、解析结果和计算身份贯通，拒绝残留文件与哈希变化进入图形 | codex | completed | L2_capability_slice | readiness/TASK-0294.md; artifact/data/security/OSS contracts; task/engine/projection/report/Node regressions; real local replay; affected packages and static/contracts |
+
+- 验收：TEST-0895；672 passed / 5 isolated-service profile skips，Node20；三个真实归档输出本地重放、614行图形导出、网页及固定报告来源核对通过。仅确认解析字节一致，不证明作业生成关系、科学资格或全程序完成。未安装注册项目MCP。临时执行设计已在验收登记后删除。
+
 ## TASK-0293 计算身份与历史结果隔离
 
 | Task ID | Objective | Owner | Status | Level | Required reading and verification |

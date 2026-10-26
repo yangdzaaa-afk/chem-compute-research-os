@@ -16,6 +16,7 @@ from functools import wraps
 from pathlib import Path
 
 from chem_mcp_shared import JsonDict
+from output_identity import safe_file_identity
 from servers.authorization import (
     AuthorizationTicketRootPolicyError,
     assert_no_reparse_path,
@@ -164,6 +165,16 @@ def _authority_payload(record: JsonDict) -> JsonDict:
         "scheduler_terminal_confirmed": bool(record.get("scheduler_terminal_confirmed")),
         "submission_uncertain": bool(record.get("submission_uncertain")),
         "input_identity": identity,
+        "output_identity": safe_file_identity(record.get("output_identity")),
+        "output_origin": record.get("output_origin")
+        if record.get("output_origin") in {"collected", "local_import"}
+        else None,
+        "analysis_id": record.get("analysis_id")
+        if re.fullmatch(r"analysis\.[a-f0-9]{64}", str(record.get("analysis_id") or ""))
+        else None,
+        "parser_contract": record.get("parser_contract")
+        if re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", str(record.get("parser_contract") or ""))
+        else None,
         "calculation_id": record.get("calculation_id"),
     }
 
@@ -441,6 +452,36 @@ def _save_task_event_locked(arguments: JsonDict, *, action: str, result: JsonDic
                     ),
                 }
     record["calculation_id"] = _calculation_id(record)
+    same_calculation = record["calculation_id"] == _calculation_id(previous)
+    record["output_identity"] = safe_file_identity(
+        result.get("output_identity")
+        if "output_identity" in result
+        else previous.get("output_identity")
+        if same_calculation
+        else {}
+    )
+    for key in ("output_origin", "parser_contract", "analysis_id"):
+        record[key] = result.get(key, previous.get(key) if same_calculation else None)
+    if action == "analyze" and result.get("output_identity") and result.get("parser_contract"):
+        binding = {
+            "schema": "chem.compute.analysis-identity.v1",
+            "project": record["project_root_sha256"],
+            "task": record["task_id"],
+            "calculation": record["calculation_id"],
+            "outputs": record["output_identity"],
+            "origin": record["output_origin"],
+            "parser": record["parser_contract"],
+            "options": result.get("parser_parameters", {}),
+        }
+        record["analysis_id"] = (
+            "analysis."
+            + hashlib.sha256(
+                json.dumps(binding, sort_keys=True, ensure_ascii=True, allow_nan=False).encode()
+            ).hexdigest()
+        )
+    elif action in {"collect", "analyze"} and "output_identity" in result:
+        # Collected bytes without a successful parser cannot inherit an older analysis.
+        record["analysis_id"] = None
     path = directory / f"{record['recorded_at_ns']:020d}-{record['event_id']}.json"
     event_bytes = json.dumps(record, ensure_ascii=False, allow_nan=False).encode("utf-8")
     with path.open("xb") as handle:
@@ -546,6 +587,10 @@ def project_task_call(handler):
         result.pop("calculation_id", None)
         if execute:
             outcome = dict(result)
+            if action == "analyze" and not result.get("output_identity"):
+                # This attempt did not bind parsed bytes; do not label it with a
+                # prior successful parser's identity, even within the same run.
+                outcome.update(output_identity={}, output_origin=None, parser_contract=None)
             if action == "submit":
                 submission = (result.get("details") or {}).get("submission") or {}
                 if submission.get("input_identity"):
@@ -572,6 +617,9 @@ def project_task_call(handler):
                     Path(result["task_record_path"]), Path(hydrated["project_root"]).resolve()
                 )
                 result["calculation_id"] = _calculation_id(saved)
+                result["input_identity"] = _authority_payload(saved)["input_identity"]
+                for key in ("output_identity", "output_origin", "parser_contract", "analysis_id"):
+                    result[key] = saved.get(key)
                 result["task_event_recorded_at_ns"] = saved["recorded_at_ns"]
             except (ValueError, OSError) as exc:
                 result["recording_error"] = str(exc)

@@ -1,5 +1,9 @@
 # Production Gap Ledger
 
+## TASK-0294 输出字节来源更新 / 2026-10-26
+
+GAP-016中的输入/输出溯源展示得到局部补齐：VASP/Gaussian/MD解析字节与收集或显式本地导入清单绑定，状态/重启保持，图形/CSV/离线报告带准确输出身份；本次清单外残留或变化文件不能产生本次数字（TEST-0895）。已登记输入可显示但不构成远端参数生效或作业生成关系的证明。完整原始文件备份、方法适用/科学资格、权威发布及长期共享生产验证仍开放；不关闭任何完整GAP行或全程序目标。
+
 ## TASK-0292 quantum status visibility update / 2026-10-26
 
 TEST-0893 closes the bounded interface gap where nested VASP/Gaussian scheduler query success could hide actual job states. Workbench and durable task state consume exact per-allocation observations; missing, conflicting and nonzero-completion evidence cannot release resources as successful completion. Confirmed single-job failures obtain bounded fixed-log symptoms; historical Gaussian jobs reuse accounting fallback. Old isolated jobs43599/43600/43601 and report/browser were verified. Full scientific acceptance, causal diagnosis, automatic recovery, other-engine coverage and shared production operations remain open. No GAP row is closed or promoted.

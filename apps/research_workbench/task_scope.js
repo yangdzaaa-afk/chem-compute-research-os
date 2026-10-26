@@ -1,5 +1,14 @@
 /* Task ownership is display scope, not evidence of scientific comparability. */
 const WorkbenchTaskScope = (() => {
+  function outputSources(item) {
+    const raw = item?.output_identity;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return [];
+    return Object.entries(raw).slice(0, 32).flatMap(([name, file]) =>
+      /^[A-Za-z0-9_.-]{1,128}$/.test(name) && ![".", ".."].includes(name) && /^[a-f0-9]{64}$/i.test(file?.sha256 || "")
+        ? [{ name, sha256: file.sha256.toLowerCase(), bytes: Number.isSafeInteger(file.bytes) && file.bytes >= 0 ? file.bytes : null }]
+        : []);
+  }
+
   function owners(item, inherited = []) {
     const explicit = Array.isArray(item?.task_ids) ? item.task_ids.filter(id => typeof id === "string" && id) : [];
     return explicit.length ? explicit : inherited;
@@ -130,7 +139,7 @@ const WorkbenchTaskScope = (() => {
     };
   }
 
-  return { selectProjection, selectResultVersion, currentness, versionLabel, reconcileSelection, unassignedCount, resultNote, resultRows, unavailableProjection };
+  return { outputSources, selectProjection, selectResultVersion, currentness, versionLabel, reconcileSelection, unassignedCount, resultNote, resultRows, unavailableProjection };
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = WorkbenchTaskScope;

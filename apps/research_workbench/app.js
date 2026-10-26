@@ -432,7 +432,7 @@ function renderScientificFigures() {
     card.querySelector("h3").textContent = figure.title;
     card.querySelector(".badge").textContent = `${figure.series.length} 组数据`;
     card.querySelector(".figure-chart").setAttribute("aria-label", figure.title);
-    card.querySelector("figcaption").innerHTML = `${escapeHtml(figure.version_note || "")} · ${escapeHtml(figure.data_note || "")}${figure.source_ref ? ` · 图源 ${escapeHtml(figure.source_ref.ref_id)}` : ""}<span class="figure-point-source"></span>`;
+    card.querySelector("figcaption").innerHTML = `${escapeHtml(figure.version_note || "")} · ${escapeHtml(figure.data_note || "")}${figure.source_ref ? ` · 图源 ${escapeHtml(figure.source_ref.ref_id)}` : ""}<span class="figure-point-source"></span>${outputSourcesHtml(figure)}`;
     gallery.appendChild(card);
   }
 
@@ -539,16 +539,27 @@ function selectStructure(structureId) {
   viewer.render();
 }
 
+function outputSourcesHtml(item) {
+  const files = WorkbenchTaskScope.outputSources(item);
+  if (!files.length) return '<small>输出文件来源待核查</small>';
+  const inputs = WorkbenchTaskScope.outputSources({ output_identity: item.input_identity });
+  const origin = item.output_origin === "collected" ? "本次收集文件" : "本地导入文件，作业归属待核查";
+  const rows = entries => entries.map(file => `<div>${escapeHtml(file.name)} · ${file.bytes ?? "未知"} 字节<br>SHA-256: <code>${escapeHtml(file.sha256)}</code></div>`).join("");
+  const key = JSON.stringify([item.analysis_id || "", files, inputs]);
+  return `<details class="output-sources" data-output-source-key="${escapeHtml(key)}"><summary>${escapeHtml(origin)} · ${files.length} 个文件</summary>${rows(files)}<p>输入文件</p>${inputs.length ? rows(inputs) : "输入哈希未登记"}<br><small>文件身份一致不代表科学合格；输入哈希不证明参数实际生效</small></details>`;
+}
+
 function renderResults() {
   const results = WorkbenchTaskScope.resultRows(state.view);
   const structureByCalculation = new Map(state.view.energy_series?.flatMap(series => series.points) .filter(point => point.calculation_ref && point.structure_ref).map(point => [point.calculation_ref.ref_id, point.structure_ref.ref_id]) || []);
   byId("result-table").innerHTML = results.length
-    ? results.map(result => `<tr class="result-row" data-structure="${escapeHtml(structureByCalculation.get(result.source) || "")}"><td>${escapeHtml(result.label)}</td><td>${escapeHtml(({ operation_status: "操作记录", scheduler_job_status: "作业状态", energy_ev: "计算能量", last_scf_energy_hartree: "SCF 总能量", max_force_ev_per_ang: "最大受力", diffusion_coefficient: "扩散系数" })[result.type] || result.type)}</td><td class="state-${escapeHtml(result.status)}">${escapeHtml(result.type === "operation_status" ? "已记录" : statusLabel(result.status))}</td><td>${escapeHtml(result.value ?? "等待")}</td><td>${escapeHtml(result.source)}${["operation_status", "scheduler_job_status"].includes(result.type) ? "" : `<br><small>${escapeHtml(WorkbenchTaskScope.versionLabel(result.result_version))}</small>`}</td></tr>`).join("")
+    ? results.map(result => `<tr class="result-row" data-structure="${escapeHtml(structureByCalculation.get(result.source) || "")}"><td>${escapeHtml(result.label)}</td><td>${escapeHtml(({ operation_status: "操作记录", scheduler_job_status: "作业状态", energy_ev: "计算能量", last_scf_energy_hartree: "SCF 总能量", max_force_ev_per_ang: "最大受力", diffusion_coefficient: "扩散系数" })[result.type] || result.type)}</td><td class="state-${escapeHtml(result.status)}">${escapeHtml(result.type === "operation_status" ? "已记录" : statusLabel(result.status))}</td><td>${escapeHtml(result.value ?? "等待")}</td><td>${escapeHtml(result.source)}${["operation_status", "scheduler_job_status"].includes(result.type) ? "" : `<br><small>${escapeHtml(WorkbenchTaskScope.versionLabel(result.result_version))}</small>${outputSourcesHtml(result)}`}</td></tr>`).join("")
     : '<tr><td colspan="5" class="empty-state">暂时没有结果，后续结果到达后会增量显示。</td></tr>';
   byId("result-table").querySelectorAll("tr[data-structure]").forEach(row => row.addEventListener("click", () => row.dataset.structure && selectStructure(row.dataset.structure)));
 }
 
 function render() {
+  const openedSources = new Set([...document.querySelectorAll("details.output-sources[open]")].map(item => item.dataset.outputSourceKey));
   const projection = state.projection;
   byId("save-report").hidden = Boolean(state.reportMode || !state.serviceMode || ["demo", "unavailable"].includes(projection.projection_state));
   state.view = WorkbenchTaskScope.selectResultVersion(WorkbenchTaskScope.selectProjection(projection, state.selectedTask), state.resultVersion);
@@ -577,6 +588,7 @@ function render() {
   renderEnergyPath();
   renderScientificFigures();
   renderResults();
+  document.querySelectorAll("details.output-sources").forEach(item => { item.open = openedSources.has(item.dataset.outputSourceKey); });
   if (!state.view.structures.some(item => item.structure_id === state.selectedStructure)) {
     state.selectedStructure = state.view.structures[0]?.structure_id || null;
     state.structureSignature = null;

@@ -140,3 +140,7 @@ summary { cursor: pointer; }
   .main-content { margin: 0; padding: 0; }
   .panel, .scientific-figure { break-inside: avoid; }
 }
+
+.output-sources { font-size: 0.78rem; margin-top: 0.4rem; }
+.output-sources code { overflow-wrap: anywhere; word-break: break-all; }
+.output-sources div { margin: 0.45rem 0; }

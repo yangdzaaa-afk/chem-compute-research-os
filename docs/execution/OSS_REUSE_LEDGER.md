@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+### TASK-0294 — collected output and parsed-result identity
+
+Search (2026-10-26): `AiiDA provenance immutable nodes calculation inputs outputs content hash DVC`; read official https://aiida.readthedocs.io/projects/aiida-core/en/stable/topics/provenance/concepts.html . Data inputs/create links must remain distinct from workflow return links. Reuse current collectors, task event authority, Python hashlib, Pydantic projection and fixed report renderer; AiiDA is a behavior reference only (MIT project, no source copied). DVC/AiiDA framework adoption would duplicate existing authority without fixing this adapter gap; no new dependency, vendoring or legacy source inspection. Owner: tools task/engine glue and ops presentation. Verify collection allowlist, parser-time hash stability, status/restart/reset, historical isolation and report/CSV hashes. Byte provenance does not establish scientific acceptance or effective remote input settings.
+
+Validated by TEST-0895: collection/snapshot/parser/result binding, task persistence/reset, safe frontend/CSV/report and three archived real-output local replays. No framework adopted.
+
 ### TASK-0293 — calculation identity and historical presentation
 
 Search (2026-10-26): `AiiDA process caching calculation hash inputs provenance

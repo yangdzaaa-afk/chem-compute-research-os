@@ -421,12 +421,26 @@ def test_daily_collection_reuses_read_only_transfers_without_tickets(
 
     def collect(**values):
         calls.append(values)
+        import hashlib
+
+        artifacts = []
+        for name in names:
+            path = values["local_dir"] / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("collected:" + name)
+            artifacts.append(
+                {
+                    "name": name,
+                    "path": str(path),
+                    "local_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                }
+            )
         return {
             "status": "ok",
             "result": {
                 "status": "collected",
                 "collection_performed": True,
-                "artifacts": [{"name": name} for name in names],
+                "artifacts": artifacts,
             },
         }
 
@@ -443,6 +457,8 @@ def test_daily_collection_reuses_read_only_transfers_without_tickets(
     assert result["collect_executed"] is True
     assert calls[0]["expected_artifacts"] == names
     assert result["details"]["collection"]["artifacts"]
+
+    assert set(result["output_identity"]) == set(names)
 
 
 @pytest.mark.parametrize(

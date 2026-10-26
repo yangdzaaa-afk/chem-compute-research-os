@@ -76,6 +76,10 @@ class WorkbenchEnergyPoint(BaseModel):
 
     task_ids: list[str] = Field(default_factory=list)
     calculation_id: str | None = None
+    analysis_id: str | None = None
+    input_identity: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    output_identity: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    output_origin: str | None = None
     point_id: str = Field(min_length=1)
     label: str = Field(min_length=1)
     order: int = Field(ge=0)
@@ -131,6 +135,10 @@ class WorkbenchFigure(BaseModel):
 
     task_ids: list[str] = Field(default_factory=list)
     calculation_id: str | None = None
+    analysis_id: str | None = None
+    input_identity: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    output_identity: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    output_origin: str | None = None
     figure_id: str = Field(min_length=1)
     figure_type: str = Field(min_length=1)
     chart_type: str = Field(min_length=1)
@@ -550,6 +558,7 @@ def _operation_projection_update(
     for row in raw_results:
         row["task_ids"] = [task_key]
         row["calculation_id"] = calculation_id
+        row.update(_output_binding(result) if safe_action == "analyze" else {})
     figures = _numeric_figures(
         engine=safe_engine,
         task_id=safe_task,
@@ -566,15 +575,23 @@ def _operation_projection_update(
     )
     for figure in figures:
         figure.calculation_id = calculation_id
+        for key, value in _output_binding(result).items():
+            setattr(figure, key, value)
         for series in figure.series:
             series.calculation_id = calculation_id
             for point in series.points:
                 point.calculation_id = calculation_id
     for point in energy_path:
         point.calculation_id = calculation_id
+        for key, value in _output_binding(result).items():
+            setattr(point, key, value)
     refs: list[WorkbenchReference] = []
     if source_id:
         refs.append(WorkbenchReference(ref_id=source_id, ref_type="run"))
+    refs.extend(
+        WorkbenchReference(ref_id="sha256:" + item["sha256"], ref_type="artifact")
+        for item in _output_binding(result)["output_identity"].values()
+    )
     qualification = _qualification_ceiling(current.qualification_ceiling, result)
     return ResearchWorkbenchProjection(
         workspace_id=current.workspace_id,
@@ -1169,11 +1186,50 @@ def _action_label(action: str) -> str:
 
 
 def _source_id(result: Mapping[str, Any], engine: str, task_id: str, action: str) -> str:
+    binding = _output_binding(result)
+    if action == "analyze" and binding["analysis_id"]:
+        return binding["analysis_id"]
     for key in ("run_id", "job_id"):
         value = result.get(key)
         if isinstance(value, str) and value.strip():
             return _safe_reference(value)
     return _stable_id(f"operation:{engine}:{task_id}:{action}")
+
+
+def _portable_file_identity(value: object) -> dict[str, dict[str, Any]]:
+    outputs = {}
+    raw = value
+    for name, item in list(raw.items())[:32] if isinstance(raw, Mapping) else []:
+        if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", name):
+            continue
+        if name in {".", ".."}:
+            continue
+        if not isinstance(item, Mapping):
+            continue
+        digest, size = item.get("sha256"), item.get("bytes")
+        if not isinstance(digest, str) or not re.fullmatch(r"[a-fA-F0-9]{64}", digest):
+            continue
+        outputs[name] = {
+            "sha256": digest.lower(),
+            "bytes": size if type(size) is int and size >= 0 else None,
+        }
+    return outputs
+
+
+def _output_binding(result: Mapping[str, Any]) -> dict[str, Any]:
+    """Project portable byte facts only; local paths and arbitrary metadata stay out."""
+    outputs = _portable_file_identity(result.get("output_identity"))
+    analysis_id = result.get("analysis_id")
+    if not isinstance(analysis_id, str) or not re.fullmatch(r"analysis\.[a-f0-9]{64}", analysis_id):
+        analysis_id = None
+    return {
+        "input_identity": _portable_file_identity(result.get("input_identity")),
+        "output_identity": outputs,
+        "analysis_id": analysis_id,
+        "output_origin": result.get("output_origin")
+        if result.get("output_origin") in {"collected", "local_import"}
+        else None,
+    }
 
 
 def _analysis_warnings(value: Any) -> list[Any]:

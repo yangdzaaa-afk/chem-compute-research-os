@@ -2,6 +2,16 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const scope = require("../task_scope.js");
 
+test("output sources preserve exact hashes and reject paths or arbitrary payloads", () => {
+  const files = scope.outputSources({ output_identity: {
+    "OUTCAR": { sha256: "A".repeat(64), bytes: 19, local_path: "/secret" },
+    "../private": { sha256: "b".repeat(64), bytes: 2 },
+    "bad.log": { sha256: "not-a-digest" },
+  } });
+  assert.deepEqual(files, [{ name: "OUTCAR", sha256: "a".repeat(64), bytes: 19 }]);
+  assert.deepEqual(scope.outputSources({}), []);
+});
+
 test("a real outage preserves last results and timestamp; embedded demo never becomes real history", () => {
   const previous = { projection_state: "live", updated_at: "previous-time", raw_results: [{ value: 1 }] };
   const fallback = { projection_state: "unavailable", raw_results: [] };

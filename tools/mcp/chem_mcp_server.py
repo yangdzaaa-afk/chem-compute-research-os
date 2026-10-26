@@ -4961,6 +4961,24 @@ def _project_facade_projection(
         execution_performed = execution_performed or remote_execution.get("status") == "completed"
     mode = active_execution_mode() or configured_execution_mode()
     extra_payload = dict(extra or {})
+    if action == "collect" and execute_requested and isinstance(result, dict):
+        from output_identity import collected_file_identity
+
+        collection = extra_payload.get("gromacs_collection") or result
+        if isinstance(collection, dict) and isinstance(collection.get("artifacts"), list):
+            extra_payload.update(output_identity={}, output_origin="collected")
+            try:
+                extra_payload["output_identity"] = collected_file_identity(
+                    collection, project_root=project_root
+                )
+            except (ValueError, OSError) as exc:
+                code = (
+                    str(exc)
+                    if isinstance(exc, ValueError) and str(exc).startswith("output_")
+                    else "output_collection_binding_failed"
+                )
+                blockers.append(code)
+                status = "blocked"
     run_id = str(extra_payload.pop("run_id", "") or f"run.{mode.value}.{uuid.uuid4().hex[:16]}")
     return {
         "contract_version": PROJECT_FACADE_CONTRACT_VERSION,
@@ -6287,8 +6305,23 @@ def chem_compute_project_analyze(arguments: JsonDict) -> JsonDict:
             analysis_result = _project_facade_gromacs_plot_result(
                 analysis_result, collection=collection
             )
+            if analysis_result.get("output_binding_error"):
+                engine_result = {
+                    **engine_result,
+                    "status": "blocked",
+                    "result_status": "blocked",
+                    "result": {
+                        "status": "blocked",
+                        "blockers": [analysis_result["output_binding_error"]],
+                    },
+                }
             extra.update(
                 {
+                    **{
+                        key: analysis_result[key]
+                        for key in ("output_identity", "output_origin", "parser_contract")
+                        if key in analysis_result
+                    },
                     "gromacs_analysis": collection,
                     "analysis_handoff": handoff,
                     "analysis_result": analysis_result,
@@ -6683,6 +6716,68 @@ def _project_facade_vasp_analyze(
 
 
 def _project_facade_vasp_parse_local_outputs(
+    arguments: JsonDict,
+    *,
+    project_root: Path,
+    task_id: str,
+    workdir: Path,
+    output_dir: Path,
+    backend: str,
+    execute_requested: bool,
+    collection: JsonDict | None = None,
+    internal_authorization: JsonDict | None = None,
+) -> JsonDict:
+    from output_identity import verified_output_snapshot
+
+    names = ("OUTCAR", "OSZICAR", "CONTCAR", "vasprun.xml", "vasp.err", "INCAR", "runbook.md")
+    try:
+        with verified_output_snapshot(
+            [output_dir / name for name in names], collection=collection
+        ) as snapshot:
+            result = _project_facade_vasp_parse_snapshot(
+                arguments,
+                project_root=project_root,
+                task_id=task_id,
+                workdir=workdir,
+                output_dir=snapshot.directory,
+                backend=backend,
+                execute_requested=execute_requested,
+                collection=collection,
+                internal_authorization=internal_authorization,
+            )
+        if not _project_facade_delegated_blocked(result):
+            result.update(
+                output_identity=snapshot.identity,
+                output_origin=snapshot.origin,
+                parser_contract="chem.compute.vasp.output.v1",
+                parser_parameters={
+                    key: arguments[key]
+                    for key in ("analysis_kind", "dos_projection", "dos_elements")
+                    if key in arguments
+                },
+            )
+        return result
+    except (ValueError, OSError) as exc:
+        code = (
+            str(exc)
+            if isinstance(exc, ValueError) and str(exc).startswith("output_")
+            else "output_snapshot_failed"
+        )
+        return _project_facade_projection(
+            action="analyze",
+            project_root=project_root,
+            task_id=task_id,
+            engine="vasp",
+            workdir=workdir,
+            backend=backend,
+            delegated={"status": "blocked", "blockers": [code]},
+            execution_allowed=False,
+            execute_requested=execute_requested,
+            extra={"output_identity": {}, "output_origin": None},
+        )
+
+
+def _project_facade_vasp_parse_snapshot(
     arguments: JsonDict,
     *,
     project_root: Path,
@@ -7144,6 +7239,46 @@ def _project_facade_vasp_analysis_feedback(
     }
 
 
+def _project_facade_gaussian_parse_snapshot(
+    path: Path,
+    *,
+    parser_tool: str,
+    max_bytes: object = None,
+    collection: JsonDict | None = None,
+) -> JsonDict:
+    from output_identity import verified_output_snapshot
+
+    try:
+        with verified_output_snapshot([path], collection=collection) as snapshot:
+            delegated = lifecycle_delegate_tool(
+                server="gaussian",
+                tool=parser_tool,
+                arguments={
+                    "path": str(snapshot.directory / path.name),
+                    **({"max_bytes": max_bytes} if max_bytes is not None else {}),
+                },
+            )
+        if not _project_facade_delegated_blocked(delegated):
+            delegated["output_binding"] = {
+                "output_identity": snapshot.identity,
+                "output_origin": snapshot.origin,
+                "parser_contract": "chem.compute.gaussian.text-summary.v1",
+                "parser_parameters": {"max_bytes": max_bytes},
+            }
+        return delegated
+    except (ValueError, OSError) as exc:
+        code = (
+            str(exc)
+            if isinstance(exc, ValueError) and str(exc).startswith("output_")
+            else "output_snapshot_failed"
+        )
+        return {
+            "status": "blocked",
+            "blockers": [code],
+            "result": {"status": "blocked", "blockers": [code]},
+        }
+
+
 def _project_facade_gaussian_analyze(
     arguments: JsonDict,
     *,
@@ -7237,17 +7372,10 @@ def _project_facade_gaussian_analyze(
                 execution_allowed=False,
                 execute_requested=execute_requested,
             )
-        delegated = lifecycle_delegate_tool(
-            server="gaussian",
-            tool=parser_tool,
-            arguments={
-                "path": str(log_path),
-                **(
-                    {"max_bytes": arguments["max_bytes"]}
-                    if arguments.get("max_bytes") is not None
-                    else {}
-                ),
-            },
+        delegated = _project_facade_gaussian_parse_snapshot(
+            log_path,
+            parser_tool=parser_tool,
+            max_bytes=arguments.get("max_bytes"),
         )
         if _project_facade_delegated_blocked(delegated):
             return _project_facade_projection(
@@ -7285,6 +7413,7 @@ def _project_facade_gaussian_analyze(
             execute_requested=execute_requested,
             extra={
                 "analysis_result": analysis_result,
+                **delegated.get("output_binding", {}),
                 "analysis_feedback": _project_facade_gaussian_analysis_feedback(
                     analysis_result,
                     scientific_warnings=scientific_warnings,
@@ -7530,17 +7659,11 @@ def _project_facade_gaussian_analyze(
         )
 
     log_path = str(collection["artifacts"][0]["local_path"])
-    parse_delegated = lifecycle_delegate_tool(
-        server="gaussian",
-        tool=parser_tool,
-        arguments={
-            "path": log_path,
-            **(
-                {"max_bytes": arguments["max_bytes"]}
-                if arguments.get("max_bytes") is not None
-                else {}
-            ),
-        },
+    parse_delegated = _project_facade_gaussian_parse_snapshot(
+        Path(log_path),
+        parser_tool=parser_tool,
+        max_bytes=arguments.get("max_bytes"),
+        collection=collection,
     )
     if _project_facade_delegated_blocked(parse_delegated):
         return _project_facade_projection(
@@ -7588,6 +7711,7 @@ def _project_facade_gaussian_analyze(
         extra={
             "gaussian_collection": collection,
             "analysis_result": analysis_result,
+            **parse_delegated.get("output_binding", {}),
             "analysis_feedback": _project_facade_gaussian_analysis_feedback(
                 analysis_result,
                 scientific_warnings=scientific_warnings,
@@ -7883,45 +8007,63 @@ def _project_facade_gaussian_analysis_feedback(
 def _project_facade_gromacs_plot_result(
     analysis_result: object, *, collection: JsonDict
 ) -> JsonDict:
-    """Attach source-verified numeric observations, leaving raw artifacts intact on errors."""
+    """Parse only verified collected XVG bytes; a bad binding yields no numeric data."""
     from chem_compute_core.contracts import ArtifactBundle, ArtifactReceipt
     from chem_compute_md.local_output import parse_md_artifacts
+    from output_identity import verified_output_snapshot
 
     result = dict(analysis_result) if isinstance(analysis_result, dict) else {}
-    if collection.get("collection_status") != "completed":
-        return result
     artifacts = [
         item
         for item in collection.get("artifacts", [])
-        if str(item.get("name", "")).endswith(".xvg")
+        if isinstance(item, dict) and str(item.get("name", "")).endswith(".xvg")
     ]
-    if len(artifacts) != 1:
-        return result
+    if collection.get("collection_status") != "completed" or len(artifacts) != 1:
+        return {"output_binding_error": "output_collection_incomplete"}
     item = artifacts[0]
     try:
-        parsed = parse_md_artifacts(
-            ArtifactBundle(
-                run_id="md.analysis.plot",
-                artifacts=[
-                    ArtifactReceipt(
-                        artifact_id="sha256:" + item["local_sha256"],
-                        uri=item["local_path"],
-                        sha256=item["local_sha256"],
-                        byte_size=item["size"],
-                        media_type="text/plain",
-                        role="analysis",
-                    )
-                ],
-            ),
-            include_plot_data=True,
+        path = Path(item["local_path"])
+        with verified_output_snapshot([path], collection=collection) as snapshot:
+            details = snapshot.identity[path.name]
+            plot_data = None
+            try:
+                parsed = parse_md_artifacts(
+                    ArtifactBundle(
+                        run_id="md.analysis.plot",
+                        artifacts=[
+                            ArtifactReceipt(
+                                artifact_id="sha256:" + details["sha256"],
+                                uri=str(snapshot.directory / path.name),
+                                sha256=details["sha256"],
+                                byte_size=details["bytes"],
+                                media_type="text/plain",
+                                role="analysis",
+                            )
+                        ],
+                    ),
+                    include_plot_data=True,
+                )
+                plot_data = parsed.data["files"][0]["plot_data"]
+            except (ValueError, KeyError):
+                result.pop("plot_data", None)
+                result["plot_warning"] = "曲线未更新: XVG 数据格式无法解析; 已回收的原文件保留"
+                result["scientific_warnings"] = [
+                    *result.get("scientific_warnings", []),
+                    result["plot_warning"],
+                ]
+        result.update(
+            output_identity=snapshot.identity,
+            output_origin=snapshot.origin,
         )
-        result["plot_data"] = parsed.data["files"][0]["plot_data"]
-    except (ValueError, OSError) as exc:
-        result["plot_warning"] = f"曲线未更新: {exc}; 已回收的原文件保留"
-        result["scientific_warnings"] = [
-            *result.get("scientific_warnings", []),
-            result["plot_warning"],
-        ]
+        if plot_data is not None:
+            result.update(plot_data=plot_data, parser_contract="chem.compute.md.xvg.v1")
+    except (ValueError, OSError, KeyError) as exc:
+        code = (
+            str(exc)
+            if isinstance(exc, ValueError) and str(exc).startswith("output_")
+            else "output_parse_failed"
+        )
+        return {"output_binding_error": code}
     return result
 
 
