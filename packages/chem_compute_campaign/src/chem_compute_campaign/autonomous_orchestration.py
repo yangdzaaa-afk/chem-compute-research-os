@@ -4,6 +4,7 @@ import posixpath
 import re
 import secrets
 from collections.abc import Callable, Mapping, Sequence
+from copy import deepcopy
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -199,9 +200,17 @@ def build_autonomous_research_plan(
         else []
     )
     needs_information.extend(md_missing)
+    quantum_missing = (
+        _quantum_scope_needs_information(request, resolved_materials)
+        if research_task_kind
+        in {"surface_adsorption", "diffusion", "defect_stability", "thermochemistry"}
+        and not request.steps
+        else []
+    )
+    needs_information.extend(quantum_missing)
     steps = list(request.steps) or (
         []
-        if len(task_kinds) > 1 or md_missing
+        if len(task_kinds) > 1 or md_missing or quantum_missing
         else _default_tool_steps(
             request,
             research_task_kind=research_task_kind,
@@ -223,7 +232,7 @@ def build_autonomous_research_plan(
         research_task_kind=str(question.target_system.get("research_task_kind") or "ambiguous"),
         research_task_kinds=task_kinds,
         normalized_question=question.normalized_question,
-        resource_scope=dict(request.available_resources),
+        resource_scope=deepcopy(request.available_resources),
         steps=steps,
         blockers=blockers,
         needs_information=_unique_strings(needs_information),
@@ -405,6 +414,118 @@ def _md_scope_needs_information(
     return missing
 
 
+def _quantum_scope_needs_information(
+    request: AutonomousResearchRequest, materials: Sequence[str]
+) -> list[str]:
+    if len(materials) < 2:
+        return []
+    scope = request.available_resources
+    missing = []
+    if any(scope.get(key) for key in ("workdir", "task_workdir", "remote_workdir")):
+        missing.append("quantum_independent_workdirs_required")
+    if any(
+        scope.get(key)
+        for key in (
+            "input_bundle_arguments",
+            "materialize_arguments",
+            "preflight_arguments",
+            "remote_input_sources",
+            "local_bundle_dir",
+            "manifest_path",
+        )
+    ):
+        missing.append("quantum_per_material_input_settings_required")
+    return missing
+
+
+def _quantum_stage_arguments(
+    scope: Mapping[str, Any], arguments: dict[str, Any]
+) -> tuple[dict[str, Any], ...]:
+    """Bind declared settings to their public stage, not to every tool call.
+
+    Prepare persists runtime scope in the existing task authority. Later calls
+    hydrate it there, so a redacted derived plan never becomes a remote path.
+    Stage-only options remain on their own calls and never alter the caller.
+    """
+    identity = {
+        key: value
+        for key, value in arguments.items()
+        if key in {"project_root", "task_id", "engine", "workdir", "target", "backend", "execute"}
+    }
+    controls = {
+        key: scope[key]
+        for key in ("run_id", "timeout_seconds", "execution_mode")
+        if scope.get(key) is not None
+    }
+    prepare = {
+        **arguments,
+        **controls,
+        **{
+            key: scope[key]
+            for key in (
+                "remote_root",
+                "remote_workdir",
+                "module",
+                "executable",
+                "job_name",
+                "parameters",
+                "scientific_spec",
+                "mpi_library",
+                "mpi_type",
+                "launcher",
+                "manifest_path",
+                "logical_task_id",
+                "campaign_root",
+                "remote_input_sources",
+                "local_bundle_dir",
+                "input_bundle_arguments",
+                "materialize_arguments",
+                "preflight_arguments",
+                "live_probe",
+            )
+            if scope.get(key) is not None
+        },
+    }
+    stages = []
+    for fields in (
+        (
+            "resources",
+            "artifact_names",
+            "submit_arguments",
+            "scheduler_dependency",
+            "authorized_nodes",
+        ),
+        ("include_scheduler", "include_progress"),
+        ("resources", "artifact_names", "collect_arguments", "local_dir"),
+        (
+            "resources",
+            "artifact_names",
+            "analyze_arguments",
+            "local_dir",
+            "analysis_kind",
+            "parser",
+            "gaussian_log_name",
+            "log_path",
+            "vasp_output_dir",
+            "dos_projection",
+            "dos_elements",
+            "analysis_source_path",
+            "analysis_output_name",
+            "analysis_selection",
+            "analysis_index_path",
+        ),
+    ):
+        stages.append(
+            {
+                **identity,
+                **controls,
+                **{key: scope[key] for key in fields if scope.get(key) is not None},
+            }
+        )
+    # Each stage owns nested resources/options; no branch or request shares them.
+    return tuple(deepcopy(stage) for stage in (prepare, *stages))
+
+
 def _default_tool_steps(
     request: AutonomousResearchRequest,
     *,
@@ -542,6 +663,14 @@ def _default_tool_steps(
             for key in (*_MD_ANALYSIS_FIELDS, "analysis_index_path"):
                 if scope.get(key) is not None:
                     analyze_arguments[key] = scope[key]
+        if engine in {"vasp", "gaussian"}:
+            (
+                arguments,
+                submit_arguments,
+                status_arguments,
+                collect_arguments,
+                analyze_arguments,
+            ) = _quantum_stage_arguments(scope, arguments)
         branch_steps = [
             AutonomousToolStep(
                 step_id=prepare_id,

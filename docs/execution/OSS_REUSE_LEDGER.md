@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+### TASK-0296 — generated quantum settings handoff
+
+Search (2026-10-27): `atomate2 update user incar settings VASP input set Maker input_set_generator`. Read official https://materialsproject.github.io/atomate2/reference/atomate2.vasp.powerups.update_user_incar_settings.html : modify specified parameters on matching jobs and return a deep copy. Reuse current project-tool schemas, input compiler, scope/task authority, lifecycle merge and DAG; use stdlib deepcopy for branch isolation. Atomate2 (BSD-3-Clause project) is a behavior reference only, no code copied or dependency adopted. A second workflow/input framework would duplicate current contracts; no legacy source inspection. Owner: campaign planner and existing project facade integration. Verify actual schema validation, stage-specific declared settings, no request mutation, prepared context recovery and bounded source backend smoke. Method selection and scientific qualification remain separate.
+
+Validated by TEST-0897: generated public-schema checks, declared-setting/deepcopy/ambiguity tests, source facade and persisted recovery, bounded live Gaussian43771 and existing workbench/report. No dependency adopted or upstream source copied.
+
 ### TASK-0295 — explicit multi-project workbench views
 
 Search (2026-10-26): `JupyterLab workspaces URL isolation EventSource close MDN AbortController fetch`. Read official https://jupyterlab.readthedocs.io/en/stable/user/urls.html and https://developer.mozilla.org/en-US/docs/Web/API/EventSource/close . Named URL workspace selection and explicitly closing a previous stream are behavior references. Reuse existing Python HTTP server, ProjectionFileStore, Pydantic projection, report builder and browser EventSource; no new UI framework, JupyterLab installation or second project/state authority. JupyterLab (BSD-3-Clause project) is not copied; MDN documentation only, no copied example implementation. Existing Plotly/3Dmol dependencies remain. Filesystem traversal discovery and heavier portals are rejected for this explicit local view because they expand scope without improving project isolation. No legacy inspection or dependency adoption. Verify opaque path-free catalog, selected projection/report/stream, invalid IDs, missing/corrupt project isolation, late asynchronous results and actual-file multi-project browser use.

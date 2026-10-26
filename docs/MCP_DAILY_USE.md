@@ -65,6 +65,27 @@ VASP 的 MPI 配置必须匹配集群。Intel MPI 可能需要显式 `mpi_librar
 
 VASP 可显式设置 `resources.mem`，例如 `2G`，检查值会实际写入调度脚本；项目范围声明内存上限时必须提供该请求。Gaussian 始终要求显式内存，并与输入中的 `%mem` 一致。
 
+## 从科研问题衔接 VASP 和 Gaussian 计算
+
+Codex 选定计算输入、运行环境和资源后，可通过 `chem_compute_research_orchestrate`
+组织现有量化计算阶段；用户不用写工具步骤。Codex 在 `available_resources` 中提供
+项目、目标、远端根目录和独立任务目录、模块/可执行程序、资源与已选设置。
+VASP 的 `materials` 指向结构，Gaussian 指向已上传任务目录内的 `.gjf/.com` 输入名。
+科研问题的路线识别仍只是候选；单次计算链不等于完整吸附能比较、迁移势垒或热化学结论。
+
+VASP 的输入生成、上传、预检设置分别用现有 `input_bundle_arguments`、
+`materialize_arguments`、`preflight_arguments`；它们只进入准备阶段。
+运行参数和科学设置保留在已有任务记录，提交不会收到仅准备接口接受的结构字段。
+提交、收回和解析专用配置分别进入对应阶段；Codex 需明确声明要收回的
+`artifact_names`，并按引擎给出 `gaussian_log_name`、`analysis_kind` 等解析选项。
+程序不替 Codex 猜方法、基组、收敛阈值或参考态。
+
+准备成功后，后续阶段按任务编号恢复远端目录和运行设置；派生计划继续脱敏，
+新进程调用 `chem_compute_research_continue` 不需用户重新提供路径。
+作业等待时保持等待，重复初始请求不会重投；结果收回和解析后进入已有工作台。
+该路径仍由活动调用推进。多个量化输入若共享一个显式工作目录或输入生成配置，
+程序会指出歧义；Codex 应先分配各自目录和配置，不能据此在同一目录覆盖计算。
+
 ## 从科研问题推进已准备的 MD 输入
 
 Codex 已根据计算方案准备好集群中的 GROMACS `.tpr` 后，可以调用 `chem_compute_research_orchestrate`，由程序生成准备、提交、监控、收回及可选分析阶段，无需手写内部工具步骤。输入准备属于 Codex 的工作；这条入口本身暂不负责从任意科研问题自动选择力场或构造 MD 体系。

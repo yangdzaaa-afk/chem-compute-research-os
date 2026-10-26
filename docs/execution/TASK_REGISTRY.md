@@ -1,5 +1,13 @@
 # Task Registry
 
+## TASK-0296 科研入口的量化计算方案衔接
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0296 | 自动量化任务链按公开接口分派参数，保留已选输入/设置/环境并通过任务权威跨进程续接 | codex | completed | L2_capability_slice | readiness/TASK-0296.md; workflow/scientific/authorization/OSS contracts; campaign AGENTS; generated schema/dispatch/recovery tests; bounded source Gaussian smoke; campaign/static/contracts |
+
+- 验收：TEST-0897；量化公开接口/分派/持久恢复、包级与关联379项通过及最终补充选择器；真实Gaussian43771跨进程回到工作台且无重投。触及静态/契约通过；科学及总目标开放。临时设计登记后删除。
+
 ## TASK-0295 同一科研工作台切换多个项目
 
 | Task ID | Objective | Owner | Status | Level | Required reading and verification |
