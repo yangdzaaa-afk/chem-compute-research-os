@@ -40,6 +40,21 @@ Windows 的解释器通常位于独立环境的 `Scripts/python.exe`。客户端
 
 随包提供 `docs/MCP_DAILY_USE.md` 和 `skills/` 中的五个计算技能；不打包开发工作流提示词。科学可选依赖按当前包声明导出到 `requirements-extras/`，每组都有版本和分发文件哈希锁，包含结构建模、缺陷、声子、机器学习势、搜索、结构审查、Gaussian 的 cclib 解析和可视化。只在隔离科学环境中用 `python -m pip install --require-hashes -r <选择的文件>` 安装实际需要的集合。锁文件不代表对应平台或科学流程已经验收；互斥依赖应保留独立环境。更新包的可选依赖时也要更新 `tools/mcp/portable-extras/` 中对应的 `.in` 与 `.lock`，安装器拒绝过期声明。
 
+### 科学库的平台兼容
+
+结构依赖会根据平台选择 RDKit：Intel Mac 固定使用已验证且提供 Python 3.11/3.12 安装包的 `2025.9.3`，其他平台保留 `>=2026.3.4,<2027`。实际版本由锁定清单确定；跨版本比较构象或分子结果时保留对应软件版本，不能将安装兼容解释成科学结果一致。晶体搜索依赖同时包含 `setuptools>=75,<81`，为 PyXtal 0.6.7 提供其仍在使用的 `pkg_resources`。
+
+Intel Mac 开发验证中的 `phonopy==2.48.0` 从官方源码分发包构建时，使用以下包级构建设置解决旧构建参数兼容及 OpenMP 工具链缺失问题：
+
+```text
+uv pip install --python /absolute/path/dev-env/bin/python phonopy==2.48.0 \
+  --config-settings-package phonopy:cmake.verbose=false \
+  --config-settings-package phonopy:build.verbose=true \
+  --config-settings-package phonopy:cmake.define.PHONOPY_USE_OMP=OFF
+```
+
+这只是该平台和版本的已验证构建方式；其他平台按锁定清单安装，不统一关闭 OpenMP。开发验证环境安装这些库不会安装或注册 Chem Compute MCP。正式计算继续记录实际 Python、科学库和外部计算软件的版本。
+
 ## 诊断、升级与回滚
 
 安装副本带有 `manage.py`。管理目录、每个不可变发行目录和 Python 环境都在开发仓库之外。首次启用或升级先建立新的发行目录和对应环境，再执行：

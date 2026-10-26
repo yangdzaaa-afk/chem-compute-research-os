@@ -3,21 +3,27 @@ revision = 5
 requires-python = ">=3.11, <3.13"
 resolution-markers = [
     "python_full_version >= '3.12' and sys_platform == 'win32' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling'",
-    "python_full_version >= '3.12' and sys_platform != 'win32' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling'",
+    "python_full_version >= '3.12' and platform_machine == 'x86_64' and sys_platform == 'darwin' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling'",
+    "(python_full_version >= '3.12' and platform_machine != 'x86_64' and sys_platform == 'darwin' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling') or (python_full_version >= '3.12' and sys_platform != 'darwin' and sys_platform != 'win32' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling')",
     "python_full_version >= '3.12' and sys_platform == 'win32' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
-    "python_full_version >= '3.12' and sys_platform == 'darwin' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
+    "python_full_version >= '3.12' and platform_machine == 'x86_64' and sys_platform == 'darwin' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
+    "python_full_version >= '3.12' and platform_machine != 'x86_64' and sys_platform == 'darwin' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
     "python_full_version >= '3.12' and sys_platform == 'linux' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
     "python_full_version >= '3.12' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
     "python_full_version >= '3.12' and sys_platform == 'win32' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
-    "python_full_version >= '3.12' and sys_platform != 'win32' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
+    "python_full_version >= '3.12' and platform_machine == 'x86_64' and sys_platform == 'darwin' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
+    "(python_full_version >= '3.12' and platform_machine != 'x86_64' and sys_platform == 'darwin' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling') or (python_full_version >= '3.12' and sys_platform != 'darwin' and sys_platform != 'win32' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling')",
     "python_full_version < '3.12' and sys_platform == 'win32' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling'",
-    "python_full_version < '3.12' and sys_platform != 'win32' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling'",
+    "python_full_version < '3.12' and platform_machine == 'x86_64' and sys_platform == 'darwin' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling'",
+    "(python_full_version < '3.12' and platform_machine != 'x86_64' and sys_platform == 'darwin' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling') or (python_full_version < '3.12' and sys_platform != 'darwin' and sys_platform != 'win32' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling')",
     "python_full_version < '3.12' and sys_platform == 'win32' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
-    "python_full_version < '3.12' and sys_platform == 'darwin' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
+    "python_full_version < '3.12' and platform_machine == 'x86_64' and sys_platform == 'darwin' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
+    "python_full_version < '3.12' and platform_machine != 'x86_64' and sys_platform == 'darwin' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
     "python_full_version < '3.12' and sys_platform == 'linux' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
     "python_full_version < '3.12' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
     "python_full_version < '3.12' and sys_platform == 'win32' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
-    "python_full_version < '3.12' and sys_platform != 'win32' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
+    "python_full_version < '3.12' and platform_machine == 'x86_64' and sys_platform == 'darwin' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
+    "(python_full_version < '3.12' and platform_machine != 'x86_64' and sys_platform == 'darwin' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling') or (python_full_version < '3.12' and sys_platform != 'darwin' and sys_platform != 'win32' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling')",
 ]
 conflicts = [[
     { package = "chem-compute-vasp", extra = "ml-relax" },
@@ -396,7 +402,8 @@ structure = [
     { name = "ase" },
     { name = "pint" },
     { name = "pymatgen" },
-    { name = "rdkit" },
+    { name = "rdkit", version = "2025.9.3", source = { registry = "https://pypi.org/simple" }, marker = "(platform_machine == 'x86_64' and sys_platform == 'darwin') or (platform_machine != 'x86_64' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling') or (sys_platform != 'darwin' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling')" },
+    { name = "rdkit", version = "2026.3.4", source = { registry = "https://pypi.org/simple" }, marker = "platform_machine != 'x86_64' or sys_platform != 'darwin' or (extra == 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling')" },
 ]
 
 [package.metadata]
@@ -405,7 +412,8 @@ requires-dist = [
     { name = "pint", marker = "extra == 'structure'", specifier = ">=0.25.3,<1" },
     { name = "pydantic", specifier = ">=2.10" },
     { name = "pymatgen", marker = "extra == 'structure'", specifier = ">=2026.5.4,<2027" },
-    { name = "rdkit", marker = "extra == 'structure'", specifier = ">=2026.3.4,<2027" },
+    { name = "rdkit", marker = "platform_machine == 'x86_64' and sys_platform == 'darwin' and extra == 'structure'", specifier = "==2025.9.3" },
+    { name = "rdkit", marker = "(platform_machine != 'x86_64' and extra == 'structure') or (sys_platform != 'darwin' and extra == 'structure')", specifier = ">=2026.3.4,<2027" },
 ]
 provides-extras = ["structure"]
 
@@ -561,6 +569,7 @@ phonon = [
 search = [
     { name = "ase-ga" },
     { name = "pyxtal" },
+    { name = "setuptools" },
 ]
 structure-review = [
     { name = "ase" },
@@ -590,6 +599,7 @@ requires-dist = [
     { name = "pyvista", marker = "extra == 'structure-review'", specifier = ">=0.48.4,<0.49" },
     { name = "pyxtal", marker = "extra == 'search'", specifier = ">=0.6,<1" },
     { name = "scipy", marker = "extra == 'modeling'", specifier = ">=1.15,<2" },
+    { name = "setuptools", marker = "extra == 'search'", specifier = ">=75,<81" },
     { name = "spglib", marker = "extra == 'modeling'", specifier = ">=2.6,<3" },
     { name = "vtk", marker = "extra == 'structure-review'", specifier = ">=9.6.2,<9.7" },
 ]
@@ -1891,11 +1901,13 @@ version = "1.26.4"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.12' and sys_platform == 'win32'",
-    "python_full_version >= '3.12' and sys_platform == 'darwin'",
+    "python_full_version >= '3.12' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
+    "python_full_version >= '3.12' and platform_machine != 'x86_64' and sys_platform == 'darwin'",
     "python_full_version >= '3.12' and sys_platform == 'linux'",
     "python_full_version >= '3.12' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32'",
     "python_full_version < '3.12' and sys_platform == 'win32'",
-    "python_full_version < '3.12' and sys_platform == 'darwin'",
+    "python_full_version < '3.12' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
+    "python_full_version < '3.12' and platform_machine != 'x86_64' and sys_platform == 'darwin'",
     "python_full_version < '3.12' and sys_platform == 'linux'",
     "python_full_version < '3.12' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32'",
 ]
@@ -1925,7 +1937,8 @@ version = "2.4.6"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version < '3.12' and sys_platform == 'win32'",
-    "python_full_version < '3.12' and sys_platform != 'win32'",
+    "python_full_version < '3.12' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
+    "(python_full_version < '3.12' and platform_machine != 'x86_64' and sys_platform == 'darwin') or (python_full_version < '3.12' and sys_platform != 'darwin' and sys_platform != 'win32')",
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/d0/ad/fed0499ce6a338d2a03ebae59cd15093910c8875328855781952abf6c2fe/numpy-2.4.6.tar.gz", hash = "sha256:f3a3570c4a2a16746ac2c31a7c7c7b0c186b95ce902e33db6f28094ed7387dda", size = 20735807, upload-time = "2026-05-18T23:37:14.07Z" }
 wheels = [
@@ -1966,7 +1979,8 @@ version = "2.5.1"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.12' and sys_platform == 'win32'",
-    "python_full_version >= '3.12' and sys_platform != 'win32'",
+    "python_full_version >= '3.12' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
+    "(python_full_version >= '3.12' and platform_machine != 'x86_64' and sys_platform == 'darwin') or (python_full_version >= '3.12' and sys_platform != 'darwin' and sys_platform != 'win32')",
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/22/fd/89965aa4ac08c74998539fcbf24fa3540f3e15237fbeb6bcf9c908f4aade/numpy-2.5.1.tar.gz", hash = "sha256:a48a113e6afea91f5608793bafa7ef2ad481fefbda87ec5069f483de61cb9fa3", size = 20755553, upload-time = "2026-07-04T17:08:00.933Z" }
 wheels = [
@@ -2682,11 +2696,13 @@ version = "2025.1.18"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.12' and sys_platform == 'win32'",
-    "python_full_version >= '3.12' and sys_platform == 'darwin'",
+    "python_full_version >= '3.12' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
+    "python_full_version >= '3.12' and platform_machine != 'x86_64' and sys_platform == 'darwin'",
     "python_full_version >= '3.12' and sys_platform == 'linux'",
     "python_full_version >= '3.12' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32'",
     "python_full_version < '3.12' and sys_platform == 'win32'",
-    "python_full_version < '3.12' and sys_platform == 'darwin'",
+    "python_full_version < '3.12' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
+    "python_full_version < '3.12' and platform_machine != 'x86_64' and sys_platform == 'darwin'",
     "python_full_version < '3.12' and sys_platform == 'linux'",
     "python_full_version < '3.12' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32'",
 ]
@@ -2707,9 +2723,11 @@ version = "2026.3.20"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.12' and sys_platform == 'win32'",
-    "python_full_version >= '3.12' and sys_platform != 'win32'",
+    "python_full_version >= '3.12' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
+    "(python_full_version >= '3.12' and platform_machine != 'x86_64' and sys_platform == 'darwin') or (python_full_version >= '3.12' and sys_platform != 'darwin' and sys_platform != 'win32')",
     "python_full_version < '3.12' and sys_platform == 'win32'",
-    "python_full_version < '3.12' and sys_platform != 'win32'",
+    "python_full_version < '3.12' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
+    "(python_full_version < '3.12' and platform_machine != 'x86_64' and sys_platform == 'darwin') or (python_full_version < '3.12' and sys_platform != 'darwin' and sys_platform != 'win32')",
 ]
 dependencies = [
     { name = "mp-pyrho", marker = "extra == 'extra-17-chem-compute-vasp-modeling' or extra != 'extra-17-chem-compute-vasp-ml-relax'" },
@@ -2988,13 +3006,58 @@ wheels = [
 
 [[package]]
 name = "rdkit"
+version = "2025.9.3"
+source = { registry = "https://pypi.org/simple" }
+resolution-markers = [
+    "python_full_version >= '3.12' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
+    "python_full_version < '3.12' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
+]
+dependencies = [
+    { name = "numpy", version = "1.26.4", source = { registry = "https://pypi.org/simple" }, marker = "(platform_machine == 'x86_64' and sys_platform == 'darwin' and extra == 'extra-17-chem-compute-vasp-ml-relax') or (platform_machine != 'x86_64' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling') or (sys_platform != 'darwin' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling')" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version < '3.12' and platform_machine == 'x86_64' and sys_platform == 'darwin' and extra != 'extra-17-chem-compute-vasp-ml-relax') or (extra == 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling')" },
+    { name = "numpy", version = "2.5.1", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version >= '3.12' and platform_machine == 'x86_64' and sys_platform == 'darwin' and extra != 'extra-17-chem-compute-vasp-ml-relax') or (extra == 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling')" },
+    { name = "pillow", marker = "(platform_machine == 'x86_64' and sys_platform == 'darwin') or (platform_machine != 'x86_64' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling') or (sys_platform != 'darwin' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling')" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b1/19/4a606ef1c090b0abc54627a4aa5313c8bbef50da888841101bf1aa89ff70/rdkit-2025.9.3-cp311-cp311-macosx_10_15_x86_64.whl", hash = "sha256:520e572f70ac81a75091f953d4d9805bc1455879ad85724591c2b4b03bf1faf1", size = 31862854, upload-time = "2025-12-03T13:33:11.974Z" },
+    { url = "https://files.pythonhosted.org/packages/f3/d3/b46738b5915d67c85091d489b2c93f3b2ae3012c42513526d3f599637a5f/rdkit-2025.9.3-cp311-cp311-macosx_11_0_arm64.whl", hash = "sha256:5bcdd803bcea8b966fe5a6835e88cc74a68c3859a83ef4ad76dccf4c1bf61f3a", size = 29304494, upload-time = "2025-12-03T13:33:15.473Z" },
+    { url = "https://files.pythonhosted.org/packages/00/10/f2e63e92c31aac7bb0fe521ca0f9221f71d8143a8e830d180028f383286b/rdkit-2025.9.3-cp311-cp311-manylinux_2_28_aarch64.whl", hash = "sha256:ed1494e7d2f80985abb8eb4e287dbbf4cff1a581500759e4151939d201375cba", size = 34965049, upload-time = "2025-12-03T13:33:19.634Z" },
+    { url = "https://files.pythonhosted.org/packages/5b/07/57de18d1a4708fd67252db748c7edda4dbba330ccb3cc5bf40979f6d0957/rdkit-2025.9.3-cp311-cp311-manylinux_2_28_x86_64.whl", hash = "sha256:b06bc7e039fba8aecebe637420224c4919808cefe6b6df8af9d9c69d75431c42", size = 36425310, upload-time = "2025-12-03T13:33:23.862Z" },
+    { url = "https://files.pythonhosted.org/packages/c0/ed/bb12c7e796befef58d674e829028120debc551c35b7d7bb1064aab6e4645/rdkit-2025.9.3-cp311-cp311-win_amd64.whl", hash = "sha256:236d5332635a240e37abc7b8d94eefbb84ce1afffd77daa878fd39ae18ab83dd", size = 23671165, upload-time = "2025-12-03T13:33:27.216Z" },
+    { url = "https://files.pythonhosted.org/packages/08/6d/678f4cba4e0822b1a246e1e35b8092c8668ace259f8d23c05add87c90396/rdkit-2025.9.3-cp312-cp312-macosx_10_15_x86_64.whl", hash = "sha256:946f41f0d35193961e9b54731fc38f0c637608a1b5ced7a72c909af4e5c836dc", size = 31937483, upload-time = "2025-12-03T13:33:30.538Z" },
+    { url = "https://files.pythonhosted.org/packages/33/90/553bbd0749721ed56787262896df62c7d2e248b0a12db7987c463670c40c/rdkit-2025.9.3-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:f713b4367c8270604c8e308faf06f35ac26078c96835fbbd2c766d1e3bab4a10", size = 29347529, upload-time = "2025-12-03T13:33:34.698Z" },
+    { url = "https://files.pythonhosted.org/packages/11/8b/8853c4280f6adb9558cb791acc1c997c271a387632f0cb732738603ddfd7/rdkit-2025.9.3-cp312-cp312-manylinux_2_28_aarch64.whl", hash = "sha256:f1b94496a471a4bd49bf380e2664e4a065a911c897d365781e7e9d397f30907b", size = 34853872, upload-time = "2025-12-03T13:33:38.553Z" },
+    { url = "https://files.pythonhosted.org/packages/1a/90/5e01d1b46698f6856cc831f4456db8b775e4f28423b9f74b80a02a4f5b4f/rdkit-2025.9.3-cp312-cp312-manylinux_2_28_x86_64.whl", hash = "sha256:8a1cac2699a57ca700c0b757b89827fabebdf18b8b51c26ece6cb2d936ff3386", size = 36366072, upload-time = "2025-12-03T13:33:42.822Z" },
+    { url = "https://files.pythonhosted.org/packages/dc/d7/c312185f3a3bed84cb7705ffc123d1fdf607295df5957d75f5d23400e263/rdkit-2025.9.3-cp312-cp312-win_amd64.whl", hash = "sha256:a0123b505d88faf43fd00bbc7b0c6d988262f1cb0b98fe04998369e14d369a4e", size = 23689237, upload-time = "2025-12-03T13:33:46.658Z" },
+]
+
+[[package]]
+name = "rdkit"
 version = "2026.3.4"
 source = { registry = "https://pypi.org/simple" }
+resolution-markers = [
+    "python_full_version >= '3.12' and sys_platform == 'win32' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling'",
+    "(python_full_version >= '3.12' and platform_machine != 'x86_64' and sys_platform == 'darwin' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling') or (python_full_version >= '3.12' and sys_platform != 'darwin' and sys_platform != 'win32' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling')",
+    "python_full_version >= '3.12' and sys_platform == 'win32' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
+    "python_full_version >= '3.12' and platform_machine != 'x86_64' and sys_platform == 'darwin' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
+    "python_full_version >= '3.12' and sys_platform == 'linux' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
+    "python_full_version >= '3.12' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
+    "python_full_version >= '3.12' and sys_platform == 'win32' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
+    "(python_full_version >= '3.12' and platform_machine != 'x86_64' and sys_platform == 'darwin' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling') or (python_full_version >= '3.12' and sys_platform != 'darwin' and sys_platform != 'win32' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling')",
+    "python_full_version < '3.12' and sys_platform == 'win32' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling'",
+    "(python_full_version < '3.12' and platform_machine != 'x86_64' and sys_platform == 'darwin' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling') or (python_full_version < '3.12' and sys_platform != 'darwin' and sys_platform != 'win32' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling')",
+    "python_full_version < '3.12' and sys_platform == 'win32' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
+    "python_full_version < '3.12' and platform_machine != 'x86_64' and sys_platform == 'darwin' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
+    "python_full_version < '3.12' and sys_platform == 'linux' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
+    "python_full_version < '3.12' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
+    "python_full_version < '3.12' and sys_platform == 'win32' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
+    "(python_full_version < '3.12' and platform_machine != 'x86_64' and sys_platform == 'darwin' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling') or (python_full_version < '3.12' and sys_platform != 'darwin' and sys_platform != 'win32' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling')",
+]
 dependencies = [
-    { name = "numpy", version = "1.26.4", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-17-chem-compute-vasp-ml-relax'" },
-    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version < '3.12' and extra != 'extra-17-chem-compute-vasp-ml-relax') or (extra == 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling')" },
-    { name = "numpy", version = "2.5.1", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version >= '3.12' and extra != 'extra-17-chem-compute-vasp-ml-relax') or (extra == 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling')" },
-    { name = "pillow" },
+    { name = "numpy", version = "1.26.4", source = { registry = "https://pypi.org/simple" }, marker = "(platform_machine != 'x86_64' and extra == 'extra-17-chem-compute-vasp-ml-relax') or (sys_platform != 'darwin' and extra == 'extra-17-chem-compute-vasp-ml-relax') or (extra == 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling')" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version < '3.12' and platform_machine != 'x86_64' and extra != 'extra-17-chem-compute-vasp-ml-relax') or (python_full_version < '3.12' and sys_platform != 'darwin' and extra != 'extra-17-chem-compute-vasp-ml-relax') or (extra == 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling')" },
+    { name = "numpy", version = "2.5.1", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version >= '3.12' and platform_machine != 'x86_64' and extra != 'extra-17-chem-compute-vasp-ml-relax') or (python_full_version >= '3.12' and sys_platform != 'darwin' and extra != 'extra-17-chem-compute-vasp-ml-relax') or (extra == 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling')" },
+    { name = "pillow", marker = "platform_machine != 'x86_64' or sys_platform != 'darwin' or (extra == 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling')" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/d5/3c/5a2362430ab0115f189df5de910d3333c3916e6ec502ddad6157272bac23/rdkit-2026.3.4-cp311-cp311-macosx_11_0_arm64.whl", hash = "sha256:cee9a591c4f315b9e10138d9e7a69033abc4b229a960b45fef5cd179f2f168fc", size = 30168941, upload-time = "2026-07-16T10:12:16.343Z" },
@@ -3215,17 +3278,21 @@ version = "1.17.1"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.12' and sys_platform == 'win32' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
-    "python_full_version >= '3.12' and sys_platform == 'darwin' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
+    "python_full_version >= '3.12' and platform_machine == 'x86_64' and sys_platform == 'darwin' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
+    "python_full_version >= '3.12' and platform_machine != 'x86_64' and sys_platform == 'darwin' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
     "python_full_version >= '3.12' and sys_platform == 'linux' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
     "python_full_version >= '3.12' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
     "python_full_version < '3.12' and sys_platform == 'win32' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling'",
-    "python_full_version < '3.12' and sys_platform != 'win32' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling'",
+    "python_full_version < '3.12' and platform_machine == 'x86_64' and sys_platform == 'darwin' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling'",
+    "(python_full_version < '3.12' and platform_machine != 'x86_64' and sys_platform == 'darwin' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling') or (python_full_version < '3.12' and sys_platform != 'darwin' and sys_platform != 'win32' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling')",
     "python_full_version < '3.12' and sys_platform == 'win32' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
-    "python_full_version < '3.12' and sys_platform == 'darwin' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
+    "python_full_version < '3.12' and platform_machine == 'x86_64' and sys_platform == 'darwin' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
+    "python_full_version < '3.12' and platform_machine != 'x86_64' and sys_platform == 'darwin' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
     "python_full_version < '3.12' and sys_platform == 'linux' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
     "python_full_version < '3.12' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
     "python_full_version < '3.12' and sys_platform == 'win32' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
-    "python_full_version < '3.12' and sys_platform != 'win32' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
+    "python_full_version < '3.12' and platform_machine == 'x86_64' and sys_platform == 'darwin' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
+    "(python_full_version < '3.12' and platform_machine != 'x86_64' and sys_platform == 'darwin' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling') or (python_full_version < '3.12' and sys_platform != 'darwin' and sys_platform != 'win32' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling')",
 ]
 dependencies = [
     { name = "numpy", version = "1.26.4", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-17-chem-compute-vasp-ml-relax'" },
@@ -3261,7 +3328,8 @@ version = "1.18.0"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.12' and sys_platform == 'win32'",
-    "python_full_version >= '3.12' and sys_platform != 'win32'",
+    "python_full_version >= '3.12' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
+    "(python_full_version >= '3.12' and platform_machine != 'x86_64' and sys_platform == 'darwin') or (python_full_version >= '3.12' and sys_platform != 'darwin' and sys_platform != 'win32')",
 ]
 dependencies = [
     { name = "numpy", version = "2.5.1", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version >= '3.12' and extra != 'extra-17-chem-compute-vasp-ml-relax') or (extra == 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling')" },
@@ -3287,6 +3355,15 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/5b/06/9a8600207fd72a29ee965e9a4c61b750cc3fa106768f14a7b3ee3e36cb61/scooby-0.11.2.tar.gz", hash = "sha256:0575c73636ec4c2587bea1f8a038798ddcb249e02067fae897dac3bf4f4e444d", size = 242928, upload-time = "2026-04-22T23:13:12.307Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/99/bc/1173f502f1870e3bae81c148326c5cbcc19ec77df79a9aaf17a59911355c/scooby-0.11.2-py3-none-any.whl", hash = "sha256:f34c36bbee749b2c55816a080521f216d88304e635017e911c12249607d38c49", size = 20142, upload-time = "2026-04-22T23:13:10.705Z" },
+]
+
+[[package]]
+name = "setuptools"
+version = "80.10.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/76/95/faf61eb8363f26aa7e1d762267a8d602a1b26d4f3a1e758e92cb3cb8b054/setuptools-80.10.2.tar.gz", hash = "sha256:8b0e9d10c784bf7d262c4e5ec5d4ec94127ce206e8738f29a437945fbc219b70", size = 1200343, upload-time = "2026-01-25T22:38:17.252Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/94/b8/f1f62a5e3c0ad2ff1d189590bfa4c46b4f3b6e49cef6f26c6ee4e575394d/setuptools-80.10.2-py3-none-any.whl", hash = "sha256:95b30ddfb717250edb492926c92b5221f7ef3fbcc2b07579bcd4a27da21d0173", size = 1064234, upload-time = "2026-01-25T22:38:15.216Z" },
 ]
 
 [[package]]
@@ -3431,17 +3508,21 @@ version = "2026.3.3"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.12' and sys_platform == 'win32' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
-    "python_full_version >= '3.12' and sys_platform == 'darwin' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
+    "python_full_version >= '3.12' and platform_machine == 'x86_64' and sys_platform == 'darwin' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
+    "python_full_version >= '3.12' and platform_machine != 'x86_64' and sys_platform == 'darwin' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
     "python_full_version >= '3.12' and sys_platform == 'linux' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
     "python_full_version >= '3.12' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
     "python_full_version < '3.12' and sys_platform == 'win32' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling'",
-    "python_full_version < '3.12' and sys_platform != 'win32' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling'",
+    "python_full_version < '3.12' and platform_machine == 'x86_64' and sys_platform == 'darwin' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling'",
+    "(python_full_version < '3.12' and platform_machine != 'x86_64' and sys_platform == 'darwin' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling') or (python_full_version < '3.12' and sys_platform != 'darwin' and sys_platform != 'win32' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling')",
     "python_full_version < '3.12' and sys_platform == 'win32' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
-    "python_full_version < '3.12' and sys_platform == 'darwin' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
+    "python_full_version < '3.12' and platform_machine == 'x86_64' and sys_platform == 'darwin' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
+    "python_full_version < '3.12' and platform_machine != 'x86_64' and sys_platform == 'darwin' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
     "python_full_version < '3.12' and sys_platform == 'linux' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
     "python_full_version < '3.12' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
     "python_full_version < '3.12' and sys_platform == 'win32' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
-    "python_full_version < '3.12' and sys_platform != 'win32' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
+    "python_full_version < '3.12' and platform_machine == 'x86_64' and sys_platform == 'darwin' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
+    "(python_full_version < '3.12' and platform_machine != 'x86_64' and sys_platform == 'darwin' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling') or (python_full_version < '3.12' and sys_platform != 'darwin' and sys_platform != 'win32' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling')",
 ]
 dependencies = [
     { name = "numpy", version = "1.26.4", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-17-chem-compute-vasp-ml-relax'" },
@@ -3458,7 +3539,8 @@ version = "2026.9.20"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.12' and sys_platform == 'win32'",
-    "python_full_version >= '3.12' and sys_platform != 'win32'",
+    "python_full_version >= '3.12' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
+    "(python_full_version >= '3.12' and platform_machine != 'x86_64' and sys_platform == 'darwin') or (python_full_version >= '3.12' and sys_platform != 'darwin' and sys_platform != 'win32')",
 ]
 dependencies = [
     { name = "numpy", version = "2.5.1", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version >= '3.12' and extra != 'extra-17-chem-compute-vasp-ml-relax') or (extra == 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling')" },

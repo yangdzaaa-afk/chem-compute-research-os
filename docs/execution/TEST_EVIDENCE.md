@@ -1,5 +1,13 @@
 # Test Evidence
 
+## TEST-0876 / TASK-0277 / 2026-10-26
+
+- `/Users/yangzhiwei/.cache/chem-compute/venv/bin/python tools/run_focused_tests.py --no-install packages/chem_compute_core/tests/test_structure_optional_dependencies.py packages/chem_compute_vasp/tests/test_local_modeling.py -q --tb=short`: **26 passed, 92 warnings in 16.78s**, no dependency skips. Includes RDKit ETKDGv3, pymatgen/ASE/pint, PyXtal and ASE genetic candidates.
+- `uv lock --check`: resolved 215 packages. Comparing old/new package-version sets shows only RDKit 2025.9.3 and setuptools 80.10.2 added; no existing version removed. `uv pip check --python .../venv/bin/python`: **156 packages compatible**. Installed active structure/search requirements satisfy updated declarations; every portable `.in` matches its package extra.
+- `uv pip compile ... --no-deps --python-version {3.11,3.12} --python-platform {x86_64-apple-darwin,aarch64-apple-darwin,x86_64-pc-windows-msvc,x86_64-unknown-linux-gnu} --only-binary rdkit -c .../chem_compute_core-structure.lock`: **8/8 resolutions pass**. Intel Mac 2025.9.3, other platforms preserve existing portable pin 2026.9.1. Initial validation expected workspace pin 2026.3.4 for portable locks; checked HEAD input and corrected the verification expectation, preserving initial evidence.
+- `tools/verify_repo_contracts.py` and `git diff --check` passed. Expanded VASP package diagnostic: **300 passed, 35 failed, 10 errors in 166.92s**. Failures include old Windows-only fixture paths, missing POTCAR receipt fields and missing independent rendering environment; these remain open beyond this dependency slice.
+- External receipt: `~/.cache/chem-compute/development-validation/20261026-platform-dependencies/receipt.json`. No Chem MCP installation/registration, global configuration change, remote computation or scientific promotion.
+
 ## TEST-0875 / TASK-0276 / 2026-10-26
 
 - RED: targeted independent material/fresh-store/legacy receipt selector **2 failed, 1 passed, 57 deselected in 5.58s**. After implementation, autonomous/recovery/store selection **75 passed in 7.42s** (before adding the harmless redacted-scope regression).

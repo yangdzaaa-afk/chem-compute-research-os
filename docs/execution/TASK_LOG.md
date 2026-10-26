@@ -1,5 +1,12 @@
 # Task Log
 
+## TASK-0277 跨平台科学依赖安装兼容
+
+- Intel Mac 的结构依赖固定至有官方 cp311/cp312 安装包且实际验证的 RDKit 2025.9.3；其余平台保留原 >=2026.3.4,<2027 范围。工作区锁中的 2026.3.4 和便携锁中的既有 2026.9.1 分别保持，不作无关升级。搜索依赖显式加入 setuptools>=75,<81，为 PyXtal 0.6.7 提供 pkg_resources。
+- 使用 uv 重建受影响锁，全部便携输入与包声明一致；文档记录 Intel Mac phonopy 已验证的包级源码构建参数，不全平台关闭 OpenMP。没有项目 MCP 副本安装、注册或全局配置变更。
+- TEST-0876：结构与本地建模 26 passed；8/8 平台/Python 版本解析；156 个开发依赖无冲突且已安装 structure/search 依赖全部满足声明；uv lock --check、仓库契约和差异检查通过。扩大 VASP 包诊断为 300 passed / 35 failed / 10 errors：旧 Windows 路径、缺少现行字段的测试夹具和独立渲染依赖尚需下一批修复，不能把本任务完成解释成全包通过。
+- 外部证据：`~/.cache/chem-compute/development-validation/20261026-platform-dependencies/receipt.json`；保留初次验证脚本误将工作区锁版本当作便携锁版本的断言和纠正说明。实际科学行为仅在本机 Python 3.12 验证，其他组合为依赖解析。
+
 ## TASK-0276 独立材料分支在等待时继续推进
 
 - 复用现有步骤依赖图：监控等待只暂停依赖它的子节点，同次调用继续准备、提交和观察独立材料；每个步骤每次调用最多一次。新增兼容的等待阶段列表 `waiting_stages`，旧 `current_stage` 仍为首个等待节点，旧单等待回执可继续读取。

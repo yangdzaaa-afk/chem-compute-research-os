@@ -1,5 +1,16 @@
 # Task Registry
 
+## TASK-0277 跨平台科学依赖安装兼容
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0277 | 修复 Intel Mac 结构依赖不可解析与晶体搜索缺少兼容运行库，同步便携锁定清单并验证实际科学库行为 | codex | completed | L2_capability_slice | readiness/TASK-0277.md; TEST-0876; docs/18_CODE_STYLE_AND_DEPENDENCY_POLICY.md; docs/23_OPEN_SOURCE_REUSE_POLICY.md; core/vasp package AGENTS.md; optional structure/search smoke; uv lock --check; portable manifest consistency; contracts/diff |
+
+- scope: dependency metadata, reproducible workspace/portable locks, developer dependencies and installation guidance; no production source or method-default change.
+- dependency_gate: pass for upstream PyPI distributions, existing lazy scientific adapters and uv workspace; no new engine or service.
+- completion_standard: Intel Mac selects a verified RDKit distribution without changing the existing range on other platforms; search extra includes the runtime needed by PyXtal; portable input declarations match package metadata; structure/search behavior passes with installed libraries; no local Chem MCP installation or registration.
+- boundary: platform resolution is not cross-platform scientific qualification; optional scientific stacks remain separate where incompatible.
+
 ## TASK-0276 独立材料分支在等待时继续推进
 
 | Task ID | Objective | Owner | Status | Level | Required reading and verification |
