@@ -104,6 +104,7 @@ def _resolver() -> tuple[PersistentExecutionAuthorityResolver, object]:
             admission_id="admission-1",
             research_decision_package_ref="rdp-1",
             task_node_refs=["node-1"],
+            authorization_ticket_refs=["ticket-1"],
         ),
         research_decision_package=SimpleNamespace(
             model_dump=lambda **kwargs: {"research_decision_package_id": "rdp-1"}
@@ -198,6 +199,7 @@ def test_composite_resolver_binds_decisions_and_state_snapshot() -> None:
     )
     receipt = resolver.resolve_execution_context(context)
     assert receipt["task_center_admission_ref"] == "admission-1"
+    assert receipt["authorization_ticket_refs"] == ["ticket-1"]
     assert receipt["state_center_snapshot_sha256"] == "e" * 64
 
 

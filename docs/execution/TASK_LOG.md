@@ -1,5 +1,11 @@
 # Task Log
 
+## TASK-0281 任务权威旧夹具补齐
+
+- 全包检查为 562 passed / 1 failed / 5 skipped；唯一失败来自合成准入对象缺少现行 `authorization_ticket_refs`。仅补齐测试夹具，并断言返回同一引用，生产校验保持不变。
+- 修复后的完整失败文件 13 passed / 3.38s；直接 Ruff/format/compile/diff 通过。5 个跳过项属于未配置的隔离 PostgreSQL/Qdrant/MinIO/Redis 服务验收，不是 Python 库缺失；本轮不将它们算作实际服务验证。
+- 完成登记后删除执行设计。没有真实计算或基础设施修改。
+
 ## TASK-0279 Intel Mac 独立结构渲染兼容
 
 - 复用既有 OVITO/Tachyon 与 ASE/PyVista/VTK 后端；Intel Mac 使用独立标识的 OVITO 3.11.3 配置，默认 3.15.5 保留。工厂通过指定解释器自动选择支持的精确配置，未知版本与配置篡改仍拒绝。平台依赖、工作区锁和便携锁同步。
