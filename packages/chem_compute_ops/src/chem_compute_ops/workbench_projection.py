@@ -22,6 +22,11 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from chem_compute_ops._file_lock import project_file_lock as _projection_lock
+from chem_compute_ops.workbench_gaussian_geometry import (
+    GEOMETRY_LABELS,
+    gaussian_geometry_findings,
+    geometry_tables,
+)
 from chem_compute_ops.workbench_result_notes import (
     WorkbenchResultNote,
     build_result_note,
@@ -440,7 +445,12 @@ def _operation_projection_update(
         result_note = WorkbenchResultNote(
             state="observed",
             summary="计算仍在运行, 已读取当前阶段的输出。",
-            findings=["仅展示当前文件已能提取的字段; 缺项保持空缺。"],
+            findings=["仅展示当前文件已能提取的字段; 缺项保持空缺。"]
+            + (
+                gaussian_geometry_findings(result.get("analysis_result"))
+                if safe_engine == "gaussian"
+                else []
+            ),
             next_actions=["继续查看计算进度; 后续输出到达时更新能量和结构。"],
             use_limit=intermediate_notice,
             source_id=source_id,
@@ -888,7 +898,84 @@ def _numeric_figures(
             figures[-1].data_note = "计算运行中的临时能量观察, 不代表最终收敛或自由能结果"
     figures.extend(_xvg_plot_figures(analysis, engine=engine, task_id=task_id))
     figures.extend(_dos_plot_figures(analysis, engine=engine, task_id=task_id))
+    if engine == "gaussian":
+        figures.extend(_gaussian_geometry_figures(analysis, task_id=task_id, source_id=source_id))
     return figures
+
+
+def _gaussian_geometry_figures(analysis, *, task_id, source_id):
+    tables = geometry_tables(analysis)
+    if tables is None:
+        return []
+    task_key = f"gaussian:{_identifier(task_id)}"
+    series = []
+    for key, label in GEOMETRY_LABELS.items():
+        points = [
+            WorkbenchFigurePoint(
+                task_ids=[task_key],
+                point_id=_stable_id(f"geometry:{task_id}:{key}:{table['table_index']}"),
+                x=table["table_index"] + 1,
+                y=table["rows"].get(key, {}).get("ratio"),
+                label=f"检查表 {table['table_index'] + 1} · {label}",
+                status="preliminary" if key in table["rows"] else "pending",
+                source_ref=WorkbenchReference(ref_id=source_id, ref_type="run")
+                if source_id
+                else None,
+            )
+            for table in tables
+        ]
+        if points:
+            series.append(
+                WorkbenchFigureSeries(
+                    task_ids=[task_key],
+                    series_id=_stable_id(f"geometry:{task_id}:{key}"),
+                    label=label,
+                    points=points,
+                )
+            )
+    if tables:
+        series.append(
+            WorkbenchFigureSeries(
+                task_ids=[task_key],
+                series_id=_stable_id(f"geometry:{task_id}:threshold"),
+                label="本次阈值",
+                color="#555555",
+                points=[
+                    WorkbenchFigurePoint(
+                        task_ids=[task_key],
+                        point_id=_stable_id(f"geometry:{task_id}:threshold:{table['table_index']}"),
+                        x=table["table_index"] + 1,
+                        y=1.0,
+                        label="本次阈值",
+                        status="preliminary",
+                        source_ref=WorkbenchReference(ref_id=source_id, ref_type="run")
+                        if source_id
+                        else None,
+                    )
+                    for table in tables
+                ],
+            )
+        )
+    return [
+        WorkbenchFigure(
+            task_ids=[task_key],
+            figure_id=_stable_id(f"figure:gaussian:{task_id}:geometry_convergence"),
+            figure_type="convergence_curve",
+            chart_type="line",
+            title=f"Gaussian · {task_id} · 几何判据观察",
+            x_axis_label="当前阶段的几何检查表序号",
+            y_axis_label="原表值 / 本次阈值",
+            y_axis_unit="1",
+            point_update="replace",
+            series=series,
+            data_note="仅当前日志段; 使用打印值与各自阈值的比值, 1 为阈值; 缺项不补值。YES/NO 与优化完成分别查看, 不作为科学合格结论。"
+            + (
+                " 仅保留最近 128 张检查表。"
+                if analysis.get("geometry_convergence", {}).get("history_truncated")
+                else ""
+            ),
+        )
+    ]
 
 
 def _dos_plot_figures(
@@ -1114,6 +1201,24 @@ def _numeric_result_rows(
                 "source": source_id,
             }
         )
+    if engine == "gaussian":
+        tables = geometry_tables(analysis)
+        if tables is not None:
+            latest = tables[-1]["rows"] if tables else {}
+            for key, label in GEOMETRY_LABELS.items():
+                item = latest.get(key)
+                rows.append(
+                    {
+                        "result_id": _stable_id(f"geometry-metric:{engine}:{task_id}:{key}"),
+                        "label": f"{task_id} · {label} / 本次阈值",
+                        "type": f"gaussian_geometry_{key}",
+                        "status": "preliminary" if item else "pending",
+                        "value": f"{item['value']:.6g} / {item['threshold']:.6g} · {'YES' if item['reported_converged'] else 'NO'}"
+                        if item
+                        else "当前检查表未提供有效值",
+                        "source": source_id,
+                    }
+                )
     return rows
 
 

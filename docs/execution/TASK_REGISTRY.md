@@ -1,5 +1,13 @@
 # Task Registry
 
+## TASK-0305 Gaussian优化判据的中途观察与科研曲线
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0305 | 从当前日志段提取实际几何判据/阈值/YES-NO，增量展示归一化收敛曲线与结果说明 | codex | completed | L2_capability_slice | readiness/TASK-0305.md; TEST-0906 / INIT-0413; archived execution design (external); engine/scientific/gate/data/OSS contracts; Gaussian/ops AGENTS; parser/notes/projection/current-scope tests; real archived source MCP replay and browser; affected packages/static/contracts |
+
+- 验收：独立源码707通过、5项其他服务验收未配置而跳过；30项前端通过；真实H2日志6个独立源码MCP进程回放，3组完整表与cclib数组完全一致；浏览器首点/增量/缺项/新任务清空及静态/契约通过。固定离线报告生成与数据验证通过，独立文件浏览器预览受协议限制未验证。仅观察判据，不新增科学阈值或资格晋升；无新计算/依赖/MCP安装注册。登记后临时设计外存删除，整体目标开放。
+
 ## TASK-0304 Gaussian多段日志的当前结果隔离
 
 | task_id | scope | owner | status | level | reading / acceptance |

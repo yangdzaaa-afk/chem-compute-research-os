@@ -1,5 +1,12 @@
 # OSS Reuse Ledger
 
+## TASK-0305 / 2026-10-27 — printed Gaussian geometry criteria
+
+- Search: `site:gaussian.com opt convergence threshold force displacement` and optimizer coordinates/units; official [Opt](https://gaussian.com/opt/), [Overlay1](https://gaussian.com/overlay1/), installed [cclib1.8.1 Gaussian parser](https://github.com/cclib/cclib/blob/v1.8.1/cclib/parser/gaussianparser.py), existing shared log-scope/projection/Plotly/report. Opt targeted scrape did not establish special convergence exceptions; no new acceptance rule is inferred. Optimizer coordinates are not universally Cartesian Å; retain printed values/flags and dimensionless per-table ratios.
+- Selected: narrow Gaussian-owned streaming four-row reader over existing complete-line/current-segment scanner, existing fixed Plotly/SVG renderer, task identity and offline report; cclib remains existing optional parser and independent complete-table oracle. cclib arrays alone omit needed per-table flag/current-partial behavior, so whole-file arrays are not current-stage authority. No second plotting library, engine-owned store or new frontend per observation.
+- Installed cclib1.8.1 BSD-3-Clause; existing Plotly MIT. No copied/vendored code, new dependency/lockfile/NOTICE changes or legacy inspection. Existing code owner Gaussian parsing; ops accepts versioned observations without cross-engine import.
+- TEST-0906:707 exact-source passes,5 independent service profiles skipped;30 frontend;6 fresh sourceMCP archived-prefix replays;3 exactcclib arrays/targets comparisons; actual browser incremental/partial/clear. Bounded128 tables, printed rounding and possible optimizer-specific rules remain explicit; ratio1 is a reference, not a new scientific gate.
+
 ## TASK-0304 / 2026-10-27 — Gaussian log-segment isolation
 
 - Search terms: `site:gaussian.com "Link1" "Opt" "Freq"`; local cclib1.8.1 `Link1`, `new_internal_job`, normal termination and FileWrapper stream behavior. Official sources: [Opt](https://gaussian.com/opt/), [input](https://gaussian.com/input/); cclib [source](https://github.com/cclib/cclib), [license](https://github.com/cclib/cclib/blob/v1.8.1/LICENSE).

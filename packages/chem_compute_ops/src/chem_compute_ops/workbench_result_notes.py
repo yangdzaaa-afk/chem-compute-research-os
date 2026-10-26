@@ -7,6 +7,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from chem_compute_ops.workbench_gaussian_geometry import gaussian_geometry_findings
+
 
 class WorkbenchDiagnostic(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -262,6 +264,7 @@ def build_result_note(
         )
     elif engine == "gaussian":
         findings.extend(_gaussian_observed_conditions(data))
+        findings.extend(gaussian_geometry_findings(data))
         if data.get("normal_termination") is True:
             findings.append("输出包含正常终止标记; 方法、优化和频率检查仍需分别核对。")
         else:

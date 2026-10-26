@@ -1,5 +1,14 @@
 # Test Evidence
 
+## TEST-0906 / TASK-0305 / 2026-10-27
+
+- Authoritative source: parent `ff3df0540e66bf51dee1b40c7f1bc0e85d8ac4c8` exported outside repository, only this task overlaid; original9 dirty files excluded; CHEM_COMPUTE_REPO_ROOT explicitly points at export, inherited PYTHONPATH removed.
+- Managed `tools/run_focused_tests.py --pytest-target <external>/exact-pytest-target packages/chem_compute_gaussian/tests packages/chem_compute_ops/tests packages/chem_compute_core/tests/test_output_identity.py packages/chem_compute_core/tests/test_project_intermediate_observation.py packages/chem_compute_core/tests/test_project_mcp_gaussian.py -q`: **707 passed,5 skipped/258.07s**. Skips are unconfigured separate Neo4j/Qdrant/MinIO/PostgreSQL/Redis service acceptance, not passes.
+- `node --test apps/research_workbench/tests/*.test.cjs`: **30 passed**; final four Chinese type labels repeated frontend checks and `node --check`, unaffected Python suite not rerun. Touched Ruff/format, AST, source/export byte agreement and `tools/verify_repo_contracts.py`: pass. Initial RED15 failed for missing geometry observations; later malformed-table regression briefly failed due test's inclusion of unrelated operation rows; fixed selector checks4 metric rows and final joint suite passes.
+- Actual archivedH2 Gaussian16 output prefix replay through6 fresh source MCP processes:1/2/partial3/complete3/current frequency1/new run0 tables. Current partial has1/4 rows; previous complete data not borrowed; sourceSHA256 independently verified. cclib1.8.1 independent full-table arrays and per-table thresholds compare exactly on first/second/optimized prefixes.
+- Browser screenshots confirm first points, event-driven second-step extension without reload, partial third-table holes, complete three-step plot, Chinese metric labels and new-task curve/value clearing. Standalone report generated with exact structured snapshot and existing offline tests; file protocol browser preview was blocked, no bypass and no standalone report browser-render claim. No new scientific executable, SSH, submission, install/registration or qualification performed.
+- External evidence: `/Users/yangzhiwei/.cache/chem-compute/development-validation/20261027-gaussian-geometry-convergence/`: `source-verification.json`, `exact-source-tests.txt`, `exact-source-frontend-final.txt`, `mcp-replay-receipt.json`, `browser-receipt.json`, screenshots, `optimized-report.html` and closeout/source hashes. Overall program production readiness remains open.
+
 ## TEST-0905 / TASK-0304 / 2026-10-27
 
 - Scope: current Gaussian log segment, bounded previous-step summaries, parser/fixture/bridge/progress consistency, and daily source MCP/workbench consumption. No scheduler execution or scientific qualification.

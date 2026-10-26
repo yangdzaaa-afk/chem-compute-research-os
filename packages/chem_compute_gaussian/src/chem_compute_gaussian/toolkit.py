@@ -16,6 +16,7 @@ from chem_compute_gaussian.family_evidence import (
     extract_family_evidence,
     family_blockers,
 )
+from chem_compute_gaussian.geometry_convergence import GaussianGeometryScanner
 from chem_compute_gaussian.log_metadata import (
     NUMBER_PATTERN,
     GaussianMetadataScanner,
@@ -359,6 +360,7 @@ class GaussianLogScanner:
         self.parsed = _parse_gaussian_segment("", source=self.source)
         self.metadata = GaussianMetadataScanner()
         self.family = FamilyEvidenceScanner()
+        self.geometry = GaussianGeometryScanner(start_line=self.boundary.start_line)
 
     def _archive(self, *, end_line: int) -> None:
         current = self._current_result()
@@ -367,6 +369,9 @@ class GaussianLogScanner:
                 "segment_index": self.boundary.segment_count - 2,
                 "start_line": self._start_line,
                 "end_line": end_line,
+                "geometry_convergence": {
+                    key: current["geometry_convergence"][key] for key in ("latest", "table_count")
+                },
                 **{
                     key: current[key]
                     for key in (
@@ -409,6 +414,7 @@ class GaussianLogScanner:
             return
         self.metadata.consume(text)
         self.family.consume(text)
+        self.geometry.consume(text)
         part = _parse_gaussian_segment(text, source=self.source)
         parsed = self.parsed
         for key in (
@@ -450,6 +456,7 @@ class GaussianLogScanner:
         current = dict(self.parsed)
         current.update(self.metadata.result())
         current["family_evidence"] = self.family.result()
+        current["geometry_convergence"] = self.geometry.result()
         if current["normal_termination"] and not current["error_termination"]:
             current.update(failure_class="none", error_markers=[])
         return current
