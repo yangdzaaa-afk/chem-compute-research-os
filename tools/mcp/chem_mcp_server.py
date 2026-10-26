@@ -2319,6 +2319,7 @@ def compute_router_tools() -> list[ToolSpec]:
                     "target": {"type": "string"},
                     "module": {"type": "string"},
                     "executable": {"type": "string"},
+                    "runtime_prefix": {"type": "string", "minLength": 1},
                     "analysis_kind": {
                         "type": "string",
                         "enum": ["energy", "msd", "rdf", "log", "output", "convergence", "dos"],
@@ -4348,6 +4349,7 @@ def _project_facade_md_gromacs_arguments(arguments: JsonDict, *, operation: str)
         "job_name": value("job_name"),
         "module": value("module"),
         "executable": value("executable"),
+        "runtime_prefix": value("runtime_prefix"),
         "job_id": job_id,
         "resources": value("resources", {}),
         "artifact_names": value("artifact_names", []),

@@ -1,5 +1,12 @@
 # OSS Reuse Ledger
 
+## TASK-0311 远端运行环境与闭环补充 / 2026-10-27
+
+- 沿用同任务已核验官方GROMACS2025.4方法与现有规划/项目/远端运行器/身份/XVG/固定科研图链，未复制上游或legacy代码、引入生产依赖或重新实现MSD。为真实旧集群缺新版且断网选择conda-forge nompi稳定二进制与官方micromamba离线环境；未改共享module或全局环境。检索/选择项：GROMACS2025.4 linux-64 nompi、micromamba offline explicit environment、当前module/executable边界。
+- 官方来源 https://micro.mamba.pm/api/micromamba/linux-64/latest 与 https://conda.anaconda.org/conda-forge/linux-64/gromacs-2025.4-nompi_h26635d9_100.conda ，包解析记录和17个依赖源/许可证/hash在外部linux-dependencies/solve.json及verified-packages.json；LGPL2.1外部程序调用，开发安装不加入项目生产依赖，无vendor/NOTICE新增。成熟MDAnalysis/NumPy继续仅作为独立开发坐标oracle。
+- 远端目录前缀为现有引用/路径边界上的窄适配，只支持分析、实际版本检查不变，不能提交或接受任意环境脚本。TEST-0913的真实shell反例、独立包级验证、2025.4实际远端默认入口/收回/重启/数值/科研图与报告通过；不证明通用后端或扩散科学资格。
+
+
 ## TASK-0311 / 2026-10-27 — explicit MSD and upstream numerical compatibility
 
 - Compared official GROMACS selection-based msd, mature MDAnalysis/MDTraj, current engine/facade/identity/XVG/workbench chain. Selected external GROMACS command reuse and current contracts; no duplicate MSD production algorithm/parser/runner/frontend, copied upstream/legacy source or new production dependency. Existing MDAnalysis/NumPy serve only independent development coordinate oracle.

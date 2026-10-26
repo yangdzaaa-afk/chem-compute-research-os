@@ -1,5 +1,12 @@
 # Test Evidence
 
+## TEST-0913 / TASK-0311 / 2026-10-27 — 实际稳定新版远端 MSD 与重启恢复
+
+- 独立git archive父提交01fca76fbddd61c67a2918ec23192116d2619eee，叠加本批7个owned文件，排除原9dirty，清除PYTHONPATH并指定导出CHEM_COMPUTE_REPO_ROOT；source-verification.json绑定代码hash及实际命令。111直接GREEN，最终1108 passed/2 skipped/15 deselected（38.33s）；跳过项仅未配置隔离PostgreSQL/Redis。Ruff、format、py_compile、verify_repo_contracts.py均0。新增真实shell回归证明前缀/bin/二进制symlink逃逸执行前退出64，shell样式合法目录按字面处理，旧版本仍退出66；冲突/越界/非分析操作不联系远端。初次RED10项与测试自身路径fixture/错误名称修正已保留，不视为产品科学验证。
+- 依赖离线安装证据见 `/Users/yangzhiwei/.cache/chem-compute/development-validation/20261027-msd-remote/remote-install-receipt.json`：17包均与conda-forge SHA256相符，传输包a69ecc43fdb0b6fe38dd50ab0391a871b3d79186f7f33adf284382bf7c891413，实际GROMACS2025.4-conda_forge，在独立 `/home/gengzi/yzw/.chem-compute-developer-validation/md-msd-20261027/runtime`，无共享安装/初始化/MCP注册。集群直连micro.mamba.pm超时保留，改本机下载校验+远端离线安装。
+- `live_msd.py`实际当前源码MCP默认科研入口，不提供steps/materials；先schema/参数/代码/预算预检，复制原8Ar/11frame0-0.1ps且SHA相同XTC/TPR到新隔离运行目录，1CPU/60秒单分析。完成执行、远端输入前后身份、收回字节、固定1图7点、方法/警告及报告。输出SHA256 4a779b559f959c480b7a97b27e153fa14c48241d1bfd5a884ff1f5033ef0484b；新MCP进程同请求analysis.cd8f5f4f78cd8fb095a1408752ad2b800f5c86e3edd72a5e72f6707bb5f4275f不变、副作用false，远端文件元数据不变。权威attempt-01/receipt.json、live/restart-result.json与remote-stat记录。
+- `check_numeric_oracle.py`用原输入SHA绑定的MDAnalysis坐标、NumPy独立最小镜像展开和三维原子/参考起点均方位移，按实际存储时间应用声明maxlag0.06ps而不四舍五入；7点最大绝对差4.2125310872339434e-11nm²，末点2个起点，未改时间/插值/抽稀。浏览器核对真实曲线ps/nm²、原子组/窗口/实际版本/科学限制和独立导出报告；产品报告路由是下载附件，内置浏览器阻止导航，另以字节相同HTML临时loopback预览核对（browser-receipt.json及3张截图）。无重算模拟、正式科学资格或生产晋升。
+
 ## TEST-0912 / TASK-0311 / 2026-10-27 — 阶段证据，远端支持版本验收仍开放
 
 - 外部证据根 `/Users/yangzhiwei/.cache/chem-compute/development-validation/20261027-msd-workflow`，父提交ccd5a329e1ad05e99da00d38f81e609fb32fa57f独立git archive叠本批文件/共享docs增量，排除原9dirty，清除PYTHONPATH并指定导出CHEM_COMPUTE_REPO_ROOT。source-verification.json保存命令和源码hash；最终1094 passed/2 skipped/15 deselected（35.55s）；触及Python的Ruff/format/compile与仓库契约均exit0。

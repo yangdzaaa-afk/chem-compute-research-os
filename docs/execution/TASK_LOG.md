@@ -1,5 +1,12 @@
 # Task Log
 
+## TASK-0311 / 2026-10-27 — 受限 MSD 远端闭环完成
+
+- 关闭前一INIT-0419检查点的实际远端缺口：仅分析新增runtime_prefix，选择远端项目内私有GROMACS，无强制module/全局激活；参数由默认科研计划经过公开schema/项目入口传至引擎。前缀与显式module互斥，拒绝其他操作、无效/越界路径、控制字符、目录/bin/文件符号链接逃逸；使用固定basename和引用后的规范化可执行文件，旧module方式保留，未扩展提交授权或科学方法。
+- 集群外网不可达，官方linux-64 micromamba和conda-forge2025.4 nompi共17包/66,408,415下载字节在本机仓库外逐包SHA256校验，85,483,520字节包传到用户独立命名空间离线安装并重新校验。隔离总空间544,424KiB，实际gmx2025.4；不改共享模块、shell配置、项目MCP或本机全局设置，无新模拟/Slurm或子agent。外部回执 `/Users/yangzhiwei/.cache/chem-compute/development-validation/20261027-msd-remote`。
+- TEST-0913：111直接GREEN；独立HEAD01fca76+仅本批1108通过/2外部服务跳过/15集成未选，Ruff/format/compile/contracts通过。默认中文科研问题实际执行一次MSD、收回并核对SHA256、固定科研图/方法/报告/浏览器；全新MCP进程同请求返回同analysis_id、副作用false，远端输出inode/size/mtime/ctime不变。7点独立坐标oracle最大差4.2125310872339434e-11nm²，原始轨迹/TPR未改。
+- TASK-0311按受限既有轨迹分析验收完成，设计在登记后外存并删除。此结论覆盖静态原子三维MSD/XTC+TPR、实际稳定2025.4后端；不提升通用MD/生产或科学资格，不认定扩散线性区、平衡、采样充分性、置信区间或可发表结论。原9dirty保留，未push。
+
 ## TASK-0311 / 2026-10-27 — 均方位移自动入口及真实兼容性检查点
 
 - 实现中英文已有轨迹MSD请求自动安排单分析，保留新模拟完整链、复合/不一致物理量不半执行；新增gromacs.msd.atom-3d.v1显式组/绝对窗口/参考起点/最大lag/拟合lag，透传schema/facade/engine，方法/实际版本绑定分析与独立科研曲线。固定组件显示时间间隔(ps)/MSD(nm²)，报告说明方法和未授科学资格，不将软件拟合误差当置信区间或平稳能量诊断。

@@ -815,6 +815,7 @@ def _default_tool_steps(
                 "tpr_path",
                 "module",
                 "executable",
+                "runtime_prefix",
                 "resources",
                 "timeout_seconds",
                 "execution_mode",

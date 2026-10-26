@@ -352,3 +352,135 @@ gmx_mpi() {
     completed = subprocess.run(["bash", "-c", prefix + command], text=True, capture_output=True)
     assert completed.returncode == 99, completed.stderr
     assert "SUPPORTED_ANALYSIS_REACHED" in completed.stdout
+
+
+def test_private_runtime_reaches_planner_schema_facade_and_engine():
+    module = load_md_engine()
+    prefix = module.REMOTE_PROJECT_ROOT + "/private-gromacs"
+    scope = msd_request(module=None, executable="gmx", runtime_prefix=prefix)
+    plan = build_autonomous_research_plan(
+        AutonomousResearchRequest(
+            research_question="分析已有轨迹的均方位移", available_resources=scope
+        )
+    )
+    assert plan.planning_status == "ready"
+    (step,) = plan.steps
+    assert step.arguments["runtime_prefix"] == prefix
+    server = load_chem_mcp_server()
+    assert not server.validate_mcp_arguments(
+        server.build_tools("compute")[step.tool_name].input_schema, step.arguments
+    )
+    forwarded = server._project_facade_md_gromacs_arguments(step.arguments, operation="analyze")
+    assert forwarded["runtime_prefix"] == prefix
+    result = module.md_engine_gromacs_run(forwarded)
+    assert result["status"] == "planned"
+    command = shlex.split(module._gromacs_analysis_command(result["plan"]))[2]
+    subprocess.run(["bash", "-n"], input=command, text=True, check=True)
+    assert "module load" not in command
+    assert "resolved_runtime" in command and "resolved_executable" in command
+    assert '"$resolved_executable" msd' in command
+    assert "CHEM_MD_MSD_VERSION" in command
+
+
+@pytest.mark.parametrize(
+    "prefix,module_name,operation,blocker",
+    [
+        ("relative/env", None, "analyze", "gromacs_runtime_prefix_invalid"),
+        ("/etc", None, "analyze", "remote_path_outside_configured_root"),
+        ("/tmp/../env", None, "analyze", "gromacs_runtime_prefix_invalid"),
+        ("/tmp/env\ntrue", None, "analyze", "gromacs_runtime_prefix_invalid"),
+        ("/tmp/env\n", None, "analyze", "gromacs_runtime_prefix_invalid"),
+        ("", None, "analyze", "gromacs_runtime_prefix_invalid"),
+        (False, None, "analyze", "gromacs_runtime_prefix_invalid"),
+        ("IN_SCOPE", "GROMACS/2022", "analyze", "gromacs_runtime_module_conflict"),
+        ("IN_SCOPE", None, "submit", "gromacs_runtime_prefix_analysis_only"),
+    ],
+)
+def test_private_runtime_invalid_scope_never_contacts_remote(
+    monkeypatch, prefix, module_name, operation, blocker
+):
+    module = load_md_engine()
+    if prefix == "IN_SCOPE":
+        prefix = module.REMOTE_PROJECT_ROOT + "/private-gromacs"
+    monkeypatch.setattr(module, "run_remote_process", lambda **_: pytest.fail("remote called"))
+    result = module.md_engine_gromacs_run(
+        msd_request(runtime_prefix=prefix, module=module_name, operation=operation, execute=True)
+    )
+    assert result["status"] == "BLOCK", result
+    assert blocker in result["blockers"]
+
+
+@pytest.mark.parametrize("escape", ["prefix", "bin", "binary"])
+def test_private_runtime_symlink_escape_stops_before_executable(tmp_path, monkeypatch, escape):
+    module = load_md_engine()
+    root = tmp_path / "project"
+    workdir = root / "run"
+    workdir.mkdir(parents=True)
+    outside = tmp_path / "outside"
+    (outside / "bin").mkdir(parents=True)
+    sentinel = tmp_path / "executed"
+    binary = outside / "bin/gmx"
+    binary.write_text(f"#!/bin/sh\ntouch {shlex.quote(str(sentinel))}\n")
+    binary.chmod(0o700)
+    prefix = root / "runtime"
+    if escape == "prefix":
+        prefix.symlink_to(outside, target_is_directory=True)
+    elif escape == "bin":
+        prefix.mkdir()
+        (prefix / "bin").symlink_to(outside / "bin", target_is_directory=True)
+    else:
+        (prefix / "bin").mkdir(parents=True)
+        (prefix / "bin/gmx").symlink_to(binary)
+    (workdir / "short.xtc").write_bytes(b"fixture")
+    monkeypatch.setattr(module, "REMOTE_PROJECT_ROOT", str(root))
+    from chem_mcp_shared import remote_read_path_blocker
+
+    monkeypatch.setattr(
+        module,
+        "remote_read_path_blocker",
+        lambda path, **_: remote_read_path_blocker(path, remote_root=str(root)),
+    )
+    result = module.md_engine_gromacs_run(
+        msd_request(
+            remote_workdir=str(workdir), runtime_prefix=str(prefix), module=None, executable="gmx"
+        )
+    )
+    assert result["status"] == "planned", result
+    command = shlex.split(module._gromacs_analysis_command(result["plan"]))[2]
+    completed = subprocess.run(["bash", "-c", command], capture_output=True, text=True)
+    assert completed.returncode == 64, completed.stderr
+    assert not sentinel.exists()
+    assert not (workdir / "msd.xvg").exists()
+
+
+def test_private_runtime_path_is_quoted_and_old_version_is_still_rejected(tmp_path, monkeypatch):
+    module = load_md_engine()
+    root = tmp_path / "project"
+    workdir = root / "run"
+    workdir.mkdir(parents=True)
+    # The shell-looking directory name must remain literal data.
+    prefix = root / "runtime $(touch INJECTED) 'env'"
+    (prefix / "bin").mkdir(parents=True)
+    binary = prefix / "bin/gmx"
+    binary.write_text("#!/bin/sh\nprintf 'GROMACS version: 2022.2\\n'\n")
+    binary.chmod(0o700)
+    (workdir / "short.xtc").write_bytes(b"fixture")
+    from chem_mcp_shared import remote_read_path_blocker
+
+    monkeypatch.setattr(module, "REMOTE_PROJECT_ROOT", str(root))
+    monkeypatch.setattr(
+        module,
+        "remote_read_path_blocker",
+        lambda path, **_: remote_read_path_blocker(path, remote_root=str(root)),
+    )
+    result = module.md_engine_gromacs_run(
+        msd_request(remote_workdir=str(workdir), runtime_prefix=str(prefix), module=None)
+    )
+    assert result["status"] == "planned", result
+    assert result["plan"]["executable"] == "gmx"
+    command = shlex.split(module._gromacs_analysis_command(result["plan"]))[2]
+    completed = subprocess.run(["bash", "-c", command], capture_output=True, text=True)
+    assert completed.returncode == 66, completed.stderr
+    assert "CHEM_MD_MSD_VERSION 2022.2" in completed.stdout
+    assert not (workdir / "INJECTED").exists()
+    assert not (workdir / "msd.xvg").exists()

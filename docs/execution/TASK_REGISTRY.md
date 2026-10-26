@@ -4,7 +4,7 @@
 
 | task_id | scope | owner | status | level | reading / acceptance |
 |---|---|---|---|---|---|
-| TASK-0311 | 已有轨迹MSD默认分析、显式滞后/拟合方法、来源版本与科研图/报告/恢复 | codex | in_progress | L2_capability_slice | readiness/TASK-0311.md; TASK-0311_EXECUTION_DESIGN.md; TEST-0912 / INIT-0419 checkpoint; remote2025+ E2E/restart pending; engine/workflow/scientific/gate/OSS/real-compute contracts; MD/campaign/ops AGENTS; official2025+ msd and2022.2 defects; domain/planner/engine/schema/identity/notes, packages/static/contracts, real source MSD + independent coordinate oracle + browser/report/restart |
+| TASK-0311 | 已有轨迹MSD默认分析、显式滞后/拟合方法、来源版本与科研图/报告/恢复 | codex | completed | L2_capability_slice | readiness/TASK-0311.md; archived execution design (external); TEST-0912 checkpoint / TEST-0913 / INIT-0420 completed; remote2025.4 workflow/collection/restart verified; engine/workflow/scientific/gate/OSS/real-compute contracts; MD/campaign/ops AGENTS; official2025+ msd and2022.2 defects; domain/planner/engine/schema/identity/notes, packages/static/contracts, real source MSD + independent coordinate oracle + browser/report/restart |
 
 
 ## TASK-0310 采样资格不再由帧数与重复数代替

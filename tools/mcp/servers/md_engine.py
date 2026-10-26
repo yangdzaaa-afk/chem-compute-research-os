@@ -103,6 +103,7 @@ def tools() -> list[ToolSpec]:
                     "job_id": {"type": "string"},
                     "module": {"type": "string"},
                     "executable": {"type": "string"},
+                    "runtime_prefix": {"type": "string", "minLength": 1},
                     "resources": {"type": "object"},
                     "artifact_names": {"type": "array", "items": {"type": "string"}},
                     "analysis_kind": {"type": "string", "enum": ["energy", "msd", "rdf"]},
@@ -446,8 +447,13 @@ def _gromacs_run_plan(arguments: JsonDict, *, run_id: str) -> tuple[JsonDict, li
     operation = str(arguments.get("operation") or "").strip().lower()
     target = normalize_remote_target(optional_string(arguments.get("target")))
     remote_workdir = optional_string(arguments.get("remote_workdir"))
-    module = optional_string(arguments.get("module")) or "GROMACS/2022"
-    executable = optional_string(arguments.get("executable")) or "gmx_mpi"
+    runtime_prefix = arguments.get("runtime_prefix")
+    module = optional_string(arguments.get("module")) or (
+        None if runtime_prefix is not None else "GROMACS/2022"
+    )
+    executable = optional_string(arguments.get("executable")) or (
+        "gmx" if runtime_prefix is not None else "gmx_mpi"
+    )
     requested_tpr_path = optional_string(arguments.get("tpr_path"))
     tpr_path = requested_tpr_path or "md.tpr"
     deffnm = optional_string(arguments.get("deffnm")) or "md"
@@ -470,7 +476,25 @@ def _gromacs_run_plan(arguments: JsonDict, *, run_id: str) -> tuple[JsonDict, li
         path_blocker = remote_read_path_blocker(remote_workdir)
         if path_blocker:
             blockers.append(path_blocker)
-    if not _SAFE_MODULE_RE.fullmatch(module):
+    if runtime_prefix is not None:
+        if operation != "analyze":
+            blockers.append("gromacs_runtime_prefix_analysis_only")
+        if module:
+            blockers.append("gromacs_runtime_module_conflict")
+        if (
+            not isinstance(runtime_prefix, str)
+            or not runtime_prefix.startswith("/")
+            or runtime_prefix != runtime_prefix.strip()
+            or _remote_path_has_control_characters(runtime_prefix)
+            or ".." in runtime_prefix.split("/")
+            or "\\" in runtime_prefix
+        ):
+            blockers.append("gromacs_runtime_prefix_invalid")
+        else:
+            path_blocker = remote_read_path_blocker(runtime_prefix, remote_root=REMOTE_PROJECT_ROOT)
+            if path_blocker:
+                blockers.append(path_blocker)
+    if module and not _SAFE_MODULE_RE.fullmatch(module):
         blockers.append("gromacs_module_invalid")
     if not _SAFE_BASENAME_RE.fullmatch(executable):
         blockers.append("gromacs_executable_invalid")
@@ -571,6 +595,7 @@ def _gromacs_run_plan(arguments: JsonDict, *, run_id: str) -> tuple[JsonDict, li
         "job_name": job_name,
         "module": module,
         "executable": executable,
+        **({"runtime_prefix": runtime_prefix} if runtime_prefix is not None else {}),
         "resources": resource_plan,
         "artifact_names": artifact_names,
         "job_id": job_id,
@@ -1105,6 +1130,11 @@ def _gromacs_analyze(arguments: JsonDict, *, plan: JsonDict, run_id: str) -> Jso
         "parser_parameters": {
             "analysis_kind": analysis_kind,
             "selection": plan.get("analysis_selection"),
+            **(
+                {"runtime_prefix": plan["runtime_prefix"], "executable": plan["executable"]}
+                if plan.get("runtime_prefix")
+                else {}
+            ),
             "input_files": {
                 role: posixpath.relpath(str(path), str(plan["remote_workdir"]))
                 for role, path in {
@@ -1178,8 +1208,23 @@ def _gromacs_analysis_command(plan: JsonDict) -> str:
         f"test -s {quote_linux(source)}",
         f"test ! -e {quote_linux(output)}",
         f"test ! -L {quote_linux(output)}",
-        f"module load {plan['module']}",
     ]
+    if plan.get("runtime_prefix"):
+        lines.extend(
+            [
+                f"resolved_runtime=$(readlink -f -- {quote_linux(plan['runtime_prefix'])})",
+                'test -d "$resolved_runtime"',
+                'case "$resolved_runtime" in "$resolved_root"|"$resolved_root"/*) ;; *) exit 64 ;; esac',
+                'resolved_bin=$(readlink -f -- "$resolved_runtime/bin")',
+                'case "$resolved_bin" in "$resolved_runtime"/*) ;; *) exit 64 ;; esac',
+                f'resolved_executable=$(readlink -f -- "$resolved_bin"/{executable})',
+                'case "$resolved_executable" in "$resolved_runtime"/*) ;; *) exit 64 ;; esac',
+                'test -f "$resolved_executable" && test -x "$resolved_executable"',
+            ]
+        )
+        executable = '"$resolved_executable"'
+    else:
+        lines.append(f"module load {plan['module']}")
     if analysis_kind == "msd":
         lines.extend(
             [

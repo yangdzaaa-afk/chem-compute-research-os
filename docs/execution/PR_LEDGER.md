@@ -1,5 +1,12 @@
 # PR Ledger
 
+## INIT-0420 / TASK-0311 / 2026-10-27 — 受限既有 MSD 分析闭环
+
+| id | scope | validation | limits |
+|---|---|---|---|
+| INIT-0420 | 项目内私有运行环境安全选择、实际稳定新版远端MSD/收回/固定图/报告/新进程防重；完成INIT-0419未完验收 | TEST-0913: 1108通过/2服务跳过/15未选，静态/契约通过；真实2025.4单分析、7点独立oracle最大差4.22e-11nm²、浏览器和重启无副作用 | 只静态原子3D及显式方法；不认定扩散线性区/科学采样/通用MD/生产，设计完成后外存删除 |
+
+
 ## INIT-0419 / TASK-0311 / 2026-10-27 — implementation checkpoint
 
 | id | scope | validation | limits |
