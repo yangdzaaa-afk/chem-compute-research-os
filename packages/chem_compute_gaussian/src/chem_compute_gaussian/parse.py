@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import re
-
 from chem_compute_core.contracts import (
     ArtifactReceipt,
     CanonicalExecutionContext,
@@ -23,11 +21,11 @@ from chem_compute_core.contracts import (
 )
 from pydantic import BaseModel, Field
 
+from chem_compute_gaussian.log_metadata import frequency_values, parse_log_metadata
 from chem_compute_gaussian.toolkit import parse_gaussian_text
 
 _GAUSSIAN_LOG_FIXTURE_PARSER_ID = "gaussian.log.fixture_parser.v1"
 _GAUSSIAN_LOG_FIXTURE_SCHEMA_VERSION = "gaussian.log.fixture_parser.v1"
-_NUMBER_PATTERN = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?"
 
 
 class GaussianParsedOutputPackage(BaseModel):
@@ -183,8 +181,8 @@ def _parser_quality_gate(
 
 def _parse_gaussian_log_text(text: str, *, source: str | None = None) -> dict[str, object]:
     lower = text.lower()
-    frequencies = _parse_frequency_values(text)
-    thermochemistry = _parse_thermochemistry(text)
+    frequencies = frequency_values(text)
+    metadata = parse_log_metadata(text)
     normal_termination = "normal termination of gaussian" in lower
     error_termination = "error termination" in lower
     return {
@@ -196,12 +194,10 @@ def _parse_gaussian_log_text(text: str, *, source: str | None = None) -> dict[st
             normal_termination=normal_termination,
             error_termination=error_termination,
         ),
-        "route_metadata": _parse_route_metadata(text),
+        **metadata,
         "frequency_count": len(frequencies),
         "frequencies_cm1": frequencies,
         "imaginary_frequency_count": sum(1 for value in frequencies if value < 0),
-        "thermochemistry": thermochemistry,
-        "thermochemistry_available": any(value is not None for value in thermochemistry.values()),
     }
 
 
@@ -215,53 +211,3 @@ def _termination_status(
     if normal_termination:
         return "normal"
     return "incomplete"
-
-
-def _parse_route_metadata(text: str) -> dict[str, object]:
-    route_lines = [line.strip() for line in text.splitlines() if line.strip().startswith("#")]
-    route_line = " ".join(route_lines)
-    tokens = route_line.lstrip("#").strip().split()
-    if tokens and tokens[0].lower() in {"p", "n", "t"}:
-        tokens = tokens[1:]
-    method = None
-    basis = None
-    job_keywords: list[str] = []
-    if tokens:
-        method_basis = tokens[0]
-        if "/" in method_basis:
-            method, basis = method_basis.split("/", 1)
-            job_keywords = tokens[1:]
-        else:
-            job_keywords = tokens
-    return {
-        "route_line": route_line,
-        "method": method,
-        "basis": basis,
-        "job_keywords": job_keywords,
-    }
-
-
-def _parse_frequency_values(text: str) -> list[float]:
-    frequencies: list[float] = []
-    for line in text.splitlines():
-        if "Frequencies --" in line:
-            frequencies.extend(float(item) for item in re.findall(_NUMBER_PATTERN, line))
-    return frequencies
-
-
-def _parse_thermochemistry(text: str) -> dict[str, float | None]:
-    patterns = {
-        "zero_point_correction_hartree": r"Zero-point correction",
-        "thermal_correction_energy_hartree": r"Thermal correction to Energy",
-        "thermal_correction_enthalpy_hartree": r"Thermal correction to Enthalpy",
-        "thermal_correction_gibbs_hartree": r"Thermal correction to Gibbs Free Energy",
-        "sum_electronic_zero_point_hartree": r"Sum of electronic and zero-point Energies",
-        "sum_electronic_thermal_energy_hartree": r"Sum of electronic and thermal Energies",
-        "sum_electronic_thermal_enthalpy_hartree": r"Sum of electronic and thermal Enthalpies",
-        "sum_electronic_thermal_gibbs_hartree": r"Sum of electronic and thermal Free Energies",
-    }
-    values: dict[str, float | None] = {}
-    for field_name, label in patterns.items():
-        match = re.search(rf"{label}\s*=\s*({_NUMBER_PATTERN})", text, re.I)
-        values[field_name] = float(match.group(1)) if match else None
-    return values

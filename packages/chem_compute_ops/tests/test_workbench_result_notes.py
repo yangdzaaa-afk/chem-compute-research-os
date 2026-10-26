@@ -89,6 +89,74 @@ def test_gaussian_contradictory_termination_is_review_even_without_warning_codes
     assert "异常终止" in " ".join(note(payload)["findings"])
 
 
+def test_gaussian_notes_show_observed_conditions_without_replacing_scf_energy(tmp_path):
+    payload = record(
+        tmp_path,
+        "gaussian",
+        {
+            "normal_termination": True,
+            "optimization_completed": True,
+            "last_scf_energy_hartree": -1.1175058852,
+            "route_metadata": {
+                "method": "RHF",
+                "basis": "STO-3G",
+                "route_line": "#p RHF/STO-3G Freq",
+            },
+            "route_history": [{"job_keywords": ["Opt", "Freq"]}],
+            "charge": 0,
+            "multiplicity": 1,
+            "frequency_count": 1,
+            "thermochemistry_requested": True,
+            "conditions": {"temperature_kelvin": 298.15, "pressure_atm": 1.0},
+            "thermochemistry": {
+                "zero_point_correction_hartree": 0.012487,
+                "sum_electronic_thermal_gibbs_hartree": -1.116427,
+            },
+        },
+    )
+    result = note(payload)
+    text = " ".join(result["findings"])
+    for expected in [
+        "RHF/STO-3G",
+        "电荷: 0",
+        "多重度: 1",
+        "结构优化",
+        "振动频率",
+        "298.15 K",
+        "1 atm",
+        "-1.116427",
+        "0.012487",
+        "Hartree",
+        "2/8",
+    ]:
+        assert expected in text
+    assert payload["figures"][0]["series"][0]["points"][0]["y"] == -1.1175058852
+    assert payload["qualification_ceiling"] == "not_qualified"
+    assert "仍需" in result["use_limit"]
+
+
+def test_gaussian_single_point_and_unsafe_metadata_notes(tmp_path):
+    payload = record(
+        tmp_path,
+        "gaussian",
+        {
+            "normal_termination": True,
+            "route_metadata": {
+                "method": "<script>bad()</script>",
+                "basis": "/private/secret",
+                "route_line": "# SP",
+            },
+            "thermochemistry_requested": False,
+            "conditions": {"temperature_kelvin": float("inf")},
+            "thermochemistry": {},
+        },
+    )
+    text = " ".join(note(payload)["findings"])
+    assert "单点" in text
+    assert "secret" not in text and "script" not in text and "inf" not in text
+    assert note(payload)["state"] == "observed"
+
+
 def test_missing_analysis_or_just_small_force_cannot_imply_convergence(tmp_path):
     assert note(record(tmp_path))["state"] == "missing"
     result = note(record(tmp_path, analysis={"energy_ev": -1, "max_force_ev_per_ang": 0.001}))

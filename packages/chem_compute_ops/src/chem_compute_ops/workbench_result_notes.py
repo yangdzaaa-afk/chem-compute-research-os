@@ -1,6 +1,8 @@
 """Read-only wording over existing engine observations; never a scientific gate."""
 
+import re
 from collections.abc import Mapping, Sequence
+from math import isfinite
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -57,6 +59,7 @@ _MESSAGES = {
     "gaussian_failure_marker": ("review", "输出包含需要核查的错误诊断"),
     "gaussian_parser_warning": ("review", "解析器报告部分输出需要核查"),
     "gaussian_thermochemistry_unavailable": ("review", "尚未得到热化学校正数据"),
+    "gaussian_thermochemistry_incomplete": ("review", "热化学数据尚不完整, 缺项保持空缺"),
     "gaussian_route_metadata_missing": ("review", "方法和计算任务说明尚不完整"),
     "imaginary_frequencies": ("review", "检测到虚频, 需结合稳定态或过渡态目的判断"),
 }
@@ -258,6 +261,7 @@ def build_result_note(
             else "结合任务类型检查电子与几何收敛、最终结构及参考态, 再决定后续分析。"
         )
     elif engine == "gaussian":
+        findings.extend(_gaussian_observed_conditions(data))
         if data.get("normal_termination") is True:
             findings.append("输出包含正常终止标记; 方法、优化和频率检查仍需分别核对。")
         else:
@@ -304,3 +308,95 @@ def build_result_note(
         source_id=source_id,
         recorded_at=recorded_at,
     )
+
+
+def _gaussian_observed_conditions(data: Mapping[str, Any]) -> list[str]:
+    """Show finite structured facts and fixed labels, never arbitrary route/log text."""
+    findings: list[str] = []
+    route = data.get("route_metadata")
+    route = route if isinstance(route, Mapping) else {}
+    pair = [route.get(key) for key in ("method", "basis")]
+    if all(
+        isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9+*(),._-]{1,96}", value)
+        for value in pair
+    ):
+        findings.append(f"日志记录的方法/基组: {pair[0]}/{pair[1]}。")
+    charge, multiplicity = data.get("charge"), data.get("multiplicity")
+    if all(
+        isinstance(value, int) and not isinstance(value, bool) for value in (charge, multiplicity)
+    ):
+        findings.append(f"日志记录的电荷: {charge}; 自旋多重度: {multiplicity}。")
+    history = data.get("route_history")
+    history = history if isinstance(history, list) else [route]
+    kinds: list[str] = []
+    for item in history[-64:]:
+        keywords = item.get("job_keywords") if isinstance(item, Mapping) else None
+        if not isinstance(keywords, list):
+            continue
+        for token in keywords:
+            if not isinstance(token, str):
+                continue
+            key = re.split(r"[=(]", token.lower(), maxsplit=1)[0]
+            label = {"opt": "结构优化", "freq": "振动频率", "sp": "单点能", "irc": "反应路径"}.get(
+                key
+            )
+            if label and label not in kinds:
+                kinds.append(label)
+    if kinds:
+        findings.append("已记录的计算内容: " + "、".join(kinds) + "。")
+    if data.get("optimization_completed") is True:
+        findings.append("日志出现优化完成标记; 最终几何及驻点性质仍需核查。")
+    count = data.get("frequency_count")
+    if isinstance(count, int) and not isinstance(count, bool) and count > 0:
+        findings.append(f"已读取 {count} 个频率值; 频率数量和振动模式需结合体系核查。")
+    conditions = data.get("conditions")
+    conditions = conditions if isinstance(conditions, Mapping) else {}
+    values = []
+    for field, label, unit in (
+        ("temperature_kelvin", "温度", "K"),
+        ("pressure_atm", "压力", "atm"),
+    ):
+        value = conditions.get(field)
+        if _finite_observation(value):
+            values.append(f"{label} {value:g} {unit}")
+    if values:
+        findings.append("日志热化学条件: " + "; ".join(values) + "。")
+    thermal = data.get("thermochemistry")
+    thermal = thermal if isinstance(thermal, Mapping) else {}
+    for fields in (
+        (
+            ("zero_point_correction_hartree", "零点校正"),
+            ("thermal_correction_energy_hartree", "内能热校正"),
+            ("thermal_correction_enthalpy_hartree", "焓热校正"),
+            ("thermal_correction_gibbs_hartree", "Gibbs 自由能热校正"),
+        ),
+        (
+            ("sum_electronic_zero_point_hartree", "电子能加零点能"),
+            ("sum_electronic_thermal_energy_hartree", "电子能加热内能"),
+            ("sum_electronic_thermal_enthalpy_hartree", "电子能加热焓"),
+            ("sum_electronic_thermal_gibbs_hartree", "电子能加热 Gibbs 自由能"),
+        ),
+    ):
+        items = [
+            f"{label} {thermal[key]:.6f}"
+            for key, label in fields
+            if _finite_observation(thermal.get(key))
+        ]
+        if items:
+            findings.append("; ".join(items) + " (Hartree)。")
+    if data.get("thermochemistry_requested"):
+        available = sum(_finite_observation(value) for value in thermal.values())
+        findings.append(
+            f"当前阶段已读取热化学字段 {available}/8; 缺项不填零, 标准态和校正方案仍需核查。"
+        )
+        if not values:
+            findings.append("日志尚未提供可读取的热化学温压条件。")
+    elif not any(_finite_observation(value) for value in thermal.values()) and route.get(
+        "route_line"
+    ):
+        findings.append("当前阶段未请求频率热化学计算; 没有热化学校正不作为单点任务失败依据。")
+    return findings
+
+
+def _finite_observation(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and isfinite(value)

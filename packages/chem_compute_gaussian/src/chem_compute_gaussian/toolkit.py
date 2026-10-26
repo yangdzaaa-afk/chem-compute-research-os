@@ -15,6 +15,13 @@ from chem_compute_gaussian.family_evidence import (
     extract_family_evidence,
     family_blockers,
 )
+from chem_compute_gaussian.log_metadata import (
+    NUMBER_PATTERN,
+    GaussianMetadataScanner,
+    finite_number,
+    frequency_values,
+    parse_log_metadata,
+)
 
 JsonDict = dict[str, Any]
 
@@ -300,11 +307,9 @@ def audit_charge_multiplicity(arguments: JsonDict) -> JsonDict:
 
 def parse_gaussian_text(text: str, *, source: str | None = None) -> JsonDict:
     lower = text.lower()
-    scf_matches = re.findall(r"SCF Done:\s+E\([^)]+\)\s+=\s+([+-]?\d+(?:\.\d+)?)", text)
-    freq_values: list[float] = []
-    for line in text.splitlines():
-        if "Frequencies --" in line:
-            freq_values.extend(float(item) for item in re.findall(r"[+-]?\d+(?:\.\d+)?", line))
+    scf_matches = re.findall(rf"SCF Done:\s+E\([^)]+\)\s+=\s+({NUMBER_PATTERN})(?=\s|$)", text)
+    scf_values = [finite_number(value) for value in scf_matches]
+    freq_values = frequency_values(text)
     errors = classify_error_text(text)
     failure_context = gaussian_failure_context(text)
     spin_diagnostics = parse_spin_diagnostics(text)
@@ -316,7 +321,7 @@ def parse_gaussian_text(text: str, *, source: str | None = None) -> JsonDict:
         "source": source,
         "normal_termination": normal_termination,
         "error_termination": error_termination,
-        "last_scf_energy_hartree": float(scf_matches[-1]) if scf_matches else None,
+        "last_scf_energy_hartree": scf_values[-1] if scf_values else None,
         "scf_energy_count": len(scf_matches),
         "frequency_count": len(freq_values),
         "frequencies_cm1": freq_values[-12:],
@@ -327,9 +332,7 @@ def parse_gaussian_text(text: str, *, source: str | None = None) -> JsonDict:
         "failure_class": errors["failure_class"],
         "spin_diagnostics": spin_diagnostics,
         "job_type": infer_gaussian_job_type(lower),
-        "route": next(
-            (line.strip() for line in text.splitlines() if line.lstrip().startswith("#")), None
-        ),
+        **parse_log_metadata(text),
         "wavefunction_stability": parse_wavefunction_stability(lower),
         "family_evidence": extract_family_evidence(text),
         **failure_context,
@@ -344,26 +347,10 @@ def parse_gaussian_file(arguments: JsonDict, *, kind: str = "generic") -> JsonDi
         raise ValueError("max_bytes must be at least 128")
     parsed = parse_gaussian_text("", source=str(path))
     family_scanner = FamilyEvidenceScanner()
-    route_lines: list[str] = []
-    collecting_route = False
+    metadata_scanner = GaussianMetadataScanner()
 
     def consume(text: str) -> None:
-        nonlocal collecting_route
-        for line in text.splitlines():
-            stripped = line.strip()
-            if stripped.startswith("#"):
-                route_lines.clear()
-                route_lines.append(stripped)
-                collecting_route = True
-            elif collecting_route:
-                if not stripped or set(stripped) <= {"-"}:
-                    collecting_route = False
-                elif sum(map(len, route_lines)) + len(stripped) < 16_384:
-                    route_lines.append(stripped)
-                else:
-                    raise ValueError("gaussian_route_metadata_exceeds_limit")
-        if route_lines:
-            parsed["route"] = " ".join(route_lines)
+        metadata_scanner.consume(text)
         part = parse_gaussian_text(text, source=str(path))
         for key in (
             "normal_termination",
@@ -380,7 +367,16 @@ def parse_gaussian_file(arguments: JsonDict, *, kind: str = "generic") -> JsonDi
         parsed["error_markers"] = sorted(set(parsed["error_markers"] + part["error_markers"]))
         if part["failure_class"] != "none":
             parsed["failure_class"] = part["failure_class"]
-        for key in ("job_type", "failure_stage", "link", "offending_token", "suggested_fix"):
+        priorities = {None: 0, "optimization": 1, "frequency": 2, "stability": 3}
+        if priorities[part["job_type"]] > priorities[parsed["job_type"]]:
+            parsed["job_type"] = part["job_type"]
+        for key in (
+            "failure_stage",
+            "failure_link",
+            "error_link",
+            "offending_token",
+            "suggested_fix",
+        ):
             if part.get(key) is not None:
                 parsed[key] = part[key]
         if part["spin_diagnostics"].get("available"):
@@ -390,6 +386,7 @@ def parse_gaussian_file(arguments: JsonDict, *, kind: str = "generic") -> JsonDi
         family_scanner.consume(text)
 
     parsed.update(scan_text_log(path, consume, buffer_bytes=limit))
+    parsed.update(metadata_scanner.result())
     parsed["family_evidence"] = family_scanner.result()
     cclib_data = (
         parse_with_cclib_bridge(path, arguments) if arguments.get("use_cclib", True) else {}

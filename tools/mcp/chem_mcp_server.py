@@ -3653,6 +3653,7 @@ _PROJECT_SCIENTIFIC_WARNING_CODES = frozenset(
         "gaussian_failure_marker",
         "gaussian_imaginary_frequencies",
         "gaussian_thermochemistry_unavailable",
+        "gaussian_thermochemistry_incomplete",
         "gaussian_route_metadata_missing",
         "gaussian_parser_warning",
         "vasp_output_incomplete",
@@ -7938,10 +7939,16 @@ def _project_facade_gaussian_analysis_result(
     if int(parsed.get("imaginary_frequency_count") or 0) > 0:
         warnings.append("imaginary_frequencies")
     thermochemistry = parsed.get("thermochemistry")
-    if isinstance(thermochemistry, dict) and not any(
-        value is not None for value in thermochemistry.values()
-    ):
-        warnings.append("gaussian_thermochemistry_unavailable")
+    if parsed.get("thermochemistry_requested"):
+        thermal_count = (
+            sum(value is not None for value in thermochemistry.values())
+            if isinstance(thermochemistry, dict)
+            else 0
+        )
+        if thermal_count == 0:
+            warnings.append("gaussian_thermochemistry_unavailable")
+        elif thermal_count < 8:
+            warnings.append("gaussian_thermochemistry_incomplete")
     route_metadata = parsed.get("route_metadata")
     if not isinstance(route_metadata, dict) or not optional_string(
         route_metadata.get("route_line")

@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+### TASK-0298 — Gaussian observed method and thermochemistry
+
+Search (2026-10-27): `cclib Gaussian parser metadata keywords temperature pressure enthalpy freeenergy gaussianparser github`. Read official https://cclib.github.io/data.html and https://cclib.github.io/data_notes.html#metadata ; cclib documents Hartree/particle thermal enthalpy/free energy and one keyword string per discovered Gaussian job, with incomplete cross-parser metadata coverage. Existing cclib1.8.1 (BSD-3-Clause, installed package metadata checked) is the independent retained-log oracle. Reuse current Gaussian extraction fields and core bounded stream scanner, consolidating fixture/daily metadata into one engine helper. Keep exact observed route/units and bounded route history; do not depend on optional cclib to make core fields available or add another parser/runtime. No copied upstream source, new dependency, legacy inspection, scientific default or qualification change. Validate stream/text/fixture equivalence, stage resets/partial outputs, real SP/opt-freq logs, existing output-identity projection and report.
+
+Validated by TEST-0899: shared parsing/daily/notes645 passes, retained real logs checked independently against cclib1.8.1 and original printed quantities, workbench/report browser checks. No new framework or production dependency.
+
 ### TASK-0297 — per-material quantum task configuration
 
 Search (2026-10-27): `atomate2 update_user_incar_settings name_filter deepcopy jobflow jobs configuration`. Read official https://materialsproject.github.io/atomate2/reference/atomate2.vasp.powerups.update_user_incar_settings.html : match selected jobs/makers, update requested settings and return a deep copy. Existing per-stage project tool calls, MD resource edges, plan persistence and task authority already provide execution primitives; add exact per-material configuration over them. Atomate2 (BSD-3-Clause) is a behavior reference, no source copying or dependency adoption. Installing a second workflow framework would duplicate the existing state and submission authority. No legacy source inspection. Verify input-key/scope/path conflicts, independent copies, public schemas, bounded concurrency, failed-branch/new-process recovery and source Gaussian live batch. No scientific-default changes or promotion.

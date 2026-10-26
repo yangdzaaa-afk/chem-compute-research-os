@@ -67,6 +67,57 @@ def test_daily_analysis_public_dispatch_accepts_minimal_real_outputs(project, en
     assert not outcome["payload"]["blockers"], outcome
 
 
+@pytest.mark.parametrize("kind", ["sp", "freq", "partial"])
+def test_gaussian_daily_observations_are_hash_bound_and_task_appropriate(project, kind):
+    server, args, _ = project
+    root = Path(args["project_root"])
+    output = root / "observed.log"
+    if kind == "freq":
+        fixture = (
+            Path(__file__).parents[2]
+            / "chem_compute_gaussian/tests/fixtures/gaussian_opt_freq_thermo_realistic.txt"
+        )
+        text = fixture.read_text()
+    else:
+        text = (
+            f"#p HF/STO-3G {'SP' if kind == 'sp' else 'Freq'}\n-----\n"
+            "Charge = 0 Multiplicity = 1\nSCF Done: E(RHF) = -1.117 A.U.\n"
+            + (
+                "Zero-point correction= 0.012\nError termination\n"
+                if kind == "partial"
+                else "Normal termination of Gaussian 16\n"
+            )
+        )
+    output.write_text(text)
+    outcome = server.invoke_mcp_tool(
+        "compute",
+        "chem_compute_project_analyze",
+        server.build_tools("compute"),
+        {
+            "project_root": str(root),
+            "task_id": "observed",
+            "engine": "gaussian",
+            "backend": "local",
+            "execute": True,
+            "log_path": str(output),
+        },
+        execution_mode="assist",
+    )
+    payload = outcome["payload"]
+    assert payload["status"] == "ok", outcome
+    analysis = payload["analysis_result"]
+    assert payload["output_identity"]["observed.log"]["sha256"]
+    assert "gaussian_route_metadata_missing" not in payload["scientific_warnings"]
+    assert "gaussian_thermochemistry_unavailable" not in payload["scientific_warnings"]
+    if kind == "freq":
+        assert analysis["route_metadata"]["method"] == "B3LYP"
+        assert analysis["thermochemistry"]["sum_electronic_thermal_gibbs_hartree"] == -76.396544
+    elif kind == "partial":
+        assert "gaussian_error_termination" in payload["scientific_warnings"]
+        assert "gaussian_thermochemistry_incomplete" in payload["scientific_warnings"]
+    assert payload["analysis_feedback"]["publication_ready"] is False
+
+
 @pytest.mark.parametrize(
     "engine,action",
     [("vasp", "submit_canonical_vasp_task"), ("gaussian", "submit_canonical_slurm")],

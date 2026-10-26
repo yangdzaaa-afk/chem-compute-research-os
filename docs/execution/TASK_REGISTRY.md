@@ -1,5 +1,13 @@
 # Task Registry
 
+## TASK-0298 Gaussian实际计算条件与热化学观察
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0298 | 统一日志元数据与热化学提取，接通日常分析及工作台/报告的实际方法、条件和缺项说明 | codex | completed | L2_capability_slice | readiness/TASK-0298.md; scientific/data/OSS contracts; Gaussian/ops AGENTS; shared parser and daily/notes tests; real archived SP/opt-freq replay with oracle/browser; package/static/contracts |
+
+- 验收：TEST-0899；645项通过/5专用服务配置跳过，17历史断言在独立HEAD源码同样失败并保留。真实SP/opt-freq归档日志与cclib、工作台/报告核对，触及静态/契约通过；科学及总目标开放。临时设计登记后删除。
+
 ## TASK-0297 独立量化子任务的配置与资源等待
 
 | Task ID | Objective | Owner | Status | Level | Required reading and verification |
