@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import copy
 import json
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from hashlib import sha256
@@ -21,9 +23,7 @@ from chem_compute_lit import SourceQualityGate, SourceRoutePackage
 RESEARCH_INPUT_PROVENANCE_CONTRACT_VERSION: Final = (
     "chem_compute_campaign.research_input_provenance.v1"
 )
-SCIENTIFIC_DECISION_CONTRACT_VERSION: Final = (
-    "chem_compute_campaign.scientific_decision.v1"
-)
+SCIENTIFIC_DECISION_CONTRACT_VERSION: Final = "chem_compute_campaign.scientific_decision.v1"
 _FORBIDDEN_RESEARCH_QUESTION_OUTPUTS: Final = [
     "TaskGraphModel",
     "final_domain_input",
@@ -159,17 +159,13 @@ _RESEARCH_DECISION_FIELD_BRIDGES: Final[dict[str, str]] = {
     "WorkflowScoreMatrix.score_matrix_id": "WorkflowScoreMatrix.workflow_score_matrix_id",
     "WorkflowScoreMatrix.candidate_refs": "WorkflowScoreRecord.workflow_ref",
     "WorkflowScoreMatrix.dimension_scores": "WorkflowScoreRecord.score_breakdown",
-    "WorkflowScoreMatrix.human_review_required": (
-        "WorkflowScoreRecord.human_review_required"
-    ),
+    "WorkflowScoreMatrix.human_review_required": ("WorkflowScoreRecord.human_review_required"),
     "WorkflowScoreMatrix.rationale": "WorkflowScoreRecord.rationale",
     "MethodDecision.selected_method_profile": "MethodDecision.method_profile_ref",
     "MethodDecision.rationale_refs": "MethodDecision.method_source_refs",
     "ModelingDecision.assumptions": "ModelingDecision.modeling_assumptions",
 }
-_RESEARCH_DECISION_PROVENANCE_LINK_GAPS: Final = (
-    "SelectedWorkflowDecision.rationale_refs",
-)
+_RESEARCH_DECISION_PROVENANCE_LINK_GAPS: Final = ("SelectedWorkflowDecision.rationale_refs",)
 _RESEARCH_DECISION_TASKGRAPH_INPUT_GAPS: Final = (
     "TaskGraph.domain_node_requires_method_modeling_parameter_decision_refs",
     "TaskGraph.preflight_gate_requires_approval_request_refs",
@@ -601,9 +597,7 @@ class ParameterDecisionSetModel(BaseModel):
             default_profile_ref = source_record.get("default_profile_ref")
             if default_profile_ref is not None:
                 if not isinstance(default_profile_ref, str):
-                    raise ValueError(
-                        f"default_profile_ref for {parameter_ref} must be a string"
-                    )
+                    raise ValueError(f"default_profile_ref for {parameter_ref} must be a string")
                 _require_versioned_ref(
                     default_profile_ref,
                     f"default_profile_ref for {parameter_ref}",
@@ -664,8 +658,7 @@ class MethodModelingParameterDecisionModel(BaseModel):
         if self.parameter_decision_set.selected_workflow_type != self.selected_workflow_type:
             raise ValueError("parameter decision type must match selected workflow")
         approval_required = (
-            self.method_decision.approval_required
-            or self.parameter_decision_set.requires_approval
+            self.method_decision.approval_required or self.parameter_decision_set.requires_approval
         )
         expected_block_reasons = []
         if self.modeling_decision.unresolved_choices:
@@ -778,16 +771,12 @@ class ResearchDecisionPackageModel(BaseModel):
             ):
                 raise ValueError("fallback_plan_ref must be included in recovery_refs")
             if self.evidence_binding_sha256 != _evidence_bound_package_sha256(self):
-                raise ValueError(
-                    "evidence_binding_sha256 does not match ResearchDecisionPackage"
-                )
+                raise ValueError("evidence_binding_sha256 does not match ResearchDecisionPackage")
         uncaptured_source_refs = sorted(
             set(self.decision_source_refs) - set(self.captured_source_refs)
         )
         if uncaptured_source_refs:
-            raise ValueError(
-                "uncaptured source refs: " + ", ".join(uncaptured_source_refs)
-            )
+            raise ValueError("uncaptured source refs: " + ", ".join(uncaptured_source_refs))
         _require_non_empty(self.qualification_ceiling, "qualification_ceiling")
         if self.execution_approved:
             raise ValueError("ResearchDecisionPackage cannot approve execution")
@@ -797,13 +786,8 @@ class ResearchDecisionPackageModel(BaseModel):
             raise ValueError("ResearchDecisionPackage cannot claim TaskGraph success")
         if "WorkflowGraph" in self.allowed_outputs:
             raise ValueError("ResearchDecisionPackage cannot emit metadata-losing WorkflowGraph")
-        if (
-            "ResearchDecisionTaskGraphModel" in self.allowed_outputs
-            and not binding_fields_present
-        ):
-            raise ValueError(
-                "ResearchDecisionTaskGraphModel requires an evidence-bound package"
-            )
+        if "ResearchDecisionTaskGraphModel" in self.allowed_outputs and not binding_fields_present:
+            raise ValueError("ResearchDecisionTaskGraphModel requires an evidence-bound package")
         return self
 
 
@@ -911,9 +895,7 @@ class ResearchDecisionContractAuditStatus(BaseModel):
     def _validate_audit_status(self) -> ResearchDecisionContractAuditStatus:
         _require_non_empty_list(self.source_anchors, "source_anchors")
         _require_non_empty_list(self.findings, "findings")
-        _require_non_empty_list(
-            self.implemented_decision_fields, "implemented_decision_fields"
-        )
+        _require_non_empty_list(self.implemented_decision_fields, "implemented_decision_fields")
         return self
 
 
@@ -1081,7 +1063,7 @@ def generate_candidate_workflows(
             forbidden_outputs=context.forbidden_outputs,
         )
 
-    route_specs = _route_specs_for_question(question)
+    route_specs = route_specs_for_question(question)
     if requested_route_types:
         route_specs = [
             route_spec
@@ -1131,9 +1113,7 @@ def score_candidate_workflows(request: Mapping[str, Any]) -> WorkflowScoreMatrix
     workflow_set = request.get("candidate_workflow_set")
     if not isinstance(workflow_set, CandidateWorkflowSetModel):
         raise ValueError("candidate_workflow_set must be a CandidateWorkflowSetModel")
-    workflow_set = CandidateWorkflowSetModel.model_validate(
-        workflow_set.model_dump(mode="python")
-    )
+    workflow_set = CandidateWorkflowSetModel.model_validate(workflow_set.model_dump(mode="python"))
     _validate_candidate_scoring_provenance(
         question=question,
         context=context,
@@ -1212,9 +1192,7 @@ def select_method_and_parameters(
     workflow_set = request.get("candidate_workflow_set")
     if not isinstance(workflow_set, CandidateWorkflowSetModel):
         raise ValueError("candidate_workflow_set must be a CandidateWorkflowSetModel")
-    workflow_set = CandidateWorkflowSetModel.model_validate(
-        workflow_set.model_dump(mode="python")
-    )
+    workflow_set = CandidateWorkflowSetModel.model_validate(workflow_set.model_dump(mode="python"))
     selected_workflow = request.get("selected_workflow_decision")
     if not isinstance(selected_workflow, SelectedWorkflowDecisionModel):
         raise ValueError("selected_workflow_decision must be a SelectedWorkflowDecisionModel")
@@ -1224,9 +1202,7 @@ def select_method_and_parameters(
     method_decision = request.get("method_decision")
     if not isinstance(method_decision, MethodDecisionModel):
         raise ValueError("method_decision must be a MethodDecisionModel")
-    method_decision = MethodDecisionModel.model_validate(
-        method_decision.model_dump(mode="python")
-    )
+    method_decision = MethodDecisionModel.model_validate(method_decision.model_dump(mode="python"))
     modeling_decision = request.get("modeling_decision")
     if not isinstance(modeling_decision, ModelingDecisionModel):
         raise ValueError("modeling_decision must be a ModelingDecisionModel")
@@ -1258,9 +1234,7 @@ def select_method_and_parameters(
     ]
     if method_decision.rejected_method_profiles != expected_rejected_profiles:
         raise ValueError("method_decision must account for every rejected method profile")
-    expected_method_family = _method_family_for_profile_ref(
-        method_decision.method_profile_ref
-    )
+    expected_method_family = _method_family_for_profile_ref(method_decision.method_profile_ref)
     if method_decision.method_family != expected_method_family:
         raise ValueError("method_family must match selected method profile")
     method_evidence_refs = set(_source_refs_from_records(context.method_evidence))
@@ -1427,8 +1401,7 @@ def bind_research_decision_evidence(
             binding_id=f"evidence-binding.{package.research_decision_package_id}",
             research_decision_package_ref=package.research_decision_package_id,
             source_route_refs=[
-                route_package.source_route_package_id
-                for route_package in source_route_packages
+                route_package.source_route_package_id for route_package in source_route_packages
             ],
             captured_source_refs=captured_source_refs,
             decision_source_refs=decision_source_refs,
@@ -1456,11 +1429,7 @@ def bind_research_decision_evidence(
         }
     )
     payload["evidence_binding_sha256"] = _canonical_sha256(
-        {
-            key: value
-            for key, value in payload.items()
-            if key != "evidence_binding_sha256"
-        }
+        {key: value for key, value in payload.items() if key != "evidence_binding_sha256"}
     )
     return ResearchDecisionPackageModel(**payload)
 
@@ -1542,62 +1511,208 @@ class _GoalClassification:
 
 
 def _classify_goal(user_goal_text: str) -> _GoalClassification:
-    goal = user_goal_text.lower()
-    if any(token in goal for token in ("adsorption", "adsorb", "吸附", "吸附能")):
-        return _GoalClassification(
-            research_task_kind="surface_adsorption",
-            normalized_question="surface_adsorption question: adsorption energy and site comparison",
-            target_system={"system_class": "surface"},
-            target_properties=["adsorption_energy", "adsorption_sites"],
-        )
-    if any(token in goal for token in ("diffusion", "barrier", "扩散", "迁移势垒")):
-        return _GoalClassification(
-            research_task_kind="diffusion",
-            normalized_question="diffusion question: migration barrier estimation",
-            target_system={"system_class": "solid_state"},
-            target_properties=["diffusion_barrier"],
-        )
-    if any(
-        token in goal
-        for token in ("thermochemistry", "reaction energy", "formation", "热化学", "反应能")
-    ):
-        return _GoalClassification(
-            research_task_kind="thermochemistry",
-            normalized_question="thermochemistry question: reaction energy comparison",
-            target_system={"system_class": "molecular_or_reaction"},
-            target_properties=["reaction_energy"],
-        )
-    if any(token in goal for token in ("defect", "vacancy", "缺陷", "空位")):
-        return _GoalClassification(
-            research_task_kind="defect_stability",
-            normalized_question="defect_stability question: defect formation energy comparison",
-            target_system={"system_class": "defect"},
-            target_properties=["defect_formation_energy"],
-        )
-    if any(
-        token in goal
-        for token in (
-            "ml",
-            "machine learning",
-            "screen",
-            "surrogate",
-            "机器学习",
-            "筛选",
-            "代理模型",
-        )
-    ):
-        return _GoalClassification(
-            research_task_kind="ml_screening",
-            normalized_question="ml_screening question: candidate ranking before validation",
-            target_system={"system_class": "dataset_or_candidate_set"},
-            target_properties=["candidate_ranking"],
-        )
-    return _GoalClassification(
-        research_task_kind="ambiguous",
-        normalized_question="ambiguous question: clarification required before route planning",
-        target_system={"system_class": "unknown"},
-        target_properties=[],
+    """Recognize planning topics, without inferring final models or parameters.
+
+    Specific topics precede their generic parents. Latin terms are matched at word
+    boundaries so e.g. "dosage" and "circuit" cannot select DOS and IRC routes.
+    Multiple independent topics remain visible to the planning entry point.
+    """
+    goal = user_goal_text.casefold()
+    rules = (
+        (
+            "md_trajectory_analysis",
+            "molecular_dynamics_trajectory",
+            ("trajectory analysis", "rdf", "msd", "radial distribution", "轨迹分析", "径向分布"),
+            ("trajectory_statistics", "radial_distribution", "coordination_number"),
+        ),
+        (
+            "charged_defect",
+            "charged_defect",
+            (
+                "charged defect",
+                "charged defects",
+                "charged vacancy",
+                "带电缺陷",
+                "带电空位",
+                "缺陷电荷态",
+            ),
+            ("charged_defect_formation_energy", "charge_state_stability"),
+        ),
+        (
+            "transition_state_irc",
+            "molecular_or_reaction",
+            ("transition state", "transition-state", "irc", "过渡态", "内禀反应坐标"),
+            ("transition_state", "reaction_path", "imaginary_frequency"),
+        ),
+        (
+            "electronic_structure",
+            "periodic_solid",
+            (
+                "dos",
+                "pdos",
+                "density of states",
+                "band structure",
+                "electronic structure",
+                "能带",
+                "态密度",
+                "电子结构",
+            ),
+            ("density_of_states", "projected_density_of_states", "band_structure"),
+        ),
+        (
+            "phonon",
+            "periodic_solid",
+            ("phonon", "phonons", "声子"),
+            ("phonon_frequencies", "phonon_dispersion", "imaginary_modes"),
+        ),
+        (
+            "elastic",
+            "periodic_solid",
+            (
+                "elastic",
+                "elasticity",
+                "bulk modulus",
+                "shear modulus",
+                "弹性",
+                "杨氏模量",
+                "体积模量",
+                "剪切模量",
+            ),
+            ("elastic_tensor", "bulk_modulus", "shear_modulus"),
+        ),
+        (
+            "aimd",
+            "finite_temperature_system",
+            (
+                "aimd",
+                "ab initio molecular dynamics",
+                "first-principles molecular dynamics",
+                "从头算分子动力学",
+                "第一性原理分子动力学",
+            ),
+            ("finite_temperature_stability", "trajectory_observables"),
+        ),
+        (
+            "spectroscopy",
+            "molecular_or_periodic_system",
+            ("raman", "infrared", "ir spectrum", "红外", "拉曼"),
+            ("infrared_spectrum", "raman_activity", "mode_assignment"),
+        ),
+        (
+            "surface_coverage",
+            "surface",
+            ("surface coverage", "adsorbate coverage", "coverage-dependent", "覆盖度", "表面覆盖"),
+            ("coverage_dependent_energy", "site_occupancy"),
+        ),
+        (
+            "solvent_interface",
+            "solvated_or_interface",
+            (
+                "solvent",
+                "solvation",
+                "electrolyte interface",
+                "solid-liquid interface",
+                "溶剂",
+                "固液界面",
+                "电解液界面",
+            ),
+            ("solvation_effect", "interface_structure", "environment_dependent_energy"),
+        ),
+        (
+            "surface_adsorption",
+            "surface",
+            ("adsorption", "adsorb", "adsorbate", "吸附"),
+            ("adsorption_energy", "adsorption_sites"),
+        ),
+        (
+            "diffusion",
+            "solid_state",
+            ("diffusion", "migration barrier", "neb", "扩散", "迁移势垒"),
+            ("diffusion_barrier",),
+        ),
+        (
+            "defect_stability",
+            "defect",
+            ("defect", "defects", "vacancy", "vacancies", "缺陷", "空位"),
+            ("defect_formation_energy",),
+        ),
+        (
+            "thermochemistry",
+            "molecular_or_reaction",
+            (
+                "thermochemistry",
+                "reaction energy",
+                "formation energy",
+                "free energy",
+                "热化学",
+                "反应能",
+                "自由能",
+            ),
+            ("reaction_energy",),
+        ),
+        (
+            "ml_screening",
+            "dataset_or_candidate_set",
+            (
+                "ml",
+                "machine learning",
+                "screen",
+                "screening",
+                "surrogate",
+                "机器学习",
+                "筛选",
+                "代理模型",
+            ),
+            ("candidate_ranking",),
+        ),
+        (
+            "molecular_dynamics",
+            "finite_temperature_system",
+            ("molecular dynamics", "gromacs", "openmm", "lammps", "分子动力学"),
+            ("finite_temperature_stability", "trajectory_observables"),
+        ),
     )
+    matches = [
+        (kind, system_class, properties)
+        for kind, system_class, terms, properties in rules
+        if any(_goal_has_term(goal, term) for term in terms)
+    ]
+    kinds = {item[0] for item in matches}
+    # Keep the more specific route; do not infer an unrelated extra calculation.
+    suppressed: set[str] = set()
+    if "charged_defect" in kinds:
+        suppressed.update({"defect_stability", "thermochemistry"})
+    if "defect_stability" in kinds:
+        suppressed.add("thermochemistry")
+    if "surface_coverage" in kinds:
+        suppressed.add("surface_adsorption")
+    if "aimd" in kinds or "md_trajectory_analysis" in kinds:
+        suppressed.add("molecular_dynamics")
+    matches = [item for item in matches if item[0] not in suppressed]
+    if not matches:
+        return _GoalClassification(
+            research_task_kind="ambiguous",
+            normalized_question="ambiguous question: clarification required before route planning",
+            target_system={"system_class": "unknown"},
+            target_properties=[],
+        )
+    primary_kind, system_class, _ = matches[0]
+    properties = list(dict.fromkeys(prop for _, _, props in matches for prop in props))
+    return _GoalClassification(
+        research_task_kind=primary_kind,
+        normalized_question=f"{primary_kind} question: " + ", ".join(properties),
+        target_system={
+            "system_class": system_class,
+            "requested_task_kinds": [kind for kind, _, _ in matches],
+        },
+        target_properties=properties,
+    )
+
+
+def _goal_has_term(goal: str, term: str) -> bool:
+    if term.isascii():
+        return re.search(r"(?<![a-z0-9_])" + re.escape(term) + r"(?![a-z0-9_])", goal) is not None
+    return term in goal
 
 
 def _ambiguity_flags(classification: _GoalClassification) -> list[str]:
@@ -1836,6 +1951,502 @@ def _route_specs_for_question(question: ResearchQuestionModel) -> list[dict[str,
                 expected_evidence_level="cross_check_candidate",
             ),
         ]
+    if research_task_kind == "defect_stability":
+        return [
+            _route_spec(
+                workflow_type="vasp_defect_formation_energy",
+                modeling_assumptions=[
+                    "defect formation energy requires an explicit chemical-potential reference set",
+                    "supercell size, finite-size effects, and structural relaxation must be reviewed",
+                ],
+                method_profile_candidates=["method.vasp.defect_formation_energy.v1"],
+                parameter_decision_candidates=[
+                    "parameter.vasp.supercell",
+                    "parameter.vasp.chemical_potentials",
+                    "parameter.vasp.charge_state",
+                    "parameter.vasp.finite_size_correction",
+                ],
+                required_capabilities=[
+                    "capability.vasp.input_rendering",
+                    "capability.vasp.output_parsing",
+                    "capability.research.chemical_potential_binding",
+                ],
+                required_tools=["tool-audit:vasp", "tool-audit:pymatgen"],
+                required_authorizations=["authorization.vasp_compute"],
+                expected_artifacts=["defect_supercell_set", "formation_energy_table"],
+                expected_evidence_level="calculation_candidate",
+            ),
+            _route_spec(
+                workflow_type="defect_reference_state_review",
+                modeling_assumptions=[
+                    "reference phases and chemical potentials must be checked before ranking defects",
+                    "a review route cannot establish a formation energy by itself",
+                ],
+                method_profile_candidates=["method.literature.review.defect_references.v1"],
+                parameter_decision_candidates=["parameter.defect.reference_phase_set"],
+                required_capabilities=["capability.lit.source_route_and_quality"],
+                required_tools=["tool-audit:crossref", "tool-audit:openalex"],
+                required_authorizations=[],
+                expected_artifacts=["defect_reference_state_report"],
+                expected_evidence_level="background_or_method_reference",
+            ),
+        ]
+    if research_task_kind == "electronic_structure":
+        return [
+            _route_spec(
+                workflow_type="vasp_electronic_structure",
+                modeling_assumptions=[
+                    "electronic structure requires a converged geometry and a compatible k-point path",
+                    "DOS, PDOS, and band results depend on the selected reference geometry and smearing policy",
+                ],
+                method_profile_candidates=["method.vasp.electronic_structure.dos_pdos_band.v1"],
+                parameter_decision_candidates=[
+                    "parameter.vasp.kpoint_mesh",
+                    "parameter.vasp.band_path",
+                    "parameter.vasp.dos_projection",
+                    "parameter.vasp.smearing",
+                ],
+                required_capabilities=[
+                    "capability.vasp.input_rendering",
+                    "capability.vasp.electronic_structure_parsing",
+                ],
+                required_tools=["tool-audit:vasp", "tool-audit:pymatgen"],
+                required_authorizations=["authorization.vasp_compute"],
+                expected_artifacts=["dos_dataset", "pdos_dataset", "band_structure_dataset"],
+                expected_evidence_level="calculation_candidate",
+            ),
+            _route_spec(
+                workflow_type="electronic_structure_preview",
+                modeling_assumptions=[
+                    "preview checks geometry, reciprocal cell, and requested output channels before calculation"
+                ],
+                method_profile_candidates=["method.structure_preview.electronic_structure.v1"],
+                parameter_decision_candidates=[
+                    "parameter.preview.band_path",
+                    "parameter.preview.projection_channels",
+                ],
+                required_capabilities=["capability.structure.preview"],
+                required_tools=["tool-audit:ase", "tool-audit:pymatgen"],
+                required_authorizations=[],
+                expected_artifacts=["electronic_structure_preview"],
+                expected_evidence_level="engineering_preview",
+            ),
+        ]
+    if research_task_kind == "phonon":
+        return [
+            _route_spec(
+                workflow_type="vasp_phonon",
+                modeling_assumptions=[
+                    "phonon stability requires a converged reference structure and force-constant calculation"
+                ],
+                method_profile_candidates=["method.vasp.phonon.dispersion.v1"],
+                parameter_decision_candidates=[
+                    "parameter.phonon.supercell",
+                    "parameter.phonon.q_mesh",
+                    "parameter.vasp.force_convergence",
+                ],
+                required_capabilities=[
+                    "capability.vasp.input_rendering",
+                    "capability.phonon.force_constant_analysis",
+                ],
+                required_tools=["tool-audit:vasp", "tool-audit:phonopy"],
+                required_authorizations=["authorization.vasp_compute"],
+                expected_artifacts=["force_constants", "phonon_dispersion", "phonon_dos"],
+                expected_evidence_level="calculation_candidate",
+            ),
+            _route_spec(
+                workflow_type="phonon_preview",
+                modeling_assumptions=[
+                    "preview checks cell symmetry, supercell feasibility, and expected mode outputs"
+                ],
+                method_profile_candidates=["method.structure_preview.phonon.v1"],
+                parameter_decision_candidates=[
+                    "parameter.preview.phonon_supercell",
+                    "parameter.preview.q_path",
+                ],
+                required_capabilities=["capability.structure.preview"],
+                required_tools=["tool-audit:phonopy", "tool-audit:pymatgen"],
+                required_authorizations=[],
+                expected_artifacts=["phonon_preview_report"],
+                expected_evidence_level="engineering_preview",
+            ),
+        ]
+    if research_task_kind == "elastic":
+        return [
+            _route_spec(
+                workflow_type="vasp_elastic",
+                modeling_assumptions=[
+                    "elastic constants require symmetry-aware strain states and stress convergence"
+                ],
+                method_profile_candidates=["method.vasp.elastic_tensor.v1"],
+                parameter_decision_candidates=[
+                    "parameter.elastic.strain_amplitude",
+                    "parameter.vasp.stress_convergence",
+                    "parameter.elastic.symmetry",
+                ],
+                required_capabilities=[
+                    "capability.vasp.input_rendering",
+                    "capability.elastic.stress_strain_analysis",
+                ],
+                required_tools=["tool-audit:vasp", "tool-audit:phonopy"],
+                required_authorizations=["authorization.vasp_compute"],
+                expected_artifacts=[
+                    "elastic_tensor",
+                    "derived_moduli",
+                    "mechanical_stability_report",
+                ],
+                expected_evidence_level="calculation_candidate",
+            ),
+            _route_spec(
+                workflow_type="elastic_preview",
+                modeling_assumptions=[
+                    "preview enumerates strain states and checks the crystal symmetry before stress calculations"
+                ],
+                method_profile_candidates=["method.structure_preview.elastic.v1"],
+                parameter_decision_candidates=[
+                    "parameter.preview.strain_states",
+                    "parameter.preview.symmetry",
+                ],
+                required_capabilities=["capability.structure.preview"],
+                required_tools=["tool-audit:ase", "tool-audit:pymatgen"],
+                required_authorizations=[],
+                expected_artifacts=["elastic_preview_report"],
+                expected_evidence_level="engineering_preview",
+            ),
+        ]
+    if research_task_kind == "molecular_dynamics":
+        return [
+            _route_spec(
+                workflow_type="md_molecular_dynamics",
+                modeling_assumptions=[
+                    "classical dynamics requires a validated force field, topology, ensemble, and sampling protocol"
+                ],
+                method_profile_candidates=["method.md.molecular_dynamics.v1"],
+                parameter_decision_candidates=[
+                    "parameter.md.backend",
+                    "parameter.md.force_field",
+                    "parameter.md.ensemble",
+                    "parameter.md.sampling_length",
+                ],
+                required_capabilities=[
+                    "capability.md.protocol_compile",
+                    "capability.md.trajectory_analysis",
+                ],
+                required_tools=["tool-audit:gromacs", "tool-audit:mdanalysis"],
+                required_authorizations=["authorization.md_compute"],
+                expected_artifacts=["trajectory", "sampling_diagnostics", "observable_table"],
+                expected_evidence_level="sampling_candidate",
+            ),
+            _route_spec(
+                workflow_type="md_protocol_preview",
+                modeling_assumptions=[
+                    "preview compares declared backend, topology, and sampling scope without choosing a force field"
+                ],
+                method_profile_candidates=["method.structure_preview.md_protocol.v1"],
+                parameter_decision_candidates=[
+                    "parameter.preview.topology",
+                    "parameter.preview.sampling_budget",
+                ],
+                required_capabilities=["capability.structure.preview"],
+                required_tools=["tool-audit:ase"],
+                required_authorizations=[],
+                expected_artifacts=["md_protocol_preview"],
+                expected_evidence_level="engineering_preview",
+            ),
+        ]
+    if research_task_kind == "aimd":
+        return [
+            _route_spec(
+                workflow_type="vasp_aimd",
+                modeling_assumptions=[
+                    "finite-temperature behavior depends on ensemble, timestep, equilibration, and sampling length"
+                ],
+                method_profile_candidates=["method.vasp.aimd.finite_temperature.v1"],
+                parameter_decision_candidates=[
+                    "parameter.aimd.temperature",
+                    "parameter.aimd.ensemble",
+                    "parameter.aimd.timestep",
+                    "parameter.aimd.sampling_length",
+                ],
+                required_capabilities=[
+                    "capability.vasp.input_rendering",
+                    "capability.md.trajectory_analysis",
+                ],
+                required_tools=["tool-audit:vasp", "tool-audit:mdanalysis"],
+                required_authorizations=["authorization.vasp_compute"],
+                expected_artifacts=[
+                    "trajectory",
+                    "finite_temperature_observable_table",
+                    "sampling_diagnostics",
+                ],
+                expected_evidence_level="sampling_candidate",
+            ),
+            _route_spec(
+                workflow_type="aimd_preview",
+                modeling_assumptions=[
+                    "preview checks atom count, cell, target temperature, and feasible sampling budget"
+                ],
+                method_profile_candidates=["method.structure_preview.aimd.v1"],
+                parameter_decision_candidates=[
+                    "parameter.preview.temperature",
+                    "parameter.preview.sampling_budget",
+                ],
+                required_capabilities=["capability.structure.preview"],
+                required_tools=["tool-audit:ase", "tool-audit:mdanalysis"],
+                required_authorizations=[],
+                expected_artifacts=["aimd_protocol_preview"],
+                expected_evidence_level="engineering_preview",
+            ),
+        ]
+    if research_task_kind == "spectroscopy":
+        return [
+            _route_spec(
+                workflow_type="gaussian_ir_raman",
+                modeling_assumptions=[
+                    "IR/Raman assignments require a stationary point and a frequency calculation with a declared method"
+                ],
+                method_profile_candidates=["method.gaussian.ir_raman.assignment.v1"],
+                parameter_decision_candidates=[
+                    "parameter.gaussian.functional",
+                    "parameter.gaussian.basis_set",
+                    "parameter.spectroscopy.scaling",
+                ],
+                required_capabilities=[
+                    "capability.gaussian.input_rendering",
+                    "capability.gaussian.vibrational_analysis",
+                ],
+                required_tools=["tool-audit:gaussian", "tool-audit:cclib"],
+                required_authorizations=["authorization.gaussian_compute"],
+                expected_artifacts=["vibrational_modes", "ir_spectrum", "raman_activity_table"],
+                expected_evidence_level="calculation_candidate",
+            ),
+            _route_spec(
+                workflow_type="spectroscopy_preview",
+                modeling_assumptions=[
+                    "preview maps requested spectral channels to available geometry and mode data"
+                ],
+                method_profile_candidates=["method.structure_preview.spectroscopy.v1"],
+                parameter_decision_candidates=[
+                    "parameter.preview.spectral_window",
+                    "parameter.preview.mode_selection",
+                ],
+                required_capabilities=["capability.structure.preview"],
+                required_tools=["tool-audit:ase", "tool-audit:cclib"],
+                required_authorizations=[],
+                expected_artifacts=["spectroscopy_preview_report"],
+                expected_evidence_level="engineering_preview",
+            ),
+        ]
+    if research_task_kind == "transition_state_irc":
+        return [
+            _route_spec(
+                workflow_type="gaussian_ts_irc",
+                modeling_assumptions=[
+                    "transition-state evidence requires one imaginary mode and IRC connectivity checks"
+                ],
+                method_profile_candidates=["method.gaussian.ts_irc.v1"],
+                parameter_decision_candidates=[
+                    "parameter.gaussian.ts_optimizer",
+                    "parameter.gaussian.irc_steps",
+                    "parameter.gaussian.charge_spin",
+                ],
+                required_capabilities=[
+                    "capability.gaussian.ts_optimization",
+                    "capability.gaussian.irc_analysis",
+                ],
+                required_tools=["tool-audit:gaussian", "tool-audit:cclib"],
+                required_authorizations=["authorization.gaussian_compute"],
+                expected_artifacts=["transition_state_geometry", "irc_paths", "reaction_profile"],
+                expected_evidence_level="calculation_candidate",
+            ),
+            _route_spec(
+                workflow_type="reaction_path_preview",
+                modeling_assumptions=[
+                    "preview checks endpoints and proposed reaction coordinate before TS work"
+                ],
+                method_profile_candidates=["method.structure_preview.reaction_path.v1"],
+                parameter_decision_candidates=[
+                    "parameter.preview.endpoint_pair",
+                    "parameter.preview.coordinate",
+                ],
+                required_capabilities=["capability.structure.preview"],
+                required_tools=["tool-audit:ase", "tool-audit:pymatgen"],
+                required_authorizations=[],
+                expected_artifacts=["reaction_path_preview"],
+                expected_evidence_level="engineering_preview",
+            ),
+        ]
+    if research_task_kind == "surface_coverage":
+        return [
+            _route_spec(
+                workflow_type="vasp_surface_coverage",
+                modeling_assumptions=[
+                    "coverage comparisons require explicit cell size, adsorbate count, and lateral interaction treatment"
+                ],
+                method_profile_candidates=["method.vasp.surface_coverage.series.v1"],
+                parameter_decision_candidates=[
+                    "parameter.surface.coverage_grid",
+                    "parameter.surface.cell_size",
+                    "parameter.surface.lateral_interaction",
+                ],
+                required_capabilities=[
+                    "capability.vasp.input_rendering",
+                    "capability.vasp.output_parsing",
+                ],
+                required_tools=["tool-audit:vasp", "tool-audit:pymatgen"],
+                required_authorizations=["authorization.vasp_compute"],
+                expected_artifacts=[
+                    "coverage_series",
+                    "coverage_energy_table",
+                    "site_occupancy_summary",
+                ],
+                expected_evidence_level="calculation_candidate",
+            ),
+            _route_spec(
+                workflow_type="coverage_structure_preview",
+                modeling_assumptions=[
+                    "preview enumerates coverage cells and candidate adsorbate arrangements"
+                ],
+                method_profile_candidates=["method.structure_preview.surface_coverage.v1"],
+                parameter_decision_candidates=[
+                    "parameter.preview.coverage_grid",
+                    "parameter.preview.adsorbate_arrangements",
+                ],
+                required_capabilities=["capability.structure.preview"],
+                required_tools=["tool-audit:ase", "tool-audit:pymatgen"],
+                required_authorizations=[],
+                expected_artifacts=["coverage_candidate_table"],
+                expected_evidence_level="engineering_preview",
+            ),
+        ]
+    if research_task_kind == "solvent_interface":
+        return [
+            _route_spec(
+                workflow_type="vasp_solvation_interface",
+                modeling_assumptions=[
+                    "environment effects require an explicit solvent/interface model and reference convention"
+                ],
+                method_profile_candidates=["method.vasp.solvation_interface.v1"],
+                parameter_decision_candidates=[
+                    "parameter.interface.environment_model",
+                    "parameter.interface.cell_and_vacuum",
+                    "parameter.interface.reference_state",
+                ],
+                required_capabilities=[
+                    "capability.vasp.input_rendering",
+                    "capability.interface_modeling",
+                ],
+                required_tools=["tool-audit:vasp", "tool-audit:pymatgen"],
+                required_authorizations=["authorization.vasp_compute"],
+                expected_artifacts=["interface_model", "environment_comparison_table"],
+                expected_evidence_level="calculation_candidate",
+            ),
+            _route_spec(
+                workflow_type="explicit_solvent_interface_md",
+                modeling_assumptions=[
+                    "explicit solvent sampling requires validated topology, force field, and finite sampling diagnostics"
+                ],
+                method_profile_candidates=["method.md.explicit_interface_sampling.v1"],
+                parameter_decision_candidates=[
+                    "parameter.md.solvent_model",
+                    "parameter.md.force_field",
+                    "parameter.md.sampling_length",
+                ],
+                required_capabilities=[
+                    "capability.md.protocol_compile",
+                    "capability.md.trajectory_analysis",
+                ],
+                required_tools=["tool-audit:gromacs", "tool-audit:mdanalysis"],
+                required_authorizations=["authorization.md_compute"],
+                expected_artifacts=["interface_trajectory", "solvation_structure_report"],
+                expected_evidence_level="sampling_candidate",
+            ),
+        ]
+    if research_task_kind == "charged_defect":
+        return [
+            _route_spec(
+                workflow_type="vasp_charged_defect",
+                modeling_assumptions=[
+                    "charged defect energetics require charge-state, chemical-potential, and electrostatic correction decisions"
+                ],
+                method_profile_candidates=["method.vasp.charged_defect.formation_energy.v1"],
+                parameter_decision_candidates=[
+                    "parameter.defect.charge_states",
+                    "parameter.defect.chemical_potentials",
+                    "parameter.defect.finite_size_correction",
+                    "parameter.defect.fermi_level",
+                ],
+                required_capabilities=[
+                    "capability.vasp.input_rendering",
+                    "capability.defect.charge_correction_analysis",
+                ],
+                required_tools=["tool-audit:vasp", "tool-audit:pymatgen"],
+                required_authorizations=["authorization.vasp_compute"],
+                expected_artifacts=[
+                    "charge_state_series",
+                    "charged_defect_formation_energy_table",
+                    "correction_report",
+                ],
+                expected_evidence_level="calculation_candidate",
+            ),
+            _route_spec(
+                workflow_type="charged_defect_reference_review",
+                modeling_assumptions=[
+                    "reference and correction literature must be checked before any charged-defect ranking"
+                ],
+                method_profile_candidates=["method.literature.review.charged_defect.v1"],
+                parameter_decision_candidates=["parameter.defect.correction_reference"],
+                required_capabilities=["capability.lit.source_route_and_quality"],
+                required_tools=["tool-audit:crossref", "tool-audit:openalex"],
+                required_authorizations=[],
+                expected_artifacts=["charged_defect_reference_report"],
+                expected_evidence_level="background_or_method_reference",
+            ),
+        ]
+    if research_task_kind == "md_trajectory_analysis":
+        return [
+            _route_spec(
+                workflow_type="md_trajectory_analysis",
+                modeling_assumptions=[
+                    "trajectory observables require a declared frame range, stride, periodic-boundary treatment, and uncertainty method"
+                ],
+                method_profile_candidates=["method.md.trajectory_analysis.rdf_coordination.v1"],
+                parameter_decision_candidates=[
+                    "parameter.md.frame_window",
+                    "parameter.md.trajectory_stride",
+                    "parameter.md.pbc_handling",
+                    "parameter.md.block_averaging",
+                ],
+                required_capabilities=[
+                    "capability.md.trajectory_analysis",
+                    "capability.analysis.uncertainty",
+                ],
+                required_tools=["tool-audit:mdanalysis", "tool-audit:freud"],
+                required_authorizations=[],
+                expected_artifacts=[
+                    "rdf_curve",
+                    "coordination_number_curve",
+                    "trajectory_quality_report",
+                ],
+                expected_evidence_level="analysis_candidate",
+            ),
+            _route_spec(
+                workflow_type="md_trajectory_preview",
+                modeling_assumptions=[
+                    "preview checks trajectory format, atom selections, and available time range before analysis"
+                ],
+                method_profile_candidates=["method.structure_preview.trajectory_analysis.v1"],
+                parameter_decision_candidates=[
+                    "parameter.preview.atom_selection",
+                    "parameter.preview.time_window",
+                ],
+                required_capabilities=["capability.structure.preview"],
+                required_tools=["tool-audit:mdanalysis"],
+                required_authorizations=[],
+                expected_artifacts=["trajectory_analysis_preview"],
+                expected_evidence_level="engineering_preview",
+            ),
+        ]
     if research_task_kind == "ml_screening":
         return [
             _route_spec(
@@ -1923,6 +2534,22 @@ def _route_specs_for_question(question: ResearchQuestionModel) -> list[dict[str,
             expected_evidence_level="engineering_preview",
         ),
     ]
+
+
+def route_specs_for_question(question: ResearchQuestionModel) -> list[dict[str, object]]:
+    """Return immutable-by-convention route previews for an already classified question.
+
+    The research-decision module remains the single route catalogue.  Callers receive
+    deep copies so a planning surface cannot mutate the catalogue used by controlled
+    decision workflows.
+    """
+
+    if not isinstance(question, ResearchQuestionModel):
+        raise TypeError("question must be a ResearchQuestionModel")
+    question = ResearchQuestionModel.model_validate(question.model_dump(mode="python"))
+    if question.target_system.get("research_task_kind") == "ambiguous":
+        return []
+    return [copy.deepcopy(route_spec) for route_spec in _route_specs_for_question(question)]
 
 
 def _route_spec(
@@ -2282,9 +2909,7 @@ def _research_decision_package_from_request(
     package = request.get("research_decision_package")
     if not isinstance(package, ResearchDecisionPackageModel):
         raise ValueError("research_decision_package must be a ResearchDecisionPackageModel")
-    return ResearchDecisionPackageModel.model_validate(
-        package.model_dump(mode="python")
-    )
+    return ResearchDecisionPackageModel.model_validate(package.model_dump(mode="python"))
 
 
 def _source_route_packages_from_request(
@@ -2307,10 +2932,7 @@ def _validate_evidence_binding_chain(
 ) -> None:
     if package.context_package_ref != context.context_id:
         raise ValueError("research_context_package must match ResearchDecisionPackage")
-    if (
-        package.method_decision_ref
-        != method_parameter_decision.method_decision.method_decision_id
-    ):
+    if package.method_decision_ref != method_parameter_decision.method_decision.method_decision_id:
         raise ValueError("method_decision_ref must match ResearchDecisionPackage")
     if (
         package.modeling_decision_ref
@@ -2343,8 +2965,7 @@ def _decision_source_refs_for_binding(
     parameter_source_refs = [
         source_ref
         for source_record in method_parameter_decision.parameter_decision_set.parameter_sources.values()
-        if isinstance(source_ref := source_record.get("source_ref"), str)
-        and source_ref.strip()
+        if isinstance(source_ref := source_record.get("source_ref"), str) and source_ref.strip()
     ]
     return _unique_strs(
         [

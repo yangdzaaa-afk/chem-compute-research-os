@@ -4,18 +4,13 @@
 
 源码日常入口现支持同许可/运行环境的独立目录原生 Slurm 数组、有期限的会话外阶段推进，以及固定晶胞普通自旋方法的 WAVECAR/CHGCAR 电子续算。TEST-0867 的隔离集群实算覆盖数组、后台 static → frequency 提交、三种电子检查点读取和收敛，以及丢失回执后的精确子项对账。工作进程依赖宿主机开机联网和有效项目许可，不是远端系统服务。SOC、非共线、DFT+U、meta-GGA、变晶胞专用续算不在该路径内。零频工程模型未通过热化学验收；这些证据只扩展工程使用边界，不更改任何科学能力的晋升级别或历史晋升要求。
 
-## Unified Research Entry / TASK-0262 / 2026-10-24
+## Unified Research Entry / TASK-0270, TASK-0271, TASK-0273, TASK-0274, TASK-0276 / 2026-10-26
 
-`capability.campaign.autonomous_project_tool_orchestration` provides a single
-source-backed MCP entry that accepts a research question, characterization, materials,
-and declared resource scope, then runs a Codex-authored ordered list of existing project
-operations. It reuses the existing project facade and its operation-level checks;
-invalid requests, unrecognized operations, ambiguous question classes, and failed
-prerequisites stop before later steps. Status: `fixture_validated`; promotion level:
-`candidate`; closure: `L2 contract_validated`. It does not generate scientific methods
-or parameters, discover a complete workflow without Codex-authored steps, run offline,
-prove cross-engine closure, qualify results, release claims, or imply publication
-readiness. TEST-0868 is router-contract evidence only; no live execution was performed.
+`capability.campaign.autonomous_project_tool_orchestration` 接收科研问题、表征、材料和明确资源范围，复用已有项目工具生成准备、提交、监控、收回与分析链。新增路线候选、假设、方法/参数主题与预期产物；电子结构、声子、弹性等未接通执行器的任务族仅预览，多主题不执行半个需求，不自动填充科学参数。
+
+入口使用稳定逻辑计划 ID 和项目本地派生记录；先保存进行中标记，再调用工具；同计划加锁、当前等待令牌轮换、终态/错身份/保存失败/已脱敏上下文拒绝重放。只读继续和重复执行不再调用工具。进程中断或最终回执保存失败需要先对账；该入口在活动调用内按依赖推进独立材料分支，持久保存全部等待节点，先完成的分支先收回/分析，汇总等齐前置；不构成后台调度器。
+
+Status: `fixture_validated`; promotion level: `candidate`; closure: `L2 contract_validated`。TEST-0873 与 TEST-0875 是真实本地文件和注入项目调用证据，未执行集群作业；没有晋升科学能力、自动方法决策、引擎就绪、论文结论或生产可用性声明。外部任务权威和操作授权继续由已有机制负责。
 
 ## Daily-use Boundary / TASK-0246 / 2026-10-16
 

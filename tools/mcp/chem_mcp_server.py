@@ -2703,9 +2703,10 @@ def compute_router_tools() -> list[ToolSpec]:
             description=(
                 "Single internal orchestration entry for Codex: turn the user's research question, "
                 "characterization, materials, and allowed resources into an inspectable plan, then "
-                "optionally run its ordered project-tool steps. Codex supplies the internal steps; "
-                "users should not be asked to prepare task graphs or tool calls. Uses existing "
-                "project tools and their operation-level authorization. Stops at the first blocker."
+                "optionally run prepare/submit/monitor/collect/analyze through existing project tools. "
+                "Users do not prepare task graphs or tool calls. Preview is the default; execute=true "
+                "may submit within existing project authorization, never invents scientific parameters, "
+                "and requires durable plan/receipt saves. Unsupported routes remain previews."
             ),
             input_schema=object_schema(
                 {
@@ -2719,6 +2720,7 @@ def compute_router_tools() -> list[ToolSpec]:
                     },
                     "materials": {"type": "array", "items": {"type": "string"}},
                     "available_resources": {"type": "object"},
+                    "project_root": {"type": "string", "minLength": 1},
                     "steps": {
                         "type": "array",
                         "items": {
@@ -2728,6 +2730,14 @@ def compute_router_tools() -> list[ToolSpec]:
                                 "tool_name": {"type": "string", "minLength": 1},
                                 "arguments": {"type": "object"},
                                 "depends_on": {"type": "array", "items": {"type": "string"}},
+                                "stage_kind": {"type": "string"},
+                                "resume_policy": {"type": "string"},
+                                "terminal_statuses": {"type": "array", "items": {"type": "string"}},
+                                "poll_after_seconds": {"type": ["integer", "null"], "minimum": 0},
+                                "result_requirements": {
+                                    "type": "array",
+                                    "items": {"type": "string"},
+                                },
                             },
                             "required": ["step_id", "tool_name"],
                             "additionalProperties": False,
@@ -2740,6 +2750,31 @@ def compute_router_tools() -> list[ToolSpec]:
             handler=chem_compute_research_orchestrate,
             annotations={
                 "title": "Coordinate a research calculation",
+                "readOnlyHint": False,
+                "destructiveHint": False,
+                "idempotentHint": False,
+                "openWorldHint": True,
+            },
+        ),
+        ToolSpec(
+            name="chem_compute_research_continue",
+            description=(
+                "Continue a previously waiting research plan from its project-local plan record. "
+                "The current monitor stage is invoked again; completed prerequisite stages are not "
+                "repeated, and collection/analysis remain blocked until a terminal observation exists."
+            ),
+            input_schema=object_schema(
+                {
+                    "project_root": {"type": "string", "minLength": 1},
+                    "plan_id": {"type": "string", "minLength": 1},
+                    "resume_token": {"type": "string", "minLength": 1},
+                    "execute": {"type": "boolean"},
+                },
+                required=["project_root", "plan_id", "resume_token"],
+            ),
+            handler=chem_compute_research_continue,
+            annotations={
+                "title": "Continue a research calculation",
                 "readOnlyHint": False,
                 "destructiveHint": False,
                 "idempotentHint": False,
@@ -10075,51 +10110,86 @@ def chem_compute_campaign_plan_candidate_structures(arguments: JsonDict) -> Json
     }
 
 
-def chem_compute_research_orchestrate(arguments: JsonDict) -> JsonDict:
+def _research_blocked(reason: str, *, plan: JsonDict | None = None) -> JsonDict:
+    return {
+        "status": "blocked",
+        "blockers": [reason],
+        "plan": plan,
+        "next_action": "核对已保存的研究计划和当前作业状态后继续,不要重复提交。",
+        "side_effects_executed": False,
+        "can_promote_to_success": False,
+        "publication_ready": False,
+    }
+
+
+def _research_project_root(arguments: JsonDict) -> str:
+    resources = arguments.get("available_resources") or {}
+    declared = [
+        value
+        for value in (
+            arguments.get("project_root"),
+            resources.get("project_root"),
+            resources.get("workspace_root"),
+        )
+        if value
+    ]
+    if not declared:
+        declared = [os.environ.get("CHEM_COMPUTE_PROJECT_ROOT") or ""]
+    if any(not isinstance(value, str) or not value.strip() for value in declared):
+        raise ValueError("research_project_root_required")
+    if len({str(Path(value).expanduser().resolve()) for value in declared}) != 1:
+        raise ValueError("research_project_root_conflict")
+    return declared[0]
+
+
+def _research_persistence_error(exc: Exception) -> JsonDict:
+    return {"status": "failed", "recoverable": False, "error": type(exc).__name__}
+
+
+def _research_plan_view(plan: JsonDict) -> JsonDict:
+    return {key: value for key, value in plan.items() if key != "latest_receipt"}
+
+
+def _research_validate_step_scope(steps: list[Any], project_root: str) -> None:
+    root = Path(project_root).expanduser().resolve()
+    for step in steps:
+        declared = step.arguments.get("project_root")
+        if declared and Path(str(declared)).expanduser().resolve() != root:
+            raise ValueError("research_project_root_conflict")
+
+
+def _research_contains_redacted(value: Any) -> bool:
+    if isinstance(value, dict):
+        return any(_research_contains_redacted(item) for item in value.values())
+    if isinstance(value, list):
+        return any(_research_contains_redacted(item) for item in value)
+    return isinstance(value, str) and "[redacted]" in value
+
+
+def _run_persisted_research(store, plan: JsonDict, request, *, previous=None) -> JsonDict:
     from chem_compute_campaign.autonomous_orchestration import (
-        AutonomousResearchRequest,
-        AutonomousToolStep,
-        build_autonomous_research_plan,
+        continue_autonomous_research,
         orchestrate_autonomous_research,
     )
 
-    try:
-        request = AutonomousResearchRequest(
-            research_question=str(arguments.get("research_question") or ""),
-            characterization=arguments.get("characterization") or "",
-            materials=[str(item) for item in arguments.get("materials") or []],
-            available_resources=dict(arguments.get("available_resources") or {}),
-            steps=[
-                AutonomousToolStep.model_validate(step) for step in arguments.get("steps") or []
-            ],
-        )
-    except ValueError as exc:
-        return {
-            "status": "blocked",
-            "blockers": ["invalid_research_orchestration_request"],
-            "details": {"message": str(exc)},
-            "next_action": "Provide a complete research question, resource scope, and valid internal steps.",
-            "side_effects_executed": False,
-        }
-    plan = build_autonomous_research_plan(request)
-    if plan.blockers:
-        return {
-            "status": "blocked",
-            "plan": plan.model_dump(mode="json"),
-            "blockers": plan.blockers,
-            "next_action": "Resolve the missing information before running calculations.",
-            "side_effects_executed": False,
-        }
-    if arguments.get("execute") is not True:
-        return {
-            "status": "planned",
-            "plan": plan.model_dump(mode="json"),
-            "side_effects_executed": False,
-        }
-
+    plan_id = plan["plan_id"]
+    marker = {
+        "status": "executing",
+        "plan_id": plan_id,
+        "completed_steps": [step.model_dump(mode="json") for step in previous.completed_steps]
+        if previous
+        else [],
+        "current_stage": previous.current_stage if previous else None,
+        "next_action": "正在推进;进程中断后先对账,禁止自动重放。",
+    }
+    # This write must succeed before creating or invoking any operation.
+    store.write_receipt(plan_id, marker)
     tools = build_tools("compute")
+    side_effects = False
 
     def invoke_project_tool(tool_name: str, tool_arguments: dict[str, Any]) -> JsonDict:
+        nonlocal side_effects
+        tool_arguments.setdefault("project_root", str(store.project_root))
         result = invoke_mcp_tool(
             "compute",
             tool_name,
@@ -10127,6 +10197,12 @@ def chem_compute_research_orchestrate(arguments: JsonDict) -> JsonDict:
             tool_arguments,
             execution_mode=active_execution_mode() or configured_execution_mode(),
         )
+        payload = result.get("payload")
+        if isinstance(payload, dict):
+            side_effects |= (
+                payload.get("side_effects_executed") is True
+                or payload.get("mutating_side_effects_executed") is True
+            )
         if result.get("call_status") != "ok":
             error = dict(result.get("error") or {})
             return {
@@ -10134,21 +10210,195 @@ def chem_compute_research_orchestrate(arguments: JsonDict) -> JsonDict:
                 "blockers": [error.get("code") or "project_tool_call_failed"],
                 "details": error.get("details") or {},
             }
-        payload = result.get("payload")
         return dict(payload) if isinstance(payload, dict) else {"status": "unknown"}
 
-    receipt = orchestrate_autonomous_research(request, invoke_project_tool)
-    return {
+    receipt = (
+        continue_autonomous_research(request, previous, invoke_project_tool)
+        if previous
+        else orchestrate_autonomous_research(
+            request,
+            invoke_project_tool,
+            plan_id=plan_id,
+        )
+    )
+    compact = {
         **receipt.model_dump(mode="json"),
-        "plan": plan.model_dump(mode="json"),
-        "side_effects_executed": any(
-            step.result.get("side_effects_executed") is True
-            or step.result.get("mutating_side_effects_executed") is True
-            for step in receipt.completed_steps
-        ),
+        "side_effects_executed": side_effects,
         "can_promote_to_success": False,
         "publication_ready": False,
     }
+    payload = {**compact, "plan": _research_plan_view(plan)}
+    try:
+        store.write_receipt(plan_id, compact)
+    except (ValueError, OSError, TypeError) as exc:
+        # Keep the on-disk executing marker. The returned outcome is evidence,
+        # not permission to replay operations whose final save failed.
+        return {
+            **payload,
+            "status": "blocked",
+            "execution_outcome": receipt.status,
+            "blockers": ["research_receipt_persistence_failed"],
+            "needs_continuation": False,
+            "resume_token": None,
+            "next_action": "工具已调用,但保存回执失败;先核对现有作业,不要重新提交。",
+            "plan_persistence": _research_persistence_error(exc),
+        }
+    payload["plan_persistence"] = {"status": "saved", "recoverable": True}
+    return payload
+
+
+def chem_compute_research_orchestrate(arguments: JsonDict) -> JsonDict:
+    from chem_compute_campaign.autonomous_orchestration import (
+        AutonomousResearchRequest,
+        AutonomousToolStep,
+        build_autonomous_research_plan,
+    )
+    from chem_compute_ops.research_plan_store import ResearchPlanStore
+
+    try:
+        project_root = _research_project_root(arguments)
+    except (ValueError, TypeError, OSError) as exc:
+        return _research_blocked(str(exc))
+    try:
+        resources = dict(arguments.get("available_resources") or {})
+        if not resources:
+            raise ValueError("available_resources must describe the allowed resource scope")
+        resources.setdefault("project_root", project_root)
+        request = AutonomousResearchRequest(
+            research_question=str(arguments.get("research_question") or ""),
+            characterization=arguments.get("characterization") or "",
+            materials=[str(item) for item in arguments.get("materials") or []],
+            available_resources=resources,
+            execute_requested=arguments.get("execute") is True,
+            steps=[
+                AutonomousToolStep.model_validate(step) for step in arguments.get("steps") or []
+            ],
+        )
+    except (ValueError, TypeError) as exc:
+        return {
+            **_research_blocked("invalid_research_orchestration_request"),
+            "details": {"message": str(exc)},
+        }
+    plan = build_autonomous_research_plan(request)
+    plan_payload = plan.model_dump(mode="json")
+    execute = request.execute_requested and not plan.blockers and not plan.needs_information
+    try:
+        _research_validate_step_scope(plan.steps, project_root)
+    except (ValueError, OSError, TypeError) as exc:
+        return _research_blocked(str(exc), plan=plan_payload)
+    try:
+        store = ResearchPlanStore(project_root)
+        if not execute:
+            store.write(plan_payload)
+            persistence = {"status": "saved", "recoverable": True}
+        else:
+            with store.execution_lock(plan.plan_id):
+                store.write(plan_payload)
+                saved = store.read(plan.plan_id)
+                latest = saved.get("latest_receipt")
+                if latest:
+                    if latest.get("status") in {"waiting", "completed"}:
+                        return {
+                            **latest,
+                            "plan": _research_plan_view(saved),
+                            "side_effects_executed": False,
+                            "plan_persistence": {"status": "saved", "recoverable": True},
+                        }
+                    return {
+                        **_research_blocked(
+                            "research_execution_requires_reconciliation", plan=plan_payload
+                        ),
+                        "plan_id": plan.plan_id,
+                        "plan_persistence": {"status": "saved", "recoverable": True},
+                    }
+                execution_request = request.model_copy(update={"steps": plan.steps})
+                return _run_persisted_research(store, plan_payload, execution_request)
+    except (ValueError, OSError, TypeError) as exc:
+        persistence = _research_persistence_error(exc)
+        if execute:
+            return {
+                **_research_blocked(
+                    str(exc) if isinstance(exc, ValueError) else "research_plan_persistence_failed",
+                    plan=plan_payload,
+                ),
+                "plan_persistence": persistence,
+            }
+    if plan.blockers:
+        status = "blocked"
+    elif plan.needs_information and request.execute_requested:
+        status = "needs_information"
+    else:
+        status = "planned"
+    return {
+        "status": status,
+        "plan": plan_payload,
+        "blockers": plan.blockers,
+        "information_requests": plan.needs_information,
+        "plan_persistence": persistence,
+        "side_effects_executed": False,
+    }
+
+
+def chem_compute_research_continue(arguments: JsonDict) -> JsonDict:
+    from chem_compute_campaign.autonomous_orchestration import (
+        AutonomousResearchRequest,
+        AutonomousRunReceipt,
+        AutonomousToolStep,
+        continue_autonomous_research,
+    )
+    from chem_compute_ops.research_plan_store import ResearchPlanStore
+
+    try:
+        project_root = _research_project_root(arguments)
+        store = ResearchPlanStore(project_root)
+        plan_id = str(arguments.get("plan_id") or "")
+        supplied_token = str(arguments.get("resume_token") or "")
+        with store.execution_lock(plan_id):
+            plan = store.read(plan_id)
+            if plan is None:
+                return _research_blocked("research_plan_missing")
+            latest = plan.get("latest_receipt")
+            if (
+                not supplied_token
+                or not isinstance(latest, dict)
+                or latest.get("resume_token") != supplied_token
+            ):
+                return _research_blocked("research_resume_token_invalid")
+            previous = AutonomousRunReceipt.model_validate(latest)
+            steps = [AutonomousToolStep.model_validate(step) for step in plan.get("steps") or []]
+            _research_validate_step_scope(steps, project_root)
+            request = AutonomousResearchRequest(
+                research_question=str(plan.get("normalized_question") or "Continue research plan"),
+                available_resources=dict(plan.get("resource_scope") or {}),
+                steps=steps,
+                execute_requested=False,
+            )
+            # Validate the full waiting receipt without performing an observation.
+            checked = continue_autonomous_research(request, previous, lambda *_: {})
+            if checked.status != "waiting":
+                return {**checked.model_dump(mode="json"), "side_effects_executed": False}
+            if arguments.get("execute") is False:
+                return {
+                    **checked.model_dump(mode="json"),
+                    "plan": _research_plan_view(plan),
+                    "side_effects_executed": False,
+                    "plan_persistence": {"status": "saved", "recoverable": True},
+                }
+            if plan.get("execution_context_redacted") or _research_contains_redacted(
+                [step.arguments for step in steps]
+            ):
+                return _research_blocked(
+                    "research_execution_context_redacted", plan=_research_plan_view(plan)
+                )
+            request = request.model_copy(update={"execute_requested": True})
+            return _run_persisted_research(store, plan, request, previous=previous)
+    except (ValueError, OSError, TypeError) as exc:
+        return {
+            **_research_blocked(
+                str(exc) if isinstance(exc, ValueError) else "research_plan_persistence_failed"
+            ),
+            "plan_persistence": _research_persistence_error(exc),
+        }
 
 
 def build_candidate_structure_rows(seed: JsonDict, *, remote_root: str) -> list[JsonDict]:

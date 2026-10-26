@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import pytest
 from chem_compute_campaign.autonomous_orchestration import (
+    AutonomousResearchPlan,
     AutonomousResearchRequest,
     AutonomousToolStep,
     build_autonomous_research_plan,
+    continue_autonomous_research,
     orchestrate_autonomous_research,
 )
 
@@ -16,6 +19,91 @@ def _request(*steps: AutonomousToolStep) -> AutonomousResearchRequest:
         available_resources={"cluster": "test-cluster", "partition": "short", "max_cpus": 8},
         steps=list(steps),
     )
+
+
+@pytest.mark.parametrize(
+    ("goal", "family", "route"),
+    [
+        ("计算铜表面的 PDOS 与能带", "electronic_structure", "vasp_electronic_structure"),
+        ("Calculate phonons of Si", "phonon", "vasp_phonon"),
+        ("计算晶体弹性常数", "elastic", "vasp_elastic"),
+        ("Use AIMD to sample stability", "aimd", "vasp_aimd"),
+        ("Calculate the Raman spectrum", "spectroscopy", "gaussian_ir_raman"),
+        ("检查过渡态与 IRC 连通性", "transition_state_irc", "gaussian_ts_irc"),
+        ("比较不同覆盖度吸附能", "surface_coverage", "vasp_surface_coverage"),
+        ("研究显式溶剂的影响", "solvent_interface", "vasp_solvation_interface"),
+        ("Calculate charged defect formation energy", "charged_defect", "vasp_charged_defect"),
+        ("Analyze trajectory RDF", "md_trajectory_analysis", "md_trajectory_analysis"),
+        (
+            "Run classical molecular dynamics with GROMACS",
+            "molecular_dynamics",
+            "md_molecular_dynamics",
+        ),
+    ],
+)
+def test_unconnected_routes_are_informative_and_never_submit(goal, family, route) -> None:
+    request = _request().model_copy(update={"research_question": goal})
+
+    plan = build_autonomous_research_plan(request)
+
+    assert plan.research_task_kind == family
+    assert route in {item.workflow_type for item in plan.route_candidates}
+    assert plan.steps == []
+    assert f"execution_route_unavailable:{family}" in plan.needs_information
+    assert not any(item.execution_available for item in plan.route_candidates)
+    assert all(
+        item.expected_artifacts and item.modeling_assumptions for item in plan.route_candidates
+    )
+    assert all(item.parameter_decision_candidates for item in plan.route_candidates)
+    assert AutonomousResearchPlan.model_validate_json(plan.model_dump_json()) == plan
+
+
+@pytest.mark.parametrize("goal", ["Review circuit design", "Compare dosage", "Review XML files"])
+def test_acronyms_do_not_match_inside_unrelated_words(goal) -> None:
+    plan = build_autonomous_research_plan(_request().model_copy(update={"research_question": goal}))
+
+    assert plan.research_task_kind == "ambiguous"
+    assert plan.steps == []
+    assert plan.route_candidates == []
+
+
+def test_only_the_connected_route_advertises_project_chain_availability() -> None:
+    plan = build_autonomous_research_plan(_request())
+
+    assert [(item.workflow_type, item.execution_available) for item in plan.route_candidates] == [
+        ("structure_preview_only", False),
+        ("vasp_surface_adsorption", True),
+        ("cross_domain_validation", False),
+    ]
+    assert plan.route_candidates[2].engine == "gaussian"
+    assert (
+        "not_backend_or_scientific_readiness"
+        in plan.route_candidates[1].execution_availability_scope
+    )
+
+
+def test_compound_question_keeps_both_topics_without_executing_half_the_request() -> None:
+    plan = build_autonomous_research_plan(
+        _request().model_copy(update={"research_question": "计算吸附能和 PDOS,并比较声子稳定性"})
+    )
+
+    assert set(plan.research_task_kinds) == {"electronic_structure", "phonon", "surface_adsorption"}
+    assert {item.task_family for item in plan.route_candidates} == set(plan.research_task_kinds)
+    assert plan.steps == []
+    assert "composite_execution_route_unavailable" in plan.needs_information
+    assert not any(item.execution_available for item in plan.route_candidates)
+
+
+def test_defect_formation_is_not_misclassified_as_molecular_thermochemistry() -> None:
+    plan = build_autonomous_research_plan(
+        _request().model_copy(
+            update={"research_question": "Compare oxygen vacancy defect formation energy"}
+        )
+    )
+
+    assert plan.research_task_kind == "defect_stability"
+    assert plan.steps[0].arguments["engine"] == "vasp"
+    assert plan.route_candidates[0].workflow_type == "vasp_defect_formation_energy"
 
 
 def test_plan_is_stable_and_does_not_require_research_governance_objects() -> None:
@@ -122,7 +210,9 @@ def test_ambiguous_question_reports_a_boundary_instead_of_guessing() -> None:
     plan = build_autonomous_research_plan(request)
 
     assert plan.research_task_kind == "ambiguous"
-    assert "research_task_kind_unclear" in plan.blockers
+    assert plan.blockers == []
+    assert plan.planning_status == "needs_information"
+    assert "research_task_kind_unclear" in plan.needs_information
 
 
 def test_chinese_research_question_uses_the_same_internal_route() -> None:
@@ -134,3 +224,410 @@ def test_chinese_research_question_uses_the_same_internal_route() -> None:
 
     assert plan.research_task_kind == "surface_adsorption"
     assert plan.blockers == []
+
+
+def test_recognized_question_gets_a_conservative_internal_plan_without_steps() -> None:
+    request = _request().model_copy(update={"steps": []})
+
+    plan = build_autonomous_research_plan(request)
+
+    assert plan.blockers == []
+    assert [step.tool_name for step in plan.steps] == [
+        "chem_compute_project_prepare",
+        "chem_compute_project_submit",
+        "chem_compute_project_status",
+        "chem_compute_project_collect",
+        "chem_compute_project_analyze",
+        "chem_compute_project_prepare",
+        "chem_compute_project_submit",
+        "chem_compute_project_status",
+        "chem_compute_project_collect",
+        "chem_compute_project_analyze",
+    ]
+    assert plan.steps[1].depends_on == ["prepare-1"]
+    assert plan.steps[2].stage_kind == "monitor"
+    assert plan.steps[2].resume_policy == "continue_until_terminal"
+    assert all(step.tool_name.startswith("chem_compute_project_") for step in plan.steps)
+    assert plan.steps[0].arguments["task_family"] == "surface_adsorption"
+
+
+def test_chinese_question_gets_the_same_default_plan() -> None:
+    request = _request().model_copy(
+        update={
+            "research_question": "比较 Cu 和 Ag 表面的中间体吸附能。",
+            "steps": [],
+        }
+    )
+
+    plan = build_autonomous_research_plan(request)
+
+    assert plan.blockers == []
+    assert plan.research_task_kind == "surface_adsorption"
+    assert [step.step_id for step in plan.steps] == [
+        "prepare-1",
+        "submit-1",
+        "monitor-1",
+        "collect-1",
+        "analyze-1",
+        "prepare-2",
+        "submit-2",
+        "monitor-2",
+        "collect-2",
+        "analyze-2",
+    ]
+
+
+def test_missing_materials_is_a_structured_information_request() -> None:
+    request = _request().model_copy(update={"materials": [], "steps": []})
+
+    plan = build_autonomous_research_plan(request)
+
+    assert plan.blockers == []
+    assert plan.planning_status == "needs_information"
+    assert "materials_or_structure_source" in plan.needs_information
+    assert plan.steps == []
+
+
+def test_characterization_is_exposed_as_observations_and_route_candidates() -> None:
+    request = _request().model_copy(
+        update={"characterization": {"particle_size": {"value": 5.2, "unit": "nm"}}}
+    )
+
+    plan = build_autonomous_research_plan(request)
+
+    assert [(item.key, item.value, item.unit) for item in plan.observations] == [
+        ("particle_size", 5.2, "nm")
+    ]
+    assert plan.candidate_methods[0].method_id == "method.vasp.surface_adsorption.v1"
+    assert plan.candidate_methods[0].evidence_level == "route_candidate"
+
+
+def test_material_source_in_resource_scope_can_seed_a_preview_plan() -> None:
+    request = _request().model_copy(
+        update={
+            "materials": [],
+            "available_resources": {
+                "project_root": "/project",
+                "structure_path": "structures/cu.vasp",
+            },
+            "steps": [],
+        }
+    )
+
+    plan = build_autonomous_research_plan(request)
+
+    assert plan.needs_information == []
+    assert plan.steps[0].arguments["structure_path"] == "structures/cu.vasp"
+
+
+def test_continue_reinvokes_waiting_stage_but_keeps_prerequisites() -> None:
+    request = _request(
+        AutonomousToolStep(step_id="prepare", tool_name="chem_compute_project_prepare"),
+        AutonomousToolStep(
+            step_id="monitor",
+            tool_name="chem_compute_project_status",
+            depends_on=["prepare"],
+            stage_kind="monitor",
+        ),
+    )
+    request = request.model_copy(update={"execute_requested": True})
+    calls: list[str] = []
+    first = orchestrate_autonomous_research(
+        request,
+        lambda name, _args: (
+            calls.append(name) or {"status": "ok" if name.endswith("prepare") else "running"}
+        ),
+    )
+    calls.clear()
+
+    second = continue_autonomous_research(
+        request,
+        first,
+        lambda name, _args: calls.append(name) or {"status": "completed"},
+    )
+
+    assert first.status == "waiting"
+    assert second.status == "completed"
+    assert calls == ["chem_compute_project_status"]
+
+
+def test_default_plan_uses_one_project_directory_per_material() -> None:
+    request = _request().model_copy(
+        update={
+            "materials": ["structures/cu.vasp", "structures/ag.vasp"],
+            "available_resources": {
+                "project_root": "/project",
+                "target": "cluster-a",
+                "resources": {"max_cpus": 8},
+            },
+            "steps": [],
+        }
+    )
+
+    plan = build_autonomous_research_plan(request)
+
+    assert [step.step_id for step in plan.steps] == [
+        "prepare-1",
+        "submit-1",
+        "monitor-1",
+        "collect-1",
+        "analyze-1",
+        "prepare-2",
+        "submit-2",
+        "monitor-2",
+        "collect-2",
+        "analyze-2",
+    ]
+    assert plan.steps[0].arguments["task_id"].endswith("-1")
+    assert plan.steps[5].arguments["task_id"].endswith("-2")
+    assert plan.steps[0].arguments["structure_path"] == "structures/cu.vasp"
+    assert plan.steps[5].arguments["structure_path"] == "structures/ag.vasp"
+    assert "workdir" not in plan.steps[0].arguments
+    assert plan.steps[0].arguments["resources"] == {"max_cpus": 8}
+    assert any(step.tool_name == "chem_compute_project_submit" for step in plan.steps)
+
+
+def test_orchestrator_pauses_before_collection_when_monitoring_is_still_running() -> None:
+    request = _request(
+        AutonomousToolStep(step_id="prepare", tool_name="chem_compute_project_prepare"),
+        AutonomousToolStep(
+            step_id="submit",
+            tool_name="chem_compute_project_submit",
+            depends_on=["prepare"],
+        ),
+        AutonomousToolStep(
+            step_id="monitor",
+            tool_name="chem_compute_project_status",
+            depends_on=["submit"],
+            stage_kind="monitor",
+        ),
+        AutonomousToolStep(
+            step_id="collect",
+            tool_name="chem_compute_project_collect",
+            depends_on=["monitor"],
+        ),
+    )
+    calls: list[str] = []
+
+    def invoke(tool_name: str, arguments: dict[str, object]) -> dict[str, object]:
+        calls.append(tool_name)
+        if tool_name.endswith("status"):
+            return {
+                "status": "ok",
+                "details": {"target_status": "RUNNING"},
+                "job_id": "job-1",
+            }
+        return {"status": "submitted"} if tool_name.endswith("submit") else {"status": "ok"}
+
+    receipt = orchestrate_autonomous_research(request, invoke)
+
+    assert receipt.status == "waiting"
+    assert receipt.needs_continuation is True
+    assert receipt.current_stage == "monitor"
+    assert receipt.next_stage == "collect"
+    assert receipt.resume_token and receipt.resume_token.startswith("resume.")
+    assert calls == [
+        "chem_compute_project_prepare",
+        "chem_compute_project_submit",
+        "chem_compute_project_status",
+    ]
+
+
+def test_default_execution_flag_is_only_forwarded_to_generated_project_steps() -> None:
+    request = _request().model_copy(update={"steps": [], "execute_requested": True})
+
+    plan = build_autonomous_research_plan(request)
+
+    assert all(step.arguments["execute"] is True for step in plan.steps)
+
+
+def test_execution_switches_do_not_change_logical_plan_identity() -> None:
+    request = _request()
+    preview = build_autonomous_research_plan(request)
+    execute = build_autonomous_research_plan(request.model_copy(update={"execute_requested": True}))
+    assert preview.plan_id == execute.plan_id
+    assert preview.steps[0].arguments["task_id"] == execute.steps[0].arguments["task_id"]
+    different = build_autonomous_research_plan(
+        request.model_copy(update={"materials": ["si.vasp"]})
+    )
+    assert different.plan_id != preview.plan_id
+
+
+def test_independent_materials_wait_together_and_finish_incrementally() -> None:
+    request = _request().model_copy(update={"execute_requested": True})
+    plan = build_autonomous_research_plan(request)
+    request = request.model_copy(update={"steps": plan.steps})
+    calls = []
+    finished = set()
+
+    def invoke(name, arguments):
+        stage = name.rsplit("_", 1)[-1]
+        material = arguments["task_id"].rsplit("-", 1)[-1]
+        calls.append((stage, material))
+        if stage == "status":
+            return {"status": "completed" if material in finished else "running"}
+        return {"status": "collected" if stage == "collect" else "ok"}
+
+    first = orchestrate_autonomous_research(request, invoke, plan_id=plan.plan_id)
+    assert first.status == "waiting"
+    assert first.waiting_stages == ["monitor-1", "monitor-2"]
+    assert calls == [
+        ("prepare", "1"),
+        ("submit", "1"),
+        ("status", "1"),
+        ("prepare", "2"),
+        ("submit", "2"),
+        ("status", "2"),
+    ]
+
+    calls.clear()
+    finished.add("1")
+    second = continue_autonomous_research(request, first, invoke)
+    assert second.status == "waiting"
+    assert second.waiting_stages == ["monitor-2"]
+    assert calls == [("status", "1"), ("collect", "1"), ("analyze", "1"), ("status", "2")]
+    assert first.resume_token != second.resume_token
+
+    calls.clear()
+    finished.add("2")
+    third = continue_autonomous_research(request, second, invoke)
+    assert third.status == "completed"
+    assert third.waiting_stages == []
+    assert calls == [("status", "2"), ("collect", "2"), ("analyze", "2")]
+
+
+def test_legacy_single_wait_receipt_remains_resumable() -> None:
+    request = _request(
+        AutonomousToolStep(
+            step_id="monitor", tool_name="chem_compute_project_status", stage_kind="monitor"
+        )
+    )
+    first = orchestrate_autonomous_research(request, lambda *_: {"status": "running"})
+    from chem_compute_campaign.autonomous_orchestration import AutonomousRunReceipt
+
+    legacy = first.model_dump()
+    legacy.pop("waiting_stages", None)
+    first = AutonomousRunReceipt.model_validate(legacy)
+    final = continue_autonomous_research(
+        request.model_copy(update={"execute_requested": True}),
+        first,
+        lambda *_: {"status": "completed"},
+    )
+    assert final.status == "completed"
+
+
+@pytest.mark.parametrize(
+    "corruption", ["duplicate_wait", "omitted_wait", "wrong_tool", "premature_child"]
+)
+def test_corrupt_multi_wait_receipt_cannot_invoke_tools(corruption) -> None:
+    from chem_compute_campaign.autonomous_orchestration import AutonomousStepResult
+
+    request = _request().model_copy(update={"execute_requested": True})
+    plan = build_autonomous_research_plan(request)
+    request = request.model_copy(update={"steps": plan.steps})
+    first = orchestrate_autonomous_research(
+        request,
+        lambda name, _: {"status": "running" if name.endswith("status") else "ok"},
+        plan_id=plan.plan_id,
+    )
+    if corruption == "duplicate_wait":
+        first = first.model_copy(update={"waiting_stages": ["monitor-1", "monitor-1"]})
+    elif corruption == "omitted_wait":
+        first = first.model_copy(update={"waiting_stages": ["monitor-1"]})
+    elif corruption == "wrong_tool":
+        first = first.model_copy(
+            update={
+                "completed_steps": [
+                    step.model_copy(update={"tool_name": "chem_compute_project_submit"})
+                    if step.step_id == "monitor-2"
+                    else step
+                    for step in first.completed_steps
+                ]
+            }
+        )
+    else:
+        child = AutonomousStepResult(
+            step_id="collect-1",
+            tool_name="chem_compute_project_collect",
+            status="collected",
+            result={"status": "collected"},
+        )
+        first = first.model_copy(update={"completed_steps": [*first.completed_steps, child]})
+    calls = []
+    result = continue_autonomous_research(
+        request, first, lambda *args: calls.append(args) or {"status": "completed"}
+    )
+    assert result.status == "blocked"
+    assert calls == []
+
+
+def test_join_waits_for_every_prerequisite_without_repeating_completed_monitor() -> None:
+    request = _request(
+        AutonomousToolStep(
+            step_id="a",
+            tool_name="chem_compute_project_status",
+            stage_kind="monitor",
+            arguments={"task_id": "a"},
+        ),
+        AutonomousToolStep(
+            step_id="b",
+            tool_name="chem_compute_project_status",
+            stage_kind="monitor",
+            arguments={"task_id": "b"},
+        ),
+        AutonomousToolStep(
+            step_id="join", tool_name="chem_compute_project_analyze", depends_on=["a", "b"]
+        ),
+    ).model_copy(update={"execute_requested": True})
+    calls = []
+
+    def invoke(name, arguments):
+        calls.append(arguments.get("task_id", "join"))
+        return {"status": "completed" if arguments.get("task_id") == "a" else "running"}
+
+    first = orchestrate_autonomous_research(request, invoke)
+    assert first.waiting_stages == ["b"]
+    assert calls == ["a", "b"]
+    calls.clear()
+    final = continue_autonomous_research(
+        request,
+        first,
+        lambda name, arguments: (
+            calls.append(arguments.get("task_id", "join")) or {"status": "completed"}
+        ),
+    )
+    assert final.status == "completed"
+    assert calls == ["b", "join"]
+
+
+@pytest.mark.parametrize("status", ["completed", "failed", "executing", "blocked"])
+def test_terminal_receipt_cannot_replay_last_stage(status) -> None:
+    from chem_compute_campaign.autonomous_orchestration import AutonomousRunReceipt
+
+    request = _request(
+        AutonomousToolStep(step_id="analyze", tool_name="chem_compute_project_analyze")
+    )
+    calls = []
+    previous = AutonomousRunReceipt(status=status, current_stage="analyze", next_action="done")
+    result = continue_autonomous_research(request, previous, lambda *args: calls.append(args))
+    assert result.status == "blocked"
+    assert calls == []
+
+
+@pytest.mark.parametrize("lifecycle", ["failed", "cancelled", "review", "blocked"])
+def test_failed_monitor_inside_ok_envelope_does_not_allow_collection(lifecycle) -> None:
+    request = _request(
+        AutonomousToolStep(
+            step_id="monitor", tool_name="chem_compute_project_status", stage_kind="monitor"
+        ),
+        AutonomousToolStep(
+            step_id="collect", tool_name="chem_compute_project_collect", depends_on=["monitor"]
+        ),
+    )
+    calls = []
+    result = orchestrate_autonomous_research(
+        request,
+        lambda name, _: calls.append(name) or {"status": "ok", "lifecycle_status": lifecycle},
+    )
+    assert result.status in {"blocked", "failed"}
+    assert calls == ["chem_compute_project_status"]

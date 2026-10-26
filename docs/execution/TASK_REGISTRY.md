@@ -1,5 +1,62 @@
 # Task Registry
 
+## TASK-0276 独立材料分支在等待时继续推进
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0276 | 首个材料运行时继续推进独立分支，并持久保存和续接多个等待节点 | codex | completed | L2_capability_slice | readiness/TASK-0276.md; TEST-0875; docs/07_WORKFLOW_DAG_CONTRACT.md; campaign/research-entry regression; Ruff/compile/contracts/diff |
+
+- scope: existing internal dependency graph and project-tool facade; additive waiting_stages receipt field.
+- acceptance: independent material branches all reach monitoring; only completed branches collect/analyze; fresh-store continuation does not repeat submissions or completed analysis.
+- boundary: existing operation budgets/authorization unchanged; no scheduler, thread pool, remote execution or scientific default.
+
+## TASK-0274 研究入口持久续接与防重复推进
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0274 | 修复计划/回执身份漂移、静默保存失败、重复预览丢进度与并发继续重放 | codex | completed | L2_capability_slice | readiness/TASK-0274.md; TEST-0873; docs/09_DATA_PLATFORM_CONTRACT.md; focused campaign/ops/router tests; Ruff/compile/contracts/diff |
+
+- scope: existing campaign orchestration, project-local derived plan store, source-backed MCP entrypoints; no scientific defaults, dependency installation, remote writes or production promotion.
+- acceptance: saved plan identity survives generated steps and fresh-instance continuation; persistence errors visible before dispatch; previews preserve receipts; stale/terminal/concurrent continue cannot replay execution; symlink parents refused.
+
+## TASK-0273 科研路线预览与任务族扩展
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0273 | 将现有研究决策 route spec 接入自动科研入口，扩展常见计算任务族识别，并对尚未接通执行器的路线明确返回边界 | codex | completed | L2_capability_slice | readiness/TASK-0273.md; TEST-0873; docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md; research decision and autonomous orchestration tests; touched Ruff/compile; repository contracts; git diff --check |
+
+- requested_change: 计划返回路线候选、模型假设、方法/参数主题、所需工具、预期产物和执行可用性；新增电子结构、声子、弹性、AIMD、光谱、TS/IRC、覆盖度、溶剂/界面和带电缺陷任务族的保守识别。
+- affected_packages: `chem_compute_campaign`; source-backed campaign/router tests.
+- dependency_gate: pass for existing question classifier and route specs; fail for final method/parameter decisions, production engine qualification, claim release and real compute.
+- completion_standard: old explicit steps remain compatible; new route candidates are persisted; unsupported execution families never become generic submit steps.
+- boundary: no background worker, scheduler, new workflow engine, MCP installation or real compute.
+
+## TASK-0271 科研问题入口与可恢复计划
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0271 | 让用户只提供科研问题、表征信息和可用资源时生成可审查计划，保存稳定计划并提供可继续入口 | codex | completed | L2_capability_slice | readiness/TASK-0271.md; TEST-0873; docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md; campaign orchestration and project MCP focused selectors; touched Ruff/compile; repository contracts; git diff --check |
+
+- requested_change: 取消用户手写内部 steps 的要求；结构化表征线索；允许无 materials 的计划预览；对模糊问题返回可补充信息；保存可恢复计划。
+- affected_packages: chem_compute_campaign; tools/mcp; chem_compute_ops.
+- dependency_gate: pass for existing project facade and task authority; fail for background worker, new scheduler, scientific claim release, and real remote mutation.
+- completion_standard: generated plan, structured information-needed response, stable persisted plan metadata, continuation compatibility, and preserved explicit-step behavior.
+- boundary: no background service, no change to controlled authorization, no scientific qualification or claim release.
+
+## TASK-0270 自动科研入口的阶段化执行与可恢复推进
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0270 | 将自动科研入口从仅生成 `prepare/status` 扩展为可暂停、可继续的 `prepare/submit/monitor/collect/analyze` 阶段链，并阻止运行中的任务提前进入回收和分析 | codex | completed | L2_capability_slice | `readiness/TASK-0270.md`; `docs/07_WORKFLOW_DAG_CONTRACT.md`; `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`; `docs/12_VALIDATION_AND_GATE_CONTRACT.md`; campaign orchestration and project MCP focused selectors; touched Ruff/format/compile; repository contracts; `git diff --check` |
+
+- requested_change: 用户无需手写内部 steps；系统在现有 project facade 范围内自动生成完整的阶段化计划，运行中状态返回可继续的 receipt，不向用户暴露内部票据。
+- affected_packages: `chem_compute_campaign`; `tools/mcp`; `chem_compute_ops`。
+- dependency_gate: pass for existing campaign models, project facade, task authority and workbench projection; fail for background worker, shared queue, new workflow engine and claim release.
+- real_compute_impact: current slice has no real compute or remote mutation; source-backed and injected lifecycle validation only.
+- completion_standard: default plan contains five stages; monitor running/queued state returns waiting and resume metadata; downstream collect/analyze are not invoked; explicit plans remain compatible.
+- verification: `readiness/TASK-0270.md`; focused campaign and router tests; touched static checks; repository contracts; `git diff --check`。
+- boundary: this slice does not create an offline daemon, change controlled authorization, choose scientific parameters, qualify results, or promote a capability.
+
 ## TASK-0275 协调者失效与监控回归修复
 
 | Task ID | Objective | Owner | Status | Level | Required reading and verification |

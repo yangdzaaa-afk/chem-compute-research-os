@@ -28,6 +28,7 @@ from chem_compute_campaign.research_decision import (
     compile_task_graph_from_research_decision,
     generate_candidate_workflows,
     infer_source_needs_for_research_question,
+    route_specs_for_question,
     score_candidate_workflows,
     select_candidate_workflow,
     select_method_and_parameters,
@@ -53,6 +54,20 @@ def _intake_refs(mission_ref: str) -> dict[str, object]:
         "method_refs": ["method:research-question-normalization.v1"],
         "evidence_refs": [f"evidence:intake.{mission_ref}"],
     }
+
+
+def test_route_catalogue_returns_independent_previews() -> None:
+    question = build_research_question_from_mission(
+        {"mission_id": "mission.phonon", "user_goal_text": "计算声子色散", **_intake_refs("phonon")}
+    )
+    first = route_specs_for_question(question)
+    first[0]["expected_artifacts"].append("untrusted_artifact")
+
+    second = route_specs_for_question(question)
+
+    assert second[0]["workflow_type"] == "vasp_phonon"
+    assert "untrusted_artifact" not in second[0]["expected_artifacts"]
+    assert "final_domain_input" in question.forbidden_outputs
 
 
 @pytest.mark.parametrize(
@@ -155,9 +170,10 @@ def test_audit_research_decision_objects_lists_design_gaps() -> None:
     assert "CandidateWorkflow.research_context_ref" in audit.implemented_decision_fields
     assert "CandidateWorkflow.evidence_refs" in audit.implemented_decision_fields
     assert "CandidateWorkflow.score_breakdown" in audit.implemented_decision_fields
-    assert audit.semantic_field_bridges[
-        "MethodDecision.selected_method_profile"
-    ] == "MethodDecision.method_profile_ref"
+    assert (
+        audit.semantic_field_bridges["MethodDecision.selected_method_profile"]
+        == "MethodDecision.method_profile_ref"
+    )
     assert audit.missing_decision_fields_by_object["MethodDecision"] == []
     assert audit.missing_decision_fields_by_object["ModelingDecision"] == []
     assert audit.missing_decision_fields_by_object["ParameterDecisionSet"] == []
@@ -691,7 +707,9 @@ def test_score_candidate_workflows_covers_required_dimensions() -> None:
         assert set(score_record.score_breakdown) == required_dimensions
         assert score_record.total_score > 0
         assert score_record.rationale
-        assert score_record.evidence_refs == candidates_by_ref[score_record.workflow_ref].evidence_refs
+        assert (
+            score_record.evidence_refs == candidates_by_ref[score_record.workflow_ref].evidence_refs
+        )
         assert score_record.execution_approved is False
 
     high_cost_records = [
@@ -897,9 +915,7 @@ def _explicit_scientific_decisions(
         for profile_ref in selected_candidate.method_profile_candidates[1:]
     ]
     method_source_refs = [
-        str(record["source_ref"])
-        for record in context.method_evidence
-        if record.get("source_ref")
+        str(record["source_ref"]) for record in context.method_evidence if record.get("source_ref")
     ]
     parameter_source_ref = str(context.parameter_evidence[0]["source_ref"])
     parameter_sources: dict[str, dict[str, object]] = {
@@ -974,9 +990,7 @@ def _explicit_scientific_decisions(
         selected_workflow_type=selected_candidate.workflow_type,
         system_model_type=system_model_type,
         structure_refs=([] if is_ml else ["structure:fixture.explicit-system.v1"]),
-        charge_spin=(
-            {"charge": 0, "multiplicity": 1} if system_model_type == "molecular" else {}
-        ),
+        charge_spin=({"charge": 0, "multiplicity": 1} if system_model_type == "molecular" else {}),
         surface_model=(
             {"slab_ref": "structure:fixture.explicit-system.v1"}
             if system_model_type == "slab"
@@ -1033,9 +1047,7 @@ def _explicit_scientific_decisions(
             "scientific_claim",
         ],
         missing_parameter_sources=missing_parameter_sources,
-        block_reasons=(
-            ["missing_parameter_source"] if missing_parameter_sources else []
-        ),
+        block_reasons=(["missing_parameter_source"] if missing_parameter_sources else []),
         blocks_real_execution=bool(missing_parameter_sources),
         blocks_final_input_compilation=bool(missing_parameter_sources),
         forbidden_outputs=selected_candidate.forbidden_outputs,
@@ -1058,9 +1070,7 @@ def test_scientific_decision_fixtures_validate_explicit_contract(
     fixture_name: str,
     expected_blocks: bool,
 ) -> None:
-    fixture_path = (
-        Path(__file__).resolve().parents[3] / "fixtures" / "campaign" / fixture_name
-    )
+    fixture_path = Path(__file__).resolve().parents[3] / "fixtures" / "campaign" / fixture_name
     payload = json.loads(fixture_path.read_text(encoding="utf-8"))["payload"]
 
     decision = MethodModelingParameterDecisionModel.model_validate(payload)
@@ -1544,27 +1554,16 @@ def test_bind_research_decision_evidence_attaches_captured_sources_and_claim_ref
         f"evidence-binding.{package.research_decision_package_id}"
     )
     assert len(bound_package.evidence_binding_sha256 or "") == 64
-    assert bound_package.source_route_refs == [
-        source_route_package.source_route_package_id
-    ]
+    assert bound_package.source_route_refs == [source_route_package.source_route_package_id]
     assert bound_package.captured_source_refs == context.source_records
     assert set(context.source_records).issubset(bound_package.decision_source_refs)
-    assert bound_package.evidence_package_refs == [
-        "evidence-package.research-decision.adsorption"
-    ]
-    assert bound_package.evidence_record_refs == [
-        "evidence-record.research-decision.adsorption"
-    ]
+    assert bound_package.evidence_package_refs == ["evidence-package.research-decision.adsorption"]
+    assert bound_package.evidence_record_refs == ["evidence-record.research-decision.adsorption"]
     assert (
-        bound_package.claim_qualification_ref
-        == "claim.qualification.research-decision.adsorption"
+        bound_package.claim_qualification_ref == "claim.qualification.research-decision.adsorption"
     )
-    assert bound_package.recovery_refs == [
-        "recovery-plan.research-decision.adsorption.v1"
-    ]
-    assert bound_package.provenance_refs == [
-        "provenance-graph.research-decision.adsorption.v1"
-    ]
+    assert bound_package.recovery_refs == ["recovery-plan.research-decision.adsorption.v1"]
+    assert bound_package.provenance_refs == ["provenance-graph.research-decision.adsorption.v1"]
     assert bound_package.execution_approved is False
     assert bound_package.final_input_compilation_approved is False
 
@@ -1599,21 +1598,11 @@ def test_bind_research_decision_evidence_rejects_uncaptured_source_refs() -> Non
                 "research_context_package": context,
                 "method_modeling_parameter_decision": method_parameter_decision,
                 "source_route_packages": [partial_route_package],
-                "evidence_package_refs": [
-                    "evidence-package.research-decision.adsorption"
-                ],
-                "evidence_record_refs": [
-                    "evidence-record.research-decision.adsorption"
-                ],
-                "claim_qualification_ref": (
-                    "claim.qualification.research-decision.adsorption"
-                ),
-                "recovery_refs": [
-                    "recovery-plan.research-decision.adsorption.v1"
-                ],
-                "provenance_refs": [
-                    "provenance-graph.research-decision.adsorption.v1"
-                ],
+                "evidence_package_refs": ["evidence-package.research-decision.adsorption"],
+                "evidence_record_refs": ["evidence-record.research-decision.adsorption"],
+                "claim_qualification_ref": ("claim.qualification.research-decision.adsorption"),
+                "recovery_refs": ["recovery-plan.research-decision.adsorption.v1"],
+                "provenance_refs": ["provenance-graph.research-decision.adsorption.v1"],
             }
         )
 
@@ -1659,23 +1648,16 @@ def test_compile_task_graph_rejects_evidence_unbound_package() -> None:
     )
 
     with pytest.raises(ValueError, match="evidence-bound"):
-        compile_task_graph_from_research_decision(
-            {"research_decision_package": package}
-        )
+        compile_task_graph_from_research_decision({"research_decision_package": package})
 
 
 def test_compile_evidence_bound_package_to_durable_task_graph() -> None:
     package = _evidence_bound_research_decision_package()
 
-    task_graph = compile_task_graph_from_research_decision(
-        {"research_decision_package": package}
-    )
+    task_graph = compile_task_graph_from_research_decision({"research_decision_package": package})
 
     assert isinstance(task_graph, ResearchDecisionTaskGraphModel)
-    assert (
-        task_graph.contract_version
-        == "chem_compute_campaign.research_decision_task_graph.v2"
-    )
+    assert task_graph.contract_version == "chem_compute_campaign.research_decision_task_graph.v2"
     assert task_graph.research_decision_package_ref == package.research_decision_package_id
     assert len(task_graph.source_package_sha256) == 64
     assert len(task_graph.graph_sha256) == 64
@@ -1726,9 +1708,7 @@ def test_evidence_bound_fixture_replays_to_durable_task_graph() -> None:
     fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
     package = ResearchDecisionPackageModel.model_validate(fixture["payload"])
 
-    graph = compile_task_graph_from_research_decision(
-        {"research_decision_package": package}
-    )
+    graph = compile_task_graph_from_research_decision({"research_decision_package": package})
 
     assert graph.contract_version == "chem_compute_campaign.research_decision_task_graph.v2"
     assert graph.research_decision_package_ref == package.research_decision_package_id
@@ -1840,21 +1820,15 @@ def test_compile_task_graph_revalidates_bound_package_refs(field: str) -> None:
     tampered = package.model_copy(update={field: []})
 
     with pytest.raises(ValueError, match=field):
-        compile_task_graph_from_research_decision(
-            {"research_decision_package": tampered}
-        )
+        compile_task_graph_from_research_decision({"research_decision_package": tampered})
 
 
 def test_compile_task_graph_rejects_nonempty_bound_package_tampering() -> None:
     package = _evidence_bound_research_decision_package()
-    tampered = package.model_copy(
-        update={"method_decision_ref": "method-decision.tampered.v1"}
-    )
+    tampered = package.model_copy(update={"method_decision_ref": "method-decision.tampered.v1"})
 
     with pytest.raises(ValueError, match="evidence_binding_sha256"):
-        compile_task_graph_from_research_decision(
-            {"research_decision_package": tampered}
-        )
+        compile_task_graph_from_research_decision({"research_decision_package": tampered})
 
 
 @pytest.mark.parametrize(
@@ -1975,9 +1949,7 @@ def test_compile_campaign_spec_and_task_graph_attach_decision_refs() -> None:
     ]
     assert task_graph.nodes[2].task_ref_id == campaign_spec.domain_nodes[0]["node_id"]
 
-    engine_nodes = [
-        node for node in typed_task_graph.nodes if node.node_type == "engine_task_plan"
-    ]
+    engine_nodes = [node for node in typed_task_graph.nodes if node.node_type == "engine_task_plan"]
     assert [node.node_id for node in engine_nodes] == ["domain_task_plan"]
     engine_node = engine_nodes[0]
     assert engine_node.engine_family == "structure_preview"

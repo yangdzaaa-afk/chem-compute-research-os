@@ -2886,6 +2886,67 @@ def test_research_orchestration_tool_dispatches_internal_project_steps(monkeypat
     assert result["side_effects_executed"] is True
 
 
+def test_research_orchestration_executes_generated_steps_when_steps_are_omitted(
+    monkeypatch,
+) -> None:
+    server = load_chem_mcp_server()
+    tool = next(
+        spec
+        for spec in server.compute_router_tools()
+        if spec.name == "chem_compute_research_orchestrate"
+    )
+    calls: list[str] = []
+
+    def fake_invoke(server_name, tool_name, tools, arguments, **kwargs):
+        calls.append(tool_name)
+        return {
+            "call_status": "ok",
+            "result_status": "ok",
+            "payload": {
+                "status": "ok",
+                "side_effects_executed": False,
+            },
+            "error": None,
+        }
+
+    monkeypatch.setattr(server, "invoke_mcp_tool", fake_invoke)
+    result = tool.handler(
+        {
+            "research_question": "Compare adsorption energy on Cu and Ag surfaces.",
+            "characterization": "XPS indicates Cu and Ag are present.",
+            "materials": ["cu.vasp", "ag.vasp"],
+            "available_resources": {"cluster": "test-cluster", "partition": "short"},
+            "execute": True,
+        }
+    )
+
+    assert result["status"] == "completed"
+    assert calls == [
+        "chem_compute_project_prepare",
+        "chem_compute_project_submit",
+        "chem_compute_project_status",
+        "chem_compute_project_collect",
+        "chem_compute_project_analyze",
+        "chem_compute_project_prepare",
+        "chem_compute_project_submit",
+        "chem_compute_project_status",
+        "chem_compute_project_collect",
+        "chem_compute_project_analyze",
+    ]
+    assert [step["step_id"] for step in result["completed_steps"]] == [
+        "prepare-1",
+        "submit-1",
+        "monitor-1",
+        "collect-1",
+        "analyze-1",
+        "prepare-2",
+        "submit-2",
+        "monitor-2",
+        "collect-2",
+        "analyze-2",
+    ]
+
+
 def test_research_orchestration_does_not_label_read_only_steps_as_side_effects(monkeypatch) -> None:
     server = load_chem_mcp_server()
     tool = next(
@@ -2916,6 +2977,32 @@ def test_research_orchestration_does_not_label_read_only_steps_as_side_effects(m
 
     assert result["status"] == "completed"
     assert result["side_effects_executed"] is False
+
+
+def test_research_route_preview_is_persisted_and_unavailable_execution_never_dispatches(
+    tmp_path,
+    monkeypatch,
+) -> None:
+    from chem_compute_ops.research_plan_store import ResearchPlanStore
+
+    server = load_chem_mcp_server()
+    calls = []
+    monkeypatch.setattr(server, "invoke_mcp_tool", lambda *args, **kwargs: calls.append(args))
+    result = server.chem_compute_research_orchestrate(
+        {
+            "research_question": "计算声子色散",
+            "materials": ["si.vasp"],
+            "available_resources": {"project_root": str(tmp_path)},
+            "execute": True,
+        }
+    )
+
+    assert result["status"] == "needs_information"
+    assert calls == []
+    assert result["plan"]["route_candidates"][0]["workflow_type"] == "vasp_phonon"
+    saved = ResearchPlanStore(tmp_path).read(result["plan"]["plan_id"])
+    assert saved["route_candidates"] == result["plan"]["route_candidates"]
+    assert saved["research_task_kinds"] == ["phonon"]
 
 
 def test_research_orchestration_returns_structured_block_for_invalid_request() -> None:

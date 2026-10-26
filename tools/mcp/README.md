@@ -29,6 +29,49 @@ Implemented servers:
 
 These MCP servers are developer tools. They do not own product state, evidence promotion, authorization, or scientific conclusions.
 
+## Research entry and continuation
+
+`chem_compute_research_orchestrate` accepts the question, characterization, materials,
+and allowed resources. Recognized connected routes generate project-tool steps;
+other routes return candidate methods, assumptions, expected outputs, and the
+explicit `execution_route_unavailable` boundary. A route candidate is not a final
+method choice or proof that the backend is ready.
+
+Preview (`execute=false`) and execution use the same logical plan ID. Plans and
+compact continuation receipts are derived project-local records, not compute
+authorization or the authoritative task database. The entry resolves a project
+root from the explicit arguments/resource scope, falling back to
+`CHEM_COMPUTE_PROJECT_ROOT`; contradictory explicit roots are rejected. Real
+execution still requires a nonempty declared resource scope and the existing
+operation-level checks and external evidence root.
+
+Before any project tool runs, the plan and an `executing` marker must be saved.
+Save errors are returned in `plan_persistence`; a failed preview can still show
+the plan but is marked unrecoverable. Repeating an executed plan returns its
+saved waiting/completed state without replay. After a crash or a failed final
+save, reconcile existing jobs before attempting further execution.
+
+Use `chem_compute_research_continue` with the project root, plan ID and current
+`resume_token` from a waiting receipt. Continuation holds a per-plan process lock,
+checks the current waiting stage, preserves prerequisites, and rotates the token
+on each new wait. A stale/empty token or terminal receipt cannot replay work.
+`execute=false` reads the waiting state without invoking tools or consuming the
+token. Redacted execution context must be resolved from the external task
+authority before execution; `[redacted]` is never a usable remote path.
+
+Independent material branches proceed during the same call while other branches
+wait. `waiting_stages` lists all outstanding monitors, while `current_stage`
+retains the first for compatibility with earlier single-wait receipts. A later
+continuation re-observes each waiting monitor, collects/analyzes only newly
+completed branches, and retains completed branches. Join steps wait for every
+prerequisite. This uses the existing tool dependency graph and does not add a
+second scheduler or expand resource budgets.
+
+This entry advances during active calls; it does not itself start an offline
+worker, install/register an MCP, select missing scientific parameters, or qualify
+scientific results. Existing project operations retain all resource, path,
+authorization and overwrite protection.
+
 ## Canonical Discovery and Invocation Contracts
 
 Current repository source exposes one developer-MCP contract across direct SDK calls and the `chem-compute` router:
