@@ -1,5 +1,13 @@
 # Test Evidence
 
+## TEST-0890 / TASK-0289 / 2026-10-26
+
+- RED: `tools/run_focused_tests.py packages/chem_compute_campaign/tests/test_md_multi_input_orchestration.py -q`: 20 failed / 3 passed before implementation. Final selected campaign package plus MD entry/recovery/GROMACS/task-continuation selectors: **407 passed / 21.67s**. Full command retained in the external accepted log; no skips. Initial 12 connection refusals were resolved by an isolated temporary PostgreSQL cluster on loopback 5432, using the already available pgserver binaries, and the cluster was stopped after validation.
+- Node: `node --test apps/research_workbench/tests/*.test.cjs`: **16 passed**; `node --check apps/research_workbench/app.js` passed. Touched Python Ruff/format and compile passed; `tools/verify_repo_contracts.py` and diff check passed. Package-source Ruff separately reports two existing UP042 warnings in unchanged distributed_coordination.py; the same HEAD file independently reproduces them. No full-repository-green claim.
+- Current-source isolated GROMACS 2022.2 / Slurm jobs **43756, 43757, 43758** all COMPLETED, one allocated CPU/node each; actual elapsed/CPU seconds 4, 3, 6. Three distinct TPR hashes/directories, stable task/run IDs, two concurrent submitted branches and a deferred third; new Python processes continue without replay. The first continuation records both earlier analyses before the last branch finishes. Duplicate initial and final requests report no side effects.
+- 12 raw outputs plus 3 analysis XVG files: current local SHA-256 equals collection receipt and independently read remote SHA-256. Three task-bound figures each preserve all 11 XVG coordinate pairs. Original projection remains unchanged by review export. No sampling, convergence or publication qualification was promoted.
+- Browser: original report exposes Plotly purge invalid-selector error for dotted raw UIDs; encoded internal UIDs eliminate it. Actual fixed report filters to one task/figure and restores all three, with empty warning/error log. Screenshots, exact projected data, old/fixed reports, commands, receipts and test logs are external under `~/.cache/chem-compute/development-validation/20261026-md-multi-input/`; final receipt `closeout-receipt.json`. Temporary preview ports 58059/58413 and PostgreSQL 5432 are closed; user 4173 page unchanged.
+
 ## TEST-0889 / TASK-0288 / 2026-10-26
 
 - RED：新增导出、CLI、HTTP 和精确数据要求最初 7 failed；浏览器关闭下载时发现 BrokenPipeError，新增取消回归 1 failed，修复后通过。中间结果 13 focused passed、8 refined report passed，均保留原始日志。

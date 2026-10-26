@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import posixpath
 import re
 import secrets
 from collections.abc import Callable, Mapping, Sequence
@@ -218,7 +219,7 @@ def build_autonomous_research_plan(
         planning_status=planning_status,
         **(
             {
-                "automatic_boundary": "已准备的单个 GROMACS 输入:只推进到结果收回;未声明分析,不自动选择分析项或判断科学合格。"
+                "automatic_boundary": "已准备的 GROMACS 输入:只推进到结果收回;未声明分析,不自动选择分析项或判断科学合格。"
             }
             if research_task_kind == "molecular_dynamics"
             and not request.available_resources.get("analysis_kind")
@@ -305,6 +306,43 @@ _MD_ANALYSIS_FIELDS = (
 )
 
 
+def _md_path_invalid(value: str) -> bool:
+    return (
+        not value
+        or "\\" in value
+        or ".." in value.split("/")
+        or any(ord(char) < 32 or ord(char) == 127 for char in value)
+        or value.startswith("//")
+    )
+
+
+def _md_input_locations(
+    scope: Mapping[str, Any], materials: Sequence[str]
+) -> tuple[list[tuple[str, str]], list[str]]:
+    """Resolve prepared inputs on the remote POSIX filesystem, without staging."""
+    root = _scope_string(scope, "remote_workdir") or ""
+    if _md_path_invalid(root) or not root.startswith("/"):
+        return [], ["md_remote_workdir_invalid"]
+    root = posixpath.normpath(root)
+    locations: list[tuple[str, str]] = []
+    missing: list[str] = []
+    directories: set[str] = set()
+    for material in materials:
+        if _md_path_invalid(material):
+            missing.append("md_input_path_invalid")
+            continue
+        path = posixpath.normpath(posixpath.join(root, material))
+        if not path.startswith(root.rstrip("/") + "/"):
+            missing.append("md_input_path_outside_workdir")
+            continue
+        directory, filename = posixpath.split(path)
+        if directory == root or directory in directories:
+            missing.append("md_independent_workdirs_required")
+        directories.add(directory)
+        locations.append((directory, filename))
+    return locations, missing
+
+
 def _md_scope_needs_information(
     request: AutonomousResearchRequest,
     materials: Sequence[str],
@@ -313,9 +351,19 @@ def _md_scope_needs_information(
     scope = request.available_resources
     missing = []
     if len(materials) > 1:
-        missing.append("md_independent_workdirs_required")
-    elif not materials or not materials[0].lower().endswith(".tpr"):
+        _, path_missing = _md_input_locations(scope, materials)
+        missing.extend(path_missing)
+        for key in ("analysis_source_path", "analysis_index_path"):
+            value = scope.get(key)
+            if value is not None and (
+                not isinstance(value, str) or _md_path_invalid(value) or value.startswith("/")
+            ):
+                missing.append("md_branch_analysis_path_invalid")
+    if not materials or any(not item.lower().endswith(".tpr") for item in materials):
         missing.append("md_prepared_tpr_required")
+    concurrency = scope.get("max_concurrent_tasks", 1)
+    if type(concurrency) is not int or concurrency <= 0:
+        missing.append("md_max_concurrent_tasks_invalid")
     for key, aliases in (
         ("target", ("target", "cluster")),
         ("remote_workdir", ("remote_workdir",)),
@@ -382,6 +430,9 @@ def _default_tool_steps(
     materials = [
         material.strip() for material in (materials or request.materials) if material.strip()
     ]
+    md_locations = (
+        _md_input_locations(scope, materials)[0] if engine == "md" and len(materials) > 1 else []
+    )
     for index, material in enumerate(materials):
         task_id = f"{base_task_id}-{index + 1}" if len(materials) > 1 else base_task_id
         suffix = f"-{index + 1}" if len(materials) > 1 else ""
@@ -409,8 +460,11 @@ def _default_tool_steps(
             arguments["resources"] = dict(declared_resources)
         if engine == "md":
             arguments["backend"] = backend or "remote"
-            arguments["run_id"] = _scope_string(scope, "run_id") or (
-                f"{task_id}-{plan_id.rsplit('.', 1)[-1][:12]}"
+            declared_run_id = _scope_string(scope, "run_id")
+            arguments["run_id"] = (
+                declared_run_id + suffix
+                if declared_run_id
+                else f"{task_id}-{plan_id.rsplit('.', 1)[-1][:12]}"
             )
             for key in (
                 "remote_workdir",
@@ -431,6 +485,18 @@ def _default_tool_steps(
         }.get(engine)
         if material_field:
             arguments[material_field] = material
+        if md_locations:
+            arguments["remote_workdir"], arguments["tpr_path"] = md_locations[index]
+        submit_arguments = {**arguments, "execute": request.execute_requested}
+        submit_dependencies = [prepare_id]
+        if md_locations:
+            # Prepare every task authority before the first wait. Pending submits
+            # hydrate their directory there, never from a redacted derived plan.
+            submit_arguments.pop("remote_workdir", None)
+            submit_dependencies = [f"prepare-{i + 1}" for i in range(len(materials))]
+            concurrency = scope.get("max_concurrent_tasks", 1)
+            if index >= concurrency:
+                submit_dependencies.append(f"monitor-{index + 1 - concurrency}")
         status_arguments = {
             key: arguments[key]
             for key in ("project_root", "task_id", "engine", "workdir", "target", "backend")
@@ -474,8 +540,8 @@ def _default_tool_steps(
             AutonomousToolStep(
                 step_id=submit_id,
                 tool_name="chem_compute_project_submit",
-                arguments={**arguments, "execute": request.execute_requested},
-                depends_on=[prepare_id],
+                arguments=submit_arguments,
+                depends_on=submit_dependencies,
                 stage_kind="submit",
                 terminal_statuses=[
                     "planned",

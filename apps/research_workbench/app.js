@@ -393,6 +393,13 @@ function renderFallbackEnergyChart(host, series) {
   host.innerHTML = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="自由能台阶图" xmlns="http://www.w3.org/2000/svg"><rect width="100%" height="100%" fill="#ffffff"/>${grid}<line x1="${margin.left}" y1="${margin.top}" x2="${margin.left}" y2="${height - margin.bottom}" stroke="#111111"/><line x1="${margin.left}" y1="${height - margin.bottom}" x2="${width - margin.right}" y2="${height - margin.bottom}" stroke="#111111"/>${traces}${labelsMarkup}<text x="${width / 2}" y="${height - 38}" text-anchor="middle" font-size="12" fill="#111111">Reaction coordinate</text><text x="16" y="${height / 2}" text-anchor="middle" font-size="12" fill="#111111" transform="rotate(-90 16 ${height / 2})">Free energy (eV)</text>${legend}</svg>`;
 }
 
+function plotlyTraceId(seriesId) {
+  // Plotly uses trace UIDs inside CSS selectors when cleaning an old plot.
+  // Encode every code point so punctuation cannot break purge or collide with
+  // another ID that already contains an escape-like substring.
+  return "series-" + Array.from(String(seriesId), char => char.codePointAt(0).toString(16)).join("-");
+}
+
 function renderScientificFigures() {
   const figures = state.view.figures || [];
   const gallery = byId("figure-gallery");
@@ -448,7 +455,7 @@ function renderScientificFigures() {
       const color = style.color;
       const customdata = series.points.map(point => [point.status || "未标注", point.source_ref?.ref_id || ""]);
       const common = {
-        uid: series.series_id,
+        uid: plotlyTraceId(series.series_id),
         x: series.points.map(point => point.x),
         y: series.points.map(point => point.y),
         customdata,

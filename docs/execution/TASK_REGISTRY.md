@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0289 多个已准备 MD 输入自动编排
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0289 | 从多个独立子目录中的已准备 GROMACS 输入自动安排子任务、限制并发并持久续接逐项结果 | codex | completed | L2_capability_slice | readiness/TASK-0289.md; workflow/scientific/authorization/OSS contracts; campaign AGENTS; focused planner/router/store regressions; isolated real multi-input GROMACS; campaign package and static/contracts |
+
 ## TASK-0288 可离线核对的阶段结果报告
 
 | Task ID | Objective | Owner | Status | Level | Required reading and verification |

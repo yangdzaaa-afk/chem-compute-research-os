@@ -113,6 +113,52 @@ def test_prepared_md_scope_survives_wait_and_resumes_without_submission_replay(e
     assert final["publication_ready"] is False
 
 
+def test_md_pending_slots_survive_redacted_plan_and_fresh_store(entry):
+    server, args, calls, states, store = entry
+    args = {
+        **args,
+        "research_question": "Run classical molecular dynamics with GROMACS",
+        "materials": ["a/short.tpr", "b/short.tpr", "c/short.tpr"],
+        "available_resources": {
+            "project_root": str(store.project_root),
+            "target": "test",
+            "remote_workdir": "/isolated/md",
+            "deffnm": "short",
+            "resources": {"nodes": 1, "cpus_per_task": 1, "walltime": "00:01:00"},
+        },
+    }
+    first = server.chem_compute_research_orchestrate(args)
+    assert first["status"] == "waiting"
+    assert [stage for stage, _ in calls] == ["prepare"] * 3 + ["submit", "monitor"]
+    saved = ResearchPlanStore(store.project_root).read(first["plan_id"])
+    assert set(saved["redacted_step_ids"]) == {"prepare-1", "prepare-2", "prepare-3"}
+    calls.clear()
+    states["monitor"] = "completed"
+    final = server.chem_compute_research_continue(
+        {
+            "project_root": str(store.project_root),
+            "plan_id": first["plan_id"],
+            "resume_token": first["resume_token"],
+        }
+    )
+    assert final["status"] == "completed", final.get("blockers")
+    assert [stage for stage, _ in calls] == [
+        "monitor",
+        "collect",
+        "submit",
+        "monitor",
+        "collect",
+        "submit",
+        "monitor",
+        "collect",
+    ]
+    assert all("[redacted]" not in str(arguments) for _, arguments in calls)
+    assert len({arguments["task_id"] for stage, arguments in calls if stage == "collect"}) == 3
+    calls.clear()
+    assert server.chem_compute_research_orchestrate(args)["status"] == "completed"
+    assert calls == []
+
+
 def test_repeated_execute_and_preview_preserve_progress_without_replay(entry):
     server, args, calls, _, store = entry
     first = server.chem_compute_research_orchestrate(args)
