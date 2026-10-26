@@ -1036,13 +1036,13 @@ def _gromacs_analysis_command(plan: JsonDict) -> str:
     if analysis_kind == "energy":
         command = (
             f"printf '%s\\n' {selection} | {executable} energy"
-            f" -f {quote_linux(source)} -o {quote_linux(output)} -xvg none"
+            f" -f {quote_linux(source)} -o {quote_linux(output)} -xvg xmgrace"
         )
     else:
         command = (
             f"printf '%s\\n' {selection} | {executable} msd"
             f" -f {quote_linux(source)} -s {quote_linux(str(plan['tpr_path']))}"
-            f" -o {quote_linux(output)} -xvg none"
+            f" -o {quote_linux(output)} -xvg xmgrace"
         )
         if index_path:
             command += f" -n {quote_linux(str(index_path))}"

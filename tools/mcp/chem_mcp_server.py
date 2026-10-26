@@ -6226,6 +6226,9 @@ def chem_compute_project_analyze(arguments: JsonDict) -> JsonDict:
             analysis_result = _project_facade_result_payload(engine_result).get(
                 "analysis_result", result_payload.get("analysis_result", {})
             )
+            analysis_result = _project_facade_gromacs_plot_result(
+                analysis_result, collection=collection
+            )
             extra.update(
                 {
                     "gromacs_analysis": collection,
@@ -7763,6 +7766,51 @@ def _project_facade_gaussian_analysis_feedback(
         "can_promote_to_success": False,
         "publication_ready": False,
     }
+
+
+def _project_facade_gromacs_plot_result(
+    analysis_result: object, *, collection: JsonDict
+) -> JsonDict:
+    """Attach source-verified numeric observations, leaving raw artifacts intact on errors."""
+    from chem_compute_core.contracts import ArtifactBundle, ArtifactReceipt
+    from chem_compute_md.local_output import parse_md_artifacts
+
+    result = dict(analysis_result) if isinstance(analysis_result, dict) else {}
+    if collection.get("collection_status") != "completed":
+        return result
+    artifacts = [
+        item
+        for item in collection.get("artifacts", [])
+        if str(item.get("name", "")).endswith(".xvg")
+    ]
+    if len(artifacts) != 1:
+        return result
+    item = artifacts[0]
+    try:
+        parsed = parse_md_artifacts(
+            ArtifactBundle(
+                run_id="md.analysis.plot",
+                artifacts=[
+                    ArtifactReceipt(
+                        artifact_id="sha256:" + item["local_sha256"],
+                        uri=item["local_path"],
+                        sha256=item["local_sha256"],
+                        byte_size=item["size"],
+                        media_type="text/plain",
+                        role="analysis",
+                    )
+                ],
+            ),
+            include_plot_data=True,
+        )
+        result["plot_data"] = parsed.data["files"][0]["plot_data"]
+    except (ValueError, OSError) as exc:
+        result["plot_warning"] = f"曲线未更新: {exc}; 已回收的原文件保留"
+        result["scientific_warnings"] = [
+            *result.get("scientific_warnings", []),
+            result["plot_warning"],
+        ]
+    return result
 
 
 def _project_facade_gromacs_analysis_feedback(

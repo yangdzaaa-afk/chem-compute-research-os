@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0283 真实 MD 曲线进入科研工作台
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0283 | 将核实哈希的真实 GROMACS XVG 与轴/图例交给已有工作台科研曲线，支持任务归属与增量替换 | codex | completed | L2_capability_slice | readiness/TASK-0283.md; TEST-0883; docs/09_DATA_PLATFORM_CONTRACT.md; docs/06_ENGINE_PLUGIN_CONTRACT.md; MD/ops package AGENTS; MD parser/workbench/router tests; actual EDR analysis and browser; static/contracts/diff |
+
 ## TASK-0269 日常模式单输入短 MD 提交准入
 
 | Task ID | Objective | Owner | Status | Level | Required reading and verification |

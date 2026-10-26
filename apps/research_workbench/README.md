@@ -48,6 +48,18 @@ is intentionally lightweight so it does not visually compete with the figure.
 Additional result families should add a reusable renderer against the same
 projection instead of generating page code per result.
 
+GROMACS 项目分析在回收并核实 XVG 的哈希后，复用现有时间序列组件展示。
+标题、坐标和系列名读取 Grace 头；无头文件明确显示单位未标注，不猜单位或换算。
+一个点即可展示，后续完整快照在同一任务、观察量和坐标单位下替换旧点；不同任务、
+观察量或单位分别保留。文件不能解析时保留原文件及上次图，并在任务提示中说明曲线
+未更新。普通 XY/NXY 支持最多 32 个系列，每系列最多展示 10000 个原始代表点；
+大文件保留首尾和极值，并标明总点数与展示点数，不平滑。多数据集和误差列格式暂不
+自动绘制。观察曲线不代表统计收敛或科学结论。
+
+图模型的可选字段 `point_update` 默认为 `merge`，保持既有局部点追加行为；
+`replace` 表示生产者提供完整曲线快照，连同删除的尾部一起替换。源 XVG 适配器使用
+`replace`，前端仍只消费统一投影，不按文件路径读取计算结果。
+
 Projection files should be produced by the project task/evidence pipeline. They
 are a read-only presentation layer: `projection_state`, `stale`, `blockers`,
 `warnings`, `evidence_refs`, `authoritative_refs`, and `qualification_ceiling`

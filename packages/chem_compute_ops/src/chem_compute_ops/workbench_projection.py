@@ -135,6 +135,7 @@ class WorkbenchFigure(BaseModel):
     capability_version: str = FIGURE_CAPABILITY_REGISTRY_VERSION
     data_status: str = "preliminary"
     export_formats: list[str] = Field(default_factory=lambda: ["svg", "png", "json"])
+    point_update: Literal["merge", "replace"] = "merge"
 
 
 class WorkbenchStage(BaseModel):
@@ -599,7 +600,92 @@ def _numeric_figures(
                 ],
             )
         )
+    figures.extend(_xvg_plot_figures(analysis, engine=engine, task_id=task_id))
     return figures
+
+
+def _xvg_plot_figures(
+    analysis: Mapping[str, Any], *, engine: str, task_id: str
+) -> list[WorkbenchFigure]:
+    plot = analysis.get("plot_data")
+    if not isinstance(plot, Mapping) or plot.get("schema_version") != "chem.compute.md.xvg-plot.v1":
+        return []
+    digest = plot.get("source_sha256")
+    if not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest):
+        return []
+    source = WorkbenchReference(ref_id=f"sha256:{digest}", ref_type="artifact")
+    task_key = f"{_identifier(engine)}:{_identifier(task_id)}"
+    candidates = plot.get("series")
+    if not isinstance(candidates, list) or not 1 <= len(candidates) <= 32:
+        return []
+    # Keep unlike observables and units separate, including older results without selection.
+    identity = {
+        "selection": analysis.get("selection"),
+        "x_axis_label": plot.get("x_axis_label"),
+        "y_axis_label": plot.get("y_axis_label"),
+        "labels": [item.get("label") for item in candidates if isinstance(item, Mapping)],
+    }
+    if not identity["selection"]:
+        identity["title"] = plot.get("title")
+    slot = f"{engine}:{task_id}:{analysis.get('analysis_kind')}:{json.dumps(identity, sort_keys=True, ensure_ascii=False)}"
+    series = []
+    for index, candidate in enumerate(candidates):
+        if not isinstance(candidate, Mapping):
+            return []
+        values = candidate.get("points")
+        if not isinstance(values, list) or not 1 <= len(values) <= 10000:
+            return []
+        points = []
+        for order, pair in enumerate(values):
+            if (
+                not isinstance(pair, list)
+                or len(pair) != 2
+                or any(
+                    isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v)
+                    for v in pair
+                )
+            ):
+                return []
+            points.append(
+                WorkbenchFigurePoint(
+                    task_ids=[task_key],
+                    point_id=_stable_id(f"xvg:{slot}:{index}:{order}"),
+                    x=pair[0],
+                    y=pair[1],
+                    source_ref=source,
+                )
+            )
+        series.append(
+            WorkbenchFigureSeries(
+                task_ids=[task_key],
+                series_id=_stable_id(f"xvg-series:{slot}:{index}"),
+                label=_safe_text(candidate.get("label"), fallback=f"数据列 {index + 2}"),
+                points=points,
+            )
+        )
+    note = "原文件数据, 统计收敛与科学资格尚未评估"
+    if plot.get("sampled"):
+        note += f"; 原文件 {plot.get('row_count')} 点, 显示最多 {max(len(s.points) for s in series)} 个原始代表点, 保留极值, 未平滑"
+    if plot.get("warnings"):
+        note += "; 坐标或单位未完整标注"
+    title = _safe_text(plot.get("title"), fallback="分析曲线")
+    if len(series) == 1 and series[0].label not in title:
+        title += f" · {series[0].label}"
+    return [
+        WorkbenchFigure(
+            task_ids=[task_key],
+            figure_id=_stable_id(f"xvg-figure:{slot}"),
+            figure_type="md_timeseries",
+            chart_type="line",
+            title=f"{engine.upper()} · {task_id} · {title}",
+            x_axis_label=_safe_text(plot.get("x_axis_label"), fallback="X (单位未标注)"),
+            y_axis_label=_safe_text(plot.get("y_axis_label"), fallback="Y (单位未标注)"),
+            series=series,
+            source_ref=source,
+            data_note=note,
+            point_update="replace",
+        )
+    ]
 
 
 def _numeric_result_rows(
@@ -981,13 +1067,13 @@ def _merge_figures(
     by_id = {figure.figure_id: figure for figure in current}
     order = [figure.figure_id for figure in current]
     for figure in update:
-        if figure.figure_id in by_id:
+        if figure.figure_id not in by_id:
+            order.append(figure.figure_id)
+        elif figure.point_update != "replace":
             prior = by_id[figure.figure_id]
             figure = figure.model_copy(
                 update={"series": _merge_figure_series(prior.series, figure.series)}
             )
-        else:
-            order.append(figure.figure_id)
         by_id[figure.figure_id] = figure
     return [by_id[figure_id] for figure_id in order]
 

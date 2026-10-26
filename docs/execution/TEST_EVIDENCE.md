@@ -1,5 +1,11 @@
 # Test Evidence
 
+## TEST-0883 / TASK-0283 / 2026-10-26
+
+- Parser regressions before implementation: **8 failed**. Projection regressions before implementation: **2 failed**. A subsequent duplicate-order merge defect was reproduced and corrected. Expanded intermediate run: **157 passed / 1 failed / 6.45s** (new router assertion against accidentally unchanged single-point fixture, not counted as GREEN); corrected router test **1 passed / 4.84s**. Final working-tree MD+ops packages, GROMACS engine and project-analysis selectors: **495 passed / 5 skipped / 14.34s**. Skips require separately configured PostgreSQL, Qdrant, MinIO and Redis acceptance services; no Python dependency is missing. Existing frontend Node tests **7 passed**. Repository contracts passed. Final exact-index replay: **495 passed / 5 service-profile skips / 17.46s**; Ruff, format, compile, contracts, Node **7 passed** and diff check all passed; external `staged-source-receipt.json` and log retain exact commands.
+- Current-source project analyze reused job **43750** EDR; generated only a new `potential-journal.xvg` in its isolated namespace, then collected and verified SHA-256 **2c1c8e039275e1fecf3578c5b07e4e162fa7ecdc759d291967d6a2c2ef509d45**. GROMACS headers: `Time (ps)`, `(kJ/mol)`, `Potential`; **11 exact finite points**, 0–0.1 ps. Project projection contains the actual curve. No new MD job or scientific qualification.
+- Browser verified the actual reusable chart and local subset replay **1→11→2→11** with one stable figure ID, retained task selection/expanded state and removed old tail. Screenshots and replay receipts: `~/.cache/chem-compute/development-validation/20261026-md-curves/`. Subset replay is presentation validation, not a second calculation. Both temporary loopback services and the agent-created browser tab were closed. No Chem MCP installation/registration, global configuration change or cluster dependency installation.
+
 ## TEST-0882 / TASK-0269 / 2026-10-26
 
 - Exact staged snapshot (pending installer/export excluded): **274 passed / 96.41s**; touched Ruff, format, compile and repository contracts passed. Receipt: `~/.cache/chem-compute/development-validation/20261026-md-daily/staged-source-receipt.json`.

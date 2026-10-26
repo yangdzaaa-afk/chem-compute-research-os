@@ -3985,14 +3985,18 @@ def test_compute_router_project_md_collect_blocks_hash_mismatch_without_promotio
     assert result["can_promote_to_success"] is False
 
 
+@pytest.mark.parametrize("valid_curve", [True, False])
 def test_compute_router_project_md_analyze_transfers_xvg_and_returns_feedback(
     monkeypatch,
     tmp_path: Path,
+    valid_curve: bool,
 ) -> None:
     mcp_server = load_chem_mcp_server()
     project_root = tmp_path / "project"
     project_root.mkdir()
-    xvg_bytes = b"@ title 'Potential'\n0 -1.0\n"
+    xvg_bytes = b'@ title "Energy"\n@ xaxis label "Time (ps)"\n@ yaxis label "Energy (kJ/mol)"\n@ s0 legend "Potential"\n0 -1.0\n0.5 -0.9\n'
+    if not valid_curve:
+        xvg_bytes = b"0 nan\n"
     xvg_sha256 = hashlib.sha256(xvg_bytes).hexdigest()
     transfer_calls: list[dict[str, object]] = []
 
@@ -4069,6 +4073,22 @@ def test_compute_router_project_md_analyze_transfers_xvg_and_returns_feedback(
     assert result["action"] == "analyze"
     assert result["execution_performed"] is True
     assert result["analysis_result"]["observations"] == ["energy_xvg_generated"]
+    projection = json.loads((project_root / ".chem-compute/workbench/projection.json").read_text())
+    if valid_curve:
+        assert result["analysis_result"]["plot_data"]["series"][0]["points"] == [
+            [0, -1.0],
+            [0.5, -0.9],
+        ]
+        assert len(projection["figures"]) == 1
+        assert projection["figures"][0]["x_axis_label"] == "Time (ps)"
+        assert projection["figures"][0]["y_axis_label"] == "Energy (kJ/mol)"
+    else:
+        assert "plot_data" not in result["analysis_result"]
+        assert "曲线未更新" in result["analysis_result"]["plot_warning"]
+        assert not projection["figures"]
+        assert any("曲线未更新" in warning for warning in projection["warnings"])
+    artifact_path = result["gromacs_analysis"]["artifacts"][0]["local_path"]
+    assert Path(artifact_path).read_bytes() == xvg_bytes
     assert result["analysis_feedback"]["can_promote_to_success"] is False
     assert result["analysis_feedback"]["publication_ready"] is False
     assert result["gromacs_analysis"]["collection_status"] == "completed"
