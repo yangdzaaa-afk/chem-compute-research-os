@@ -1,5 +1,11 @@
 # Task Log
 
+## TASK-0284 科研工作台随便携程序交付
+
+- 修复安装快照遗漏科研网页、启动器没有工作台分派的问题。继续使用现有快照/哈希清单，显式复制四个网页运行文件；缺文件先拒绝，项目投影和测试不打包。新增 --workbench 分派到既有 ops 只读 loopback 服务，使用自带网页且要求 --projection；Codex 返回工作台参数数组，不自动启动/注册。
+- TEST-0885：新回归先 4 failed；当前安装接口与网页交付测试 17 passed / 0.94s。用临时自造源码和启动器/假 ops 包验证文件排除、含空格路径、清单覆盖、篡改拒绝及分派，不调用真实项目 install、不注册 MCP。实际 ops HTTP/浏览器由未改动的 TEST-0883 提供；本轮不宣称完整目标电脑安装或 Windows/Linux 部署已通过。
+- 无新增依赖、复制外部代码、后台服务、全局配置、真实计算或科研资格变化。精确暂存验证外部记录于 `~/.cache/chem-compute/development-validation/20261026-workbench-delivery/`。登记后删除临时执行设计，保留 readiness。
+
 ## TASK-0264 Codex 项目安装接口
 
 - 复用现有 portable installer、清单和锁定依赖提供 check/install/verify 统一 JSON/文本入口；只安装本项目，库只提示，集群软件和 Codex 注册不在范围内。收尾修复虚拟环境路径被 resolve 到基础 Python、空格/特殊字符命令引用、不完整源码误报 ready，以及验证进程无超时/无结构化启动错误的问题；参数数组可直接供 Codex 调用。

@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 SOURCE_ROOT = Path(__file__).resolve().parents[2]
+WORKBENCH_ASSETS = ("index.html", "app.js", "styles.css", "task_scope.js")
 LAUNCHER = """from pathlib import Path
 import hashlib
 import json
@@ -38,13 +39,33 @@ if sys.argv[1:] == ["--verify-install"]:
 os.environ["CHEM_COMPUTE_INSTALL_ROOT"] = str(root)
 os.environ["CHEM_COMPUTE_REPO_ROOT"] = str(root)
 sys.path[:0] = [str(root / "tools" / "mcp"), str(root)] + [str(p) for p in sorted((root / "packages").glob("*/src"))]
-if sys.argv[1:2] == ["--cli"]:
+if sys.argv[1:2] == ["--workbench"]:
+    sys.argv = [sys.argv[0], "--static-root", str(root / "apps" / "research_workbench"), *sys.argv[2:]]
+    runpy.run_module("chem_compute_ops.workbench_runtime", run_name="__main__")
+elif sys.argv[1:2] == ["--cli"]:
     sys.argv.pop(1)
     from chem_compute_cli.main import app
     app()
 else:
     runpy.run_path(str(root / "tools" / "mcp" / "chem_mcp_server.py"), run_name="__main__")
 """
+
+
+def _workbench_assets(source_root: Path) -> list[Path]:
+    app = source_root / "apps" / "research_workbench"
+    paths = [app / name for name in WORKBENCH_ASSETS]
+    for path in paths:
+        if path.is_symlink() or not path.is_file():
+            raise ValueError("workbench_asset_missing_or_unsafe:" + path.name)
+    return paths
+
+
+def _copy_workbench(source_root: Path, destination_root: Path) -> None:
+    paths = _workbench_assets(source_root)
+    destination = destination_root / "apps" / "research_workbench"
+    destination.mkdir(parents=True)
+    for path in paths:
+        shutil.copy2(path, destination / path.name)
 
 
 def install(install_root: Path) -> Path:
@@ -58,6 +79,7 @@ def install(install_root: Path) -> Path:
         raise ValueError(
             "installer_python_must_be_outside_source_repository: use an independent virtual environment"
         )
+    _workbench_assets(SOURCE_ROOT)
     root.mkdir(parents=True)
     ignore = shutil.ignore_patterns("__pycache__", "*.pyc", ".*", "*.egg-info")
     requirements = {"mcp>=1.28.0,<2", "PyYAML>=6.0", "jsonschema>=4.23"}
@@ -86,6 +108,7 @@ def install(install_root: Path) -> Path:
             shutil.copy2(lock_root / f"{stem}.lock", extras / f"{stem}.txt")
     shutil.copytree(SOURCE_ROOT / "tools" / "mcp", root / "tools" / "mcp", ignore=ignore)
     shutil.copy2(SOURCE_ROOT / "tools" / "design_kb.py", root / "tools" / "design_kb.py")
+    _copy_workbench(SOURCE_ROOT, root)
     for directory in ("schemas", "fixtures"):
         if (SOURCE_ROOT / directory).is_dir():
             shutil.copytree(SOURCE_ROOT / directory, root / directory, ignore=ignore)

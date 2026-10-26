@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0284 科研工作台随便携程序交付
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0284 | 将现有科研网页与只读启动入口加入同一便携快照，哈希覆盖且不带真实项目数据 | codex | completed | L2_capability_slice | readiness/TASK-0284.md; TEST-0885; existing portable installer/launcher and workbench runtime; TASK-0264/0283 evidence; isolated copy/dispatch tests; static/compile/contracts/diff |
+
 ## TASK-0264 Codex 项目安装接口
 
 | Task ID | Objective | Owner | Status | Level | Required reading and verification |

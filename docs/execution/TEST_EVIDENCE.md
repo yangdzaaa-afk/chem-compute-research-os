@@ -1,5 +1,10 @@
 # Test Evidence
 
+## TEST-0885 / TASK-0284 / 2026-10-26
+
+- Before implementation: **4 failed / 0.30s** for absent static payload helper. Current focused installer-interface and portable-workbench fixtures: **17 passed / 0.94s**. Tests copy only four frontend assets into disposable payloads, then run a self-authored launcher/ops fixture to verify argv dispatch and manifest tamper refusal. They do not call `install()`, register MCP, change Codex config, activate a runtime copy or install dependencies. Exact-index closeout: **17 passed / 1.57s**, Ruff/format/compile/contracts/diff all passed. Commands/results are retained externally at `~/.cache/chem-compute/development-validation/20261026-workbench-delivery/`.
+- Existing ops server and rendering are unchanged and retain TEST-0883 actual source HTTP/browser evidence. This slice proves the delivery/dispatch contract only, not a new actual full installation, Windows/Linux target deployment, installed-copy runtime sync or scientific qualification.
+
 ## TEST-0884 / TASK-0264 / 2026-10-26
 
 - Regression before repair: **7 failed / 2 passed / 0.78s**, including lost virtualenv interpreter identity, invalid source marked ready, absent argv fields and unbounded verifier. Focused current interface tests after repair: **13 passed / 1.48s**; final exact-index verification **13 passed / 0.96s**, Ruff/format/compile/contracts/diff all passed; exact commands in external `staged-source-receipt.json`. Installer dispatch uses an injected stub, and verify uses self-authored tiny launcher fixtures; no Chem MCP copy was installed or registered.

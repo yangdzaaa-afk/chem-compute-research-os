@@ -46,6 +46,21 @@ Windows 使用 PowerShell 字面量参数。源码目录不完整时检查不会
 当前开发 Mac 只用于源码开发与隔离验证，不执行本节的安装或注册命令。其他目标电脑
 可使用这些接口；实际 Windows/Linux 安装应在相应目标系统上验证。
 
+### 安装副本中的科研工作台
+
+新副本包含工作台的 HTML、CSS 和 JavaScript，文件纳入同一份哈希清单；开发测试、
+临时投影和真实项目结果不随程序打包。工作台复用已有只读服务，启动时明确选择项目
+生成的投影文件：
+
+```text
+"/path/to/venv/bin/python" -I "/path/to/chem-mcp/launch.py" --workbench --projection "/path/to/project/projection.json" --port 4173
+```
+
+Codex 也可以取安装结果中的 `workbench_argv`，追加 `--projection` 和绝对路径后调用。
+服务默认只监听 `127.0.0.1`，运行期间网页可在浏览器或应用内网页面板打开；停止该进程
+即停止服务。接口不自动启动服务或打开客户端面板。已有旧副本需要生成包含此入口的
+新副本，禁止直接修改旧副本绕过清单。它不会把真实结果带进安装目录。
+
 需要 Python 3.11 或 3.12。先在源码仓库之外准备 Python 虚拟环境，使用该环境的 Python 运行安装器：
 
 ```text

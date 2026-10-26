@@ -68,6 +68,10 @@ def build_check_report(source_root: Path = ROOT) -> dict[str, Any]:
             "tools/mcp/portable-requirements.in",
             "tools/mcp/portable-requirements.lock",
             "packages",
+            "apps/research_workbench/index.html",
+            "apps/research_workbench/app.js",
+            "apps/research_workbench/styles.css",
+            "apps/research_workbench/task_scope.js",
         )
         if not (source_root / name).exists()
     ]
@@ -93,6 +97,7 @@ def build_check_report(source_root: Path = ROOT) -> dict[str, Any]:
         "managed_scope": [
             "current Chem Compute source packages",
             "project-owned MCP runtime",
+            "scientific web workbench static assets and read-only launcher",
             "schemas, fixtures, skills, and installation metadata",
         ],
         "not_managed": [
@@ -256,6 +261,8 @@ def install_project(install_root: Path, source_root: Path = ROOT) -> dict[str, A
             "launch_command": _command(launch_argv),
             "verify_argv": verify_argv,
             "verify_command": _command(verify_argv),
+            "workbench_argv": [sys.executable, "-I", str(installed / "launch.py"), "--workbench"],
+            "workbench_projection_required": True,
             "dependency_argv": dependency_argv if report["missing_python_dependencies"] else None,
             "dependency_hint": (
                 _command(dependency_argv) if report["missing_python_dependencies"] else None

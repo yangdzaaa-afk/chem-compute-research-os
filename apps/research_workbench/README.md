@@ -10,6 +10,13 @@ python tools/serve_research_workbench.py \
   --port 4173
 ```
 
+Portable snapshots also include these four runtime assets and verify their
+hashes before dispatch. On the target computer, use
+`python -I /path/to/snapshot/launch.py --workbench --projection /path/to/project/projection.json`.
+The launcher selects its bundled static directory and reuses the same ops
+server; it does not register an MCP, install libraries, or start a daemon.
+Project data and development tests are excluded from the static payload.
+
 The service binds to `127.0.0.1`, validates the projection schema, serves
 `/health`, `/projection.json`, and `/events`, and never runs an engine or writes
 authoritative task state. The page can still be opened directly for the embedded
