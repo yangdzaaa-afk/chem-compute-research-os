@@ -67,7 +67,6 @@ from chem_compute_vasp.structure_review_lifecycle import (
     VaspStructureReviewTaskContext,
 )
 from chem_compute_vasp.structure_review_profiles import (
-    OVITO_RENDER_PROFILE,
     PYVISTA_RENDER_PROFILE,
     REQUIRED_VIEW_IDS,
 )
@@ -690,6 +689,10 @@ def _compose_service(
     project_paths: StructureReviewProjectPaths,
     client: object | None,
 ) -> StructureReviewService | CodexHostStructureReviewRuntime:
+    from chem_compute_vasp.render_ovito import probe_ovito_render_profile
+
+    ovito_profile = probe_ovito_render_profile(settings.ovito_python_executable)
+
     def clock() -> datetime:
         return datetime.now(UTC)
 
@@ -702,9 +705,9 @@ def _compose_service(
     store.initialize()
     render_profiles = (
         (
-            OVITO_RENDER_PROFILE.backend_id,
+            ovito_profile.backend_id,
             DomainRef(
-                ref_id=OVITO_RENDER_PROFILE.profile_id,
+                ref_id=ovito_profile.profile_id,
                 ref_type="render_profile",
             ),
         ),
@@ -825,6 +828,7 @@ def _compose_service(
             runtime_fingerprint_sha256=settings.runtime_fingerprint_sha256,
         ),
         backend=VaspDualRenderBackend(
+            ovito_profile=ovito_profile,
             artifact_writer=store,
             output_root=project_paths.render_work_root,
             main_python_executable=settings.main_python_executable,

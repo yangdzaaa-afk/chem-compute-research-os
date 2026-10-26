@@ -379,6 +379,13 @@ OVITO_RENDER_PROFILE = RenderBackendProfile(
     renderer_version="3.15.5",
 )
 
+OVITO_INTEL_MAC_RENDER_PROFILE = replace(
+    OVITO_RENDER_PROFILE,
+    profile_id="vasp.structure-review.ovito-tachyon.intel-mac.v1",
+    parser_version="3.11.3",
+    renderer_version="3.11.3",
+)
+
 PYVISTA_RENDER_PROFILE = RenderBackendProfile(
     backend_id="ase-pyvista-vtk",
     backend_version="1.0.0",
@@ -816,6 +823,7 @@ def _clean_vector2(vector: Sequence[float]) -> tuple[float, float]:
 
 
 __all__ = [
+    "OVITO_INTEL_MAC_RENDER_PROFILE",
     "OVITO_RENDER_PROFILE",
     "PYVISTA_RENDER_PROFILE",
     "REQUIRED_VIEW_IDS",

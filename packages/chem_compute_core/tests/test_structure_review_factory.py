@@ -12,6 +12,8 @@ from tools.mcp import structure_review_factory as factory
 
 from chem_compute_core import AuthorizationTicketModel, DomainRef, SideEffectLevel
 from chem_compute_vasp import (
+    OVITO_INTEL_MAC_RENDER_PROFILE,
+    OVITO_RENDER_PROFILE,
     VASP_NEB_STRUCTURE_REVIEW_PROFILE,
     VaspNebAdjacentStepMetric,
     VaspNebImageMetric,
@@ -65,9 +67,11 @@ def test_signed_structure_review_runtime_config_round_trip_and_tamper(
         factory.load_signed_runtime_config(config_path, identity)
 
 
+@pytest.mark.parametrize("ovito_profile", [OVITO_RENDER_PROFILE, OVITO_INTEL_MAC_RENDER_PROFILE])
 def test_official_factory_defaults_to_codex_host_without_api_key(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    ovito_profile,
 ) -> None:
     now = datetime.now(UTC)
     protector = _Protector()
@@ -90,6 +94,10 @@ def test_official_factory_defaults_to_codex_host_without_api_key(
     monkeypatch.delenv(factory.OPENAI_API_KEY_ENV, raising=False)
     monkeypatch.setattr(factory, "WindowsDpapiProtector", lambda: protector)
     monkeypatch.setattr(
+        "chem_compute_vasp.render_ovito._probe_package_versions",
+        lambda *_args: {"ovito": ovito_profile.parser_version},
+    )
+    monkeypatch.setattr(
         factory,
         "build_openai_client",
         lambda **_kwargs: pytest.fail("default Codex host runtime must not build an API client"),
@@ -99,6 +107,7 @@ def test_official_factory_defaults_to_codex_host_without_api_key(
     project_paths = factory.resolve_structure_review_project_paths(project_root)
 
     assert runtime.provider_id == "codex.host"
+    assert runtime._service._backend._ovito_profile == ovito_profile
     assert runtime.model_id == "gpt-5.6-sol"
     assert callable(runtime.prepare)
     assert callable(runtime.register_task_context)

@@ -5,6 +5,7 @@ import importlib
 import json
 import math
 import os
+import platform
 import shutil
 import subprocess
 import sys
@@ -30,8 +31,15 @@ NEB_PERIODIC_WRAP_FIXTURE = (
 RENDER_PYTHON = Path(
     os.environ.get(
         "CHEM_COMPUTE_RENDER_PYTHON",
-        r"B:\Chem_Compute\.venvs\ovito\Scripts\python.exe",
+        sys.executable,
     )
+)
+
+
+OVITO_TEST_PROFILE = (
+    vasp.OVITO_INTEL_MAC_RENDER_PROFILE
+    if sys.platform == "darwin" and platform.machine() == "x86_64"
+    else vasp.OVITO_RENDER_PROFILE
 )
 
 
@@ -137,7 +145,7 @@ def test_ovito_depth_policy_is_explicit_about_api_limit_and_validates_manifest()
 @pytest.mark.parametrize(
     ("module_name", "profile"),
     (
-        ("chem_compute_vasp.render_ovito", vasp.OVITO_RENDER_PROFILE),
+        ("chem_compute_vasp.render_ovito", OVITO_TEST_PROFILE),
         ("chem_compute_vasp.render_pyvista", vasp.PYVISTA_RENDER_PROFILE),
     ),
 )
@@ -172,7 +180,7 @@ def test_ovito_real_render_wraps_near_boundary_periodic_coordinates(
     request = vasp.RawVaspRenderRequest.create(
         raw_source=NEB_PERIODIC_WRAP_FIXTURE,
         output_directory=tmp_path / "ovito-neb-periodic-wrap",
-        profile=vasp.OVITO_RENDER_PROFILE.for_system_kind("neb"),
+        profile=OVITO_TEST_PROFILE.for_system_kind("neb"),
     )
 
     receipt = vasp.render_ovito_raw_vasp(
@@ -194,7 +202,7 @@ def repeated_backend_runs(
     for run_number in (1, 2):
         ovito_request = _request(
             root,
-            vasp.OVITO_RENDER_PROFILE.for_system_kind("slab"),
+            OVITO_TEST_PROFILE.for_system_kind("slab"),
             f"ovito-{run_number}",
         )
         ovito_receipt = vasp.render_ovito_raw_vasp(
@@ -403,7 +411,7 @@ def test_pyvista_real_output_coverage_gate_rejects_atom_frame_and_cell_loss(
 
 
 def test_raw_subprocess_request_schema_is_exact_and_poison_closed(tmp_path: Path) -> None:
-    request = _request(tmp_path, vasp.OVITO_RENDER_PROFILE, "request")
+    request = _request(tmp_path, OVITO_TEST_PROFILE, "request")
     payload = request.to_dict()
     assert set(payload) == {
         "raw_source_locator",
@@ -427,7 +435,7 @@ def test_raw_subprocess_request_schema_is_exact_and_poison_closed(tmp_path: Path
         with pytest.raises(vasp.RenderIntegrityError, match="request_fields_mismatch"):
             vasp.RawVaspRenderRequest.from_dict(poisoned)
 
-    assert vasp.OVITO_RENDER_PROFILE.parser_path_id == "ovito.vasp.raw"
+    assert OVITO_TEST_PROFILE.parser_path_id == "ovito.vasp.raw"
     assert vasp.PYVISTA_RENDER_PROFILE.parser_path_id == "ase.vasp.raw"
 
 
@@ -497,7 +505,7 @@ def test_runtime_audit_manifests_bind_all_three_independent_processes(
         "ovito": {
             "a.ovito.raw-parse-tachyon-render": (
                 RENDER_PYTHON.absolute(),
-                {"ovito": "3.15.5"},
+                {"ovito": OVITO_TEST_PROFILE.parser_version},
             )
         },
         "pyvista": {
@@ -537,7 +545,7 @@ def test_runtime_audit_manifests_bind_all_three_independent_processes(
                 assert manifest["process_id"] == process_id
                 assert Path(manifest["interpreter"]["path"]).absolute() == interpreter
                 assert manifest["interpreter"]["python_version"]
-                assert manifest["operating_system"]["system"] == "Windows"
+                assert manifest["operating_system"]["system"] == platform.system()
                 assert versions.items() <= manifest["package_versions"].items()
                 assert manifest["backend_id"] == request.profile.backend_id
                 assert manifest["parser_path_id"] == request.profile.parser_path_id
@@ -716,7 +724,7 @@ def test_subprocess_timeout_and_process_failure_are_fail_closed(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    request = _request(tmp_path, vasp.OVITO_RENDER_PROFILE, "timeout")
+    request = _request(tmp_path, OVITO_TEST_PROFILE, "timeout")
     module = importlib.import_module("chem_compute_vasp.render_ovito")
 
     def _timeout(*args: object, **kwargs: object) -> None:
@@ -738,7 +746,7 @@ def test_renderer_entry_workers_do_not_inherit_mcp_stdin(
     backend: str,
 ) -> None:
     module = importlib.import_module(f"chem_compute_vasp.render_{backend}")
-    profile = vasp.OVITO_RENDER_PROFILE if backend == "ovito" else vasp.PYVISTA_RENDER_PROFILE
+    profile = OVITO_TEST_PROFILE if backend == "ovito" else vasp.PYVISTA_RENDER_PROFILE
     request = _request(tmp_path, profile, f"{backend}-stdin-isolation")
 
     def _failed_worker(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
@@ -799,7 +807,7 @@ def test_ovito_worker_forces_single_thread_numeric_libraries(
 
     monkeypatch.setenv("CHEM_COMPUTE_TEST_SENTINEL", "preserved")
     monkeypatch.setattr(module.subprocess, "run", _failed_worker)
-    request = _request(tmp_path, vasp.OVITO_RENDER_PROFILE, "ovito-worker-budget")
+    request = _request(tmp_path, OVITO_TEST_PROFILE, "ovito-worker-budget")
     with pytest.raises(vasp.RenderBackendFailure, match="sentinel failure"):
         module.render_ovito_raw_vasp(request, python_executable=RENDER_PYTHON)
 
@@ -858,7 +866,7 @@ def test_pyvista_workers_force_single_thread_numeric_libraries(
 
 
 def test_one_backend_failure_does_not_prevent_the_other_backend(tmp_path: Path) -> None:
-    bad_ovito = _request(tmp_path, vasp.OVITO_RENDER_PROFILE, "bad-ovito")
+    bad_ovito = _request(tmp_path, OVITO_TEST_PROFILE, "bad-ovito")
     bad_ovito = replace(bad_ovito, raw_input_sha256="0" * 64)
     with pytest.raises(vasp.RenderBackendFailure, match="raw_input_sha256_mismatch"):
         vasp.render_ovito_raw_vasp(

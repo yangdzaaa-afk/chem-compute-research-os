@@ -13,7 +13,12 @@ from chem_compute_vasp.production_structure_review import (
     VaspDualRenderBackend,
     VaspDualRenderBackendError,
 )
-from chem_compute_vasp.structure_review_profiles import REQUIRED_VIEW_IDS
+from chem_compute_vasp.structure_review_profiles import (
+    OVITO_INTEL_MAC_RENDER_PROFILE,
+    OVITO_RENDER_PROFILE,
+    REQUIRED_VIEW_IDS,
+    RenderBackendProfile,
+)
 from PIL import Image, ImageDraw
 
 from chem_compute_core import (
@@ -606,8 +611,10 @@ def _fake_renderer(calls: list[Any], semantic_sha256: Any):
     return render
 
 
+@pytest.mark.parametrize("ovito_profile", [OVITO_RENDER_PROFILE, OVITO_INTEL_MAC_RENDER_PROFILE])
 def test_dual_render_backend_runs_independent_chains_and_persists_bound_images(
     tmp_path: Path,
+    ovito_profile: RenderBackendProfile,
 ) -> None:
     resolved = _resolved_request(tmp_path)
     writer = _ArtifactWriter()
@@ -616,6 +623,7 @@ def test_dual_render_backend_runs_independent_chains_and_persists_bound_images(
     backend = VaspDualRenderBackend(
         artifact_writer=writer,
         output_root=tmp_path / "render-work",
+        ovito_profile=ovito_profile,
         main_python_executable=Path("B:/Chem_Compute/.venv-main/Scripts/python.exe"),
         ovito_python_executable=Path("B:/Chem_Compute/.venv-main/Scripts/python.exe"),
         render_python_executable=Path("B:/Chem_Compute/.venv-main/Scripts/python.exe"),
@@ -630,6 +638,8 @@ def test_dual_render_backend_runs_independent_chains_and_persists_bound_images(
     assert len(ovito_calls) == 1
     assert len(pyvista_calls) == 1
     first_request = ovito_calls[0][0]
+    assert first_request.profile.profile_id == ovito_profile.profile_id
+    assert first_request.profile.parser_version == ovito_profile.parser_version
     second_request = pyvista_calls[0][0]
     assert ovito_calls[0][1]["timeout_seconds"] == 240
     assert pyvista_calls[0][1]["timeout_seconds"] == 240

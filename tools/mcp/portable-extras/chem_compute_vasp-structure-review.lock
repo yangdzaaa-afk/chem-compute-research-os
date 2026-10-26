@@ -1054,7 +1054,29 @@ orjson==3.13.0 \
     --hash=sha256:fb8644dc6d705e1269ed2842bf4dbe2b4e50d670de503bf79d5cef3a5148a4c7 \
     --hash=sha256:fbbad6b9b1da43f25c1f5b20cd5a268e028a2fc95d5a8d1ade6059973bc71584
     # via pymatgen-core
-ovito==3.15.5 \
+ovito==3.11.3 ; platform_machine == 'x86_64' and sys_platform == 'darwin' \
+    --hash=sha256:04026719df0e7f16bfd868bc1b9bb6831e57bfaee8b45b32d897fdba8718379e \
+    --hash=sha256:04a091d08a124f557adb451d5365ec89617f5cab4b6a855f360013aa91ffcee3 \
+    --hash=sha256:27647a775cf2d00f1b5bb357269dde171b7fe1ed56b7c8d7aa277afc6d4b2107 \
+    --hash=sha256:55c919cabf6f2b274a431bd61d01a304d134170be3f3ae8896eeebd2bdfd008d \
+    --hash=sha256:5a7d06201f60995a407df56a70f16184db413807f71ff457d616dc4ef1b4db80 \
+    --hash=sha256:608ecfd215fb3018c854b6e428b4814e4e47f4289287969d3742080777d693e8 \
+    --hash=sha256:7c73ec47af20ac508038b785515dfd96179c1c507c3e2e755dc33936851ba19b \
+    --hash=sha256:7e87ba71b56d3a899eed13fc2df0de0f07fd00854354ca21119a7bac9695693d \
+    --hash=sha256:8fd83779d77458e61d682816a43b7cfd133ed0b7b8da3ce818ccc83de1cea1ef \
+    --hash=sha256:9ae59e2164234df24db9956096d01b9bf375a4e8b5b2abb07174d479b4f187d5 \
+    --hash=sha256:a93755f994eaae71bf85d0d06cd526dbbdc0fb3c05ffda4f51da0bae23e2be82 \
+    --hash=sha256:b612afc5892ae6b7044c552ef7db1254328abea456b22fa8704c282701806d01 \
+    --hash=sha256:c20d77c15520179e654b989e4dc9b4b42d995edc087d81826797017e8e374bd4 \
+    --hash=sha256:cd0bbc66dccddd84958eb8f227ed07e3190d54c6d2110eb3fcfaacabbe7d8d2a \
+    --hash=sha256:ce709c6f4a70af2336b590aebb398e3b4e68a25a40a004a2148db7ac19b9460d \
+    --hash=sha256:dc366862995a1d8a185755e7ca75b5fa7698de9d370436112fa8905f7a0ee37d \
+    --hash=sha256:e84e10717e4c5ec6cb04b071107cb9ef445db10dc2f0bc9b8b10a0082c90bd0f \
+    --hash=sha256:ec22f4d8f20548235dadd58e760b22f87473868d0588e29dfa57bb4c4a1ab33b \
+    --hash=sha256:f1dd1c9999173ad4e449b469e01983518f0bc0aec03fd9cb26c72c05b3d516c7 \
+    --hash=sha256:fca9eb422864c524e5a1634cc1c925b8d83d2513d96bbdd0f1107f69c1604fa6
+    # via -r tools/mcp/portable-extras/chem_compute_vasp-structure-review.in
+ovito==3.15.5 ; platform_machine != 'x86_64' or sys_platform != 'darwin' \
     --hash=sha256:31d992428eb7451aad92761d68b6f0a27c96dff18836fb399af76ce5cb527522 \
     --hash=sha256:45d54589babab20fc2fd432c8f3a1d455db64268a960df2fd4ea20ffd2a700d3 \
     --hash=sha256:4ce88f56b0937f629930ee2df2f5d4c9d95a1a190c497def1d080dfc6a7be276 \

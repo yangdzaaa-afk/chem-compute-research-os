@@ -1,5 +1,15 @@
 # Task Registry
 
+## TASK-0279 Intel Mac 独立结构渲染兼容
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0279 | 为 Intel Mac 增加明确版本的 OVITO 渲染配置并验证双后端实际出图，保持默认配置与完整性检查 | codex | completed | L2_capability_slice | readiness/TASK-0279.md; TEST-0878; docs/06_ENGINE_PLUGIN_CONTRACT.md; docs/12_VALIDATION_AND_GATE_CONTRACT.md; real render tests; focused production-backend tests; lock/contracts/Ruff/compile/diff |
+
+- dependency_gate: pass for officially distributed OVITO 3.11.3 Intel Mac wheels, PyVista 0.48.4 and VTK 9.6.2; no custom renderer or scientific engine.
+- scope: explicit alternate renderer profile, profile validation/selection in existing backend, platform dependency markers and development test interpreter portability; existing 3.15.5 profile remains default.
+- completion_standard: actual four-view render, repeatability, camera/coverage and three-parser consensus pass using installed dependencies; actual version appears in profile and audit, mismatched/tampered profiles remain rejected; no MCP registration or scientific qualification promotion.
+
 ## TASK-0280 渲染审计保留虚拟环境身份
 
 | Task ID | Objective | Owner | Status | Level | Required reading and verification |

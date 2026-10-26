@@ -35,10 +35,12 @@ from .neb_structure_review import analyze_vasp_neb_image_sequence
 from .render_ovito import render_ovito_raw_vasp
 from .render_pyvista import render_pyvista_raw_vasp
 from .structure_review_profiles import (
+    OVITO_INTEL_MAC_RENDER_PROFILE,
     OVITO_RENDER_PROFILE,
     PYVISTA_RENDER_PROFILE,
     REQUIRED_VIEW_IDS,
     RawVaspRenderRequest,
+    RenderBackendProfile,
     raw_vasp_source_manifest_sha256,
 )
 from .structure_review_rules import (
@@ -362,6 +364,7 @@ class VaspDualRenderBackend:
         main_python_executable: Path,
         ovito_python_executable: Path,
         render_python_executable: Path,
+        ovito_profile: RenderBackendProfile = OVITO_RENDER_PROFILE,
         ovito_renderer: Callable[..., object] = render_ovito_raw_vasp,
         pyvista_renderer: Callable[..., object] = render_pyvista_raw_vasp,
         consensus_validator: Callable[..., str] | None = None,
@@ -369,6 +372,9 @@ class VaspDualRenderBackend:
     ) -> None:
         if timeout_seconds < 1:
             raise ValueError("render timeout must be positive")
+        if ovito_profile not in (OVITO_RENDER_PROFILE, OVITO_INTEL_MAC_RENDER_PROFILE):
+            raise ValueError("unsupported OVITO render profile")
+        self._ovito_profile = ovito_profile
         self._artifact_writer = artifact_writer
         self._output_root = output_root.resolve(strict=False)
         self._main_python_executable = main_python_executable
@@ -398,7 +404,7 @@ class VaspDualRenderBackend:
         if review_profile == "neb":
             raise VaspDualRenderBackendError("multi_structure_review_required")
         try:
-            ovito_profile = OVITO_RENDER_PROFILE.for_system_kind(review_profile)
+            ovito_profile = self._ovito_profile.for_system_kind(review_profile)
             pyvista_profile = PYVISTA_RENDER_PROFILE.for_system_kind(review_profile)
         except ValueError as exc:
             raise VaspDualRenderBackendError("unsupported VASP review task family") from exc
@@ -469,7 +475,7 @@ class VaspDualRenderBackend:
             raise VaspDualRenderBackendError(
                 "ordered structure images require the VASP NEB review profile"
             )
-        ovito_profile = OVITO_RENDER_PROFILE.for_system_kind("neb")
+        ovito_profile = self._ovito_profile.for_system_kind("neb")
         pyvista_profile = PYVISTA_RENDER_PROFILE.for_system_kind("neb")
         path_evidence, findings = analyze_vasp_neb_image_sequence(request.image_sequence)
         self._output_root.mkdir(parents=True, exist_ok=True)

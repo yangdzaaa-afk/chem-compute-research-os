@@ -16,9 +16,11 @@ from PIL import Image
 if __package__:
     from .structure_review_coverage import _matches_expected_atom_color
     from .structure_review_profiles import (
+        OVITO_INTEL_MAC_RENDER_PROFILE,
         OVITO_RENDER_PROFILE,
         RawVaspRenderRequest,
         RenderBackendFailure,
+        RenderBackendProfile,
         RenderIntegrityError,
         build_camera_manifest,
         canonical_json_bytes,
@@ -35,6 +37,7 @@ if __package__:
         write_backend_manifests,
     )
     from .structure_review_runtime import (
+        _probe_package_versions,
         build_runtime_process_manifest,
         runtime_source_files_for_process,
     )
@@ -42,9 +45,11 @@ else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from structure_review_coverage import _matches_expected_atom_color  # type: ignore[no-redef]
     from structure_review_profiles import (  # type: ignore[no-redef]
+        OVITO_INTEL_MAC_RENDER_PROFILE,
         OVITO_RENDER_PROFILE,
         RawVaspRenderRequest,
         RenderBackendFailure,
+        RenderBackendProfile,
         RenderIntegrityError,
         build_camera_manifest,
         canonical_json_bytes,
@@ -61,6 +66,7 @@ else:
         write_backend_manifests,
     )
     from structure_review_runtime import (  # type: ignore[no-redef]
+        _probe_package_versions,
         build_runtime_process_manifest,
         runtime_source_files_for_process,
     )
@@ -79,6 +85,15 @@ _NUMERIC_THREAD_ENV = {
 
 def _single_thread_subprocess_env() -> dict[str, str]:
     return {**os.environ, **_NUMERIC_THREAD_ENV}
+
+
+def probe_ovito_render_profile(python_executable: Path) -> RenderBackendProfile:
+    """Select an exact supported profile using the configured interpreter."""
+    installed = _probe_package_versions(python_executable, ("ovito",))["ovito"]
+    for profile in (OVITO_RENDER_PROFILE, OVITO_INTEL_MAC_RENDER_PROFILE):
+        if installed == profile.parser_version:
+            return profile
+    raise RenderBackendFailure(f"unsupported_ovito_runtime_version:{installed}")
 
 
 def render_ovito_raw_vasp(
@@ -148,11 +163,14 @@ def _prepare_request(request: RawVaspRenderRequest) -> Path:
 
 def _require_ovito_profile(request: RawVaspRenderRequest) -> None:
     profile = request.profile
-    expected = OVITO_RENDER_PROFILE.for_system_kind(
-        profile.system_kind,
-        surface_normal=profile.surface_normal,
-    )
-    if profile.to_dict() != expected.to_dict():
+    supported = (OVITO_RENDER_PROFILE, OVITO_INTEL_MAC_RENDER_PROFILE)
+    if not any(
+        profile.to_dict()
+        == candidate.for_system_kind(
+            profile.system_kind, surface_normal=profile.surface_normal
+        ).to_dict()
+        for candidate in supported
+    ):
         raise RenderBackendFailure("backend_profile_mismatch:ovito")
 
 
@@ -292,7 +310,7 @@ def _worker(request_file: Path) -> None:
         started_at=started_at,
         limitations=(
             "ovito_native_parser_does_not_expose_selective_dynamics",
-            OVITO_DEPTH_CONTROL_LIMITATION,
+            OVITO_DEPTH_CONTROL_LIMITATION.replace("3.15.5", request.profile.renderer_version),
         ),
         runtime_interpreters={
             "a.ovito.raw-parse-tachyon-render": Path(sys.executable),
@@ -514,4 +532,4 @@ if __name__ == "__main__":
     raise SystemExit(main())
 
 
-__all__ = ["render_ovito_raw_vasp"]
+__all__ = ["probe_ovito_render_profile", "render_ovito_raw_vasp"]

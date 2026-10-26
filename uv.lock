@@ -573,7 +573,8 @@ search = [
 ]
 structure-review = [
     { name = "ase" },
-    { name = "ovito" },
+    { name = "ovito", version = "3.11.3", source = { registry = "https://pypi.org/simple" }, marker = "(platform_machine == 'x86_64' and sys_platform == 'darwin') or (platform_machine != 'x86_64' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling') or (sys_platform != 'darwin' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling')" },
+    { name = "ovito", version = "3.15.5", source = { registry = "https://pypi.org/simple" }, marker = "platform_machine != 'x86_64' or sys_platform != 'darwin' or (extra == 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling')" },
     { name = "pillow" },
     { name = "pymatgen" },
     { name = "pyvista" },
@@ -590,7 +591,8 @@ requires-dist = [
     { name = "mace-torch", marker = "extra == 'ml-relax'", specifier = ">=0.3,<1" },
     { name = "matgl", marker = "extra == 'ml-relax'", specifier = ">=1.2,<2" },
     { name = "numpy", marker = "extra == 'modeling'", specifier = ">=2.2,<3" },
-    { name = "ovito", marker = "extra == 'structure-review'", specifier = ">=3.15.5,<3.16" },
+    { name = "ovito", marker = "platform_machine == 'x86_64' and sys_platform == 'darwin' and extra == 'structure-review'", specifier = "==3.11.3" },
+    { name = "ovito", marker = "(platform_machine != 'x86_64' and extra == 'structure-review') or (sys_platform != 'darwin' and extra == 'structure-review')", specifier = ">=3.15.5,<3.16" },
     { name = "phonopy", marker = "extra == 'phonon'", specifier = ">=2.30,<3" },
     { name = "pillow", marker = "extra == 'structure-review'", specifier = ">=12.3,<13" },
     { name = "pymatgen", marker = "extra == 'modeling'", specifier = ">=2026.5.4,<2027" },
@@ -2203,14 +2205,58 @@ wheels = [
 
 [[package]]
 name = "ovito"
+version = "3.11.3"
+source = { registry = "https://pypi.org/simple" }
+resolution-markers = [
+    "python_full_version >= '3.12' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
+    "python_full_version < '3.12' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
+]
+dependencies = [
+    { name = "numpy", version = "1.26.4", source = { registry = "https://pypi.org/simple" }, marker = "(platform_machine == 'x86_64' and sys_platform == 'darwin' and extra == 'extra-17-chem-compute-vasp-ml-relax') or (platform_machine != 'x86_64' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling') or (sys_platform != 'darwin' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling')" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version < '3.12' and platform_machine == 'x86_64' and sys_platform == 'darwin' and extra != 'extra-17-chem-compute-vasp-ml-relax') or (extra == 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling')" },
+    { name = "numpy", version = "2.5.1", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version >= '3.12' and platform_machine == 'x86_64' and sys_platform == 'darwin' and extra != 'extra-17-chem-compute-vasp-ml-relax') or (extra == 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling')" },
+    { name = "pyside6-essentials", marker = "(platform_machine == 'x86_64' and sys_platform == 'darwin') or (platform_machine != 'x86_64' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling') or (sys_platform != 'darwin' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling')" },
+    { name = "traits", marker = "(platform_machine == 'x86_64' and sys_platform == 'darwin') or (platform_machine != 'x86_64' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling') or (sys_platform != 'darwin' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling')" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/1e/00/95f63bdc8b022ca3094f88fe21f9778e65cb63a9178f882a030894e8e3d4/ovito-3.11.3-cp311-cp311-macosx_11_0_x86_64.whl", hash = "sha256:dc366862995a1d8a185755e7ca75b5fa7698de9d370436112fa8905f7a0ee37d", size = 79822687, upload-time = "2024-12-27T23:46:42.863Z" },
+    { url = "https://files.pythonhosted.org/packages/b7/08/8a7064cd32963811713e1377f8cf12a8ddd62bc37dfcfcd7cca3f5b444da/ovito-3.11.3-cp311-cp311-macosx_12_0_arm64.whl", hash = "sha256:b612afc5892ae6b7044c552ef7db1254328abea456b22fa8704c282701806d01", size = 69765373, upload-time = "2024-12-27T23:10:49.422Z" },
+    { url = "https://files.pythonhosted.org/packages/9c/c4/88f01b83299b023ac256458ce1536a3d51a906d566a8ec9183208b203e3c/ovito-3.11.3-cp311-cp311-manylinux1_x86_64.whl", hash = "sha256:ce709c6f4a70af2336b590aebb398e3b4e68a25a40a004a2148db7ac19b9460d", size = 101070455, upload-time = "2024-12-27T16:04:01.535Z" },
+    { url = "https://files.pythonhosted.org/packages/17/2d/16353d1fe67cbbf14e7eb6d63967cc82e6276bd6407185a695cc29ddbbb4/ovito-3.11.3-cp311-cp311-win_amd64.whl", hash = "sha256:608ecfd215fb3018c854b6e428b4814e4e47f4289287969d3742080777d693e8", size = 90228418, upload-time = "2024-12-28T17:12:49.761Z" },
+    { url = "https://files.pythonhosted.org/packages/fa/89/a991d3e05039a348f259c0c50a5a6843e9f0d2cc384cff4b33b80e258a91/ovito-3.11.3-cp312-cp312-macosx_11_0_x86_64.whl", hash = "sha256:7c73ec47af20ac508038b785515dfd96179c1c507c3e2e755dc33936851ba19b", size = 79873083, upload-time = "2024-12-27T23:47:15.535Z" },
+    { url = "https://files.pythonhosted.org/packages/40/7c/169ad28c6d44fe6ca157cfa9ca9c719fbdaa4955b3b204960e5e9e28c898/ovito-3.11.3-cp312-cp312-macosx_12_0_arm64.whl", hash = "sha256:fca9eb422864c524e5a1634cc1c925b8d83d2513d96bbdd0f1107f69c1604fa6", size = 69780488, upload-time = "2024-12-27T23:11:11.748Z" },
+    { url = "https://files.pythonhosted.org/packages/23/8a/32c0a6548b78a853070f7a5c4e4d6c5539ac02c37fb6d5d3ba558390a7c9/ovito-3.11.3-cp312-cp312-manylinux1_x86_64.whl", hash = "sha256:a93755f994eaae71bf85d0d06cd526dbbdc0fb3c05ffda4f51da0bae23e2be82", size = 101096945, upload-time = "2024-12-27T16:04:30.713Z" },
+    { url = "https://files.pythonhosted.org/packages/50/c4/1b9d5b62cb1e7010f3026dc377d7dace191e81409f200658448c3b853e99/ovito-3.11.3-cp312-cp312-win_amd64.whl", hash = "sha256:8fd83779d77458e61d682816a43b7cfd133ed0b7b8da3ce818ccc83de1cea1ef", size = 90237479, upload-time = "2024-12-28T17:13:13.737Z" },
+]
+
+[[package]]
+name = "ovito"
 version = "3.15.5"
 source = { registry = "https://pypi.org/simple" }
+resolution-markers = [
+    "python_full_version >= '3.12' and sys_platform == 'win32' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling'",
+    "(python_full_version >= '3.12' and platform_machine != 'x86_64' and sys_platform == 'darwin' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling') or (python_full_version >= '3.12' and sys_platform != 'darwin' and sys_platform != 'win32' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling')",
+    "python_full_version >= '3.12' and sys_platform == 'win32' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
+    "python_full_version >= '3.12' and platform_machine != 'x86_64' and sys_platform == 'darwin' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
+    "python_full_version >= '3.12' and sys_platform == 'linux' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
+    "python_full_version >= '3.12' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
+    "python_full_version >= '3.12' and sys_platform == 'win32' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
+    "(python_full_version >= '3.12' and platform_machine != 'x86_64' and sys_platform == 'darwin' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling') or (python_full_version >= '3.12' and sys_platform != 'darwin' and sys_platform != 'win32' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling')",
+    "python_full_version < '3.12' and sys_platform == 'win32' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling'",
+    "(python_full_version < '3.12' and platform_machine != 'x86_64' and sys_platform == 'darwin' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling') or (python_full_version < '3.12' and sys_platform != 'darwin' and sys_platform != 'win32' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling')",
+    "python_full_version < '3.12' and sys_platform == 'win32' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
+    "python_full_version < '3.12' and platform_machine != 'x86_64' and sys_platform == 'darwin' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
+    "python_full_version < '3.12' and sys_platform == 'linux' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
+    "python_full_version < '3.12' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra == 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
+    "python_full_version < '3.12' and sys_platform == 'win32' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling'",
+    "(python_full_version < '3.12' and platform_machine != 'x86_64' and sys_platform == 'darwin' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling') or (python_full_version < '3.12' and sys_platform != 'darwin' and sys_platform != 'win32' and extra != 'extra-17-chem-compute-vasp-ml-relax' and extra != 'extra-17-chem-compute-vasp-modeling')",
+]
 dependencies = [
-    { name = "numpy", version = "1.26.4", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-17-chem-compute-vasp-ml-relax'" },
-    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version < '3.12' and extra != 'extra-17-chem-compute-vasp-ml-relax') or (extra == 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling')" },
-    { name = "numpy", version = "2.5.1", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version >= '3.12' and extra != 'extra-17-chem-compute-vasp-ml-relax') or (extra == 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling')" },
-    { name = "pyside6-essentials" },
-    { name = "traits" },
+    { name = "numpy", version = "1.26.4", source = { registry = "https://pypi.org/simple" }, marker = "(platform_machine != 'x86_64' and extra == 'extra-17-chem-compute-vasp-ml-relax') or (sys_platform != 'darwin' and extra == 'extra-17-chem-compute-vasp-ml-relax') or (extra == 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling')" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version < '3.12' and platform_machine != 'x86_64' and extra != 'extra-17-chem-compute-vasp-ml-relax') or (python_full_version < '3.12' and sys_platform != 'darwin' and extra != 'extra-17-chem-compute-vasp-ml-relax') or (extra == 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling')" },
+    { name = "numpy", version = "2.5.1", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version >= '3.12' and platform_machine != 'x86_64' and extra != 'extra-17-chem-compute-vasp-ml-relax') or (python_full_version >= '3.12' and sys_platform != 'darwin' and extra != 'extra-17-chem-compute-vasp-ml-relax') or (extra == 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling')" },
+    { name = "pyside6-essentials", marker = "platform_machine != 'x86_64' or sys_platform != 'darwin' or (extra == 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling')" },
+    { name = "traits", marker = "platform_machine != 'x86_64' or sys_platform != 'darwin' or (extra == 'extra-17-chem-compute-vasp-ml-relax' and extra == 'extra-17-chem-compute-vasp-modeling')" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/27/75/fc5819124fca6d7103bcb60a2342468ba3330639342677f3ec138d3170a8/ovito-3.15.5-cp311-cp311-macosx_12_0_arm64.whl", hash = "sha256:d5ae4c00d8899b918c2dffa9af7f684a553c89e62777563709db124d39549ce8", size = 70149027, upload-time = "2026-06-19T21:20:26.504Z" },

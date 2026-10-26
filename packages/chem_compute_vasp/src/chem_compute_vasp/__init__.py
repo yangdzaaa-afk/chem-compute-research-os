@@ -223,6 +223,7 @@ from chem_compute_vasp.structure_ops import (
     build_vasp_structure_preview,
 )
 from chem_compute_vasp.structure_review_profiles import (
+    OVITO_INTEL_MAC_RENDER_PROFILE,
     OVITO_RENDER_PROFILE,
     PYVISTA_RENDER_PROFILE,
     REQUIRED_VIEW_IDS,
@@ -259,6 +260,7 @@ from chem_compute_vasp.task_families import (
 __all__ = [
     "IMMUTABLE_VASP_STAGING_CONTRACT_VERSION",
     "NEB_OBSERVATION_CONTRACT_VERSION",
+    "OVITO_INTEL_MAC_RENDER_PROFILE",
     "OVITO_RENDER_PROFILE",
     "PYVISTA_RENDER_PROFILE",
     "REQUIRED_VIEW_IDS",

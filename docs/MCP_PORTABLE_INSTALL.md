@@ -55,7 +55,11 @@ uv pip install --python /absolute/path/dev-env/bin/python phonopy==2.48.0 \
 
 这只是该平台和版本的已验证构建方式；其他平台按锁定清单安装，不统一关闭 OpenMP。开发验证环境安装这些库不会安装或注册 Chem Compute MCP。正式计算继续记录实际 Python、科学库和外部计算软件的版本。
 
-渲染审计保留虚拟环境中的 Python 启动路径，避免解析软链接后丢失该环境的库。不同虚拟环境即使共享同一个基础 Python，也不能相互替代。
+独立结构渲染依赖也按平台区分：Intel Mac 使用官方提供安装包的 `ovito==3.11.3`，对应单独的兼容配置 `OVITO_INTEL_MAC_RENDER_PROFILE`；其他平台保留原有 `ovito>=3.15.5,<3.16` 范围与默认 3.15.5 渲染配置。配置结构审查时，程序通过已指定的渲染 Python 探测版本，将同一配置绑定到任务要求和实际渲染后端；未知版本会被拒绝。直接调用双渲染后端时也可以显式传入 `ovito_profile=OVITO_INTEL_MAC_RENDER_PROFILE`。兼容配置保留实际版本和独立标识，仍检查四视图、图像完整性和结构解析一致性，不自动提升正式科研资格。
+
+当前锁定的渲染依赖要求 macOS 14 或更新版本；Linux x86_64 的已验证解析目标为 glibc 2.34 或更新版本。跨平台预解析应设置准确的系统下限：`uv` 默认按 macOS 13 解析，检查本清单时需对该命令设置 `MACOSX_DEPLOYMENT_TARGET=14.0`。完整依赖包含从源码构建的纯 Python 包，不应对整套清单强制使用 `--only-binary :all:`。这些是可选渲染环境的要求，不是主程序或远端计算软件的统一系统要求。
+
+渲染审计保留虚拟环境中的 Python 启动路径，避免解析软链接后丢失该环境的库。不同虚拟环境即使共享同一个基础 Python，也不能相互替代。开发测试默认使用当前 Python；如渲染库位于独立环境，通过 `CHEM_COMPUTE_RENDER_PYTHON` 指定对应解释器，不再依赖 Windows 开发机的固定路径。
 
 ## 诊断、升级与回滚
 
