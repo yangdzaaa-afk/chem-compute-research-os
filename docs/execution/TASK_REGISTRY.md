@@ -1,5 +1,13 @@
 # Task Registry
 
+## TASK-0297 独立量化子任务的配置与资源等待
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0297 | 科研入口按输入独立配置量化子任务，验证目录/目标边界，限制计划内并发并持久续接 | codex | completed | L2_capability_slice | readiness/TASK-0297.md; workflow/scientific/authorization/OSS contracts; campaign AGENTS; per-input schema/negative/continuation tests; bounded source Gaussian batch; campaign/static/contracts |
+
+- 验收：TEST-0898；包级与关联414项通过，两个真实Gaussian作业43772/43773跨进程顺序执行、独立收回/解析及工作台展示，无重投。触及静态/契约通过，既有包级静态问题保持；科学及全程序目标开放。临时设计登记后删除。
+
 ## TASK-0296 科研入口的量化计算方案衔接
 
 | Task ID | Objective | Owner | Status | Level | Required reading and verification |

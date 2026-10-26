@@ -5,6 +5,7 @@ import re
 import secrets
 from collections.abc import Callable, Mapping, Sequence
 from copy import deepcopy
+from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -201,7 +202,11 @@ def build_autonomous_research_plan(
     )
     needs_information.extend(md_missing)
     quantum_missing = (
-        _quantum_scope_needs_information(request, resolved_materials)
+        _quantum_scope_needs_information(
+            request,
+            resolved_materials,
+            engine="gaussian" if research_task_kind == "thermochemistry" else "vasp",
+        )
         if research_task_kind
         in {"surface_adsorption", "diffusion", "defect_stability", "thermochemistry"}
         and not request.steps
@@ -414,9 +419,156 @@ def _md_scope_needs_information(
     return missing
 
 
+_QUANTUM_MATERIAL_FIELDS = frozenset(
+    {
+        "workdir",
+        "remote_workdir",
+        "module",
+        "executable",
+        "job_name",
+        "parameters",
+        "resources",
+        "scientific_spec",
+        "mpi_library",
+        "mpi_type",
+        "launcher",
+        "manifest_path",
+        "logical_task_id",
+        "campaign_root",
+        "remote_input_sources",
+        "local_bundle_dir",
+        "input_bundle_arguments",
+        "materialize_arguments",
+        "preflight_arguments",
+        "live_probe",
+        "artifact_names",
+        "submit_arguments",
+        "scheduler_dependency",
+        "authorized_nodes",
+        "include_scheduler",
+        "include_progress",
+        "collect_arguments",
+        "local_dir",
+        "analyze_arguments",
+        "analysis_kind",
+        "parser",
+        "gaussian_log_name",
+        "log_path",
+        "vasp_output_dir",
+        "dos_projection",
+        "dos_elements",
+        "analysis_source_path",
+        "analysis_output_name",
+        "analysis_selection",
+        "analysis_index_path",
+    }
+)
+
+
+def _quantum_material_scopes(
+    request: AutonomousResearchRequest, materials: Sequence[str], *, engine: str
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Resolve exact caller-selected configurations inside the shared project scope."""
+    scope = request.available_resources
+    if "material_settings" not in scope:
+        return [], []
+    settings = scope["material_settings"]
+    if not isinstance(settings, dict):
+        return [], ["quantum_material_settings_invalid"]
+    if set(settings) != set(materials):
+        return [], ["quantum_material_settings_keys_mismatch"]
+    concurrency = scope.get("max_concurrent_tasks", 1)
+    missing = []
+    if type(concurrency) is not int or concurrency < 1:
+        missing.append("quantum_max_concurrent_tasks_invalid")
+    root = _scope_string(scope, "remote_root") or ""
+    if _md_path_invalid(root) or not root.startswith("/") or root == "/":
+        return [], [*missing, "quantum_remote_root_required"]
+    root = posixpath.normpath(root)
+    branches = []
+    directories: list[str] = []
+    local_directories: list[tuple[int, Path]] = []
+    project = Path(_scope_string(scope, "project_root", "workspace_root") or ".").expanduser()
+    project = project.resolve()
+    base_task_id = _scope_string(scope, "task_id", "logical_task_id") or (
+        "research-" + _plan_id_for_request(request).rsplit(".", 1)[-1][:12]
+    )
+    for index, material in enumerate(materials):
+        if engine == "gaussian" and (
+            _md_path_invalid(material)
+            or material.startswith("/")
+            or posixpath.normpath(material) != material
+            or posixpath.splitext(material)[1].lower() not in {".gjf", ".com"}
+        ):
+            missing.append("quantum_gaussian_material_handle_invalid")
+        selected = settings[material]
+        if not isinstance(selected, dict):
+            missing.append("quantum_material_settings_invalid")
+            continue
+        invalid = set(selected) - _QUANTUM_MATERIAL_FIELDS
+        if invalid:
+            missing.extend(
+                "quantum_material_setting_not_allowed:" + str(key)
+                for key in sorted(invalid, key=str)
+            )
+            continue
+        branch = deepcopy({**scope, **selected})
+        branch.pop("material_settings", None)
+        directory = _scope_string(branch, "remote_workdir") or ""
+        if _md_path_invalid(directory) or not directory.startswith("/"):
+            missing.append("quantum_remote_workdir_invalid")
+        else:
+            directory = posixpath.normpath(directory)
+            if not directory.startswith(root.rstrip("/") + "/"):
+                missing.append("quantum_remote_workdir_outside_root")
+            if any(
+                directory == old
+                or directory.startswith(old + "/")
+                or old.startswith(directory + "/")
+                for old in directories
+            ):
+                missing.append("quantum_independent_workdirs_required")
+            directories.append(directory)
+            branch["remote_workdir"] = directory
+        task_id = f"{base_task_id}-{index + 1}" if len(materials) > 1 else base_task_id
+        workdir = branch.get("workdir", branch.get("task_workdir"))
+        local_values = [
+            workdir if workdir is not None else f".chem-compute/tasks/{task_id}",
+            branch.get("local_dir", f".chem-compute/collected/{task_id}"),
+            branch.get("local_dir", f".chem-compute/{engine}/{task_id}"),
+        ]
+        if engine == "vasp":
+            bundle = branch.get("input_bundle_arguments")
+            bundle = bundle if isinstance(bundle, dict) else {}
+            if branch.get("local_bundle_dir") is not None or bundle.get("workdir") is not None:
+                local_values.append(branch.get("local_bundle_dir") or bundle.get("workdir"))
+        for value in local_values:
+            if not isinstance(value, str) or not value.strip():
+                missing.append("quantum_local_dir_invalid")
+                continue
+            local = Path(value).expanduser()
+            if ".." in local.parts:
+                missing.append("quantum_local_dir_invalid")
+                continue
+            local = (project / local).resolve()
+            if not local.is_relative_to(project):
+                missing.append("quantum_local_dir_outside_project")
+            if any(
+                owner != index
+                and (local == old or local.is_relative_to(old) or old.is_relative_to(local))
+                for owner, old in local_directories
+            ):
+                missing.append("quantum_independent_local_dirs_required")
+            local_directories.append((index, local))
+        branches.append(branch)
+    return branches, missing
+
+
 def _quantum_scope_needs_information(
-    request: AutonomousResearchRequest, materials: Sequence[str]
+    request: AutonomousResearchRequest, materials: Sequence[str], *, engine: str
 ) -> list[str]:
+    if "material_settings" in request.available_resources:
+        return _quantum_material_scopes(request, materials, engine=engine)[1]
     if len(materials) < 2:
         return []
     scope = request.available_resources
@@ -549,7 +701,6 @@ def _default_tool_steps(
         "research-" + plan_id.rsplit(".", 1)[-1][:12]
     )
     project_root = _scope_string(scope, "project_root", "workspace_root")
-    workdir = _scope_string(scope, "workdir", "task_workdir")
     engine = {
         "surface_adsorption": "vasp",
         "diffusion": "vasp",
@@ -560,7 +711,6 @@ def _default_tool_steps(
     }[research_task_kind]
     target = _scope_string(scope, "target", "cluster")
     backend = _scope_string(scope, "backend")
-    declared_resources = scope.get("resources")
     steps: list[AutonomousToolStep] = []
     materials = [
         material.strip() for material in (materials or request.materials) if material.strip()
@@ -568,7 +718,13 @@ def _default_tool_steps(
     md_locations = (
         _md_input_locations(scope, materials)[0] if engine == "md" and len(materials) > 1 else []
     )
+    quantum_scopes = (
+        _quantum_material_scopes(request, materials, engine=engine)[0]
+        if engine in {"vasp", "gaussian"}
+        else []
+    )
     for index, material in enumerate(materials):
+        branch_scope = quantum_scopes[index] if quantum_scopes else scope
         task_id = f"{base_task_id}-{index + 1}" if len(materials) > 1 else base_task_id
         suffix = f"-{index + 1}" if len(materials) > 1 else ""
         prepare_id = f"prepare{suffix}"
@@ -589,10 +745,12 @@ def _default_tool_steps(
         ):
             if value:
                 arguments[key] = value
-        if workdir and len(materials) == 1:
-            arguments["workdir"] = workdir
-        if isinstance(declared_resources, dict):
-            arguments["resources"] = dict(declared_resources)
+        branch_workdir = _scope_string(branch_scope, "workdir", "task_workdir")
+        if branch_workdir and (len(materials) == 1 or quantum_scopes):
+            arguments["workdir"] = branch_workdir
+        branch_resources = branch_scope.get("resources")
+        if isinstance(branch_resources, dict):
+            arguments["resources"] = dict(branch_resources)
         if engine == "md":
             arguments["backend"] = backend or "remote"
             declared_run_id = _scope_string(scope, "run_id")
@@ -619,13 +777,17 @@ def _default_tool_steps(
             "md": "tpr_path",
         }.get(engine)
         if material_field:
-            arguments[material_field] = material
+            arguments[material_field] = (
+                posixpath.basename(material)
+                if engine == "gaussian" and quantum_scopes
+                else material
+            )
         if md_locations:
             arguments["remote_workdir"], arguments["tpr_path"] = md_locations[index]
         submit_arguments = {**arguments, "execute": request.execute_requested}
         submit_dependencies = [prepare_id]
         resource_dependencies = []
-        if md_locations:
+        if md_locations or quantum_scopes:
             # Prepare every task authority before the first wait. Pending submits
             # hydrate their directory there, never from a redacted derived plan.
             submit_arguments.pop("remote_workdir", None)
@@ -670,7 +832,16 @@ def _default_tool_steps(
                 status_arguments,
                 collect_arguments,
                 analyze_arguments,
-            ) = _quantum_stage_arguments(scope, arguments)
+            ) = _quantum_stage_arguments(branch_scope, arguments)
+            if quantum_scopes and len(materials) > 1 and scope.get("run_id"):
+                for stage_arguments in (
+                    arguments,
+                    submit_arguments,
+                    status_arguments,
+                    collect_arguments,
+                    analyze_arguments,
+                ):
+                    stage_arguments["run_id"] = str(scope["run_id"]) + suffix
         branch_steps = [
             AutonomousToolStep(
                 step_id=prepare_id,
@@ -744,7 +915,7 @@ def _default_tool_steps(
         steps.extend(
             branch_steps[:-1] if engine == "md" and not scope.get("analysis_kind") else branch_steps
         )
-    if md_locations:
+    if md_locations or quantum_scopes:
         # Persist every independent task context before the first remote wait;
         # a failed preparation must not become another branch's data dependency.
         return [step for step in steps if step.stage_kind == "prepare"] + [

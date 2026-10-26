@@ -67,6 +67,31 @@ are never replayed. A final mixed outcome is `partial_failed`, not completed;
 the same initial request returns the saved mixed outcome. Existing plans are
 not rewritten to adopt new edges.
 
+## Per-material daily quantum plans
+
+Daily generated VASP/Gaussian chains accept exact material-keyed configuration
+in `available_resources.material_settings`. Branch fields replace shared fields
+at the top level, with independent deep copies; nested scientific/resource maps
+are not recursively merged. Project, target, remote root, engine and execution
+controls remain common. Missing/extra keys, unsupported fields and noncanonical
+Gaussian relative handles block planning before any tool invocation.
+
+Each branch has a distinct remote workdir strictly inside the common root.
+Remote workdirs and effective local task/input/output directories must not be
+equal or nested across branches, including facade-generated defaults. Gaussian
+material handles select exact branch settings; only the basename becomes the
+input name, without deriving remote locations from the handle.
+
+All preparations precede execution and persist the existing task authority.
+`max_concurrent_tasks` is a positive integer, defaulting to one; existing
+`after_terminal` edges constrain submissions within this plan and do not replace
+project resource authorization. Later stages hydrate remote scope from task
+authority, so redacted persisted plans can resume pending branches. Confirmed
+failed jobs release resource slots without enabling dependent result analysis;
+unconfirmed jobs do not. Mixed outcomes and submission idempotency retain the
+existing independent-branch semantics. This contract adds no method selection,
+scientific qualification, scheduler array or offline daemon.
+
 ## Dynamic workflows
 
 Dynamic expansion is allowed, but the expansion event must be recorded as a provenance event with the policy and data that caused it.

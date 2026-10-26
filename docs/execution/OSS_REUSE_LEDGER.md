@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+### TASK-0297 — per-material quantum task configuration
+
+Search (2026-10-27): `atomate2 update_user_incar_settings name_filter deepcopy jobflow jobs configuration`. Read official https://materialsproject.github.io/atomate2/reference/atomate2.vasp.powerups.update_user_incar_settings.html : match selected jobs/makers, update requested settings and return a deep copy. Existing per-stage project tool calls, MD resource edges, plan persistence and task authority already provide execution primitives; add exact per-material configuration over them. Atomate2 (BSD-3-Clause) is a behavior reference, no source copying or dependency adoption. Installing a second workflow framework would duplicate the existing state and submission authority. No legacy source inspection. Verify input-key/scope/path conflicts, independent copies, public schemas, bounded concurrency, failed-branch/new-process recovery and source Gaussian live batch. No scientific-default changes or promotion.
+
+Validated by TEST-0898: 414 package/related and101 focused tests; isolated source Gaussian43772/43773, fresh-process serial admission/continuation, distinct file hashes/energies, existing workbench and report. Limits2 and failed-branch behavior are source-backed regression evidence; live smoke is limits1/successful Gaussian branches. No new dependency, framework or scientific default.
+
 ### TASK-0296 — generated quantum settings handoff
 
 Search (2026-10-27): `atomate2 update user incar settings VASP input set Maker input_set_generator`. Read official https://materialsproject.github.io/atomate2/reference/atomate2.vasp.powerups.update_user_incar_settings.html : modify specified parameters on matching jobs and return a deep copy. Reuse current project-tool schemas, input compiler, scope/task authority, lifecycle merge and DAG; use stdlib deepcopy for branch isolation. Atomate2 (BSD-3-Clause project) is a behavior reference only, no code copied or dependency adopted. A second workflow/input framework would duplicate current contracts; no legacy source inspection. Owner: campaign planner and existing project facade integration. Verify actual schema validation, stage-specific declared settings, no request mutation, prepared context recovery and bounded source backend smoke. Method selection and scientific qualification remain separate.
