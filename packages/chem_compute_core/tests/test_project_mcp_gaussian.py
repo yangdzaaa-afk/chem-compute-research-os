@@ -1867,6 +1867,7 @@ def test_remote_canonical_gaussian_submit_allows_authorized_pending_queue_with_s
                 "supersedes_job_ids": ["40857"],
                 "recovery_reason": "Gaussian rejected nprocshared=104; fixed Link0 to nprocshared=64",
                 "local_or_remote_ledger_path": str(ledger),
+                "ledger_backend": "local",
                 "fixture_sinfo_stdout": "cn10|alloc|104|104/0/0/104|\n",
                 "fixture_squeue_stdout": "40655|104cores|vasp|gengzi|RUNNING|1:00|1|cn10|/other\n",
                 "fixture_preflight_stdout": f"__WORKDIR__|{workdir}\nh2.gjf\n",

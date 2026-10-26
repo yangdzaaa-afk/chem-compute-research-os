@@ -1,5 +1,10 @@
 # OSS Reuse Ledger
 
+### TASK-0303 — scoped cross-platform Gaussian recovery ledger
+
+Search2026-10-27: `Python pathlib resolve os.replace atomic write json filelock cross platform documentation`. Read official https://docs.python.org/3/library/os.html#os.replace and https://py-filelock.readthedocs.io/en/latest/ ; Python standard-library license evidence https://docs.python.org/3/license.html (PSF). Compare filelock native process-lock behavior, existing project_worker worker_lock/atomic_json and vasp_submission_factory catalog locks, existing project-root/reparse checks, operation ticket path scopes. Selected: adapt existing internal native-lock/atomic-replace pattern and reuse current scope validators, with one standard-library-only source operation shared locally and throughSSH. Filelock would add an unnecessary remote dependency; whole workflow/database adoption is out of scope. No external code copied/vendored, new dependency or legacy inspected. Owner: existing MCP orchestration glue; no engine-owned store/runner duplication. TEST-0904:163 exact-source regressions, actualPython3.6.8 SSH concurrent/dedup/refusal and final-source replay; no science/production promotion.
+
+
 ### TASK-0302 — bounded incomplete-output observation through existing readers
 
 Search2026-10-27: `cclib incomplete unfinished Gaussian log parsing ASE OUTCAR incomplete calculation read`; read official https://cclib.github.io/how_to_parse.html and https://doped.readthedocs.io/en/3.1.0/_modules/doped/utils/parsing.html . Partial files expose only fields already written and supported by their reader; parsing does not establish convergence. Retain existing cclib(BSD-3-Clause)/VASP narrow readers, verified output snapshots, per-file safe transfer, task authority/projection and3Dmol(BSD-3-Clause). No added dependency, copied upstream code or legacy inspection; ASE/doped are comparison references only. Do not introduce a second background queue, parser framework or generated page for each result. Reuse existing task-scope pure functions for snapshot selection and current viewer for interactive geometry.

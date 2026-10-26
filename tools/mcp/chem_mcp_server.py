@@ -99,6 +99,7 @@ from execution_authority import (
     internal_execution_scope_active,
     readback_decision_authority,
 )
+from gaussian_recovery_ledger import recovery_ledger_operation, remote_ledger_script
 from mcp.server import InitializationOptions, NotificationOptions, Server
 from mcp.server.stdio import stdio_server
 from project_tasks import project_task_call, project_task_tools
@@ -106,6 +107,7 @@ from quantum_failure_diagnosis import quantum_failure_diagnosis
 from quantum_job_status import scheduler_observation
 from servers.authorization import (
     AuthorizationTicketRootPolicyError,
+    assert_no_reparse_path,
     authorization_record_execution,
     authorization_root_error_payload,
     configured_authorization_context,
@@ -12985,6 +12987,11 @@ def remote_cluster_tools() -> list[ToolSpec]:
                     "supersedes_job_ids": {"type": "array", "items": {"type": "string"}},
                     "recovery_reason": {"type": "string"},
                     "local_or_remote_ledger_path": {"type": "string"},
+                    "ledger_backend": {
+                        "type": "string",
+                        "enum": ["local", "remote"],
+                        "description": "Ledger location, independent of compute backend. Defaults to compute backend; legacy Windows paths remain local. Use local explicitly for a Mac/Linux client path.",
+                    },
                     "verbose": {"type": "boolean"},
                     "include_script_preview": {"type": "boolean"},
                     "include_provenance": {"type": "boolean"},
@@ -15042,6 +15049,23 @@ def remote_submit_canonical_gaussian_task(arguments: JsonDict) -> JsonDict:
             status="BLOCK",
             side_effect_level="P5_remote_scheduler_write",
         )
+    lineage_preflight = gaussian_recovery_ledger_preflight(
+        arguments, backend=backend, target=target, authorization=authorization
+    )
+    if lineage_preflight.get("status") == "BLOCK":
+        return gaussian_remote_boundary(
+            {
+                "backend": backend,
+                "target": target,
+                "workdir": raw_workdir,
+                "job_id": None,
+                "remote_mutation_performed": False,
+                "recovery_lineage": lineage_preflight,
+                "blockers": ["recovery_ledger_preflight_failed"],
+            },
+            status="BLOCK",
+            side_effect_level="P0_readonly",
+        )
     try:
         preflight = build_gaussian_submit_preflight(
             arguments,
@@ -15260,6 +15284,7 @@ def remote_submit_canonical_gaussian_task(arguments: JsonDict) -> JsonDict:
             target=target,
             replacement_job_id=job_id,
             provenance=provenance,
+            ledger_preflight=lineage_preflight,
         )
         post_submit = (
             gaussian_post_submit_verification(
@@ -15275,7 +15300,12 @@ def remote_submit_canonical_gaussian_task(arguments: JsonDict) -> JsonDict:
             if arguments.get("fixture_scontrol_stdout") is not None
             else {"status": "SKIP", "reason": "local_fixture_without_scontrol", "blockers": []}
         )
-        status = "submitted" if post_submit.get("status") in {"PASS", "SKIP"} else "REVIEW"
+        submit_blockers = []
+        if post_submit.get("status") not in {"PASS", "SKIP"}:
+            submit_blockers = ["post_submit_verification_failed", *post_submit.get("blockers", [])]
+        if lineage_execution.get("status") not in {"ok", "SKIP"}:
+            submit_blockers.append("recovery_lineage_write_failed")
+        status = "REVIEW" if submit_blockers else "submitted"
         response_payload = compact_gaussian_submit_payload(
             arguments,
             {
@@ -15318,9 +15348,7 @@ def remote_submit_canonical_gaussian_task(arguments: JsonDict) -> JsonDict:
                 "provenance_path": str(provenance_path),
                 "recovery_lineage": lineage_execution,
                 "post_submit_verification": post_submit,
-                "blockers": []
-                if status == "submitted"
-                else ["post_submit_verification_failed", *list(post_submit.get("blockers") or [])],
+                "blockers": submit_blockers,
             },
         )
         return gaussian_remote_boundary(
@@ -15404,6 +15432,7 @@ def remote_submit_canonical_gaussian_task(arguments: JsonDict) -> JsonDict:
             target=target,
             replacement_job_id=job_id,
             provenance=provenance | {"job_id": job_id},
+            ledger_preflight=lineage_preflight,
         )
         if job_id
         else {"status": "SKIP", "reason": "job_id_missing"}
@@ -15412,6 +15441,9 @@ def remote_submit_canonical_gaussian_task(arguments: JsonDict) -> JsonDict:
     post_submit_blockers = list(post_submit.get("blockers") or [])
     if status == "submitted" and post_submit.get("status") != "PASS":
         status = "REVIEW"
+    if job_id and lineage_execution.get("status") not in {"ok", "SKIP"}:
+        status = "REVIEW"
+        post_submit_blockers.append("recovery_lineage_write_failed")
     response_payload = compact_gaussian_submit_payload(
         arguments,
         {
@@ -15446,7 +15478,14 @@ def remote_submit_canonical_gaussian_task(arguments: JsonDict) -> JsonDict:
             "blockers": []
             if status == "submitted"
             else (
-                ["post_submit_verification_failed", *post_submit_blockers]
+                [
+                    *(
+                        ["post_submit_verification_failed"]
+                        if post_submit.get("status") != "PASS"
+                        else []
+                    ),
+                    *post_submit_blockers,
+                ]
                 if job_id
                 else ["scheduler_submit_failed"]
             ),
@@ -17081,6 +17120,133 @@ def build_gaussian_submit_provenance(
     }
 
 
+def gaussian_recovery_ledger_destination(arguments: JsonDict, *, backend: str) -> JsonDict:
+    ledger_path = optional_string(arguments.get("local_or_remote_ledger_path"))
+    location = optional_string(arguments.get("ledger_backend"))
+    if location is not None and location not in {"local", "remote"}:
+        raise ValueError("recovery_ledger_backend_invalid")
+    if not ledger_path:
+        if location:
+            raise ValueError("recovery_ledger_path_required")
+        return {"status": "SKIP", "reason": "lineage_ledger_not_requested"}
+    windows_path = bool(re.match(r"^[A-Za-z]:[\\/]", ledger_path) or "\\" in ledger_path)
+    location = location or ("local" if windows_path else backend)
+    if location == "local":
+        if windows_path and os.name != "nt":
+            raise ValueError("recovery_ledger_windows_path_on_posix")
+        project = resolve_project_root()
+        candidate = Path(ledger_path).expanduser()
+        if not candidate.is_absolute():
+            candidate = project / candidate
+        if ".." in candidate.parts:
+            raise ValueError("recovery_ledger_parent_traversal_forbidden")
+        roots = [project]
+        if evidence_value := optional_string(os.environ.get("CHEM_COMPUTE_EVIDENCE_ROOT")):
+            evidence = Path(evidence_value)
+            if evidence.is_absolute() and ".." not in evidence.parts and evidence.is_dir():
+                assert_no_reparse_path(evidence, evidence)
+                roots.append(evidence.resolve())
+        for root in sorted(roots, key=lambda value: len(value.parts), reverse=True):
+            if candidate.is_relative_to(root):
+                assert_no_reparse_path(root, candidate)
+                resolved = candidate.resolve()
+                forbidden = [PROJECT_ROOT, Path(__file__).resolve().parents[2]]
+                if install_root := os.environ.get("CHEM_COMPUTE_INSTALL_ROOT"):
+                    forbidden.append(Path(install_root).resolve())
+                if any(resolved.is_relative_to(item) for item in forbidden):
+                    raise ValueError("recovery_ledger_inside_source_or_installation")
+                return {
+                    "status": "PASS",
+                    "backend": location,
+                    "ledger_path": str(candidate),
+                    "scope_root": str(root),
+                }
+        raise ValueError("recovery_ledger_outside_project_or_evidence")
+    if any(character in ledger_path for character in ("\\", "$", "~", "\n", "\r", "\x00")):
+        raise ValueError("recovery_ledger_literal_posix_path_required")
+    if blocker := remote_read_path_blocker(ledger_path, remote_root=REMOTE_PROJECT_ROOT):
+        raise ValueError(blocker)
+    return {"status": "PASS", "backend": location, "ledger_path": ledger_path}
+
+
+def gaussian_recovery_ledger_remote_operation(
+    destination: JsonDict, *, target: str, timeout_seconds: int, entry: JsonDict | None = None
+) -> JsonDict:
+    result = run_remote_process(
+        target=target,
+        remote_command="python3 -c "
+        + quote_linux(remote_ledger_script())
+        + " "
+        + quote_linux(json.dumps([destination["ledger_path"], destination["scope_root"], entry])),
+        timeout_seconds=min(timeout_seconds, 15),
+        expected_outputs=[],
+        tool_id="remote-gaussian-recovery-lineage"
+        if entry
+        else "remote-gaussian-recovery-lineage-preflight",
+        side_effect_level="P3_remote_file_write" if entry else "P0_readonly",
+    )
+    if result.get("status") != "completed":
+        return {
+            "status": "BLOCK",
+            "failure_class": "recovery_ledger_transport_failed",
+            "execution": result,
+        }
+    try:
+        payload = json.loads(str(result.get("stdout") or ""))
+        expected_status = "ok" if entry else "PASS"
+        if not isinstance(payload, dict) or payload.get("status") != expected_status:
+            return {"status": "BLOCK", "observation": payload}
+        if payload.get("ledger_path") != destination["ledger_path"]:
+            raise ValueError("recovery_ledger_response_path_mismatch")
+        if entry and any(
+            payload.get("entry", {}).get(key) != entry.get(key)
+            for key in (
+                "replacement_job_id",
+                "workdir",
+                "supersedes_job_ids",
+                "recovery_reason",
+                "logical_task_id",
+            )
+        ):
+            raise ValueError("recovery_ledger_response_entry_mismatch")
+        return payload
+    except (ValueError, TypeError, AttributeError) as exc:
+        return {
+            "status": "BLOCK",
+            "failure_class": "recovery_ledger_protocol_error",
+            "error": str(exc),
+        }
+
+
+def gaussian_recovery_ledger_preflight(
+    arguments: JsonDict, *, backend: str, target: str, authorization: JsonDict
+) -> JsonDict:
+    try:
+        destination = gaussian_recovery_ledger_destination(arguments, backend=backend)
+        if destination["status"] == "SKIP":
+            return destination
+        if destination["backend"] == "local":
+            check = recovery_ledger_operation(destination["ledger_path"], destination["scope_root"])
+        else:
+            ledger_path = destination["ledger_path"]
+            scopes = [str(scope) for scope in authorization.get("path_scopes") or []]
+            matching = [scope for scope in scopes if path_in_scope(ledger_path, scope)]
+            if authorization.get("status") != "authorized" or not matching:
+                raise ValueError("recovery_ledger_outside_authorized_remote_scope")
+            scope = max(matching, key=len)
+            destination["scope_root"] = (
+                scope if remote_path_under(scope, REMOTE_PROJECT_ROOT) else REMOTE_PROJECT_ROOT
+            )
+            check = gaussian_recovery_ledger_remote_operation(
+                destination,
+                target=target,
+                timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+            )
+        return {**destination, **check}
+    except Exception as exc:
+        return {"status": "BLOCK", "failure_class": type(exc).__name__, "error": str(exc)}
+
+
 def write_gaussian_recovery_lineage(
     arguments: JsonDict,
     *,
@@ -17088,10 +17254,8 @@ def write_gaussian_recovery_lineage(
     target: str,
     replacement_job_id: str | None,
     provenance: JsonDict,
+    ledger_preflight: JsonDict | None = None,
 ) -> JsonDict:
-    ledger_path = optional_string(arguments.get("local_or_remote_ledger_path"))
-    if not ledger_path:
-        return {"status": "SKIP", "reason": "lineage_ledger_not_requested"}
     entry = {
         "replacement_job_id": replacement_job_id,
         "supersedes_job_ids": [str(job_id) for job_id in arguments.get("supersedes_job_ids") or []],
@@ -17099,46 +17263,49 @@ def write_gaussian_recovery_lineage(
         "logical_task_id": provenance.get("logical_task_id"),
         "workdir": provenance.get("workdir"),
         "submitted_at": provenance.get("submitted_at"),
+        "target": target,
     }
-
-    ledger_is_local = bool(re.match(r"^[A-Za-z]:[\\/]", ledger_path) or "\\" in ledger_path)
-    if backend == "local" or ledger_is_local:
-        path = Path(ledger_path).resolve()
-        if path.exists():
-            payload = json.loads(path.read_text(encoding="utf-8"))
+    destination = ledger_preflight
+    try:
+        if destination is None:
+            destination = gaussian_recovery_ledger_preflight(
+                arguments,
+                backend=backend,
+                target=target,
+                authorization=validate_gaussian_authorization(
+                    arguments, action="submit_canonical_slurm"
+                ),
+            )
+        if destination.get("status") == "SKIP":
+            return destination
+        if destination.get("status") != "PASS":
+            raise ValueError("recovery_ledger_preflight_failed")
+        if destination["backend"] == "local":
+            result = recovery_ledger_operation(
+                destination["ledger_path"], destination["scope_root"], entry
+            )
         else:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            payload = {"entries": []}
-        payload.setdefault("entries", []).append(entry)
-        write_text_lf(path, json.dumps(payload, indent=2))
-        return {"status": "ok", "backend": "local", "ledger_path": str(path), "entry": entry}
-    script = "\n".join(
-        [
-            "import json, pathlib, sys",
-            "path = pathlib.Path(sys.argv[1])",
-            "entry = json.loads(sys.argv[2])",
-            "if path.exists():",
-            "    payload = json.loads(path.read_text(encoding='utf-8'))",
-            "else:",
-            "    path.parent.mkdir(parents=True, exist_ok=True)",
-            "    payload = {'entries': []}",
-            "payload.setdefault('entries', []).append(entry)",
-            "path.write_text(json.dumps(payload, indent=2), encoding='utf-8')",
-        ]
-    )
-    return run_remote_process(
-        target=target,
-        remote_command="python3 -c "
-        + quote_linux(script)
-        + " "
-        + quote_linux(ledger_path)
-        + " "
-        + quote_linux(json.dumps(entry)),
-        timeout_seconds=int(arguments.get("timeout_seconds") or 120),
-        expected_outputs=[],
-        tool_id="remote-gaussian-recovery-lineage",
-        side_effect_level="P3_remote_file_write",
-    )
+            result = gaussian_recovery_ledger_remote_operation(
+                destination,
+                target=target,
+                timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+                entry=entry,
+            )
+        if result.get("status") == "ok":
+            return {**result, "backend": destination["backend"]}
+        failure = result
+    except Exception as exc:
+        failure = {"status": "BLOCK", "failure_class": type(exc).__name__, "error": str(exc)}
+    return {
+        "status": "failed",
+        "failure": failure,
+        "backend": (destination or {}).get("backend"),
+        "ledger_path": (destination or {}).get("ledger_path"),
+        "entry": entry,
+        "replacement_job_id": replacement_job_id,
+        "retry_submission_allowed": False,
+        "next_action": "Preserve the submitted job ID. Repair or append only this ledger entry; do not resubmit the calculation.",
+    }
 
 
 def write_remote_gaussian_provenance_job_id(

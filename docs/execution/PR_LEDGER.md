@@ -1,5 +1,12 @@
 # PR Ledger
 
+## INIT-0411 / TASK-0303 / 2026-10-27
+
+| Batch | Change | Evidence | Boundary |
+| --- | --- | --- | --- |
+| INIT-0411 | 明确Gaussian续算记录保存端，提交前范围/文件检查，受锁原子补写，失败保留已提交编号 | TEST-0904:163独立源码联合通过；真实SSH9写入/3条记录及末次不重复；静态/契约通过 | 仅隔离记录IO，无调度作业、新依赖、MCP安装注册或科学晋升；Windows无实际主机验收，总目标开放 |
+
+
 ## INIT-0410 / TASK-0302 / 2026-10-27
 
 | Batch | Change | Evidence | Boundary |

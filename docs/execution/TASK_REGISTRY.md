@@ -1,5 +1,15 @@
 # Task Registry
 
+## TASK-0303 Gaussian续算记录的明确位置和失败保护
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0303 | 独立声明本机/远端保存位置，提交前检查路径，记录失败保留已提交作业及补写信息 | codex | completed | L2_capability_slice | readiness/TASK-0303.md; TEST-0904 / INIT-0411; archived execution design (external); architecture/artifact/authorization/gate/OSS contracts; core AGENTS; Gaussian/security/ledger tests; isolated live remote ledger smoke; static/contracts |
+
+
+- 验收：独立源码三个完整文件163通过，真实SSH9次补写/3条记录及末次重放无重复，静态/契约通过；原28项最后的记录缺陷关闭。仅记录IO，无科学作业或晋升；整体目标开放。临时设计登记后外存删除。
+
+
 ## TASK-0302 运行中能量和结构进入工作台
 
 | Task ID | Objective | Owner | Status | Level | Required reading and verification |
