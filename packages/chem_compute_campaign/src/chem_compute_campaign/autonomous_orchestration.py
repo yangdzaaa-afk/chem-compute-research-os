@@ -494,11 +494,16 @@ def _quantum_material_scopes(
         "research-" + _plan_id_for_request(request).rsplit(".", 1)[-1][:12]
     )
     for index, material in enumerate(materials):
-        if engine == "gaussian" and (
-            _md_path_invalid(material)
-            or material.startswith("/")
-            or posixpath.normpath(material) != material
-            or posixpath.splitext(material)[1].lower() not in {".gjf", ".com"}
+        if (
+            engine == "gaussian"
+            and not material.startswith("smiles:")
+            and (
+                _md_path_invalid(material)
+                or material.startswith("/")
+                or posixpath.normpath(material) != material
+                or posixpath.splitext(material)[1].lower()
+                not in {".gjf", ".com", ".xyz", ".mol", ".sdf"}
+            )
         ):
             missing.append("quantum_gaussian_material_handle_invalid")
         selected = settings[material]
@@ -537,7 +542,7 @@ def _quantum_material_scopes(
             branch.get("local_dir", f".chem-compute/collected/{task_id}"),
             branch.get("local_dir", f".chem-compute/{engine}/{task_id}"),
         ]
-        if engine == "vasp":
+        if engine in {"vasp", "gaussian"}:
             bundle = branch.get("input_bundle_arguments")
             bundle = bundle if isinstance(bundle, dict) else {}
             if branch.get("local_bundle_dir") is not None or bundle.get("workdir") is not None:
@@ -674,6 +679,11 @@ def _quantum_stage_arguments(
                 **{key: scope[key] for key in fields if scope.get(key) is not None},
             }
         )
+    if arguments.get("input_bundle_arguments"):
+        prepare["input_bundle_arguments"] = {
+            **dict(scope.get("input_bundle_arguments") or {}),
+            **arguments["input_bundle_arguments"],
+        }
     # Each stage owns nested resources/options; no branch or request shares them.
     return tuple(deepcopy(stage) for stage in (prepare, *stages))
 
@@ -782,6 +792,18 @@ def _default_tool_steps(
                 if engine == "gaussian" and quantum_scopes
                 else material
             )
+        if engine == "gaussian" and (
+            material.startswith("smiles:")
+            or posixpath.splitext(material)[1].lower() in {".xyz", ".mol", ".sdf"}
+        ):
+            arguments["input_file"] = "input.gjf"
+            arguments["input_bundle_arguments"] = {
+                "smiles" if material.startswith("smiles:") else "structure_path": material[
+                    len("smiles:") :
+                ]
+                if material.startswith("smiles:")
+                else material
+            }
         if md_locations:
             arguments["remote_workdir"], arguments["tpr_path"] = md_locations[index]
         submit_arguments = {**arguments, "execute": request.execute_requested}

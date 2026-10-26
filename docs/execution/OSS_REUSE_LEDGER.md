@@ -1,5 +1,12 @@
 # OSS Reuse Ledger
 
+### TASK-0300 — molecule-to-Gaussian preparation composition
+
+Search (2026-10-27): `ASE Gaussian write_gaussian_in method basis charge mult nprocshared mem Cartesian input documentation`. Read official [ASE Gaussian I/O source](https://gitlab.com/ase/ase/-/blob/ed8d7527ace22a675d689a22e658efcd888db709/ase/io/gaussian.py) after the guessed ase-lib documentation URLs returned404. Reuse current Chem Compute Gaussian writer/audit and existing optional RDKit(BSD-3-Clause) geometry and XYZ reader; ASE(LGPL-2.1-or-later) is an independently installed input-reading/coordinate oracle only, with no code copied. No dependency or new scientific framework adopted. Actual Gaussian16A.03 input parsing independently confirmed1G is invalid, then1024MB succeeds.
+
+Internal alternatives: controlled production SCP uploader assumes heavy retained-store/attestation contracts and permits ordinary destination overwrite; generic transfer_put alone likewise lacks new-directory ownership. Selected existing daily project lease/runner and VASP exclusive-mkdir behavior, factored into shared tooling primitives and bounded local-file staging. Keep production packages free of tools imports and existing remote input/controlled paths intact. No legacy inspection/reuse, no vendoring, no license-bound source copying. TEST-0901 covers library oracle, protection regressions and real source MCP transfer/compute/continuation.
+
+
 ### TASK-0299 — reliable initial molecular geometries
 
 Search (2026-10-27): `RDKit 2025 MMFFOptimizeMoleculeConfs return not_converged energy MMFFHasAllMoleculeParams MolFromMolFile MolToMolBlock`. Read official https://www.rdkit.org/docs/source/rdkit.Chem.rdForceFieldHelpers.html : zero optimizer status means convergence; unavailable force-field setup and more-iterations status must not be accepted. Current online docs are2026.09.1; installed2025.09.3 behavior is checked directly. Reuse existing optional RDKit (BSD-3-Clause, same Intel Mac pin), ETKDGv3/MMFF94/UFF defaults, official molecular I/O and core exclusive writer. Repair the existing tools adapter, not core infrastructure or scientific qualification; no new framework, vendored upstream code or legacy inspection. XYZ without explicit ordered topology blocks instead of inferring unknown charge/bond order. No cross-force-field energy ranking. Install missing pinned RDKit only into the already configured external chemistry Python; do not install/register/sync project MCP.

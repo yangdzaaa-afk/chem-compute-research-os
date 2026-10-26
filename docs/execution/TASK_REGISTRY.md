@@ -1,5 +1,14 @@
 # Task Registry
 
+## TASK-0300 分子结构直接准备 Gaussian 计算
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0300 | 将分子来源与显式科学设置接入项目准备及科研自动任务链，独占上传和回读，保留已有输入路径 | codex | completed | L2_capability_slice | readiness/TASK-0300.md; architecture/package/workflow/scientific/gate/OSS/authorization contracts; Gaussian/campaign AGENTS; focused molecule/remote staging/auto-plan tests; bounded source MCP live prepare and existing execution chain; affected suites/static/contracts |
+
+
+- 验收：TEST-0901；546项包级/关联通过，最后route补丁后24项分子回归；源码MCP43775从SMILES建模到跨进程收回/分析及工作台/报告，完成后重复请求不重投。两次早期失败保留，内存格式及预检身份已修复。科学/全程序目标开放，临时设计登记后删除。
+
 ## TASK-0299 分子初始结构生成与优化可靠性
 
 | Task ID | Objective | Owner | Status | Level | Required reading and verification |

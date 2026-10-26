@@ -39,6 +39,8 @@ def _input_checks(text: str, resources: JsonDict) -> tuple[JsonDict, list[str], 
         blockers.append("daily_unsupported_link0_use_specialized_path")
     if directives.get("nprocshared") != str(resources["ntasks"]):
         blockers.append("link0_cpu_mismatch")
+    if not re.fullmatch(r"\d+[KMGT]B", directives.get("mem", ""), re.I):
+        blockers.append("gaussian_memory_requires_byte_unit")
     if not _memory_mb(directives.get("mem", "")) or _memory_mb(directives["mem"]) != _memory_mb(
         str(resources["mem"])
     ):
@@ -100,21 +102,10 @@ def _input_checks(text: str, resources: JsonDict) -> tuple[JsonDict, list[str], 
     return audit, blockers, [checkpoint] if checkpoint else []
 
 
-def daily_gaussian_submit(arguments: JsonDict) -> JsonDict:
-    """Preview or submit a single, fresh Gaussian input without research paperwork."""
+def daily_gaussian_request_blockers(arguments: JsonDict) -> list[str]:
+    """Check the existing daily request contract before input creation or upload."""
+    blockers: list[str] = []
     dry_run = arguments.get("dry_run", True)
-    result: JsonDict = {
-        "status": "BLOCK",
-        "blockers": [],
-        "can_submit": False,
-        "submission_attempted": False,
-        "submission_performed": False,
-        "publication_ready": False,
-        "can_release_claim": False,
-        "evidence_ceiling": "engineering_execution_only",
-        "side_effect_level": "P0_readonly",
-    }
-    blockers = result["blockers"]
     target = str(arguments.get("target") or "")
     workdir = str(arguments.get("workdir") or "")
     root = str(arguments.get("remote_root") or os.environ.get("CHEM_REMOTE_PROJECT_ROOT") or "")
@@ -163,6 +154,34 @@ def daily_gaussian_submit(arguments: JsonDict) -> JsonDict:
         blockers.append("invalid_module_or_executable")
     if not dry_run and any(key.startswith("fixture_") for key in arguments):
         blockers.append("fixture_execution_forbidden")
+    return blockers
+
+
+def daily_gaussian_submit(arguments: JsonDict) -> JsonDict:
+    """Preview or submit a single, fresh Gaussian input without research paperwork."""
+    dry_run = arguments.get("dry_run", True)
+    result: JsonDict = {
+        "status": "BLOCK",
+        "blockers": [],
+        "can_submit": False,
+        "submission_attempted": False,
+        "submission_performed": False,
+        "publication_ready": False,
+        "can_release_claim": False,
+        "evidence_ceiling": "engineering_execution_only",
+        "side_effect_level": "P0_readonly",
+    }
+    blockers = result["blockers"]
+    target = str(arguments.get("target") or "")
+    workdir = str(arguments.get("workdir") or "")
+    root = str(arguments.get("remote_root") or os.environ.get("CHEM_REMOTE_PROJECT_ROOT") or "")
+    name = str(arguments.get("input_file") or "")
+    resources = dict(arguments.get("resources") or {})
+    module = str(arguments.get("module") or os.environ.get("CHEM_COMPUTE_GAUSSIAN_MODULE") or "")
+    executable = str(
+        arguments.get("executable") or os.environ.get("CHEM_COMPUTE_GAUSSIAN_EXECUTABLE") or "g16"
+    )
+    blockers.extend(daily_gaussian_request_blockers(arguments))
     if blockers:
         return result
     log_name = Path(name).stem + ".log"
@@ -239,6 +258,9 @@ def daily_gaussian_submit(arguments: JsonDict) -> JsonDict:
         {
             "status": "planned",
             "can_submit": True,
+            "input_identity": {
+                name: {"sha256": hashlib.sha256(raw).hexdigest(), "byte_size": len(raw)}
+            },
             "slurm_script": script,
             "workdir": workdir,
             "target": target,

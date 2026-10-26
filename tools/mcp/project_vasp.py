@@ -5,73 +5,16 @@ from __future__ import annotations
 import base64
 import hashlib
 import re
-import uuid
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
 from chem_mcp_shared import ToolSpec, object_schema, quote_linux
+from project_remote_inputs import mutation, scoped_paths
 from servers.authorization import (
-    authorization_record_execution,
     configured_authorization_context,
-    issue_project_operation_ticket,
-    project_authorization_scope,
 )
 
 INPUTS = ("INCAR", "POSCAR", "KPOINTS", "POTCAR")
 CHECKPOINTS = ("WAVECAR", "CHGCAR")
-
-
-def scoped_paths(arguments, *paths):
-    root = str(arguments.get("remote_root") or "")
-    target = str(arguments.get("target") or "")
-    if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.@-]*", target):
-        raise ValueError("explicit_remote_target_required")
-    if not root.startswith("/") or root == "/" or ".." in PurePosixPath(root).parts:
-        raise ValueError("remote_root_invalid")
-    for path in paths:
-        if (
-            not str(path).startswith(root.rstrip("/") + "/")
-            or any(c in str(path) for c in "\x00\n\r")
-            or ".." in PurePosixPath(path).parts
-        ):
-            raise ValueError("remote_path_outside_project")
-    return root
-
-
-def mutation(arguments, executor, command, *, paths, operation="prepare"):
-    """Reuse project permission and log before calling the existing transport."""
-    with project_authorization_scope(arguments.get("project_root")):
-        ticket = issue_project_operation_ticket(
-            arguments,
-            action="daily_vasp_prepare",
-            engine="vasp",
-            operation=operation,
-            target=arguments["target"],
-            remote_paths=paths,
-            command_candidates=["daily_vasp_prepare"],
-        )
-        if ticket.get("status") != "authorized":
-            return ticket
-        record = dict(
-            ticket_path=ticket["ticket_path"],
-            target=arguments["target"],
-            run_id="prepare." + uuid.uuid4().hex,
-            command="daily_vasp_prepare",
-        )
-        started = authorization_record_execution({**record, "status": "started"})
-        if started.get("status") != "ok":
-            return started
-        result = executor(
-            target=arguments["target"],
-            remote_command="bash -lc " + quote_linux(command),
-            timeout_seconds=120,
-            tool_id="daily_vasp_prepare",
-            side_effect_level="P4_remote_write",
-            expected_outputs=[],
-        )
-        result["execution_record"] = authorization_record_execution(
-            {**record, "status": result["status"]}
-        )
-        return result
 
 
 def stage_remote_inputs(arguments, executor):

@@ -27,8 +27,8 @@ XYZ 只含元素和坐标，优化时还须由 Codex 提供 SMILES 拓扑，原�
 
 输出包含具体力场、收敛状态、逐构象结果、几何来源和库版本，已有文件始终保留。
 这些是分子初始几何工具；多片段相对位置、质子化/自旋、全局最低构象、量化方法
-与计算输入仍需 Codex 按科研问题判断。当前科研自动入口尚未自动衔接本步骤到
-Gaussian 输入生成和上传。运行环境需安装 `structure` 依赖；Intel Mac 使用项目
+与计算输入仍需 Codex 按科研问题判断。科研自动入口已可将 SMILES 或已有分子结构
+衔接到 Gaussian 输入生成和上传，见下文。运行环境需安装 `structure` 依赖；Intel Mac 使用项目
 固定的 RDKit 2025.9.3，不需要在开发机安装注册项目 MCP。
 
 ## 中途查看与保存结果
@@ -86,12 +86,42 @@ VASP 的 MPI 配置必须匹配集群。Intel MPI 可能需要显式 `mpi_librar
 
 VASP 可显式设置 `resources.mem`，例如 `2G`，检查值会实际写入调度脚本；项目范围声明内存上限时必须提供该请求。Gaussian 始终要求显式内存，并与输入中的 `%mem` 一致。
 
+## 从分子直接准备 Gaussian 输入
+
+`chem_compute_project_prepare` 在日常远端模式支持两条来源路径：保留已有远端
+`input_file` 预检，或提供 `input_bundle_arguments={"smiles":"O"}`；已有结构使用
+`input_bundle_arguments={"structure_path":"molecules/water.xyz"}`，也可用顶层
+`structure_path`。来源二选一，所有本机输入限于明确项目内。
+
+Codex 必须在 `scientific_spec` 明确选择 `method`+`basis` 或完整 `route`，并给出
+整数 `charge`、`multiplicity`。支持 `static`/`single_point`、`opt`/`optimization`、
+`freq`、`opt_freq`/`thermochemistry`；频率/热化学还须明确 `temperature`（K）和
+`pressure`（atm），或在完整 route 中显式声明。`extra_route` 可承载已选溶剂等
+单段选项；自定义基组附加段、Link1、检查点读入等仍使用专用路径。
+
+SMILES 复用上述初始建模方案；普通 XYZ 按 Å 保留完整单帧显式坐标，MOL/SDF
+须为单个已有三维分子，保留构象并补齐显式氢，不自动重新优化。周期/扩展 XYZ、
+多帧、非有限坐标及不一致的电子数/多重度被拒绝。基本奇偶性检查不代表自旋态正确。
+
+程序先在临时目录构建和审核，再将输入保存在新的 `local_bundle_dir`，未指定时为
+任务工作目录下 `input-bundle`；输入名默认 `input.gjf`。资源内存转换为 Gaussian
+接受的完整字节单位；生成文件、远端回读和提交前重新读取的哈希须一致。
+已有本地输入目录或远端任务目录均不覆盖；失败后保留已写出的实际字节供诊断，
+Codex 可为新的尝试选择新任务目录。几何/设置审核未通过时清理临时文件，不占用正式输入目录。
+`execute=false` 只计划，不生成输入、不连接远端。
+
+只需一次覆盖当前项目、Gaussian 引擎、资源及 prepare/submit 的项目授权，内部记录
+自动生成。输入文件名、实际字节身份和已选科学设置进入既有任务记录；后续步骤和
+新进程从该记录恢复，无需用户排列工具步骤或重复审批。初始结构、输入检查和执行
+成功均不等于科学合格，仍需分析收敛、虚频及方法适用性。
+
 ## 从科研问题衔接 VASP 和 Gaussian 计算
 
 Codex 选定计算输入、运行环境和资源后，可通过 `chem_compute_research_orchestrate`
 组织现有量化计算阶段；用户不用写工具步骤。Codex 在 `available_resources` 中提供
 项目、目标、远端根目录和独立任务目录、模块/可执行程序、资源与已选设置。
-VASP 的 `materials` 指向结构，Gaussian 指向已上传任务目录内的 `.gjf/.com` 输入名。
+VASP 的 `materials` 指向结构。Gaussian 可使用 `smiles:O` 等 SMILES 标识、项目内
+XYZ/MOL/SDF 相对路径，或保留已上传任务目录内的 `.gjf/.com` 输入名。
 科研问题的路线识别仍只是候选；单次计算链不等于完整吸附能比较、迁移势垒或热化学结论。
 
 VASP 的输入生成、上传、预检设置分别用现有 `input_bundle_arguments`、

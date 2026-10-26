@@ -224,9 +224,51 @@ def prepare_molecule(action: str, args: dict[str, Any]) -> dict[str, Any]:
     )
 
 
+def inspect_xyz(args: dict[str, Any]) -> dict[str, Any]:
+    from rdkit import Chem
+
+    path = Path(args["input_path"])
+    if path.is_symlink() or not 0 < path.stat().st_size <= 2_000_000:
+        raise PreparationError("molecular_geometry_missing_or_unsafe")
+    text = path.read_text(encoding="utf-8")
+    lines = text.splitlines()
+    try:
+        count = int(lines[0])
+    except (ValueError, IndexError) as exc:
+        raise PreparationError("invalid_xyz") from exc
+    if len(lines) > 1 and any(
+        key in lines[1].lower() for key in ("lattice=", "pbc=", "properties=")
+    ):
+        raise PreparationError("plain_nonperiodic_xyz_required")
+    if count < 1 or len(lines) < count + 2 or any(line.strip() for line in lines[count + 2 :]):
+        raise PreparationError("single_xyz_geometry_required")
+    if any(len(line.split()) != 4 for line in lines[2 : count + 2]):
+        raise PreparationError("explicit_cartesian_xyz_required")
+    mol = Chem.MolFromXYZBlock(text)
+    if mol is None or mol.GetNumAtoms() != count:
+        raise PreparationError("invalid_xyz")
+    coordinates = mol.GetConformer().GetPositions()
+    if not all(math.isfinite(float(value)) for row in coordinates for value in row):
+        raise PreparationError("nonfinite_coordinates")
+    if any(atom.GetAtomicNum() < 1 for atom in mol.GetAtoms()):
+        raise PreparationError("dummy_atoms_require_specialized_path")
+    return boundary(
+        {
+            "atom_count": count,
+            "nuclear_charge": sum(atom.GetAtomicNum() for atom in mol.GetAtoms()),
+            "coordinates": "\n".join(
+                f"{atom.GetSymbol()} " + " ".join(f"{float(value):.12f}" for value in row)
+                for atom, row in zip(mol.GetAtoms(), coordinates, strict=True)
+            ),
+            "coordinate_unit": "angstrom",
+            "side_effect_level": "P0_readonly",
+        }
+    )
+
+
 def run_request(action: str, args: dict[str, Any]) -> dict[str, Any]:
     try:
-        return prepare_molecule(action, args)
+        return inspect_xyz(args) if action == "inspect_xyz" else prepare_molecule(action, args)
     except Exception as exc:
         blocker = str(exc) if isinstance(exc, PreparationError) else "rdkit_bridge_exception"
         return boundary(

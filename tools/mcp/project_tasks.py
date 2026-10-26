@@ -369,6 +369,8 @@ def _save_task_event_locked(arguments: JsonDict, *, action: str, result: JsonDic
         "recover_inputs",
     }:
         context["backend"] = previous["context"]["backend"]
+    if action == "prepare" and result.get("input_file"):
+        context["input_file"] = result["input_file"]
     if result.get("workdir"):
         context["workdir"] = result["workdir"]
     job_ids = result.get("job_ids") or (

@@ -1,5 +1,12 @@
 # PR Ledger
 
+## INIT-0408 / TASK-0300 / 2026-10-27
+
+| Batch | Change | Evidence | Boundary |
+| --- | --- | --- | --- |
+| INIT-0408 | 分子来源接入项目Gaussian准备及自动任务链；共享独占上传/回读，保留输入身份和恢复，修复Gaussian内存单位与完整route附加选项 | TEST-0901; 546关联/包级通过，末次24分子回归；源码MCP43775正常结束和跨进程报告/无重投；静态/契约通过 | candidate engineering integration only; preserved failed attempts43774 and pre-submit block; no scientific promotion, installed runtime or push |
+
+
 | PR/Change ID | Task ID | Summary | Files changed | Real compute impact | Scientific default impact | Validation | Ledger updates |
 |---|---|---|---|---|---|---|---|
 | INIT-0407 | TASK-0299 | 分子生成落实格式/选项，已有几何保留拓扑优化，失败不伪造最低能构象 | RDKit worker/structure adapter; molecular/source regressions; daily guide/readiness/records | isolated local source MCP and force-field validation; no remote compute or MCP install | existing defaults recorded; no scientific promotion | TEST-0900:22 focused passes; broader62 pass/5 fail; Packmol repaired1 pass;4 baseline failures retained;6 source calls; static/contracts | initial-geometry usability repaired; input automation and scientific gaps open |

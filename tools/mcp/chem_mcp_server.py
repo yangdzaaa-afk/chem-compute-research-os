@@ -2084,7 +2084,10 @@ def compute_router_tools() -> list[ToolSpec]:
                     "mpi_type": {"type": "string"},
                     "launcher": {"type": "string", "enum": ["srun", "mpirun"]},
                     "remote_input_sources": {"type": "object"},
-                    "scientific_spec": {"type": "object"},
+                    "scientific_spec": {
+                        "type": "object",
+                        "description": "Gaussian molecular preparation requires explicit route or method+basis, integer charge/multiplicity; freq/opt_freq also explicit temperature (K) and pressure (atm), or declared in route. Optional extra_route/title/checkpoint. No scientific settings are inferred.",
+                    },
                     "tpr_path": {"type": "string"},
                     "deffnm": {"type": "string"},
                     "job_name": {"type": "string"},
@@ -2094,7 +2097,10 @@ def compute_router_tools() -> list[ToolSpec]:
                     "campaign_root": {"type": "string"},
                     "parameters": {"type": "object"},
                     "resources": {"type": "object"},
-                    "input_bundle_arguments": {"type": "object"},
+                    "input_bundle_arguments": {
+                        "type": "object",
+                        "description": "For daily remote Gaussian: exactly one molecular source, smiles or project-confined structure_path (plain XYZ in Angstrom, single 3D MOL/SDF). Renders and stages a new input before preflight; existing remote gjf/com remains supported when absent. For VASP: existing input bundle compiler options.",
+                    },
                     "materialize_arguments": {"type": "object"},
                     "system_asset_ref": {"type": "string"},
                     "topology_ref": {"type": "string"},
@@ -3941,7 +3947,7 @@ def _project_facade_normalize_local_arguments(
         "submit_arguments": path_fields,
         "collect_arguments": path_fields,
         "analyze_arguments": path_fields,
-        "input_bundle_arguments": ("poscar_path", "potcar_path"),
+        "input_bundle_arguments": ("poscar_path", "potcar_path", "structure_path"),
         "materialize_arguments": ("manifest_path", "local_bundle_dir"),
     }
     for nested_key, fields in nested_path_fields.items():
@@ -5137,15 +5143,17 @@ def chem_compute_project_prepare(arguments: JsonDict) -> JsonDict:
     ):
         from servers.gaussian_daily import daily_gaussian_submit
 
-        if arguments.get("execute") is not True:
+        molecular = bool(arguments.get("structure_path") or arguments.get("input_bundle_arguments"))
+        preparation = {}
+        if molecular:
+            from project_gaussian import prepare_molecular_input
+
+            daily, preparation = prepare_molecular_input(arguments, run_remote_process)
+        elif arguments.get("execute") is not True:
             daily = {"status": "planned", "blockers": [], "can_submit": False}
         else:
             daily = daily_gaussian_submit(
-                {
-                    **arguments,
-                    "workdir": arguments.get("remote_workdir"),
-                    "dry_run": True,
-                }
+                {**arguments, "workdir": arguments.get("remote_workdir"), "dry_run": True}
             )
         return _project_facade_projection(
             action="prepare",
@@ -5154,10 +5162,18 @@ def chem_compute_project_prepare(arguments: JsonDict) -> JsonDict:
             engine=engine,
             workdir=workdir,
             backend=backend,
-            delegated={"result": daily},
+            delegated={
+                "result": daily,
+                "side_effects_executed": bool(preparation.get("input_path")),
+                "mutating_side_effects_executed": bool(preparation.get("input_path")),
+            },
             execution_allowed=daily.get("can_submit") is True,
             execute_requested=arguments.get("execute") is True,
-            extra={"details": {"preflight": daily}},
+            extra={
+                "details": {"preflight": daily, "preparation": preparation},
+                "input_file": daily.get("input_file") or arguments.get("input_file"),
+                "input_identity": daily.get("input_identity", {}),
+            },
         )
     if engine not in {"vasp", "gaussian"}:
         engine_result = _project_facade_engine_call(

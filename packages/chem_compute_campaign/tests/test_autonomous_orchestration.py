@@ -708,3 +708,50 @@ def test_failed_monitor_inside_ok_envelope_does_not_allow_collection(lifecycle) 
     )
     assert result.status in {"blocked", "failed"}
     assert calls == ["chem_compute_project_status"]
+
+
+@pytest.mark.parametrize(
+    "material", ["smiles:O", "molecules/water.xyz", "molecules/water.mol", "molecules/water.sdf"]
+)
+def test_gaussian_molecule_source_enters_automatic_project_chain(material, tmp_path):
+    request = AutonomousResearchRequest(
+        research_question="Calculate molecular thermochemistry using Gaussian",
+        materials=[material],
+        available_resources={
+            "project_root": str(tmp_path),
+            "task_id": "molecule",
+            "backend": "remote",
+            "target": "test-cluster",
+            "remote_root": "/remote/project",
+            "material_settings": {
+                material: {
+                    "remote_workdir": "/remote/project/molecule",
+                    "scientific_spec": {
+                        "method": "HF",
+                        "basis": "STO-3G",
+                        "charge": 0,
+                        "multiplicity": 1,
+                    },
+                }
+            },
+        },
+        execute_requested=True,
+    )
+    plan = build_autonomous_research_plan(request)
+    assert plan.steps, plan.needs_information
+    prepare = plan.steps[0]
+    assert prepare.arguments["input_file"] == "input.gjf"
+    assert prepare.arguments["scientific_spec"]["basis"] == "STO-3G"
+    assert prepare.arguments["input_bundle_arguments"] == (
+        {"smiles": "O"} if material.startswith("smiles:") else {"structure_path": material}
+    )
+    assert [step.stage_kind for step in plan.steps] == [
+        "prepare",
+        "submit",
+        "monitor",
+        "collect",
+        "analyze",
+    ]
+    # Submit restores the exact input name from the durable prepare record.
+    assert "input_file" not in plan.steps[1].arguments
+    assert "input_bundle_arguments" not in plan.steps[1].arguments

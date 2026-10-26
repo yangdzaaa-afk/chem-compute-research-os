@@ -69,6 +69,7 @@ def test_gaussian_daily_preview_without_molecule_or_research_tickets(daily, monk
     [
         (("%nprocshared=2", "%nprocshared=8"), "link0_cpu_mismatch"),
         (("%mem=1GB", "%mem=4GB"), "link0_memory_mismatch"),
+        (("%mem=1GB", "%mem=1G"), "gaussian_memory_requires_byte_unit"),
         (("%chk=water.chk", "%chk=../../other.chk"), "checkpoint_must_be_task_local_basename"),
         (("0 1", "0 0"), "invalid_multiplicity"),
         (("O 0.0 0.0 0.0", "O NaN 0.0 0.0"), "daily_explicit_cartesian_geometry_required"),
@@ -229,3 +230,15 @@ def test_gaussian_daily_accepts_explicit_float_and_exponent_coordinates(daily, c
     (workdir / "water.gjf").write_text(_INPUT.replace("O 0.0 0.0 0.0", f"O {coordinate} 0.0 0.0"))
     result = module.daily_gaussian_submit(args)
     assert result["status"] == "planned", result
+
+
+def test_gaussian_daily_preview_exposes_exact_checked_input_identity(daily):
+    import hashlib
+
+    module, args, workdir = daily
+    result = module.daily_gaussian_submit(args)
+    assert result["can_submit"], result
+    assert (
+        result["input_identity"]["water.gjf"]["sha256"]
+        == hashlib.sha256((workdir / "water.gjf").read_bytes()).hexdigest()
+    )

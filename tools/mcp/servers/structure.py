@@ -3725,7 +3725,13 @@ try:
 except Exception as exc:
     print(json.dumps(boundary({"blockers": ["rdkit_bridge_exception"], "error": type(exc).__name__ + ": " + str(exc)}, status="BLOCK", side_effect_level="P0_readonly")))
 """
-    molecular_actions = {"from_smiles", "from_pubchem", "conformer_search", "mmff_optimize"}
+    molecular_actions = {
+        "from_smiles",
+        "from_pubchem",
+        "conformer_search",
+        "mmff_optimize",
+        "inspect_xyz",
+    }
     command = (
         [MAIN_PYTHON, str(Path(__file__).with_name("rdkit_molecules.py")), payload]
         if action in molecular_actions
