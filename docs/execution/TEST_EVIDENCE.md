@@ -1,5 +1,14 @@
 # Test Evidence
 
+## TEST-0882 / TASK-0269 / 2026-10-26
+
+- Exact staged snapshot (pending installer/export excluded): **274 passed / 96.41s**; touched Ruff, format, compile and repository contracts passed. Receipt: `~/.cache/chem-compute/development-validation/20261026-md-daily/staged-source-receipt.json`.
+
+- New source regression before implementation: **30 failed, 18 passed** (configured-mode bounded checks, invalid resources, explicit controlled request). Recorder return-status regression: **1 failed** before repair. Current focused MD file: **51 passed / 1.25s**; daily receipt file: **6 passed / 1.13s**. The earlier expanded run was **272 passed / 2 failed / 103.21s**, both new fixture failures from an uncreated external evidence directory, corrected and included in the 51-test GREEN. It is not counted as an all-green expanded run. Exact staged validation is recorded separately.
+- Current-source live project facade on existing GROMACS 2022.2 / Slurm: job **43750**, **COMPLETED / 0:0 / 6s / AllocCPUS=1 / NNodes=1 / MaxRSS=2696K**; input 8 Ar atoms, 100 steps, one-minute limit. Actual log confirms 1 MPI process and 1 OpenMP thread. `.log`, `.edr`, `.xtc`, `.gro` collected with verified hashes; `Potential` analysis produced 11 finite points. Repeat project submit returned `task_submission_requires_reconciliation` before transport.
+- External developer evidence: `~/.cache/chem-compute/development-validation/20261026-md-daily/attempt-20261026T050839Z/`; previous failed fixture attempts retained. No new installed Chem MCP, global config edits or cluster software installation; existing user jobs untouched. This is bounded engineering validation, not MD statistical qualification, scientific release or promotion. No workbench energy curve was produced by the existing adapter; that observed gap is retained.
+
+
 ## TEST-0881 / TASK-0268 / 2026-10-26
 
 - Initial diagnostic returned **4 failed, 1 passed** (uncommitted read, missing hash check, wildcard prefix and destructive rebuild). Source edits overlapped that diagnostic, so it is diagnostic evidence rather than a reproducible RED snapshot. After implementation: **41 passed / 1 fixture-path failure**, then **45 passed in 9.75s**; the redundant namespace was removed after confirming existing authorization-context project isolation.

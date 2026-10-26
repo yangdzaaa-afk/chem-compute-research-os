@@ -1,5 +1,21 @@
 # Task Registry
 
+## TASK-0269 日常模式单输入短 MD 提交准入
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0269 | 让 `assist`/`reproducible` 模式下满足固定资源上限的单输入短 GROMACS 任务直接走已有引擎边界检查，不再要求用户逐步提供项目租约或内部票据；`controlled` 模式保持严格授权链 | codex | completed | L2_capability_slice | `readiness/TASK-0269.md`; TEST-0882; `docs/14_REAL_COMPUTE_AUTHORIZATION.md`; bounded MD/router/daily-record tests; touched static checks; repository contracts; real Slurm job 43750 |
+
+- requested_change: 修复日常模式和当前能力登记之间的冲突；仅放行一个明确 `.tpr`、单任务、单节点、最多 16 CPU、最多 30 分钟的 GROMACS 提交，继续保留输入、目标、路径、资源和执行记录检查；不放宽批处理、数组、ML、VASP、Gaussian 或受控工作流。
+- affected_packages: `tools/mcp/chem_mcp_server.py`; `tools/mcp/servers/md_engine.py`; router tests.
+- dependency_gate: pass for existing `ExecutionMode`, GROMACS bounded plan and project facade; fail for new scheduler, authorization, or workflow dependencies.
+- real_compute_impact: source tests use fake delegates; bounded developer live validation used the existing GROMACS/Slurm backend in an isolated namespace (8 Ar atoms, 100 steps, one CPU/node, one-minute limit; job 43750 completed in six seconds). Receipts remain outside the repository.
+- completion_standard: bounded assist MD submit reaches the existing engine delegate with no lease/ticket request; invalid or oversized requests remain blocked; controlled MD submit still requires lease and internal ticket; VASP/Gaussian behavior is unchanged.
+- verification: focused router regression, MD engine bounded-plan tests, touched Ruff/format/compile, repository contracts, and diff check.
+- boundary: this does not promote MD scientific qualification, create a background service, enable arrays/batches, or change claim release.
+- closeout: effective mode is shared by admission/authorization/records; invalid, fractional, zero, boolean and conflicting resource values are rejected before side effects. External durable records are automatic, and failed/uncertain receipts never authorize retry. Existing output collision and duplicate-submission checks retained. Actual energy output has 11 points, but its workbench curve adapter remains a separate follow-up.
+
+
 ## TASK-0268 项目任务权威状态与投影重建
 
 | Task ID | Objective | Owner | Status | Level | Required reading and verification |

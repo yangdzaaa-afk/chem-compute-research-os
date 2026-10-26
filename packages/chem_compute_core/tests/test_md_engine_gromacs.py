@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import sys
 from pathlib import Path
 from types import ModuleType
 from typing import Any
 
+import pytest
 from chem_compute_core.execution_mode import execution_mode_scope
 
 
@@ -84,7 +86,9 @@ def test_gromacs_preview_blocks_control_characters_in_remote_workdir() -> None:
     assert "gromacs_remote_workdir_invalid" in payload["blockers"]
 
 
-def test_gromacs_submit_requires_lightweight_ticket_before_transport(monkeypatch: Any) -> None:
+def test_gromacs_controlled_submit_requires_lightweight_ticket_before_transport(
+    monkeypatch: Any,
+) -> None:
     module = load_md_engine()
     called = False
 
@@ -100,7 +104,8 @@ def test_gromacs_submit_requires_lightweight_ticket_before_transport(monkeypatch
     )
     monkeypatch.setattr(module, "run_remote_process", fake_remote_process)
 
-    payload = module.md_engine_gromacs_run(gromacs_request(operation="submit", execute=True))
+    with execution_mode_scope("controlled"):
+        payload = module.md_engine_gromacs_run(gromacs_request(operation="submit", execute=True))
 
     assert payload["status"] == "BLOCK"
     assert "authorization_ticket_path_required" in payload["blockers"]
@@ -128,7 +133,9 @@ def test_gromacs_controlled_submit_still_requires_ticket_before_transport(
     assert called is False
 
 
-def test_gromacs_submit_uses_engine_command_and_cluster_module(monkeypatch: Any) -> None:
+def test_gromacs_controlled_submit_uses_engine_command_and_cluster_module(
+    monkeypatch: Any,
+) -> None:
     module = load_md_engine()
     calls: list[dict[str, Any]] = []
 
@@ -150,13 +157,14 @@ def test_gromacs_submit_uses_engine_command_and_cluster_module(monkeypatch: Any)
 
     monkeypatch.setattr(module, "authorization_record_execution", record)
 
-    payload = module.md_engine_gromacs_run(
-        gromacs_request(
-            operation="submit",
-            execute=True,
-            authorization_ticket_path="C:/evidence/ticket.yaml",
+    with execution_mode_scope("controlled"):
+        payload = module.md_engine_gromacs_run(
+            gromacs_request(
+                operation="submit",
+                execute=True,
+                authorization_ticket_path="C:/evidence/ticket.yaml",
+            )
         )
-    )
 
     assert payload["status"] == "submitted"
     assert payload["job_id"] == "12345"
@@ -171,28 +179,29 @@ def test_gromacs_submit_uses_engine_command_and_cluster_module(monkeypatch: Any)
     assert calls[0]["side_effect_level"] == "P5_remote_scheduler_write"
 
 
-def test_gromacs_assist_submit_requires_project_derived_ticket(
+@pytest.mark.parametrize("mode", ["assist", "reproducible"])
+def test_gromacs_assist_submit_uses_bounded_daily_record_without_ticket(
     monkeypatch: Any,
+    mode: str,
 ) -> None:
     module = load_md_engine()
     calls: list[dict[str, Any]] = []
-
-    monkeypatch.setattr(
-        module,
-        "validate_authorization_ticket_scope",
-        lambda **_kwargs: {
-            "status": "missing",
-            "blockers": ["authorization_ticket_path_required"],
-        },
-    )
 
     def fake_remote_process(**kwargs: Any) -> dict[str, Any]:
         calls.append(kwargs)
         return {"status": "completed", "stdout": "JOB_ID=12345\n", "stderr": "", "exit_code": 0}
 
     monkeypatch.setattr(module, "run_remote_process", fake_remote_process)
+    records: list[dict[str, Any]] = []
 
-    with execution_mode_scope("assist"):
+    def record_daily(values=None, **kwargs):
+        records.append({**(values or {}), **kwargs})
+        return {"status": "ok", "record_path": "/tmp/daily-record.json"}
+
+    monkeypatch.setattr(module, "record_daily_execution", record_daily)
+
+    monkeypatch.setenv("CHEM_COMPUTE_EXECUTION_MODE", mode)
+    with execution_mode_scope(mode):
         payload = module.md_engine_gromacs_run(
             gromacs_request(
                 operation="submit",
@@ -201,9 +210,12 @@ def test_gromacs_assist_submit_requires_project_derived_ticket(
             )
         )
 
-    assert payload["status"] == "BLOCK", payload
-    assert "authorization_ticket_path_required" in payload["blockers"]
-    assert not calls
+    assert payload["status"] == "submitted", payload
+    assert payload["authorization"]["status"] == "not_required"
+    assert payload["job_id"] == "12345"
+    assert [item["status"] for item in records] == ["started", "submitted"]
+    assert {item["execution_mode"] for item in records} == {mode}
+    assert calls
 
 
 def test_gromacs_assist_submit_blocks_over_cap_before_transport(monkeypatch: Any) -> None:
@@ -227,8 +239,154 @@ def test_gromacs_assist_submit_blocks_over_cap_before_transport(monkeypatch: Any
         )
 
     assert payload["status"] == "BLOCK"
-    assert "gromacs_assist_submit_requires_controlled" in payload["blockers"]
+    assert "gromacs_assist_walltime_exceeded" in payload["blockers"]
     assert called is False
+
+
+@pytest.mark.parametrize("mode", ["assist", "reproducible"])
+@pytest.mark.parametrize(
+    ("overrides", "blocker"),
+    [
+        ({"resources": {"nodes": 2}}, "gromacs_assist_nodes_exceeded"),
+        ({"resources": {"cpus_per_task": 17}}, "gromacs_assist_cpus_exceeded"),
+        ({"resources": {"walltime": "00:30:01"}}, "gromacs_assist_walltime_exceeded"),
+        ({"resources": {"nodes": 0}}, "gromacs_resource_nodes_invalid"),
+        ({"resources": {"nodes": True}}, "gromacs_resource_nodes_invalid"),
+        ({"resources": {"cpus_per_task": -1}}, "gromacs_resource_cpus_invalid"),
+        ({"resources": {"cpus_per_task": 0}}, "gromacs_resource_cpus_invalid"),
+        ({"resources": {"cpus_per_task": 1.5}}, "gromacs_resource_cpus_invalid"),
+        ({"resources": {"cpus_per_task": False}}, "gromacs_resource_cpus_invalid"),
+        (
+            {"resources": {"cpus_per_task": 2, "cpus": 32}},
+            "gromacs_resource_cpus_conflicting",
+        ),
+        (
+            {"resources": {"array": "0-3"}},
+            "gromacs_assist_batch_or_array_control_forbidden",
+        ),
+        ({"resources": ["invalid"]}, "gromacs_resources_invalid"),
+        ({"tpr_path": "md.gro"}, "gromacs_assist_tpr_input_required"),
+        ({"tpr_path": ["a.tpr", "b.tpr"]}, "gromacs_assist_tpr_input_required"),
+    ],
+)
+def test_gromacs_configured_daily_mode_blocks_unsafe_submit_before_side_effects(
+    monkeypatch, mode, overrides, blocker
+) -> None:
+    module = load_md_engine()
+    monkeypatch.setenv("CHEM_COMPUTE_EXECUTION_MODE", mode)
+    monkeypatch.setattr(
+        module, "run_remote_process", lambda **_: pytest.fail("unsafe request reached SSH")
+    )
+    monkeypatch.setattr(
+        module, "record_daily_execution", lambda *_, **__: pytest.fail("unsafe request recorded")
+    )
+
+    result = module.md_engine_gromacs_run(
+        gromacs_request(operation="submit", execute=True, **overrides)
+    )
+
+    assert result["status"] == "BLOCK"
+    assert blocker in result["blockers"]
+    assert result["submission_performed"] is False
+
+
+@pytest.mark.parametrize("configured", ["assist", "reproducible"])
+def test_gromacs_explicit_controlled_request_keeps_ticket_gate(monkeypatch, configured) -> None:
+    module = load_md_engine()
+    monkeypatch.setenv("CHEM_COMPUTE_EXECUTION_MODE", configured)
+    monkeypatch.setattr(
+        module, "run_remote_process", lambda **_: pytest.fail("controlled request reached SSH")
+    )
+    monkeypatch.setattr(
+        module, "record_daily_execution", lambda *_, **__: pytest.fail("controlled used daily path")
+    )
+
+    result = module.md_engine_gromacs_run(
+        gromacs_request(operation="submit", execute=True, execution_mode="controlled")
+    )
+
+    assert result["status"] == "BLOCK"
+    assert "authorization_ticket_path_required" in result["blockers"]
+
+
+def test_gromacs_scoped_controlled_cannot_be_downgraded_by_request(monkeypatch) -> None:
+    module = load_md_engine()
+    monkeypatch.setattr(
+        module, "run_remote_process", lambda **_: pytest.fail("controlled scope reached SSH")
+    )
+    with execution_mode_scope("controlled"):
+        result = module.md_engine_gromacs_run(
+            gromacs_request(operation="submit", execute=True, execution_mode="assist")
+        )
+    assert result["status"] == "BLOCK"
+    assert "authorization_ticket_path_required" in result["blockers"]
+
+
+def test_gromacs_daily_start_record_failure_prevents_remote_submit(monkeypatch) -> None:
+    module = load_md_engine()
+    monkeypatch.setenv("CHEM_COMPUTE_EXECUTION_MODE", "assist")
+    monkeypatch.setattr(module, "record_daily_execution", lambda *_, **__: {"status": "failed"})
+    monkeypatch.setattr(
+        module, "run_remote_process", lambda **_: pytest.fail("unrecorded submit reached SSH")
+    )
+    result = module.md_engine_gromacs_run(gromacs_request(operation="submit", execute=True))
+    assert result["status"] == "BLOCK"
+    assert "execution_record_not_saved" in result["blockers"]
+
+
+def test_gromacs_daily_final_record_failure_preserves_submitted_job(monkeypatch) -> None:
+    module = load_md_engine()
+    monkeypatch.setenv("CHEM_COMPUTE_EXECUTION_MODE", "assist")
+    calls = []
+
+    def record(*_, **kwargs):
+        if kwargs["status"] == "started":
+            return {"status": "ok"}
+        raise OSError("disk unavailable")
+
+    def remote(**kwargs):
+        calls.append(kwargs)
+        return {"status": "completed", "stdout": "JOB_ID=12345\n", "exit_code": 0}
+
+    monkeypatch.setattr(module, "record_daily_execution", record)
+    monkeypatch.setattr(module, "run_remote_process", remote)
+    result = module.md_engine_gromacs_run(gromacs_request(operation="submit", execute=True))
+    assert result["status"] == "submitted"
+    assert result["job_id"] == "12345"
+    assert result["execution_record"]["status"] == "failed"
+    assert result["retry_permitted"] is False
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("mode", ["assist", "reproducible"])
+def test_gromacs_configured_daily_submit_persists_real_receipts(tmp_path, monkeypatch, mode):
+    module = load_md_engine()
+    project = tmp_path / "project"
+    project.mkdir()
+    evidence = tmp_path / "evidence"
+    evidence.mkdir()
+    monkeypatch.setenv("CHEM_COMPUTE_EXECUTION_MODE", mode)
+    monkeypatch.setenv("CHEM_COMPUTE_EVIDENCE_ROOT", str(evidence))
+    monkeypatch.setattr(
+        module,
+        "run_remote_process",
+        lambda **_: {"status": "completed", "stdout": "JOB_ID=12345\n", "exit_code": 0},
+    )
+    result = module.md_engine_gromacs_run(
+        gromacs_request(
+            project_root=str(project),
+            operation="submit",
+            execute=True,
+            run_id="daily-valid",
+            resources={"nodes": 1, "cpus_per_task": 16, "walltime": "00:30:00"},
+        )
+    )
+    assert result["status"] == "submitted", result
+    assert result["execution_record"]["status"] == "ok"
+    rows = [json.loads(p.read_text()) for p in sorted(evidence.rglob("*.json"))]
+    assert [row["status"] for row in rows] == ["started", "submitted"]
+    assert {row["execution_mode"] for row in rows} == {mode}
+    assert rows[-1]["job_id"] == "12345"
 
 
 def test_gromacs_collect_projects_missing_artifact_as_operational_blocker(monkeypatch: Any) -> None:
@@ -326,7 +484,9 @@ def test_gromacs_collect_ignores_malformed_or_unsafe_manifest_lines() -> None:
     ]
 
 
-def test_gromacs_analyze_requires_authorization_before_remote_call(monkeypatch: Any) -> None:
+def test_gromacs_controlled_analyze_requires_authorization_before_remote_call(
+    monkeypatch: Any,
+) -> None:
     module = load_md_engine()
     called = False
 
@@ -342,23 +502,26 @@ def test_gromacs_analyze_requires_authorization_before_remote_call(monkeypatch: 
     )
     monkeypatch.setattr(module, "run_remote_process", fake_remote_process)
 
-    payload = module.md_engine_gromacs_run(
-        gromacs_request(
-            operation="analyze",
-            analysis_kind="energy",
-            analysis_source_path="nvt.edr",
-            analysis_output_name="potential.xvg",
-            analysis_selection="Potential",
-            execute=True,
+    with execution_mode_scope("controlled"):
+        payload = module.md_engine_gromacs_run(
+            gromacs_request(
+                operation="analyze",
+                analysis_kind="energy",
+                analysis_source_path="nvt.edr",
+                analysis_output_name="potential.xvg",
+                analysis_selection="Potential",
+                execute=True,
+            )
         )
-    )
 
     assert payload["status"] == "BLOCK"
     assert "authorization_ticket_path_required" in payload["blockers"]
     assert called is False
 
 
-def test_gromacs_analyze_builds_cluster_energy_command_and_manifest(monkeypatch: Any) -> None:
+def test_gromacs_controlled_analyze_builds_cluster_energy_command_and_manifest(
+    monkeypatch: Any,
+) -> None:
     module = load_md_engine()
     calls: list[dict[str, Any]] = []
 
@@ -378,17 +541,18 @@ def test_gromacs_analyze_builds_cluster_energy_command_and_manifest(monkeypatch:
     )
     monkeypatch.setattr(module, "run_remote_process", fake_remote_process)
 
-    payload = module.md_engine_gromacs_run(
-        gromacs_request(
-            operation="analyze",
-            analysis_kind="energy",
-            analysis_source_path="nvt.edr",
-            analysis_output_name="potential.xvg",
-            analysis_selection="Potential",
-            authorization_ticket_path="C:/evidence/ticket.yaml",
-            execute=True,
+    with execution_mode_scope("controlled"):
+        payload = module.md_engine_gromacs_run(
+            gromacs_request(
+                operation="analyze",
+                analysis_kind="energy",
+                analysis_source_path="nvt.edr",
+                analysis_output_name="potential.xvg",
+                analysis_selection="Potential",
+                authorization_ticket_path="C:/evidence/ticket.yaml",
+                execute=True,
+            )
         )
-    )
 
     assert payload["status"] == "ok"
     assert payload["analysis_performed"] is True

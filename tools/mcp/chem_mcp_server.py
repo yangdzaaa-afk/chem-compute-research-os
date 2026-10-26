@@ -4313,8 +4313,12 @@ def _project_facade_md_gromacs_arguments(arguments: JsonDict, *, operation: str)
         "analysis_output_name": value("analysis_output_name"),
         "analysis_selection": value("analysis_selection"),
         "analysis_index_path": value("analysis_index_path"),
-        "execution_mode": arguments.get("execution_mode")
-        or (active_execution_mode() or configured_execution_mode()).value,
+        "execution_mode": (
+            active_execution_mode()
+            or normalize_execution_mode(
+                arguments.get("execution_mode"), default=configured_execution_mode()
+            )
+        ).value,
     }
     return {key: item for key, item in result.items() if item is not None}
 
@@ -5448,14 +5452,20 @@ def chem_compute_project_submit(arguments: JsonDict) -> JsonDict:
             execute_requested=arguments.get("execute") is True,
         )
     arguments = normalized_arguments
+    execution_mode = active_execution_mode() or normalize_execution_mode(
+        arguments.get("execution_mode"),
+        default=configured_execution_mode(),
+    )
+    daily_bounded_md_submit = (
+        engine == "md"
+        and backend != "local"
+        and execution_mode in {ExecutionMode.ASSIST, ExecutionMode.REPRODUCIBLE}
+        and arguments.get("execute") is True
+    )
     if (
         engine in {"vasp", "gaussian"}
         and backend != "local"
-        and normalize_execution_mode(
-            arguments.get("execution_mode"),
-            default=active_execution_mode() or configured_execution_mode(),
-        )
-        is not ExecutionMode.CONTROLLED
+        and execution_mode is not ExecutionMode.CONTROLLED
     ):
         with project_authorization_scope(str(project_root)):
             return _project_facade_daily_submit(
@@ -5494,13 +5504,15 @@ def chem_compute_project_submit(arguments: JsonDict) -> JsonDict:
             submit_remote_paths.append(str(value))
     if engine == "ml" and optional_string(arguments.get("manifest_path")):
         submit_remote_paths.append(str(arguments["manifest_path"]))
-    lease_block = _project_facade_remote_lease_block(
-        arguments,
-        project_root=project_root,
-        engine=engine,
-        operation="submit",
-        remote_paths=submit_remote_paths,
-    )
+    lease_block = None
+    if not daily_bounded_md_submit:
+        lease_block = _project_facade_remote_lease_block(
+            arguments,
+            project_root=project_root,
+            engine=engine,
+            operation="submit",
+            remote_paths=submit_remote_paths,
+        )
     if lease_block is not None:
         return _project_facade_projection(
             action="submit",
@@ -5518,6 +5530,7 @@ def chem_compute_project_submit(arguments: JsonDict) -> JsonDict:
         engine in {"ml", "md"}
         and backend != "local"
         and arguments.get("execute") is True
+        and not daily_bounded_md_submit
         and not optional_string(arguments.get("authorization_ticket_path"))
     ):
         md_artifacts = [str(item) for item in arguments.get("artifact_names") or []]

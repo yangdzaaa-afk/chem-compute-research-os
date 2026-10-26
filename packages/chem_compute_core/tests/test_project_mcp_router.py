@@ -3436,6 +3436,9 @@ def test_compute_router_project_md_assist_submit_bypasses_lease_and_ticket(
     mcp_server = load_chem_mcp_server()
     project_root = tmp_path / "project"
     project_root.mkdir()
+    evidence_root = tmp_path / "evidence"
+    evidence_root.mkdir()
+    monkeypatch.setenv("CHEM_COMPUTE_EVIDENCE_ROOT", str(evidence_root))
     delegated: list[dict[str, object]] = []
 
     monkeypatch.setattr(

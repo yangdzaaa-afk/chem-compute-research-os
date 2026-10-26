@@ -281,6 +281,26 @@ def test_controlled_md_submission_without_lease_never_calls_engine(project, monk
     assert result["status"] == "blocked"
 
 
+def test_scoped_controlled_md_submission_cannot_be_downgraded(project, monkeypatch):
+    server, args, _ = project
+    monkeypatch.setattr(
+        server,
+        "_project_facade_engine_call",
+        lambda **_: pytest.fail("controlled MD without lease"),
+    )
+    with server.execution_mode_scope("controlled"):
+        result = server.chem_compute_project_submit(
+            {
+                **args,
+                "engine": "md",
+                "execute": True,
+                "tpr_path": "md.tpr",
+                "execution_mode": "assist",
+            }
+        )
+    assert result["status"] == "blocked"
+
+
 def test_controlled_md_submission_reuses_project_lease_and_derives_ticket(project, monkeypatch):
     server, args, _ = project
     from servers import authorization

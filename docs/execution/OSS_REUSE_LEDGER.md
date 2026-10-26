@@ -1,5 +1,8 @@
 # OSS Reuse Ledger
 
+TASK-0269 (2026-10-26 closeout): retained the recorded existing ExecutionMode/GROMACS/project-facade versus AiiDA/FireWorks comparison. Reused the existing external authorization-context project isolation, path/reparse guards, JSON/fsync, remote TPR hash/lock and Slurm/GROMACS command template. No new scheduler, workflow engine, Python dependency, copied code, legacy reuse or scientific default. Resource parsing and receipt return-status repairs are narrow project policy glue. Current-source real backend validation is TEST-0882; data-to-workbench curve adaptation is not claimed.
+
+
 TASK-0268 (2026-10-26 continuation): retained the previously recorded SQLite/internal durable-state versus AiiDA/FireWorks/PostgreSQL/Redis comparison below. Reused existing `SqliteDurableStateStore`, CAS, project authorization-context directory isolation, shared process/file lock, hashlib, JSON and atomic projection writer. No new database, workflow engine, directory hierarchy, dependency, copied code, legacy inspection or scientific default. The additional work binds actual event bytes, selects committed state, preserves historical projections and uses parameterized literal-prefix SQL; validation is TEST-0881. Old-format records are compatible but are not retroactively claimed hash-bound.
 
 | Date | Task | Capability | Alternatives | Decision | Reuse mode | License | Owner | Legacy | Validation | Boundary |

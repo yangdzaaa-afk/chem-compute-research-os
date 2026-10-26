@@ -2,15 +2,92 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
 import tempfile
+import time
+import uuid
 from collections.abc import Callable
 from pathlib import Path
 
 from chem_mcp_shared import JsonDict, optional_string, quote_linux
-from servers.authorization import AuthorizationTicketRootPolicyError, resolve_project_root
+from servers.authorization import (
+    AuthorizationTicketRootPolicyError,
+    assert_no_reparse_path,
+    configured_authorization_context,
+    resolve_project_root,
+)
+
+_DAILY_EXECUTION_RUN_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
+_DAILY_EXECUTION_JOB_ID_RE = re.compile(r"^[0-9]+(?:_[0-9]+)?$")
+_DAILY_EXECUTION_TARGET_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")
+
+
+def record_daily_execution(
+    arguments: JsonDict | None = None,
+    *,
+    run_id: str,
+    command: str,
+    target: str,
+    status: str,
+    job_id: str | None = None,
+    execution_mode: str | None = None,
+) -> JsonDict:
+    """Persist a redacted execution receipt for bounded daily operations.
+
+    Daily operations do not expose a ticket to the user, but a real remote
+    mutation still needs an external, durable record.  The record intentionally
+    contains no credentials, ticket material, command text, or remote paths.
+    """
+
+    if not _DAILY_EXECUTION_RUN_ID_RE.fullmatch(run_id):
+        raise ValueError("daily_execution_run_id_invalid")
+    if command != "md_engine_gromacs_run":
+        raise ValueError("daily_execution_command_not_allowed")
+    if not _DAILY_EXECUTION_TARGET_RE.fullmatch(target):
+        raise ValueError("daily_execution_target_invalid")
+    if job_id is not None and not _DAILY_EXECUTION_JOB_ID_RE.fullmatch(job_id):
+        raise ValueError("daily_execution_job_id_invalid")
+    if not isinstance(status, str) or not status.strip():
+        raise ValueError("daily_execution_status_invalid")
+
+    from chem_compute_core.execution_mode import (
+        ExecutionMode,
+        active_execution_mode,
+        configured_execution_mode,
+    )
+
+    mode = execution_mode or (active_execution_mode() or configured_execution_mode()).value
+    if mode not in {item.value for item in ExecutionMode}:
+        raise ValueError("daily_execution_mode_invalid")
+
+    context = configured_authorization_context(arguments or {})
+    evidence_root = Path(context["evidence_root"]).resolve()
+    execution_dir = evidence_root / "daily-executions" / run_id
+    assert_no_reparse_path(evidence_root, execution_dir)
+    execution_dir.mkdir(parents=True, exist_ok=True)
+    assert_no_reparse_path(evidence_root, execution_dir)
+
+    recorded_at_ns = time.time_ns()
+    receipt_path = execution_dir / f"{recorded_at_ns:020d}-{uuid.uuid4().hex}.json"
+    payload: JsonDict = {
+        "schema_version": "chem.compute.daily-execution.v1",
+        "run_id": run_id,
+        "command": command,
+        "target": target,
+        "status": status,
+        "job_id": job_id,
+        "execution_mode": mode,
+        "recorded_at_ns": recorded_at_ns,
+    }
+    with receipt_path.open("x", encoding="utf-8") as handle:
+        json.dump(payload, handle, ensure_ascii=False, allow_nan=False, sort_keys=True)
+        handle.write("\n")
+        handle.flush()
+        os.fsync(handle.fileno())
+    return {"status": "ok", "record_path": str(receipt_path), "record": payload}
 
 
 def daily_automation_mode(arguments):

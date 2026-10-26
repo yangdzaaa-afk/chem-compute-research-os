@@ -6,7 +6,12 @@ import tempfile
 import uuid
 from pathlib import Path
 
-from chem_compute_core.execution_mode import ExecutionMode, active_execution_mode
+from chem_compute_core.execution_mode import (
+    ExecutionMode,
+    active_execution_mode,
+    configured_execution_mode,
+    normalize_execution_mode,
+)
 from chem_mcp_shared import (
     B_DRIVE_MAIN_PYTHON,
     REMOTE_DEFAULT_TARGET,
@@ -23,6 +28,7 @@ from chem_mcp_shared import (
     run_process,
     run_remote_process,
 )
+from daily_execution import record_daily_execution
 
 from servers.authorization import (
     authorization_record_execution,
@@ -244,6 +250,12 @@ _SAFE_MODULE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.+-]*(?:/[A-Za-z0-9][A-Za-
 _JOB_ID_RE = re.compile(r"^[0-9]+(?:_[0-9]+)?$")
 
 
+def _gromacs_execution_mode(arguments: JsonDict) -> ExecutionMode:
+    return active_execution_mode() or normalize_execution_mode(
+        arguments.get("execution_mode"), default=configured_execution_mode()
+    )
+
+
 def md_engine_gromacs_run(arguments: JsonDict) -> JsonDict:
     """Run a bounded GROMACS request through the cluster-provided executable.
 
@@ -254,7 +266,7 @@ def md_engine_gromacs_run(arguments: JsonDict) -> JsonDict:
     operation = str(arguments.get("operation") or "").strip().lower()
     run_id = optional_string(arguments.get("run_id")) or f"md-gromacs-{uuid.uuid4().hex[:16]}"
     plan, blockers = _gromacs_run_plan(arguments, run_id=run_id)
-    if operation == "submit" and active_execution_mode() in {
+    if operation == "submit" and _gromacs_execution_mode(arguments) in {
         ExecutionMode.ASSIST,
         ExecutionMode.REPRODUCIBLE,
     }:
@@ -342,14 +354,26 @@ def md_engine_gromacs_run(arguments: JsonDict) -> JsonDict:
             evidence_ceiling="developer_tool_md_gromacs_boundary_only",
         )
 
+    mode = _gromacs_execution_mode(arguments)
+    daily_bounded_submit = authorization.get("status") == "not_required"
     record_arguments = {
-        "ticket_path": arguments["authorization_ticket_path"],
+        "ticket_path": optional_string(arguments.get("authorization_ticket_path")),
         "command": "md_engine_gromacs_run",
         "target": plan["target"],
         "run_id": run_id,
     }
     try:
-        started = authorization_record_execution({**record_arguments, "status": "started"})
+        if daily_bounded_submit:
+            started = record_daily_execution(
+                arguments,
+                run_id=run_id,
+                command="md_engine_gromacs_run",
+                target=str(plan["target"]),
+                status="started",
+                execution_mode=mode.value,
+            )
+        else:
+            started = authorization_record_execution({**record_arguments, "status": "started"})
     except Exception as exc:
         started = {"status": "failed", "error": type(exc).__name__}
     if started.get("status") != "ok":
@@ -375,9 +399,20 @@ def md_engine_gromacs_run(arguments: JsonDict) -> JsonDict:
         [] if status == "submitted" else ["gromacs_scheduler_submit_failed_check_lock_before_retry"]
     )
     try:
-        record = authorization_record_execution(
-            {**record_arguments, "status": status, "job_id": job_id}
-        )
+        if daily_bounded_submit:
+            record = record_daily_execution(
+                arguments,
+                run_id=run_id,
+                command="md_engine_gromacs_run",
+                target=str(plan["target"]),
+                status=status,
+                job_id=job_id,
+                execution_mode=mode.value,
+            )
+        else:
+            record = authorization_record_execution(
+                {**record_arguments, "status": status, "job_id": job_id}
+            )
     except Exception as exc:
         record = {"status": "failed", "error": type(exc).__name__}
     return md_engine_boundary_payload(
@@ -410,8 +445,12 @@ def _gromacs_run_plan(arguments: JsonDict, *, run_id: str) -> tuple[JsonDict, li
     tpr_path = requested_tpr_path or "md.tpr"
     deffnm = optional_string(arguments.get("deffnm")) or "md"
     job_name = optional_string(arguments.get("job_name")) or deffnm
-    resources = dict(arguments.get("resources") or {})
     blockers: list[str] = []
+    raw_resources = arguments.get("resources")
+    if raw_resources is not None and not isinstance(raw_resources, dict):
+        blockers.append("gromacs_resources_invalid")
+        raw_resources = {}
+    resources = raw_resources or {}
 
     if target != REMOTE_DEFAULT_TARGET:
         blockers.append("remote_target_unknown")
@@ -534,15 +573,23 @@ def _gromacs_remote_path(remote_workdir: str, value: str) -> str | None:
 def _gromacs_resources(resources: JsonDict) -> tuple[JsonDict, list[str]]:
     blockers: list[str] = []
     nodes = _positive_resource(resources.get("nodes"), default=1)
-    cpus = _positive_resource(
-        resources.get("cpus_per_task") or resources.get("cpus") or resources.get("ntasks"),
-        default=1,
-    )
+    cpu_values = [
+        _positive_resource(resources[key], default=1)
+        for key in ("cpus_per_task", "cpus", "ntasks")
+        if key in resources
+    ]
+    cpus = cpu_values[0] if cpu_values else 1
+    if len(set(cpu_values)) > 1:
+        blockers.append("gromacs_resource_cpus_conflicting")
     walltime = str(resources.get("walltime") or "00:10:00")
     seconds = _walltime_seconds(walltime)
-    if nodes > GROMACS_MAX_NODES:
+    if nodes <= 0:
+        blockers.append("gromacs_resource_nodes_invalid")
+    elif nodes > GROMACS_MAX_NODES:
         blockers.append("gromacs_resource_nodes_exceeded")
-    if cpus > GROMACS_MAX_CPUS:
+    if cpus <= 0:
+        blockers.append("gromacs_resource_cpus_invalid")
+    elif cpus > GROMACS_MAX_CPUS:
         blockers.append("gromacs_resource_cpus_exceeded")
     if seconds <= 0:
         blockers.append("gromacs_walltime_invalid")
@@ -569,7 +616,11 @@ def _gromacs_assist_submit_blockers(arguments: JsonDict, plan: JsonDict) -> list
 
     blockers: list[str] = []
     tpr_path = arguments.get("tpr_path")
-    if not isinstance(tpr_path, str) or not tpr_path.strip():
+    if (
+        not isinstance(tpr_path, str)
+        or not tpr_path.strip()
+        or Path(tpr_path.strip()).suffix.lower() != ".tpr"
+    ):
         blockers.append("gromacs_assist_tpr_input_required")
     resources = arguments.get("resources")
     if resources is not None and not isinstance(resources, dict):
@@ -580,19 +631,25 @@ def _gromacs_assist_submit_blockers(arguments: JsonDict, plan: JsonDict) -> list
         blockers.append("gromacs_assist_batch_or_array_control_forbidden")
     planned_resources = dict(plan.get("resources") or {})
     if planned_resources.get("nodes") != GROMACS_ASSIST_MAX_NODES:
-        blockers.append("gromacs_assist_submit_requires_controlled")
+        blockers.append("gromacs_assist_nodes_exceeded")
     if int(planned_resources.get("cpus_per_task") or 0) > GROMACS_ASSIST_MAX_CPUS:
-        blockers.append("gromacs_assist_submit_requires_controlled")
+        blockers.append("gromacs_assist_cpus_exceeded")
     walltime_seconds = int(planned_resources.get("walltime_seconds") or 0)
     if walltime_seconds <= 0 or walltime_seconds > GROMACS_ASSIST_MAX_WALLTIME_SECONDS:
-        blockers.append("gromacs_assist_submit_requires_controlled")
+        blockers.append("gromacs_assist_walltime_exceeded")
     return sorted(set(blockers))
 
 
 def _positive_resource(value: object, *, default: int) -> int:
+    if value is None:
+        return default
+    if isinstance(value, bool) or not isinstance(value, (int, str)):
+        return 0
+    if isinstance(value, str) and not value.strip().isdigit():
+        return 0
     try:
-        parsed = int(value) if value is not None else default
-    except (TypeError, ValueError):
+        parsed = int(value)
+    except ValueError:
         return 0
     return parsed if parsed > 0 else 0
 
@@ -681,7 +738,13 @@ def _gromacs_submit_command(plan: JsonDict) -> str:
 
 
 def _gromacs_authorization(arguments: JsonDict, *, plan: JsonDict, operation: str) -> JsonDict:
-    mode = active_execution_mode()
+    mode = _gromacs_execution_mode(arguments)
+    if mode in {ExecutionMode.ASSIST, ExecutionMode.REPRODUCIBLE} and operation == "submit":
+        return {
+            "status": "not_required",
+            "mode": mode.value,
+            "reason": "bounded_single_input_exploration",
+        }
     if mode in {ExecutionMode.ASSIST, ExecutionMode.REPRODUCIBLE} and operation in {
         "collect",
         "analyze",
