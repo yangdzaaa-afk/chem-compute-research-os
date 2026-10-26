@@ -1,5 +1,13 @@
 # Test Evidence
 
+## TEST-0912 / TASK-0311 / 2026-10-27 — 阶段证据，远端支持版本验收仍开放
+
+- 外部证据根 `/Users/yangzhiwei/.cache/chem-compute/development-validation/20261027-msd-workflow`，父提交ccd5a329e1ad05e99da00d38f81e609fb32fa57f独立git archive叠本批文件/共享docs增量，排除原9dirty，清除PYTHONPATH并指定导出CHEM_COMPUTE_REPO_ROOT。source-verification.json保存命令和源码hash；最终1094 passed/2 skipped/15 deselected（35.55s）；触及Python的Ruff/format/compile与仓库契约均exit0。
+- 初始61直接回归通过，最初包级1075通过/2跳过/15未选；版本检查后1090通过/2跳过/15未选，Ruff/format/compile/contracts通过。跳过项为未配置的PostgreSQL/Redis隔离服务，不计通过。RED原缺profile收集失败保留；测试自身误用helper/status/printf等已纠正，不当作产品缺陷。
+- 实际失败：msd-attempt-01科研入口、msd-diagnostic-02直接引擎在GROMACS2022.2抛vector::_M_default_append，无有效输出；保留完整结果/原始错误，不计通过。实际version-guard-attempt-03以相同源/参数执行源码入口，旧版在读取分析输入/启动分析前退出66；远端test ! -e确认无新XVG、无分析ID/图，工作台中文说明/报告可读。最终源码version-guard-attempt-06再次确认退出66、未读取分析输入/启动MSD、无XVG/分析ID/图，中文诊断/报告通过；两个实际失败尝试仍单独保留不计通过。
+- 必要开发依赖从官方micromamba/conda-forge安装到仓库外私有前缀，无shell初始化/项目MCP注册。local-numeric-attempt-05实际2025.4-conda_forge采用产品生成msd参数行（本机显式路径、非远端运行器），读取未修改short.xtc/short.tpr，哈希与旧隔离作业一致；7个lag/8原子/11帧0-0.1ps，与MDAnalysis读取坐标后NumPy最小镜像连续坐标全起点三维均方位移逐点吻合，初次全帧对比较最大差6.465641573446266e-8 nm²；进一步按实际文件浮点时间执行声明的maxlag边界，末点只含起点0/2，7点最大误差4.2125310872339434e-11 nm²（exact-oracle-receipt.json，未改时间或重算轨迹）。实际XVG SHA256 4ccbc95cb66366affb3475c02063e2d8afe8eab42ec705ae3aea9975963dbb78，原文件字节保留。仅数值/工程验收，不证明扩散区、平衡或统计资格。
+- 验收脚本local-numeric-attempt-04在计划路径预检失败，05数值成功后报告脚本误写schema字段被拒；记录保留，后续仅恢复解析/报告，未重跑成功计算。固定科研曲线/轴/组名和本地导入来源限制经浏览器截图检查；报告独立导出。远端支持版本实际运行/收回/新进程防重未完成，任务保持开放。
+
 ## TEST-0911 / TASK-0310 / 2026-10-27
 
 - 父提交ca57fe69913986ceaf70afff64c06a56b27d49af独立git archive，叠本批owned文件和共享docs增量，排除原9dirty；CHEM_COMPUTE_REPO_ROOT指向导出并清除继承PYTHONPATH。source-verification.json保存逐文件SHA-256和实际命令。

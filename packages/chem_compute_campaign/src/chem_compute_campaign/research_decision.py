@@ -1522,7 +1522,17 @@ def _classify_goal(user_goal_text: str) -> _GoalClassification:
         (
             "md_trajectory_analysis",
             "molecular_dynamics_trajectory",
-            ("trajectory analysis", "rdf", "msd", "radial distribution", "轨迹分析", "径向分布"),
+            (
+                "trajectory analysis",
+                "rdf",
+                "msd",
+                "radial distribution",
+                "mean square displacement",
+                "mean squared displacement",
+                "轨迹分析",
+                "径向分布",
+                "均方位移",
+            ),
             ("trajectory_statistics", "radial_distribution", "coordination_number"),
         ),
         (
@@ -1677,8 +1687,10 @@ def _classify_goal(user_goal_text: str) -> _GoalClassification:
         for kind, system_class, terms, properties in rules
         if any(_goal_has_term(goal, term) for term in terms)
     ]
-    if _existing_md_energy_goal(goal) and not any(
-        kind == "md_trajectory_analysis" for kind, _, _ in matches
+    if (
+        _md_energy_analysis_requested(goal)
+        and not _new_md_run_requested(goal)
+        and not any(kind == "md_trajectory_analysis" for kind, _, _ in matches)
     ):
         matches.insert(
             0,
@@ -1688,6 +1700,34 @@ def _classify_goal(user_goal_text: str) -> _GoalClassification:
                 ("energy_time_series", "sampling_diagnostics"),
             ),
         )
+    requested_md_analyses = [
+        name
+        for name, terms in (
+            ("rdf", ("rdf", "radial distribution", "径向分布")),
+            ("msd", ("msd", "mean square displacement", "mean squared displacement", "均方位移")),
+        )
+        if any(_goal_has_term(goal, term) for term in terms)
+    ] + (["energy"] if _md_energy_analysis_requested(goal) else [])
+    md_properties = {
+        "rdf": ("radial_distribution",),
+        "msd": ("mean_squared_displacement",),
+        "energy": ("energy_time_series", "sampling_diagnostics"),
+    }
+    if requested_md_analyses:
+        matches = [
+            (
+                kind,
+                system_class,
+                tuple(
+                    prop
+                    for observable in requested_md_analyses
+                    for prop in md_properties[observable]
+                ),
+            )
+            if kind == "md_trajectory_analysis"
+            else (kind, system_class, properties)
+            for kind, system_class, properties in matches
+        ]
     kinds = {item[0] for item in matches}
     # Keep the more specific route; do not infer an unrelated extra calculation.
     suppressed: set[str] = set()
@@ -1697,8 +1737,13 @@ def _classify_goal(user_goal_text: str) -> _GoalClassification:
         suppressed.add("thermochemistry")
     if "surface_coverage" in kinds:
         suppressed.add("surface_adsorption")
-    if "aimd" in kinds or "md_trajectory_analysis" in kinds:
+    if "aimd" in kinds:
         suppressed.add("molecular_dynamics")
+    elif "md_trajectory_analysis" in kinds:
+        if "molecular_dynamics" in kinds and _new_md_run_requested(goal):
+            suppressed.add("md_trajectory_analysis")
+        else:
+            suppressed.add("molecular_dynamics")
     matches = [item for item in matches if item[0] not in suppressed]
     if not matches:
         return _GoalClassification(
@@ -1715,12 +1760,13 @@ def _classify_goal(user_goal_text: str) -> _GoalClassification:
         target_system={
             "system_class": system_class,
             "requested_task_kinds": [kind for kind, _, _ in matches],
+            "requested_md_analysis_kinds": requested_md_analyses,
         },
         target_properties=properties,
     )
 
 
-def _existing_md_energy_goal(goal: str) -> bool:
+def _md_energy_analysis_requested(goal: str) -> bool:
     """Recognize output analysis without consuming an explicit new MD run."""
     edr = re.search(r"\.edr(?![a-z0-9_])", goal) is not None
     md_context = edr or any(
@@ -1733,14 +1779,20 @@ def _existing_md_energy_goal(goal: str) -> bool:
         _goal_has_term(goal, term)
         for term in ("analyze", "analyse", "analysis", "plot", "分析", "解析", "绘制")
     )
-    new_run = re.search(
-        r"\bsimulate\b|\b(?:run|start|launch)\s+(?:(?:a|new|classical)\s+)*"
-        r"(?:simulation|molecular dynamics|gromacs(?!\s+(?:energy|analysis)\b))\b|"
-        r"(?:运行|启动|开展|进行|执行)\s*(?:新的?|一次|经典)?\s*"
-        r"(?:分子动力学|模拟|gromacs(?!\s*(?:能量分析|势能分析|energy|analysis)))",
-        goal,
+    return bool(md_context and energy and analysis)
+
+
+def _new_md_run_requested(goal: str) -> bool:
+    return (
+        re.search(
+            r"\bsimulate\b|\b(?:run|start|launch)\s+(?:(?:a|new|classical)\s+)*"
+            r"(?:simulation|molecular dynamics|gromacs(?!\s+(?:energy|analysis)\b))\b|"
+            r"(?:运行|启动|开展|进行|执行)\s*(?:新的?|一次|经典)?\s*"
+            r"(?:分子动力学|模拟|gromacs(?!\s*(?:能量分析|势能分析|energy|analysis)))",
+            goal,
+        )
+        is not None
     )
-    return bool(md_context and energy and analysis and not new_run)
 
 
 def _goal_has_term(goal: str, term: str) -> bool:
@@ -2438,6 +2490,28 @@ def _route_specs_for_question(question: ResearchQuestionModel) -> list[dict[str,
             ),
         ]
     if research_task_kind == "md_trajectory_analysis":
+        if question.target_system.get("md_analysis_kind") == "msd":
+            return [
+                _route_spec(
+                    workflow_type="gromacs_msd_analysis",
+                    modeling_assumptions=[
+                        "existing XTC/TRR and TPR; explicit static atom group and absolute trajectory window",
+                        "3D atom MSD with periodic/make-whole treatment; explicit restart/max-lag and lag-time fit interval",
+                        "a curve or least-squares fit does not establish diffusive regime or statistical acceptance",
+                    ],
+                    method_profile_candidates=["method.md.gromacs.msd.atom-3d.v1"],
+                    parameter_decision_candidates=[
+                        "parameter.md.atom_groups",
+                        "parameter.md.frame_window",
+                        "parameter.md.msd_lag_and_fit",
+                    ],
+                    required_capabilities=["capability.md.gromacs_analysis"],
+                    required_tools=["tool-audit:gromacs"],
+                    required_authorizations=[],
+                    expected_artifacts=["msd_curve", "msd_analysis_parameters"],
+                    expected_evidence_level="analysis_candidate",
+                )
+            ]
         if question.target_system.get("md_analysis_kind") == "energy":
             return [
                 _route_spec(

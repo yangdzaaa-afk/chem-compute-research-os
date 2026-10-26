@@ -62,6 +62,7 @@ from chem_compute_core.transport_observation import (
     TransportPathObservation,
     TransportPathStatus,
 )
+from chem_compute_md.msd_profile import GromacsMsdParameters
 from chem_compute_md.rdf_profile import GromacsRdfParameters
 from chem_compute_ops.ssh_slurm_runner import SshSlurmTransportProfile
 from chem_mcp_shared import (
@@ -2323,6 +2324,7 @@ def compute_router_tools() -> list[ToolSpec]:
                         "enum": ["energy", "msd", "rdf", "log", "output", "convergence", "dos"],
                     },
                     **GromacsRdfParameters.model_json_schema()["properties"],
+                    **GromacsMsdParameters.model_json_schema()["properties"],
                     "dos_projection": {"type": "string", "enum": ["total", "spd", "element_spd"]},
                     "dos_elements": {"type": "array", "items": {"type": "string"}, "maxItems": 4},
                     "analysis_source_path": {"type": "string"},
@@ -4360,7 +4362,7 @@ def _project_facade_md_gromacs_arguments(arguments: JsonDict, *, operation: str)
         "analysis_index_path": value("analysis_index_path"),
         **{
             key: value(key)
-            for key in GromacsRdfParameters.model_fields
+            for key in (GromacsRdfParameters.model_fields | GromacsMsdParameters.model_fields)
             if key != "analysis_selection"
         },
         "execution_mode": (
@@ -6410,6 +6412,20 @@ def chem_compute_project_analyze(arguments: JsonDict) -> JsonDict:
     )
     extra: JsonDict = {}
     result_payload = _project_facade_result_payload(engine_result)
+    execution = result_payload.get("execution")
+    if isinstance(execution, dict) and execution.get("status") == "failed":
+        extra["gromacs_execution"] = {
+            key: execution[key]
+            for key in (
+                "status",
+                "failure_class",
+                "exit_code",
+                "stdout",
+                "stderr",
+                "duration_seconds",
+            )
+            if key in execution
+        }
     if (
         execute_requested
         and backend != "local"
@@ -8250,6 +8266,21 @@ def _project_facade_gromacs_plot_result(
                 )
                 file_data = parsed.data["files"][0]
                 plot_data = file_data["plot_data"]
+                if (
+                    result.get("analysis_kind") == "msd"
+                    and result.get("msd_parameters", {}).get("profile_id")
+                    == GromacsMsdParameters.profile_id
+                ):
+                    # The explicit msd method pins ps/nm^2; preserve raw XVG metadata too.
+                    plot_data = {
+                        **plot_data,
+                        "x_axis_label": "时间间隔 (ps)",
+                        "y_axis_label": "MSD (nm²)",
+                        "series": [
+                            {**series, "label": result["msd_parameters"]["analysis_selection"]}
+                            for series in plot_data["series"]
+                        ],
+                    }
                 if "sampling_diagnostics" in file_data:
                     diagnostic = file_data["sampling_diagnostics"]
                     result["sampling_diagnostics"] = diagnostic

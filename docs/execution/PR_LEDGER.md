@@ -1,5 +1,11 @@
 # PR Ledger
 
+## INIT-0419 / TASK-0311 / 2026-10-27 — implementation checkpoint
+
+| id | scope | validation | limits |
+|---|---|---|---|
+| INIT-0419 | MSD默认科研路线/显式方法、固定科研图/报告、真实旧版拒绝及原始错误透出 | TEST-0912: 最终独立包级1094通过/2服务跳过/15集成未选，Ruff/format/compile/contracts通过；真实2022.2拒绝，本机隔离2025.4数值7点独立核对/科研图/报告/浏览器 | TASK-0311仍进行中；远端支持版本完整链/新进程未验收，无科学或生产晋升，设计保留 |
+
 ## INIT-0418 / TASK-0310 / 2026-10-27
 
 | id | scope | validation | limits |

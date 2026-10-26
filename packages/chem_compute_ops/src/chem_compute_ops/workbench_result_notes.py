@@ -31,6 +31,10 @@ class WorkbenchResultNote(BaseModel):
 
 
 _MESSAGES = {
+    "gromacs_msd_requires_stable_2025_or_newer": (
+        "review",
+        "当前 GROMACS 版本不能用于本次均方位移分析; 此方法要求稳定的 2025 或更新版, 旧版有时间取整和滞后分组缺陷, 程序未生成可信曲线。",
+    ),
     "scheduler_branch_requires_review": ("review", "部分作业已失败或取消, 请核查对应作业状态"),
     "thermodynamic_convergence_not_evaluated": ("info", "热力学统计收敛尚未评估"),
     "statistical_convergence_not_evaluated": ("info", "统计收敛尚未评估"),
@@ -280,7 +284,11 @@ def build_result_note(
             actions.append("确认计算目标是稳定态还是过渡态, 检查虚频振动模式及其与反应坐标的关系。")
         actions.append("核对方法、基组、荷电与自旋, 以及该任务所需的优化和热化学证据。")
     elif engine in {"gromacs", "md"}:
-        findings.append("曲线可用于查看已采集区间的变化; 统计收敛与采样充分性尚需单独核查。")
+        findings.append(
+            "曲线可用于查看已采集区间的变化; 统计收敛与采样充分性尚需单独核查。"
+            if isinstance(data.get("plot_data"), Mapping)
+            else "本记录未包含可核验的科研曲线; 方法设置与诊断可供核查, 统计收敛与采样充分性尚未评估。"
+        )
         if data.get("analysis_input_identity"):
             findings.append(
                 "本次分析输入已进行前后内容与文件信息核对; 未检测到变化。此核对不提供不可变快照, 也不证明轨迹属于某次作业。"
@@ -320,6 +328,45 @@ def build_result_note(
                     if rdf["rdf_use_exclusions"]
                     else "未使用拓扑中的排除关系; 同组归一化仍按 N*M, 不按排除后的配对数重标。"
                 )
+        msd = data.get("msd_parameters")
+        if (
+            data.get("analysis_kind") == "msd"
+            and isinstance(msd, Mapping)
+            and msd.get("profile_id") == "gromacs.msd.atom-3d.v1"
+        ):
+            software = data.get("gromacs_version")
+            if isinstance(software, str) and re.fullmatch(r"[0-9A-Za-z_.+-]{1,80}", software):
+                findings.append(f"实际 GROMACS 版本 {software}。")
+            findings.append(
+                "本次均方位移方法设置为三维静态原子组, 使用周期边界和分子完整性处理; 不等同于分子质心位移。"
+            )
+            group = msd.get("analysis_selection")
+            if isinstance(group, str) and re.fullmatch(
+                r"[A-Za-z0-9][A-Za-z0-9 _+().:-]{0,119}", group
+            ):
+                findings.append(f"所选原子组 {group}。")
+            numbers = [
+                msd.get(key)
+                for key in (
+                    "analysis_start_ps",
+                    "analysis_end_ps",
+                    "msd_restart_ps",
+                    "msd_max_lag_ps",
+                    "msd_fit_start_ps",
+                    "msd_fit_end_ps",
+                )
+            ]
+            if all(_finite_observation(v) for v in numbers):
+                findings.append(
+                    f"模拟绝对时间窗口 {numbers[0]:.6g} 至 {numbers[1]:.6g} ps; "
+                    f"参考起点间隔 {numbers[2]:.6g} ps, 最大时间间隔 {numbers[3]:.6g} ps。"
+                )
+                findings.append(
+                    f"拟合时间间隔 {numbers[4]:.6g} 至 {numbers[5]:.6g} ps, 相对各参考起点, 并非模拟绝对时间。"
+                )
+            findings.append(
+                "曲线或直线拟合不证明已进入线性扩散区; 软件两半拟合差不是置信区间, 采样与扩散系数科学资格未评估。"
+            )
         actions.append("检查分析区间、选择组、单位和周期边界, 再评估有效采样量、自相关与重复轨迹。")
     else:
         findings.append("已返回的输出可供查看; 其方法适用性和收敛证据需按计算目的核查。")

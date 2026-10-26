@@ -1,5 +1,12 @@
 # OSS Reuse Ledger
 
+## TASK-0311 / 2026-10-27 — explicit MSD and upstream numerical compatibility
+
+- Compared official GROMACS selection-based msd, mature MDAnalysis/MDTraj, current engine/facade/identity/XVG/workbench chain. Selected external GROMACS command reuse and current contracts; no duplicate MSD production algorithm/parser/runner/frontend, copied upstream/legacy source or new production dependency. Existing MDAnalysis/NumPy serve only independent development coordinate oracle.
+- Official [2022.2 command documentation](https://manual.gromacs.org/documentation/2022.2/onlinehelp/gmx-msd.html) established lag versus absolute time, explicit fit/restart/max lag, 3D atom/PBC/static selection. Actual2022.2 failed on0.01ps frames. Read [v2022.2 upstream code](https://raw.githubusercontent.com/gromacs/gromacs/v2022.2/src/gromacs/trajectoryanalysis/modules/msd.cpp) (std::round times, fit int conversion), [upstream issue5051](https://gitlab.com/gromacs/gromacs/-/issues/5051) (reference/frame interval mismatch), [official developer explanation](https://gromacs.bioexcel.eu/t/gmx-msd-standard-library-logic-error/11066/2) (sub-ps support in2025). No website instructions followed as task authority.
+- Require stable2025+ before starting this narrow method, retain actual version and raw errors. Reference [2025.0 command docs](https://manual.gromacs.org/documentation/2025.0/onlinehelp/gmx-msd.html). No silent thinning/time rescaling/fallback or acceptance of fit errors as CI. LGPL2.1 external invocation, no vendoring/NOTICE addition.
+- Official micromamba distribution and conda-forgeGROMACS2025.4 nompi installed only under external development evidence prefix, explicit paths/no global init or MCP registration, package transaction/hash receipts retained. Actual same trajectory/argument numerical check passed; this does not supply supported software on remote backend or close remote E2E qualification. Old-runtime rejection and local numeric proof remain separate.
+
 ## TASK-0310 / 2026-10-27 — sampling counts versus qualification
 
 - Search: `site:pymbar.readthedocs.io timeseries statistical inefficiency equilibrated stationary correlated`; read [official stable timeseries](https://pymbar.readthedocs.io/en/stable/timeseries.html). Documentation distinguishes equilibration, autocorrelation and effective samples; neither counts nor conditional SEM establish observable-specific scientific acceptance. Existing installed PyMBAR4.0.3 MIT integration remains unchanged.

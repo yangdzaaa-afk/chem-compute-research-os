@@ -12,6 +12,7 @@ from chem_compute_core.execution_mode import (
     configured_execution_mode,
     normalize_execution_mode,
 )
+from chem_compute_md.msd_profile import GromacsMsdParameters, supported_gromacs_msd_version
 from chem_compute_md.rdf_profile import GromacsRdfParameters
 from chem_mcp_shared import (
     B_DRIVE_MAIN_PYTHON,
@@ -106,6 +107,7 @@ def tools() -> list[ToolSpec]:
                     "artifact_names": {"type": "array", "items": {"type": "string"}},
                     "analysis_kind": {"type": "string", "enum": ["energy", "msd", "rdf"]},
                     **GromacsRdfParameters.model_json_schema()["properties"],
+                    **GromacsMsdParameters.model_json_schema()["properties"],
                     "analysis_source_path": {"type": "string"},
                     "analysis_output_name": {"type": "string"},
                     "analysis_selection": {"type": "string", "minLength": 1, "maxLength": 120},
@@ -247,7 +249,7 @@ GROMACS_DEFAULT_ARTIFACTS = ("{deffnm}.log", "{deffnm}.edr", "{deffnm}.xtc", "{d
 GROMACS_ANALYSIS_KINDS = {"energy", "msd", "rdf"}
 GROMACS_ANALYSIS_SOURCE_SUFFIXES = {
     "energy": frozenset({".edr"}),
-    "msd": frozenset({".xtc", ".trr", ".dcd"}),
+    "msd": frozenset({".xtc", ".trr"}),
     "rdf": frozenset({".xtc", ".trr", ".tng"}),
 }
 _SAFE_BASENAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,119}$")
@@ -505,6 +507,7 @@ def _gromacs_run_plan(arguments: JsonDict, *, run_id: str) -> tuple[JsonDict, li
     resolved_analysis_source = None
     resolved_analysis_index = None
     rdf_parameters = None
+    msd_parameters = None
     if operation == "analyze":
         if analysis_kind not in GROMACS_ANALYSIS_KINDS:
             blockers.append("gromacs_analysis_kind_required")
@@ -528,6 +531,15 @@ def _gromacs_run_plan(arguments: JsonDict, *, run_id: str) -> tuple[JsonDict, li
             blockers.append("gromacs_analysis_selection_invalid")
         if analysis_kind in {"msd", "rdf"} and not requested_tpr_path:
             blockers.append("gromacs_tpr_path_required")
+        if analysis_kind == "msd":
+            if not requested_tpr_path or Path(requested_tpr_path).suffix.lower() != ".tpr":
+                blockers.append("gromacs_msd_tpr_required")
+            try:
+                msd_parameters = GromacsMsdParameters.model_validate(
+                    {key: arguments.get(key) for key in GromacsMsdParameters.model_fields}
+                ).observation()
+            except ValueError:
+                blockers.append("gromacs_msd_parameters_invalid")
         if analysis_kind == "rdf":
             if not requested_tpr_path or Path(requested_tpr_path).suffix.lower() != ".tpr":
                 blockers.append("gromacs_rdf_tpr_required")
@@ -571,6 +583,7 @@ def _gromacs_run_plan(arguments: JsonDict, *, run_id: str) -> tuple[JsonDict, li
         "analysis_selection": analysis_selection,
         "analysis_index_path": resolved_analysis_index,
         **({"rdf_parameters": rdf_parameters} if analysis_kind == "rdf" else {}),
+        **({"msd_parameters": msd_parameters} if analysis_kind == "msd" else {}),
     }
     return plan, blockers
 
@@ -1053,6 +1066,11 @@ def _gromacs_analyze(arguments: JsonDict, *, plan: JsonDict, run_id: str) -> Jso
         side_effect_level="P4_remote_file_write",
     )
     output_name = str(plan["analysis_output_name"])
+    versions = re.findall(
+        r"^CHEM_MD_MSD_VERSION (.*)$", str(execution.get("stdout") or ""), re.MULTILINE
+    )
+    msd_version = versions[0].strip() if len(versions) == 1 else ""
+    msd_version_ok = plan["analysis_kind"] != "msd" or supported_gromacs_msd_version(msd_version)
     present = _parse_gromacs_artifact_manifest(
         str(execution.get("stdout") or ""),
         remote_workdir=str(plan["remote_workdir"]),
@@ -1064,6 +1082,7 @@ def _gromacs_analyze(arguments: JsonDict, *, plan: JsonDict, run_id: str) -> Jso
     ]
     completed = (
         execution.get("status") == "completed"
+        and msd_version_ok
         and not missing
         and any(item.get("name") == output_name for item in present)
     )
@@ -1072,10 +1091,13 @@ def _gromacs_analyze(arguments: JsonDict, *, plan: JsonDict, run_id: str) -> Jso
     if not input_identity:
         completed = False
         blockers.append("gromacs_analysis_input_identity_unverified")
+    if not msd_version_ok:
+        blockers = ["gromacs_msd_requires_stable_2025_or_newer"]
     status = "ok" if completed else "failed"
     analysis_kind = str(plan.get("analysis_kind") or "")
     observations = {
         "analysis_kind": analysis_kind,
+        **({"gromacs_version": msd_version} if analysis_kind == "msd" else {}),
         "source_path": plan.get("analysis_source_path"),
         "output_path": posixpath.join(str(plan["remote_workdir"]), output_name),
         "selection": plan.get("analysis_selection"),
@@ -1093,12 +1115,20 @@ def _gromacs_analyze(arguments: JsonDict, *, plan: JsonDict, run_id: str) -> Jso
                 if path
             },
             **({"rdf_parameters": plan["rdf_parameters"]} if analysis_kind == "rdf" else {}),
+            **(
+                {"msd_parameters": plan["msd_parameters"], "gromacs_version": msd_version}
+                if analysis_kind == "msd"
+                else {}
+            ),
         },
         **({"rdf_parameters": plan["rdf_parameters"]} if analysis_kind == "rdf" else {}),
+        **({"msd_parameters": plan["msd_parameters"]} if analysis_kind == "msd" else {}),
         "observations": ([f"{analysis_kind}_xvg_generated"]) if completed else [],
         "scientific_interpretation": (
             "GROMACS 已生成三维周期原子对 RDF, 使用球壳体积和所选粒子密度归一化; 需核对原子组、分析窗口、盒长与均匀体系假设, 尚未评估统计收敛。"
             if completed and analysis_kind == "rdf"
+            else "GROMACS 已生成三维原子均方位移; 拟合使用相对参考起点的滞后时间, 不代表线性扩散区间已验证。软件两半拟合差不是置信区间, 短轨迹不授予扩散或采样资格。"
+            if completed and analysis_kind == "msd"
             else "GROMACS 已生成分析表; 该文件还不代表统计收敛、单位/PBC 校验或可发布扩散结论。"
             if completed
             else "未生成可用的分析文件。"
@@ -1150,6 +1180,16 @@ def _gromacs_analysis_command(plan: JsonDict) -> str:
         f"test ! -L {quote_linux(output)}",
         f"module load {plan['module']}",
     ]
+    if analysis_kind == "msd":
+        lines.extend(
+            [
+                f"msd_version=$({executable} --version | awk '/^GROMACS version:/ {{print $3}}')",
+                "printf 'CHEM_MD_MSD_VERSION %s\\n' \"$msd_version\"",
+                'if ! [[ "$msd_version" =~ ^20[0-9]{2}(\\.[0-9]+)+(-conda_forge)?$ ]] || '
+                "(( ${msd_version%%.*} < 2025 )); then "
+                "echo 'MSD requires a stable GROMACS 2025+ release; older versions round frame times and have known lag-bin errors.' >&2; exit 66; fi",
+            ]
+        )
     if index_path:
         lines.extend(
             [
@@ -1187,10 +1227,15 @@ def _gromacs_analysis_command(plan: JsonDict) -> str:
         if index_path:
             command += ' -n "$resolved_index"'
     else:
+        params = plan["msd_parameters"]
         command = (
-            f"printf '%s\\n' {selection} | {executable} msd"
-            ' -f "$resolved_source" -s "$resolved_tpr"'
+            f'{executable} msd -f "$resolved_source" -s "$resolved_tpr"'
             f" -o {quote_linux(output)} -xvg xmgrace"
+            f" -sel {quote_linux(GromacsRdfParameters.group_expression(params['analysis_selection']))}"
+            f" -b {params['analysis_start_ps']} -e {params['analysis_end_ps']} -tu ps"
+            f" -trestart {params['msd_restart_ps']} -maxtau {params['msd_max_lag_ps']}"
+            f" -beginfit {params['msd_fit_start_ps']} -endfit {params['msd_fit_end_ps']}"
+            " -selrpos atom -seltype atom -pbc -rmpbc -type unused -lateral unused"
         )
         if index_path:
             command += ' -n "$resolved_index"'

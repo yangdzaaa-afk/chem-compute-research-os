@@ -1114,6 +1114,14 @@ def _xvg_plot_figures(
             else {}
         ),
         **(
+            {
+                "msd_parameters": analysis.get("msd_parameters"),
+                "gromacs_version": analysis.get("gromacs_version"),
+            }
+            if analysis.get("analysis_kind") == "msd"
+            else {}
+        ),
+        **(
             {"sampling_profile": analysis["sampling_diagnostics"].get("profile_id")}
             if isinstance(analysis.get("sampling_diagnostics"), Mapping)
             else {}

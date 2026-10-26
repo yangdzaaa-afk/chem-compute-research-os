@@ -68,7 +68,7 @@ def test_existing_energy_needs_no_tpr_materials_or_handwritten_steps(goal):
         ({"resources": {}}, "md_resources_required"),
         ({"remote_workdir": ""}, "gromacs_remote_workdir_required"),
         ({"backend": "local"}, "md_gromacs_remote_backend_required"),
-        ({"analysis_kind": "msd"}, "gromacs_existing_output_analysis_route_required"),
+        ({"analysis_kind": "msd"}, "gromacs_msd_fit_end_ps_required"),
         ({"analysis_kind": "unknown"}, "gromacs_existing_output_analysis_route_required"),
         ({"analysis_kind": "rdf"}, "gromacs_tpr_path_required"),
     ],
