@@ -1,5 +1,14 @@
 # Task Registry
 
+## TASK-0280 渲染审计保留虚拟环境身份
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0280 | 修复渲染审计解析 Python 软链接后丢失虚拟环境，以及不同环境共享基础 Python 时被混同的问题 | codex | completed | L2_capability_slice | readiness/TASK-0280.md; TEST-0877; existing runtime audit contract; interpreter identity regression; actual render and tamper tests; Ruff/compile/contracts/diff |
+
+- scope: preserve executable launch path and compare environment-specific interpreter identity; existing exact package and source validation retained.
+- completion_standard: manifest retains venv executable location; same base executable in different venvs is rejected before package probing; actual consensus/tamper validation no longer drops the configured environment.
+
 ## TASK-0278 VASP 旧夹具跨平台修复
 
 | Task ID | Objective | Owner | Status | Level | Required reading and verification |

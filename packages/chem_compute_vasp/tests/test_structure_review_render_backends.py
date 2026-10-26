@@ -496,14 +496,14 @@ def test_runtime_audit_manifests_bind_all_three_independent_processes(
     expected_processes = {
         "ovito": {
             "a.ovito.raw-parse-tachyon-render": (
-                RENDER_PYTHON.resolve(),
+                RENDER_PYTHON.absolute(),
                 {"ovito": "3.15.5"},
             )
         },
         "pyvista": {
-            "b.ase.raw-parse": (Path(sys.executable).resolve(), {"ase": "3.29.0"}),
+            "b.ase.raw-parse": (Path(sys.executable).absolute(), {"ase": "3.29.0"}),
             "b.pyvista-vtk.dto-render": (
-                RENDER_PYTHON.resolve(),
+                RENDER_PYTHON.absolute(),
                 {"pyvista": "0.48.4", "vtk": "9.6.2"},
             ),
         },
@@ -535,7 +535,7 @@ def test_runtime_audit_manifests_bind_all_three_independent_processes(
                 manifest = json.loads(manifest_bytes)
                 assert manifest["schema_version"] == "chem_compute_vasp.runtime_process.v1"
                 assert manifest["process_id"] == process_id
-                assert Path(manifest["interpreter"]["path"]).resolve() == interpreter
+                assert Path(manifest["interpreter"]["path"]).absolute() == interpreter
                 assert manifest["interpreter"]["python_version"]
                 assert manifest["operating_system"]["system"] == "Windows"
                 assert versions.items() <= manifest["package_versions"].items()

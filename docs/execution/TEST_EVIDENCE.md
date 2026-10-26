@@ -1,5 +1,11 @@
 # Test Evidence
 
+## TEST-0877 / TASK-0280 / 2026-10-26
+
+- New two-environment symlink regression failed before repair; identity and structure-rule selection then **60 passed in 30.50s**. Manifest keeps the configured environment launch path; another environment sharing the base executable is rejected before probing.
+- Joint package/factory closeout with TASK-0279: **366 passed, 202 warnings in 589.47s**, no skips; same command and external receipt recorded in TEST-0878. Actual consensus and tamper checks passed using the preserved virtualenv. No extra scientific or production claim follows from this repair.
+- Touched Ruff/format/compile/contracts/diff passed. Existing exact package-version/source integrity checks retained; no dependency, remote action, MCP installation or registration.
+
 ## TEST-0876 / TASK-0277 / 2026-10-26
 
 - `/Users/yangzhiwei/.cache/chem-compute/venv/bin/python tools/run_focused_tests.py --no-install packages/chem_compute_core/tests/test_structure_optional_dependencies.py packages/chem_compute_vasp/tests/test_local_modeling.py -q --tb=short`: **26 passed, 92 warnings in 16.78s**, no dependency skips. Includes RDKit ETKDGv3, pymatgen/ASE/pint, PyXtal and ASE genetic candidates.

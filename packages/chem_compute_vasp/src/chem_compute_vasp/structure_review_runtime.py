@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import platform
 import shutil
 import subprocess
@@ -74,7 +75,7 @@ def build_runtime_process_manifest(
         "renderer_id": request.profile.renderer_id,
         "renderer_version": request.profile.renderer_version,
         "interpreter": {
-            "path": str(Path(sys.executable).resolve()),
+            "path": str(Path(sys.executable).absolute()),
             "python_implementation": platform.python_implementation(),
             "python_version": platform.python_version(),
         },
@@ -237,10 +238,9 @@ def validate_runtime_process_manifest(
         for field in ("path", "python_implementation", "python_version")
     ):
         raise RenderIntegrityError(f"runtime_interpreter_invalid:{process_id}")
-    if (
-        expected_interpreter is not None
-        and Path(str(interpreter["path"])).resolve() != expected_interpreter.resolve()
-    ):
+    if expected_interpreter is not None and _interpreter_location(
+        Path(str(interpreter["path"]))
+    ) != _interpreter_location(expected_interpreter):
         raise RenderIntegrityError(f"runtime_interpreter_mismatch:{process_id}")
     operating_system = manifest.get("operating_system")
     if (
@@ -395,6 +395,12 @@ def _git_output(root: Path, arguments: Sequence[str]) -> str | None:
     except (OSError, subprocess.TimeoutExpired):
         return None
     return completed.stdout.strip() if completed.returncode == 0 else None
+
+
+def _interpreter_location(interpreter: Path) -> str:
+    # Resolving the final symlink bypasses pyvenv.cfg and merges unrelated venvs.
+    path = interpreter.absolute()
+    return os.path.normcase(str(path.parent.resolve() / path.name))
 
 
 def _probe_package_versions(interpreter: Path, package_names: Sequence[str]) -> dict[str, str]:
