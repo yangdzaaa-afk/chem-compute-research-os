@@ -1,6 +1,12 @@
+import json
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import pytest
 from chem_compute_ops.workbench_projection import (
     ResearchWorkbenchProjection,
     merge_workbench_projection,
+    record_project_operation_result,
 )
 
 
@@ -128,3 +134,391 @@ def test_projection_merges_incremental_multi_series_paths() -> None:
     assert [series.series_id for series in merged.energy_series] == ["bare", "decorated"]
     assert [point.point_id for point in merged.energy_series[0].points] == ["a", "b"]
     assert merged.energy_series[1].points[1].relative_energy == -1.5
+
+
+def test_projection_merges_figure_series_and_points_incrementally() -> None:
+    current = {
+        "workspace_id": "workspace.demo",
+        "title": "MD 分析",
+        "figures": [
+            {
+                "figure_id": "figure.rdf",
+                "figure_type": "rdf",
+                "chart_type": "line",
+                "title": "RDF",
+                "x_axis_label": "Distance",
+                "x_axis_unit": "nm",
+                "y_axis_label": "g(r)",
+                "series": [
+                    {
+                        "series_id": "water-water",
+                        "label": "O-O",
+                        "points": [{"point_id": "bin-1", "x": 0.1, "y": 0.2}],
+                    }
+                ],
+            }
+        ],
+    }
+    update = {
+        "workspace_id": "workspace.demo",
+        "title": "MD 分析",
+        "figures": [
+            {
+                "figure_id": "figure.rdf",
+                "figure_type": "rdf",
+                "chart_type": "line",
+                "title": "RDF",
+                "x_axis_label": "Distance",
+                "x_axis_unit": "nm",
+                "y_axis_label": "g(r)",
+                "series": [
+                    {
+                        "series_id": "water-water",
+                        "label": "O-O",
+                        "points": [
+                            {
+                                "point_id": "bin-2",
+                                "x": 0.2,
+                                "y": 0.8,
+                                "source_ref": {"ref_id": "md-run-1", "ref_type": "calculation"},
+                            }
+                        ],
+                    }
+                ],
+            }
+        ],
+    }
+
+    merged = merge_workbench_projection(current, update)
+
+    assert len(merged.figures) == 1
+    assert merged.figures[0].figure_type == "rdf"
+    points = merged.figures[0].series[0].points
+    assert [point.point_id for point in points] == ["bin-1", "bin-2"]
+    assert points[1].source_ref.ref_id == "md-run-1"
+
+
+def test_projection_accepts_categorical_activation_barrier_comparisons() -> None:
+    projection = ResearchWorkbenchProjection.model_validate(
+        {
+            "workspace_id": "workspace.dft",
+            "title": "DFT 能垒对比",
+            "figures": [
+                {
+                    "figure_id": "barrier.surface-comparison",
+                    "figure_type": "activation_barrier",
+                    "chart_type": "bar",
+                    "title": "不同表面的活化能垒",
+                    "x_axis_label": "基元反应",
+                    "y_axis_label": "活化能垒",
+                    "y_axis_unit": "eV",
+                    "series": [
+                        {
+                            "series_id": "cu211",
+                            "label": "Cu(211)",
+                            "points": [
+                                {
+                                    "point_id": "step-1",
+                                    "x": "FCHO* → FCHOH*",
+                                    "y": 0.62,
+                                }
+                            ],
+                        }
+                    ],
+                }
+            ],
+        }
+    )
+
+    figure = projection.figures[0]
+    assert figure.figure_type == "activation_barrier"
+    assert figure.series[0].points[0].x == "FCHO* → FCHOH*"
+    assert figure.series[0].points[0].y == 0.62
+
+
+def test_projection_merges_read_only_status_and_qualification_metadata() -> None:
+    current = ResearchWorkbenchProjection.model_validate(
+        {
+            "workspace_id": "workspace.status",
+            "title": "工作台",
+            "projection_state": "live",
+            "qualification_ceiling": "engineering_validation",
+            "warnings": ["仅完成解析"],
+            "evidence_refs": [{"ref_id": "run.1", "ref_type": "calculation"}],
+        }
+    )
+    update = {
+        "workspace_id": "workspace.status",
+        "title": "工作台",
+        "projection_state": "stale",
+        "stale": True,
+        "stale_reason": "来源没有新事件",
+        "qualification_ceiling": "internal_review",
+        "blockers": ["missing_independent_validation"],
+        "authoritative_refs": [{"ref_id": "task.1", "ref_type": "task_record"}],
+    }
+
+    merged = merge_workbench_projection(current, update)
+
+    assert merged.projection_state == "stale"
+    assert merged.stale is True
+    assert merged.stale_reason == "来源没有新事件"
+    assert merged.qualification_ceiling == "internal_review"
+    assert merged.blockers == ["missing_independent_validation"]
+    assert merged.warnings == ["仅完成解析"]
+    assert [ref.ref_id for ref in merged.authoritative_refs] == ["task.1"]
+
+
+def test_partial_data_update_preserves_projection_status_metadata() -> None:
+    current = ResearchWorkbenchProjection.model_validate(
+        {
+            "workspace_id": "workspace.partial",
+            "title": "进行中的计算",
+            "projection_state": "live",
+            "qualification_ceiling": "internal_review",
+            "warnings": ["尚未完成独立验证"],
+            "blockers": ["reference_state_missing"],
+        }
+    )
+    update = {
+        "workspace_id": "workspace.partial",
+        "title": "进行中的计算",
+        "energy_path": [{"point_id": "state.a", "label": "A*", "order": 0, "relative_energy": 0.0}],
+    }
+
+    merged = merge_workbench_projection(current, update)
+
+    assert merged.projection_state == "live"
+    assert merged.qualification_ceiling == "internal_review"
+    assert merged.warnings == ["尚未完成独立验证"]
+    assert merged.blockers == ["reference_state_missing"]
+    assert len(merged.energy_path) == 1
+
+
+def test_project_operation_result_writes_safe_task_and_energy_figure(tmp_path: Path) -> None:
+    projection_path = record_project_operation_result(
+        project_root=tmp_path,
+        task_id="adsorption-1",
+        engine="vasp",
+        action="analyze",
+        result={
+            "status": "ok",
+            "run_id": "run.daily.001",
+            "project_root": "/private/project",
+            "workdir": "/private/project/task",
+            "blockers": [],
+            "scientific_warnings": ["structure_not_independently_reviewed"],
+            "analysis_result": {
+                "energy_ev": -12.75,
+                "max_force_ev_per_ang": 0.03,
+                "free_energy_path": ["must not be inferred"],
+            },
+            "details": {"password": "never-project-this", "remote_workdir": "/scratch/private"},
+        },
+    )
+
+    payload = json.loads(projection_path.read_text(encoding="utf-8"))
+    projection = ResearchWorkbenchProjection.model_validate(payload)
+
+    assert projection.projection_state == "live"
+    assert len(projection.tasks) == 1
+    assert projection.tasks[0].task_id == "vasp:adsorption-1"
+    assert projection.tasks[0].stages[0].label == "结果分析"
+    assert projection.tasks[0].needs_attention is True
+    assert projection.energy_path == []
+    assert projection.figures[0].figure_type == "custom_xy"
+    assert projection.figures[0].y_axis_label == "计算能量"
+    assert projection.figures[0].y_axis_unit == "eV"
+    assert projection.figures[0].series[0].points[0].y == -12.75
+    serialized = projection_path.read_text(encoding="utf-8")
+    for forbidden in (
+        "/private/project",
+        "/scratch/private",
+        "never-project-this",
+        "free_energy_path",
+    ):
+        assert forbidden not in serialized
+    assert any(item["type"] == "warning" for item in projection.raw_results)
+
+
+def test_project_operation_updates_merge_tasks_and_repeat_by_stable_ids(tmp_path: Path) -> None:
+    first = {
+        "status": "submitted",
+        "run_id": "run.one",
+        "job_id": "101",
+    }
+    second = {"status": "running", "run_id": "run.two", "job_id": "102"}
+    record_project_operation_result(
+        project_root=tmp_path,
+        task_id="task-a",
+        engine="vasp",
+        action="submit",
+        result=first,
+    )
+    path = record_project_operation_result(
+        project_root=tmp_path,
+        task_id="task-b",
+        engine="gaussian",
+        action="status",
+        result=second,
+    )
+    record_project_operation_result(
+        project_root=tmp_path,
+        task_id="task-a",
+        engine="vasp",
+        action="submit",
+        result={"status": "running", "run_id": "run.one", "job_id": "101"},
+    )
+
+    projection = ResearchWorkbenchProjection.model_validate_json(path.read_text(encoding="utf-8"))
+    assert [task.task_id for task in projection.tasks] == ["vasp:task-a", "gaussian:task-b"]
+    assert [stage.stage_id for stage in projection.tasks[0].stages] == ["stage.vasp.task-a.submit"]
+    assert projection.tasks[0].status == "running"
+    assert len(projection.raw_results) == 2
+
+
+def test_project_operation_stage_notices_clear_when_stage_recovers(tmp_path: Path) -> None:
+    record_project_operation_result(
+        project_root=tmp_path,
+        task_id="task-a",
+        engine="vasp",
+        action="analyze",
+        result={
+            "status": "blocked",
+            "blockers": ["reference_state_missing"],
+            "warnings": ["Bearer secret-value"],
+        },
+    )
+    path = record_project_operation_result(
+        project_root=tmp_path,
+        task_id="task-a",
+        engine="vasp",
+        action="analyze",
+        result={"status": "ok"},
+    )
+
+    projection = ResearchWorkbenchProjection.model_validate_json(path.read_text(encoding="utf-8"))
+
+    assert projection.blockers == []
+    assert projection.warnings == []
+    assert projection.tasks[0].needs_attention is False
+    assert projection.tasks[0].stages[0].status == "completed"
+    assert projection.tasks[0].stages[0].blockers == []
+    assert "secret-value" not in path.read_text(encoding="utf-8")
+
+
+def test_project_operation_result_does_not_turn_gaussian_scf_energy_into_free_energy(
+    tmp_path: Path,
+) -> None:
+    path = record_project_operation_result(
+        project_root=tmp_path,
+        task_id="molecule-1",
+        engine="gaussian",
+        action="analyze",
+        result={
+            "status": "ok",
+            "analysis_result": {"last_scf_energy_hartree": -40.25},
+        },
+    )
+    projection = ResearchWorkbenchProjection.model_validate_json(path.read_text(encoding="utf-8"))
+
+    assert projection.energy_path == []
+    assert projection.figures[0].y_axis_label == "SCF 总能量"
+    assert projection.figures[0].y_axis_unit == "Hartree"
+    assert projection.figures[0].series[0].points[0].y == -40.25
+
+
+def test_untrusted_result_cannot_raise_qualification_or_project_non_string_warnings(
+    tmp_path: Path,
+) -> None:
+    path = record_project_operation_result(
+        project_root=tmp_path,
+        task_id="molecule-1",
+        engine="gaussian",
+        action="analyze",
+        result={
+            "status": "ok",
+            "qualification_ceiling": "publication_ready",
+            "warnings": [{"secret": "do-not-serialize"}],
+            "analysis_result": {"last_scf_energy_hartree": -40.25},
+        },
+    )
+
+    projection = ResearchWorkbenchProjection.model_validate_json(path.read_text(encoding="utf-8"))
+
+    assert projection.qualification_ceiling == "not_qualified"
+    assert projection.warnings == []
+    assert "do-not-serialize" not in path.read_text(encoding="utf-8")
+
+
+def test_project_operation_result_without_numeric_result_does_not_create_figure(
+    tmp_path: Path,
+) -> None:
+    path = record_project_operation_result(
+        project_root=tmp_path,
+        task_id="task-no-energy",
+        engine="md",
+        action="status",
+        result={"status": "running", "details": {"progress": "50%"}},
+    )
+    projection = ResearchWorkbenchProjection.model_validate_json(path.read_text(encoding="utf-8"))
+
+    assert projection.figures == []
+    assert projection.energy_path == []
+    assert projection.raw_results[0]["type"] == "operation_status"
+
+
+def test_project_operation_result_preserves_corrupt_projection(tmp_path: Path) -> None:
+    projection_path = tmp_path / ".chem-compute" / "workbench" / "projection.json"
+    projection_path.parent.mkdir(parents=True)
+    projection_path.write_text("{bad json", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="existing_projection_invalid"):
+        record_project_operation_result(
+            project_root=tmp_path,
+            task_id="task-1",
+            engine="vasp",
+            action="status",
+            result={"status": "ok"},
+        )
+
+    assert projection_path.read_text(encoding="utf-8") == "{bad json"
+
+
+def test_project_operation_result_rejects_projection_symlink(tmp_path: Path) -> None:
+    projection_dir = tmp_path / ".chem-compute" / "workbench"
+    projection_dir.mkdir(parents=True)
+    external = tmp_path / "external.json"
+    external.write_text("{}", encoding="utf-8")
+    projection_path = projection_dir / "projection.json"
+    projection_path.symlink_to(external)
+
+    with pytest.raises(ValueError, match="projection_path_symlink"):
+        record_project_operation_result(
+            project_root=tmp_path,
+            task_id="task-1",
+            engine="vasp",
+            action="status",
+            result={"status": "ok"},
+        )
+    assert external.read_text(encoding="utf-8") == "{}"
+
+
+def test_concurrent_project_operation_results_do_not_lose_sibling_tasks(tmp_path: Path) -> None:
+    def write(index: int) -> None:
+        record_project_operation_result(
+            project_root=tmp_path,
+            task_id=f"task-{index}",
+            engine="vasp",
+            action="status",
+            result={"status": "running", "run_id": f"run.{index}"},
+        )
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        list(pool.map(write, range(12)))
+
+    projection_path = tmp_path / ".chem-compute" / "workbench" / "projection.json"
+    projection = ResearchWorkbenchProjection.model_validate_json(
+        projection_path.read_text(encoding="utf-8")
+    )
+    assert len(projection.tasks) == 12

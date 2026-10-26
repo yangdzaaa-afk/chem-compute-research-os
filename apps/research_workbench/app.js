@@ -3,6 +3,14 @@ const sampleProjection = {
   workspace_id: "workspace.tea-exploration",
   title: "茶展催化反应路径",
   updated_at: "刚刚收到局部结果",
+  projection_state: "demo",
+  stale: false,
+  qualification_ceiling: "demo_only",
+  blockers: [],
+  warnings: ["当前显示的是内置演示数据，不是计算结果。"],
+  next_actions: ["启动本地工作台服务并提供 projection.json 后再查看真实投影。"],
+  evidence_refs: [],
+  authoritative_refs: [],
   tasks: [
     { task_id: "task.path", title: "自由能路径筛选", status: "running", completed: 2, total: 8, needs_attention: false,
       stages: [{ stage_id: "stage.structure", label: "结构准备", status: "completed", completed: 8, total: 8 },
@@ -29,22 +37,103 @@ const sampleProjection = {
       { point_id: "decorated.c", label: "C*", order: 2, relative_energy: null, status: "pending" },
     ] },
   ],
+  figures: [
+    { figure_id: "demo.adsorption", figure_type: "adsorption_energy", chart_type: "bar", title: "不同铜晶面的吸附能比较", x_axis_label: "铜晶面", y_axis_label: "吸附能", y_axis_unit: "eV", data_note: "演示数据，仅用于展示图形样式；不是论文数据或计算结果。", series: [
+      { series_id: "furfural", label: "糠醛吸附", color: "#2856a3", points: [
+        { point_id: "ads-211", x: "Cu(211)", y: -0.84, status: "illustrative" },
+        { point_id: "ads-110", x: "Cu(110)", y: -0.62, status: "illustrative" },
+        { point_id: "ads-100", x: "Cu(100)", y: -0.71, status: "illustrative" },
+        { point_id: "ads-111", x: "Cu(111)", y: -0.53, status: "illustrative" },
+      ] },
+    ] },
+    { figure_id: "demo.activation-barrier", figure_type: "activation_barrier", chart_type: "bar", title: "不同铜晶面上的反应能垒", x_axis_label: "基元反应", y_axis_label: "活化能垒", y_axis_unit: "eV", data_note: "演示数据，仅用于展示图形样式；不是论文数据或计算结果。", series: [
+      { series_id: "cu211", label: "Cu(211)", color: "#2856a3", points: [
+        { point_id: "barrier-211-a", x: "FCHO* → FCHOH*", y: 0.62, status: "illustrative" },
+        { point_id: "barrier-211-b", x: "FCH₂O* → FCH₂OH*", y: 0.91, status: "illustrative" },
+      ] },
+      { series_id: "cu111", label: "Cu(111)", color: "#b24d36", points: [
+        { point_id: "barrier-111-a", x: "FCHO* → FCHOH*", y: 0.78, status: "illustrative" },
+        { point_id: "barrier-111-b", x: "FCH₂O* → FCH₂OH*", y: 1.14, status: "illustrative" },
+      ] },
+      { series_id: "cu100", label: "Cu(100)", color: "#43836b", points: [
+        { point_id: "barrier-100-a", x: "FCHO* → FCHOH*", y: 0.55, status: "illustrative" },
+        { point_id: "barrier-100-b", x: "FCH₂O* → FCH₂OH*", y: 0.83, status: "illustrative" },
+      ] },
+    ] },
+    { figure_id: "demo.rdf", figure_type: "rdf", chart_type: "line", title: "径向分布函数", x_axis_label: "距离 r", x_axis_unit: "nm", y_axis_label: "径向分布函数 g(r)", data_note: "演示数据，仅用于展示图形样式；不是论文数据或轨迹分析结果。", series: [
+      { series_id: "rdf-oo", label: "O–O", color: "#2856a3", points: [
+        { point_id: "oo-0", x: 0.2, y: 0.0, status: "illustrative" }, { point_id: "oo-1", x: 0.3, y: 0.4, status: "illustrative" }, { point_id: "oo-2", x: 0.4, y: 3.8, status: "illustrative" }, { point_id: "oo-3", x: 0.5, y: 1.8, status: "illustrative" }, { point_id: "oo-4", x: 0.7, y: 1.0, status: "illustrative" }, { point_id: "oo-5", x: 1.0, y: 1.0, status: "illustrative" },
+      ] },
+      { series_id: "rdf-oh", label: "O–H", color: "#b24d36", points: [
+        { point_id: "oh-0", x: 0.2, y: 0.0, status: "illustrative" }, { point_id: "oh-1", x: 0.3, y: 0.8, status: "illustrative" }, { point_id: "oh-2", x: 0.4, y: 2.7, status: "illustrative" }, { point_id: "oh-3", x: 0.5, y: 1.4, status: "illustrative" }, { point_id: "oh-4", x: 0.7, y: 1.0, status: "illustrative" }, { point_id: "oh-5", x: 1.0, y: 1.0, status: "illustrative" },
+      ] },
+      { series_id: "rdf-ok", label: "O–K", color: "#43836b", points: [
+        { point_id: "ok-0", x: 0.2, y: 0.0, status: "illustrative" }, { point_id: "ok-1", x: 0.3, y: 0.2, status: "illustrative" }, { point_id: "ok-2", x: 0.4, y: 0.7, status: "illustrative" }, { point_id: "ok-3", x: 0.5, y: 1.5, status: "illustrative" }, { point_id: "ok-4", x: 0.7, y: 1.1, status: "illustrative" }, { point_id: "ok-5", x: 1.0, y: 1.0, status: "illustrative" },
+      ] },
+    ] },
+    { figure_id: "demo.coordination-distance", figure_type: "coordination_number", chart_type: "line", title: "配位数随距离的累积变化", x_axis_label: "距离 r", x_axis_unit: "nm", y_axis_label: "配位数 N(r)", data_note: "演示数据，仅用于展示图形样式；配位数曲线应由相应 MD 分析结果提供。", series: [
+      { series_id: "cn-low", label: "低盐", color: "#2856a3", points: [
+        { point_id: "cnl-0", x: 0.2, y: 0.0, status: "illustrative" }, { point_id: "cnl-1", x: 0.35, y: 0.2, status: "illustrative" }, { point_id: "cnl-2", x: 0.5, y: 1.1, status: "illustrative" }, { point_id: "cnl-3", x: 0.65, y: 1.8, status: "illustrative" }, { point_id: "cnl-4", x: 0.8, y: 2.0, status: "illustrative" },
+      ] },
+      { series_id: "cn-high", label: "高盐", color: "#d28a36", points: [
+        { point_id: "cnh-0", x: 0.2, y: 0.0, status: "illustrative" }, { point_id: "cnh-1", x: 0.35, y: 0.3, status: "illustrative" }, { point_id: "cnh-2", x: 0.5, y: 1.6, status: "illustrative" }, { point_id: "cnh-3", x: 0.65, y: 2.8, status: "illustrative" }, { point_id: "cnh-4", x: 0.8, y: 3.1, status: "illustrative" },
+      ] },
+    ] },
+    { figure_id: "demo.coordination-concentration", figure_type: "concentration_trend", chart_type: "line", title: "配位数随电解质浓度的变化", x_axis_label: "K₂CO₃ 浓度", x_axis_unit: "mol L⁻¹", y_axis_label: "配位数（无量纲）", data_note: "演示数据，仅用于展示图形样式；不是论文数据或计算结果。", series: [
+      { series_id: "cn-vs-c", label: "K⁺ 水合配位数", color: "#2856a3", points: [
+        { point_id: "cnc-0", x: 0, y: 1.8, status: "illustrative" }, { point_id: "cnc-1", x: 1, y: 1.6, status: "illustrative" }, { point_id: "cnc-2", x: 2, y: 1.4, status: "illustrative" }, { point_id: "cnc-3", x: 3, y: 1.2, status: "illustrative" }, { point_id: "cnc-4", x: 4, y: 1.0, status: "illustrative" },
+      ] },
+    ] },
+    { figure_id: "demo.hydrogen-bond-concentration", figure_type: "concentration_trend", chart_type: "line", title: "氢键数量随电解质浓度的变化", x_axis_label: "K₂CO₃ 浓度", x_axis_unit: "mol L⁻¹", y_axis_label: "氢键数量", y_axis_unit: "个", data_note: "演示数据，仅用于展示图形样式；不是论文数据或计算结果。", series: [
+      { series_id: "hydrogen-bonds", label: "统计氢键", color: "#b24d36", points: [
+        { point_id: "hbc-0", x: 0, y: 232, status: "illustrative" }, { point_id: "hbc-1", x: 1, y: 224, status: "illustrative" }, { point_id: "hbc-2", x: 2, y: 211, status: "illustrative" }, { point_id: "hbc-3", x: 3, y: 190, status: "illustrative" }, { point_id: "hbc-4", x: 4, y: 172, status: "illustrative" },
+      ] },
+    ] },
+  ],
   raw_results: [
     { result_id: "result.a", label: "A* 总自由能", type: "free_energy", status: "qualified", value: "0.00 eV", source: "calc.a" },
     { result_id: "result.b", label: "B* 总自由能", type: "free_energy", status: "preliminary", value: "0.40 eV", source: "calc.b" }
   ]
 };
 
+sampleProjection.energy_path.forEach(point => { point.task_ids = ["task.path"]; });
+sampleProjection.energy_series.forEach(series => { series.task_ids = ["task.path"]; });
+sampleProjection.structures.forEach(structure => { structure.task_ids = ["task.path"]; });
+sampleProjection.raw_results.forEach(result => { result.task_ids = ["task.path"]; });
+sampleProjection.figures.forEach(figure => { figure.task_ids = ["task.experiment"]; });
+
 const statusLabels = {
   completed: "已完成", failed: "失败", preliminary: "初步结果", pending: "等待计算",
-  qualified: "已通过检查", running: "进行中", waiting: "等待输入",
+  qualified: "已通过检查", running: "进行中", waiting: "等待输入", submitted: "已提交",
+  collected: "已收回", planned: "已规划", blocked: "受阻", review: "需复核", unknown: "状态未知",
 };
 const state = {
   projection: sampleProjection,
-  selectedTask: sampleProjection.tasks[0].task_id,
+  selectedTask: null,
   selectedStructure: null,
-  expandedTasks: new Set([sampleProjection.tasks[0].task_id]),
+  expandedTasks: new Set(),
+  view: sampleProjection,
+  structureSignature: null,
+  loadSequence: 0,
   dataSource: "示例数据（尚未连接投影）",
+  serviceMode: false,
+};
+
+const emptyProjection = {
+  schema_version: sampleProjection.schema_version,
+  workspace_id: "workspace.unavailable",
+  title: "科研工作区",
+  updated_at: "等待投影",
+  projection_state: "unavailable",
+  stale: true,
+  stale_reason: "投影文件不存在或无法通过 schema 校验。",
+  qualification_ceiling: "not_qualified",
+  blockers: ["workbench_projection_unavailable"],
+  warnings: [],
+  next_actions: ["检查 projection.json 路径和本地工作台服务。"],
+  evidence_refs: [],
+  authoritative_refs: [],
+  tasks: [], structures: [], energy_path: [], energy_series: [], figures: [], raw_results: [],
 };
 
 function byId(id) { return document.getElementById(id); }
@@ -56,6 +145,25 @@ function escapeHtml(value) {
 }
 function statusLabel(status) { return statusLabels[status] || status || "未标注"; }
 
+function projectionStateLabel(stateValue, stale = false) {
+  if (stale) return "投影已过期";
+  return ({ live: "实时投影", stale: "投影已过期", demo: "演示数据", unavailable: "投影不可用", unspecified: "状态未声明" })[stateValue] || "状态未声明";
+}
+
+function renderProjectionNotices() {
+  const projection = state.projection;
+  const notices = [
+    ...(projection.stale_reason ? [`<span class="notice notice-warning">${escapeHtml(projection.stale_reason)}</span>`] : []),
+    ...(projection.blockers || []).map(item => `<span class="notice notice-danger">阻塞：${escapeHtml(item)}</span>`),
+    ...(projection.warnings || []).map(item => `<span class="notice notice-warning">${escapeHtml(item)}</span>`),
+    ...(projection.next_actions || []).map(item => `<span class="notice notice-next">下一步：${escapeHtml(item)}</span>`),
+  ];
+  const host = byId("projection-notices");
+  host.innerHTML = notices.length ? notices.join("") : '<span class="notice notice-ok">投影已加载，当前没有额外提示。</span>';
+  byId("projection-state").textContent = projectionStateLabel(projection.projection_state, projection.stale);
+  byId("qualification-ceiling").textContent = projection.qualification_ceiling || "not_qualified";
+}
+
 function renderTasks() {
   const list = byId("task-list");
   if (!state.projection.tasks.length) {
@@ -64,9 +172,15 @@ function renderTasks() {
   }
   list.innerHTML = state.projection.tasks.map(task => `
     <button class="task-item ${task.task_id === state.selectedTask ? "active" : ""} ${state.expandedTasks.has(task.task_id) ? "expanded" : ""}" data-task="${escapeHtml(task.task_id)}" aria-expanded="${state.expandedTasks.has(task.task_id)}" type="button">
-      <span class="task-line"><strong>${escapeHtml(task.title)}</strong><span>${task.completed}/${task.total}</span></span>
+      <span class="task-line"><strong>${escapeHtml(task.title)}</strong><span>${task.completed}/${task.total}${task.needs_attention ? " · 需关注" : ""}</span></span>
       <span class="task-progress"><i style="width:${percent(task.completed, task.total)}%"></i></span>
-      <span class="stage-list">${task.stages.map(stage => `<span class="stage"><span>${escapeHtml(stage.label)}</span><span>${stage.completed}/${stage.total || "-"}</span></span>`).join("")}</span>
+      <span class="stage-list">${task.stages.map(stage => {
+        const notices = [
+          ...(stage.blockers || []).map(item => `阻塞：${item}`),
+          ...(stage.warnings || []).map(item => `提示：${item}`),
+        ];
+        return `<span class="stage" data-status="${escapeHtml(stage.status)}"><span>${escapeHtml(stage.label)}</span><span class="stage-status">${statusLabel(stage.status)}</span><span>${stage.completed}/${stage.total || "-"}</span>${notices.map(item => `<span class="stage-notice">${escapeHtml(item)}</span>`).join("")}</span>`;
+      }).join("")}</span>
     </button>`).join("");
   list.querySelectorAll(".task-item").forEach(button => {
     button.addEventListener("click", () => {
@@ -74,23 +188,29 @@ function renderTasks() {
       state.expandedTasks.has(button.dataset.task)
         ? state.expandedTasks.delete(button.dataset.task)
         : state.expandedTasks.add(button.dataset.task);
-      renderTasks();
+      render();
     });
   });
 }
 
 function renderEnergyPath() {
-  const series = Array.isArray(state.projection.energy_series) && state.projection.energy_series.length
-    ? state.projection.energy_series
-    : [{ series_id: "default", label: "当前路径", color: "#2856a3", points: state.projection.energy_path }];
+  const series = Array.isArray(state.view.energy_series) && state.view.energy_series.length
+    ? state.view.energy_series
+    : [{ series_id: "default", label: "当前路径", color: "#2856a3", points: state.view.energy_path }];
   const allPoints = series.flatMap(item => item.points);
-  const available = allPoints.filter(point => point.relative_energy !== null);
+  const available = allPoints.filter(point => Number.isFinite(point.relative_energy));
   const orders = [...new Set(allPoints.map(point => point.order))].sort((a, b) => a - b);
   const labels = orders.map(order => allPoints.find(point => point.order === order)?.label || `状态 ${order + 1}`);
   byId("energy-total").textContent = `${available.length} / ${allPoints.length}`;
   byId("energy-badge").textContent = `${series.length} 条路径 · ${available.length} 个状态`;
+  if (!allPoints.length) {
+    if (window.Plotly?.purge) Plotly.purge(byId("energy-chart"));
+    byId("energy-chart").innerHTML = '<p class="empty-state">当前范围还没有自由能数据。</p>';
+    return;
+  }
+  byId("energy-chart").querySelector(".empty-state")?.remove();
   if (!window.Plotly) {
-    byId("energy-chart").innerHTML = '<p class="empty-state">图表库未加载，能量数据仍可在下方结果表查看。</p>';
+    renderFallbackEnergyChart(byId("energy-chart"), series);
     return;
   }
   const chart = byId("energy-chart");
@@ -132,6 +252,7 @@ function renderEnergyPath() {
     traces.push({ x: hitX, y: hitY, customdata: hitRefs, text: hitText, mode: "markers", showlegend: false, marker: { size: 18, color: "rgba(0,0,0,0)" }, hoverinfo: "text" });
   });
   Plotly.react(chart, traces, {
+    uirevision: `${state.projection.workspace_id}:${state.selectedTask || "all"}:energy`,
     margin: { l: 72, r: 26, t: 34, b: 76 }, paper_bgcolor: "#ffffff", plot_bgcolor: "#ffffff",
     font: { family: "Georgia, Times New Roman, serif", color: "#111111", size: 14 }, annotations,
     xaxis: { title: { text: "Reaction coordinate", font: { family: "Georgia, Times New Roman, serif", size: 16 } }, tickvals: orders.map((_, index) => index), ticktext: labels, tickfont: { family: "Georgia, Times New Roman, serif", size: 13 }, showline: true, mirror: true, linewidth: 1.5, linecolor: "#111111", ticks: "outside", tickcolor: "#111111", showgrid: false, zeroline: false },
@@ -145,10 +266,208 @@ function renderEnergyPath() {
   });
 }
 
+const figureTypeLabels = {
+  energy_comparison: "能量对比",
+  adsorption_energy: "吸附能",
+  activation_barrier: "反应能垒",
+  rdf: "径向分布函数",
+  coordination_number: "配位数",
+  concentration_trend: "浓度趋势",
+  custom_xy: "计算结果",
+};
+
+function axisTitle(label, unit) {
+  return unit ? `${label} (${unit})` : label;
+}
+
+function renderFallbackSvg(host, { title, series, chartType, xAxisLabel, yAxisLabel, xAxisUnit, yAxisUnit }) {
+  const width = 720;
+  const height = 300;
+  const margin = { top: 18, right: 20, bottom: 58, left: 68 };
+  const plotWidth = width - margin.left - margin.right;
+  const plotHeight = height - margin.top - margin.bottom;
+  const points = series.flatMap(item => item.points || []).filter(point => Number.isFinite(point.y));
+  if (!points.length) {
+    host.innerHTML = '<p class="empty-state">暂时没有可绘制的数值，结果到达后会自动补入图中。</p>';
+    return;
+  }
+  const allPoints = series.flatMap(item => item.points || []);
+  const xs = allPoints.map(point => point.x).filter(value => value !== null && value !== "" && Number.isFinite(Number(value))).map(Number);
+  const ys = points.map(point => Number(point.y));
+  const numericX = xs.length === allPoints.length;
+  const categories = [...new Set(allPoints.map(point => String(point.x)))];
+  const xMin = numericX ? Math.min(...xs) : 0;
+  const xMax = numericX ? Math.max(...xs, xMin + 1) : Math.max(categories.length - 1, 1);
+  const yMin = Math.min(0, ...ys);
+  const yMax = Math.max(...ys, yMin + 1);
+  const xPosition = value => margin.left + ((numericX ? Number(value) : categories.indexOf(String(value))) - xMin) / (xMax - xMin) * plotWidth;
+  const yPosition = value => margin.top + (yMax - Number(value)) / (yMax - yMin) * plotHeight;
+  const palette = ["#2856a3", "#b24d36", "#43836b", "#8a6c9d", "#d28a36", "#444444"];
+  const ticks = [0, 0.5, 1].map(fraction => yMin + (yMax - yMin) * fraction);
+  const grid = ticks.map(value => `<line x1="${margin.left}" y1="${yPosition(value).toFixed(1)}" x2="${width - margin.right}" y2="${yPosition(value).toFixed(1)}" stroke="#deded8" stroke-width="1"/><text x="${margin.left - 10}" y="${(yPosition(value) + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="#5f5f59">${value.toFixed(2)}</text>`).join("");
+  const traces = series.map((item, seriesIndex) => {
+    const valid = (item.points || []).filter(point => Number.isFinite(point.y));
+    const color = item.color || palette[seriesIndex % palette.length];
+    if (chartType === "bar") {
+      const barWidth = Math.max(10, Math.min(34, plotWidth / Math.max(valid.length * Math.max(series.length, 1) * 1.8, 1)));
+      return valid.map(point => {
+        const x = xPosition(point.x);
+        const offset = (seriesIndex - (series.length - 1) / 2) * barWidth;
+        const y = yPosition(Math.max(0, Number(point.y)));
+        const base = yPosition(Math.min(0, Number(point.y)));
+        return `<rect x="${(x + offset - barWidth / 2).toFixed(1)}" y="${Math.min(y, base).toFixed(1)}" width="${barWidth.toFixed(1)}" height="${Math.abs(base - y).toFixed(1)}" fill="${color}" opacity="0.88"><title>${escapeHtml(point.label || point.x)}: ${escapeHtml(point.y)}</title></rect>`;
+      }).join("");
+    }
+    let connected = false;
+    const path = chartType === "line" ? (item.points || []).map(point => {
+      if (!Number.isFinite(point.y)) { connected = false; return ""; }
+      const command = connected ? "L" : "M";
+      connected = true;
+      return `${command} ${xPosition(point.x).toFixed(1)} ${yPosition(point.y).toFixed(1)}`;
+    }).join(" ") : "";
+    const dots = valid.map(point => `<circle cx="${xPosition(point.x).toFixed(1)}" cy="${yPosition(point.y).toFixed(1)}" r="3.2" fill="${color}"><title>${escapeHtml(point.label || point.x)}: ${escapeHtml(point.y)}</title></circle>`).join("");
+    return `${path ? `<path d="${path}" fill="none" stroke="${color}" stroke-width="2"/>` : ""}${dots}`;
+  }).join("");
+  const xLabels = [...new Set(allPoints.map(point => point.x))].map(value => `<text x="${xPosition(value).toFixed(1)}" y="${height - margin.bottom + 22}" text-anchor="middle" font-size="10" fill="#5f5f59">${escapeHtml(value)}</text>`).join("");
+  const legend = series.map((item, index) => `<text x="${margin.left + index * 140}" y="${height - 8}" font-size="10" fill="${item.color || palette[index % palette.length]}">${escapeHtml(item.label)}</text>`).join("");
+  host.innerHTML = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(title)}" xmlns="http://www.w3.org/2000/svg"><rect width="100%" height="100%" fill="#ffffff"/><text x="${margin.left}" y="14" font-size="11" fill="#5f5f59">${escapeHtml(title)}</text>${grid}<line x1="${margin.left}" y1="${margin.top + plotHeight}" x2="${width - margin.right}" y2="${margin.top + plotHeight}" stroke="#111111" stroke-width="1.2"/><line x1="${margin.left}" y1="${margin.top}" x2="${margin.left}" y2="${margin.top + plotHeight}" stroke="#111111" stroke-width="1.2"/>${traces}${xLabels}<text x="${width / 2}" y="${height - 30}" text-anchor="middle" font-size="11" fill="#111111">${escapeHtml(axisTitle(xAxisLabel, xAxisUnit))}</text><text x="14" y="${height / 2}" text-anchor="middle" font-size="11" fill="#111111" transform="rotate(-90 14 ${height / 2})">${escapeHtml(axisTitle(yAxisLabel, yAxisUnit))}</text>${legend}</svg>`;
+}
+
+function renderFallbackEnergyChart(host, series) {
+  const width = 760;
+  const height = 395;
+  const margin = { top: 22, right: 28, bottom: 76, left: 72 };
+  const points = series.flatMap(item => item.points || []).filter(point => point.relative_energy !== null && point.relative_energy !== undefined);
+  if (!points.length) {
+    host.innerHTML = '<p class="empty-state">等待第一个能量状态到达。</p>';
+    return;
+  }
+  const orders = [...new Set(series.flatMap(item => (item.points || []).map(point => point.order)))].sort((a, b) => a - b);
+  const values = points.map(point => Number(point.relative_energy));
+  const yMin = Math.min(0, ...values);
+  const yMax = Math.max(...values, yMin + 1);
+  const x = index => margin.left + (orders.length <= 1 ? 0 : index / (orders.length - 1)) * (width - margin.left - margin.right);
+  const y = value => margin.top + (yMax - Number(value)) / (yMax - yMin) * (height - margin.top - margin.bottom);
+  const palette = ["#2856a3", "#ed4b9b", "#2a7f62", "#8b5a2b"];
+  const grid = [0, .5, 1].map(fraction => { const value = yMin + (yMax - yMin) * fraction; return `<line x1="${margin.left}" y1="${y(value).toFixed(1)}" x2="${width - margin.right}" y2="${y(value).toFixed(1)}" stroke="#deded8"/><text x="${margin.left - 10}" y="${(y(value) + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="#5f5f59">${value.toFixed(2)}</text>`; }).join("");
+  const traces = series.map((item, seriesIndex) => { const byOrder = new Map((item.points || []).map(point => [point.order, point])); const color = item.color || palette[seriesIndex % palette.length]; const parts = []; orders.forEach((order, index) => { const point = byOrder.get(order); const next = byOrder.get(orders[index + 1]); if (point?.relative_energy !== null && point?.relative_energy !== undefined) { parts.push(`<line x1="${(x(index) - 18).toFixed(1)}" y1="${y(point.relative_energy).toFixed(1)}" x2="${(x(index) + 18).toFixed(1)}" y2="${y(point.relative_energy).toFixed(1)}" stroke="${color}" stroke-width="3"/><circle cx="${x(index).toFixed(1)}" cy="${y(point.relative_energy).toFixed(1)}" r="4" fill="${color}"/><text x="${x(index).toFixed(1)}" y="${(y(point.relative_energy) - 12).toFixed(1)}" text-anchor="middle" font-size="11" fill="${color}">${escapeHtml(point.label || "")}</text>`); } if (point?.relative_energy !== null && point?.relative_energy !== undefined && next?.relative_energy !== null && next?.relative_energy !== undefined) parts.push(`<line x1="${(x(index) + 18).toFixed(1)}" y1="${y(point.relative_energy).toFixed(1)}" x2="${(x(index + 1) - 18).toFixed(1)}" y2="${y(next.relative_energy).toFixed(1)}" stroke="${color}" stroke-width="1.8" stroke-dasharray="3 3"/>`); }); return parts.join(""); }).join("");
+  const labelsMarkup = orders.map((order, index) => `<text x="${x(index).toFixed(1)}" y="${height - margin.bottom + 24}" text-anchor="middle" font-size="11" fill="#5f5f59">${escapeHtml(series.flatMap(item => item.points || []).find(point => point.order === order)?.label || `状态 ${index + 1}`)}</text>`).join("");
+  const legend = series.map((item, index) => `<text x="${margin.left + index * 130}" y="${height - 14}" font-size="11" fill="${item.color || palette[index % palette.length]}">${escapeHtml(item.label)}</text>`).join("");
+  host.innerHTML = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="自由能台阶图" xmlns="http://www.w3.org/2000/svg"><rect width="100%" height="100%" fill="#ffffff"/>${grid}<line x1="${margin.left}" y1="${margin.top}" x2="${margin.left}" y2="${height - margin.bottom}" stroke="#111111"/><line x1="${margin.left}" y1="${height - margin.bottom}" x2="${width - margin.right}" y2="${height - margin.bottom}" stroke="#111111"/>${traces}${labelsMarkup}<text x="${width / 2}" y="${height - 38}" text-anchor="middle" font-size="12" fill="#111111">Reaction coordinate</text><text x="16" y="${height / 2}" text-anchor="middle" font-size="12" fill="#111111" transform="rotate(-90 16 ${height / 2})">Free energy (eV)</text>${legend}</svg>`;
+}
+
+function renderScientificFigures() {
+  const figures = state.view.figures || [];
+  const gallery = byId("figure-gallery");
+  byId("figure-total").textContent = figures.length;
+  if (!figures.length) {
+    gallery.innerHTML = '<p class="empty-state">还没有其他计算图。结果数据到达后会按图形类型自动展示。</p>';
+    return;
+  }
+  gallery.querySelector(".empty-state")?.remove();
+  const wanted = new Set(figures.map(figure => figure.figure_id));
+  const cards = new Map([...gallery.querySelectorAll("[data-figure]")].map(card => [card.dataset.figure, card]));
+  for (const [id, card] of cards) {
+    if (!wanted.has(id)) {
+      if (window.Plotly?.purge) Plotly.purge(card.querySelector(".figure-chart"));
+      card.remove();
+    }
+  }
+  for (const figure of figures) {
+    let card = cards.get(figure.figure_id);
+    if (!card) {
+      card = document.createElement("figure");
+      card.className = "scientific-figure";
+      card.dataset.figure = figure.figure_id;
+      card.innerHTML = `<header class="scientific-figure-heading"><div><p class="figure-kicker"></p><h3></h3></div><span class="badge"></span></header><div class="figure-chart" role="img"></div><figcaption></figcaption>`;
+      card.querySelector(".figure-chart").id = `figure-${figure.figure_id}`;
+    }
+    card.querySelector(".figure-kicker").textContent = figureTypeLabels[figure.figure_type] || "计算结果";
+    card.querySelector("h3").textContent = figure.title;
+    card.querySelector(".badge").textContent = `${figure.series.length} 组数据`;
+    card.querySelector(".figure-chart").setAttribute("aria-label", figure.title);
+    card.querySelector("figcaption").innerHTML = `${escapeHtml(figure.data_note || "")}${figure.source_ref ? ` · 图源 ${escapeHtml(figure.source_ref.ref_id)}` : ""}<span class="figure-point-source"></span>`;
+    gallery.appendChild(card);
+  }
+
+  if (!window.Plotly) {
+    figures.forEach(figure => renderFallbackSvg(byId(`figure-${figure.figure_id}`), {
+      title: figure.title,
+      series: figure.series,
+      chartType: figure.chart_type,
+      xAxisLabel: figure.x_axis_label,
+      xAxisUnit: figure.x_axis_unit,
+      yAxisLabel: figure.y_axis_label,
+      yAxisUnit: figure.y_axis_unit,
+    }));
+    return;
+  }
+  const palette = ["#2856a3", "#b24d36", "#43836b", "#8a6c9d", "#d28a36", "#444444"];
+  figures.forEach(figure => {
+    const chart = byId(`figure-${figure.figure_id}`);
+    const traces = figure.series.map((series, index) => {
+      const color = series.color || palette[index % palette.length];
+      const customdata = series.points.map(point => [point.status || "未标注", point.source_ref?.ref_id || ""]);
+      const common = {
+        uid: series.series_id,
+        x: series.points.map(point => point.x),
+        y: series.points.map(point => point.y),
+        customdata,
+        text: series.points.map(point => point.label || ""),
+        name: series.label,
+        marker: { color, size: 7, line: { color: "#ffffff", width: 0.8 } },
+        hovertemplate: "%{text}<br>x: %{x}<br>y: %{y}<br>状态: %{customdata[0]}<br>来源: %{customdata[1]}<extra>%{fullData.name}</extra>",
+      };
+      if (figure.chart_type === "bar") return { ...common, type: "bar", marker: { ...common.marker, color } };
+      return {
+        ...common,
+        type: "scatter",
+        mode: figure.chart_type === "line" ? "lines+markers" : "markers",
+        connectgaps: false,
+        line: { color, width: 1.8 },
+      };
+    });
+    Plotly.react(chart, traces, {
+      autosize: true,
+      uirevision: `${state.projection.workspace_id}:${state.selectedTask || "all"}:${figure.figure_id}`,
+      margin: { l: 62, r: 16, t: 12, b: 62 },
+      paper_bgcolor: "#ffffff",
+      plot_bgcolor: "#ffffff",
+      font: { family: "Georgia, Times New Roman, serif", color: "#111111", size: 12 },
+      barmode: figure.chart_type === "bar" ? "group" : undefined,
+      xaxis: {
+        title: { text: axisTitle(figure.x_axis_label, figure.x_axis_unit), standoff: 10 },
+        showline: true, mirror: true, linewidth: 1.2, linecolor: "#111111", ticks: "outside", tickcolor: "#111111",
+        showgrid: false, zeroline: false, automargin: true,
+      },
+      yaxis: {
+        title: { text: axisTitle(figure.y_axis_label, figure.y_axis_unit), standoff: 8 },
+        showline: true, mirror: true, linewidth: 1.2, linecolor: "#111111", ticks: "outside", tickcolor: "#111111",
+        showgrid: false, zeroline: false, automargin: true,
+      },
+      legend: { orientation: "h", x: 0, y: -0.32, font: { family: "Georgia, Times New Roman, serif", size: 11 }, bgcolor: "rgba(255,255,255,0)" },
+      hoverlabel: { font: { family: "Arial, Helvetica, sans-serif", size: 11 } },
+    }, {
+      responsive: true,
+      displaylogo: false,
+      toImageButtonOptions: { format: "svg", filename: `chem-compute-${figure.figure_type}` },
+    });
+    if (chart.removeAllListeners) chart.removeAllListeners("plotly_click");
+    chart.on("plotly_click", event => {
+      const point = event.points[0];
+      const sourceId = point?.customdata?.[1];
+      const sourceElement = chart.closest(".scientific-figure")?.querySelector(".figure-point-source");
+      if (sourceElement && sourceId) sourceElement.textContent = ` · 选中来源 ${sourceId}`;
+    });
+  });
+}
+
 function selectStructure(structureId) {
-  const structure = state.projection.structures.find(item => item.structure_id === structureId);
+  const structure = state.view.structures.find(item => item.structure_id === structureId);
   const viewerHost = byId("structure-viewer");
   if (!structure) {
+    state.selectedStructure = null;
+    state.structureSignature = null;
     byId("structure-label").textContent = "结构未到达";
     byId("structure-meta").textContent = "该结果已有能量，但结构文件尚未进入工作区。";
     viewerHost.replaceChildren();
@@ -157,6 +476,9 @@ function selectStructure(structureId) {
   state.selectedStructure = structureId;
   byId("structure-label").textContent = structure.label;
   byId("structure-meta").textContent = `${structure.format.toUpperCase()} · ${structure.structure_id} · 点击结果可回溯来源`;
+  const signature = JSON.stringify([structure.structure_id, structure.format, structure.data]);
+  if (signature === state.structureSignature) return;
+  state.structureSignature = signature;
   viewerHost.replaceChildren();
   if (!window.$3Dmol) {
     viewerHost.textContent = "结构查看器未加载，原始结构数据仍保留在投影中。";
@@ -170,45 +492,96 @@ function selectStructure(structureId) {
 }
 
 function renderResults() {
-  const results = state.projection.raw_results;
-  const structureByCalculation = new Map(state.projection.energy_series?.flatMap(series => series.points) .filter(point => point.calculation_ref && point.structure_ref).map(point => [point.calculation_ref.ref_id, point.structure_ref.ref_id]) || []);
+  const results = state.view.raw_results;
+  const structureByCalculation = new Map(state.view.energy_series?.flatMap(series => series.points) .filter(point => point.calculation_ref && point.structure_ref).map(point => [point.calculation_ref.ref_id, point.structure_ref.ref_id]) || []);
   byId("result-table").innerHTML = results.length
     ? results.map(result => `<tr class="result-row" data-structure="${escapeHtml(structureByCalculation.get(result.source) || "")}"><td>${escapeHtml(result.label)}</td><td>${escapeHtml(result.type)}</td><td class="state-${escapeHtml(result.status)}">${escapeHtml(statusLabel(result.status))}</td><td>${escapeHtml(result.value ?? "等待")}</td><td>${escapeHtml(result.source)}</td></tr>`).join("")
     : '<tr><td colspan="5" class="empty-state">暂时没有结果，后续结果到达后会增量显示。</td></tr>';
-  byId("result-table").querySelectorAll("tr[data-structure]").forEach(row => row.addEventListener("click", () => selectStructure(row.dataset.structure)));
+  byId("result-table").querySelectorAll("tr[data-structure]").forEach(row => row.addEventListener("click", () => row.dataset.structure && selectStructure(row.dataset.structure)));
 }
 
 function render() {
   const projection = state.projection;
+  state.view = WorkbenchTaskScope.selectProjection(projection, state.selectedTask);
+  const task = projection.tasks.find(item => item.task_id === state.selectedTask);
+  byId("view-scope").textContent = task ? task.title : "全部任务";
+  byId("all-tasks").setAttribute("aria-pressed", String(!state.selectedTask));
+  const unassigned = WorkbenchTaskScope.unassignedCount(projection);
+  byId("scope-note").textContent = unassigned ? `有 ${unassigned} 项数据尚未归属任务，仅在“全部任务”中显示。` : "图、结果和结构随任务一起切换。";
   byId("workspace-title").textContent = projection.title;
   byId("updated-at").textContent = projection.updated_at || "已更新";
   byId("data-source").textContent = state.dataSource;
+  byId("projection-state").textContent = projectionStateLabel(projection.projection_state, projection.stale);
   byId("active-count").textContent = projection.tasks.filter(task => task.status === "running").length;
   byId("attention-count").textContent = projection.tasks.filter(task => task.needs_attention).length;
   byId("task-total").textContent = projection.tasks.length;
-  byId("result-total").textContent = projection.raw_results.length;
+  byId("result-total").textContent = state.view.raw_results.length;
+  renderProjectionNotices();
   renderTasks();
   renderEnergyPath();
+  renderScientificFigures();
   renderResults();
+  if (!state.view.structures.some(item => item.structure_id === state.selectedStructure)) {
+    state.selectedStructure = state.view.structures[0]?.structure_id || null;
+    state.structureSignature = null;
+  }
   if (state.selectedStructure) selectStructure(state.selectedStructure);
+  else {
+    byId("structure-label").textContent = "尚无结构";
+    byId("structure-meta").textContent = "当前任务范围还没有可查看的结构。";
+    byId("structure-viewer").replaceChildren();
+    state.structureSignature = null;
+  }
 }
+
+byId("all-tasks").addEventListener("click", () => { state.selectedTask = null; render(); });
 
 byId("show-results").addEventListener("click", () => byId("result-table").closest(".results-panel").scrollIntoView({ behavior: "smooth" }));
 
-async function loadProjection() {
+async function loadProjection({ serviceMode = state.serviceMode } = {}) {
+  const sequence = ++state.loadSequence;
   try {
     const response = await fetch("./projection.json", { cache: "no-store" });
     if (!response.ok) throw new Error(`projection.json: ${response.status}`);
     const projection = await response.json();
     if (projection?.schema_version !== sampleProjection.schema_version) throw new Error("unsupported projection schema");
+    if (sequence !== state.loadSequence) return;
+    Object.assign(state, WorkbenchTaskScope.reconcileSelection(state, projection));
     state.projection = projection;
-    state.selectedTask = projection.tasks[0]?.task_id || null;
-    state.expandedTasks = new Set(state.selectedTask ? [state.selectedTask] : []);
-    state.dataSource = "同目录 projection.json";
+    state.dataSource = serviceMode ? "本地只读工作台服务" : "同目录 projection.json";
+    state.serviceMode = serviceMode;
   } catch (error) {
-    console.info("Using embedded workbench fixture", error.message);
+    if (sequence !== state.loadSequence) return;
+    if (serviceMode) {
+      state.projection = emptyProjection;
+      state.dataSource = "工作台服务已连接，但没有可用投影";
+      state.serviceMode = true;
+    } else {
+      console.info("Using embedded workbench fixture", error.message);
+    }
   }
   render();
 }
 
-loadProjection();
+async function connectWorkbench() {
+  try {
+    const health = await fetch("./health", { cache: "no-store" });
+    if (health.ok) {
+      state.serviceMode = true;
+      await loadProjection({ serviceMode: true });
+      const events = new EventSource("./events");
+      events.addEventListener("projection.updated", () => loadProjection({ serviceMode: true }));
+      events.onerror = () => {
+        state.dataSource = "本地只读工作台服务连接中断";
+        state.projection = { ...state.projection, stale: true, stale_reason: "连接中断；当前保留上次收到的数据，等待重新连接。" };
+        render();
+      };
+      return;
+    }
+  } catch (error) {
+    console.info("Workbench service unavailable", error.message);
+  }
+  await loadProjection({ serviceMode: false });
+}
+
+connectWorkbench();

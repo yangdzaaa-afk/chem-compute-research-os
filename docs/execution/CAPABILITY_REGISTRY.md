@@ -1,5 +1,53 @@
 # Capability Registry
 
+## 工作台任务范围与稳定刷新 / TASK-0282 / 2026-10-26
+
+任务选择共同筛选科研图、结果和结构，兼容历史未归属数据；项目适配器按稳定任务身份分开绝对能量观察。局部结果更新保留当前任务、展开项、图形交互和未变结构视角，断连明确标记保留数据已过期。基础 SVG 支持分类轴对齐、缺失点留空和断线。
+
+Status: `integration_validated`; promotion level: `candidate`; closure: `L3 fixture_replay_validated`。TEST-0879 包含实际临时服务和合成数据的浏览器点击/截图及源码测试。它只证明展示行为；不证明跨任务科学可比性、实时调度状态正确、真实专用曲线已接通、离线 Plotly 交互、科研结论或生产部署。
+
+## Research Workbench Projection Runtime / TASK-0266 / 2026-10-25
+
+`capability.ops.research_workbench_projection_runtime` provides a validated,
+loopback-only read-only projection service for `/health`, `/projection.json`, `/events`,
+and explicitly confined workbench static files. The projection model exposes stale state,
+blockers, warnings, evidence/authoritative refs, next actions, and a qualification
+ceiling; the browser refreshes when the selected file changes and labels missing service
+data instead of presenting it as live science. Status: `fixture_validated`; promotion
+level: `candidate`; closure: `L2 contract_validated`. The service is not authoritative
+state, an engine runner, an offline daemon, a production web server, or a scientific
+claim/release surface. TEST-0871 covers local schema, path, event, and frontend contract
+behavior only.
+
+## Project Result Projection / TASK-0267 / 2026-10-25
+
+`capability.ops.workbench_result_projection` connects the existing project facade
+operation result to the selected project-local workbench projection. It merges task,
+stage, blocker, warning, source-reference, result-row and explicitly typed numeric
+observations by stable IDs; protects malformed or symlinked projection locations; writes
+atomically under a local lock; and leaves the original operation response unchanged when
+projection writing fails. The frontend shows Chinese stage status and stage-specific
+notices while reusing the existing Plotly figure templates. Status: `integration_validated`;
+promotion level: `candidate`; closure: `L3 fixture_replay_validated`. This is a local,
+non-authoritative presentation projection. It does not provide durable authority,
+offline execution, engine-specific scientific analysis, qualification, claim release,
+publication readiness or production deployment. TEST-0872 is temporary-project evidence
+only.
+
+## Extensible Figure Capability Registry / TASK-0272 / 2026-10-26
+
+`capability.ops.workbench_figure_capabilities` provides a versioned registry for
+energy profiles, adsorption/barrier comparisons, convergence, DOS/band,
+phonon, RDF/coordination, MD time series, ML parity, spectra and custom XY
+figures. `WorkbenchFigure` accepts future string identifiers, retains error
+bounds and data status, and the local runtime exposes `/figure-capabilities`.
+When Plotly is unavailable, the browser keeps the existing figure cards and
+draws basic line/bar and free-energy figures with native SVG. Status:
+`integration_validated`; promotion level: `candidate`; closure:
+`L3 fixture_replay_validated`. The fallback is a presentation renderer only;
+it does not calculate uncertainty, qualify results, provide interactive Plotly
+controls, or establish a production visualization service.
+
 ## 日常自动化使用边界 / TASK-0259--0261 / 2026-10-21
 
 源码日常入口现支持同许可/运行环境的独立目录原生 Slurm 数组、有期限的会话外阶段推进，以及固定晶胞普通自旋方法的 WAVECAR/CHGCAR 电子续算。TEST-0867 的隔离集群实算覆盖数组、后台 static → frequency 提交、三种电子检查点读取和收敛，以及丢失回执后的精确子项对账。工作进程依赖宿主机开机联网和有效项目许可，不是远端系统服务。SOC、非共线、DFT+U、meta-GGA、变晶胞专用续算不在该路径内。零频工程模型未通过热化学验收；这些证据只扩展工程使用边界，不更改任何科学能力的晋升级别或历史晋升要求。

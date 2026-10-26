@@ -1,5 +1,44 @@
 # OSS Reuse Ledger
 
+TASK-0282 (2026-10-26): searched `site:plotly.com/javascript uirevision Plotly.react preserve interaction` and read official https://plotly.com/javascript/uirevision/ and https://plotly.com/javascript/plotlyjs-function-reference/ . Reuse the existing Plotly.js (MIT), 3Dmol.js (BSD), Pydantic and native Array/DOM APIs for project-specific task ownership and filtered views. Plotly.react plus stable DOM/uirevision is the supported interaction-preservation path. No new chart renderer, copied code, dependency, legacy inspection, or external framework. React/Dash/Panel would duplicate the current single-page projection presentation and do not solve missing ownership semantics. Tests exercise shared-point filtering, unbound legacy compatibility, task refresh/deletion, adapter identity and actual browser navigation. Task scope is presentation metadata only, not scientific comparability or authorization.
+
+TASK-0272 (2026-10-26): compared the existing Plotly/3Dmol browser renderers, native SVG, D3, Vega-Lite, and Apache ECharts for the extensible scientific figure registry and offline workbench fallback. Selected the existing Plotly renderer as the enhanced path and a small browser-native SVG renderer as the zero-dependency fallback. D3, Vega-Lite, and ECharts were rejected for this slice because they would add another plotting runtime without improving the current read-only projection contract; no external code was copied and no new dependency or CDN was added. The fallback uses standard DOM/SVG APIs and keeps the project-owned figure schema, provenance labels, missing-value semantics, and export boundary. Owner package: `chem_compute_ops` and `apps/research_workbench`. Validation: Node syntax check, focused workbench projection/runtime tests, campaign/router continuation tests, Ruff, and diff check. Remaining risk: the fallback is a basic renderer and does not replace Plotly's interactive zoom, hover, or export features.
+
+
+TASK-0267 (2026-10-25): checked the existing Pydantic projection contracts, Python
+standard-library `tempfile`, `os.replace`, `fcntl`/`msvcrt` locking and `hashlib` behavior,
+and the already adopted Plotly.js workbench renderer. Reused those existing contracts and
+standard-library primitives for project-local atomic projection writes, concurrent merge,
+sanitization and incremental frontend updates. No new plotting, locking, persistence,
+workflow or web-server dependency was justified; no code was copied or vendored and no
+MCP was installed or registered. Remaining risk: the projection is non-authoritative and
+local; durable multi-process state, production operations and scientific qualification stay
+outside this slice.
+
+TASK-0266 (2026-10-25): reviewed Python's standard-library `http.server`,
+`ThreadingHTTPServer`, request-path parsing, and server-sent event framing for a
+local projection endpoint. Selected the standard library with an explicit
+`127.0.0.1` loopback bind, schema validation, confined projection path, and
+bounded connection handling. Rejected adding a web framework or event-bus
+dependency because this slice is a local read-only development workbench, not a
+public production server; Python's documentation warns that `http.server` is
+not recommended for production use. No code was copied and no new dependency is
+introduced. Reference: https://docs.python.org/3/library/http.server.html.
+| 2026-10-25 | TASK-0268 | Project daily-task durable authority | Python `sqlite3`/SQLite official persistence semantics; existing Chem Compute `DurableStateKey`/`DurableStateWriteRequest` and `SqliteDurableStateStore`; AiiDA and FireWorks provenance/restart concepts; PostgreSQL/Redis shared-state profiles | Reuse the existing Chem Compute durable-state contract and SQLite adapter. Use Python/SQLite only through that adapter; use AiiDA/FireWorks as behavior references, not dependencies. Do not add a second workflow engine, shared database migration, queue service, or copied code. | existing internal durable-state adapter / official standard-library behavior reference | Python standard library is PSF-2.0; SQLite is public-domain software; no external code copied, no dependency added, no legacy package imported. AiiDA/FireWorks rejected because they would introduce an additional orchestration architecture and are outside this local authority slice; PostgreSQL/Redis deferred to shared-production infrastructure work. | `tools/mcp`, `chem_compute_ops`, `chem_compute_core` | none | focused project-task authority tests; existing durable-state tests; Ruff/format/compile; repository contracts; diff check | Local SQLite authority proves restart-safe task state only. It does not prove shared-production HA, remote scheduler success, scientific qualification, claim release, or background execution. |
+| 2026-10-25 | TASK-0269 | Daily bounded single-input GROMACS submit admission | Existing Chem Compute `ExecutionMode`, project facade, GROMACS bounded plan, and operation-level path/resource checks; official Slurm/GROMACS command semantics; AiiDA/FireWorks concepts only as rejected workflow-engine references | Reuse the existing internal execution-mode and GROMACS bounded validation path. Remove only the duplicate user-facing lease/ticket detour for the explicitly bounded daily mode; keep controlled mode on the existing authorization chain. No external dependency, scheduler adapter, or copied code. | existing internal policy/engine reuse; official behavior reference | No code copied or vendored, no dependency or lockfile change, no legacy package imported. AiiDA/FireWorks rejected because this is a narrow policy-boundary repair, not a new workflow engine. | `tools/mcp` | none | focused router regression, MD engine bounded-plan tests, Ruff/format/compile, repository contracts, diff check | Daily-mode admission remains engineering execution only; it does not establish MD sampling, trajectory statistics, scientific qualification, claim release, or production promotion. |
+
+TASK-0265 (2026-10-25): reviewed Plotly.js official documentation for scatter/bar
+traces, responsive layouts, and SVG export, plus the existing Pydantic workbench
+projection models. Reused the Plotly.js browser library already loaded by the
+workbench and the existing Pydantic contracts; added only a narrow project-owned
+render/merge layer for stable figure/series/point IDs, source refs, and incremental
+updates. SciencePlots and ACS figure-composition guidance were behavior references,
+not runtime dependencies. No code was copied or vendored, no dependency or lockfile
+change was made, and no MCP was installed or registered. Tests: projection `5 passed`,
+touched Ruff/format/compile, JavaScript syntax, and browser render/export/responsive
+checks. Remaining risk: fixtures are presentation examples; live engine adapters and
+scientific claim release remain outside this task.
+
 TASK-0279 (2026-10-26): searched `OVITO 3.15 macOS Intel Python pip x86_64` and checked upstream PyPI release JSON for 3.15.5 and 3.11.3 plus official OVITO installation documentation (https://www.ovito.org/docs/current/python/introduction/installation.html ; https://pypi.org/pypi/ovito/3.11.3/json). 3.15.5 has no Intel Mac wheel; 3.11.3 provides cp311/cp312 Intel Mac wheels. Conda-forge 3.15.5 Intel package was also checked: it is a desktop build without a Python dependency, not a drop-in Python-module runtime. Selected the existing OVITO/Tachyon subprocess adapter with an explicitly separate 3.11.3 profile, retaining 3.15.5 default, and the existing PyVista 0.48.4/VTK 9.6.2 adapter. No custom renderer or source copying; existing separately executed OVITO license boundary retained, no new linked production framework or legacy inspection. No claims of identical pixels across versions; each actual configured backend must pass existing integrity, coverage, repeatability and consensus checks.
 
 TASK-0280 (2026-10-26): reused existing interpreter manifest, exact package-version probe and pathlib/os normalization. The actual render diagnosis established that Path.resolve follows the venv executable symlink into its base interpreter; preserving the launch path and resolving only its parent retains pyvenv.cfg lookup and separates different environments. No new identity framework, trust bypass, dependency, copied code, legacy inspection or scientific default. Regression uses two real symlinks to the same base Python and rejects the other environment before probing it; actual rendering remains the integration check.

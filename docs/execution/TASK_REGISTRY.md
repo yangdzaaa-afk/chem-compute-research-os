@@ -1,5 +1,80 @@
 # Task Registry
 
+## TASK-0282 工作台任务归属与稳定刷新
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0282 | 让侧栏任务筛选图形、结果和结构；明确未归属数据并在增量刷新时保留选择和图形交互 | codex | completed | L2_capability_slice | readiness/TASK-0282.md; TEST-0879; docs/09_DATA_PLATFORM_CONTRACT.md; projection/runtime tests; Node scope tests; browser interaction/screenshots; Ruff/compile/contracts/diff |
+
+- scope: additive task ownership fields and reusable presentation filtering; no task execution, scientific default or qualification change.
+- completion_standard: separate task results do not mix; shared figures filter at point/series level; old unbound data remains accessible; refresh retains valid selections; browser verifies actual page.
+
+## TASK-0272 可扩展科研图能力与离线工作台
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0272 | 建立可查询科研图能力注册表，并在图形 CDN 不可用时使用原生 SVG 降级展示 | codex | completed | L2_capability_slice | readiness/TASK-0272.md; TEST-0880; TEST-0879; docs/09_DATA_PLATFORM_CONTRACT.md; workbench projection/runtime tests; node syntax; repository contracts; git diff --check |
+
+- requested_change: 去除 figure_type 固定集合对扩展的阻碍；增加误差和数据状态字段；前端离线仍显示基础图形。
+- affected_packages: chem_compute_ops; apps/research_workbench.
+- dependency_gate: pass for current projection and loopback runtime.
+- completion_standard: versioned registry endpoint, extensible projection types, SVG fallback, backward compatibility.
+- boundary: no scientific qualification, claim release, remote mutation, or MCP installation.
+
+## TASK-0267 真实项目结果自动回接科研工作台
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0267 | 将项目操作返回的任务状态、阻塞/警告和明确结果值安全合并到项目级工作台投影，并在前端展示每步状态与有明确物理量语义的数据 | codex | completed | L2_capability_slice | `readiness/TASK-0267.md`; focused workbench projection and project-task continuation tests; touched Ruff/format/compile; JavaScript syntax; repository contracts; `git diff --check` |
+
+- requested_change: 统一把真实 project facade 操作结果写入 `<project_root>/.chem-compute/workbench/projection.json`，支持多任务增量合并、结果来源引用、固定字段白名单、原子写入和并发保护；写入失败不能改变原操作结果。
+- affected_packages: `chem_compute_ops`; `tools/mcp`; `apps/research_workbench`。
+- dependency_gate: pass for existing Pydantic projection models, project facade result contract, standard-library JSON/filesystem primitives and loopback reader; no new runtime dependency.
+- closure_gate: before = project operations save task events while the workbench reads a separately prepared projection; after = each operation updates the project-local read-only projection and the existing workbench service exposes the new task/result without generated page code.
+- mock_dry_run_debt_gate: temporary-directory source-backed handler tests only; no real compute, scheduler mutation, scientific qualification or claim release.
+- mainline_eligibility: eligible because it connects existing project operations to the current user-facing workbench and reduces the live-result closure path.
+- allowed_action_mode: `implementation_allowed`。
+- capability_promotion_target: `capability.ops.workbench_result_projection`; candidate/local integration evidence only, no production promotion.
+- boundary: projection is non-authoritative; never store credentials, tickets, full MCP responses, raw input/output paths or infer scientific quantities. Total/SCF energies remain explicitly labelled and never become free-energy steps without free-energy evidence and reference-state provenance.
+- completion_standard: prepare/status/submit/collect/analyze and blocked outcomes produce stable task/stage updates; repeated calls merge rather than overwrite sibling tasks; explicit numeric analysis values create correctly labelled point figures; corrupt or symlinked projection files are preserved and reported; frontend shows operation status and updates in the existing reusable page.
+- verification: projection adapter tests, project task wrapper integration tests, Ruff/format/compile, `node --check apps/research_workbench/app.js`, `tools/verify_repo_contracts.py`, and `git diff --check`。
+
+## TASK-0266 自动科研入口与实时只读工作台闭环
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0266 | 让常见科研问题在没有用户手写步骤时生成保守的内部项目工具链，并让本地工作台通过只读投影服务实时显示任务、部分结果、可信度和资格上限 | codex | completed | L2_capability_slice | `readiness/TASK-0266.md`; focused campaign/ops tests; touched Ruff/format/compile; JavaScript syntax; `git diff --check` |
+
+- requested_change: 用户提供科研问题、表征、材料和资源范围后，由程序形成可检查的内部步骤；工作台读取持久化投影并在结果增量到达时刷新，明确区分演示数据、真实投影、过期投影和科学资格。
+- affected_packages: `chem_compute_campaign`; `chem_compute_ops`; `apps/research_workbench`。
+- dependency_gate: pass for existing project facade, task event files, Pydantic projection models, Plotly/3Dmol renderers and Python standard library HTTP server; no new runtime dependency.
+- closure_gate: default internal plan generation; loopback-only read-only projection endpoints with schema validation, path confinement and update events; frontend refresh and visible qualification state.
+- mock_dry_run_debt_gate: local fixture and source-backed HTTP tests only; no remote write, real compute, scientific qualification or claim release.
+- mainline_eligibility: eligible as a daily usability and observability slice; not a scientific authority or offline background service.
+- allowed_action_mode: `implementation_allowed`。
+- capability_promotion_target: candidate local autonomous-entry and workbench-observability capabilities; no production promotion.
+- boundary: the workbench never executes engines or writes authoritative state; automatic plans may prepare/inspect but do not invent missing scientific parameters or silently submit a job; ambiguous questions and missing materials remain blocked.
+- completion_standard: recognized questions with supplied materials receive deterministic per-material `prepare -> status` steps; ambiguous questions and missing materials remain blocked; loopback service validates and serves only the selected projection; file changes emit SSE events; frontend exposes projection state, stale reason, blockers, warnings, evidence refs, authoritative refs, and qualification ceiling.
+- verification: TEST-0871; focused campaign/ops `24 passed`, MCP route regression `3 passed`, touched Ruff/format/compile, repository contracts, JavaScript syntax, and diff check.
+
+## TASK-0265 计算化学期刊式图形扩展
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0265 | 根据本地文献样例扩展工作台对 DFT 能量对比及 MD 径向/配位/浓度结果的固定图形展示 | codex | completed | L2_capability_slice | `readiness/TASK-0265.md`; projection tests, touched Ruff/format, JavaScript syntax, browser screenshots/interactions/narrow layout, `git diff --check` |
+
+- requested_change: 用已有可复用前端展示计算化学文献中的 DFT 吸附能/能垒比较图和 MD RDF、配位数、浓度趋势图；保持期刊科研作图风格及增量数据更新。
+- affected_packages: `chem_compute_ops`; `apps/research_workbench`。
+- dependency_gate: pass for existing Plotly.js and Pydantic projection; no new chart package or copied code needed.
+- closure_gate: stable figure/series/point projection -> incremental merge -> fixed responsive scientific renderer; live calculation adapters remain out of scope.
+- mock_debt_gate: browser fixtures only; all added example numbers must be visibly identified as illustrative, not paper or calculation results.
+- mainline_eligibility: eligible as a direct extension of the existing workbench figure slice.
+- allowed_action_mode: `implementation_allowed`。
+- capability_promotion_target: candidate local presentation capability only; no scientific-result qualification or promotion.
+- completion_standard: supports categorical DFT energy/barrier comparisons and unit-labelled MD line plots for g(r), coordination-vs-distance, coordination-vs-concentration, and hydrogen-bond-vs-concentration; points keep stable IDs/source refs; figures retain SVG export, explicit axes, light publication styling, and responsive layout.
+- boundary: no experimental electrochemistry plots, new data analysis, live projection service, MCP installation/registration, or fabricated scientific interpretation.
+- verification: projection tests `5 passed`; touched Ruff/format, JavaScript syntax and `git diff --check` passed; browser confirmed 6 rendered Plotly figures, SVG export controls, desktop two-column layout, narrow single-column layout, no horizontal overflow, and no console errors.
+
 ## TASK-0279 Intel Mac 独立结构渲染兼容
 
 | Task ID | Objective | Owner | Status | Level | Required reading and verification |

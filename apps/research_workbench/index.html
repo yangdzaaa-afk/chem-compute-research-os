@@ -19,6 +19,7 @@
           <span>进行中</span><strong id="active-count">0</strong>
           <span>需关注</span><strong id="attention-count">0</strong>
         </div>
+        <button id="all-tasks" class="sidebar-action" type="button" aria-pressed="true">全部任务</button>
         <nav id="task-list" class="task-list" aria-label="当前任务"></nav>
         <button id="show-results" class="sidebar-action" type="button">查看最近结果</button>
       </aside>
@@ -29,14 +30,18 @@
             <p class="eyebrow">RESEARCH WORKSPACE</p>
             <h1 id="workspace-title">科研工作区</h1>
           </div>
-          <div class="topbar-status"><span class="status-dot"></span><span id="updated-at">等待数据</span><small id="data-source">等待数据</small></div>
+          <div class="topbar-status"><span class="status-dot"></span><span id="projection-state">状态未声明</span><span id="updated-at">等待数据</span><small id="data-source">等待数据</small><small>资格上限：<span id="qualification-ceiling">not_qualified</span></small></div>
         </header>
 
         <section class="overview-grid" aria-label="工作区摘要">
           <article class="metric"><span>当前任务</span><strong id="task-total">0</strong><small>按任务聚合，子任务按需展开</small></article>
           <article class="metric"><span>已产生结果</span><strong id="result-total">0</strong><small>结果到达即进入工作区</small></article>
           <article class="metric"><span>自由能状态</span><strong id="energy-total">0 / 0</strong><small>缺失状态保持可见，不伪造连接</small></article>
+          <article class="metric"><span>其他计算图</span><strong id="figure-total">0</strong><small>按结果类型实时更新</small></article>
         </section>
+
+        <section id="projection-notices" class="projection-notices" aria-live="polite"></section>
+        <div class="view-scope" aria-live="polite"><strong id="view-scope">全部任务</strong><span id="scope-note">图、结果和结构随任务一起切换。</span></div>
 
         <section class="workspace-grid">
           <article class="panel panel-wide journal-panel">
@@ -53,12 +58,18 @@
           </article>
         </section>
 
+        <section class="figure-section" aria-labelledby="figure-section-title">
+          <div class="section-heading"><div><p class="eyebrow">COMPUTATIONAL CHEMISTRY</p><h2 id="figure-section-title">计算结果图</h2></div><p>每幅图使用固定的科研图形模板；新结果只更新数据。</p></div>
+          <div id="figure-gallery" class="figure-gallery"></div>
+        </section>
+
         <section class="panel results-panel">
           <div class="panel-heading"><div><p class="eyebrow">RESULT TABLE</p><h2>结果记录</h2></div><span class="badge muted">通用后备展示</span></div>
           <div class="table-wrap"><table><thead><tr><th>结果</th><th>类型</th><th>状态</th><th>数值</th><th>来源</th></tr></thead><tbody id="result-table"></tbody></table></div>
         </section>
       </main>
     </div>
-    <script src="./app.js"></script>
+    <script src="./task_scope.js"></script>
+    <script src="./app.js?v=20261026-task-scope"></script>
   </body>
 </html>

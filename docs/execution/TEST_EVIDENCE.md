@@ -1,5 +1,42 @@
 # Test Evidence
 
+## TEST-0879 / TASK-0282 / 2026-10-26
+
+- New Python task-ownership regressions: initially **3 failed**, then **3 passed in 2.72s**. Projection/runtime/continuation/task-scope selection: **42 passed in 7.05s**.
+- Final current-source check: `/Users/yangzhiwei/.cache/chem-compute/venv/bin/python tools/run_focused_tests.py --no-install packages/chem_compute_ops/tests packages/chem_compute_core/tests/test_project_task_continuation.py -q -rs --tb=short`: **365 passed, 5 skipped in 12.81s**. Skips require isolated PostgreSQL/Qdrant/MinIO/Redis service profiles; they are not missing Python dependencies and are not live-service acceptance. External command/log receipt: `~/.cache/chem-compute/development-validation/20261026-workbench-task-scope/closeout-receipt.json`.
+- Exact staged snapshot, copied outside the repository with unrelated authority/installation/MD changes excluded: **38 passed in 7.97s**, **Node 7 passed**, and touched Ruff passed. Snapshot receipt: `~/.cache/chem-compute/development-validation/20261026-workbench-task-scope/staged-source-receipt.json`.
+- `node --test apps/research_workbench/tests/*.test.cjs`: **7 passed**. Covers task inheritance/overrides, shared-point filtering, legacy unbound data, refresh/deletion/workspace reset, categorical missing-point positions, no zero fabrication/gap bridging, aligned series and scatter semantics.
+- Actual temporary loopback browser: B selection isolates B's plots/results and clears A's structure; a new B free-energy point appears without selection reset; A's new point retains the exact manually zoomed ticks and unchanged rotated structure; deleting selected A returns to all tasks. Stopping the service retains data with an explicit stale notice. Separate source-static copy with external script tags removed renders SVG categories A/B/C with circles at x=68/700 and disconnected M commands across missing B. Screenshots and stopped service receipts: `~/.cache/chem-compute/development-validation/20261026-workbench-task-scope/` and `offline/`.
+- Touched Ruff check/format, Python compilation, Node syntax, repository contracts and diff checks pass. Ruff corrected import/export sorting in the pending ops facade. No MCP installation/registration, global configuration change, real engine computation, scientific qualification or production promotion.
+
+## TEST-0880 / TASK-0272 / 2026-10-26
+
+- Focused selector: `/Users/yangzhiwei/.cache/chem-compute/venv/bin/python -m pytest packages/chem_compute_ops/tests/test_workbench_runtime.py packages/chem_compute_ops/tests/test_workbench_projection.py packages/chem_compute_ops/tests/test_research_plan_store.py packages/chem_compute_campaign/tests/test_autonomous_orchestration.py packages/chem_compute_core/tests/test_project_task_continuation.py packages/chem_compute_core/tests/test_project_mcp_router.py -q`: **242 passed in 120.47s**.
+- Static checks: `node --check apps/research_workbench/app.js`; managed Ruff on touched Python/runtime files; `tools/verify_repo_contracts.py`; `git diff --check`: **PASS**.
+- Scope: source-backed local tests and browser-source syntax only; no dependency installation, MCP registration, remote write, scheduler submission, real compute, claim release or promotion. The SVG fallback itself is implemented in the browser source and retains the existing Plotly path when available.
+
+## TEST-0872 / TASK-0267 / 2026-10-25
+
+- Focused selector: `python tools/run_focused_tests.py --no-install packages/chem_compute_ops/tests/test_workbench_projection.py packages/chem_compute_core/tests/test_project_task_continuation.py -q`: **29 passed**.
+- Coverage: project operation result projection, stable task/stage merge, concurrent sibling preservation, malformed/symlink protection, projection-write isolation, status recovery, numeric semantic boundaries, credential/path-style sanitization, and project facade integration.
+- Static checks: managed-environment `ruff check` passed; `python -m py_compile packages/chem_compute_ops/src/chem_compute_ops/workbench_projection.py tools/mcp/project_tasks.py`; `node --check apps/research_workbench/app.js`; `git diff --check`: **PASS**. Managed Ruff format was applied to the four touched Python files.
+- Scope: temporary test project roots only; no existing repository `.chem-compute/` was read or overwritten, no dependency installation, MCP registration, remote write, scheduler submission, real compute, scientific qualification, claim release or promotion.
+
+## TEST-0871 / TASK-0266 / 2026-10-25
+
+- Focused selector: `uv run --offline pytest packages/chem_compute_campaign/tests/test_autonomous_orchestration.py packages/chem_compute_ops/tests/test_workbench_projection.py packages/chem_compute_ops/tests/test_workbench_runtime.py -q`: **24 passed in 6.98s**.
+- MCP route regression: the three `test_research_orchestration_*` selectors in `packages/chem_compute_core/tests/test_project_mcp_router.py`: **3 passed in 7.16s**.
+- Static checks: `uv run --offline ruff check` on all touched Python files; `uv run --offline ruff format --check` on all touched Python files; `uv run --offline python -m py_compile` on touched Python and MCP files; `node --check apps/research_workbench/app.js`; `git diff --check`: **PASS**.
+- Runtime coverage: recognized English/Chinese questions generate deterministic per-material project steps; ambiguous and missing-material requests remain blocked; projection schema/fingerprint/stale state, loopback health/projection endpoints, SSE change notification, static-root confinement and non-loopback refusal are tested.
+- Scope: local source-backed tests only; no dependency installation, MCP registration, remote write, scheduler submission, real compute, scientific qualification, claim release or promotion.
+
+## TEST-0870 / TASK-0265 / 2026-10-25
+
+- Focused selector: `/Users/yangzhiwei/.cache/chem-compute/venv/bin/python -m pytest packages/chem_compute_ops/tests/test_workbench_projection.py -q`: **5 passed**.
+- Static checks: Ruff check/format for the touched Python projection and test files, `node --check apps/research_workbench/app.js`, and `git diff --check`: **PASS**. An initial Ruff invocation included the JavaScript file and was discarded as an invalid command shape; the corrected Python-only check passed.
+- Browser validation: local workbench at `http://127.0.0.1:4173/` rendered 6 Plotly figures; the Plotly modebar exposed SVG download controls; desktop viewport showed a two-column figure gallery; narrow viewport showed a single-column gallery with `document.documentElement.scrollWidth <= innerWidth`; console error/warning logs were empty.
+- Scope: embedded illustrative data only; no engine adapter, scheduler, remote write, real compute, scientific qualification, MCP installation or local registration.
+
 ## TEST-0878 / TASK-0279 / 2026-10-26
 
 - `/Users/yangzhiwei/.cache/chem-compute/venv/bin/python tools/run_focused_tests.py --no-install packages/chem_compute_vasp/tests packages/chem_compute_core/tests/test_structure_review_factory.py -q --tb=short --basetemp=<external-attempt>/pytest`: **366 passed, 202 warnings in 589.47s**, no skipped tests. Warnings are existing upstream NumPy/ASE/spglib/PyXtal deprecations and the explicit elastic-fit warning, not hidden failures.

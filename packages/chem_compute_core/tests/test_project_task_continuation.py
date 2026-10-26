@@ -83,6 +83,53 @@ def test_interrupted_submission_keeps_durable_intent_and_blocks_replay(project):
     assert result["retry_permitted"] is False
 
 
+def test_project_task_operation_updates_workbench_projection(project):
+    _, args, _ = project
+    from project_tasks import project_task_call
+
+    @project_task_call
+    def fake_project_analyze(arguments):
+        assert arguments["project_root"] == args["project_root"]
+        return {
+            "status": "ok",
+            "run_id": "run.project-task-test",
+            "analysis_result": {"energy_ev": -4.25},
+        }
+
+    result = fake_project_analyze({**args, "execute": False})
+    projection_path = Path(args["project_root"]) / ".chem-compute" / "workbench" / "projection.json"
+
+    assert result["status"] == "ok"
+    assert projection_path.is_file()
+    from chem_compute_ops.workbench_projection import ResearchWorkbenchProjection
+
+    projection = ResearchWorkbenchProjection.model_validate_json(
+        projection_path.read_text(encoding="utf-8")
+    )
+    assert projection.tasks[0].task_id == "vasp:daily-1"
+    assert projection.figures[0].series[0].points[0].y == -4.25
+
+
+def test_project_task_projection_failure_does_not_change_operation_outcome(project, monkeypatch):
+    _, args, _ = project
+    from project_tasks import project_task_call
+
+    from chem_compute_ops import workbench_projection
+
+    @project_task_call
+    def fake_project_status(arguments):
+        return {"status": "running", "run_id": "run.status-test"}
+
+    def fail_projection(**_kwargs):
+        raise ValueError("existing_projection_invalid")
+
+    monkeypatch.setattr(workbench_projection, "record_project_operation_result", fail_projection)
+    result = fake_project_status({**args, "execute": False})
+
+    assert result["status"] == "running"
+    assert result["workbench_projection_error"] == "existing_projection_invalid"
+
+
 @pytest.mark.parametrize("engine", ["vasp", "gaussian", "md", "ml"])
 def test_cancel_revalidates_lease_and_binds_owner_and_exact_workdir(project, engine):
     server, args, _ = project

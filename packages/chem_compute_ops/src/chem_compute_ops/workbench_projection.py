@@ -7,10 +7,55 @@ task summaries, and source references.
 
 from __future__ import annotations
 
+import hashlib
+import json
+import math
+import os
+import re
+import tempfile
 from collections.abc import Mapping, Sequence
-from typing import Any
+from contextlib import suppress
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+
+from chem_compute_ops._file_lock import project_file_lock as _projection_lock
+
+WORKBENCH_PROJECTION_RELATIVE_PATH = Path(".chem-compute") / "workbench" / "projection.json"
+_MAX_TEXT_LENGTH = 160
+_MAX_LIST_ITEMS = 32
+_MAX_RAW_RESULTS = 256
+
+FIGURE_CAPABILITY_REGISTRY_VERSION = "chem_compute.ops.figure_capabilities.v1"
+FIGURE_CAPABILITY_REGISTRY: tuple[dict[str, object], ...] = (
+    {"figure_type": "energy_profile", "chart_type": "step", "domain": "DFT/reaction"},
+    {"figure_type": "energy_comparison", "chart_type": "bar", "domain": "DFT"},
+    {"figure_type": "adsorption_energy", "chart_type": "bar", "domain": "DFT"},
+    {"figure_type": "activation_barrier", "chart_type": "bar", "domain": "DFT/NEB"},
+    {"figure_type": "convergence_curve", "chart_type": "line", "domain": "SCF/geometry"},
+    {"figure_type": "dos", "chart_type": "line", "domain": "electronic_structure"},
+    {"figure_type": "band_structure", "chart_type": "line", "domain": "electronic_structure"},
+    {"figure_type": "phonon_dispersion", "chart_type": "line", "domain": "phonon"},
+    {"figure_type": "rdf", "chart_type": "line", "domain": "MD"},
+    {"figure_type": "coordination_number", "chart_type": "line", "domain": "MD"},
+    {"figure_type": "md_timeseries", "chart_type": "line", "domain": "MD"},
+    {"figure_type": "ml_parity", "chart_type": "scatter", "domain": "ML"},
+    {"figure_type": "spectrum", "chart_type": "line", "domain": "spectroscopy"},
+    {"figure_type": "custom_xy", "chart_type": "scatter", "domain": "generic"},
+)
+
+
+def figure_capability_registry() -> dict[str, object]:
+    """Return a JSON-safe snapshot of registered scientific figure capabilities."""
+
+    return {
+        "schema_version": FIGURE_CAPABILITY_REGISTRY_VERSION,
+        "capabilities": [dict(item) for item in FIGURE_CAPABILITY_REGISTRY],
+        "extensible": True,
+        "scientific_qualification": "caller_and_engine_gates_required",
+    }
 
 
 class WorkbenchReference(BaseModel):
@@ -23,6 +68,7 @@ class WorkbenchReference(BaseModel):
 class WorkbenchEnergyPoint(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    task_ids: list[str] = Field(default_factory=list)
     point_id: str = Field(min_length=1)
     label: str = Field(min_length=1)
     order: int = Field(ge=0)
@@ -39,10 +85,56 @@ class WorkbenchEnergyPoint(BaseModel):
 class WorkbenchEnergySeries(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    task_ids: list[str] = Field(default_factory=list)
     series_id: str = Field(min_length=1)
     label: str = Field(min_length=1)
     color: str | None = None
     points: list[WorkbenchEnergyPoint] = Field(default_factory=list)
+
+
+class WorkbenchFigurePoint(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    task_ids: list[str] = Field(default_factory=list)
+    point_id: str = Field(min_length=1)
+    x: float | str
+    y: float | None = None
+    error: float | None = None
+    error_low: float | None = None
+    error_high: float | None = None
+    label: str | None = None
+    status: str = "preliminary"
+    source_ref: WorkbenchReference | None = None
+
+
+class WorkbenchFigureSeries(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    task_ids: list[str] = Field(default_factory=list)
+    series_id: str = Field(min_length=1)
+    label: str = Field(min_length=1)
+    color: str | None = None
+    points: list[WorkbenchFigurePoint] = Field(default_factory=list)
+
+
+class WorkbenchFigure(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    task_ids: list[str] = Field(default_factory=list)
+    figure_id: str = Field(min_length=1)
+    figure_type: str = Field(min_length=1)
+    chart_type: str = Field(min_length=1)
+    title: str = Field(min_length=1)
+    x_axis_label: str = Field(min_length=1)
+    x_axis_unit: str | None = None
+    y_axis_label: str = Field(min_length=1)
+    y_axis_unit: str | None = None
+    series: list[WorkbenchFigureSeries] = Field(default_factory=list)
+    data_note: str | None = None
+    source_ref: WorkbenchReference | None = None
+    capability_version: str = FIGURE_CAPABILITY_REGISTRY_VERSION
+    data_status: str = "preliminary"
+    export_formats: list[str] = Field(default_factory=lambda: ["svg", "png", "json"])
 
 
 class WorkbenchStage(BaseModel):
@@ -53,6 +145,8 @@ class WorkbenchStage(BaseModel):
     status: str = "pending"
     completed: int = Field(default=0, ge=0)
     total: int = Field(default=0, ge=0)
+    blockers: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
 
 
 class WorkbenchTask(BaseModel):
@@ -70,6 +164,7 @@ class WorkbenchTask(BaseModel):
 class WorkbenchStructure(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    task_ids: list[str] = Field(default_factory=list)
     structure_id: str = Field(min_length=1)
     label: str = Field(min_length=1)
     format: str = Field(min_length=1)
@@ -84,11 +179,610 @@ class ResearchWorkbenchProjection(BaseModel):
     workspace_id: str = Field(min_length=1)
     title: str = Field(min_length=1)
     updated_at: str | None = None
+    projection_state: Literal["live", "stale", "demo", "unavailable", "unspecified"] = "unspecified"
+    stale: bool = False
+    stale_reason: str | None = None
+    qualification_ceiling: str = "not_qualified"
+    blockers: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+    next_actions: list[str] = Field(default_factory=list)
+    evidence_refs: list[WorkbenchReference] = Field(default_factory=list)
+    authoritative_refs: list[WorkbenchReference] = Field(default_factory=list)
     tasks: list[WorkbenchTask] = Field(default_factory=list)
     structures: list[WorkbenchStructure] = Field(default_factory=list)
     energy_path: list[WorkbenchEnergyPoint] = Field(default_factory=list)
     energy_series: list[WorkbenchEnergySeries] = Field(default_factory=list)
+    figures: list[WorkbenchFigure] = Field(default_factory=list)
     raw_results: list[dict[str, Any]] = Field(default_factory=list)
+
+
+def workbench_projection_path(project_root: str | Path) -> Path:
+    """Return the project-local projection path without consulting global state."""
+
+    root = Path(project_root).expanduser().resolve()
+    if not root.is_dir() or root.is_symlink():
+        raise ValueError("project_root_invalid")
+    return root / WORKBENCH_PROJECTION_RELATIVE_PATH
+
+
+def record_project_operation_result(
+    *,
+    project_root: str | Path,
+    task_id: str,
+    engine: str,
+    action: str,
+    result: Mapping[str, Any],
+) -> Path:
+    """Merge one compact project result into its read-only workbench projection.
+
+    This adapter deliberately consumes only the public project-facade result shape.
+    It does not persist the response, paths, authorization material, or inferred
+    scientific values.  A failed write raises so callers can report the projection
+    problem separately from the original operation outcome.
+    """
+
+    path = workbench_projection_path(project_root)
+    _ensure_projection_parent(path)
+    _validate_projection_location(path)
+    with _projection_lock(path):
+        current = _read_projection_or_default(path, project_root=project_root)
+        update = _operation_projection_update(
+            current=current,
+            task_id=task_id,
+            engine=engine,
+            action=action,
+            result=result,
+        )
+        merged = merge_workbench_projection(current, update)
+        _atomic_write_projection(path, merged)
+    return path
+
+
+def _operation_projection_update(
+    *,
+    current: ResearchWorkbenchProjection,
+    task_id: str,
+    engine: str,
+    action: str,
+    result: Mapping[str, Any],
+) -> ResearchWorkbenchProjection:
+    safe_engine = _safe_text(engine, fallback="unknown-engine")
+    safe_task = _safe_text(task_id, fallback="unknown-task")
+    safe_action = _safe_text(action, fallback="operation")
+    task_key = f"{_identifier(safe_engine)}:{_identifier(safe_task)}"
+    stage_key = (
+        f"stage.{_identifier(safe_engine)}.{_identifier(safe_task)}.{_identifier(safe_action)}"
+    )
+    status = _project_status(result.get("status"))
+    warnings = _safe_messages(
+        _as_list(result.get("warnings"))
+        + _as_list(result.get("scientific_warnings"))
+        + _analysis_warnings(result.get("analysis_result"))
+    )
+    blockers = _safe_messages(_as_list(result.get("blockers")))
+    if status in {"blocked", "failed"} and not blockers:
+        blockers = [f"project_operation_{status}"]
+    stage = WorkbenchStage(
+        stage_id=stage_key,
+        label=_action_label(safe_action),
+        status=_stage_status(status),
+        completed=1 if status in {"ok", "completed", "collected", "submitted"} else 0,
+        total=1,
+        blockers=blockers,
+        warnings=warnings,
+    )
+    prior_task = next((item for item in current.tasks if item.task_id == task_key), None)
+    prior_stages = list(prior_task.stages) if prior_task else []
+    stages = _replace_by_id(prior_stages, stage, "stage_id")
+    needs_attention = any(
+        item.blockers or item.warnings or item.status in {"blocked", "failed", "review"}
+        for item in stages
+    )
+    task = WorkbenchTask(
+        task_id=task_key,
+        title=f"{safe_engine.upper()} · {safe_task}",
+        status=status,
+        completed=sum(item.completed for item in stages),
+        total=sum(item.total for item in stages),
+        needs_attention=needs_attention,
+        stages=stages,
+    )
+    source_id = _source_id(result, safe_engine, safe_task, safe_action)
+    raw_results = [
+        {
+            "result_id": _stable_id(f"operation:{safe_engine}:{safe_task}:{safe_action}"),
+            "label": f"{safe_engine.upper()} {_action_label(safe_action)}",
+            "type": "operation_status",
+            "status": _result_status(status),
+            "value": _status_label(status),
+            "source": source_id,
+        }
+    ]
+    raw_results.extend(
+        {
+            "result_id": _stable_id(f"warning:{safe_engine}:{safe_task}:{safe_action}:{warning}"),
+            "label": warning,
+            "type": "warning",
+            "status": "review",
+            "value": warning,
+            "source": source_id,
+        }
+        for warning in warnings
+    )
+    raw_results.extend(
+        {
+            "result_id": _stable_id(f"blocker:{safe_engine}:{safe_task}:{safe_action}:{blocker}"),
+            "label": blocker,
+            "type": "blocker",
+            "status": "failed",
+            "value": blocker,
+            "source": source_id,
+        }
+        for blocker in blockers
+    )
+    raw_results.extend(
+        _numeric_result_rows(
+            analysis=result.get("analysis_result"),
+            source_id=source_id,
+            engine=safe_engine,
+            task_id=safe_task,
+            action=safe_action,
+        )
+    )
+    for row in raw_results:
+        row["task_ids"] = [task_key]
+    figures = _numeric_figures(
+        engine=safe_engine,
+        task_id=safe_task,
+        action=safe_action,
+        source_id=source_id,
+        result=result,
+    )
+    energy_path = _free_energy_points(
+        current=current,
+        task_id=safe_task,
+        task_key=task_key,
+        source_id=source_id,
+        result=result,
+    )
+    refs: list[WorkbenchReference] = []
+    if source_id:
+        refs.append(WorkbenchReference(ref_id=source_id, ref_type="run"))
+    qualification = _qualification_ceiling(current.qualification_ceiling, result)
+    return ResearchWorkbenchProjection(
+        workspace_id=current.workspace_id,
+        title=current.title,
+        updated_at=_utc_now(),
+        projection_state="live",
+        stale=False,
+        stale_reason=None,
+        qualification_ceiling=qualification,
+        blockers=blockers,
+        warnings=warnings,
+        next_actions=_next_actions(status, blockers),
+        evidence_refs=_merge_refs(current.evidence_refs, refs),
+        authoritative_refs=_merge_refs(
+            current.authoritative_refs,
+            [WorkbenchReference(ref_id=task_key, ref_type="task")],
+        ),
+        tasks=[task],
+        energy_path=energy_path,
+        figures=figures,
+        raw_results=raw_results,
+    )
+
+
+def _read_projection_or_default(
+    path: Path, *, project_root: str | Path
+) -> ResearchWorkbenchProjection:
+    if not path.exists():
+        workspace_id = (
+            "workspace."
+            + hashlib.sha256(
+                str(Path(project_root).expanduser().resolve()).encode("utf-8")
+            ).hexdigest()[:20]
+        )
+        return ResearchWorkbenchProjection(
+            workspace_id=workspace_id,
+            title="科研工作区",
+            projection_state="unspecified",
+        )
+    _validate_projection_location(path)
+    try:
+        return ResearchWorkbenchProjection.model_validate_json(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, ValueError, json.JSONDecodeError) as exc:
+        raise ValueError("existing_projection_invalid") from exc
+
+
+def _validate_projection_location(path: Path) -> None:
+    for parent in (path.parent.parent, path.parent):
+        if parent.exists() and parent.is_symlink():
+            raise ValueError("projection_parent_symlink")
+    if path.is_symlink():
+        raise ValueError("projection_path_symlink")
+
+
+def _ensure_projection_parent(path: Path) -> None:
+    project_root = path.parents[2]
+    if not project_root.is_dir() or project_root.is_symlink():
+        raise ValueError("project_root_invalid")
+    for directory in (path.parents[1], path.parent):
+        if directory.exists() or directory.is_symlink():
+            if directory.is_symlink():
+                raise ValueError("projection_parent_symlink")
+            if not directory.is_dir():
+                raise ValueError("projection_parent_not_directory")
+        else:
+            try:
+                directory.mkdir(mode=0o700)
+            except FileExistsError:
+                if directory.is_symlink():
+                    raise ValueError("projection_parent_symlink") from None
+                if not directory.is_dir():
+                    raise ValueError("projection_parent_not_directory") from None
+
+
+def _atomic_write_projection(path: Path, projection: ResearchWorkbenchProjection) -> None:
+    _validate_projection_location(path)
+    data = json.dumps(
+        projection.model_dump(mode="json"),
+        ensure_ascii=False,
+        allow_nan=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    temporary: str | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="wb", dir=path.parent, prefix=".projection.", suffix=".tmp", delete=False
+        ) as handle:
+            temporary = handle.name
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, path)
+        temporary = None
+        if os.name != "nt":
+            directory_fd = os.open(path.parent, os.O_RDONLY)
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
+    finally:
+        if temporary:
+            with suppress(FileNotFoundError):
+                os.unlink(temporary)
+
+
+def _numeric_figures(
+    *,
+    engine: str,
+    task_id: str,
+    action: str,
+    source_id: str,
+    result: Mapping[str, Any],
+) -> list[WorkbenchFigure]:
+    analysis = result.get("analysis_result")
+    if not isinstance(analysis, Mapping):
+        return []
+    candidates = {
+        "energy_ev": ("计算能量", "计算能量", "eV", "custom_xy"),
+        "last_scf_energy_hartree": ("SCF 总能量", "SCF 总能量", "Hartree", "custom_xy"),
+        "diffusion_coefficient": ("扩散系数", "扩散系数", None, "custom_xy"),
+    }
+    figures: list[WorkbenchFigure] = []
+    for key, (title, y_label, unit, figure_type) in candidates.items():
+        value = analysis.get(key)
+        if (
+            not isinstance(value, (int, float))
+            or isinstance(value, bool)
+            or not math.isfinite(value)
+        ):
+            continue
+        task_key = f"{_identifier(engine)}:{_identifier(task_id)}"
+        figure_id = _stable_id(f"figure:{engine}:{task_id}:{key}")
+        point = WorkbenchFigurePoint(
+            task_ids=[task_key],
+            point_id=_stable_id(f"point:{engine}:{task_id}:{action}:{key}"),
+            x=f"{task_id} · {_action_label(action)}",
+            y=float(value),
+            label=task_id,
+            status="preliminary",
+            source_ref=WorkbenchReference(ref_id=source_id, ref_type="run") if source_id else None,
+        )
+        figures.append(
+            WorkbenchFigure(
+                task_ids=[task_key],
+                figure_id=figure_id,
+                figure_type=figure_type,
+                chart_type="scatter",
+                title=f"{engine.upper()} · {task_id} · {title}",
+                x_axis_label="任务操作",
+                y_axis_label=y_label,
+                y_axis_unit=unit,
+                data_note="计算结果观察值 暂不代表科学资格或论文结论",
+                series=[
+                    WorkbenchFigureSeries(
+                        task_ids=[task_key],
+                        series_id=_stable_id(f"series:{engine}:{task_id}:{key}"),
+                        label=engine.upper(),
+                        points=[point],
+                    )
+                ],
+            )
+        )
+    return figures
+
+
+def _numeric_result_rows(
+    *,
+    analysis: Any,
+    source_id: str,
+    engine: str,
+    task_id: str,
+    action: str,
+) -> list[dict[str, Any]]:
+    if not isinstance(analysis, Mapping):
+        return []
+    values = {
+        "energy_ev": ("计算能量", "eV"),
+        "last_scf_energy_hartree": ("SCF 总能量", "Hartree"),
+        "max_force_ev_per_ang": ("最大受力", "eV/Å"),
+        "diffusion_coefficient": ("扩散系数", ""),
+    }
+    rows: list[dict[str, Any]] = []
+    for key, (label, unit) in values.items():
+        value = analysis.get(key)
+        if (
+            not isinstance(value, (int, float))
+            or isinstance(value, bool)
+            or not math.isfinite(value)
+        ):
+            continue
+        rows.append(
+            {
+                "result_id": _stable_id(f"metric:{engine}:{task_id}:{action}:{key}"),
+                "label": f"{task_id} · {label}",
+                "type": key,
+                "status": "preliminary",
+                "value": f"{value:.8g} {unit}".strip(),
+                "source": source_id,
+            }
+        )
+    return rows
+
+
+def _free_energy_points(
+    *,
+    current: ResearchWorkbenchProjection,
+    task_id: str,
+    task_key: str,
+    source_id: str,
+    result: Mapping[str, Any],
+) -> list[WorkbenchEnergyPoint]:
+    analysis = result.get("analysis_result")
+    if not isinstance(analysis, Mapping):
+        return []
+    relative = analysis.get("relative_free_energy_ev")
+    reference = analysis.get("reference_state_ref")
+    if (
+        not isinstance(relative, (int, float))
+        or isinstance(relative, bool)
+        or not math.isfinite(relative)
+    ):
+        return []
+    if not isinstance(reference, str) or not reference.strip():
+        return []
+    point_id = _stable_id(f"free-energy:{task_id}:{source_id}")
+    order = max((point.order for point in current.energy_path), default=-1) + 1
+    return [
+        WorkbenchEnergyPoint(
+            task_ids=[task_key],
+            point_id=point_id,
+            label=task_id,
+            order=order,
+            relative_energy=float(relative),
+            energy_kind="free_energy",
+            unit="eV",
+            status="preliminary",
+            calculation_ref=WorkbenchReference(ref_id=source_id, ref_type="run")
+            if source_id
+            else None,
+            warnings=["reference_state_bound:" + _safe_reference(reference)],
+        )
+    ]
+
+
+def _qualification_ceiling(current: str, result: Mapping[str, Any]) -> str:
+    requested = result.get("qualification_ceiling")
+    analysis = result.get("analysis_result")
+    if isinstance(analysis, Mapping) and isinstance(analysis.get("qualification_ceiling"), str):
+        requested = analysis["qualification_ceiling"]
+    rank = {
+        "not_qualified": 0,
+        "engineering_validation": 1,
+        "internal_review": 2,
+        "publication_ready": 3,
+    }
+    current_rank = rank.get(current)
+    if current_rank is None:
+        current = "not_qualified"
+        current_rank = rank[current]
+    if not isinstance(requested, str) or requested not in rank:
+        return current
+    return requested if rank[requested] <= current_rank else current
+
+
+def _project_status(value: Any) -> str:
+    status = value.strip().lower() if isinstance(value, str) else "unknown"
+    normalized = {
+        "pass": "ok",
+        "passed": "ok",
+        "success": "ok",
+        "ok": "ok",
+        "started": "running",
+        "partial": "review",
+        "created": "planned",
+        "prepared": "completed",
+        "stage_inputs_prepared": "completed",
+        "inputs_recovered": "completed",
+        "adopted": "completed",
+        "observed": "completed",
+        "cancel_requested": "running",
+        "completed": "completed",
+        "collected": "collected",
+        "submitted": "submitted",
+        "running": "running",
+        "planned": "planned",
+        "block": "blocked",
+        "denied": "blocked",
+        "error": "failed",
+        "failed": "failed",
+        "review": "review",
+        "pending": "pending",
+        "waiting": "waiting",
+        "unknown": "unknown",
+    }.get(status)
+    return normalized or "review"
+
+
+def _stage_status(status: str) -> str:
+    if status in {"ok", "completed", "collected"}:
+        return "completed"
+    return status
+
+
+def _action_label(action: str) -> str:
+    return {
+        "prepare": "准备",
+        "status": "状态",
+        "submit": "提交",
+        "collect": "收回结果",
+        "analyze": "结果分析",
+        "recover": "恢复",
+        "cancel": "取消",
+    }.get(action, action)
+
+
+def _source_id(result: Mapping[str, Any], engine: str, task_id: str, action: str) -> str:
+    for key in ("run_id", "job_id"):
+        value = result.get(key)
+        if isinstance(value, str) and value.strip():
+            return _safe_reference(value)
+    return _stable_id(f"operation:{engine}:{task_id}:{action}")
+
+
+def _analysis_warnings(value: Any) -> list[Any]:
+    if not isinstance(value, Mapping):
+        return []
+    return _as_list(value.get("scientific_warnings")) + _as_list(value.get("warnings"))
+
+
+def _as_list(value: Any) -> list[Any]:
+    return value if isinstance(value, list) else []
+
+
+def _safe_messages(values: Sequence[Any]) -> list[str]:
+    messages = (_safe_text(value) for value in values if isinstance(value, str) and value.strip())
+    return list(dict.fromkeys(message for message in messages if message))[:_MAX_LIST_ITEMS]
+
+
+def _merge_messages(current: Sequence[str], update: Sequence[str]) -> list[str]:
+    return list(dict.fromkeys([*_safe_messages(current), *_safe_messages(update)]))[
+        :_MAX_LIST_ITEMS
+    ]
+
+
+def _next_actions(status: str, blockers: Sequence[str]) -> list[str]:
+    if blockers or status in {"blocked", "failed"}:
+        return ["先处理当前项目操作阻塞原因再继续后续步骤"]
+    if status in {"submitted", "running", "planned"}:
+        return ["继续观察任务状态 结果到达后会增量更新工作台"]
+    return ["检查结果来源和科学警告再决定是否进入后续分析"]
+
+
+def _replace_by_id(current: Sequence[Any], update: Any, field_name: str) -> list[Any]:
+    values = list(current)
+    update_id = getattr(update, field_name)
+    for index, item in enumerate(values):
+        if getattr(item, field_name) == update_id:
+            values[index] = update
+            return values
+    values.append(update)
+    return values
+
+
+def _stable_id(value: str) -> str:
+    return "wb." + hashlib.sha256(value.encode("utf-8")).hexdigest()[:24]
+
+
+def _identifier(value: str) -> str:
+    identifier = re.sub(r"[^A-Za-z0-9_.-]+", "-", value).strip("-._")
+    if not identifier:
+        return _stable_id(value)
+    if len(identifier) > 80:
+        suffix = hashlib.sha256(value.encode("utf-8")).hexdigest()[:12]
+        return f"{identifier[:67]}-{suffix}"
+    return identifier
+
+
+def _safe_text(value: Any, *, fallback: str = "") -> str:
+    text = value.strip() if isinstance(value, str) else ""
+    text = re.sub(r"[\x00-\x1f\x7f]", " ", text)
+    text = re.sub(
+        r"(?i)\b(password|secret|token|api[_ -]?key|authorization)\b\s*[:=]\s*[^,;\s]+",
+        r"\1=[redacted]",
+        text,
+    )
+    text = re.sub(r"(?i)\bBearer\s+[^\s,;]+", "Bearer [redacted]", text)
+    text = re.sub(
+        r"(?i)\b([a-z][a-z0-9+.-]*://)[^/@\s:]+:[^/@\s]+@",
+        r"\1[redacted]@",
+        text,
+    )
+    text = re.sub(r"(?<![\w])(?:[A-Za-z]:\\|/)[^,;\s]+", "[path]", text)
+    return text[:_MAX_TEXT_LENGTH] or fallback
+
+
+def _safe_reference(value: Any) -> str:
+    safe = _safe_text(value, fallback="reference")
+    if safe == "[path]" or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}", safe):
+        return _stable_id(safe)
+    return safe
+
+
+def _merge_refs(
+    current: Sequence[WorkbenchReference], update: Sequence[WorkbenchReference]
+) -> list[WorkbenchReference]:
+    values = list(current)
+    for item in update:
+        values = _replace_by_id(values, item, "ref_id")
+    return values
+
+
+def _status_label(status: str) -> str:
+    return {
+        "ok": "已返回",
+        "completed": "已完成",
+        "collected": "已收回",
+        "submitted": "已提交",
+        "running": "进行中",
+        "planned": "已规划",
+        "blocked": "受阻",
+        "failed": "失败",
+        "review": "需复核",
+        "unknown": "状态未知",
+    }.get(status, "状态未知")
+
+
+def _result_status(status: str) -> str:
+    if status in {"blocked", "failed"}:
+        return "failed"
+    return "preliminary"
+
+
+def _utc_now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
 def merge_workbench_projection(
@@ -102,6 +796,19 @@ def merge_workbench_projection(
     merged = current_model.model_copy(deep=True)
     merged.updated_at = update_model.updated_at or current_model.updated_at
     merged.title = update_model.title or current_model.title
+    for field_name in (
+        "projection_state",
+        "stale",
+        "stale_reason",
+        "qualification_ceiling",
+        "blockers",
+        "warnings",
+        "next_actions",
+        "evidence_refs",
+        "authoritative_refs",
+    ):
+        if field_name in update_model.model_fields_set:
+            setattr(merged, field_name, getattr(update_model, field_name))
     merged.tasks = _merge_by_id(current_model.tasks, update_model.tasks, "task_id")
     merged.structures = _merge_by_id(
         current_model.structures,
@@ -117,6 +824,7 @@ def merge_workbench_projection(
     merged.energy_series = _merge_energy_series(
         current_model.energy_series, update_model.energy_series
     )
+    merged.figures = _merge_figures(current_model.figures, update_model.figures)
     merged.raw_results = _merge_raw_results(current_model.raw_results, update_model.raw_results)
     return merged
 
@@ -157,7 +865,7 @@ def _merge_raw_results(
         if result_id not in by_id:
             order.append(result_id)
         by_id[result_id] = dict(result)
-    return [by_id[result_id] for result_id in order]
+    return [by_id[result_id] for result_id in order[-_MAX_RAW_RESULTS:]]
 
 
 def _merge_energy_series(
@@ -179,10 +887,47 @@ def _merge_energy_series(
     return [by_id[series_id] for series_id in order]
 
 
+def _merge_figures(
+    current: Sequence[WorkbenchFigure], update: Sequence[WorkbenchFigure]
+) -> list[WorkbenchFigure]:
+    by_id = {figure.figure_id: figure for figure in current}
+    order = [figure.figure_id for figure in current]
+    for figure in update:
+        if figure.figure_id in by_id:
+            prior = by_id[figure.figure_id]
+            figure = figure.model_copy(
+                update={"series": _merge_figure_series(prior.series, figure.series)}
+            )
+        else:
+            order.append(figure.figure_id)
+        by_id[figure.figure_id] = figure
+    return [by_id[figure_id] for figure_id in order]
+
+
+def _merge_figure_series(
+    current: Sequence[WorkbenchFigureSeries], update: Sequence[WorkbenchFigureSeries]
+) -> list[WorkbenchFigureSeries]:
+    by_id = {series.series_id: series for series in current}
+    order = [series.series_id for series in current]
+    for series in update:
+        if series.series_id in by_id:
+            prior = by_id[series.series_id]
+            series = series.model_copy(
+                update={"points": _merge_by_id(prior.points, series.points, "point_id")}
+            )
+        else:
+            order.append(series.series_id)
+        by_id[series.series_id] = series
+    return [by_id[series_id] for series_id in order]
+
+
 __all__ = [
     "ResearchWorkbenchProjection",
     "WorkbenchEnergyPoint",
     "WorkbenchEnergySeries",
+    "WorkbenchFigure",
+    "WorkbenchFigurePoint",
+    "WorkbenchFigureSeries",
     "WorkbenchReference",
     "WorkbenchStage",
     "WorkbenchStructure",

@@ -207,14 +207,22 @@ def project_task_call(handler):
     @wraps(handler)
     def tracked(arguments):
         action = handler.__name__.rsplit("_", 1)[-1]
+
+        def finish(call_arguments, result):
+            return _record_workbench_projection(
+                call_arguments,
+                action=action,
+                result=result,
+            )
+
         try:
             hydrated, record = hydrate_task(arguments)
         except AuthorizationTicketRootPolicyError as exc:
             if exc.code == "evidence_root_not_configured":
-                return handler(arguments)
-            return {"status": "blocked", "blockers": [exc.code]}
+                return finish(arguments, handler(arguments))
+            return finish(arguments, {"status": "blocked", "blockers": [exc.code]})
         except (ValueError, OSError) as exc:
-            return {"status": "blocked", "blockers": [str(exc)]}
+            return finish(arguments, {"status": "blocked", "blockers": [str(exc)]})
         execute = arguments.get("execute") is True and arguments.get("dry_run") is not True
         if hydrated.get("backend") == "local" and action in {"analyze", "collect", "prepare"}:
             hydrated.pop("remote_workdir", None)
@@ -224,12 +232,15 @@ def project_task_call(handler):
             and record
             and (record.get("job_ids") or record.get("submission_uncertain"))
         ):
-            return {
-                "status": "blocked",
-                "blockers": ["task_submission_requires_reconciliation"],
-                "job_ids": record.get("job_ids", []),
-                "retry_permitted": False,
-            }
+            return finish(
+                hydrated,
+                {
+                    "status": "blocked",
+                    "blockers": ["task_submission_requires_reconciliation"],
+                    "job_ids": record.get("job_ids", []),
+                    "retry_permitted": False,
+                },
+            )
         if action == "submit" and execute:
             directory, _project = task_directory(hydrated)
             directory.mkdir(parents=True, exist_ok=True)
@@ -238,17 +249,27 @@ def project_task_call(handler):
                 with reservation.open("x", encoding="utf-8") as handle:
                     handle.write("Submission reserved; reconcile before any retry.\n")
             except FileExistsError:
-                return {
-                    "status": "blocked",
-                    "blockers": ["task_submission_requires_reconciliation"],
-                    "retry_permitted": False,
-                }
+                return finish(
+                    hydrated,
+                    {
+                        "status": "blocked",
+                        "blockers": ["task_submission_requires_reconciliation"],
+                        "retry_permitted": False,
+                    },
+                )
             save_task_event(
                 hydrated,
                 action="submit_intent",
                 result={"status": "started", "submission_uncertain": True},
             )
-        result = handler(hydrated)
+        try:
+            result = handler(hydrated)
+        except Exception:
+            finish(
+                hydrated,
+                {"status": "blocked", "blockers": ["project_operation_interrupted"]},
+            )
+            raise
         if execute:
             outcome = dict(result)
             if action == "submit":
@@ -273,9 +294,38 @@ def project_task_call(handler):
                 result["retry_permitted"] = False
         if record:
             result["context_restored"] = True
-        return result
+        return finish(hydrated, result)
 
     return tracked
+
+
+def _record_workbench_projection(arguments: JsonDict, *, action: str, result: JsonDict) -> JsonDict:
+    output = dict(result)
+    project_root = arguments.get("project_root")
+    task_id = arguments.get("task_id") or arguments.get("task")
+    engine = arguments.get("engine")
+    if not all(
+        isinstance(value, str) and value.strip() for value in (project_root, task_id, engine)
+    ):
+        return output
+    try:
+        from chem_compute_ops.workbench_projection import record_project_operation_result
+
+        record_project_operation_result(
+            project_root=project_root,
+            task_id=task_id,
+            engine=engine,
+            action=action,
+            result=output,
+        )
+    except Exception as exc:
+        error = str(exc)
+        output["workbench_projection_error"] = (
+            error if re.fullmatch(r"[a-z0-9_]+", error) else "projection_write_failed"
+        )
+    else:
+        output["workbench_projection_updated"] = True
+    return output
 
 
 def project_task_tools(executor, *, facade=None):
