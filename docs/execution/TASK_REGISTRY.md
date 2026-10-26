@@ -1,5 +1,13 @@
 # Task Registry
 
+## TASK-0299 分子初始结构生成与优化可靠性
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0299 | 修复格式/参数忽略、优化丢失原几何及失败伪造能量，保留拓扑并如实选择收敛构象 | codex | completed | L2_capability_slice | readiness/TASK-0299.md; scientific/validation/security/OSS contracts; RDKit official docs; real library regressions and source MCP smoke; touched static/contracts |
+
+- 验收：TEST-0900；22项核心回归通过；较广检查62通过/5失败，缺Packmol补齐后对应1项通过，剩余4项在独立HEAD同样失败并定位。仓库外6次源码MCP调用、独立力场几何/能量及静态/契约核对通过。仅初始结构可靠性，自动Gaussian输入衔接和总目标仍开放；临时设计登记后删除。
+
 ## TASK-0298 Gaussian实际计算条件与热化学观察
 
 | Task ID | Objective | Owner | Status | Level | Required reading and verification |

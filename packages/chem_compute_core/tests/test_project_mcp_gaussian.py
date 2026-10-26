@@ -2549,7 +2549,9 @@ def test_remote_task_layout_policy_keeps_shared_shape_and_engine_differences(
 
 def test_structure_gaussian_helpers_use_rdkit_to_write_coordinates(tmp_path: Path) -> None:
     xyz = tmp_path / "ethanol.xyz"
-    process = start_mcp_server("structure")
+    process = start_mcp_server(
+        "structure", env_overrides={"CHEM_COMPUTE_PROJECT_ROOT": str(tmp_path)}
+    )
     try:
         initialize_mcp(process)
         payload = call_mcp_tool(

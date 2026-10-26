@@ -570,7 +570,7 @@ def tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="structure_from_smiles",
-            description="Build a molecule from SMILES using RDKit and write coordinates.",
+            description="Build an initial molecule from SMILES with RDKit. Writes XYZ/MOL/SDF; embed_3d=false produces a 2D layout, not an optimized 3D geometry.",
             input_schema=object_schema(
                 {
                     "smiles": {"type": "string"},
@@ -600,7 +600,7 @@ def tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="structure_conformer_search",
-            description="Generate RDKit conformers and write the lowest MMFF/UFF conformer.",
+            description="Generate conformers from SMILES or one MOL/SDF molecule; write the lowest converged conformer under a single complete MMFF94/UFF force field. XYZ requires matching explicit-hydrogen SMILES atom order.",
             input_schema=object_schema(
                 {
                     "smiles": {"type": "string"},
@@ -615,7 +615,7 @@ def tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="structure_mmff_optimize",
-            description="Optimize a molecule geometry using RDKit MMFF/UFF and write coordinates.",
+            description="Optimize existing MOL/SDF coordinates without re-embedding, or build from SMILES, using MMFF94/UFF. XYZ input also requires SMILES in matching explicit-hydrogen atom order. Never overwrites an existing output.",
             input_schema=object_schema(
                 {
                     "input_path": {"type": "string"},
@@ -3666,74 +3666,11 @@ def read_xyz(path):
         atoms.append((parts[0], [float(parts[1]), float(parts[2]), float(parts[3])]))
     return atoms
 
-def mol_to_atoms(mol, conf_id=0):
-    conf = mol.GetConformer(conf_id)
-    atoms = []
-    for atom in mol.GetAtoms():
-        pos = conf.GetAtomPosition(atom.GetIdx())
-        atoms.append((atom.GetSymbol(), [pos.x, pos.y, pos.z]))
-    return atoms
-
 request = json.loads(sys.argv[1])
 action = request["action"]
 args = request["arguments"]
 try:
     from rdkit import Chem
-    from rdkit.Chem import AllChem
-    if action == "from_pubchem":
-        import pubchempy as pcp
-        compounds = pcp.get_compounds(args["query"], "name", record_type="3d") or pcp.get_compounds(args["query"], "name")
-        if not compounds:
-            print(json.dumps(boundary({"blockers": ["pubchem_not_found"]}, status="BLOCK", side_effect_level="P0_readonly")))
-            sys.exit(0)
-        smiles = compounds[0].canonical_smiles
-        args["smiles"] = smiles
-        action = "from_smiles"
-    if action in {"from_smiles", "conformer_search", "mmff_optimize"}:
-        if args.get("input_path"):
-            atoms = read_xyz(args["input_path"])
-            mol = Chem.RWMol()
-            for symbol, _coord in atoms:
-                mol.AddAtom(Chem.Atom(symbol))
-            mol = mol.GetMol()
-            mol = Chem.AddHs(mol, addCoords=True)
-        else:
-            mol = Chem.MolFromSmiles(args.get("smiles") or "")
-            if mol is None:
-                print(json.dumps(boundary({"blockers": ["invalid_smiles"]}, status="BLOCK", side_effect_level="P0_readonly")))
-                sys.exit(0)
-            mol = Chem.AddHs(mol)
-        count = int(args.get("num_conformers") or 1)
-        params = AllChem.ETKDGv3()
-        conf_ids = list(AllChem.EmbedMultipleConfs(mol, numConfs=count, params=params))
-        if not conf_ids:
-            print(json.dumps(boundary({"blockers": ["conformer_embedding_failed"]}, status="BLOCK", side_effect_level="P0_readonly")))
-            sys.exit(0)
-        energies = []
-        for conf_id in conf_ids:
-            try:
-                props = AllChem.MMFFGetMoleculeProperties(mol)
-                ff = AllChem.MMFFGetMoleculeForceField(mol, props, confId=conf_id) if props is not None else None
-                if ff is None:
-                    AllChem.UFFOptimizeMolecule(mol, confId=conf_id, maxIters=500)
-                    ff = AllChem.UFFGetMoleculeForceField(mol, confId=conf_id)
-                else:
-                    ff.Minimize(maxIts=500)
-                energies.append((float(ff.CalcEnergy()), conf_id))
-            except Exception:
-                energies.append((0.0, conf_id))
-        best_energy, best_conf = sorted(energies)[0]
-        atoms = mol_to_atoms(mol, best_conf)
-        output = args["output_path"]
-        write_xyz(output, atoms)
-        print(json.dumps(boundary({
-            "output_path": output,
-            "output_refs": [output],
-            "atom_count": len(atoms),
-            "conformer_count": len(conf_ids),
-            "energy": best_energy,
-        })))
-        sys.exit(0)
     if action in {"check_bond_lengths", "check_clashes", "check_connectivity"}:
         atoms = read_xyz(args["structure_path"])
         distances = []
@@ -3786,8 +3723,14 @@ try:
 except Exception as exc:
     print(json.dumps(boundary({"blockers": ["rdkit_bridge_exception"], "error": type(exc).__name__ + ": " + str(exc)}, status="BLOCK", side_effect_level="P0_readonly")))
 """
+    molecular_actions = {"from_smiles", "from_pubchem", "conformer_search", "mmff_optimize"}
+    command = (
+        [MAIN_PYTHON, str(Path(__file__).with_name("rdkit_molecules.py")), payload]
+        if action in molecular_actions
+        else [MAIN_PYTHON, "-c", code, payload]
+    )
     result = run_process(
-        command=[MAIN_PYTHON, "-c", code, payload],
+        command=command,
         workdir=str(
             Path(
                 str(
@@ -3816,6 +3759,15 @@ except Exception as exc:
             "blockers": ["rdkit_bridge_invalid_json"],
             "stdout": stdout,
         }
+    if result.get("status") != "completed" or not payload_out:
+        payload_out = structure_boundary(
+            {
+                "blockers": ["rdkit_bridge_process_failed"],
+                "failure_class": result.get("failure_class"),
+            },
+            status="BLOCK",
+            side_effect_level="P0_readonly",
+        )
     payload_out["execution"] = result
     return payload_out
 
