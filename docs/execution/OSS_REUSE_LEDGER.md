@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+## TASK-0310 / 2026-10-27 — sampling counts versus qualification
+
+- Search: `site:pymbar.readthedocs.io timeseries statistical inefficiency equilibrated stationary correlated`; read [official stable timeseries](https://pymbar.readthedocs.io/en/stable/timeseries.html). Documentation distinguishes equilibration, autocorrelation and effective samples; neither counts nor conditional SEM establish observable-specific scientific acceptance. Existing installed PyMBAR4.0.3 MIT integration remains unchanged.
+- Reuse existing core GateStatus/EvidenceLevel/ClaimEligibility and MD evidence builder. Narrow versioned conservative policy removes numeric pseudo-qualification; no external package can certify unknown sampling using only summary counts. Actual stats remain TASK-0308, not relabeled as acceptance. No duplicate validator/authorization framework, new dependency/NOTICE, copied code, legacy inspection, automatic burn-in cut or physical-default change.
+- Selected policy md.trajectory.sampling-qualification.v2: valid engineering summary versus not-evaluated scientific sampling; scientific evaluator remains explicitly unimplemented. TEST-0911 includes both real levels, strict finite metadata, no-loss parsing, serialization/claim boundary and daily-energy regressions.
+
 ## TASK-0309 / 2026-10-27 — existing GROMACS energy planning
 
 - Search: `site.manual.gromacs.org 2022 gmx energy -f edr -s optional`; official [GROMACS2022.2 energy](https://manual.gromacs.org/documentation/2022.2/onlinehelp/gmx-energy.html) read in full; [official repository](https://github.com/gromacs/gromacs) license LGPL2.1.

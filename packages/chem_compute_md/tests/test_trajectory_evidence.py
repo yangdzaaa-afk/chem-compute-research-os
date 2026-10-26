@@ -64,17 +64,18 @@ def test_build_sampling_gate_fixture_level():
         artifact_refs=["artifact-001"],
     )
 
-    assert gate.status == GateStatus.PASS
+    assert gate.status == GateStatus.NOT_APPLICABLE
     assert gate.blockers == []
+    assert gate.metrics["statistical_qualification"] == "not_evaluated"
     assert gate.metrics["frame_count"] == 50
     assert gate.metrics["evidence_level"] == "fixture"
 
 
-def test_build_sampling_gate_insufficient_frames():
-    """Test sampling gate blocks insufficient frames."""
+def test_build_sampling_gate_invalid_frame_count():
+    """A zero count is invalid metadata, not a universal sampling threshold."""
     gate = build_sampling_qualification_gate(
         trajectory_id="traj-002",
-        frame_count=5,
+        frame_count=0,
         replicate_count=1,
         time_window_ps=[0.0, 10.0],
         evidence_level=EvidenceLevel.FIXTURE,
@@ -87,8 +88,7 @@ def test_build_sampling_gate_insufficient_frames():
 
 
 def test_build_sampling_gate_real_compute_requirements():
-    """Test sampling gate enforces real compute requirements."""
-    # Insufficient for real compute
+    """Real compute identity and counts do not establish sampling sufficiency."""
     gate = build_sampling_qualification_gate(
         trajectory_id="traj-003",
         frame_count=500,
@@ -99,9 +99,9 @@ def test_build_sampling_gate_real_compute_requirements():
     )
 
     assert gate.status == GateStatus.BLOCKED
-    assert any("frame_count" in b or "replicate" in b for b in gate.blockers)
+    assert "sampling_scientific_qualification_not_evaluated" in gate.blockers
 
-    # Sufficient for real compute
+    # More frames and declared repeats still have no scientific assessment.
     gate_pass = build_sampling_qualification_gate(
         trajectory_id="traj-004",
         frame_count=2000,
@@ -111,8 +111,9 @@ def test_build_sampling_gate_real_compute_requirements():
         artifact_refs=["artifact-004"],
     )
 
-    assert gate_pass.status == GateStatus.PASS
-    assert gate_pass.blockers == []
+    assert gate_pass.status == GateStatus.BLOCKED
+    assert gate_pass.metrics["data_integrity_status"] == "pass"
+    assert "sampling_scientific_qualification_not_evaluated" in gate_pass.blockers
 
 
 def test_build_sampling_gate_invalid_time_window():

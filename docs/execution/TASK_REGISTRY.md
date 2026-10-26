@@ -1,5 +1,12 @@
 # Task Registry
 
+## TASK-0310 采样资格不再由帧数与重复数代替
+
+| task_id | scope | owner | status | level | reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0310 | 修复计数即采样PASS、非有限/有损转换与真实证据等级错误，保留日常分析 | codex | completed | L2_capability_slice | readiness/TASK-0310.md; archived execution design (external); TEST-0911 / INIT-0418; engine/scientific/gate/OSS contracts, MD AGENTS, PyMBAR assumptions; qualification boundary/domain/daily workflow tests; MD package/static/contracts; no remote side effects |
+
+
 ## TASK-0309 已有 GROMACS 能量输出的自动分析入口
 
 | task_id | scope | owner | status | level | reading / acceptance |

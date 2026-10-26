@@ -347,4 +347,11 @@ Codex 可将“分析已有轨迹的径向分布”交给科研编排入口，�
 
 分块大小从 1 开始按 2 的幂递增，至少保留 4 个完整块；各级舍弃的不足整块尾点数在点提示中显示。工作台以明确标注的 log₂(每块原始样本数) 横轴绘制分块均值标准误，以及保留区间均值的 Student-t 条件 95% 区间；点提示保留原始块大小。后者**以平稳且各块近似独立为条件**，小块通常不满足独立性；程序不自动挑选平台、不证明平稳性或独立性、不据此授予论文资格。慢时间尺度、独立重复、热化学/系综及物理适用性仍需另行评估。输入输出字节身份证明本次读了哪些数据，不证明其轨迹生成过程或科学正确性。
 
-方法依据：[PyMBAR 时间序列文档](https://pymbar.readthedocs.io/en/stable/timeseries.html)、[PyMBAR 4.0.3 实现](https://github.com/choderalab/pymbar/blob/4.0.3/pymbar/timeseries.py)、[SciPy 均值标准误](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.sem.html)。方法或估计规则改变须更新版本并重新验证；本方法不改变现有正式采样资格门禁。
+方法依据：[PyMBAR 时间序列文档](https://pymbar.readthedocs.io/en/stable/timeseries.html)、[PyMBAR 4.0.3 实现](https://github.com/choderalab/pymbar/blob/4.0.3/pymbar/timeseries.py)、[SciPy 均值标准误](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.sem.html)。方法或估计规则改变须更新版本并重新验证；能量条件估计不授予正式采样资格；正式资格边界见下一段。
+
+
+### 数据有效、实际运行和采样合格分别记录
+
+轨迹证据策略 `md.trajectory.sampling-qualification.v2` 不再用通用帧数或重复次数判断采样合格。帧数与重复次数必须是正整数，时间必须有限且结束晚于开始，并有数据来源；这些仅证明摘要字段有效。夹具和解析回放的统计资格记为不适用，真实或重复真实数据的正式资格记为尚未评估，阻止其直接变成接受或对外发布的科学结论。程序不因为缺少正式资格而阻止日常计算、能量提取、画图或查看条件误差。
+
+这是有意修正的行为变化：原来足够大的计数可能返回通过；现在摘要本身永远不能证明统计充分。真实采样合格仍需要绑定实际观测数据、明确目标物理量及版本方法的平稳性、相关性、误差与重复间一致性评价。当前没有通用评价器，引用字符串、手填通过、已有条件估计或更高的结论等级都不能替代它。程序不会因此自动加跑固定数量或重写物理参数。

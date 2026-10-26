@@ -1,5 +1,12 @@
 # Test Evidence
 
+## TEST-0911 / TASK-0310 / 2026-10-27
+
+- 父提交ca57fe69913986ceaf70afff64c06a56b27d49af独立git archive，叠本批owned文件和共享docs增量，排除原9dirty；CHEM_COMPUTE_REPO_ROOT指向导出并清除继承PYTHONPATH。source-verification.json保存逐文件SHA-256和实际命令。
+- focused runner选择MD整包、core test_md_sampling_workflow/test_gromacs_analysis_identity/test_daily_project_flow/test_gromacs_rdf，`-m 'not integration' -q --junitxml=.../final-tests.xml`：**225 passed, 0 skipped**（约25s）。触及Python的Ruff/format/py_compile和仓库契约exit0。未启动独立数据库服务或其他包全库验收。
+- 新边界初始34RED，修复后与既有证据测试44GREEN；最后补充3个边界后包验收通过。覆盖authorized/reproduced、2000/5与10^9/1000及2/1不能PASS、低计数不冒充统计资格、原始错误计数不截断、NaN/Inf/布尔时间、空artifact、JSON无非有限数、真实等级构建不崩溃、未评估限制、改claim ceiling/伪PASS/记录状态不一致/伪诊断引用均不授科学资格。
+- 日常能量诊断、来源/分析身份、固定科研图及项目工作流通过。本次仅纯领域资格边界，无新远端行为，未重复计算；TASK-0309真实默认分析证据保持独立。无新依赖/安装/注册/全局配置变更，科学采样实际合格未评估。证据 `/Users/yangzhiwei/.cache/chem-compute/development-validation/20261027-md-qualification`；保留red/green/exact日志。
+
 ## TEST-0910 / TASK-0309 / 2026-10-27
 
 - 父提交473bd73ceb15c8210538cdb8035972d85634cc97独立git archive，仅叠本批代码和共享文档增量，排除原9dirty；CHEM_COMPUTE_REPO_ROOT指向导出，清除继承PYTHONPATH。source-verification.json、final-verification.json保存命令与源码hash。

@@ -117,3 +117,12 @@ success, release a claim, or promote a capability.
 It also does not prove that later materialized VASP or Gaussian file bytes equal the
 approved candidate; those byte/artifact bindings belong to the downstream engine
 materialization tasks.
+
+
+## MD trajectory summary qualification v2
+
+`md.trajectory.sampling-qualification.v2` supersedes count-only sampling acceptance in the MD trajectory evidence builder. Positive strict integer counts, finite increasing time bounds and nonempty artifact references determine `data_integrity_status` only. The former universal 10/100/1000-frame and three-replicate minima are removed; no frame/replicate count proves statistical sufficiency.
+
+The statistical gate is `not_applicable` for valid non-real summaries and `blocked` for authorized/reproduced real summaries while `statistical_qualification=not_evaluated`. Invalid summaries are blocked at every level. An evidence-bound, versioned, observable-specific scientific sampling evaluator is not implemented by this builder; conditional energy diagnostics or supplied reference strings do not substitute for it. Summary packages cannot request accepted/external scientific claim ceilings or serialize a passing real sampling gate, and record/gate statuses must agree.
+
+This boundary applies to evidence qualification and claim promotion. Ordinary daily execution, analysis, curves and conditional uncertainty remain available through existing project operations. It neither changes physical simulation defaults nor authorizes new compute. Historical serialized count-only results require re-evaluation before scientific use; they are not silently rewritten or upgraded.

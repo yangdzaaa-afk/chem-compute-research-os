@@ -1,6 +1,6 @@
-"""MD trajectory and sampling evidence package construction.
+"""MD trajectory evidence with explicit limits on sampling qualification.
 
-This module constructs production-ready evidence packages that bind:
+This module constructs engineering evidence packages that bind:
 - Trajectory artifact references
 - Sampling statistical qualification
 - Analysis output references
@@ -15,6 +15,7 @@ compute boundaries.
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from chem_compute_core.contracts import (
@@ -32,18 +33,29 @@ from pydantic import BaseModel, Field, model_validator
 
 from chem_compute_md.task_families import MdQualificationBoundaryError
 
-# Minimum sampling requirements for different evidence levels
-MIN_FRAMES_ENGINEERING = 100
-MIN_FRAMES_FIXTURE = 10
-MIN_FRAMES_REAL = 1000
-MIN_REPLICATES_REAL = 3
+SAMPLING_POLICY_ID = "md.trajectory.sampling-qualification.v2"
+_SAMPLING_NOT_EVALUATED = "sampling_scientific_qualification_not_evaluated"
+_REAL_TRAJECTORY_LEVELS = frozenset(
+    {EvidenceLevel.AUTHORIZED_REAL_COMPUTE, EvidenceLevel.REPRODUCED_REAL_COMPUTE}
+)
+_SCIENTIFIC_CLAIM_CEILINGS = frozenset(
+    {ClaimEligibility.ACCEPTED_CLAIM, ClaimEligibility.EXTERNAL_RELEASE}
+)
+
+
+def _finite_sampling_time(value: object) -> bool:
+    if type(value) not in {int, float}:
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
 
 
 class SamplingQualificationGate(BaseModel):
     """Statistical sampling qualification gate for trajectory evidence.
 
-    Validates that trajectory sampling meets minimum statistical requirements
-    for the claimed evidence level and analysis type.
+    Distinguishes valid engineering summaries from unevaluated scientific sampling.
     """
 
     gate_id: str
@@ -66,7 +78,7 @@ class SamplingQualificationGate(BaseModel):
 
 
 class TrajectoryEvidencePackage(BaseModel):
-    """Production MD trajectory evidence package.
+    """MD trajectory evidence for engineering validation and internal review.
 
     Binds trajectory artifacts, sampling qualification, analysis outputs,
     validation gates, and evidence ceilings into a durable evidence record.
@@ -123,6 +135,23 @@ class TrajectoryEvidencePackage(BaseModel):
                 "Evidence record must reference sampling qualification gate"
             )
 
+        if (
+            self.evidence_level in _REAL_TRAJECTORY_LEVELS
+            and self.sampling_qualification_gate.status == GateStatus.PASS
+        ) or self.claim_eligibility_ceiling in _SCIENTIFIC_CLAIM_CEILINGS:
+            raise MdQualificationBoundaryError(
+                "Scientific sampling qualification is not implemented by summary evidence"
+            )
+        sampling_index = self.evidence_record.gate_refs.index(sampling_gate_ref)
+        if (
+            sampling_index >= len(self.evidence_record.gate_statuses)
+            or self.evidence_record.gate_statuses[sampling_index]
+            != self.sampling_qualification_gate.status
+        ):
+            raise MdQualificationBoundaryError(
+                "Evidence record must match sampling qualification gate status"
+            )
+
         # Evidence level must match record
         if self.evidence_level != self.evidence_record.level:
             raise MdQualificationBoundaryError(
@@ -147,74 +176,62 @@ def build_sampling_qualification_gate(
     evidence_level: EvidenceLevel,
     artifact_refs: list[str],
 ) -> SamplingQualificationGate:
-    """Build sampling qualification gate for trajectory evidence.
+    """Check summary integrity without claiming statistical sampling sufficiency.
 
-    Args:
-        trajectory_id: Trajectory identifier
-        frame_count: Number of trajectory frames
-        replicate_count: Number of independent replicates
-        time_window_ps: Sampling time window in picoseconds [start, end]
-        evidence_level: Target evidence level
-        artifact_refs: Trajectory artifact references
-
-    Returns:
-        Sampling qualification gate with pass/block status
+    Counts, time bounds and artifact identifiers do not establish equilibration,
+    correlation, independent replicates or observable-specific uncertainty. No
+    scientific acceptance evaluator is implemented by this summary builder.
     """
     blockers: list[str] = []
-
-    # Check minimum frame requirements based on evidence level
-    if evidence_level == EvidenceLevel.AUTHORIZED_REAL_COMPUTE:
-        if frame_count < MIN_FRAMES_REAL:
-            blockers.append(f"frame_count_{frame_count}_below_real_minimum_{MIN_FRAMES_REAL}")
-        if replicate_count < MIN_REPLICATES_REAL:
-            blockers.append(
-                f"replicate_count_{replicate_count}_below_real_minimum_{MIN_REPLICATES_REAL}"
-            )
-    elif evidence_level == EvidenceLevel.PARSER_REPLAY:
-        if frame_count < MIN_FRAMES_ENGINEERING:
-            blockers.append(
-                f"frame_count_{frame_count}_below_engineering_minimum_{MIN_FRAMES_ENGINEERING}"
-            )
-    else:  # FIXTURE or lower
-        if frame_count < MIN_FRAMES_FIXTURE:
-            blockers.append(f"frame_count_{frame_count}_below_fixture_minimum_{MIN_FRAMES_FIXTURE}")
-
-    # Check time window
-    if not time_window_ps or len(time_window_ps) != 2:
+    valid_counts = {}
+    for name, value in (("frame_count", frame_count), ("replicate_count", replicate_count)):
+        valid_counts[name] = type(value) is int and value > 0
+        if not valid_counts[name]:
+            blockers.append(f"{name}_invalid")
+    valid_window = (
+        isinstance(time_window_ps, (list, tuple))
+        and len(time_window_ps) == 2
+        and all(_finite_sampling_time(value) for value in time_window_ps)
+    )
+    if not valid_window:
         blockers.append("time_window_invalid_or_missing")
     elif time_window_ps[1] <= time_window_ps[0]:
+        valid_window = False
         blockers.append("time_window_end_not_after_start")
-
-    # Determine status
-    status = GateStatus.PASS if not blockers else GateStatus.BLOCKED
-    severity = Severity.INFO if status == GateStatus.PASS else Severity.HIGH
-
-    message = (
-        f"Trajectory {trajectory_id} sampling meets {evidence_level.value} requirements"
-        if status == GateStatus.PASS
-        else f"Trajectory {trajectory_id} sampling insufficient for {evidence_level.value}"
-    )
-
+    if not artifact_refs or any(
+        not isinstance(ref, str) or not ref.strip() for ref in artifact_refs
+    ):
+        blockers.append("trajectory_artifact_refs_required")
+    data_status = "blocked" if blockers else "pass"
+    real_evidence = evidence_level in _REAL_TRAJECTORY_LEVELS
+    if real_evidence:
+        blockers.append(_SAMPLING_NOT_EVALUATED)
+    status = GateStatus.BLOCKED if blockers else GateStatus.NOT_APPLICABLE
     return SamplingQualificationGate(
         gate_id=f"md.sampling_qualification.{trajectory_id}",
         status=status,
-        severity=severity,
-        message=message,
+        severity=Severity.HIGH if blockers else Severity.INFO,
+        message=(
+            f"Trajectory {trajectory_id}: summary data invalid; statistical sampling not evaluated"
+            if data_status == "blocked"
+            else f"Trajectory {trajectory_id}: summary data valid; statistical sampling not evaluated"
+        ),
         evidence_refs=artifact_refs,
         blockers=blockers,
-        recommendations=(
-            []
-            if status == GateStatus.PASS
-            else [
-                "increase trajectory length and frame count",
-                "add independent replicates for statistical confidence",
-                "verify sampling time window covers equilibrated region",
-            ]
-        ),
+        recommendations=[
+            "Evaluate actual observable data with a versioned, evidence-bound sampling method: "
+            "equilibration, time correlation, uncertainty and replicate consistency; "
+            "more frames or declared replicates alone do not qualify sampling."
+        ]
+        if real_evidence
+        else [],
         metrics={
-            "frame_count": frame_count,
-            "replicate_count": replicate_count,
-            "time_window_ps": time_window_ps,
+            "policy_id": SAMPLING_POLICY_ID,
+            "data_integrity_status": data_status,
+            "statistical_qualification": "not_evaluated",
+            "frame_count": frame_count if valid_counts["frame_count"] else None,
+            "replicate_count": replicate_count if valid_counts["replicate_count"] else None,
+            "time_window_ps": list(time_window_ps) if valid_window else None,
             "evidence_level": evidence_level.value,
         },
     )
@@ -230,7 +247,7 @@ def build_trajectory_evidence_package(
     claim_eligibility_ceiling: ClaimEligibility,
     limitations: list[str] | None = None,
 ) -> TrajectoryEvidencePackage:
-    """Build production MD trajectory evidence package.
+    """Build MD evidence without granting unevaluated sampling acceptance.
 
     Args:
         evidence_package_id: Unique evidence package identifier
@@ -247,12 +264,16 @@ def build_trajectory_evidence_package(
     Raises:
         MdQualificationBoundaryError: If evidence integrity constraints violated
     """
-    # Extract sampling metrics from parsed result
+    if claim_eligibility_ceiling in _SCIENTIFIC_CLAIM_CEILINGS:
+        raise MdQualificationBoundaryError(
+            "Scientific sampling qualification is not implemented by summary evidence"
+        )
+    # Preserve types until validation; coercion could hide malformed parser output.
     data = parsed_result.data
     trajectory_id = data.get("trajectory_id", "unknown")
-    frame_count = int(data.get("frame_count", 0))
-    replicate_count = int(data.get("replicate_count", 0))
-    time_window_ps = list(data.get("time_window_ps", []))
+    frame_count = data.get("frame_count", 0)
+    replicate_count = data.get("replicate_count", 0)
+    time_window_ps = data.get("time_window_ps")
 
     # Build sampling qualification gate
     artifact_refs = [a.artifact_id for a in trajectory_artifacts]
@@ -269,6 +290,7 @@ def build_trajectory_evidence_package(
     gate_results = [sampling_gate]
     gate_refs = [DomainRef(ref_id=sampling_gate.gate_id, ref_type="gate_result")]
     gate_statuses = [sampling_gate.status]
+    sampling_limitations = list(dict.fromkeys([*(limitations or []), _SAMPLING_NOT_EVALUATED]))
 
     if analysis_result:
         gate_results.extend(analysis_result.gate_results)
@@ -299,17 +321,19 @@ def build_trajectory_evidence_package(
             else "parser_replay"
             if evidence_level == EvidenceLevel.PARSER_REPLAY
             else "real_compute"
-            if evidence_level == EvidenceLevel.REAL_COMPUTE
+            if evidence_level in _REAL_TRAJECTORY_LEVELS
             else "engineering_validation"
         ),
         summary=f"MD trajectory evidence package for {trajectory_id}",
-        limitations=limitations if limitations else ["trajectory_evidence_package_boundary"],
+        limitations=sampling_limitations,
         metadata={
             "trajectory_id": trajectory_id,
-            "frame_count": frame_count,
-            "replicate_count": replicate_count,
-            "time_window_ps": time_window_ps,
+            "frame_count": sampling_gate.metrics["frame_count"],
+            "replicate_count": sampling_gate.metrics["replicate_count"],
+            "time_window_ps": sampling_gate.metrics["time_window_ps"],
             "sampling_gate_status": sampling_gate.status.value,
+            "sampling_policy_id": SAMPLING_POLICY_ID,
+            "statistical_qualification": "not_evaluated",
         },
     )
 
@@ -323,11 +347,13 @@ def build_trajectory_evidence_package(
         evidence_record=evidence_record,
         evidence_level=evidence_level,
         claim_eligibility_ceiling=claim_eligibility_ceiling,
-        limitations=limitations or [],
+        limitations=sampling_limitations,
         metadata={
             "trajectory_id": trajectory_id,
             "parser_id": parsed_result.parser_id,
             "analyzer_id": analysis_result.analyzer_id if analysis_result else None,
+            "sampling_policy_id": SAMPLING_POLICY_ID,
+            "statistical_qualification": "not_evaluated",
         },
     )
 
