@@ -24,6 +24,9 @@ def entry(tmp_path, monkeypatch):
             "call_status": "ok",
             "payload": {
                 "status": states.get(stage, "ok"),
+                "job_id": "job-" + arguments.get("task_id", "fixture"),
+                "scheduler_terminal_confirmed": stage == "monitor"
+                and states.get(stage) == "completed",
                 "side_effects_executed": stage in {"submit", "collect"},
             },
         }
@@ -389,6 +392,7 @@ def test_published_schema_accepts_resumable_internal_steps(entry):
                 "step_id": "monitor",
                 "tool_name": "chem_compute_project_status",
                 "stage_kind": "monitor",
+                "after_terminal": [],
                 "resume_policy": "continue_until_terminal",
                 "terminal_statuses": ["completed"],
                 "poll_after_seconds": 30,
@@ -431,3 +435,61 @@ def test_redacted_unused_scope_hint_does_not_block_resolvable_project_tools(entr
     states["monitor"] = "completed"
     assert _continue(entry, first)["status"] == "completed"
     assert all("[redacted]" not in str(arguments) for _, arguments in calls)
+
+
+def test_failed_md_branch_is_persisted_while_other_branches_continue(entry, monkeypatch):
+    server, args, calls, _, store = entry
+    args = {
+        **args,
+        "research_question": "Run classical molecular dynamics with GROMACS",
+        "materials": [f"case-{i}/short.tpr" for i in range(1, 4)],
+        "available_resources": {
+            "project_root": str(store.project_root),
+            "target": "test",
+            "task_id": "md",
+            "remote_workdir": "/isolated/md",
+            "max_concurrent_tasks": 2,
+            "resources": {"nodes": 1, "cpus_per_task": 1, "walltime": "00:01:00"},
+        },
+    }
+    done = False
+
+    def invoke(_server, name, _tools, arguments, **_kwargs):
+        stage, task = name.rsplit("_", 1)[-1], arguments["task_id"]
+        calls.append((stage, task))
+        payload = {"status": "ok", "job_id": "job-" + task}
+        if stage == "status":
+            state = "failed" if task == "md-1" else ("completed" if done else "running")
+            payload.update(
+                {
+                    "scheduler_terminal_confirmed": state != "running",
+                    "details": {"scheduler": {"status": state, "job_id": "job-" + task}},
+                }
+            )
+        return {"call_status": "ok", "payload": payload}
+
+    monkeypatch.setattr(server, "invoke_mcp_tool", invoke)
+    first = server.chem_compute_research_orchestrate(args)
+    assert first["status"] == "waiting"
+    assert first["failed_steps"] == ["monitor-1"]
+    assert first["waiting_stages"] == ["monitor-2", "monitor-3"]
+    saved = ResearchPlanStore(store.project_root).read(first["plan_id"])
+    assert saved["latest_receipt"]["failed_steps"] == ["monitor-1"]
+    calls.clear()
+    assert _continue(entry, first, execute=False)["status"] == "waiting"
+    assert not calls
+    done = True
+    final = _continue(entry, first)
+    assert final["status"] == "partial_failed"
+    assert set(calls) == {
+        ("status", "md-2"),
+        ("collect", "md-2"),
+        ("status", "md-3"),
+        ("collect", "md-3"),
+    }
+    assert not final["publication_ready"]
+    calls.clear()
+    repeated = server.chem_compute_research_orchestrate(args)
+    assert repeated["status"] == "partial_failed"
+    assert repeated["failed_steps"] == ["monitor-1"]
+    assert repeated["side_effects_executed"] is False and not calls

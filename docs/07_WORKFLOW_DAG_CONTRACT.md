@@ -48,6 +48,25 @@ A node may be retried only if:
 - artifact writes are idempotent or versioned
 - compute authorization still permits retry
 
+## Daily project-tool branch failures
+
+Daily autonomous tool plans retain successful-data edges in `depends_on`.
+The additive `after_terminal` resource edge references a status monitor with
+one submit parent. It requires confirmed scheduler termination and matching
+job identity, or a provably unsubmitted skipped branch whose preceding
+resource condition is also satisfied. Submission/query errors never release
+a slot. Both edge types participate in graph validation and ordering.
+
+Failures retain original results; dependent data steps are recorded as
+skipped with causal parents while independent branches advance. Waiting
+receipts retain failure/skip lists and a current continuation token. History
+validation accepts an original failed causal parent even if another parent
+fails later; successful dependencies, skipped causes and resource evidence
+are rechecked before continuation. Successful, failed and skipped operations
+are never replayed. A final mixed outcome is `partial_failed`, not completed;
+the same initial request returns the saved mixed outcome. Existing plans are
+not rewritten to adopt new edges.
+
 ## Dynamic workflows
 
 Dynamic expansion is allowed, but the expansion event must be recorded as a provenance event with the policy and data that caused it.

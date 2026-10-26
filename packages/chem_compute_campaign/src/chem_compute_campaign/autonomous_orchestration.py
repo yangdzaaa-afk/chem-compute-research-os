@@ -22,6 +22,7 @@ class AutonomousToolStep(BaseModel):
     tool_name: str
     arguments: dict[str, Any] = Field(default_factory=dict)
     depends_on: list[str] = Field(default_factory=list)
+    after_terminal: list[str] = Field(default_factory=list)
     stage_kind: str = "operation"
     resume_policy: str = "continue_in_active_session"
     terminal_statuses: list[str] = Field(default_factory=list)
@@ -32,10 +33,11 @@ class AutonomousToolStep(BaseModel):
     def validate_step(self) -> AutonomousToolStep:
         if not self.step_id.strip() or not self.tool_name.strip():
             raise ValueError("step_id and tool_name must be non-empty")
-        if self.step_id in self.depends_on:
+        dependencies = self.depends_on + self.after_terminal
+        if self.step_id in dependencies:
             raise ValueError("a tool step cannot depend on itself")
-        if len(set(self.depends_on)) != len(self.depends_on):
-            raise ValueError("depends_on must be unique")
+        if len(set(dependencies)) != len(dependencies):
+            raise ValueError("dependency edges must be unique")
         return self
 
 
@@ -60,9 +62,21 @@ class AutonomousResearchRequest(BaseModel):
             raise ValueError("step_id values must be unique")
         known = set(step_ids)
         for step in self.steps:
-            missing = set(step.depends_on) - known
+            missing = set(step.depends_on + step.after_terminal) - known
             if missing:
                 raise ValueError(f"step {step.step_id} has unknown dependencies: {sorted(missing)}")
+        by_id = {step.step_id: step for step in self.steps}
+        for step in self.steps:
+            for dependency in step.after_terminal:
+                monitor = by_id[dependency]
+                if (
+                    monitor.stage_kind != "monitor"
+                    or monitor.tool_name != "chem_compute_project_status"
+                    or len(monitor.depends_on) != 1
+                    or by_id[monitor.depends_on[0]].stage_kind != "submit"
+                    or by_id[monitor.depends_on[0]].tool_name != "chem_compute_project_submit"
+                ):
+                    raise ValueError("after_terminal requires a monitor with one submit parent")
         _validate_acyclic(self.steps)
         return self
 
@@ -489,14 +503,14 @@ def _default_tool_steps(
             arguments["remote_workdir"], arguments["tpr_path"] = md_locations[index]
         submit_arguments = {**arguments, "execute": request.execute_requested}
         submit_dependencies = [prepare_id]
+        resource_dependencies = []
         if md_locations:
             # Prepare every task authority before the first wait. Pending submits
             # hydrate their directory there, never from a redacted derived plan.
             submit_arguments.pop("remote_workdir", None)
-            submit_dependencies = [f"prepare-{i + 1}" for i in range(len(materials))]
             concurrency = scope.get("max_concurrent_tasks", 1)
             if index >= concurrency:
-                submit_dependencies.append(f"monitor-{index + 1 - concurrency}")
+                resource_dependencies.append(f"monitor-{index + 1 - concurrency}")
         status_arguments = {
             key: arguments[key]
             for key in ("project_root", "task_id", "engine", "workdir", "target", "backend")
@@ -542,6 +556,7 @@ def _default_tool_steps(
                 tool_name="chem_compute_project_submit",
                 arguments=submit_arguments,
                 depends_on=submit_dependencies,
+                after_terminal=resource_dependencies,
                 stage_kind="submit",
                 terminal_statuses=[
                     "planned",
@@ -600,6 +615,12 @@ def _default_tool_steps(
         steps.extend(
             branch_steps[:-1] if engine == "md" and not scope.get("analysis_kind") else branch_steps
         )
+    if md_locations:
+        # Persist every independent task context before the first remote wait;
+        # a failed preparation must not become another branch's data dependency.
+        return [step for step in steps if step.stage_kind == "prepare"] + [
+            step for step in steps if step.stage_kind != "prepare"
+        ]
     return steps
 
 
@@ -786,6 +807,8 @@ class AutonomousRunReceipt(BaseModel):
     next_action: str
     current_stage: str | None = None
     waiting_stages: list[str] = Field(default_factory=list)
+    failed_steps: list[str] = Field(default_factory=list)
+    skipped_steps: list[str] = Field(default_factory=list)
     next_stage: str | None = None
     needs_continuation: bool = False
     needs_user_intervention: bool = False
@@ -819,6 +842,94 @@ _ALLOWED_PROJECT_TOOLS = frozenset(
 )
 
 
+def _step_status(step: AutonomousToolStep, result: Mapping[str, Any]) -> str:
+    lifecycle = _lifecycle_status(result)
+    if lifecycle in {"failed", "blocked", "cancelled", "review"}:
+        return lifecycle
+    return str(result.get("status") or "unknown").lower()
+
+
+def _step_waiting(step: AutonomousToolStep, recorded: AutonomousStepResult) -> bool:
+    return (
+        step.stage_kind == "monitor" and _lifecycle_status(recorded.result) in _WAITING_LIFECYCLES
+    )
+
+
+def _step_succeeded(step: AutonomousToolStep, recorded: AutonomousStepResult) -> bool:
+    successful = {"ok", "completed", "submitted", "running", "planned"}
+    if step.stage_kind in {"monitor", "collect"}:
+        successful.add("collected")
+    return recorded.status in successful and not _step_waiting(step, recorded)
+
+
+def _terminal_dependency_satisfied(
+    step_id: str,
+    by_id: Mapping[str, AutonomousToolStep],
+    recorded: Mapping[str, AutonomousStepResult],
+) -> bool:
+    """A remote error is never proof that a scheduler slot has been released."""
+    monitor = by_id[step_id]
+    observation = recorded.get(step_id)
+    if observation is None:
+        return False
+    submit = by_id[monitor.depends_on[0]]
+    submission = recorded.get(submit.step_id)
+    if submission is None:
+        return False
+    if observation.status == "skipped":
+        # No submit was invoked on this branch. Preserve the preceding slot
+        # condition so a skipped branch cannot bypass an uncertain remote job.
+        return submission.status == "skipped" and all(
+            _terminal_dependency_satisfied(parent, by_id, recorded)
+            for parent in submit.after_terminal
+        )
+    result = observation.result
+    details = result.get("details")
+    details = details if isinstance(details, Mapping) else {}
+    confirmed = result.get(
+        "scheduler_terminal_confirmed", details.get("scheduler_terminal_confirmed")
+    )
+    if confirmed is not True or _lifecycle_status(result) not in {
+        "completed",
+        "collected",
+        "failed",
+        "cancelled",
+    }:
+        return False
+    expected = submission.result.get("job_id") or monitor.arguments.get("job_id")
+    scheduler = details.get("scheduler")
+    scheduler = scheduler if isinstance(scheduler, Mapping) else {}
+    identities = [value for value in (result.get("job_id"), scheduler.get("job_id")) if value]
+    return bool(expected and identities) and all(
+        str(value) == str(expected) for value in identities
+    )
+
+
+def _skipped_step(
+    step: AutonomousToolStep, blocked_by: list[str], reason: str
+) -> AutonomousStepResult:
+    return AutonomousStepResult(
+        step_id=step.step_id,
+        tool_name=step.tool_name,
+        status="skipped",
+        result={"status": "skipped", "blocked_by": blocked_by, "reason": reason},
+    )
+
+
+def _unsuccessful_dependencies(
+    step: AutonomousToolStep,
+    by_id: Mapping[str, AutonomousToolStep],
+    recorded: Mapping[str, AutonomousStepResult],
+) -> list[str]:
+    return [
+        parent
+        for parent in step.depends_on
+        if parent in recorded
+        and not _step_waiting(by_id[parent], recorded[parent])
+        and not _step_succeeded(by_id[parent], recorded[parent])
+    ]
+
+
 def orchestrate_autonomous_research(
     request: AutonomousResearchRequest,
     invoke_tool: ToolInvoker,
@@ -826,18 +937,13 @@ def orchestrate_autonomous_research(
     initial_completed_steps: Sequence[AutonomousStepResult] = (),
     plan_id: str | None = None,
 ) -> AutonomousRunReceipt:
-    """Run a Codex-authored internal tool chain through existing project tools."""
-    completed: dict[str, AutonomousStepResult] = {
-        step.step_id: step for step in initial_completed_steps
-    }
-    finished = set(completed)
-    waiting: list[AutonomousToolStep] = []
-    deferred: list[str] = []
+    """Advance independent branches while isolating failed data and uncertain jobs."""
+    completed = {step.step_id: step for step in initial_completed_steps}
     plan_id = plan_id or _plan_id_for_request(request)
     ordered = _topological_order(request.steps)
-    for position, step in enumerate(ordered):
-        if step.step_id in completed:
-            continue
+    by_id = {step.step_id: step for step in ordered}
+    # Reject an invalid tool plan before any independent side effect.
+    for step in ordered:
         if not _is_allowed_project_tool(step.tool_name):
             return AutonomousRunReceipt(
                 status="blocked",
@@ -847,51 +953,94 @@ def orchestrate_autonomous_research(
                 blockers=["tool_not_allowed_for_research_orchestration"],
                 next_action="Revise the internal tool plan to use an allowed project operation.",
             )
-        if any(dependency not in finished for dependency in step.depends_on):
-            deferred.append(step.step_id)
+    waiting: list[AutonomousToolStep] = []
+    deferred: list[AutonomousToolStep] = []
+    for step in ordered:
+        if step.step_id in completed:
+            continue
+        failed_parents = _unsuccessful_dependencies(step, by_id, completed)
+        if failed_parents:
+            completed[step.step_id] = _skipped_step(step, failed_parents, "upstream_unsuccessful")
+            continue
+        if any(
+            parent not in completed or not _step_succeeded(by_id[parent], completed[parent])
+            for parent in step.depends_on
+        ) or any(
+            not _terminal_dependency_satisfied(parent, by_id, completed)
+            for parent in step.after_terminal
+        ):
+            deferred.append(step)
             continue
         try:
             result = dict(invoke_tool(step.tool_name, dict(step.arguments)))
         except Exception as exc:
             result = {"status": "error", "blockers": [type(exc).__name__]}
-        status = str(result.get("status") or "unknown").lower()
-        completed[step.step_id] = AutonomousStepResult(
+        recorded = AutonomousStepResult(
             step_id=step.step_id,
             tool_name=step.tool_name,
-            status=status,
+            status=_step_status(step, result),
             result=result,
         )
-        lifecycle = _lifecycle_status(result)
-        if step.stage_kind == "monitor" and lifecycle in _WAITING_LIFECYCLES:
+        completed[step.step_id] = recorded
+        if _step_waiting(step, recorded):
             waiting.append(step)
-            continue
-        # A successful transport/facade response must not hide a failed job.
-        if lifecycle in {"failed", "blocked", "cancelled", "review"}:
-            status = lifecycle
-        successful = {"ok", "completed", "submitted", "running", "planned"}
-        if step.stage_kind in {"monitor", "collect"}:
-            successful.add("collected")
-        if status not in successful:
-            blockers = result.get("blockers") or [f"step_{status}"]
-            return AutonomousRunReceipt(
-                status="blocked" if status == "blocked" else "failed",
-                plan_id=plan_id,
-                completed_steps=list(completed.values()),
-                blocked_step=step.step_id,
-                blockers=[str(item) for item in blockers],
-                next_action="Inspect the reported blocker; later steps were not run.",
-                current_stage=step.step_id,
-                next_stage=ordered[position + 1].step_id if position + 1 < len(ordered) else None,
-                needs_user_intervention=True,
+    if not waiting:
+        # Nothing can resolve the remaining resource waits in this invocation.
+        # Record them without dispatch; never infer remote termination from an error.
+        for step in deferred:
+            failed_parents = _unsuccessful_dependencies(step, by_id, completed)
+            blocked_by = failed_parents or [
+                parent
+                for parent in step.after_terminal
+                if not _terminal_dependency_satisfied(parent, by_id, completed)
+            ]
+            completed[step.step_id] = _skipped_step(
+                step,
+                blocked_by or step.depends_on,
+                "upstream_unsuccessful" if failed_parents else "terminal_not_confirmed",
             )
-        finished.add(step.step_id)
+    failed = [
+        step.step_id
+        for step in ordered
+        if step.step_id in completed
+        and completed[step.step_id].status != "skipped"
+        and not _step_waiting(step, completed[step.step_id])
+        and not _step_succeeded(step, completed[step.step_id])
+    ]
+    skipped = [
+        step.step_id
+        for step in ordered
+        if step.step_id in completed and completed[step.step_id].status == "skipped"
+    ]
+    blockers = _unique_strings(
+        [
+            blocker
+            for step_id in failed
+            for blocker in (
+                completed[step_id].result.get("blockers") or [f"step_{completed[step_id].status}"]
+            )
+        ]
+    )
+    if any(
+        completed[step_id].result.get("reason") == "terminal_not_confirmed" for step_id in skipped
+    ):
+        blockers.append("resource_terminal_not_confirmed")
+    common = {
+        "plan_id": plan_id,
+        "completed_steps": list(completed.values()),
+        "failed_steps": failed,
+        "skipped_steps": skipped,
+        "blockers": blockers,
+        "blocked_step": failed[0] if failed else None,
+        "needs_user_intervention": bool(failed or (skipped and not waiting)),
+        "qualification_ceiling": "engineering_check" if completed else "not_qualified",
+    }
     if waiting:
         current = waiting[0]
         return AutonomousRunReceipt(
+            **common,
             status="waiting",
-            plan_id=plan_id,
-            completed_steps=list(completed.values()),
-            next_action="独立分支已推进;继续观察等待中的作业,仅在对应作业完成后收回和分析。",
+            next_action="独立分支继续观察、收回和分析;失败分支及其后继已隔离,不会自动重投。",
             current_stage=current.step_id,
             waiting_stages=[step.step_id for step in waiting],
             next_stage=next(
@@ -899,24 +1048,31 @@ def orchestrate_autonomous_research(
             ),
             needs_continuation=True,
             resume_token=_resume_token(request, current, completed[current.step_id].result),
-            qualification_ceiling="engineering_check",
         )
-    if deferred:
+    if failed or skipped:
+        parents = {parent for step in ordered for parent in step.depends_on + step.after_terminal}
+        independent_success = any(
+            step.step_id not in parents
+            and step.step_id in completed
+            and _step_succeeded(step, completed[step.step_id])
+            for step in ordered
+        )
+        status = (
+            "partial_failed"
+            if independent_success
+            else ("blocked" if not failed or completed[failed[0]].status == "blocked" else "failed")
+        )
         return AutonomousRunReceipt(
-            status="blocked",
-            plan_id=plan_id,
-            completed_steps=list(completed.values()),
-            blocked_step=deferred[0],
-            blockers=["tool_step_dependency_not_completed"],
-            next_action="核对未完成的前置步骤后继续。",
+            **common,
+            status=status,
+            current_stage=failed[0] if failed else skipped[0],
+            next_action="独立分支的结果已保留;核对失败原因和不确定作业后再制定恢复方案,不要重放原提交。",
         )
     return AutonomousRunReceipt(
+        **common,
         status="completed" if completed else "planned",
-        plan_id=plan_id,
-        completed_steps=list(completed.values()),
         next_action="Review the collected calculation results and scientific limitations.",
         current_stage=ordered[-1].step_id if ordered else None,
-        qualification_ceiling="engineering_check" if completed else "not_qualified",
     )
 
 
@@ -925,13 +1081,60 @@ def continue_autonomous_research(
     previous_receipt: AutonomousRunReceipt,
     invoke_tool: ToolInvoker,
 ) -> AutonomousRunReceipt:
-    """Re-observe every waiting branch, preserving completed prerequisites."""
-
+    """Re-observe waiting jobs; never replay successful, failed or skipped calls."""
     current_stage = previous_receipt.current_stage
     by_id = {step.step_id: step for step in request.steps}
+    ordered = _topological_order(request.steps)
     waiting_ids = previous_receipt.waiting_stages or ([current_stage] if current_stage else [])
     waiting_set = set(waiting_ids)
     recorded = {step.step_id: step for step in previous_receipt.completed_steps}
+
+    def history_consistent() -> bool:
+        if not recorded.keys() <= by_id.keys():
+            return False
+        actual_waiting, failed, skipped = [], [], []
+        for step in ordered:
+            item = recorded.get(step.step_id)
+            if item is None:
+                continue
+            if item.tool_name != step.tool_name:
+                return False
+            failed_parents = _unsuccessful_dependencies(step, by_id, recorded)
+            if item.status == "skipped":
+                # The original causal parent remains sufficient when another
+                # upstream job fails in a later continuation.
+                causal_parents = item.result.get("blocked_by")
+                if (
+                    not isinstance(causal_parents, list)
+                    or not causal_parents
+                    or any(not isinstance(parent, str) for parent in causal_parents)
+                    or len(set(causal_parents)) != len(causal_parents)
+                    or not set(causal_parents) <= set(failed_parents)
+                    or item != _skipped_step(step, causal_parents, "upstream_unsuccessful")
+                ):
+                    return False
+                skipped.append(step.step_id)
+                continue
+            if item.status != _step_status(step, item.result):
+                return False
+            if any(
+                parent not in recorded or not _step_succeeded(by_id[parent], recorded[parent])
+                for parent in step.depends_on
+            ) or any(
+                not _terminal_dependency_satisfied(parent, by_id, recorded)
+                for parent in step.after_terminal
+            ):
+                return False
+            if _step_waiting(step, item):
+                actual_waiting.append(step.step_id)
+            elif not _step_succeeded(step, item):
+                failed.append(step.step_id)
+        return (
+            actual_waiting == waiting_ids
+            and failed == previous_receipt.failed_steps
+            and skipped == previous_receipt.skipped_steps
+        )
+
     valid = (
         previous_receipt.status == "waiting"
         and previous_receipt.needs_continuation
@@ -942,26 +1145,7 @@ def continue_autonomous_research(
         and len(waiting_ids) == len(waiting_set)
         and len(recorded) == len(previous_receipt.completed_steps)
         and waiting_set <= recorded.keys()
-        and recorded.keys() <= by_id.keys()
-        and all(
-            recorded[step_id].tool_name == by_id[step_id].tool_name
-            and all(
-                dependency in recorded and dependency not in waiting_set
-                for dependency in by_id[step_id].depends_on
-            )
-            and (
-                by_id[step_id].stage_kind == "monitor"
-                and _lifecycle_status(recorded[step_id].result) in _WAITING_LIFECYCLES
-                if step_id in waiting_set
-                else _lifecycle_status(recorded[step_id].result)
-                not in {"failed", "blocked", "cancelled", "review", "unknown"}
-                and not (
-                    by_id[step_id].stage_kind == "monitor"
-                    and _lifecycle_status(recorded[step_id].result) in _WAITING_LIFECYCLES
-                )
-            )
-            for step_id in recorded
-        )
+        and history_consistent()
     )
     if not valid:
         return AutonomousRunReceipt(
@@ -992,6 +1176,8 @@ def _plan_id_for_request(request: AutonomousResearchRequest) -> str:
     logical.pop("execute_requested", None)
     for step in logical["steps"]:
         step["arguments"].pop("execute", None)
+        if not step["after_terminal"]:
+            step.pop("after_terminal")
     canonical = json.dumps(logical, ensure_ascii=True, sort_keys=True, separators=(",", ":"))
     return "research-plan." + hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:20]
 
@@ -1075,7 +1261,7 @@ def _validate_acyclic(steps: Sequence[AutonomousToolStep]) -> None:
         if marker == 2:
             return
         state[step_id] = 1
-        for dependency in by_id[step_id].depends_on:
+        for dependency in by_id[step_id].depends_on + by_id[step_id].after_terminal:
             visit(dependency)
         state[step_id] = 2
 
@@ -1091,7 +1277,7 @@ def _topological_order(steps: Sequence[AutonomousToolStep]) -> list[AutonomousTo
     def visit(step_id: str) -> None:
         if step_id in seen:
             return
-        for dependency in by_id[step_id].depends_on:
+        for dependency in by_id[step_id].depends_on + by_id[step_id].after_terminal:
             visit(dependency)
         seen.add(step_id)
         ordered.append(by_id[step_id])

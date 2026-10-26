@@ -40,8 +40,10 @@ def test_multiple_inputs_use_distinct_directories_and_stable_run_identities():
     assert by_id["prepare-1"].depends_on == []
     assert by_id["prepare-2"].depends_on == []
     assert by_id["prepare-3"].depends_on == []
-    assert by_id["submit-1"].depends_on == ["prepare-1", "prepare-2", "prepare-3"]
-    assert by_id["submit-3"].depends_on == ["prepare-1", "prepare-2", "prepare-3", "monitor-1"]
+    assert by_id["submit-1"].depends_on == ["prepare-1"]
+    assert by_id["submit-3"].depends_on == ["prepare-3"]
+    assert by_id["submit-3"].after_terminal == ["monitor-1"]
+    assert [step.step_id for step in plan.steps[:3]] == ["prepare-1", "prepare-2", "prepare-3"]
     for index, (directory, tpr) in enumerate(
         (("a", "short.tpr"), ("b", "short.tpr"), ("c", "other.tpr")), 1
     ):
@@ -75,8 +77,13 @@ def test_concurrency_slots_do_not_repeat_submissions_or_completed_analysis(concu
             assert (stage, task) not in calls[:-1]
             active.add(task)
             assert len(active) <= limit
+            return {"status": "submitted", "job_id": f"job-{task}"}
         if stage == "status":
-            return {"status": "completed" if task in done else "running"}
+            return {
+                "status": "completed" if task in done else "running",
+                "job_id": f"job-{task}",
+                "scheduler_terminal_confirmed": task in done,
+            }
         return {"status": "collected" if stage == "collect" else "ok"}
 
     receipt = orchestrate_autonomous_research(request, invoke, plan_id=plan.plan_id)
@@ -139,7 +146,10 @@ def test_absolute_and_relative_handles_resolve_without_local_path_semantics():
     plan = build_autonomous_research_plan(request)
     assert plan.planning_status == "ready", plan.needs_information
     assert plan.steps[0].arguments["remote_workdir"] == "/remote/md/a"
-    assert plan.steps[5].arguments["remote_workdir"] == "/remote/md/b"
+    assert (
+        next(step for step in plan.steps if step.step_id == "prepare-2").arguments["remote_workdir"]
+        == "/remote/md/b"
+    )
 
 
 def test_multiple_prepared_inputs_without_analysis_do_not_invent_an_observable():

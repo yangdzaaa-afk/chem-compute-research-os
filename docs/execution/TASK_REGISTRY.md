@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0290 多子任务失败隔离与资源等待
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0290 | 保留失败原因并停止失败数据后继，继续独立计算，仅在确认终止后复用资源并持久续接 | codex | completed | L2_capability_slice | readiness/TASK-0290.md; workflow/scientific/authorization/OSS contracts; campaign AGENTS; focused graph/router/recovery; isolated real mixed-outcome GROMACS; campaign package and static/contracts |
+
 ## TASK-0289 多个已准备 MD 输入自动编排
 
 | Task ID | Objective | Owner | Status | Level | Required reading and verification |

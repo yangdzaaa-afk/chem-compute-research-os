@@ -2742,6 +2742,11 @@ def compute_router_tools() -> list[ToolSpec]:
                                 "tool_name": {"type": "string", "minLength": 1},
                                 "arguments": {"type": "object"},
                                 "depends_on": {"type": "array", "items": {"type": "string"}},
+                                "after_terminal": {
+                                    "type": "array",
+                                    "items": {"type": "string"},
+                                    "description": "Wait for a submit-parent monitor's confirmed terminal job identity; no successful-data dependency.",
+                                },
                                 "stage_kind": {"type": "string"},
                                 "resume_policy": {"type": "string"},
                                 "terminal_statuses": {"type": "array", "items": {"type": "string"}},
@@ -10445,7 +10450,7 @@ def chem_compute_research_orchestrate(arguments: JsonDict) -> JsonDict:
                 saved = store.read(plan.plan_id)
                 latest = saved.get("latest_receipt")
                 if latest:
-                    if latest.get("status") in {"waiting", "completed"}:
+                    if latest.get("status") in {"waiting", "completed", "partial_failed"}:
                         return {
                             **latest,
                             "plan": _research_plan_view(saved),
