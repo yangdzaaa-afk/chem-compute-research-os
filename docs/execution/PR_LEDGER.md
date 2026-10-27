@@ -1,4 +1,10 @@
 # PR Ledger
+## INIT-0434 / TASK-0326 / 2026-10-27
+
+| id | scope | validation | limits |
+|---|---|---|---|
+| INIT-0434 | 增加显式本地 TaskCenter authority chain 入口，顺序写入 admission、transition、explanation 和 snapshot，并返回完整记录/回执；复用既有 P0 CAS 与跨实例读取 | TEST-0927：ops authority/TaskCenter **25 passed**；TaskCenter/campaign/MCP 相关选择器 **61 passed, 181 deselected**；Ruff/format/compile、仓库契约和 `git diff --check` 通过 | 顺序写入不是跨记录事务；不授予 dispatch、授权、runner、远端动作、科学资格、claim release 或生产晋升；`.chem-compute/` 不入提交 |
+
 ## INIT-0433 / TASK-0325 / 2026-10-27
 
 | id | scope | validation | limits |

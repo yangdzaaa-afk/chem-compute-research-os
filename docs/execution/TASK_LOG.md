@@ -1,4 +1,10 @@
 # Task Log
+## TASK-0326 / INIT-0434 / 2026-10-27 — TaskCenter authority chain 显式持久化入口
+
+- 增加 `PersistentTaskAuthority.write_task_center_authority_chain()` 和 `PersistentTaskAuthorityChainResult`，统一按已持久 `ResearchDecisionPackage`、TaskCenter admission、StateTransition、StateExplanation、authority snapshot 的顺序写入；每一条记录继续复用现有校验与 compare-and-set，返回三份状态记录和四份持久回执。
+- 将 TaskCenter transition 构建提取为 `build_task_center_admission_transition()`，解释函数继续委托该 helper；新增跨实例恢复、缺失 ResearchDecisionPackage、中间写入失败和 admission revision 冲突回归；MCP 测试夹具改用新链入口。聚焦 ops 选择器 **25 passed**，TaskCenter/campaign/MCP 相关选择器 **61 passed, 181 deselected**；Ruff/format/compile、仓库契约和 `git diff --check` 通过。
+- 本批是本地 P0 顺序写入，不声称跨记录原子事务，不授予 dispatch、授权消费、runner/SSH/SLURM、科学资格、claim release 或生产晋升；未读取、修改或提交 `.chem-compute/`。
+
 ## TASK-0325 / INIT-0433 / 2026-10-27 — TaskCenter admission 未持久化前的状态解释边界
 
 - 修复纯 TaskCenter admission 的状态解释漂移：内存计算结果不再显示 `ready_to_dispatch`，而是进入 `persistence_pending`；下一步固定为 `persist_taskcenter_admission_before_dispatch`，warning 明确要求调用已有 `PersistentTaskAuthority.write_task_center_admission()`，并说明调度仍不可用。

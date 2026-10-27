@@ -1,4 +1,10 @@
 # Capability Registry
+## TaskCenter authority chain 顺序持久化 / TASK-0326 / 2026-10-27
+
+`capability.ops.persistent_task_authority_chain` 新增显式本地 P0 顺序入口：先验证已持久 ResearchDecisionPackage，再写入并读回 TaskCenter admission、匹配的 StateTransition/StateExplanation 和 authority snapshot；返回三份记录与四份回执，中途缺失、漂移或 CAS 冲突 fail-closed。能力保持 `candidate` / `engineering_validation_only`，不把顺序完成解释为跨记录原子事务、dispatch approval、共享生产 authority 或科学资格。
+
+TEST-0927 通过 25 项 ops authority/TaskCenter 回归和 61 项 TaskCenter/campaign/MCP 相关选择器（181 项未选择）及 Ruff/format/compile/仓库契约/diff 检查。共享多用户存储、备份恢复、调度/runner 接管、科学资格、claim release 和生产晋升仍未验证。
+
 ## TaskCenter admission 持久化前状态解释 / TASK-0325 / 2026-10-27
 
 `capability.ops.task_center_admission_explanation` 现在区分内存 admission 与已持久 authority：admitted 结果显示 `persistence_pending`，固定下一步为 `persist_taskcenter_admission_before_dispatch`，并指向现有 `PersistentTaskAuthority.write_task_center_admission()`；未写入 authority 前不表达可调度。能力保持 `candidate`，不授予执行、授权或科学资格。

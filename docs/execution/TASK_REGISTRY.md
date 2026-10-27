@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0326 TaskCenter authority chain 显式持久化入口
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0326 | 增加显式的本地 TaskCenter authority chain 入口，按 ResearchDecisionPackage→TaskCenter admission→StateTransition→StateExplanation→authority snapshot 顺序复用现有 CAS 写入和校验，并返回完整记录/回执供跨进程恢复；中途缺失或冲突必须 fail-closed | codex | completed | L2_capability_slice | readiness/TASK-0326.md; external execution design deleted after acceptance; focused source-backed success/restart, missing-package, intermediate-failure and CAS-conflict tests, Ruff/format/compile, repository contracts and diff check; no cross-record atomicity, compute, remote write, dispatch, authorization consumption, scientific-default or claim-release change |
+
 ## TASK-0325 TaskCenter admission 未持久化前的状态解释边界
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

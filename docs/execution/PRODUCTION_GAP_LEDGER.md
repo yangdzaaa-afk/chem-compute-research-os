@@ -1,4 +1,10 @@
 # Production Gap Ledger
+## TASK-0326 TaskCenter authority chain 调用方易漏写 / 2026-10-27
+
+已关闭受限工程断点：新增显式本地 P0 顺序入口，统一写入并返回 TaskCenter admission、StateTransition、StateExplanation 和 authority snapshot，跨新实例可恢复；缺失持久 ResearchDecisionPackage、中间写失败或 revision 冲突均 fail-closed。TEST-0927 通过 25 项 ops authority/TaskCenter 回归和 61 项 TaskCenter/campaign/MCP 相关选择器及静态/契约检查。
+
+仍开放：跨记录原子事务、共享多用户/跨机器 authority、备份/灾备、授权消费、调度/runner 接管、科学资格、claim release 和生产晋升；本批不执行真实计算、远端动作或自动调度。
+
 ## TASK-0325 TaskCenter admission 未持久化却显示可调度 / 2026-10-27
 
 已关闭受限状态解释断点：纯 TaskCenter admission 现在返回 `persistence_pending`，固定要求调用现有 `PersistentTaskAuthority.write_task_center_admission()`，不再把内存结果显示为 `ready_to_dispatch`，也不再指向不存在的 persistence slice。TEST-0926 通过 57 项相关回归及静态/契约检查。

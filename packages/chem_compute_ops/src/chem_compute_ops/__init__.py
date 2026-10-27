@@ -69,6 +69,7 @@ from chem_compute_ops.persistent_task_authority import (
     PersistentExecutionAuthorityModels,
     PersistentExecutionAuthorityResolver,
     PersistentTaskAuthority,
+    PersistentTaskAuthorityChainResult,
     PersistentTaskAuthorityIntegrityError,
     authority_snapshot_ref,
 )
@@ -154,6 +155,7 @@ from chem_compute_ops.task_center import (
     TaskCenterAdmissionState,
     admit_task_graph_to_task_center,
     build_local_execution_readiness_package,
+    build_task_center_admission_transition,
     explain_task_center_admission_state,
 )
 from chem_compute_ops.workbench_projection import (
@@ -237,6 +239,7 @@ __all__ = [
     "PersistentReviewerAuthorityResolver",
     "PersistentStructureReviewRequirementResolver",
     "PersistentTaskAuthority",
+    "PersistentTaskAuthorityChainResult",
     "PersistentTaskAuthorityIntegrityError",
     "PostgresqlCampaignLedgerAdapter",
     "PostgresqlMetadataStoreAdapter",
@@ -298,6 +301,7 @@ __all__ = [
     "build_openai_structure_reviewers",
     "build_projection_gap_audit",
     "build_projection_surface_from_dry_run_payload",
+    "build_task_center_admission_transition",
     "campaign_ledger_postgresql_migrations",
     "decision_content_sha256",
     "explain_task_center_admission_state",

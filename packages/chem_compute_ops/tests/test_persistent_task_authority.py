@@ -139,6 +139,103 @@ def _write_snapshot(
     )
 
 
+def _admission_request(package, campaign, task_graph, admission) -> TaskCenterAdmissionRequest:
+    domain_node = campaign.domain_nodes[0]
+    return TaskCenterAdmissionRequest(
+        admission_id=admission.admission_id,
+        research_decision_package=package,
+        campaign_spec=campaign,
+        task_graph=task_graph,
+        research_decision_package_ref=admission.research_decision_package_ref,
+        campaign_ref=admission.campaign_ref,
+        task_graph_ref=admission.task_graph_ref,
+        task_node_refs=admission.task_node_refs,
+        node_payloads=campaign.domain_nodes,
+        authorization_ticket_refs=admission.authorization_ticket_refs,
+        artifact_expectation_refs=domain_node["artifact_expectation_refs"],
+        provenance_expectation_refs=admission.provenance_expectation_refs,
+        evidence_expectation_refs=admission.evidence_expectation_refs,
+        requested_side_effect_level=admission.requested_side_effect_level,
+        qualification_ceiling=admission.qualification_ceiling,
+        operator=admission.operator,
+    )
+
+
+def test_task_center_authority_chain_persists_and_rebuilds_across_instances(tmp_path) -> None:
+    database_path = tmp_path / "authority-chain.sqlite3"
+    authority = PersistentTaskAuthority(store=SqliteDurableStateStore(database_path=database_path))
+    package, campaign, task_graph, admission, _, _ = _bundle()
+    authority.write_research_decision_package(package)
+    result = authority.write_task_center_authority_chain(
+        _admission_request(package, campaign, task_graph, admission)
+    )
+    assert result.admission.admission_id == admission.admission_id
+    assert result.transition.current_state == "persistence_pending"
+    assert result.explanation.current_state == "persistence_pending"
+    assert result.snapshot_receipt.record is not None
+    restored = PersistentTaskAuthority(
+        store=SqliteDurableStateStore(database_path=database_path)
+    ).read_authority_snapshot(
+        admission.admission_id,
+        package_model_type=ResearchDecisionPackageModel,
+        campaign_model_type=type(campaign),
+        task_graph_model_type=type(task_graph),
+    )
+    assert restored is not None
+    assert restored.admission == result.admission
+    assert restored.transition == result.transition
+    assert restored.explanation == result.explanation
+
+
+def test_task_center_authority_chain_requires_durable_package(tmp_path) -> None:
+    authority = PersistentTaskAuthority(
+        store=SqliteDurableStateStore(database_path=tmp_path / "authority-chain.sqlite3")
+    )
+    package, campaign, task_graph, admission, _, _ = _bundle()
+    with pytest.raises(
+        PersistentTaskAuthorityIntegrityError, match="persisted ResearchDecisionPackage"
+    ):
+        authority.write_task_center_authority_chain(
+            _admission_request(package, campaign, task_graph, admission)
+        )
+
+
+def test_task_center_authority_chain_fails_closed_on_intermediate_write(tmp_path) -> None:
+    class FailingAuthority(PersistentTaskAuthority):
+        def write_state_transition(self, *args, **kwargs):
+            raise RuntimeError("injected transition failure")
+
+    database_path = tmp_path / "authority-chain.sqlite3"
+    authority = FailingAuthority(store=SqliteDurableStateStore(database_path=database_path))
+    package, campaign, task_graph, admission, _, _ = _bundle()
+    authority.write_research_decision_package(package)
+    with pytest.raises(
+        PersistentTaskAuthorityIntegrityError,
+        match="StateCenter transition write failed",
+    ):
+        authority.write_task_center_authority_chain(
+            _admission_request(package, campaign, task_graph, admission)
+        )
+    assert authority.read_task_center_admission(admission.admission_id) is not None
+    assert authority.read_state_transition(f"state.transition.{admission.admission_id}") is None
+
+
+def test_task_center_authority_chain_rejects_revision_conflict(tmp_path) -> None:
+    authority = PersistentTaskAuthority(
+        store=SqliteDurableStateStore(database_path=tmp_path / "authority-chain.sqlite3")
+    )
+    package, campaign, task_graph, admission, _, _ = _bundle()
+    authority.write_research_decision_package(package)
+    with pytest.raises(
+        PersistentTaskAuthorityIntegrityError,
+        match="TaskCenter admission write conflicted",
+    ):
+        authority.write_task_center_authority_chain(
+            _admission_request(package, campaign, task_graph, admission),
+            expected_admission_revision=1,
+        )
+
+
 def test_persistent_authority_reconstructs_atomic_snapshot_across_instances(tmp_path) -> None:
     database_path = tmp_path / "authority.sqlite3"
     authority = PersistentTaskAuthority(store=SqliteDurableStateStore(database_path=database_path))

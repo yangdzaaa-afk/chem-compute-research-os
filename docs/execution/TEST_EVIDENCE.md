@@ -1,4 +1,11 @@
 # Test Evidence
+## TEST-0927 / TASK-0326 / 2026-10-27
+
+- RED：现有调用方需要手动写入 ResearchDecisionPackage、TaskCenter admission、StateTransition、StateExplanation 和 authority snapshot，缺少一个表示链条完整性的显式入口。
+- GREEN：新增 `PersistentTaskAuthority.write_task_center_authority_chain()`；跨新实例 SQLite 读取成功，缺失持久 ResearchDecisionPackage、中间 transition 写失败和 admission revision 冲突均固定 fail-closed；MCP 测试夹具改用该入口。ops 聚焦选择器：**25 passed in 4.57s**；TaskCenter/campaign/MCP 相关选择器：**61 passed, 181 deselected in 10.14s**。
+- 静态验证：Ruff check、Ruff format check、Python compile、`tools/verify_repo_contracts.py` 和 `git diff --check` 通过。
+- 限制：只证明本地临时 SQLite 的顺序 CAS 与跨实例恢复；不证明跨记录原子事务、共享生产 authority、备份/灾备、调度接管、科学资格、claim release 或生产晋升。
+
 ## TEST-0926 / TASK-0325 / 2026-10-27
 
 - RED：admitted TaskCenter admission 原先返回 `ready_to_dispatch`、`await_taskcenter_persistence_slice`，并声称持久 TaskCenter 未实现；源码已有 `PersistentTaskAuthority.write_task_center_admission()` 和跨进程 snapshot 读取。

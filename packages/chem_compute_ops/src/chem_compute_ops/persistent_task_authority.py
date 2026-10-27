@@ -11,6 +11,7 @@ from chem_compute_core.durable_state import (
     DurableStateStorePort,
     DurableStateWriteReceipt,
     DurableStateWriteRequest,
+    DurableStateWriteStatus,
     durable_state_payload_sha256,
 )
 from chem_compute_core.execution_lifecycle import (
@@ -22,6 +23,7 @@ from chem_compute_core.state_center import (
     StateExplanationModel,
     StateTransitionRecordModel,
     StateTransitionRequest,
+    build_state_explanation,
     record_state_transition,
 )
 from pydantic import BaseModel, ConfigDict, ValidationError
@@ -30,6 +32,7 @@ from chem_compute_ops.task_center import (
     TaskCenterAdmissionRecordModel,
     TaskCenterAdmissionRequest,
     admit_task_graph_to_task_center,
+    build_task_center_admission_transition,
 )
 
 T = TypeVar("T", bound=BaseModel)
@@ -77,6 +80,19 @@ class PersistentTaskAuthoritySnapshot(BaseModel):
 
 
 @dataclass(frozen=True)
+class PersistentTaskAuthorityChainResult:
+    """Result of the sequential local TaskCenter authority persistence chain."""
+
+    admission: TaskCenterAdmissionRecordModel
+    transition: StateTransitionRecordModel
+    explanation: StateExplanationModel
+    admission_receipt: DurableStateWriteReceipt
+    transition_receipt: DurableStateWriteReceipt
+    explanation_receipt: DurableStateWriteReceipt
+    snapshot_receipt: DurableStateWriteReceipt
+
+
+@dataclass(frozen=True)
 class PersistentExecutionAuthorityModels:
     research_decision_package: type[BaseModel]
     method_decision: type[BaseModel]
@@ -95,6 +111,96 @@ class PersistentTaskAuthority:
 
     def __init__(self, *, store: DurableStateStorePort) -> None:
         self.store = store
+
+    def write_task_center_authority_chain(
+        self,
+        request: TaskCenterAdmissionRequest,
+        *,
+        expected_admission_revision: int = 0,
+        expected_transition_revision: int = 0,
+        expected_explanation_revision: int = 0,
+        expected_snapshot_revision: int = 0,
+        recorded_at: datetime | None = None,
+        admission_entered_at: datetime | None = None,
+    ) -> PersistentTaskAuthorityChainResult:
+        """Persist and return the complete local TaskCenter authority chain.
+
+        Writes are ordered and individually compare-and-set protected. The
+        method does not provide a cross-record transaction or dispatch approval.
+        """
+        admission_receipt = self._chain_write(
+            "TaskCenter admission",
+            lambda: self.write_task_center_admission(
+                request,
+                expected_revision=expected_admission_revision,
+                recorded_at=recorded_at,
+                admission_entered_at=admission_entered_at,
+            ),
+        )
+        admission = self.read_task_center_admission(request.admission_id)
+        if admission is None:
+            raise PersistentTaskAuthorityIntegrityError(
+                "task center authority chain admission was not persisted"
+            )
+        transition = build_task_center_admission_transition(admission)
+        transition_receipt = self._chain_write(
+            "StateCenter transition",
+            lambda: self.write_state_transition(
+                transition,
+                expected_revision=expected_transition_revision,
+                recorded_at=recorded_at,
+            ),
+        )
+        explanation = build_state_explanation(transition)
+        explanation_receipt = self._chain_write(
+            "StateCenter explanation",
+            lambda: self.write_state_explanation(
+                explanation,
+                expected_revision=expected_explanation_revision,
+                recorded_at=recorded_at,
+            ),
+        )
+        snapshot_receipt = self._chain_write(
+            "authority snapshot",
+            lambda: self.write_authority_snapshot(
+                research_decision_package=request.research_decision_package,
+                campaign_spec=request.campaign_spec,
+                task_graph=request.task_graph,
+                admission=admission,
+                transition=transition,
+                explanation=explanation,
+                expected_revision=expected_snapshot_revision,
+                recorded_at=recorded_at,
+            ),
+        )
+        return PersistentTaskAuthorityChainResult(
+            admission=admission,
+            transition=transition,
+            explanation=explanation,
+            admission_receipt=admission_receipt,
+            transition_receipt=transition_receipt,
+            explanation_receipt=explanation_receipt,
+            snapshot_receipt=snapshot_receipt,
+        )
+
+    @staticmethod
+    def _chain_write(
+        component: str,
+        writer: Any,
+    ) -> DurableStateWriteReceipt:
+        try:
+            receipt = writer()
+        except PersistentTaskAuthorityIntegrityError:
+            raise
+        except Exception as exc:
+            raise PersistentTaskAuthorityIntegrityError(
+                f"task center authority chain {component} write failed"
+            ) from exc
+        if receipt.status == DurableStateWriteStatus.CONFLICT:
+            raise PersistentTaskAuthorityIntegrityError(
+                f"task center authority chain {component} write conflicted"
+            )
+        return receipt
 
     def write_authority_snapshot(
         self,
@@ -676,9 +782,7 @@ class PersistentTaskAuthority:
         return tuple(history)
 
     def _validate_execution_attempt_authority(self, attempt: ExecutionAttemptRecord) -> None:
-        admission_id, revision = _parse_authority_snapshot_reference(
-            attempt.authority_snapshot_ref
-        )
+        admission_id, revision = _parse_authority_snapshot_reference(attempt.authority_snapshot_ref)
         snapshot = self._read(
             scope=TASK_AUTHORITY_SNAPSHOT_SCOPE,
             entity_id=admission_id,
@@ -821,15 +925,17 @@ class PersistentTaskAuthority:
             raise PersistentTaskAuthorityIntegrityError(
                 "execution attempt qualification result cannot drift"
             )
-        if current.stage in {
-            ExecutionLifecycleStage.QUALIFIED,
-            ExecutionLifecycleStage.FAILED,
-            ExecutionLifecycleStage.CANCELLED,
-            ExecutionLifecycleStage.BLOCKED,
-        } and current != updated:
-            raise PersistentTaskAuthorityIntegrityError(
-                "terminal execution attempt cannot advance"
-            )
+        if (
+            current.stage
+            in {
+                ExecutionLifecycleStage.QUALIFIED,
+                ExecutionLifecycleStage.FAILED,
+                ExecutionLifecycleStage.CANCELLED,
+                ExecutionLifecycleStage.BLOCKED,
+            }
+            and current != updated
+        ):
+            raise PersistentTaskAuthorityIntegrityError("terminal execution attempt cannot advance")
 
     def _reserve_scheduler_job(self, attempt: ExecutionAttemptRecord) -> None:
         if attempt.scheduler_job_ref is None:
@@ -1435,6 +1541,7 @@ __all__ = [
     "TASK_AUTHORITY_SNAPSHOT_SCOPE",
     "TASK_CENTER_SCOPE",
     "PersistentTaskAuthority",
+    "PersistentTaskAuthorityChainResult",
     "PersistentTaskAuthorityIntegrityError",
     "PersistentTaskAuthoritySnapshot",
 ]

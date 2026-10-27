@@ -8,6 +8,7 @@ from chem_compute_core.contracts import ClaimEligibility
 from chem_compute_core.state_center import (
     ParticipantStatus,
     StateExplanationModel,
+    StateTransitionRecordModel,
     StateTransitionRequest,
     build_state_explanation,
     record_state_transition,
@@ -177,15 +178,15 @@ def admit_task_graph_to_task_center(
     )
 
 
-def explain_task_center_admission_state(
+def build_task_center_admission_transition(
     admission: TaskCenterAdmissionRecordModel,
-) -> StateExplanationModel:
+) -> StateTransitionRecordModel:
     current_state = (
         "persistence_pending"
         if admission.admission_state == TaskCenterAdmissionState.ADMITTED
         else "blocked"
     )
-    transition = record_state_transition(
+    return record_state_transition(
         StateTransitionRequest(
             transition_id=f"state.transition.{admission.admission_id}",
             authoritative_ref=admission.task_graph_ref,
@@ -223,7 +224,12 @@ def explain_task_center_admission_state(
             },
         )
     )
-    return build_state_explanation(transition)
+
+
+def explain_task_center_admission_state(
+    admission: TaskCenterAdmissionRecordModel,
+) -> StateExplanationModel:
+    return build_state_explanation(build_task_center_admission_transition(admission))
 
 
 def build_local_execution_readiness_package(

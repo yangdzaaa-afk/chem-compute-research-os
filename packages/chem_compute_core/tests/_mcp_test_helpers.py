@@ -25,14 +25,8 @@ def persistent_authority_fixture(root: Path) -> tuple[Path, dict[str, object]]:
         compile_campaign_spec_from_research_decision,
         compile_task_graph_from_research_decision,
     )
-    from chem_compute_core.state_center import (
-        StateTransitionRequest,
-        build_state_explanation,
-        record_state_transition,
-    )
     from chem_compute_ops.task_center import (
         TaskCenterAdmissionRequest,
-        admit_task_graph_to_task_center,
     )
 
     from chem_compute_core import SideEffectLevel
@@ -111,21 +105,6 @@ def persistent_authority_fixture(root: Path) -> tuple[Path, dict[str, object]]:
         qualification_ceiling="engineering_validation_only",
         operator="operator.mcp.gaussian.fixture",
     )
-    admission = admit_task_graph_to_task_center(request)
-    transition = record_state_transition(
-        StateTransitionRequest(
-            transition_id="transition.mcp.gaussian.fixture",
-            authoritative_ref=graph.task_graph_id,
-            state_family="task_graph",
-            previous_state="validated",
-            current_state="persistence_pending",
-            actor=request.operator,
-            next_actions=admission.next_actions,
-            evidence_refs=admission.evidence_expectation_refs,
-            metadata={"admission_id": admission.admission_id},
-        )
-    )
-    explanation = build_state_explanation(transition)
     root.mkdir(parents=True, exist_ok=True)
     database = root / "authority.sqlite3"
     store = SqliteDurableStateStore(database_path=database)
@@ -140,17 +119,8 @@ def persistent_authority_fixture(root: Path) -> tuple[Path, dict[str, object]]:
         )
     tasks = PersistentTaskAuthority(store=store)
     tasks.write_research_decision_package(package)
-    tasks.write_task_center_admission(request)
-    tasks.write_state_transition(transition)
-    tasks.write_state_explanation(explanation)
-    tasks.write_authority_snapshot(
-        research_decision_package=package,
-        campaign_spec=campaign,
-        task_graph=graph,
-        admission=admission,
-        transition=transition,
-        explanation=explanation,
-    )
+    chain = tasks.write_task_center_authority_chain(request)
+    admission = chain.admission
     snapshot = tasks.read_authority_snapshot(
         admission.admission_id,
         package_model_type=ResearchDecisionPackageModel,
