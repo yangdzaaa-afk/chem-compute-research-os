@@ -1,5 +1,13 @@
 # External Dependency Registry
 
+## TASK-0314 / 固定离线三维查看器 / 2026-10-27
+
+| Package | Owner | Purpose / admission | License / source | Boundary |
+|---|---|---|---|---|
+| 3Dmol.js 2.5.5 | apps/research_workbench; chem_compute_ops report | unmodified official browser bundle; online and self-contained report share existing viewer API | BSD-3-Clause; https://registry.npmjs.org/3dmol/-/3dmol-2.5.5.tgz ; complete notices and license references retained in vendor/3dmol and reports | accepted for local presentation only; pinned SHA/integrity in source.json; no npm/Python install, no compute/network/qualification authority; browser WebGL required |
+
+User-authorized code reuse, no legacy inspection. Declared dependency license-reference versions do not certify exact internal upstream bundle versions. Upgrade is explicit asset/notice/hash replacement plus report, portable and browser validation; TEST-0916 records current admission.
+
 ## TASK-0308 / energy sampling optional extra / 2026-10-27
 
 | Package | Owner | Purpose / admission | License / source | Boundary |

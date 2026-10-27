@@ -1,0 +1,50 @@
+{
+  "name": "3Dmol.js",
+  "version": "2.5.5",
+  "license": "BSD-3-Clause",
+  "repository": "https://github.com/3dmol/3Dmol.js",
+  "source_url": "https://registry.npmjs.org/3dmol/-/3dmol-2.5.5.tgz",
+  "source_integrity": "sha512-kqNHouGqq3YfW58174tdERvm0XYTmP0tavQKOqIw1ouc2OJ7epkXEFrtEkVXV0clBZT2Ze2xHRC/qxX0u0qCdw==",
+  "git_head": "a7812cead387b92ed12b606c249aa14238f9b343",
+  "reuse": "unmodified official compiled browser bundle; user-authorized code reuse; no npm install at runtime",
+  "dependency_license_references": [
+    {
+      "package": "pako",
+      "declared_range": "^2.1.0",
+      "license_reference_version": "2.1.0",
+      "license": "(MIT AND Zlib)",
+      "url": "https://registry.npmjs.org/pako/-/pako-2.1.0.tgz",
+      "integrity": "sha512-w+eufiZ1WuJYgPXbV/PO3NCMEc3xqylkKHzp8bxp1uW4qaSNQUkwmLLEc3kKsfz8lpV1F8Ht3U1Cm+9Srog2ug=="
+    },
+    {
+      "package": "upng-js",
+      "declared_range": "^2.1.0",
+      "license_reference_version": "2.1.0",
+      "license": "MIT",
+      "url": "https://registry.npmjs.org/upng-js/-/upng-js-2.1.0.tgz",
+      "integrity": "sha512-d3xzZzpMP64YkjP5pr8gNyvBt7dLk/uGI67EctzDuVp4lCZyVMo0aJO6l/VDlgbInJYDY6cnClLoBp29eKWI6g=="
+    },
+    {
+      "package": "iobuffer",
+      "declared_range": "^5.0.0",
+      "license_reference_version": "5.0.0",
+      "license": "MIT",
+      "url": "https://registry.npmjs.org/iobuffer/-/iobuffer-5.0.0.tgz",
+      "integrity": "sha512-4SYji+m/IzTCutJfb/wXuU/iJGo2CQNMWmpcwTVq0KemSRBGub3aiL/lT2b2wXSR/T6tle/aU3qrOtQuCMHWLg=="
+    },
+    {
+      "package": "netcdfjs",
+      "declared_range": "^3.0.0",
+      "license_reference_version": "3.0.0",
+      "license": "MIT",
+      "url": "https://registry.npmjs.org/netcdfjs/-/netcdfjs-3.0.0.tgz",
+      "integrity": "sha512-LOvT8KkC308qtpUkcBPiCMBtii7ZQCN6LxcVheWgyUeZ6DQWcpSRFV9dcVXLj/2eHZ/bre9tV5HTH4Sf93vrFw=="
+    }
+  ],
+  "files": {
+    "3Dmol-min.js": "f7cc78921ae72e7623e89cdd111434f58c2efddd2ffda1cd212644b406fb8016",
+    "LICENSE.txt": "4c6eaaed856f3f28a3b1a98e74f4a8a71618de7d51ea4155c29f6f793bcef861",
+    "3Dmol-min.js.LICENSE.txt": "ae3bfc688d0c9687b76e0ecc7fece0b393bcb4acf2aee09e19dda697eaa10b16",
+    "DEPENDENCY_LICENSES.txt": "51f643d2ef3540025ff54406a9be0176fd7f3a50d2e42eb3274a4a91bde31038"
+  }
+}

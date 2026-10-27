@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import base64
 import csv
+import hashlib
 import http.server
 import io
 import json
 import re
+import shutil
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -14,6 +16,7 @@ import pytest
 from chem_compute_ops.workbench_runtime import ProjectionFileStore, WorkbenchServer
 
 STATIC = Path(__file__).resolve().parents[3] / "apps" / "research_workbench"
+VIEWER = "vendor/3dmol/3Dmol-min.js"
 
 
 def _source(tmp_path: Path) -> Path:
@@ -214,9 +217,7 @@ def test_missing_snapshot_anchor_refuses_instead_of_exporting_a_demo_page(tmp_pa
 
     source = _source(tmp_path)
     assets = tmp_path / "assets"
-    assets.mkdir()
-    for name in ("index.html", "app.js", "styles.css", "task_scope.js"):
-        (assets / name).write_bytes((STATIC / name).read_bytes())
+    shutil.copytree(STATIC, assets)
     index = assets / "index.html"
     index.write_text(index.read_text().replace("</head>", ""))
     with pytest.raises(ValueError, match="report_static_template_incompatible"):
@@ -263,3 +264,75 @@ def test_browser_cancelled_download_does_not_raise_a_server_error(
         handler.handle()
     finally:
         server.httpd.server_close()
+
+
+def test_report_embeds_the_pinned_viewer_and_licenses_without_network(tmp_path: Path) -> None:
+    from chem_compute_ops.workbench_report import build_workbench_report
+
+    source = _source(tmp_path)
+    data = json.loads(source.read_text())
+    data["structures"] = [
+        {
+            "structure_id": "h2",
+            "label": "H2",
+            "format": "xyz",
+            "data": "2\nH2 </script><script>window.pwned=2</script>\nH 0 0 0\nH 0 0 0.74",
+            "task_ids": ["md:first"],
+            "geometry_role": "observed",
+            "source_ref": {"ref_type": "artifact", "ref_id": "h2-output"},
+        }
+    ]
+    source.write_text(json.dumps(data))
+    snapshot = ProjectionFileStore(source).read()
+    report = build_workbench_report(snapshot, static_root=STATIC)
+    embedded = _embedded(report)
+    assert (
+        embedded["projection"]["structures"]
+        == snapshot.projection.model_dump(mode="json")["structures"]
+    )
+    viewer = embedded["manifest"]["structure_viewer"]
+    assert viewer["version"] == "2.5.5"
+    assert viewer["offline"] is True
+    assert (
+        embedded["manifest"]["renderer_sha256"][VIEWER]
+        == hashlib.sha256((STATIC / VIEWER).read_bytes()).hexdigest()
+    )
+    assert b"window.pwned=2</script>" not in report
+    assert b"University of Pittsburgh and contributors" in report
+    assert b"connect-src 'none'" in report
+    assert not re.search(rb"<script\s+[^>]*src=", report)
+    assert report.index(b"Content-Security-Policy") < report.index(b"var root,factory;")
+    assert report.index(b"var root,factory;") < report.index(b"function selectStructure(")
+
+
+@pytest.mark.parametrize("fault", ["missing", "tampered", "linked_parent", "metadata_array"])
+def test_report_refuses_missing_or_changed_structure_runtime(tmp_path: Path, fault: str) -> None:
+    from chem_compute_ops.workbench_report import build_workbench_report
+
+    source = _source(tmp_path)
+    assets = tmp_path / "assets"
+    shutil.copytree(STATIC, assets)
+    if fault == "missing":
+        (assets / VIEWER).unlink()
+    elif fault == "tampered":
+        (assets / VIEWER).write_text("window.$3Dmol = {};")
+    elif fault == "linked_parent":
+        shutil.rmtree(assets / "vendor")
+        (assets / "vendor").symlink_to(STATIC / "vendor", target_is_directory=True)
+    else:
+        (assets / "vendor/3dmol/source.json").write_text("[]")
+    with pytest.raises(
+        ValueError, match=r"report_(?:static_asset_invalid|structure_asset_integrity)"
+    ):
+        build_workbench_report(ProjectionFileStore(source).read(), static_root=assets)
+
+
+def test_online_workbench_serves_the_same_pinned_structure_library(tmp_path: Path) -> None:
+    source = _source(tmp_path)
+    with WorkbenchServer(source, static_root=STATIC, port=0).start() as server:
+        with urllib.request.urlopen(server.url, timeout=10) as response:
+            index = response.read()
+        assert b'src="./vendor/3dmol/3Dmol-min.js"' in index
+        assert b"https://3dmol.org/" not in index
+        with urllib.request.urlopen(server.url + VIEWER, timeout=10) as response:
+            assert response.read() == (STATIC / VIEWER).read_bytes()

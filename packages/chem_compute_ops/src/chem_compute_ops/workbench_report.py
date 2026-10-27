@@ -24,7 +24,22 @@ from typing import Any
 from .workbench_projection import ResearchWorkbenchProjection
 from .workbench_runtime import ProjectionFileStore, ProjectionSnapshot
 
-_ASSETS = ("index.html", "styles.css", "task_scope.js", "app.js")
+_VIEWER = "vendor/3dmol/3Dmol-min.js"
+_VIEWER_SOURCE = "vendor/3dmol/source.json"
+_VIEWER_LICENSES = (
+    "vendor/3dmol/LICENSE.txt",
+    "vendor/3dmol/3Dmol-min.js.LICENSE.txt",
+    "vendor/3dmol/DEPENDENCY_LICENSES.txt",
+)
+_ASSETS = (
+    "index.html",
+    "styles.css",
+    "task_scope.js",
+    "app.js",
+    _VIEWER,
+    _VIEWER_SOURCE,
+    *_VIEWER_LICENSES,
+)
 _COLUMNS = (
     "kind",
     "calculation_id",
@@ -60,7 +75,7 @@ _LIMITATIONS = [
     "这是导出时的固定结果快照；不再接收后续计算更新，请核对数据更新时间。",
     "报告保留现有结果与检查记录，不提升科学可信度，也不授权论文结论或对外发布。",
     "来源引用仅用于追溯标识；原始输入、输出、日志、大文件和完整方法参数未打包，不能替代计算备份或完整复现材料。",
-    "结构原文保留在投影 JSON 中；本离线报告未打包三维结构查看器。",
+    "结构原文和三维查看器已包含；交互显示需要浏览器支持 WebGL，显示结构不代表几何已收敛或科学检查合格。",
     "CSV 中缺失值留空；可能被电子表格当作公式的文本加单引号，完整原值保留在 JSON 中。",
 ]
 
@@ -218,9 +233,27 @@ def build_workbench_report(snapshot: ProjectionSnapshot, *, static_root: str | P
     assets = {}
     for name in _ASSETS:
         path = root / name
-        if path.is_symlink() or not path.is_file() or path.stat().st_size > 8_000_000:
+        if (
+            path.resolve() != path.absolute()
+            or not path.is_file()
+            or path.stat().st_size > 8_000_000
+        ):
             raise ValueError("report_static_asset_invalid")
-        assets[name] = path.read_text(encoding="utf-8")
+        assets[name] = path.read_bytes().decode("utf-8")
+    viewer_source = json.loads(assets[_VIEWER_SOURCE])
+    viewer_hashes = {
+        Path(name).name: hashlib.sha256(assets[name].encode("utf-8")).hexdigest()
+        for name in (_VIEWER, *_VIEWER_LICENSES)
+    }
+    if (
+        not isinstance(viewer_source, dict)
+        or viewer_source.get("name") != "3Dmol.js"
+        or viewer_source.get("version") != "2.5.5"
+        or viewer_source.get("license") != "BSD-3-Clause"
+        or viewer_source.get("source_url") != "https://registry.npmjs.org/3dmol/-/3dmol-2.5.5.tgz"
+        or viewer_source.get("files") != viewer_hashes
+    ):
+        raise ValueError("report_structure_asset_integrity")
     assets["plotly.js"] = get_plotlyjs()
     manifest = {
         "schema_version": "chem_compute.ops.workbench_report.v1",
@@ -234,6 +267,13 @@ def build_workbench_report(snapshot: ProjectionSnapshot, *, static_root: str | P
         },
         "plotly_python_version": version("plotly"),
         "plotly_js_version": get_plotlyjs_version(),
+        "structure_viewer": {
+            "name": viewer_source["name"],
+            "version": viewer_source["version"],
+            "license": viewer_source["license"],
+            "source_url": viewer_source["source_url"],
+            "offline": True,
+        },
         "qualification_ceiling": projection.qualification_ceiling,
         "claim_release_performed": False,
         "raw_artifacts_included": False,
@@ -263,6 +303,7 @@ def build_workbench_report(snapshot: ProjectionSnapshot, *, static_root: str | P
         f"<li><code>{html.escape(kind)}: {html.escape(ref)}</code></li>"
         for kind, ref in sorted(_source_refs(payload))
     )
+    licenses = "\n\n".join(assets[name] for name in _VIEWER_LICENSES)
     section = f"""<section class="panel report-summary" aria-label="阶段报告与数据导出">
       <h2>阶段结果报告</h2><p>固定快照 · 生成于 {html.escape(manifest["created_at"])}<br>
       数据记录时间：{html.escape(projection.updated_at or "未记录")} · 导出时状态：{html.escape(projection.projection_state)}</p>
@@ -270,12 +311,15 @@ def build_workbench_report(snapshot: ProjectionSnapshot, *, static_root: str | P
       <div class="report-downloads">{downloads}</div>
       <details><summary>报告边界与来源核对</summary><ul>{"".join(f"<li>{html.escape(text)}</li>" for text in _LIMITATIONS)}</ul>
       <p>投影 SHA-256：<code>{manifest["projection_sha256"]}</code></p>
-      <p>已有来源引用（不代表原文件已包含）：</p><ul>{refs or "<li>未记录来源引用</li>"}</ul></details></section>"""
+      <p>已有来源引用（不代表原文件已包含）：</p><ul>{refs or "<li>未记录来源引用</li>"}</ul></details>
+      <details><summary>三维查看器与开源许可</summary><p>3Dmol.js {html.escape(viewer_source["version"])} · BSD-3-Clause · 已内嵌，无需联网加载</p>
+      <pre style="white-space:pre-wrap;max-height:16rem;overflow:auto">{html.escape(licenses)}</pre></details></section>"""
     document = assets["index.html"]
     if any(
         document.count(anchor) != 1
         for anchor in (
             "</head>",
+            '<meta charset="utf-8" />',
             '<section class="overview-grid"',
             "<title>Chem Compute Research Workbench</title>",
         )
@@ -287,7 +331,7 @@ def build_workbench_report(snapshot: ProjectionSnapshot, *, static_root: str | P
         document,
     )
     document = re.sub(r'<script\s+src="https://[^"]+"\s*></script>', "", document)
-    for name in ("task_scope.js", "app.js"):
+    for name in (_VIEWER, "task_scope.js", "app.js"):
         document, count = re.subn(
             r'<script\s+src="\./' + re.escape(name) + r'(?:\?[^"]*)?"\s*></script>',
             lambda _, n=name: _inline_script(assets[n]),
@@ -299,11 +343,12 @@ def build_workbench_report(snapshot: ProjectionSnapshot, *, static_root: str | P
         raise ValueError("report_static_template_incompatible")
     # Put the fixed JSON before app.js executes. No network sources are permitted.
     document = document.replace(
-        "</head>",
-        f"""<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+        '<meta charset="utf-8" />',
+        f"""<meta charset="utf-8" />
+      <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
       <script id="workbench-report-data" type="application/json">{_script_json(report)}</script>
       {_inline_script(assets["plotly.js"])}
-      </head>""",
+      """,
         1,
     )
     document = document.replace(

@@ -1,5 +1,15 @@
 # Test Evidence
 
+## TEST-0916 / TASK-0314 / 2026-10-27
+
+- 代码基线8705fa23f97895793e779a61af7208473a24b451，git archive加本批14个源码/资产覆盖，排除原9dirty；source-verification.json绑定逐文件SHA，最终README纯说明同步后重核匹配。工具环境为仓库外隔离Python/Node，无项目安装或全局配置。
+- focused runner执行ops整包及core test_portable_workbench_delivery/test_codex_install_interface：478 passed /5 skipped /29.65s。跳过仅未配置的PostgreSQL(2)/Qdrant/MinIO/Redis独立服务验收，不计通过、不是缺库。最后CSP位置修正后的报告/便携/安装接口35 passed /7.53s；Node前端32 passed。触及Ruff、format、5文件编译及vendor JS语法、verify_repo_contracts均通过，最终收尾静态见final-static.json。
+- RED证实缺少报告structure_viewer；初始7个失败来自开发vendor脚本将macOS的._*计入hash清单，按明确四文件白名单修正后通过。保留red/green各日志，不以失败尝试计通过。归档回放脚本早期结构hash取错、设计查询参数错误均已纠正，未重跑科学计算。
+- 官方npm2.5.5包完整性与资源SHA核验，3Dmol-min.js为537792bytes、SHA256 f7cc78921ae72e7623e89cdd111434f58c2efddd2ffda1cd212644b406fb8016。报告验证来源/version/license/hash、原投影精确保留/注入转义、缺失/篡改/父目录链接/metadata数组拒绝；便携白名单复制及既有launcher篡改拒绝通过。无Python/npm新依赖安装。
+- 实际归档回放复用前批公开VASP DOS和H2工程输出，原投影SHA256 fb8c833482f56e42ed30569cffc56adc6b37da9bcbd8f5b700790e2f747e9252不变；新增已归档真实开发Co CONTCAR 402bytes、SHA256 46c413215f512ffdd54c531b6727674a75f238da655a3274d7937e3fda5fe4ee，与原收回回执metadata一致，不是新计算/用户科研资格。3任务/3图/2结构；最终HTML 6416140bytes、SHA256 a98ef4a72aa175e2cc8451425739f780f448671bfce281712cb7f33e272e4db7，嵌入投影逐值一致。
+- 实际浏览器在字节相同HTML的loopback预览验证周期晶胞/分子、旋转/缩放/结构选择、无结构任务隐藏及历史/当前恢复；externalScripts=0、canvasCount=1、CSP先于全部脚本且connect-src none，console无warning/error，请求记录只有/report.html。在线工作台使用本地固定查看器正常显示。未使用file协议、未物理断网，不据此宣称这些已实测。
+- 证据 /Users/yangzhiwei/.cache/chem-compute/development-validation/20261027-offline-structures/：日志、tests.xml、source-verification.json、vendor-receipt.json、replay-receipt.json、browser-offline-receipt.json/browser-online-receipt.json、report-http-requests.json、offline-structures-final.html及截图。无远端动作、新作业或科学/生产晋升；统一登记后外存删除设计，整体审计仍开放。
+
 ## TEST-0915 / TASK-0313 / 2026-10-27
 
 - 父提交638057a3acb2366e81344a1ebdc2f66d1a9c8e7a独立git archive叠本批代码/文档增量，排除原9dirty；源码和命令绑定source-verification.json。首次分类RED26失败/3通过；新计算测试曾误要求越过缺材料检查，已改为实际材料需求。核心验证观察器曾误读嵌套调用的参数，已修测试自身；不把这些错误当产品缺陷。

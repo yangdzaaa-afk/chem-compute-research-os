@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+## OSS-0314 / TASK-0314 / 2026-10-27
+
+- 检索：3Dmol.js official offline embedded viewer/py3Dmol write_html CDN、npm 3dmol 2.5.5 license/distribution。官方来源 https://3dmol.csb.pitt.edu/doc/ 、https://github.com/3dmol/3Dmol.js 、https://registry.npmjs.org/3dmol/2.5.5 ，读取官方LICENSE及py3Dmol实现。选择官方已编译2.5.5浏览器分发，原样vendor-copy，用户已授权成熟开源代码复用；owner为工作台/ops导出，沿用既有3Dmol组件接口，不新写分子/晶胞解析渲染器。
+- 许可BSD-3-Clause；保留官方完整LICENSE、bundle notice及其GLmol(MIT选项)/Three.js/jQuery声明，补充pako(MIT AND Zlib)、upng-js/iobuffer/netcdfjs(MIT)声明依赖的许可参考。参考版本并不证明编译bundle内准确依赖版本。source.json及外部npm元数据记录来源、archive integrity和四文件SHA；THIRD_PARTY_NOTICES、EXTERNAL_DEPENDENCY_REGISTRY及报告内许可同步。
+- 未选择py3Dmol桥：其2.5.5仍动态加载CDN，不填自包含缺口；不增加notebook/Python桥/前端框架或手写渲染器，后者重复现有成熟能力。未检查/复用legacy。无新Python/npm运行安装要求、服务或联网CSP放宽；TEST-0916覆盖资源/分发/完整性/真实归档和浏览器。升级需显式更换固定资产/来源/许可并重验；WebGL和快照边界保留。
+
 ## OSS-0313 / TASK-0313 / 2026-10-27
 
 - 搜索：site:vasp.at wiki OUTCAR output files analysis pymatgen Vasprun existing；site:cclib.github.io Gaussian parse existing log ccopen data。读取官方 https://vasp.at/wiki/Vasprun.xml 与 https://cclib.github.io/methods.html，确认现有输出可直接供后处理，输出是否含某量取决于原计算；不是要求重算的理由，也不是凭文件名推断完整物理证据。

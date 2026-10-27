@@ -1,5 +1,12 @@
 # Task Registry
 
+## TASK-0314 离线报告中的交互三维结构
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0314 | 固定官方3Dmol资源、工作台/离线报告共用、便携分发与浏览器交互 | codex | completed | L2_capability_slice | readiness/TASK-0314.md; archived execution design (external); TEST-0916 / INIT-0423; architecture/data/artifact/dependency/OSS contracts; ops AGENTS; official 3Dmol/npm/py3Dmol; RED/GREEN asset/report/portable, ops suite/static/contracts, actual archived geometry/browser with network denied; no MCP installation or new compute |
+
+
 ## TASK-0313 已有量化输出的默认科研分析入口
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

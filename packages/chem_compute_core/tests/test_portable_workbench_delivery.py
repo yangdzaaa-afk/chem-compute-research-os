@@ -10,7 +10,17 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[3]
-ASSETS = ("index.html", "app.js", "styles.css", "task_scope.js")
+ASSETS = (
+    "index.html",
+    "app.js",
+    "styles.css",
+    "task_scope.js",
+    "vendor/3dmol/3Dmol-min.js",
+    "vendor/3dmol/source.json",
+    "vendor/3dmol/LICENSE.txt",
+    "vendor/3dmol/3Dmol-min.js.LICENSE.txt",
+    "vendor/3dmol/DEPENDENCY_LICENSES.txt",
+)
 
 
 def installer():
@@ -27,6 +37,7 @@ def test_workbench_payload_copies_only_owned_runtime_assets(tmp_path):
     app = source / "apps/research_workbench"
     app.mkdir(parents=True)
     for name in ASSETS:
+        (app / name).parent.mkdir(parents=True, exist_ok=True)
         (app / name).write_text("asset " + name)
     (app / "projection.json").write_text("private result")
     (app / "tests").mkdir()
@@ -34,7 +45,9 @@ def test_workbench_payload_copies_only_owned_runtime_assets(tmp_path):
     bundle = tmp_path / "bundle"
     installer()._copy_workbench(source, bundle)
     output = bundle / "apps/research_workbench"
-    assert {p.name for p in output.iterdir()} == set(ASSETS)
+    assert {p.relative_to(output).as_posix() for p in output.rglob("*") if p.is_file()} == set(
+        ASSETS
+    )
     for name in ASSETS:
         assert (output / name).read_bytes() == (app / name).read_bytes()
 
@@ -97,9 +110,12 @@ def test_verified_launcher_routes_workbench_to_existing_ops_entry(tmp_path):
     ]
 
 
-def test_workbench_asset_tampering_blocks_before_dispatch(tmp_path):
+@pytest.mark.parametrize(
+    "asset", ["styles.css", "vendor/3dmol/3Dmol-min.js", "vendor/3dmol/LICENSE.txt"]
+)
+def test_workbench_asset_tampering_blocks_before_dispatch(tmp_path, asset):
     bundle = fixture_bundle(tmp_path)
-    (bundle / "apps/research_workbench/styles.css").write_text("tampered")
+    (bundle / "apps/research_workbench" / asset).write_text("tampered")
     result = subprocess.run(
         [sys.executable, "-I", str(bundle / "launch.py"), "--workbench"],
         capture_output=True,
@@ -108,5 +124,5 @@ def test_workbench_asset_tampering_blocks_before_dispatch(tmp_path):
         timeout=30,
     )
     assert result.returncode != 0
-    assert "installation_integrity_failed: apps/research_workbench/styles.css" in result.stderr
+    assert "installation_integrity_failed: apps/research_workbench/" + asset in result.stderr
     assert not result.stdout

@@ -1,10 +1,16 @@
 # Capability Registry
 
+## 独立报告交互结构 / TASK-0314 / 2026-10-27
+
+既有capability.ops.workbench_result_projection/固定阶段报告新增受限展示可用边界：在线及独立HTML共用官方固定3Dmol.js 2.5.5，报告内嵌查看器与许可、保留版本/hash，便携资源随包携带；XYZ分子和VASP周期晶胞可按任务/版本选择、旋转缩放，不依赖结构CDN。报告严格禁止网络连接，缺损资源拒绝导出。
+
+TEST-0916验证独立源码测试、真实归档H2/Co结构/公开DOS投影、字节相同loopback报告交互及在线资源；本地展示集成已验证、保持candidate。报告快照与原始备份/收敛/科学资格/生产晋升分开；浏览器需WebGL，file协议/物理断网未实测。关闭TASK-0288/0313的“离线三维未打包”展示缺口，其他物理量、比较和整体目标仍开放。
+
 ## 已有量化输出的默认分析入口 / TASK-0313 / 2026-10-27
 
 既有capability.campaign.autonomous_project_tool_orchestration增加受限可用边界：中英文已有VASP/Gaussian输出查看，无需materials/原输入/新计算预算即可生成一次已有project analyze；自动保留输出位置、解析/DOS选择、模式及任务/运行身份，来源冲突、多引擎/多观察和独立科学目标不被部分执行。明确新计算继续原输入/资源门槛，不增加日常研究对象/审批中心。
 
-TEST-0915的真实公开VASP XML和既有Gaussian工程输出通过本地及实际SSH隔离副本收回、来源哈希/持久恢复、防重、固定科研图/报告。仅工程受限集成证据，保持candidate，不提升科学/通用量化/生产成熟度。独立HTML只保留结构原文，在线3D可查看；独立多输出分析/比较、科学参考态与更多物理量仍开放。
+TEST-0915的真实公开VASP XML和既有Gaussian工程输出通过本地及实际SSH隔离副本收回、来源哈希/持久恢复、防重、固定科研图/报告。仅工程受限集成证据，保持candidate，不提升科学/通用量化/生产成熟度。TASK-0314/TEST-0916随后补齐独立HTML交互三维；独立多输出分析/比较、科学参考态与更多物理量仍开放。
 
 ## MSD候选拟合与可视诊断 / TASK-0312 / 2026-10-27
 
@@ -130,7 +136,7 @@ TEST-0892：614项通过/5项独立服务验收未配置跳过，16项前端测�
 
 既有真实项目投影可以通过只读 HTTP 或 `chem-compute ops report` 保存为可离线打开的固定 HTML，复用任务筛选、科研图与结果说明，提供投影/CSV/来源/版本哈希。保留原数值、空点、误差、过期和资格边界；不重新连接计算，不回退示例，不覆盖旧文件。TEST-0889 对已验证真实 MD 的 11 点完成报告、CSV 和浏览器核对。
 
-Status: `integration_validated` for local presentation snapshot; promotion level: `candidate`。报告不是 ArtifactStore/EvidenceStore 或完整科学报告发布；原始文件与完整方法不包含，离线三维查看器未打包。已有共享存储、科学方法与正式发布的晋升限制保持；未据此提升其他计算族。
+Status: `integration_validated` for local presentation snapshot; promotion level: `candidate`。报告不是 ArtifactStore/EvidenceStore 或完整科学报告发布；原始文件与完整方法不包含；离线三维查看器已由TASK-0314/TEST-0916补齐。已有共享存储、科学方法与正式发布的晋升限制保持；未据此提升其他计算族。
 
 ## 已准备 MD 输入的科研入口 / TASK-0287 / 2026-10-26
 

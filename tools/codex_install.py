@@ -72,6 +72,11 @@ def build_check_report(source_root: Path = ROOT) -> dict[str, Any]:
             "apps/research_workbench/app.js",
             "apps/research_workbench/styles.css",
             "apps/research_workbench/task_scope.js",
+            "apps/research_workbench/vendor/3dmol/3Dmol-min.js",
+            "apps/research_workbench/vendor/3dmol/source.json",
+            "apps/research_workbench/vendor/3dmol/LICENSE.txt",
+            "apps/research_workbench/vendor/3dmol/3Dmol-min.js.LICENSE.txt",
+            "apps/research_workbench/vendor/3dmol/DEPENDENCY_LICENSES.txt",
         )
         if not (source_root / name).exists()
     ]

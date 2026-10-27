@@ -13,7 +13,17 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 SOURCE_ROOT = Path(__file__).resolve().parents[2]
-WORKBENCH_ASSETS = ("index.html", "app.js", "styles.css", "task_scope.js")
+WORKBENCH_ASSETS = (
+    "index.html",
+    "app.js",
+    "styles.css",
+    "task_scope.js",
+    "vendor/3dmol/3Dmol-min.js",
+    "vendor/3dmol/source.json",
+    "vendor/3dmol/LICENSE.txt",
+    "vendor/3dmol/3Dmol-min.js.LICENSE.txt",
+    "vendor/3dmol/DEPENDENCY_LICENSES.txt",
+)
 LAUNCHER = """from pathlib import Path
 import hashlib
 import json
@@ -55,7 +65,7 @@ def _workbench_assets(source_root: Path) -> list[Path]:
     app = source_root / "apps" / "research_workbench"
     paths = [app / name for name in WORKBENCH_ASSETS]
     for path in paths:
-        if path.is_symlink() or not path.is_file():
+        if path.resolve() != path.absolute() or not path.is_file():
             raise ValueError("workbench_asset_missing_or_unsafe:" + path.name)
     return paths
 
@@ -65,7 +75,9 @@ def _copy_workbench(source_root: Path, destination_root: Path) -> None:
     destination = destination_root / "apps" / "research_workbench"
     destination.mkdir(parents=True)
     for path in paths:
-        shutil.copy2(path, destination / path.name)
+        target = destination / path.relative_to(source_root / "apps" / "research_workbench")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, target)
 
 
 def install(install_root: Path) -> Path:
