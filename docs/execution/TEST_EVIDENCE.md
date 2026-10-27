@@ -1,5 +1,15 @@
 # Test Evidence
 
+## TEST-0917 / TASK-0315 / 2026-10-27
+
+- 父提交baf3170498c8a3a20773aedc50aeaa6ed235b360独立git archive叠本批7个源码/文档，原9dirty排除；source-verification.json绑定逐文件SHA。RED6失败/34通过，早期41GREEN/core7GREEN；campaign/ops整包及相关core最终922 passed /2 skipped /15 deselected /69.29s。2跳过仅未配置PostgreSQL/Redis独立服务验收，15 integration未选，不计通过、无缺库失败。最终等价标点转义后50直接回归/8.60s及Ruff/format/compile通过；契约通过，前端32通过。
+- 当前源码stdio科研入口只安排一次VASP DOS联合分析，保留OSZICAR/诊断，嵌套参数不变；显式不兼容kind、Gaussian复合/多引擎/独立科学目标仍阻塞。测试覆盖原值/符号/身份/hash、缺失/非有限/bool/无效步号、步号重置断段、末128条截断、稳定ID刷新替换和缺失新快照清空、报告精度。core联合链测试中的DOS明确为fixture oracle，不冒充数值证据。
+- 真实只读远端：yzw-cluster既有隔离开发目录task-0246-daily-20261016T061347/vasp-fresh；stat确认6个指定文件合计<200KB，先schema/源码hash/语法/预算预检，0远端写入/0作业/0科学程序，每次60s及32MB范围。当前源码MCP实际收回同次OSZICAR/OUTCAR/vasprun.xml/CONTCAR/POSCAR/INCAR，分析ID analysis.df10df14e8e38d779e8bd1e100aeaa75fa5163a0b9274fe90005474b7e015dec；新进程同请求复用保存结果，无重复收回/分析。文件前后size/mtime/ctime与SHA一致。1离子步F/d E逐值与独立pymatgen Oszicar核对，XML亦1步、DOS两通道各301点。独立pymatgen明确电子未收敛；产品保留vasp_electronic_not_converged及review说明，绝非科学成功。
+- 独立公开上游OSZICAR 38262bytes/SHA256 66e7f5a0c135065250e05325331a17a531c48d2fa758500a81bc78844097156c，通过源码默认入口及新进程恢复；60步F/d E与pymatgen逐点相等，首F=-526.36024、末F=-526.63928，原文件字节/mtime不变。它与前批公开DOS XML不是同次计算（sample-pair-check.json），从未合并；作为独立任务验完整曲线。
+- 浏览器实际使用独立headless Chrome上下文检查在线工作台及字节相同独立HTML的loopback预览：2任务7图，任务筛选/60步曲线/DOS/缩放复位/来源/精确JSON和726行CSV逐值相符；报告external script=0、请求仅report.html、console无warning/error。已逐张查看截图。最终报告SHA256 7b0c74d75e0af145840886dc3f8bd5176a675b45b72a7676aa7e95d695b67925；未实测file协议或物理断网。
+- 原始失败均保留：Ruff中文标点13项已等价转义修复；同步脚本cwd误用导致SameFileError，未改坏代码，修为显式repo路径；其后旧source回归不当最终证据。浏览器验收脚本的CSP动态eval、漏计已有能量图、含点ID的CSS选择及分类横轴CSV数值断言先后修复，未放宽产品CSP或改数据；最终全链通过。GitHub API限流/目录读取失败后取得官方raw样本。必要playwright/greenlet/pyee仅装外部开发环境，不改生产依赖/MCP/全局设置。
+- 证据 /Users/yangzhiwei/.cache/chem-compute/development-validation/20261027-quantum-multi-analysis/：tests.xml及各RED/GREEN/static日志、源码/原9dirty基线、remote-read-only-01/receipt.json及before/after、replay-receipt.json、browser-receipt.json、图/报告/下载。无新科研计算/安装注册/科学或生产晋升。统一登记后外存删除执行设计；更多物理量、多来源比较和整体目标继续开放。
+
 ## TEST-0916 / TASK-0314 / 2026-10-27
 
 - 代码基线8705fa23f97895793e779a61af7208473a24b451，git archive加本批14个源码/资产覆盖，排除原9dirty；source-verification.json绑定逐文件SHA，最终README纯说明同步后重核匹配。工具环境为仓库外隔离Python/Node，无项目安装或全局配置。

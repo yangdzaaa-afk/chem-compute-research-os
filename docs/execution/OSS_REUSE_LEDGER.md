@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+## OSS-0315 / TASK-0315 / 2026-10-27
+
+- 检索existing VASP DOS convergence OSZICAR pymatgen，读取官方 https://pymatgen.org/pymatgen.io.vasp.html 与 https://vasp.at/wiki/OSZICAR 。后者区分电子步dE和汇总d E，后者含义依模式、静态亦有不同解释，因此图保留原值/模式边界，不统一派生相邻能差或设新阈值。
+- 选择复用当前DOS facade保留诊断的行为、现有OSZICAR解析、来源快照/分析身份/持久恢复、固定Plotly期刊XY/独立报告；不另写化学解析器、多工具调度框架或新图形组件。已有pymatgen MIT与Plotly MIT保持原依赖，无新生产依赖或复制上游/legacy代码；独立pymatgen Oszicar/Vasprun只作数值oracle。
+- 公开样本 https://raw.githubusercontent.com/materialsproject/pymatgen/v2025.6.14/tests/files/io/vasp/outputs/OSZICAR 仅存仓库外开发证据，60步，不与另一个公开DOS XML混合。真实开发同次Co输出验证联合链。必要playwright1.64.1/greenlet3.5.6/pyee14.0.0只装外部测试环境；生产安装/依赖清单不变。TEST-0917记录原始/最终证据与边界。
+
 ## OSS-0314 / TASK-0314 / 2026-10-27
 
 - 检索：3Dmol.js official offline embedded viewer/py3Dmol write_html CDN、npm 3dmol 2.5.5 license/distribution。官方来源 https://3dmol.csb.pitt.edu/doc/ 、https://github.com/3dmol/3Dmol.js 、https://registry.npmjs.org/3dmol/2.5.5 ，读取官方LICENSE及py3Dmol实现。选择官方已编译2.5.5浏览器分发，原样vendor-copy，用户已授权成熟开源代码复用；owner为工作台/ops导出，沿用既有3Dmol组件接口，不新写分子/晶胞解析渲染器。

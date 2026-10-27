@@ -902,8 +902,107 @@ def _numeric_figures(
     figures.extend(_xvg_plot_figures(analysis, engine=engine, task_id=task_id))
     figures.extend(_md_sampling_figures(analysis, engine=engine, task_id=task_id))
     figures.extend(_dos_plot_figures(analysis, engine=engine, task_id=task_id))
+    if engine == "vasp":
+        figures.extend(_vasp_ionic_figures(result, task_id=task_id))
     if engine == "gaussian":
         figures.extend(_gaussian_geometry_figures(analysis, task_id=task_id, source_id=source_id))
+    return figures
+
+
+def _vasp_ionic_figures(result, *, task_id):
+    """Plot observed OSZICAR ionic values, without inferring convergence."""
+    analysis = result.get("analysis_result")
+    summary = analysis.get("oszicar_summary") if isinstance(analysis, Mapping) else None
+    rows = summary.get("ionic_steps") if isinstance(summary, Mapping) else None
+    identity = _output_binding(result)["output_identity"].get("OSZICAR")
+    files = analysis.get("files") if isinstance(analysis, Mapping) else None
+    observed_files = isinstance(files, Mapping) and "OSZICAR" in files
+    if not isinstance(summary, Mapping) or (not identity and not observed_files):
+        return []
+    rows = rows if isinstance(rows, list) and identity else []
+    source = (
+        WorkbenchReference(ref_id="sha256:" + identity["sha256"], ref_type="artifact")
+        if identity
+        else None
+    )
+    task_key = f"vasp:{_identifier(task_id)}"
+    segments = []
+    current = []
+    previous = None
+    for index, row in enumerate(rows[-128:], start=max(0, len(rows) - 128)):
+        step = row.get("step") if isinstance(row, Mapping) else None
+        if type(step) is not int or step <= 0:
+            if current:
+                segments.append(current)
+                current = []
+            previous = None
+            continue
+        if previous is not None and step <= previous:
+            segments.append(current)
+            current = []
+        current.append((index, step, row))
+        previous = step
+    if current:
+        segments.append(current)
+
+    def finite(value):
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None
+        try:
+            return float(value) if math.isfinite(value) else None
+        except OverflowError:
+            return None
+
+    note = (
+        "OSZICAR离子步观察\uff0c不代表收敛合格\uff1bF是电子自由能而非热化学自由能\uff0c"
+        "汇总行d E保留原值、含义依计算模式\uff0c不能一概作为相邻离子能量差\uff0c"
+        "也不是电子步dE或几何力阈值。缺失值留空\uff0c步号不递增或无效处断段\uff1b"
+        "曲线非单调不自动判失败。"
+    )
+    if not segments:
+        note += "本次快照未获得已绑定来源的有效OSZICAR离子步记录\uff0c不能沿用旧曲线。"
+    if len(rows) > 128:
+        note += f"已截断\uff1a共{len(rows)}条记录\uff0c仅显示末128条\uff0c保留原步号。"
+    figures = []
+    for field, title, label in (
+        ("free_energy", "离子步电子自由能", "电子自由能 F"),
+        ("delta_e", "离子步汇总 d E", "离子步汇总 d E\uff08原值\uff09"),
+    ):
+        figures.append(
+            WorkbenchFigure(
+                task_ids=[task_key],
+                figure_id=_stable_id(f"figure:vasp:{task_id}:ionic:{field}"),
+                figure_type="convergence_curve",
+                chart_type="line",
+                title=f"VASP · {task_id} · {title}",
+                x_axis_label="原始离子步序号",
+                y_axis_label=label,
+                y_axis_unit="eV",
+                data_note=note,
+                source_ref=source,
+                data_status="preliminary" if segments else "unavailable",
+                point_update="replace",
+                series=[
+                    WorkbenchFigureSeries(
+                        task_ids=[task_key],
+                        series_id=_stable_id(f"ionic:{task_id}:{field}:segment:{order}"),
+                        label=f"OSZICAR · 观察段 {order + 1}",
+                        points=[
+                            WorkbenchFigurePoint(
+                                task_ids=[task_key],
+                                point_id=_stable_id(f"ionic:{task_id}:{field}:{index}"),
+                                x=step,
+                                y=finite(row.get(field)),
+                                label=f"记录 {index + 1} · 离子步 {step}",
+                                source_ref=source,
+                            )
+                            for index, step, row in segment
+                        ],
+                    )
+                    for order, segment in enumerate(segments)
+                ],
+            )
+        )
     return figures
 
 

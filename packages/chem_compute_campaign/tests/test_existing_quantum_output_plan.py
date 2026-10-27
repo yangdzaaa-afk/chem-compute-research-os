@@ -120,9 +120,14 @@ def test_nested_existing_source_and_parser_are_used_for_planning():
             "multiple_quantum_output_engines_required",
         ),
         (
-            "绘制已有VASP输出的DOS与收敛曲线",
-            {"vasp_output_dir": "a"},
+            "绘制已有Gaussian输出的DOS与收敛曲线",
+            {"log_path": "a.log"},
             "multiple_quantum_output_analyses_required",
+        ),
+        (
+            "绘制已有VASP输出的DOS与收敛曲线",
+            {"vasp_output_dir": "a", "analysis_kind": "convergence"},
+            "quantum_joint_output_requires_dos_analysis",
         ),
         (
             "绘制已有VASP输出的DOS",
@@ -249,3 +254,23 @@ def test_output_route_catalogue_works_without_autonomous_scope_injection():
     routes = route_specs_for_question(question)
     assert routes[0]["workflow_type"] == "gaussian_existing_output_analysis"
     assert routes[0]["required_authorizations"] == []
+
+
+@pytest.mark.parametrize(
+    "goal",
+    [
+        "绘制已有VASP输出的DOS与收敛曲线",
+        "Check convergence and plot DOS from existing VASP results",
+    ],
+)
+def test_joint_dos_and_convergence_reuses_one_source_snapshot(goal):
+    req = request(goal, vasp_output_dir="a", dos_projection="spd")
+    before = deepcopy(req.model_dump())
+    plan = build_autonomous_research_plan(req)
+    assert plan.planning_status == "ready", plan.needs_information
+    assert len(plan.steps) == 1
+    assert plan.steps[0].tool_name == "chem_compute_project_analyze"
+    assert plan.steps[0].arguments["analysis_kind"] == "dos"
+    assert plan.steps[0].arguments["dos_projection"] == "spd"
+    assert plan.route_candidates[0].execution_available
+    assert req.model_dump() == before

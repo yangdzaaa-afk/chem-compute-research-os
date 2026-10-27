@@ -453,13 +453,24 @@ def _quantum_existing_analysis_scope(
         return scope, missing
     scope["engine"] = engine
     requested = question.target_system.get("requested_quantum_output_analyses") or []
-    if len(requested) > 1:
+    # The existing VASP DOS facade retains the general output/convergence
+    # observations and adds DOS from the same verified source snapshot.
+    joint_dos = engine == "vasp" and set(requested) == {"dos", "convergence"}
+    if len(requested) > 1 and not joint_dos:
         missing.append("multiple_quantum_output_analyses_required")
     kind = _scope_string(scope, "analysis_kind")
     if kind and requested and kind not in requested:
         missing.append("quantum_requested_observable_conflicts_with_analysis_kind")
+    if joint_dos and kind not in {None, "dos"}:
+        missing.append("quantum_joint_output_requires_dos_analysis")
     kind = kind or (
-        requested[0] if len(requested) == 1 else "log" if engine == "gaussian" else "output"
+        "dos"
+        if joint_dos
+        else requested[0]
+        if len(requested) == 1
+        else "log"
+        if engine == "gaussian"
+        else "output"
     )
     scope["analysis_kind"] = kind
     if kind not in (

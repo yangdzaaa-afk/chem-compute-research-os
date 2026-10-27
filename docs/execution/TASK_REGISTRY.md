@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0315 VASP收敛观察与DOS联合查看
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0315 | 已有VASP联合查看路线、OSZICAR固定科研曲线、来源/报告/恢复 | codex | completed | L2_capability_slice | readiness/TASK-0315.md; archived execution design outside source; TEST-0917; architecture/package/workflow/scientific/gate/OSS; campaign/ops AGENTS; officialpymatgen; RED/GREEN planning/projection/schema, affected packages/static/contracts, archived output source replay/restart/browser; no new compute or MCP installation |
+
 ## TASK-0314 离线报告中的交互三维结构
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

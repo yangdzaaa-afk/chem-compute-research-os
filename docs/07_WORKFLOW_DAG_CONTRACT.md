@@ -134,3 +134,14 @@ The typed graph may expose a read-only `graph_id` semantic property to generic T
 | Every dependency edge retains role/readiness/invalidation semantics | Contract tests inspect all edges and reject missing readiness metadata. | accepted |
 | No handwritten or metadata-losing mainline bypass | The low-level compiler requires `CampaignSpecModel`; the public compiler returns `ResearchDecisionTaskGraphModel`. | accepted |
 | No execution or promotion claim | Graph, VASP preview, and TaskCenter compatibility tests keep final-input and execution approval false. | accepted |
+
+## Joint daily VASP output inspection
+
+An existing-output request for both DOS and convergence uses the existing VASP
+DOS facade once. That facade retains general diagnostics and source-bound
+OSZICAR observations while adding DOS from the same verified output snapshot.
+An explicit incompatible single analysis kind remains a planning conflict;
+other independent scientific goals and mixed engines are not silently dropped.
+One persisted analysis identity binds the observed outputs and options. Missing
+observations and scientific review stay visible; completion of the read does
+not establish convergence or scientific qualification.
