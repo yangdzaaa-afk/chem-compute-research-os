@@ -1,5 +1,9 @@
 # Capability Registry
 
+## 科研入口信息不足状态解释 / TASK-0318 / 2026-10-27
+
+`capability.campaign.research_entry_status_explanation` 为非执行科研入口返回增加统一顶层身份与边界：`plan_id`、`planning_status`、`execution_skipped_reason`、`next_action`，以及明确的 `resume_token=null`/`needs_continuation=false`。`needs_information` 计划继续持久化、保留候选路线与缺失信息，并在零项目工具调用的情况下要求调用方补充信息后重新规划。TEST-0920 通过源码回归、持久ID复核、静态检查和仓库契约；能力保持 `candidate`，不提升科学资格、执行路线或生产晋升。
+
 ## 工作台真实投影连接前 fail-closed / TASK-0317 / 2026-10-27
 
 `capability.ops.workbench_result_projection` 增加首屏和读取失败的诚实边界：产品代码不再生成内置科研 demo；没有真实 `projection.json` 时只显示 `unavailable` 空状态，已有 `live/stale` 快照读取失败时保留旧数据并标记 `stale`。历史外部 `projection_state: demo` 只作为兼容标签。TEST-0919 的35项前端、语法/契约检查和Chrome loopback回放通过，能力保持 `candidate`，不提升科学资格或生产晋升。

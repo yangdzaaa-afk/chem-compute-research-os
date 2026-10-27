@@ -3007,6 +3007,53 @@ def test_research_route_preview_is_persisted_and_unavailable_execution_never_dis
     assert saved["research_task_kinds"] == ["phonon"]
 
 
+def test_research_information_response_exposes_persisted_identity_and_next_action(
+    tmp_path,
+    monkeypatch,
+) -> None:
+    from chem_compute_ops.research_plan_store import ResearchPlanStore
+
+    server = load_chem_mcp_server()
+    calls = []
+    monkeypatch.setattr(server, "invoke_mcp_tool", lambda *args, **kwargs: calls.append(args))
+    result = server.chem_compute_research_orchestrate(
+        {
+            "research_question": "计算声子色散",
+            "materials": ["si.vasp"],
+            "available_resources": {"project_root": str(tmp_path)},
+            "execute": True,
+        }
+    )
+
+    assert result["status"] == "needs_information"
+    assert result["plan_id"] == result["plan"]["plan_id"]
+    assert result["planning_status"] == "needs_information"
+    assert result["execution_skipped_reason"] == "needs_information"
+    assert result["next_action"]
+    assert "information_requests" in result["next_action"]
+    assert calls == []
+    assert ResearchPlanStore(tmp_path).read(result["plan_id"])["plan_id"] == result["plan_id"]
+
+
+def test_research_preview_response_exposes_plan_identity_and_preview_boundary(tmp_path) -> None:
+    server = load_chem_mcp_server()
+    result = server.chem_compute_research_orchestrate(
+        {
+            "research_question": "Compare adsorption energy on Cu surfaces.",
+            "materials": ["cu.vasp"],
+            "available_resources": {"project_root": str(tmp_path)},
+            "execute": False,
+        }
+    )
+
+    assert result["status"] == "planned"
+    assert result["plan_id"] == result["plan"]["plan_id"]
+    assert result["planning_status"] == "ready"
+    assert result["execution_skipped_reason"] == "preview_only"
+    assert result["next_action"]
+    assert "execute=true" in result["next_action"]
+
+
 def test_research_orchestration_returns_structured_block_for_invalid_request() -> None:
     server = load_chem_mcp_server()
     tool = next(

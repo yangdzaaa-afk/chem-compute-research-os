@@ -200,6 +200,12 @@ VASP 的 `materials` 指向结构。Gaussian 可使用 `smiles:O` 等 SMILES 标
 XYZ/MOL/SDF 相对路径，或保留已上传任务目录内的 `.gjf/.com` 输入名。
 科研问题的路线识别仍只是候选；单次计算链不等于完整吸附能比较、迁移势垒或热化学结论。
 
+当入口不能安全进入执行时，返回顶层 `plan_id`、`planning_status`、
+`execution_skipped_reason` 和 `next_action`。`needs_information` 时，
+`information_requests` 列出缺少的输入，计划仍会尽量保存供核对，但不会调用项目工具，
+也不会生成 `resume_token`；补齐信息后重新调用入口即可。`execute=false` 的可执行计划标记
+为 `preview_only`，只有显式 `execute=true` 才会进入既有项目工具链。
+
 VASP 的输入生成、上传、预检设置分别用现有 `input_bundle_arguments`、
 `materialize_arguments`、`preflight_arguments`；它们只进入准备阶段。
 运行参数和科学设置保留在已有任务记录，提交不会收到仅准备接口接受的结构字段。

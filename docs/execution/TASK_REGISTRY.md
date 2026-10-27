@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0318 科研入口信息不足状态的可解释持久返回
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0318 | 为规划未执行的科研入口返回 `plan_id`、`planning_status`、执行跳过原因和可读下一步；保留 `needs_information` fail-closed、完整计划持久化与零工具调用 | codex | completed | L2_capability_slice | readiness/TASK-0318.md; archived execution design outside source (TASK-0318_EXECUTION_DESIGN.md, external evidence); TEST-0920 / INIT-0427; campaign/workflow/scientific/gate/OSS contracts; source-backed MCP RED/GREEN, focused research-entry recovery, repository contracts and diff check; no compute, remote write, MCP installation/sync, authorization/scientific-default change |
+
 ## TASK-0317 工作台真实投影连接前 fail-closed
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

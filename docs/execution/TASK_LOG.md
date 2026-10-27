@@ -1,5 +1,12 @@
 # Task Log
 
+## TASK-0318 / INIT-0427 / 2026-10-27 — 科研入口信息不足状态的可解释持久返回
+
+- `chem_compute_research_orchestrate` 的非执行返回现在统一暴露顶层 `plan_id`、`planning_status`、`execution_skipped_reason`、`next_action`、`resume_token=null` 和 `needs_continuation=false`；`needs_information` 仍保留原始 `information_requests`，不调用项目工具、不发放继续令牌。
+- 新增源码 MCP 回归覆盖未接通 phonon 路线和 `execute=false` 预览；前者确认返回计划身份与持久文件一致、零工具调用，后者确认 `preview_only` 边界。同步更新 `tools/mcp/README.md` 和 `docs/MCP_DAILY_USE.md`。
+- TEST-0920：新增回归2项、相关 research/recovery 选择器共30 passed；Ruff check/format、Python compile、`uv run python tools/verify_repo_contracts.py` 和 `git diff --check` 通过；源码外部复现确认 `project_tool_calls=0`、`plan_id` 与持久记录一致。
+- 本批只改变返回解释和文档，不改变计划生成、continue 接口、授权/资源/科学默认、工作台、真实计算或远端动作；能力保持 candidate。执行设计已归档到 `/Users/yangzhiwei/.cache/chem-compute/development-validation/20261027-research-entry-status/TASK-0318_EXECUTION_DESIGN.md`。
+
 ## TASK-0317 / INIT-0426 / 2026-10-27 — 工作台真实投影连接前 fail-closed
 
 - 删除 `apps/research_workbench/app.js` 的内置 `sampleProjection`，首屏状态只使用空 `unavailable` 投影和固定 schema 常量；无真实 `projection.json` 时不显示演示任务、结构、数值或科研图。

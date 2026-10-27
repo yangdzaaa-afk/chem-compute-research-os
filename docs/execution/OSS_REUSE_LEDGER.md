@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+## OSS-0318 / TASK-0318 / 2026-10-27
+
+- 开源复用检查：检索 `workflow plan status next action resumable API response`, `Pydantic JSON Schema error response`, `MCP tool result contract`，对比现有 MCP handler、`AutonomousResearchPlan`、`AutonomousRunReceipt` 和 `ResearchPlanStore`。本任务是现有返回元数据的窄补充，不引入新的工作流框架、错误库或响应依赖。
+- 选择复用当前 `chem_compute_research_orchestrate` 返回结构、Pydantic 计划字段、标准 Python 字典和既有 ResearchPlanStore；不采用 Temporal/Prefect/Dagster 或新的 MCP SDK，因为它们不能改善这一层的解释闭环，会重复当前计划/持久化边界。无 legacy 代码、上游源码复制、新依赖或许可变更。
+- owner：`tools/mcp` 与 `chem_compute_campaign` 入口；验证：TEST-0920 的源码回归、Ruff/compile/契约和外部持久ID/零调用复现。剩余风险为补充信息后的科学决策、未接通路线和生产资格仍未验证。
+
 ## OSS-0317 / TASK-0317 / 2026-10-27
 
 - 开源复用检查：检索 `native browser DOM empty state`, `EventSource reconnect stale snapshot`, 以及当前工作台 `projection_state`/报告实现；对比现有工作台状态与浏览器原生渲染能力。该任务只修正状态初始化和失败分流，不新增解析器、绘图库、服务框架或依赖。

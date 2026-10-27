@@ -37,6 +37,13 @@ other routes return candidate methods, assumptions, expected outputs, and the
 explicit `execution_route_unavailable` boundary. A route candidate is not a final
 method choice or proof that the backend is ready.
 
+Every non-executed response exposes the same top-level planning metadata:
+`plan_id` and `planning_status` identify the persisted plan,
+`execution_skipped_reason` distinguishes `preview_only`, `needs_information`,
+and `blocked`, and `next_action` explains what the caller can do next. When
+`needs_information` is returned, `information_requests` remains the source of
+the missing inputs; no project tool is called and no `resume_token` is issued.
+
 Preview (`execute=false`) and execution use the same logical plan ID. Plans and
 compact continuation receipts are derived project-local records, not compute
 authorization or the authoritative task database. The entry resolves a project

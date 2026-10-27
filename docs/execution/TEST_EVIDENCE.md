@@ -1,5 +1,13 @@
 # Test Evidence
 
+## TEST-0920 / TASK-0318 / 2026-10-27
+
+- RED：新增 `test_research_information_response_exposes_persisted_identity_and_next_action` 与 `test_research_preview_response_exposes_plan_identity_and_preview_boundary` 初始各因缺失顶层 `plan_id` 失败；实现后同选择器 **2 passed**。
+- 相关源码回归：`tools/run_focused_tests.py packages/chem_compute_core/tests/test_project_mcp_router.py packages/chem_compute_core/tests/test_research_entry_recovery.py -k 'research or route_preview or information_response or preview_response' -q --tb=short`：**30 passed, 185 deselected**。
+- `uv run --no-sync ruff check tools/mcp/chem_mcp_server.py packages/chem_compute_core/tests/test_project_mcp_router.py`、`ruff format --check`、Python `compileall`、`uv run python tools/verify_repo_contracts.py` 和 `git diff --check`：通过。
+- 当前源码外部复现回执 `/Users/yangzhiwei/.cache/chem-compute/development-validation/20261027-research-entry-status/browser-replay.json`：`status=needs_information`、`planning_status=needs_information`、`execution_skipped_reason=needs_information`、`resume_token=null`、`side_effects_executed=false`、`project_tool_calls=0`，返回 `plan_id` 与 ResearchPlanStore 记录一致。
+- 证据只证明返回解释、持久计划和 fail-closed 工程边界；不证明 phonon 路线可执行、科学方法/参数、授权、计算成功、工作台投影或生产晋升。
+
 ## TEST-0919 / TASK-0317 / 2026-10-27
 
 - `node --test apps/research_workbench/tests/*.test.cjs`：**35 passed**。新增回归覆盖首屏源码不含 `sampleProjection`、初始/离线 `projection.json` 失败保持 unavailable、已有 `live/stale` 真实快照断连保留并标记 stale；报告损坏路径继续不替换为演示结果。

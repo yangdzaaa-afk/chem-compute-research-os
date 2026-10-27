@@ -1,5 +1,11 @@
 # PR Ledger
 
+## INIT-0427 / TASK-0318 / 2026-10-27
+
+| id | scope | validation | limits |
+|---|---|---|---|
+| INIT-0427 | 科研入口非执行返回统一暴露持久计划身份、规划状态、跳过原因和下一步说明；信息不足仍 fail-closed 且零工具调用 | TEST-0920：新增2项及相关 research/recovery 选择器30 passed；Ruff/format/compile、`uv run python tools/verify_repo_contracts.py`、`git diff --check`；外部源码复现持久ID一致、0项目工具调用 | 无新计算/远端写入/MCP安装注册/授权或科学默认变化；不改变 continue 接口、计划生成、工作台或科学资格；原9 dirty 与 `.chem-compute/` 不入提交 |
+
 ## INIT-0426 / TASK-0317 / 2026-10-27
 
 | id | scope | validation | limits |
