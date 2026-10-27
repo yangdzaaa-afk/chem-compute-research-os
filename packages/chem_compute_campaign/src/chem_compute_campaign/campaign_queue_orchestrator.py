@@ -67,6 +67,22 @@ class CampaignExecutionStatus(_FrozenModel):
     observed_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
+class CampaignTaskReconciliation(_FrozenModel):
+    """Safe, redacted result of reconciling one active queue task after restart."""
+
+    contract_version: str = CAMPAIGN_QUEUE_ORCHESTRATOR_VERSION
+    task_id: str
+    campaign_id: str
+    graph_id: str
+    before_state: QueueTaskState
+    after_state: QueueTaskState
+    runner_state: RunnerQueueState | None = None
+    disposition: str
+    evidence_refs: tuple[str, ...] = Field(default_factory=tuple)
+    blockers: tuple[str, ...] = Field(default_factory=tuple)
+    observed_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
 class CampaignQueueOrchestrator:
     """Orchestrates campaign execution through queue and runner dispatcher.
 
@@ -358,6 +374,109 @@ class CampaignQueueOrchestrator:
             failed_tasks=states.count(CampaignDagNodeState.FAILED),
             total_tasks=len(schedule.nodes),
         )
+
+    def reconcile_active_tasks(
+        self,
+        *,
+        campaign_id: str,
+        graph_id: str,
+        nodes: tuple[CampaignDagNodeSpec, ...],
+        limit: int = 1000,
+    ) -> tuple[CampaignTaskReconciliation, ...]:
+        """Reconcile recovered active tasks against current runner facts.
+
+        This is an explicit, bounded continuation step for a new process. It
+        never retries by age and never turns an unknown runner into a failure.
+        Terminal success is accepted only through the existing evidence-coverage
+        guard in ``_poll_task``.
+        """
+        if not campaign_id.strip() or not graph_id.strip():
+            raise ValueError("reconciliation_scope_required")
+        if type(limit) is not int or not 1 <= limit <= 10_000:
+            raise ValueError("reconciliation_limit_invalid")
+        node_by_id = {node.node_id: node for node in nodes}
+        reports: list[CampaignTaskReconciliation] = []
+        for task in self._queue.get_active_tasks(limit=limit):
+            if task.spec.campaign_id != campaign_id:
+                continue
+            if task.spec.graph_id != graph_id:
+                continue
+            node = node_by_id.get(task.spec.node_id)
+            before = task.state
+            if node is None:
+                reports.append(
+                    CampaignTaskReconciliation(
+                        task_id=task.spec.task_id,
+                        campaign_id=task.spec.campaign_id,
+                        graph_id=task.spec.graph_id,
+                        before_state=before,
+                        after_state=before,
+                        runner_state=task.runner_state,
+                        disposition="needs_attention",
+                        blockers=("campaign_node_binding_missing",),
+                    )
+                )
+                continue
+            if task.run_id is None:
+                reports.append(
+                    CampaignTaskReconciliation(
+                        task_id=task.spec.task_id,
+                        campaign_id=task.spec.campaign_id,
+                        graph_id=task.spec.graph_id,
+                        before_state=before,
+                        after_state=before,
+                        runner_state=task.runner_state,
+                        disposition="needs_attention",
+                        blockers=("runner_run_id_missing",),
+                    )
+                )
+                continue
+            try:
+                updated = self._poll_task(task, node)
+            except (ValueError, OSError):
+                reports.append(
+                    CampaignTaskReconciliation(
+                        task_id=task.spec.task_id,
+                        campaign_id=task.spec.campaign_id,
+                        graph_id=task.spec.graph_id,
+                        before_state=before,
+                        after_state=before,
+                        runner_state=task.runner_state,
+                        disposition="needs_attention",
+                        blockers=("runner_status_unavailable",),
+                    )
+                )
+                continue
+            disposition = (
+                "reconciled_completed"
+                if updated.state == QueueTaskState.COMPLETED
+                else "reconciled_failed"
+                if updated.state == QueueTaskState.FAILED
+                else "reconciled_cancelled"
+                if updated.state == QueueTaskState.CANCELLED
+                else "observed_active"
+            )
+            blockers = (
+                ("evidence_collection_incomplete",)
+                if updated.state == QueueTaskState.FAILED
+                and updated.failure_message
+                == "Collected evidence is empty or missing expected output refs"
+                else ()
+            )
+            reports.append(
+                CampaignTaskReconciliation(
+                    task_id=updated.spec.task_id,
+                    campaign_id=updated.spec.campaign_id,
+                    graph_id=updated.spec.graph_id,
+                    before_state=before,
+                    after_state=updated.state,
+                    runner_state=updated.runner_state,
+                    disposition=disposition,
+                    evidence_refs=updated.produced_evidence_refs,
+                    blockers=blockers,
+                )
+            )
+        return tuple(reports)
 
     def _enqueue_node(
         self,

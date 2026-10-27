@@ -3689,7 +3689,7 @@ asp_final_input_materialization_preflight output is observability metadata only 
 - **能力类型**: infrastructure
 - **状态**: `integration_validated`
 - **晋升级别**: `candidate`
-- **关联任务**: PROM-T0045, PROM-T0046, TASK-0331
+- **关联任务**: PROM-T0045, PROM-T0046, TASK-0331, TASK-0332
 
 ### 提供的功能
 
@@ -3704,6 +3704,9 @@ asp_final_input_materialization_preflight output is observability metadata only 
 **本地持久实现** (`chem_compute_core.sqlite_queue_consumer`):
 - `SqliteQueueConsumer`: 单用户本地 SQLite 队列，支持跨实例状态恢复、依赖释放、生命周期更新、重试/取消、活动任务读回和完整性拒绝
 - `SqliteQueueIntegrityError`: 损坏 JSON、摘要漂移、schema marker 漂移或非法队列记录的 fail-closed 错误
+
+**重启对账入口** (`chem_compute_campaign.campaign_queue_orchestrator`):
+- `CampaignQueueOrchestrator.reconcile_active_tasks()`: 按显式 `campaign_id`/`graph_id` 读取恢复的活动任务并对账 runner 当前事实；完成状态必须通过 evidence coverage 门禁，运行中保持 active，未知状态/缺失绑定返回结构化 blocker
 
 **运行器分发器合约** (`chem_compute_core.runner_dispatcher`):
 - `RunnerDispatcherPort`: 运行器分发协议
@@ -3762,6 +3765,7 @@ B:\Chem_Compute\.venv-main\Scripts\python.exe examples/campaign_queue_replay_dem
 9. ✅ Campaign 队列编排器提交和分发
 10. ✅ 端到端 Campaign 重放（VASP + Gaussian 跨引擎依赖链）
 11. ✅ 本地 SQLite 跨实例恢复、损坏记录拒绝和并发重复入队边界（TASK-0331）
+12. ✅ 重启后单 campaign/graph 活动任务状态对账、证据缺失 fail-closed 和未知 runner 可解释边界（TASK-0332）
 
 **合约验证**:
 ```bash
@@ -3783,10 +3787,11 @@ python -c "from chem_compute_core import QueueConsumerPort, QueueTaskSpec, Runne
 2. **测试使用内存实现**: `InMemoryQueueConsumer` 和 `MockEngineRunner` 仅用于测试，不适合生产
 3. **无共享生产持久化**: 本地 SQLite 会持久化队列任务，但共享 HA 数据库、对象存储和运行器注册表仍未接入
 4. **无分布式支持**: 未实现跨进程或跨节点的队列消费和任务分发
-5. **仅有本地重启恢复**: SQLite 新实例可读回任务和 active 状态，但不会推断 runner 结果，也没有分布式接管
-6. **无监控和告警**: 缺少队列深度监控、延迟告警、运行器健康检查
-7. **无负载均衡**: 未实现多运行器实例的负载均衡
-8. **端到端演示使用内存实现**: PROM-T0046 演示使用 `InMemoryQueueConsumer` 和 `MockEngineRunner`，未集成持久化存储
+5. **重启对账仍是显式本地步骤**: `reconcile_active_tasks()` 需要调用方提供单一 campaign/graph 和节点声明，不是后台 daemon、自动重提或共享 runner 接管；真实 runner 状态、共享故障恢复和生产监控仍未验证
+6. **仅有本地重启恢复**: SQLite 新实例可读回任务和 active 状态，但不会推断 runner 结果，也没有分布式接管
+7. **无监控和告警**: 缺少队列深度监控、延迟告警、运行器健康检查
+8. **无负载均衡**: 未实现多运行器实例的负载均衡
+9. **端到端演示使用内存实现**: PROM-T0046 演示使用 `InMemoryQueueConsumer` 和 `MockEngineRunner`，未集成持久化存储
 
 ### 验证命令
 

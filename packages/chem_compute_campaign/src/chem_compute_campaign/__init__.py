@@ -26,6 +26,7 @@ from chem_compute_campaign.campaign_queue_orchestrator import (
     CampaignExecutionStatus,
     CampaignQueueBinding,
     CampaignQueueOrchestrator,
+    CampaignTaskReconciliation,
     bind_repair_branch_to_queue,
 )
 from chem_compute_campaign.claim_review import build_claim_review_cli_payload
@@ -152,6 +153,7 @@ __all__ = [
     "CampaignRepairBranchOrchestration",
     "CampaignRepairBranchRequest",
     "CampaignSpecModel",
+    "CampaignTaskReconciliation",
     "CandidateMethod",
     "CandidateWorkflowModel",
     "CandidateWorkflowSetModel",

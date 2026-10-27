@@ -4721,3 +4721,11 @@ TASK-0253 operator correction (2026-10-21): user explicitly prohibits local Mac 
 - 选择：复用现有 `QueueConsumerPort`、Pydantic 队列模型、内存/PostgreSQL 生命周期语义及 `SqliteDurableStateStore` 的完整性思路；不新增依赖，不复制 legacy/OSS 代码。
 - 验证：新增 SQLite 队列测试 12 passed；core/campaign queue 回归 35 passed、2 个 PostgreSQL 配置缺失跳过；后续 closeout 还需 Ruff、format、compile、repository contracts 和 diff check。
 - 边界：这是本地单用户 engineering-validation-only 恢复能力，不是共享 PostgreSQL/NATS、分布式协调、runner 接管、科学资格、claim release 或生产晋升证据；活动任务恢复保留原状态，不猜测 runner 结果。
+
+## TASK-0332 / INIT-0439 / 2026-10-27 — Campaign 重启后活动任务状态对账
+
+- 在 `CampaignQueueOrchestrator` 增加显式 `reconcile_active_tasks()` 入口，要求调用方提供单一 `campaign_id` 和 `graph_id`，读取恢复的活动队列任务并查询当前 runner 事实；复用既有 `_poll_task()` 的终态转换和证据覆盖门禁。
+- 完成 runner 只有在收集结果非空且覆盖节点声明的 `evidence_output_refs` 时才完成；空证据/缺失证据转为不可重试失败。运行中、已提交或排队状态保持活动；未知 run、runner 查询失败、缺少节点绑定或 run ID 返回结构化 `needs_attention`，不自动重提、不把未知状态判为失败。
+- RED/GREEN：重启后 SQLite 新实例对账、重复对账只收集一次、运行中保持 active、未知 run、缺少节点绑定和证据缺失边界，以及既有 campaign/core queue 回归共 **50 passed**；Ruff check/format、Python compile、`tools/verify_repo_contracts.py` 和 `git diff --check` 通过。
+- 选择：复用现有 `QueueConsumerPort`、`RunnerDispatcherPort`、`CampaignQueueOrchestrator._poll_task()` 和 Pydantic/标准库模型；不引入 Temporal、Prefect、AiiDA、FireWorks 或新的数据库/队列依赖，不涉及 legacy 代码。
+- 边界：保持本地单用户 engineering-validation-only / candidate；不提供 daemon、分布式接管、共享生产权威、真实 runner/SSH/SLURM、真实计算、科学资格、claim release 或生产晋升；外部执行设计在验收后删除。

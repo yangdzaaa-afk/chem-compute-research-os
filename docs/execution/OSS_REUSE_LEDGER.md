@@ -766,3 +766,14 @@ TASK-0286: searched `pymatgen Vasprun complete_dos parse_dos efermi get_spd_dos 
 - 影响：只修改 `chem_compute_core` 导出/SQLite adapter/测试和执行登记；无真实计算、远端动作、MCP 安装/同步、授权消费或科学默认变化。
 - 测试：`test_sqlite_queue_consumer.py` 覆盖 12 项跨实例、生命周期、依赖、完整性和并发边界；现有 core/campaign queue 聚焦回归 `35 passed, 2 skipped`。
 - 剩余风险：SQLite 只证明单用户本地恢复；共享 HA、分布式锁、runner 注册表、监控告警、真实引擎、科学资格、claim release 和生产晋升仍由 GAP-013 后续任务负责。
+
+## TASK-0332 (2026-10-27)
+
+- 功能：为本地 Campaign 队列增加显式重启后活动任务状态对账入口，复用 `QueueConsumerPort`、`RunnerDispatcherPort`、`CampaignQueueOrchestrator._poll_task()` 和现有 Pydantic/标准库模型。
+- 考虑项目：当前仓库已有队列/runner 合约和证据覆盖门禁；Temporal、Prefect、AiiDA、FireWorks 作为更重的持久工作流/接管框架参考。
+- 选择：继续使用当前仓库的既有端口和状态转换，按显式 campaign/graph 范围读取活动任务，完成 runner 必须通过证据收集门禁；不新增数据库、队列、工作流引擎或依赖。
+- 拒绝：不引入 Temporal/Prefect/AiiDA/FireWorks 作为第二个 workflow authority；不把年龄扫描或未知 runner 转换为自动重提/失败；不复制 legacy 代码，也不改变科学默认、授权消费或生产边界。
+- 许可证据：本任务无代码复制、vendor、锁文件或依赖变更；外部项目仅作为行为/架构参考，未采用其运行时。
+- 影响：只修改 `chem_compute_campaign` 编排层、测试和执行登记；无真实计算、SSH/SLURM、远端动作、MCP 安装/同步或共享状态写入。
+- 测试：TASK-0332 closeout 的 TEST-0933 记录重启对账、证据缺失、未知 runner、节点绑定和既有 queue 回归 **50 passed**，并通过 Ruff/format/compile、仓库契约和 diff 检查。
+- 剩余风险：入口仍是显式本地单用户步骤；共享 runner 状态权威、分布式接管、后台恢复、真实引擎和生产级监控仍需独立任务。

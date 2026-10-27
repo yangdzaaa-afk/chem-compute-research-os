@@ -18,6 +18,12 @@
 |---|---|---|---|---|---|
 | TASK-0331 | 在现有 `QueueConsumerPort` 下增加受限 SQLite 持久实现，复用任务生命周期、依赖释放、重试、取消和 metrics；新实例恢复任务、依赖、运行状态、失败原因和 evidence refs；损坏 JSON、非法状态、schema drift、digest mismatch 和重复 task_id 必须 fail-closed；保持本地单用户 engineering-validation-only 边界 | codex | completed | L2_capability_slice | readiness/TASK-0331.md; external execution design deleted after acceptance; TEST-0932; source-backed RED/GREEN SQLite queue cross-instance, lifecycle, dependency, active-recovery, corruption and transaction-boundary tests; focused core/campaign queue tests `35 passed, 2 skipped`, Ruff/format/compile, repository contracts and diff check; no compute, remote write, scheduler action, MCP installation/sync, shared PostgreSQL/NATS promotion, scientific qualification, authorization or claim-release change |
 
+## TASK-0332 Campaign 本地队列重启后状态对账入口
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0332 | 为 `CampaignQueueOrchestrator` 增加显式 restart reconciliation 入口，读取活动任务和 runner 当前事实，安全应用已允许的终态/观察状态转换，并返回逐任务 before/after、runner state、evidence refs 和 blockers；未知 run、查询失败、缺少节点或证据必须可解释且不自动重提；保持本地 engineering-validation-only 边界 | codex | completed | L2_capability_slice | readiness/TASK-0332.md; external execution design deleted after acceptance; TEST-0933 / INIT-0439; source-backed RED/GREEN SQLite new-instance reconciliation, idempotence, unknown-run, missing-node and incomplete-evidence tests; focused campaign/core queue tests `50 passed`, Ruff/format/compile, repository contracts and diff check; no compute, remote write, scheduler action, MCP installation/sync, shared production promotion, authorization, scientific qualification or claim release |
+
 ## TASK-0327 缺少内部 steps 时生成可审查候选任务树
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

@@ -1760,3 +1760,10 @@ Clean source `7ed81276ab3215de30eca404494416ba7881ad8a` (`source_tree_dirty=fals
 - 结果：`35 passed, 2 skipped`；新增 `test_sqlite_queue_consumer.py` 单独 `12 passed`。跳过项仅因 PostgreSQL 测试数据库未配置。
 - 覆盖：跨实例 round trip、依赖完成后释放 READY、重复入队、dispatch/run/complete、retry/cancel、active recovery、corrupt JSON/状态/contract version、digest/schema marker drift、缺失依赖 fail-closed、并发重复入队和 metrics。
 - 范围：当前源码和临时 SQLite；未安装/同步 MCP，未执行 SSH/SLURM、远端写入、真实计算、共享数据库迁移、授权消费、科学资格、claim release 或生产晋升。
+
+## TEST-0933 / TASK-0332 / 2026-10-27
+
+- 聚焦命令：`/Users/yangzhiwei/.cache/chem-compute/venv/bin/python tools/run_focused_tests.py --no-install --pytest-target /tmp/chem-reconcile-pytest packages/chem_compute_campaign/tests/test_restart_reconciliation.py packages/chem_compute_campaign/tests/test_campaign_queue_orchestrator.py packages/chem_compute_campaign/tests/test_fault_recovery.py packages/chem_compute_core/tests/test_sqlite_queue_consumer.py packages/chem_compute_core/tests/test_queue_consumer_and_runner_dispatcher.py -q -p no:cacheprovider`。
+- 结果：**50 passed**。覆盖 SQLite 新实例活动任务对账、完成后证据收集只发生一次、运行中保持 active、未知 runner、缺少节点绑定、空/缺失 evidence refs fail-closed，以及既有 campaign/core queue 生命周期回归。
+- 静态验证：触及文件 Ruff check、Ruff format check、Python `compileall`、`tools/verify_repo_contracts.py`（`[OK] repository contracts verified`）和 `git diff --check` 全部通过。
+- 范围：验证使用当前源码、临时 SQLite 和 controllable mock runner；不证明真实 runner/SSH/SLURM、共享 PostgreSQL/NATS、后台 daemon、分布式接管、自动重提、科学资格、claim release 或生产晋升；无计算、远端写入、MCP 安装/同步或 `.chem-compute/` 操作。

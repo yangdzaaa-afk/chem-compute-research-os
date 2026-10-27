@@ -616,3 +616,9 @@ TASK-0245: independent cross-platform MCP path repair. Changes: shared resolver/
 | TASK-0253 | Independent release management, actual supported engine file adapters and unified installed project CLI | 331 passed/1 skipped; 37-tool relocated MCP+CLI smoke; contracts/static checks passed; clean 7ed8127 release installed/registered with TEST-0865; desktop reload and Windows CI unverified; no science promotion |
 
 | TASK-0331 | 2026-10-27 | 本地持久 Campaign Queue 跨实例恢复 | 新增 `SqliteQueueConsumer`、完整性校验和 12 项 SQLite 队列测试；core/campaign queue 回归 35 passed、2 PostgreSQL 配置缺失跳过；保持本地 engineering-validation-only，不宣称共享生产队列、科学资格或晋升 |
+
+## INIT-0439 / TASK-0332 / 2026-10-27
+
+| id | scope | validation | limits |
+|---|---|---|---|
+| INIT-0439 | 为 Campaign 队列增加显式单 campaign/graph 重启对账入口；复用 runner 状态查询、证据收集和既有安全状态转换，结构化返回逐任务 before/after、runner state、evidence refs 与 blockers | TEST-0933：重启对账与证据门禁、campaign/core queue 聚焦回归 **50 passed**；Ruff/format/compile、仓库契约和 `git diff --check` 通过 | 保持本地 engineering-validation-only / candidate；不自动重提，不提供 daemon、分布式接管、共享生产权威、真实计算、远端动作、科学资格、claim release 或生产晋升；无 MCP 安装/同步，`.chem-compute/` 不入提交 |
