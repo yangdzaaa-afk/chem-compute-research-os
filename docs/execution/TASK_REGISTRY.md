@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0321 项目内科研计划可发现与只读筛选
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0321 | 为项目内已持久化科研计划增加只读列举/筛选入口，跨新进程按计划身份、状态和最近回执重新发现可继续计划；保持安全字段白名单、锁与路径防护，不执行计划、不发放令牌、不改变资格或调度状态 | codex | completed | L2_capability_slice | readiness/TASK-0321.md; research plan store, MCP router, workflow/recovery contracts; source-backed RED/GREEN listing/restart discovery, focused ops/core/router tests, Ruff/format/compile, repository contracts and diff check; no compute, remote write, MCP installation/sync, scheduler action, authorization/scientific-default change |
+
 ## TASK-0320 跨进程重建保留任务失败解释
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

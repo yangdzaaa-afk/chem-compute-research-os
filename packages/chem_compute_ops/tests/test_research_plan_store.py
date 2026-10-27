@@ -125,3 +125,72 @@ def test_invalid_or_oversized_record_is_rejected(tmp_path, data, error):
     path.write_text(data)
     with pytest.raises(ResearchPlanStoreError, match=error):
         store.read(_plan()["plan_id"])
+
+
+def test_list_summaries_discovers_waiting_plan_without_step_arguments(tmp_path) -> None:
+    store = ResearchPlanStore(tmp_path)
+    plan = _plan()
+    plan["research_task_kind"] = "surface_adsorption"
+    plan["planning_status"] = "ready"
+    store.write(plan)
+    store.write_receipt(
+        plan["plan_id"],
+        {
+            "plan_id": plan["plan_id"],
+            "status": "waiting",
+            "current_stage": "monitor",
+            "waiting_stages": ["monitor"],
+            "needs_continuation": True,
+            "resume_token": "resume.abcdef1234567890",
+            "qualification_ceiling": "engineering_validation",
+        },
+    )
+
+    result = store.list_summaries(status="waiting", limit=10)
+
+    assert result["total"] == 1
+    assert result["has_more"] is False
+    summary = result["plans"][0]
+    assert summary["plan_id"] == plan["plan_id"]
+    assert summary["status"] == "waiting"
+    assert summary["resume_token"] == "resume.abcdef1234567890"
+    assert summary["qualification_ceiling"] == "engineering_validation"
+    assert "steps" not in summary
+    assert "remote_workdir" not in str(summary)
+    assert "safe-token" not in str(summary)
+
+
+def test_list_summaries_is_deterministic_and_reports_corrupt_records(tmp_path) -> None:
+    store = ResearchPlanStore(tmp_path)
+    first = _plan()
+    second = {**_plan(), "plan_id": "research-plan.abcdef1234567890"}
+    store.write(first)
+    store.write(second)
+    corrupt = store.path("research-plan.1234567890abcdef")
+    corrupt.write_text("{", encoding="utf-8")
+
+    result = store.list_summaries(limit=1)
+
+    assert result["total"] == 2
+    assert result["has_more"] is True
+    assert len(result["plans"]) == 1
+    assert result["skipped_records"] == 1
+    assert result["skipped_reasons"] == {"research_plan_invalid": 1}
+    assert result["plans"][0]["plan_id"] in {
+        first["plan_id"],
+        second["plan_id"],
+    }
+
+
+@pytest.mark.parametrize(
+    "kwargs,error",
+    [
+        ({"status": "invalid"}, "research_plan_status_invalid"),
+        ({"limit": 0}, "research_plan_limit_invalid"),
+        ({"limit": 101}, "research_plan_limit_invalid"),
+        ({"limit": True}, "research_plan_limit_invalid"),
+    ],
+)
+def test_list_summaries_rejects_unsafe_filters(tmp_path, kwargs, error) -> None:
+    with pytest.raises(ResearchPlanStoreError, match=error):
+        ResearchPlanStore(tmp_path).list_summaries(**kwargs)

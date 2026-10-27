@@ -1,5 +1,11 @@
 # Test Evidence
 
+## TEST-0923 / TASK-0321 / 2026-10-27
+
+- `.../python tools/run_focused_tests.py packages/chem_compute_ops/tests/test_research_plan_store.py packages/chem_compute_core/tests/test_project_mcp_router.py -q`：**211 passed**；覆盖只读计划发现、waiting 令牌回显、筛选边界、腐坏记录跳过、无项目工具调用和路由 fail-closed。
+- `.../python -m ruff check <4 touched files>`、`.../python -m ruff format --check <4 touched files>`、`.../python -m compileall -q <touched Python files>`：通过。
+- 证据边界：项目本地临时文件与当前源码；没有真实计算、SSH/SLURM、远端写入、共享数据库、MCP 安装/同步、claim release 或科学资格结论。
+
 ## TEST-0922 / TASK-0320 / 2026-10-27
 
 - RED：新增跨进程失败解释回归初始因 daily task authority 未保存 `blockers` 失败；实现安全持久化与 authority rebuild 恢复后通过。

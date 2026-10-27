@@ -14,6 +14,7 @@ import re
 import tempfile
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager, suppress
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -21,7 +22,23 @@ from chem_compute_ops._file_lock import project_file_lock
 
 _PLAN_ID_RE = re.compile(r"^research-plan\.[A-Za-z0-9_-]{8,64}$")
 _MAX_PLAN_BYTES = 2_000_000
+_MAX_LIST_LIMIT = 100
 _RELATIVE_DIR = Path(".chem-compute") / "workbench" / "research-plans"
+_LISTABLE_STATUSES = frozenset(
+    {
+        "blocked",
+        "cancelled",
+        "completed",
+        "executing",
+        "failed",
+        "needs_information",
+        "partial_failed",
+        "planned",
+        "review",
+        "waiting",
+        "unknown",
+    }
+)
 
 
 class ResearchPlanStoreError(ValueError):
@@ -151,6 +168,73 @@ class ResearchPlanStore:
             raise ResearchPlanStoreError("research_receipt_identity_mismatch")
         return payload
 
+    def list_summaries(self, *, status: str | None = None, limit: int = 50) -> dict[str, Any]:
+        """List safe summaries without exposing step arguments or project paths.
+
+        Individual records are read through :meth:`read`, so a corrupt or
+        replaced file cannot make discovery fail closed for every other plan.
+        Atomic replacement makes each successfully read record self-consistent;
+        the result is explicitly a snapshot and must not be treated as an
+        execution lock or scheduler observation.
+        """
+        if status is not None and status not in _LISTABLE_STATUSES:
+            raise ResearchPlanStoreError("research_plan_status_invalid")
+        if (
+            isinstance(limit, bool)
+            or not isinstance(limit, int)
+            or not 1 <= limit <= _MAX_LIST_LIMIT
+        ):
+            raise ResearchPlanStoreError("research_plan_limit_invalid")
+        if not self.directory.exists():
+            return {
+                "plans": [],
+                "total": 0,
+                "has_more": False,
+                "skipped_records": 0,
+                "skipped_reasons": {},
+            }
+        self._validate_location(self.directory)
+        try:
+            entries = list(self.directory.iterdir())
+        except OSError as exc:
+            raise ResearchPlanStoreError("research_plan_list_failed") from exc
+
+        summaries: list[tuple[int, dict[str, Any]]] = []
+        skipped_reasons: dict[str, int] = {}
+        for entry in entries:
+            if entry.suffix != ".json" or not _PLAN_ID_RE.fullmatch(entry.stem):
+                continue
+            try:
+                payload = self.read(entry.stem)
+                if payload is None:
+                    continue
+                stat = entry.stat()
+                summary = _plan_summary(payload, stat.st_mtime)
+            except (OSError, ResearchPlanStoreError, TypeError, ValueError):
+                reason = "research_plan_unreadable"
+                try:
+                    # Preserve only a fixed diagnostic class; never return
+                    # paths, parser details, or arbitrary exception text.
+                    self.read(entry.stem)
+                except ResearchPlanStoreError as exc:
+                    reason = str(exc)
+                except (OSError, TypeError, ValueError):
+                    pass
+                skipped_reasons[reason] = skipped_reasons.get(reason, 0) + 1
+                continue
+            if status is None or summary["status"] == status:
+                summaries.append((stat.st_mtime_ns, summary))
+
+        summaries.sort(key=lambda item: (-item[0], item[1]["plan_id"]))
+        plans = [summary for _, summary in summaries[:limit]]
+        return {
+            "plans": plans,
+            "total": len(summaries),
+            "has_more": len(summaries) > limit,
+            "skipped_records": sum(skipped_reasons.values()),
+            "skipped_reasons": dict(sorted(skipped_reasons.items())),
+        }
+
     def write_receipt(self, plan_id: str, receipt: Mapping[str, Any]) -> Path:
         if receipt.get("plan_id") != plan_id:
             raise ResearchPlanStoreError("research_receipt_identity_mismatch")
@@ -261,3 +345,45 @@ def _redact_mapping(value: Any) -> Any:
 
 
 __all__ = ["ResearchPlanStore", "ResearchPlanStoreError"]
+
+
+def _plan_summary(payload: Mapping[str, Any], updated_at: float) -> dict[str, Any]:
+    receipt = payload.get("latest_receipt")
+    receipt = receipt if isinstance(receipt, Mapping) else {}
+    planning_status = str(payload.get("planning_status") or "unknown")
+    raw_status = str(receipt.get("status") or "")
+    status = (
+        raw_status
+        if raw_status in _LISTABLE_STATUSES
+        else {
+            "ready": "planned",
+            "needs_information": "needs_information",
+            "blocked": "blocked",
+        }.get(planning_status, "unknown")
+    )
+    resume_token = receipt.get("resume_token") if status == "waiting" else None
+    return {
+        "plan_id": str(payload["plan_id"]),
+        "status": status,
+        "planning_status": planning_status,
+        "research_task_kind": str(payload.get("research_task_kind") or "ambiguous"),
+        "research_task_kinds": [
+            str(item) for item in payload.get("research_task_kinds") or [] if isinstance(item, str)
+        ],
+        "step_count": len(payload.get("steps") or []),
+        "blocker_count": len(payload.get("blockers") or []),
+        "information_request_count": len(payload.get("needs_information") or []),
+        "current_stage": receipt.get("current_stage"),
+        "waiting_stages": [
+            str(item) for item in receipt.get("waiting_stages") or [] if isinstance(item, str)
+        ],
+        "needs_continuation": bool(receipt.get("needs_continuation")),
+        "needs_user_intervention": bool(receipt.get("needs_user_intervention")),
+        "qualification_ceiling": str(
+            receipt.get("qualification_ceiling")
+            or payload.get("qualification_ceiling")
+            or "not_qualified"
+        ),
+        "resume_token": resume_token if isinstance(resume_token, str) else None,
+        "updated_at": datetime.fromtimestamp(updated_at, UTC).isoformat(),
+    }

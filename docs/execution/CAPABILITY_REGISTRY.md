@@ -1,5 +1,11 @@
 # Capability Registry
 
+## 项目内科研计划发现 / TASK-0321 / 2026-10-27
+
+`capability.campaign.research_entry_status_explanation` 增加受限恢复发现边界：项目本地 `ResearchPlanStore` 可按稳定字段列出安全摘要并筛选状态，等待计划带回已有 `resume_token` 供调用方显式选择继续；损坏记录只返回固定跳过计数。新增 `chem_compute_research_list_plans` 是只读路由，不调用项目工具、不确认调度、不重放步骤、不提高资格。
+
+TEST-0923 通过相关存储/路由回归与静态检查。能力保持 `candidate`；跨项目索引、后台自治、真实调度对账、执行接管、科学资格、claim release 和生产晋升仍需独立证据。
+
 ## 跨进程任务失败解释恢复 / TASK-0320 / 2026-10-27
 
 `capability.ops.workbench_result_projection` 增加受限重启恢复边界：daily task authority 现在保存白名单阻塞/警告/下一步、受控资格上限和固定失败诊断观察，`rebuild_project_projection_from_authority` 可重建同一 `needs_attention`、阶段失败说明、人工介入下一步和资格上限。原始日志、秘密、路径和未白名单错误文本不持久化；重建不重新解析、不确认调度、不触发重试，也不提升科学资格。

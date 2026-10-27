@@ -2728,6 +2728,44 @@ def compute_router_tools() -> list[ToolSpec]:
             handler=chem_compute_campaign_plan_candidate_structures,
         ),
         ToolSpec(
+            name="chem_compute_research_list_plans",
+            description=(
+                "Read-only discovery of project-local research plans. Returns safe plan summaries, "
+                "the existing resume token only for waiting plans, and fixed skip diagnostics for "
+                "corrupt records; never executes, resumes, polls, or changes a plan."
+            ),
+            input_schema=object_schema(
+                {
+                    "project_root": {"type": "string", "minLength": 1},
+                    "status": {
+                        "type": "string",
+                        "enum": [
+                            "blocked",
+                            "cancelled",
+                            "completed",
+                            "executing",
+                            "failed",
+                            "needs_information",
+                            "partial_failed",
+                            "planned",
+                            "review",
+                            "waiting",
+                            "unknown",
+                        ],
+                    },
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 100},
+                }
+            ),
+            handler=chem_compute_research_list_plans,
+            annotations={
+                "title": "Discover saved research plans",
+                "readOnlyHint": True,
+                "destructiveHint": False,
+                "idempotentHint": True,
+                "openWorldHint": False,
+            },
+        ),
+        ToolSpec(
             name="chem_compute_research_orchestrate",
             description=(
                 "Single internal orchestration entry for Codex: turn the user's research question, "
@@ -11039,6 +11077,46 @@ def chem_compute_research_orchestrate(arguments: JsonDict) -> JsonDict:
         "information_requests": plan.needs_information,
         "plan_persistence": persistence,
         "side_effects_executed": False,
+    }
+
+
+def chem_compute_research_list_plans(arguments: JsonDict) -> JsonDict:
+    """Discover persisted plan identities without entering the execution path."""
+    from chem_compute_ops.research_plan_store import ResearchPlanStore, ResearchPlanStoreError
+
+    try:
+        project_root = _research_project_root(arguments)
+        status = arguments.get("status")
+        if status is not None and not isinstance(status, str):
+            raise ValueError("research_plan_status_invalid")
+        limit = arguments.get("limit", 50)
+        result = ResearchPlanStore(project_root).list_summaries(status=status, limit=limit)
+    except (ResearchPlanStoreError, ValueError, OSError, TypeError) as exc:
+        reason = (
+            str(exc)
+            if isinstance(exc, (ResearchPlanStoreError, ValueError))
+            else "research_plan_list_failed"
+        )
+        return {
+            **_research_blocked(reason),
+            "side_effects_executed": False,
+            "plans": [],
+        }
+    waiting = sum(1 for plan in result["plans"] if plan["status"] == "waiting")
+    next_action = (
+        "使用返回的 plan_id 和 waiting 计划已有 resume_token 显式调用 chem_compute_research_continue;"
+        "继续前仍需核对当前作业状态。"
+        if waiting
+        else "没有可直接继续的 waiting 计划;先查看计划状态或重新规划。"
+    )
+    return {
+        "status": "ok",
+        **result,
+        "filters": {"status": status or "all", "limit": limit},
+        "next_action": next_action,
+        "side_effects_executed": False,
+        "can_promote_to_success": False,
+        "publication_ready": False,
     }
 
 

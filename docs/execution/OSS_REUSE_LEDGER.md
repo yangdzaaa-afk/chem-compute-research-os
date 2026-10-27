@@ -1,5 +1,13 @@
 # OSS Reuse Ledger
 
+## OSS-0321 / TASK-0321 / 2026-10-27
+
+- feature：项目内科研计划的只读发现与状态筛选。
+- search date / terms：2026-10-27；`Python project-local JSON file discovery listing pathlib atomic writes file locking open source`；检查 Python `pathlib`/`json` 标准库模式、`openclaw/fs-safe` 原子文件和 sidecar locking 参考、公开 atomic JSON write 说明。
+- selected：复用当前仓库 `ResearchPlanStore` 的 `pathlib` 原子替换、项目文件锁、schema/脱敏/路径验证；新增摘要筛选只使用 Python 标准库，避免引入依赖。
+- rejected：第三方文件存储库会扩大依赖和权限边界，不能替代现有项目锁、脱敏和 Chem Compute 计划契约；没有复制代码。许可证/依赖影响：无新增依赖、无 vendoring。
+- owner / validation：`chem_compute_ops` + `tools/mcp`；TEST-0923 的存储/路由回归、Ruff/format/compile。剩余风险为跨项目索引、共享 authority、真实调度对账和生产晋升未验证。
+
 ## OSS-0320 / TASK-0320 / 2026-10-27
 
 - 开源复用检查：检索 `durable failure diagnosis serialization`, `safe error metadata persistence`, `workbench restart state recovery`，并对比现有 daily task authority、`WorkbenchResultNote`、标准库 `re`/`json` 白名单处理。缺口是当前 authority 未保存受控失败解释，不需要新的错误库、工作流引擎或持久化框架。

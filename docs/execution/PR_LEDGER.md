@@ -1,5 +1,10 @@
 # PR Ledger
 
+## INIT-0430 / TASK-0321 / 2026-10-27
+
+- 受限项目内科研计划发现：新增安全摘要列举和状态筛选，以及只读 `chem_compute_research_list_plans` 路由；等待计划可带回已持久化令牌，禁止步骤/路径/秘密泄露和任何项目工具调用。
+- 验证：`test_research_plan_store.py`、`test_project_mcp_router.py` 及相关回归共 211 passed；Ruff、format、compile 通过；无真实计算、远端写入、MCP 安装/同步或科学资格晋升。
+
 ## INIT-0429 / TASK-0320 / 2026-10-27
 
 | id | scope | validation | limits |

@@ -1,5 +1,11 @@
 # Task Log
 
+## TASK-0321 / 2026-10-27 — 项目内科研计划可发现与只读筛选
+
+- 关闭“新会话必须知道完整 `plan_id` 才能找到计划”的受限恢复缺口：`ResearchPlanStore.list_summaries()` 按稳定字段排序、支持状态和数量筛选，并对损坏记录返回固定跳过计数；新增 `chem_compute_research_list_plans` 只读路由。
+- 等待计划仅回显已有 `resume_token` 供调用方显式选择继续；摘要不含步骤参数、远端路径、秘密或任意错误文本，路由不调用项目工具、不改变锁/调度/资格。
+- 验证：新增存储/路由回归与相关选择器共 211 passed；Ruff、format、compile 通过。能力保持 candidate，真实调度对账、执行接管、科学资格和生产晋升仍开放。
+
 ## TASK-0320 / 2026-10-27 — 跨进程重建保留任务失败解释
 
 - 修复 daily task authority 只保存任务身份/调度状态、导致重启后工作台失败阶段丢失诊断的问题。安全白名单现在保留 `blockers`、`warnings`、`next_actions`、受控 `qualification_ceiling`，以及与已绑定作业一致的固定 `failure_diagnosis` 代码、日志状态、截断标记、期望日志数和受控观察状态；原始日志、消息、秘密和路径不会进入 authority。

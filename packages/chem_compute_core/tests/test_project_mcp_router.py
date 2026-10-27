@@ -3054,6 +3054,62 @@ def test_research_preview_response_exposes_plan_identity_and_preview_boundary(tm
     assert "execute=true" in result["next_action"]
 
 
+def test_research_plan_discovery_lists_persisted_waiting_plan_without_execution(
+    tmp_path, monkeypatch
+) -> None:
+    from chem_compute_ops.research_plan_store import ResearchPlanStore
+
+    server = load_chem_mcp_server()
+    calls = []
+    monkeypatch.setattr(server, "invoke_mcp_tool", lambda *args, **kwargs: calls.append(args))
+    preview = server.chem_compute_research_orchestrate(
+        {
+            "research_question": "Compare adsorption energy on Cu surfaces.",
+            "materials": ["cu.vasp"],
+            "available_resources": {"project_root": str(tmp_path)},
+            "execute": False,
+        }
+    )
+    plan_id = preview["plan_id"]
+    store = ResearchPlanStore(tmp_path)
+    store.write_receipt(
+        plan_id,
+        {
+            "plan_id": plan_id,
+            "status": "waiting",
+            "current_stage": "monitor",
+            "waiting_stages": ["monitor"],
+            "needs_continuation": True,
+            "resume_token": "resume.abcdef1234567890",
+        },
+    )
+
+    result = server.chem_compute_research_list_plans(
+        {"project_root": str(tmp_path), "status": "waiting"}
+    )
+
+    assert result["status"] == "ok"
+    assert result["total"] == 1
+    assert result["plans"][0]["plan_id"] == plan_id
+    assert result["plans"][0]["resume_token"] == "resume.abcdef1234567890"
+    assert result["plans"][0]["waiting_stages"] == ["monitor"]
+    assert result["side_effects_executed"] is False
+    assert calls == []
+
+
+def test_research_plan_discovery_is_read_only_and_fail_closed_for_bad_filter(tmp_path) -> None:
+    server = load_chem_mcp_server()
+
+    result = server.chem_compute_research_list_plans(
+        {"project_root": str(tmp_path), "status": "not-a-status"}
+    )
+
+    assert result["status"] == "blocked"
+    assert result["blockers"] == ["research_plan_status_invalid"]
+    assert result["plans"] == []
+    assert result["side_effects_executed"] is False
+
+
 def test_research_orchestration_returns_structured_block_for_invalid_request() -> None:
     server = load_chem_mcp_server()
     tool = next(

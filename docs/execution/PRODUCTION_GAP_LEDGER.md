@@ -1,5 +1,11 @@
 # Production Gap Ledger
 
+## TASK-0321 项目内科研计划无法重新发现 / 2026-10-27
+
+已关闭受限发现断点：新会话可通过 `chem_compute_research_list_plans` 读取项目本地计划安全摘要、按状态筛选并获得 waiting 计划已有令牌；腐坏记录不会阻断其他计划，且不返回步骤参数、远端路径或秘密。TEST-0923 通过 211 项相关回归与静态检查。
+
+仍开放：跨项目/共享索引、后台通知、调度状态对账、执行接管、科学方法与资格、claim release、生产 authority 和生产晋升；本批没有执行计算或远端动作。
+
 ## TASK-0320 跨进程任务失败解释恢复 / 2026-10-27
 
 已关闭受限恢复断点：daily task authority 保存安全白名单失败解释，工作台可在新进程从权威记录恢复 blockers、warnings、next actions、资格上限和固定诊断观察，并保持 `needs_attention` 与人工介入边界。TEST-0922 通过76项核心/ops回归及静态/契约检查。
