@@ -1,5 +1,11 @@
 # Production Gap Ledger
 
+## TASK-0320 跨进程任务失败解释恢复 / 2026-10-27
+
+已关闭受限恢复断点：daily task authority 保存安全白名单失败解释，工作台可在新进程从权威记录恢复 blockers、warnings、next actions、资格上限和固定诊断观察，并保持 `needs_attention` 与人工介入边界。TEST-0922 通过76项核心/ops回归及静态/契约检查。
+
+仍开放：真实远程日志与调度作业绑定、重启接管/恢复执行、共享生产 authority、科学资格、claim release 和生产晋升；本批不重新解析日志、不触发重试、不执行真实计算或远端动作。
+
 ## TASK-0319 科研入口失败与继续边界缺少统一解释 / 2026-10-27
 
 已关闭受限接口解释断点：计划缺失、继续令牌失效、不可继续回执和最终保存失败现在保留计划身份、失败原因、阶段/分支事实、人工介入边界、科学资格上限和 `resume_token=null`；保存失败仍明确 `side_effects_executed=true`，禁止把不确定提交当作未提交。TEST-0921 通过25项新增/相关恢复回归、268项科研入口与路由回归、Ruff/format/compile 和仓库契约检查。

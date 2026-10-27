@@ -1,5 +1,11 @@
 # PR Ledger
 
+## INIT-0429 / TASK-0320 / 2026-10-27
+
+| id | scope | validation | limits |
+|---|---|---|---|
+| INIT-0429 | 跨进程任务权威重建保留安全失败诊断、阻塞解释、下一步、资格上限和人工介入边界 | TEST-0922：核心/ops 工作台与任务权威选择器 **76 passed**；RED/GREEN 跨层回归、Ruff/format/compile、仓库契约和 `git diff --check` | 不保存原始日志/秘密/路径；不重解析、不确认调度、不重试；无真实计算/远端写入/MCP安装注册/科学或生产晋升；原 dirty 台账与 `.chem-compute/` 不入提交 |
+
 ## INIT-0428 / TASK-0319 / 2026-10-27
 
 | id | scope | validation | limits |

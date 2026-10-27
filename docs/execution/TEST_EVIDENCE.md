@@ -1,5 +1,12 @@
 # Test Evidence
 
+## TEST-0922 / TASK-0320 / 2026-10-27
+
+- RED：新增跨进程失败解释回归初始因 daily task authority 未保存 `blockers` 失败；实现安全持久化与 authority rebuild 恢复后通过。
+- 相关选择器：`tools/run_focused_tests.py packages/chem_compute_ops/tests/test_workbench_currentness.py packages/chem_compute_ops/tests/test_workbench_projection.py packages/chem_compute_ops/tests/test_workbench_failed_status.py packages/chem_compute_ops/tests/test_workbench_result_notes.py packages/chem_compute_core/tests/test_project_task_continuation.py -q --tb=short`：**76 passed in 14.95s**；新增核心跨层回归单独验证通过。
+- 新增边界断言：authority 仅保留固定诊断代码/日志状态/截断和计数；路径、token、原始诊断消息不进入 authority 或 projection；重建保留 `needs_attention`、固定失败说明、下一步和 `qualification_ceiling`。
+- 代码级验证尚未包含真实调度、远程日志读取、重试或科学资格；无真实计算、远端写入、MCP安装/同步。验证使用 `/Users/yangzhiwei/.cache/chem-compute/venv/bin/python`。
+
 ## TEST-0921 / TASK-0319 / 2026-10-27
 
 - RED：新增计划令牌失效、计划缺失和最终回执保存失败断言初始因缺少 `plan_id`、`execution_skipped_reason` 和资格/人工介入边界字段失败；实现后新增/扩展回归 **3 passed**。

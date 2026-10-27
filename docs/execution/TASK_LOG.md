@@ -1,5 +1,12 @@
 # Task Log
 
+## TASK-0320 / 2026-10-27 — 跨进程重建保留任务失败解释
+
+- 修复 daily task authority 只保存任务身份/调度状态、导致重启后工作台失败阶段丢失诊断的问题。安全白名单现在保留 `blockers`、`warnings`、`next_actions`、受控 `qualification_ceiling`，以及与已绑定作业一致的固定 `failure_diagnosis` 代码、日志状态、截断标记、期望日志数和受控观察状态；原始日志、消息、秘密和路径不会进入 authority。
+- 工作台从 authority rebuild 时恢复这些字段，重新生成既有固定中文失败说明、人工介入边界和资格上限；这只重建展示状态，不重新解析日志、不确认调度终态、不触发重试，也不提升科学资格。
+- RED/GREEN：新增跨层回归先因 authority 缺少字段失败，修复后核心/ops 受影响选择器 **76 passed**。本批 readiness 为 `docs/execution/readiness/TASK-0320.md`；能力仍保持 candidate。
+- 无真实计算、远端写入、MCP 安装/同步、调度重试或 `.chem-compute/` 用户数据操作；现有 dirty 台账由外部 baseline 保护。
+
 ## TASK-0319 / INIT-0428 / 2026-10-27 — 科研入口失败与继续边界统一解释
 
 - 修复科研入口阻塞返回在不同失败路径字段不一致的问题。计划缺失、继续令牌失效、不可继续回执和最终回执保存失败现在统一返回 `plan_id`、`planning_status`、`execution_skipped_reason`、`failure_reason`、阶段/分支列表、`needs_user_intervention`、`qualification_ceiling`、`resume_token=null` 和 `needs_continuation=false`；已有回执事实继续保留，最终保存失败仍标记已发生副作用并禁止重放。

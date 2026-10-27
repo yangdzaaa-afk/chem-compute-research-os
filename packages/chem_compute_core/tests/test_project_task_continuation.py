@@ -254,6 +254,68 @@ def test_authority_rebuilds_a_clean_workbench_projection(project):
     assert projection.tasks[0].stages[0].status == "running"
 
 
+def test_failure_explanation_survives_authority_rebuild_without_raw_diagnostics(project):
+    _, args, _evidence = project
+    from chem_compute_ops.workbench_projection import (
+        ResearchWorkbenchProjection,
+        rebuild_project_projection_from_authority,
+    )
+    from project_tasks import read_task_authority, save_task_event
+
+    save_task_event(
+        {**args, "engine": "md"},
+        action="status",
+        result={
+            "status": "failed",
+            "job_id": "123",
+            "scheduler_terminal_confirmed": True,
+            "blockers": ["scheduler_failure"],
+            "warnings": ["/scratch/private output token=secret"],
+            "next_actions": ["核查续算文件"],
+            "qualification_ceiling": "engineering_validation",
+            "details": {
+                "failure_diagnosis": {
+                    "schema_version": "chem.compute.md.failure-diagnosis.v1",
+                    "job_id": "123",
+                    "observations": [
+                        {"code": "gromacs_segmentation_fault", "message": "secret raw log"}
+                    ],
+                    "logs": [{"status": "observed", "truncated": True}],
+                    "expected_log_count": 3,
+                    "log_observation": "scheduler_workdir_conflict",
+                }
+            },
+        },
+    )
+
+    authority = read_task_authority(args)
+    assert authority is not None
+    payload = authority["payload"]
+    assert payload["blockers"] == ["scheduler_failure"]
+    assert payload["warnings"] == ["[path] output token=[redacted]"]
+    assert payload["next_actions"] == ["核查续算文件"]
+    assert payload["qualification_ceiling"] == "engineering_validation"
+    diagnosis = payload["failure_diagnosis"]
+    assert diagnosis["observations"] == [{"code": "gromacs_segmentation_fault"}]
+    assert diagnosis["logs"] == [{"status": "observed", "truncated": True}]
+    assert "secret" not in json.dumps(payload, ensure_ascii=False)
+
+    path = rebuild_project_projection_from_authority(
+        project_root=args["project_root"], authority_records=[authority]
+    )
+    projection = ResearchWorkbenchProjection.model_validate_json(path.read_text(encoding="utf-8"))
+    task = projection.tasks[0]
+    stage = task.stages[0]
+    assert task.status == "failed"
+    assert task.needs_attention is True
+    assert stage.blockers == ["scheduler_failure"]
+    assert stage.result_note is not None
+    assert "段错误" in " ".join(stage.result_note.findings)
+    assert "末尾" in " ".join(stage.result_note.findings)
+    assert projection.qualification_ceiling == "engineering_validation"
+    assert "secret" not in path.read_text(encoding="utf-8")
+
+
 def test_stale_daily_task_event_cannot_replace_newer_authority(project):
     _, args, _ = project
     from project_tasks import _persist_task_authority, read_task_authority, save_task_event

@@ -76,6 +76,69 @@ def diagnostic_needs_attention(code: str) -> bool:
     return _MESSAGES.get(code, ("review", ""))[0] == "review"
 
 
+def safe_failure_diagnosis(value: Any, *, job_ids: Sequence[Any] = ()) -> dict[str, Any]:
+    """Keep only fixed failure codes and bounded log-observation metadata.
+
+    The task authority needs enough information to reconstruct a safe review
+    note after a restart, but must never retain raw log text, paths, or parser
+    messages.  Unknown codes and unbound job identities are discarded.
+    """
+
+    if not isinstance(value, Mapping):
+        return {}
+    schema_version = value.get("schema_version")
+    if schema_version not in {
+        "chem.compute.md.failure-diagnosis.v1",
+        "chem.compute.vasp.failure-diagnosis.v1",
+        "chem.compute.gaussian.failure-diagnosis.v1",
+    }:
+        return {}
+    diagnosis_job_id = value.get("job_id")
+    if not isinstance(diagnosis_job_id, (str, int)):
+        return {}
+    diagnosis_job_id = str(diagnosis_job_id)[:256]
+    known_jobs = {str(item)[:256] for item in job_ids if isinstance(item, (str, int))}
+    if known_jobs and diagnosis_job_id not in known_jobs:
+        return {}
+    observations: list[dict[str, str]] = []
+    raw_observations = value.get("observations")
+    if isinstance(raw_observations, list):
+        for item in raw_observations:
+            code = item.get("code") if isinstance(item, Mapping) else None
+            if (
+                isinstance(code, str)
+                and code in _FAILURE_MESSAGES
+                and code not in {row["code"] for row in observations}
+            ):
+                observations.append({"code": code})
+    logs: list[dict[str, Any]] = []
+    raw_logs = value.get("logs")
+    allowed_log_statuses = {"observed", "missing", "unavailable", "rejected"}
+    if isinstance(raw_logs, list):
+        for item in raw_logs[:32]:
+            if not isinstance(item, Mapping) or item.get("status") not in allowed_log_statuses:
+                continue
+            logs.append({"status": item["status"], "truncated": item.get("truncated") is True})
+    output: dict[str, Any] = {
+        "schema_version": schema_version,
+        "job_id": diagnosis_job_id,
+        "observations": observations,
+        "logs": logs,
+    }
+    expected = value.get("expected_log_count")
+    if type(expected) is int and 0 <= expected <= 32:
+        output["expected_log_count"] = expected
+    log_observation = value.get("log_observation")
+    if log_observation in {
+        "task_directory_unavailable",
+        "scheduler_workdir_conflict",
+        "log_read_unavailable",
+        "bounded_log_observation",
+    }:
+        output["log_observation"] = log_observation
+    return output
+
+
 _FAILURE_MESSAGES = {
     "scheduler_time_limit": (
         "调度器报告作业达到时间上限。",

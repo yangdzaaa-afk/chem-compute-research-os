@@ -317,12 +317,18 @@ def rebuild_project_projection_from_authority(
             if not isinstance(task_id, str) or not task_id.strip():
                 continue
             action = payload.get("action") if isinstance(payload.get("action"), str) else "status"
+            job_ids = list(payload.get("job_ids") or [])[:32]
             result: dict[str, Any] = {
                 "status": payload.get("status") or "unknown",
-                "job_ids": list(payload.get("job_ids") or [])[:32],
+                "job_ids": job_ids,
+                "job_id": job_ids[0] if len(job_ids) == 1 else None,
                 "submission_uncertain": bool(payload.get("submission_uncertain")),
                 "scheduler_terminal_confirmed": bool(payload.get("scheduler_terminal_confirmed")),
                 "calculation_id": payload.get("calculation_id"),
+                "blockers": list(payload.get("blockers") or [])[:_MAX_LIST_ITEMS],
+                "warnings": list(payload.get("warnings") or [])[:_MAX_LIST_ITEMS],
+                "next_actions": list(payload.get("next_actions") or [])[:_MAX_LIST_ITEMS],
+                "qualification_ceiling": payload.get("qualification_ceiling"),
                 "task_event_recorded_at_ns": payload.get("event_recorded_at_ns", 0),
                 "run_id": _safe_reference(
                     f"authority:{task_id}:r{authority.get('revision', 0)}"
@@ -330,6 +336,9 @@ def rebuild_project_projection_from_authority(
                     else f"authority:{task_id}"
                 ),
             }
+            diagnosis = payload.get("failure_diagnosis")
+            if isinstance(diagnosis, Mapping) and diagnosis:
+                result["details"] = {"failure_diagnosis": dict(diagnosis)}
             update = _operation_projection_update(
                 current=rebuilt,
                 task_id=task_id,
@@ -338,6 +347,14 @@ def rebuild_project_projection_from_authority(
                 result=result,
             )
             rebuilt = merge_workbench_projection(rebuilt, update)
+            persisted_ceiling = payload.get("qualification_ceiling")
+            if current.qualification_ceiling == "not_qualified" and persisted_ceiling in {
+                "not_qualified",
+                "engineering_validation",
+                "internal_review",
+                "publication_ready",
+            }:
+                rebuilt.qualification_ceiling = persisted_ceiling
         for task in rebuilt.tasks:
             prior = next((item for item in current.tasks if item.task_id == task.task_id), None)
             if prior:
@@ -357,6 +374,22 @@ def rebuild_project_projection_from_authority(
         ):
             setattr(rebuilt, field, getattr(current, field))
         rebuilt.qualification_ceiling = current.qualification_ceiling
+        if current.qualification_ceiling == "not_qualified":
+            persisted_ceilings = [
+                authority.get("payload", {}).get("qualification_ceiling")
+                for authority in authority_records
+                if isinstance(authority, Mapping)
+                and isinstance(authority.get("payload"), Mapping)
+                and authority["payload"].get("qualification_ceiling")
+                in {
+                    "not_qualified",
+                    "engineering_validation",
+                    "internal_review",
+                    "publication_ready",
+                }
+            ]
+            if persisted_ceilings:
+                rebuilt.qualification_ceiling = persisted_ceilings[-1]
         if (
             current.raw_results
             or current.figures
@@ -661,6 +694,9 @@ def _operation_projection_update(
         for item in _output_binding(result)["output_identity"].values()
     )
     qualification = _qualification_ceiling(current.qualification_ceiling, result)
+    next_actions = _safe_messages(_as_list(result.get("next_actions"))) or _next_actions(
+        status, blockers
+    )
     return ResearchWorkbenchProjection(
         workspace_id=current.workspace_id,
         title=current.title,
@@ -671,7 +707,7 @@ def _operation_projection_update(
         qualification_ceiling=qualification,
         blockers=blockers,
         warnings=warnings,
-        next_actions=_next_actions(status, blockers),
+        next_actions=next_actions,
         notice_task_ids=[task_key],
         evidence_refs=_merge_refs(current.evidence_refs, refs),
         authoritative_refs=_merge_refs(

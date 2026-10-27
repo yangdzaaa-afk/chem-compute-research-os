@@ -58,6 +58,49 @@ CONTEXT_FIELDS = (
 IDENTITY_FIELDS = ("engine", "target", "remote_workdir")
 TASK_AUTHORITY_SCHEMA = "chem_compute.daily-task-authority.v1"
 TASK_AUTHORITY_SCOPE = "daily_task"
+_AUTHORITY_MAX_TEXT_LENGTH = 160
+_AUTHORITY_MAX_LIST_ITEMS = 32
+_AUTHORITY_QUALIFICATION_CEILINGS = {
+    "not_qualified",
+    "engineering_validation",
+    "internal_review",
+    "publication_ready",
+}
+
+
+def _safe_authority_text(value: object) -> str:
+    """Bound explanation text while removing secrets and local/remote paths."""
+    text = value.strip() if isinstance(value, str) else ""
+    text = re.sub(r"[\x00-\x1f\x7f]", " ", text)
+    text = re.sub(
+        r"(?i)\b(password|secret|token|api[_ -]?key|authorization)\b\s*[:=]\s*[^,;\s]+",
+        r"\1=[redacted]",
+        text,
+    )
+    text = re.sub(r"(?i)\bBearer\s+[^\s,;]+", "Bearer [redacted]", text)
+    text = re.sub(r"(?<![\w])(?:[A-Za-z]:\\|/)[^,;\s]+", "[path]", text)
+    return text[:_AUTHORITY_MAX_TEXT_LENGTH]
+
+
+def _safe_authority_messages(value: object) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    messages = [_safe_authority_text(item) for item in value]
+    return list(dict.fromkeys(item for item in messages if item))[:_AUTHORITY_MAX_LIST_ITEMS]
+
+
+def _safe_failure_diagnosis(value: object, *, job_ids: list[object]) -> JsonDict:
+    from chem_compute_ops.workbench_result_notes import safe_failure_diagnosis
+
+    return safe_failure_diagnosis(value, job_ids=job_ids)
+
+
+def _result_failure_diagnosis(result: JsonDict) -> object:
+    direct = result.get("failure_diagnosis")
+    if isinstance(direct, dict):
+        return direct
+    details = result.get("details")
+    return details.get("failure_diagnosis") if isinstance(details, dict) else None
 
 
 def _calculation_id(record: JsonDict) -> str | None:
@@ -164,6 +207,15 @@ def _authority_payload(record: JsonDict) -> JsonDict:
         "job_ids": safe_job_ids,
         "scheduler_terminal_confirmed": bool(record.get("scheduler_terminal_confirmed")),
         "submission_uncertain": bool(record.get("submission_uncertain")),
+        "blockers": _safe_authority_messages(record.get("blockers")),
+        "warnings": _safe_authority_messages(record.get("warnings")),
+        "next_actions": _safe_authority_messages(record.get("next_actions")),
+        "qualification_ceiling": record.get("qualification_ceiling")
+        if record.get("qualification_ceiling") in _AUTHORITY_QUALIFICATION_CEILINGS
+        else "not_qualified",
+        "failure_diagnosis": _safe_failure_diagnosis(
+            record.get("failure_diagnosis"), job_ids=safe_job_ids
+        ),
         "input_identity": identity,
         "output_identity": safe_file_identity(record.get("output_identity")),
         "analysis_input_identity": safe_file_identity(record.get("analysis_input_identity")),
@@ -422,6 +474,17 @@ def _save_task_event_locked(arguments: JsonDict, *, action: str, result: JsonDic
         "submission_uncertain": bool(result.get("submission_uncertain", False)),
         "input_identity": identity,
     }
+    record["blockers"] = _safe_authority_messages(result.get("blockers"))
+    record["warnings"] = _safe_authority_messages(result.get("warnings"))
+    record["next_actions"] = _safe_authority_messages(result.get("next_actions"))
+    record["qualification_ceiling"] = (
+        result.get("qualification_ceiling")
+        if result.get("qualification_ceiling") in _AUTHORITY_QUALIFICATION_CEILINGS
+        else "not_qualified"
+    )
+    record["failure_diagnosis"] = _safe_failure_diagnosis(
+        _result_failure_diagnosis(result), job_ids=job_ids
+    )
     workdir = Path(context.get("workdir") or project / record["task_id"]).resolve()
     if workdir.is_relative_to(project):
         for name in (

@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+## OSS-0320 / TASK-0320 / 2026-10-27
+
+- 开源复用检查：检索 `durable failure diagnosis serialization`, `safe error metadata persistence`, `workbench restart state recovery`，并对比现有 daily task authority、`WorkbenchResultNote`、标准库 `re`/`json` 白名单处理。缺口是当前 authority 未保存受控失败解释，不需要新的错误库、工作流引擎或持久化框架。
+- 选择复用现有 `SqliteDurableStateStore` CAS、固定 `build_status_note` 词典、Pydantic 工作台模型和标准库安全过滤；不采用 Temporal/Prefect/Dagster、结构化日志框架或新的 MCP SDK，因为它们会重复已有 authority/投影边界。无 legacy 代码、上游源码复制、新依赖或许可变更。
+- 验证：TASK-0320/TEST-0922 的 authority→rebuild 回归、ops/core 选择器、Ruff/format/compile 和仓库契约。剩余风险为真实远程日志绑定、调度恢复和科学资格仍需独立证据。
+
 ## OSS-0319 / TASK-0319 / 2026-10-27
 
 - 开源复用检查：检索 `resumable workflow failure response status explanation`, `MCP blocked result contract`, `durable receipt reconciliation`，并对比当前 `AutonomousRunReceipt`、`ResearchPlanStore` 与 MCP 入口。缺口是现有返回字段未在阻塞路径统一，不需要新的工作流框架、错误库或协议 SDK。

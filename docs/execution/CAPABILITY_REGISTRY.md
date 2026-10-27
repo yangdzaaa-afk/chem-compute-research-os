@@ -1,5 +1,11 @@
 # Capability Registry
 
+## 跨进程任务失败解释恢复 / TASK-0320 / 2026-10-27
+
+`capability.ops.workbench_result_projection` 增加受限重启恢复边界：daily task authority 现在保存白名单阻塞/警告/下一步、受控资格上限和固定失败诊断观察，`rebuild_project_projection_from_authority` 可重建同一 `needs_attention`、阶段失败说明、人工介入下一步和资格上限。原始日志、秘密、路径和未白名单错误文本不持久化；重建不重新解析、不确认调度、不触发重试，也不提升科学资格。
+
+TEST-0922 通过核心/ops 76项受影响回归及静态/契约检查。能力保持 `integration_validated` / `candidate`，真实远程日志绑定、调度恢复、科学资格和生产持久 authority 仍需独立验证。
+
 ## 科研入口失败与继续边界统一解释 / TASK-0319 / 2026-10-27
 
 `capability.campaign.research_entry_status_explanation` 现在覆盖计划缺失、令牌失效、不可继续回执和最终回执保存失败等阻塞分支：返回 `plan_id`、`planning_status`、`execution_skipped_reason`、`failure_reason`、当前/等待阶段、失败/跳过步骤、`needs_user_intervention`、`qualification_ceiling` 和明确的 `resume_token=null`。最终保存失败保留已发生副作用和原有执行事实，不能被解释为未提交。TEST-0921 通过源码回归、静态检查和仓库契约；能力保持 `candidate`，不提升科学资格、执行路线或生产晋升。

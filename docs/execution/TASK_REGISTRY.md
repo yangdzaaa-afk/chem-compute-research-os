@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0320 跨进程重建保留任务失败解释
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0320 | 将失败/暂停状态的安全阻塞、警告、下一步、资格上限和固定诊断观察写入 daily task authority，并在工作台 authority rebuild 时恢复；禁止原始日志、秘密、任意路径和不受控错误文本持久化 | codex | completed | L2_capability_slice | readiness/TASK-0320.md; daily task authority, workbench projection/result-note contracts; source-backed authority/rebuild RED/GREEN, ops/core focused regressions, Ruff/format/compile, repository contracts and diff check; no compute, remote write, MCP installation/sync, scheduler retry, authorization/scientific-default change |
+
 ## TASK-0319 科研入口失败与继续边界的统一解释
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |
