@@ -275,6 +275,7 @@ def build_workbench_report(snapshot: ProjectionSnapshot, *, static_root: str | P
             "offline": True,
         },
         "qualification_ceiling": projection.qualification_ceiling,
+        "result_state": projection.result_state,
         "claim_release_performed": False,
         "raw_artifacts_included": False,
         "limitations": _LIMITATIONS,

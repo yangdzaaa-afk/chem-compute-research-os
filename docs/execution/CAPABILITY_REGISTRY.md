@@ -4084,3 +4084,8 @@ set PYTHONPATH=src && python -c "from chem_compute_core import QueueConsumerPort
 ## TASK-0336 / INIT-0443 / 2026-10-27
 
 Campaign 队列编排的本地候选能力新增原子 ready-task claim：跨 SQLite 实例只有一个 claim winner，第二个编排器可解释地跳过 runner；runner 失败可释放 claim，成功绑定真实 `run_id`，重启对账保留未决 claim 并 fail-closed。成熟度仍为 `engineering_validated` / `candidate`，没有改变科学资格、claim release 或生产状态。共享 PostgreSQL 实例、分布式接管、外部 runner 幂等和生产运维仍是后续前置条件。
+
+## TASK-0337 / INIT-0444 / 2026-10-27
+
+- `capability.ops.workbench_result_projection`：新增向后兼容的统一 `result_state`，贯穿 project operation、campaign queue observation、authority rebuild、merge、report manifest 和前端状态栏；状态优先表达运行观察、需复核、未收敛、失败、取消，再表达工程/内部资格上限。
+- 能力保持 `candidate` / `engineering_validation_only`。投影不会解析原始科学输出、选择方法、改变 authority、自动提升 qualification、执行 claim/release 或宣称 scientific success；共享实时事件流、生产持久化、通用科学资格和生产晋升仍开放。

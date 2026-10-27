@@ -224,3 +224,8 @@ This ledger separates design coverage from production completion. `PLAN-B001` th
 
 - 已关闭的局部缺口：并行 campaign queue/runner 状态和 produced evidence 现在可通过可选 sink 自动进入 project-local workbench derived projection，减少重启后手工衔接。
 - 仍开放的生产缺口：共享/权威任务持久化、真实 runner 接管、跨实例事件流、科学结果解析与资格、claim/release、恢复策略和生产就绪仍需独立任务与证据。
+
+## TASK-0337 / INIT-0444 / 2026-10-27
+
+- 已关闭的局部缺口：真实工作台投影现在使用统一 `result_state` 解释 operation、queue observation、authority rebuild、报告和前端状态，区分运行中观察、过期/需复核、未收敛、失败、取消、仅工程验证和内部审查。
+- 仍开放：真实 runner/共享事件流、科学资格、claim/release、生产持久化、通用失败恢复和生产晋升；该切片只改派生展示语义，不关闭任何整体生产 gap。

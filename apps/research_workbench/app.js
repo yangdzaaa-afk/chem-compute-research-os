@@ -6,6 +6,11 @@ const statusLabels = {
   qualified: "已通过检查", running: "进行中", waiting: "等待输入", submitted: "已提交",
   collected: "已收回", planned: "已规划", blocked: "受阻", review: "需复核", unknown: "状态未知",
 };
+const resultStateLabels = {
+  unavailable: "结果不可用", running_observation: "运行中观察", observed: "已有输出待核查",
+  needs_review: "需要复核", not_converged: "未收敛", failed: "失败", cancelled: "已取消",
+  engineering_only: "仅工程验证", internal_review: "内部审查", publication_ready: "可发布资格待确认",
+};
 const emptyProjection = {
   schema_version: PROJECTION_SCHEMA_VERSION,
   workspace_id: "workspace.unavailable",
@@ -15,6 +20,7 @@ const emptyProjection = {
   stale: false,
   stale_reason: "尚未读取真实投影；没有可展示的科研数据。",
   qualification_ceiling: "not_qualified",
+  result_state: "unavailable",
   blockers: ["workbench_projection_unavailable"],
   warnings: [],
   next_actions: ["检查 projection.json 路径和本地工作台服务。"],
@@ -66,6 +72,7 @@ function renderProjectionNotices() {
   byId("projection-notices").innerHTML = notices.join("");
   byId("projection-notices").hidden = !notices.length;
   byId("projection-state").textContent = projectionStateLabel(projection.projection_state, projection.stale);
+  byId("result-state").textContent = resultStateLabels[projection.result_state] || "结果状态未声明";
   byId("qualification-ceiling").textContent = ({not_qualified: "尚待核查", engineering_validation: "已验证工具运行，科学条件仍需核查"})[projection.qualification_ceiling] || "按来源记录核查使用条件";
 }
 

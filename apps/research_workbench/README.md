@@ -184,9 +184,15 @@ GROMACS 项目分析在回收并核实 XVG 的哈希后，复用现有时间序�
 
 Projection files should be produced by the project task/evidence pipeline. They
 are a read-only presentation layer: `projection_state`, `stale`, `blockers`,
-`warnings`, `evidence_refs`, `authoritative_refs`, and `qualification_ceiling`
+`warnings`, `evidence_refs`, `authoritative_refs`, `result_state`, and
+`qualification_ceiling`
 must be shown as boundaries, not interpreted as scientific success or publication
 approval.
+
+`result_state` is a derived presentation boundary. It distinguishes running
+observations, review, non-convergence, failure, cancellation, engineering-only
+output, and internal review; it does not perform claim release or raise the
+scientific qualification ceiling.
 
 VASP 项目分析新增 `analysis_kind="dos"`，只读解析收回的 `vasprun.xml`。
 `dos_projection` 可选 `total`、`spd`、`element_spd`；最后一种配合 `dos_elements`

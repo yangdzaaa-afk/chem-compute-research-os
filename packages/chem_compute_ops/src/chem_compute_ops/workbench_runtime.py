@@ -20,7 +20,11 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
-from .workbench_projection import ResearchWorkbenchProjection, figure_capability_registry
+from .workbench_projection import (
+    ResearchWorkbenchProjection,
+    coerce_workbench_projection,
+    figure_capability_registry,
+)
 
 
 class ProjectionReadError(RuntimeError):
@@ -68,7 +72,7 @@ class ProjectionFileStore:
             if (before.st_mtime_ns, before.st_size) != (after.st_mtime_ns, after.st_size):
                 raise ProjectionReadError("projection_file_changed_during_read")
             payload = json.loads(data.decode("utf-8"))
-            projection = ResearchWorkbenchProjection.model_validate(payload)
+            projection = coerce_workbench_projection(payload)
             fingerprint = f"{after.st_mtime_ns}:{len(data)}:{hashlib.sha256(data).hexdigest()}"
         except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as exc:
             if isinstance(exc, ProjectionReadError):

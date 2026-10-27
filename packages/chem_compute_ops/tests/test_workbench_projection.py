@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 from chem_compute_ops.workbench_projection import (
     ResearchWorkbenchProjection,
+    build_campaign_workbench_observer,
     merge_workbench_projection,
     rebuild_project_projection_from_authority,
     record_project_operation_result,
@@ -533,6 +534,116 @@ def test_project_operation_result_without_numeric_result_does_not_create_figure(
     assert projection.figures == []
     assert projection.energy_path == []
     assert projection.raw_results[0]["type"] == "operation_status"
+
+
+@pytest.mark.parametrize(
+    ("status", "action", "result", "expected"),
+    [
+        (
+            "running",
+            "status",
+            {"status": "running", "intermediate_observation": True},
+            "running_observation",
+        ),
+        (
+            "failed",
+            "status",
+            {"status": "failed", "scheduler_terminal_confirmed": True},
+            "failed",
+        ),
+        (
+            "cancelled",
+            "status",
+            {"status": "cancelled", "scheduler_terminal_confirmed": True},
+            "cancelled",
+        ),
+        (
+            "not_converged",
+            "analyze",
+            {"status": "ok", "warnings": ["vasp_not_converged"]},
+            "not_converged",
+        ),
+    ],
+)
+def test_operation_projection_uses_shared_result_state(
+    tmp_path: Path,
+    status: str,
+    action: str,
+    result: dict[str, object],
+    expected: str,
+) -> None:
+    path = record_project_operation_result(
+        project_root=tmp_path,
+        task_id=status,
+        engine="vasp",
+        action=action,
+        result=result,
+    )
+
+    projection = ResearchWorkbenchProjection.model_validate_json(path.read_text(encoding="utf-8"))
+
+    assert projection.result_state == expected
+    assert projection.result_state not in {"accepted", "scientific_success"}
+
+
+@pytest.mark.parametrize("engine", ["gaussian", "md"])
+def test_terminal_analysis_engines_share_observed_boundary(tmp_path: Path, engine: str) -> None:
+    analysis = (
+        {"normal_termination": True, "last_scf_energy_hartree": -40.2}
+        if engine == "gaussian"
+        else {"plot_data": {"schema_version": "chem.compute.md.xvg-plot.v1", "points": []}}
+    )
+    path = record_project_operation_result(
+        project_root=tmp_path,
+        task_id=engine,
+        engine=engine,
+        action="analyze",
+        result={"status": "ok", "analysis_result": analysis},
+    )
+
+    projection = ResearchWorkbenchProjection.model_validate_json(path.read_text(encoding="utf-8"))
+
+    assert projection.result_state == "observed"
+    assert projection.qualification_ceiling == "not_qualified"
+
+
+def test_campaign_queue_observation_uses_engineering_only_result_state(tmp_path: Path) -> None:
+    observe = build_campaign_workbench_observer(tmp_path)
+    result = observe(
+        {
+            "schema_version": "chem_compute.campaign_queue_observation.v1",
+            "campaign_id": "campaign.result-state",
+            "graph_id": "graph.result-state",
+            "tasks": [
+                {
+                    "task_id": "task.result-state",
+                    "node_id": "node.result-state",
+                    "campaign_id": "campaign.result-state",
+                    "graph_id": "graph.result-state",
+                    "state": "completed",
+                    "engine_family": "vasp",
+                    "produced_evidence_refs": ["evidence.result-state"],
+                    "blockers": [],
+                    "next_actions": [],
+                }
+            ],
+        }
+    )
+
+    projection = ResearchWorkbenchProjection.model_validate_json(
+        Path(result["path"]).read_text(encoding="utf-8")
+    )
+
+    assert projection.result_state == "engineering_only"
+    assert projection.qualification_ceiling == "engineering_validation"
+
+
+def test_legacy_projection_defaults_to_unavailable_result_state() -> None:
+    projection = ResearchWorkbenchProjection.model_validate(
+        {"workspace_id": "workspace.legacy", "title": "旧快照"}
+    )
+
+    assert projection.result_state == "unavailable"
 
 
 def test_project_operation_result_preserves_corrupt_projection(tmp_path: Path) -> None:

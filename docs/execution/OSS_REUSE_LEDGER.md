@@ -809,3 +809,10 @@ TASK-0286: searched `pymatgen Vasprun complete_dos parse_dos efermi get_spd_dos 
 | dependency / license | No new dependency, no vendoring, no legacy import |
 | validation | SQLite two-instance claim race, release/matching dispatch, campaign conflict and restart unresolved claim tests; PostgreSQL source SQL/protocol review |
 | remaining risk | Shared production PostgreSQL, runner-side idempotency, distributed takeover, claim expiry/manual resolution and production load remain open |
+
+## OSS-0337 / TASK-0337 / 2026-10-27
+
+- 检查范围：现有仓库 `ResearchWorkbenchProjection`、`WorkbenchResultNote`、queue observer、authority rebuild、report/runtime contracts；外部工作流状态模型仅作语义参考。
+- 选择：复用当前 Pydantic projection、既有 status normalization/diagnostic notes、`merge_workbench_projection()` 和 `rebuild_project_projection_from_authority()`，新增窄范围派生 `result_state`；不引入 Temporal、Prefect、AiiDA、FireWorks、事件总线或第三方状态库。
+- 理由：任务只需统一只读展示语义，第二套 authority 或运行时工作流会扩大边界且不能提供科学资格/claim release。无代码复制、无 legacy 导入、无新依赖或许可证变化。
+- 验证：TEST-0938；result_state 不改变 queue authority、资格门、claim/release 或生产状态。

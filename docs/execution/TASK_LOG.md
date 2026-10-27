@@ -4757,3 +4757,10 @@ TASK-0253 operator correction (2026-10-21): user explicitly prohibits local Mac 
 关闭了 campaign 编排器在 `get_ready_tasks()` 与 runner submit 之间的重复 dispatch 窗口。`QueueConsumerPort`、InMemory、SQLite 和 PostgreSQL 适配器现在保存版本化 `dispatch_claim_id`/时间；编排器在 runner 调用前原子认领，冲突返回 `dispatch_conflict` 并跳过 runner，成功回写真实 `run_id` 时清理 claim，runner 失败先释放 claim 再沿用原有 retry/failure 路径。重启对账把未绑定 run ID 的 claim 报为 `needs_attention`/`dispatch_claim_unresolved`，不会按年龄自动重投。
 
 TEST-0937：SQLite 两实例 claim 竞争、释放与匹配 dispatch、campaign 冲突跳过 runner、重启未决 claim 共 33 项聚焦测试通过；Ruff、format、compileall、仓库契约和 diff check 通过。PostgreSQL 仅完成当前源码 SQL/协议检查，未配置真实 PostgreSQL 服务；没有计算、SSH、SLURM、远端写入或 MCP 安装/同步。共享生产队列、分布式接管、runner 幂等键和人工 claim 处置仍是开放边界。
+
+## TASK-0337 / INIT-0444 / 2026-10-27 — 真实工作台投影统一结果状态与资格边界
+
+- 在现有 `ResearchWorkbenchProjection` 增加向后兼容的 `result_state`，复用 operation status、stage diagnostics、stale identity、qualification ceiling 和 queue authority facts；统一区分 `running_observation`、`observed`、`needs_review`、`not_converged`、`failed`、`cancelled`、`engineering_only`、`internal_review` 和 `publication_ready`。
+- 旧 projection JSON 读取时只对缺失字段做派生，显式旧值不被覆盖；authority rebuild、merge、离线报告 manifest 和前端状态栏保留同一状态。失败、取消、未收敛和过期身份优先于资格标签；投影不执行 claim/release，也不自动提升科学资格。
+- RED/GREEN 聚焦回归：workbench projection/report/result-note **56 passed**；收尾扩大到 runtime/currentness/task-scope/CLI 相关工作台回归后共 **77 passed**；前端 `node --test apps/research_workbench/tests/*.test.cjs` **35 passed**；Ruff check/format、compileall、`node --check`、`tools/verify_repo_contracts.py` 和 `git diff --check` 通过。
+- 选择：复用当前 Pydantic projection、状态规范化、固定诊断和 queue observer；不引入第二套可信度 authority、事件总线、数据库或外部工作流依赖。无计算、远端写入、MCP 安装/同步、科学资格、claim release 或生产晋升。

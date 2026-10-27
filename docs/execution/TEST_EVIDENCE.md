@@ -1797,3 +1797,10 @@ Clean source `7ed81276ab3215de30eca404494416ba7881ad8a` (`source_tree_dirty=fals
 | repository contract | `/Users/yangzhiwei/.cache/chem-compute/venv/bin/python tools/verify_repo_contracts.py` — `[OK] repository contracts verified` |
 | touched-source compile | `python -m compileall -q` on the five changed source modules — passed; a broad package compile was not used as evidence because pre-existing macOS `._*` AppleDouble files contain null bytes |
 | boundary | SQLite/InMemory behavior is source-backed; PostgreSQL is SQL/protocol source evidence only because no local service was configured; no runner, SSH, SLURM, remote write, MCP sync, scientific qualification or claim release |
+
+## TEST-0938 / TASK-0337 (2026-10-27)
+
+- 聚焦命令：`/Users/yangzhiwei/.cache/chem-compute/venv/bin/python tools/run_focused_tests.py --no-install --pytest-target /tmp/chem-workbench-confidence-pytest packages/chem_compute_ops/tests/test_workbench_projection.py packages/chem_compute_ops/tests/test_workbench_report.py packages/chem_compute_ops/tests/test_workbench_result_notes.py -q -p no:cacheprovider`；结果 **56 passed**。收尾扩大命令加入 `test_workbench_runtime.py`、`test_workbench_currentness.py`、`test_workbench_task_scope.py` 和 `test_ops_projection_cli.py`；结果 **77 passed**。
+- 覆盖：VASP 中途观察/终态、失败/取消/未收敛、Gaussian 终态、MD 分析、campaign queue engineering-only、旧 projection 缺字段兼容、authority rebuild/merge、离线 report manifest 和 claim-release 不自动升级边界。
+- 前端与静态：`node --test apps/research_workbench/tests/*.test.cjs` **35 passed**；触及 Python 文件 Ruff check/format、Python `compileall`、`node --check apps/research_workbench/app.js`、`tools/verify_repo_contracts.py`（`[OK] repository contracts verified`）和 `git diff --check` 全部通过。
+- 范围：仅当前源码、临时 project root 和 fixture payload；未读取/修改 `.chem-compute/`，未执行真实计算、SSH/SLURM、远端写入、MCP 安装/同步、科学资格、claim release 或生产晋升。

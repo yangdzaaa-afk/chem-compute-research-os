@@ -7886,3 +7886,9 @@ Risk gate:
 | task_id | scope | owner | status | level | reading / acceptance |
 |---|---|---|---|---|---|
 | TASK-0336 | 为 campaign queue 增加版本化 ready-task dispatch claim；runner 调用前原子认领，冲突 fail-closed，成功绑定真实 `run_id`，失败释放 claim，重启保留未决 claim 并进入 `needs_attention` | codex | completed | L2_capability_slice | readiness/external TASK-0336_READINESS.md; TEST-0937 / INIT-0443; SQLite 多实例竞争、claim/release/dispatch、campaign conflict、restart unresolved claim；PostgreSQL SQL/protocol source check；Ruff/format/compile、repository contracts、diff check；无计算、远端写入、调度动作、MCP 安装/同步 |
+
+## TASK-0337 真实工作台投影统一结果状态与资格边界
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0337 | 为现有 `ResearchWorkbenchProjection` 接入统一、只读的 `result_state` 语义，贯穿 project operation、campaign queue observation、authority rebuild 和离线报告/前端；区分运行中观察、已观察、需复核、未收敛、失败、取消、仅工程验证和内部审查，保持旧 projection 兼容且不自动升级 claim/release | codex | completed | L2_capability_slice | readiness/TASK-0337.md; TEST-0938 / INIT-0444; source-backed RED/GREEN VASP/Gaussian/MD/queue/rebuild/report checks; touched Ruff/format/compile, frontend tests, repository contracts and diff check; no compute, remote write, scheduler action, MCP installation/sync, scientific qualification, claim-release or production promotion |

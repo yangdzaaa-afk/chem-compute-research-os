@@ -224,6 +224,18 @@ class ResearchWorkbenchProjection(BaseModel):
     stale: bool = False
     stale_reason: str | None = None
     qualification_ceiling: str = "not_qualified"
+    result_state: Literal[
+        "unavailable",
+        "running_observation",
+        "observed",
+        "needs_review",
+        "not_converged",
+        "failed",
+        "cancelled",
+        "engineering_only",
+        "internal_review",
+        "publication_ready",
+    ] = "unavailable"
     blockers: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
     next_actions: list[str] = Field(default_factory=list)
@@ -415,6 +427,7 @@ def rebuild_project_projection_from_authority(
             ]
             if persisted_ceilings:
                 rebuilt.qualification_ceiling = persisted_ceilings[-1]
+        rebuilt.result_state = _projection_result_state(rebuilt)
         if (
             current.raw_results
             or current.figures
@@ -821,7 +834,7 @@ def _operation_projection_update(
     next_actions = _safe_messages(_as_list(result.get("next_actions"))) or _next_actions(
         status, blockers
     )
-    return ResearchWorkbenchProjection(
+    update = ResearchWorkbenchProjection(
         workspace_id=current.workspace_id,
         title=current.title,
         updated_at=_utc_now(),
@@ -837,6 +850,15 @@ def _operation_projection_update(
             else None
         ),
         qualification_ceiling=qualification,
+        result_state=_derive_result_state(
+            status=status,
+            qualification=qualification,
+            blockers=blockers,
+            warnings=warnings,
+            intermediate=intermediate,
+            stale=identity_drift or (current.stale and safe_action == "status"),
+            has_result=True,
+        ),
         blockers=blockers,
         warnings=warnings,
         next_actions=next_actions,
@@ -852,6 +874,7 @@ def _operation_projection_update(
         figures=figures,
         raw_results=raw_results,
     )
+    return update
 
 
 def _operation_structures(*, result, action, task_key, calculation_id):
@@ -943,7 +966,9 @@ def _read_projection_or_default(
         )
     _validate_projection_location(path)
     try:
-        return ResearchWorkbenchProjection.model_validate_json(path.read_text(encoding="utf-8"))
+        return coerce_workbench_projection(
+            ResearchWorkbenchProjection.model_validate_json(path.read_text(encoding="utf-8"))
+        )
     except (OSError, UnicodeError, ValueError, json.JSONDecodeError) as exc:
         raise ValueError("existing_projection_invalid") from exc
 
@@ -1936,6 +1961,126 @@ def _qualification_ceiling(current: str, result: Mapping[str, Any]) -> str:
     return requested if rank[requested] <= current_rank else current
 
 
+def _derive_result_state(
+    *,
+    status: str,
+    qualification: str,
+    blockers: Sequence[str],
+    warnings: Sequence[str],
+    intermediate: bool = False,
+    stale: bool = False,
+    has_result: bool = True,
+) -> str:
+    """Map operation facts to the shared, non-claim result-state vocabulary."""
+
+    if status == "failed":
+        return "failed"
+    if status == "cancelled":
+        return "cancelled"
+    diagnostic_codes = [*blockers, *warnings]
+    if any(
+        "not_converged" in code or code in {"vasp_not_converged", "vasp_electronic_not_converged"}
+        for code in diagnostic_codes
+        if isinstance(code, str)
+    ):
+        return "not_converged"
+    if stale or blockers or status in {"blocked", "review", "unknown"}:
+        return "needs_review"
+    if intermediate or status in {"planned", "pending", "waiting", "submitted", "running"}:
+        return "running_observation"
+    if not has_result:
+        return "unavailable"
+    if qualification == "publication_ready":
+        return "publication_ready"
+    if qualification == "internal_review":
+        return "internal_review"
+    if qualification == "engineering_validation":
+        return "engineering_only"
+    return "observed"
+
+
+def _projection_result_state(projection: ResearchWorkbenchProjection) -> str:
+    """Derive one aggregate state from task evidence without upgrading claims."""
+
+    has_result = bool(
+        projection.tasks
+        or projection.raw_results
+        or projection.figures
+        or projection.energy_path
+        or projection.energy_series
+        or projection.structures
+    )
+    statuses = [task.status for task in projection.tasks]
+    stage_items = [stage for task in projection.tasks for stage in task.stages]
+    codes = [
+        *projection.blockers,
+        *projection.warnings,
+        *(warning for stage in stage_items for warning in stage.warnings),
+        *(blocker for stage in stage_items for blocker in stage.blockers),
+    ]
+    if any(status == "failed" for status in statuses) or any(
+        stage.status == "failed" for stage in stage_items
+    ):
+        status = "failed"
+    elif any(status == "cancelled" for status in statuses) or any(
+        stage.status == "cancelled" for stage in stage_items
+    ):
+        status = "cancelled"
+    elif any(
+        "not_converged" in code or code in {"vasp_not_converged", "vasp_electronic_not_converged"}
+        for code in codes
+        if isinstance(code, str)
+    ):
+        status = "completed"
+        return _derive_result_state(
+            status=status,
+            qualification=projection.qualification_ceiling,
+            blockers=[],
+            warnings=["not_converged"],
+            stale=projection.stale,
+            has_result=has_result,
+        )
+    elif (
+        projection.stale
+        or projection.blockers
+        or any(
+            task.needs_attention or stage.status in {"review", "unknown", "blocked"}
+            for task in projection.tasks
+            for stage in task.stages
+        )
+    ):
+        status = "review"
+    elif any(
+        status in {"planned", "pending", "waiting", "submitted", "running"} for status in statuses
+    ):
+        status = "running"
+    else:
+        status = "completed" if has_result else "unknown"
+    return _derive_result_state(
+        status=status,
+        qualification=projection.qualification_ceiling,
+        blockers=projection.blockers,
+        warnings=projection.warnings,
+        stale=projection.stale,
+        has_result=has_result,
+    )
+
+
+def coerce_workbench_projection(
+    value: ResearchWorkbenchProjection | Mapping[str, Any],
+) -> ResearchWorkbenchProjection:
+    """Validate a projection and derive the state only for legacy payloads."""
+
+    model = (
+        value
+        if isinstance(value, ResearchWorkbenchProjection)
+        else ResearchWorkbenchProjection.model_validate(value)
+    )
+    if "result_state" not in model.model_fields_set:
+        model.result_state = _projection_result_state(model)
+    return model
+
+
 def _project_status(value: Any) -> str:
     status = value.strip().lower() if isinstance(value, str) else "unknown"
     normalized = {
@@ -2281,6 +2426,7 @@ def merge_workbench_projection(
         "stale",
         "stale_reason",
         "qualification_ceiling",
+        "result_state",
         "blockers",
         "warnings",
         "next_actions",
@@ -2313,15 +2459,14 @@ def merge_workbench_projection(
     )
     merged.figures = _merge_figures(current_model.figures, update_model.figures)
     merged.raw_results = _merge_raw_results(current_model.raw_results, update_model.raw_results)
+    merged.result_state = _projection_result_state(merged)
     return merged
 
 
 def _coerce_projection(
     value: ResearchWorkbenchProjection | Mapping[str, Any],
 ) -> ResearchWorkbenchProjection:
-    if isinstance(value, ResearchWorkbenchProjection):
-        return value
-    return ResearchWorkbenchProjection.model_validate(value)
+    return coerce_workbench_projection(value)
 
 
 def _merge_by_id(
@@ -2459,6 +2604,7 @@ __all__ = [
     "WorkbenchStructure",
     "WorkbenchTask",
     "build_campaign_workbench_observer",
+    "coerce_workbench_projection",
     "merge_workbench_projection",
 ]
 
