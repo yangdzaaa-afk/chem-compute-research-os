@@ -622,3 +622,7 @@ TASK-0245: independent cross-platform MCP path repair. Changes: shared resolver/
 | id | scope | validation | limits |
 |---|---|---|---|
 | INIT-0439 | 为 Campaign 队列增加显式单 campaign/graph 重启对账入口；复用 runner 状态查询、证据收集和既有安全状态转换，结构化返回逐任务 before/after、runner state、evidence refs 与 blockers | TEST-0933：重启对账与证据门禁、campaign/core queue 聚焦回归 **50 passed**；Ruff/format/compile、仓库契约和 `git diff --check` 通过 | 保持本地 engineering-validation-only / candidate；不自动重提，不提供 daemon、分布式接管、共享生产权威、真实计算、远端动作、科学资格、claim release 或生产晋升；无 MCP 安装/同步，`.chem-compute/` 不入提交 |
+
+## INIT-0440 / TASK-0333 / 2026-10-27
+
+| INIT-0440 | VASP AIMD 温度历史观察接入 | TEST-0934：温度解析、来源绑定、无效值/空快照清空、来源替换和 VASP 工作台曲线回归 60 passed；Ruff/format/compile、仓库契约、diff check | 仅工程观察；不表示恒温器正确、热平衡、采样充分、热力学收敛、科学资格、真实 AIMD 或生产晋升；无计算/远端写入/MCP安装同步 |

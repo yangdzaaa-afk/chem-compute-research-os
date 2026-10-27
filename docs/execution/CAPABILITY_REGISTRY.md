@@ -4058,3 +4058,9 @@ set PYTHONPATH=src && python -c "from chem_compute_core import QueueConsumerPort
 - mock_dry_run_debt: no Fermi/VBM authority, chemical-potential phase stability, finite-size/electrostatic correction validation, charged VASP evidence, persistent evidence store, or independent scientific review
 - evidence: `TEST-0812`, `packages/chem_compute_vasp/src/chem_compute_vasp/modeling/defects.py`
 - decision: keep as candidate and block promotion until charged-defect evidence gates close
+
+## VASP AIMD温度历史观察 / TASK-0333 / 2026-10-27
+
+`capability.vasp.outcar_observation` 与 `capability.ops.research_workbench_projection` 增加受限 AIMD 温度观察：当前源码从 OUTCAR 流式提取明确 `T=`/`temperature T=`，保留出现顺序、有限 Kelvin 值、解析版本和来源 SHA-256；工作台以来源绑定的 `convergence_curve`、`K`、`preliminary` 形式展示，并在来源变化、无效记录或空快照时 fail-closed 清空旧曲线。TEST-0934 通过 60 项受影响回归及静态/契约检查。
+
+能力仍保持 `candidate` / `engineering_validation_only`。温度曲线不表示恒温器设置正确、热平衡完成、采样充分、热力学收敛、科学资格、claim release 或生产晋升；真实 AIMD、统计采样和科学资格需要独立门禁与证据。

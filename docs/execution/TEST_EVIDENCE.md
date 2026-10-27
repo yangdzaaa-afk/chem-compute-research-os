@@ -1767,3 +1767,10 @@ Clean source `7ed81276ab3215de30eca404494416ba7881ad8a` (`source_tree_dirty=fals
 - 结果：**50 passed**。覆盖 SQLite 新实例活动任务对账、完成后证据收集只发生一次、运行中保持 active、未知 runner、缺少节点绑定、空/缺失 evidence refs fail-closed，以及既有 campaign/core queue 生命周期回归。
 - 静态验证：触及文件 Ruff check、Ruff format check、Python `compileall`、`tools/verify_repo_contracts.py`（`[OK] repository contracts verified`）和 `git diff --check` 全部通过。
 - 范围：验证使用当前源码、临时 SQLite 和 controllable mock runner；不证明真实 runner/SSH/SLURM、共享 PostgreSQL/NATS、后台 daemon、分布式接管、自动重提、科学资格、claim release 或生产晋升；无计算、远端写入、MCP 安装/同步或 `.chem-compute/` 操作。
+
+## TEST-0934 / TASK-0333 / 2026-10-27
+
+- 源码聚焦回归：`tools/run_focused_tests.py --no-install --pytest-target /tmp/chem-aimd-temperature-pytest`，包含新增 VASP 温度 parser/workbench 测试、`test_daily_science.py`、`test_output_fixture_parse.py`、force/ionic/electronic/result-notes 回归，结果 **60 passed, 110 warnings**；首次误列不存在的 `test_text_output.py`，未执行测试，随后移除该路径并完成同一回归。
+- 解析边界覆盖显式 `T=`/`temperature T=`、chunk 流式读取、出现顺序、负值/`nan`/`inf`/布尔值/歧义 thermostat 或目标温度拒绝、空历史、schema version 和 source SHA-256；工作台覆盖 `K`、`preliminary`、source mismatch、无效/空快照清空和固定 figure ID。
+- 静态验证：触及文件 `ruff check`、`ruff format --check`、Python `compileall`、`tools/verify_repo_contracts.py`（`[OK] repository contracts verified`）和 `git diff --check` 全部通过。
+- 证据上限：仅证明当前源码的受限文本观察和投影边界；未执行真实 AIMD/采样、SSH/SLURM、远端写入、MCP 安装/同步、科学资格、claim release 或生产晋升。

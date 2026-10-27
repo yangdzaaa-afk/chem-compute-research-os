@@ -4729,3 +4729,10 @@ TASK-0253 operator correction (2026-10-21): user explicitly prohibits local Mac 
 - RED/GREEN：重启后 SQLite 新实例对账、重复对账只收集一次、运行中保持 active、未知 run、缺少节点绑定和证据缺失边界，以及既有 campaign/core queue 回归共 **50 passed**；Ruff check/format、Python compile、`tools/verify_repo_contracts.py` 和 `git diff --check` 通过。
 - 选择：复用现有 `QueueConsumerPort`、`RunnerDispatcherPort`、`CampaignQueueOrchestrator._poll_task()` 和 Pydantic/标准库模型；不引入 Temporal、Prefect、AiiDA、FireWorks 或新的数据库/队列依赖，不涉及 legacy 代码。
 - 边界：保持本地单用户 engineering-validation-only / candidate；不提供 daemon、分布式接管、共享生产权威、真实 runner/SSH/SLURM、真实计算、科学资格、claim release 或生产晋升；外部执行设计在验收后删除。
+
+## TASK-0333 / INIT-0440 / 2026-10-27 — VASP AIMD温度历史观察进入工作台
+
+- 在现有 `stream_outcar_summary` 流式消费中增加 `chem.compute.vasp.outcar-aimd-temperature.v1`，仅接受行首明确 `T=` 或 `temperature T=` 的有限非负 Kelvin 记录，按出现顺序保存观察号；保留 `scan_text_log` 的来源 SHA-256、完整消费和来源未变事实，不从动能、恒温器设置、目标温度或平均值反推温度。
+- 工作台新增来源绑定的 VASP AIMD 瞬时温度 `convergence_curve`。曲线使用 `K`、`preliminary` 和 `point_update=replace`；来源不匹配、无效值、缺少历史或空快照会清空旧曲线并标记 `unavailable`。说明明确温度观察不代表恒温器正确、热平衡、采样充分、热力学收敛、科学资格或论文结论。
+- RED/GREEN 与相关回归共 **60 passed**；触及文件 Ruff/format、Python compile、`tools/verify_repo_contracts.py` 和 `git diff --check` 通过。仓库外执行设计已删除。
+- 本批只关闭 OUTCAR 温度观察到工作台的工程缺口；未执行真实 AIMD、调度/远端动作、MCP 安装/同步或科学资格判断，能力仍为 candidate / engineering_validation_only；采样充分性、热平衡、热力学结论、claim release 和生产晋升继续开放。

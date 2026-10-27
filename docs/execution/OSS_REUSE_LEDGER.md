@@ -777,3 +777,9 @@ TASK-0286: searched `pymatgen Vasprun complete_dos parse_dos efermi get_spd_dos 
 - 影响：只修改 `chem_compute_campaign` 编排层、测试和执行登记；无真实计算、SSH/SLURM、远端动作、MCP 安装/同步或共享状态写入。
 - 测试：TASK-0332 closeout 的 TEST-0933 记录重启对账、证据缺失、未知 runner、节点绑定和既有 queue 回归 **50 passed**，并通过 Ruff/format/compile、仓库契约和 diff 检查。
 - 剩余风险：入口仍是显式本地单用户步骤；共享 runner 状态权威、分布式接管、后台恢复、真实引擎和生产级监控仍需独立任务。
+
+## OSS-0333 / TASK-0333 / 2026-10-27
+
+- 检索并核对官方 [VASP MD tutorial](https://vasp.at/tutorials/latest/md/part1/) 对 `T` 为 instantaneous temperature 的说明，并比较 pymatgen、AiiDA-VASP 及公开 AIMD 温度提取示例的行为边界。
+- 选择继续复用当前仓库的标准库流式 `scan_text_log`/`stream_outcar_summary`、来源 SHA-256、解析版本和既有 `WorkbenchFigure` 投影；不引入 pymatgen/AiiDA/新的温度解析或图形依赖，也不复制外部代码。原因是本切片只需要有限的源文本观察，已有解析/来源/工作台契约已经覆盖所需持久边界。
+- 外部资料仅作为字段语义和边界参考；温度观察不被升级为恒温器正确性、热平衡、采样充分性、热力学收敛或科学资格。无新增依赖、legacy 复用、安装或生产配置变化。

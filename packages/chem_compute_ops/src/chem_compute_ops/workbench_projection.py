@@ -968,6 +968,9 @@ def _numeric_figures(
             _vasp_force_figures(result, task_id=task_id, previous_figures=previous_figures)
         )
         figures.extend(
+            _vasp_temperature_figures(result, task_id=task_id, previous_figures=previous_figures)
+        )
+        figures.extend(
             _vasp_electronic_figures(result, task_id=task_id, previous_figures=previous_figures)
         )
     if engine == "gaussian":
@@ -1078,6 +1081,96 @@ def _vasp_force_figures(result, *, task_id, previous_figures=()):
             )
         )
     return figures
+
+
+def _vasp_temperature_figures(result, *, task_id, previous_figures=()):
+    """Plot explicit OUTCAR AIMD temperature observations bound to OUTCAR."""
+    analysis = result.get("analysis_result")
+    summary = analysis.get("outcar_summary") if isinstance(analysis, Mapping) else None
+    identity = _output_binding(result)["output_identity"].get("OUTCAR")
+    figure_id = _stable_id(f"figure:vasp:{task_id}:aimd_temperature")
+    if not isinstance(summary, Mapping):
+        if not any(figure.figure_id == figure_id for figure in previous_figures):
+            return []
+        summary = {}
+    history = summary.get("aimd_temperature_history")
+    bound = (
+        identity
+        and summary.get("source_sha256") == identity["sha256"]
+        and summary.get("aimd_temperature_history_schema_version")
+        == "chem.compute.vasp.outcar-aimd-temperature.v1"
+        and isinstance(history, list)
+    )
+    history = history if bound else []
+    task_key = f"vasp:{_identifier(task_id)}"
+    source = (
+        WorkbenchReference(ref_id="sha256:" + identity["sha256"], ref_type="artifact")
+        if identity
+        else None
+    )
+
+    def finite_kelvin(value):
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None
+        try:
+            value = float(value)
+        except OverflowError:
+            return None
+        return value if math.isfinite(value) and value >= 0 else None
+
+    points = []
+    for index, row in enumerate(history):
+        if not isinstance(row, Mapping):
+            continue
+        value = finite_kelvin(row.get("temperature_k"))
+        if value is None:
+            continue
+        points.append(
+            WorkbenchFigurePoint(
+                task_ids=[task_key],
+                point_id=_stable_id(f"aimd-temperature:{task_id}:{index}"),
+                x=index + 1,
+                y=value,
+                label=f"温度观察 {index + 1}",
+                source_ref=source,
+            )
+        )
+    note = (
+        "OUTCAR中明确标记T=或temperature T=的瞬时温度观察\uff1b横轴是记录出现顺序\uff0c"
+        "不代表恒温器设置正确、热平衡完成、采样充分、热力学收敛或科学资格。"
+        "仅保留已绑定来源的有限非负Kelvin值\uff0c不从动能、目标温度或平均值反推。"
+        "本曲线属于preliminary观察\uff0c不代表AIMD结果或论文结论。"
+    )
+    if not points:
+        note += "本次快照未获得已绑定来源的有效温度观察\uff0c不能沿用旧曲线。"
+    return [
+        WorkbenchFigure(
+            task_ids=[task_key],
+            figure_id=figure_id,
+            figure_type="convergence_curve",
+            chart_type="line",
+            title=f"VASP · {task_id} · AIMD瞬时温度观察",
+            x_axis_label="温度记录出现顺序",
+            y_axis_label="瞬时温度",
+            y_axis_unit="K",
+            data_note=note,
+            source_ref=source,
+            data_status="preliminary" if points else "unavailable",
+            point_update="replace",
+            series=(
+                [
+                    WorkbenchFigureSeries(
+                        task_ids=[task_key],
+                        series_id=_stable_id(f"aimd-temperature:{task_id}:series"),
+                        label="OUTCAR · 温度观察",
+                        points=points,
+                    )
+                ]
+                if points
+                else []
+            ),
+        )
+    ]
 
 
 def _vasp_ionic_figures(result, *, task_id):

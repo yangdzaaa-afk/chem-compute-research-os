@@ -24,6 +24,12 @@
 |---|---|---|---|---|---|
 | TASK-0332 | 为 `CampaignQueueOrchestrator` 增加显式 restart reconciliation 入口，读取活动任务和 runner 当前事实，安全应用已允许的终态/观察状态转换，并返回逐任务 before/after、runner state、evidence refs 和 blockers；未知 run、查询失败、缺少节点或证据必须可解释且不自动重提；保持本地 engineering-validation-only 边界 | codex | completed | L2_capability_slice | readiness/TASK-0332.md; external execution design deleted after acceptance; TEST-0933 / INIT-0439; source-backed RED/GREEN SQLite new-instance reconciliation, idempotence, unknown-run, missing-node and incomplete-evidence tests; focused campaign/core queue tests `50 passed`, Ruff/format/compile, repository contracts and diff check; no compute, remote write, scheduler action, MCP installation/sync, shared production promotion, authorization, scientific qualification or claim release |
 
+## TASK-0333 VASP AIMD 温度历史观察
+
+| Task ID | Scope | Owner | Status | Level | Required reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0333 | 从现有 `OUTCAR` 流式解析中提取明确 `T=`/`temperature T =` 温度记录，绑定来源 SHA-256 和解析版本，进入现有工作台曲线并支持中途快照、来源替换和空快照清空；保留观察与热力学/采样科学资格边界 | codex | completed | L2_capability_slice | readiness/TASK-0333.md; external execution design deleted after acceptance; TEST-0934 / INIT-0440; source-backed RED/GREEN parser, source identity, invalid/finite, snapshot replacement and workbench figure tests; focused VASP/ops tests `60 passed`, Ruff/format/compile, repository contracts and diff check; no compute, remote write, scheduler action, MCP installation/sync, scientific-default, claim-release or promotion change |
+
 ## TASK-0327 缺少内部 steps 时生成可审查候选任务树
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

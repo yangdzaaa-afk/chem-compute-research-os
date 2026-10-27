@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import re
 from pathlib import Path
 from typing import Any
@@ -10,6 +11,13 @@ from chem_compute_core.log_stream import scan_text_log
 from chem_compute_vasp.force_metrics import ForceMetrics, poscar_free_mask
 
 JsonDict = dict[str, Any]
+
+AIMD_TEMPERATURE_HISTORY_SCHEMA_VERSION = "chem.compute.vasp.outcar-aimd-temperature.v1"
+AIMD_TEMPERATURE_PATTERN = re.compile(
+    r"^\s*(?:\d+\s+)?(?:temperature\s+)?T\s*=\s*"
+    r"([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?)\s*(?:K\b)?",
+    re.IGNORECASE,
+)
 
 
 def stream_outcar_summary(
@@ -23,6 +31,8 @@ def stream_outcar_summary(
         "version_line": None,
         "total_energy_ev": None,
         "max_force_ev_per_ang": None,
+        "aimd_temperature_history_schema_version": AIMD_TEMPERATURE_HISTORY_SCHEMA_VERSION,
+        "aimd_temperature_history": [],
     }
     tail = ""
     structure = poscar_path or path.parent / "POSCAR"
@@ -53,6 +63,19 @@ def stream_outcar_summary(
             energy = re.search(r"free\s+energy\s+TOTEN\s*=\s*([+\-\d.Ee]+)", line)
             if energy:
                 summary["total_energy_ev"] = float(energy[1])
+            temperature = AIMD_TEMPERATURE_PATTERN.search(line)
+            if temperature:
+                try:
+                    value = float(temperature[1])
+                except ValueError:
+                    continue
+                if math.isfinite(value) and value >= 0:
+                    summary["aimd_temperature_history"].append(
+                        {
+                            "observation": len(summary["aimd_temperature_history"]) + 1,
+                            "temperature_k": value,
+                        }
+                    )
         tail = window[-512:]
 
     summary.update(scan_text_log(path, consume, buffer_bytes=buffer_bytes))
