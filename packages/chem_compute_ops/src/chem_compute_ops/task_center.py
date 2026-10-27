@@ -159,9 +159,11 @@ def admit_task_graph_to_task_center(
         task_center_state_ref=f"taskcenter.state.{request.admission_id}",
         node_readiness=node_readiness,
         blockers=blockers,
-        warnings=["fixture-local admission only; persistent TaskCenter state is not implemented"],
+        warnings=[
+            "admission is in-memory until PersistentTaskAuthority.write_task_center_admission(); dispatch remains unavailable"
+        ],
         next_actions=(
-            ["await_taskcenter_persistence_slice"]
+            ["persist_taskcenter_admission_before_dispatch"]
             if admitted
             else ["return_to_research_decision_or_parameter_gate"]
         ),
@@ -179,7 +181,7 @@ def explain_task_center_admission_state(
     admission: TaskCenterAdmissionRecordModel,
 ) -> StateExplanationModel:
     current_state = (
-        "ready_to_dispatch"
+        "persistence_pending"
         if admission.admission_state == TaskCenterAdmissionState.ADMITTED
         else "blocked"
     )

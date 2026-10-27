@@ -1,4 +1,10 @@
 # Capability Registry
+## TaskCenter admission 持久化前状态解释 / TASK-0325 / 2026-10-27
+
+`capability.ops.task_center_admission_explanation` 现在区分内存 admission 与已持久 authority：admitted 结果显示 `persistence_pending`，固定下一步为 `persist_taskcenter_admission_before_dispatch`，并指向现有 `PersistentTaskAuthority.write_task_center_admission()`；未写入 authority 前不表达可调度。能力保持 `candidate`，不授予执行、授权或科学资格。
+
+TEST-0926 通过 57 项 TaskCenter/readiness/dry-run/persistent-authority/MCP 聚焦回归及 Ruff/format/compile/仓库契约/diff 检查。真实共享协调、自动调度、runner 接管、科学资格和生产晋升仍未验证。
+
 ## ResearchPlanStore 持久计划内容完整性 / TASK-0324 / 2026-10-27
 
 `capability.campaign.research_plan_persistence_integrity` 对新写入的 `chem.compute.ops.research_plan.v2` 记录绑定 `plan_storage_sha256`，覆盖脱敏后的完整 payload、schema、元数据和最新回执；普通字段、回执或摘要被篡改时，继续读取和列表发现 fail-closed。原 `plan_content_sha256` 仍保留用于脱敏前语义冲突检测，v1/legacy 读取兼容边界明确不宣称字节已验证。

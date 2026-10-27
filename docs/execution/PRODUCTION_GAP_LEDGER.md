@@ -1,4 +1,10 @@
 # Production Gap Ledger
+## TASK-0325 TaskCenter admission 未持久化却显示可调度 / 2026-10-27
+
+已关闭受限状态解释断点：纯 TaskCenter admission 现在返回 `persistence_pending`，固定要求调用现有 `PersistentTaskAuthority.write_task_center_admission()`，不再把内存结果显示为 `ready_to_dispatch`，也不再指向不存在的 persistence slice。TEST-0926 通过 57 项相关回归及静态/契约检查。
+
+仍开放：admission 自动写 authority、授权消费、调度/runner 接管、共享多用户协调、跨机器一致性、科学资格、claim release 和生产晋升；本批不产生持久副作用。
+
 ## TASK-0324 ResearchPlanStore 计划内容可被篡改后继续读取 / 2026-10-27
 
 已关闭新写入 project-local 计划的受限完整性断点：`research_plan.v2` 记录使用 `plan_storage_sha256` 绑定脱敏后的完整 payload、schema、元数据和回执；普通字段、回执或摘要被修改时，读取和列表发现均 fail-closed。TEST-0925 通过 20 项计划存储回归、54 项相关入口回归及静态/契约检查。

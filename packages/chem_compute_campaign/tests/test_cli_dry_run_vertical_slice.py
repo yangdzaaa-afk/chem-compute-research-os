@@ -218,9 +218,9 @@ def _task_center_readiness(campaign_id: str) -> LocalExecutionReadinessPackageMo
         task_center_admission_ref="taskcenter.admission.adsorption.001",
         task_center_state_ref="taskcenter.state.taskcenter.admission.adsorption.001",
         state_explanation_ref="state.explanation.taskcenter.admission.adsorption.001",
-        state_explanation_current_state="ready_to_dispatch",
+        state_explanation_current_state="persistence_pending",
         node_readiness={"domain_task_plan": "admitted"},
-        next_actions=["await_taskcenter_persistence_slice"],
+        next_actions=["persist_taskcenter_admission_before_dispatch"],
         authorization_ticket_refs=["authorization.ticket.vasp-preview.001"],
         artifact_expectation_refs=[
             "artifact.expectation.research-decision.rq.mission.adsorption.co2.ni111"
@@ -720,16 +720,15 @@ def test_campaign_cli_payload_wires_lit_run_evidence_claim_and_projection(tmp_pa
     assert payload["runner_admission"]["admission_id"] == (
         "runner.admission_preview.task.helper.vasp.alpha.local.noop"
     )
-    assert payload["runner_admission"]["admission_state"] == (
-        "admitted_for_noop_receipt_only"
-    )
+    assert payload["runner_admission"]["admission_state"] == ("admitted_for_noop_receipt_only")
     assert payload["runner_admission"]["dispatch_permitted"] is False
     assert payload["runner_admission"]["external_compute"] is False
     assert payload["runner_admission"]["runner_submit_performed"] is False
     assert payload["runner_admission"]["authorization_gate"]["status"] == "pass"
-    assert payload["runner_admission"]["authorization_receipt_ref"] == payload["run"][
-        "authorization_receipt_ref"
-    ]
+    assert (
+        payload["runner_admission"]["authorization_receipt_ref"]
+        == payload["run"]["authorization_receipt_ref"]
+    )
     assert payload["runner_admission"]["resource_budget_gate"]["status"] == "pass"
     assert payload["workflow"]["nodes"] == [
         _workflow_node("hypothesis_refine", "hypothesis.helper.alpha", "hypothesis", []),
@@ -890,11 +889,11 @@ def test_campaign_cli_payload_wires_lit_run_evidence_claim_and_projection(tmp_pa
                 "provenance_event",
             ),
         ],
-            "context_refs": [
-                _ref("runner.admission_preview.task.helper.vasp.alpha.local.noop", "runner_admission"),
-                payload["run"]["authorization_receipt_ref"],
-                _ref("prov.parser_replay.artifact.fixture.oszicar.minimal", "provenance_event"),
-            ],
+        "context_refs": [
+            _ref("runner.admission_preview.task.helper.vasp.alpha.local.noop", "runner_admission"),
+            payload["run"]["authorization_receipt_ref"],
+            _ref("prov.parser_replay.artifact.fixture.oszicar.minimal", "provenance_event"),
+        ],
         "boundary_flags": {
             "external_compute": False,
             "persistent_writes": False,
@@ -933,9 +932,7 @@ def test_campaign_cli_payload_can_use_runner_authorization_ticket(tmp_path) -> N
     assert payload["run"]["registry_entry"]["authorization_id"] == (
         "auth.ticket.cli.campaign-dry-run"
     )
-    assert payload["runner_admission"]["authorization_id"] == (
-        "auth.ticket.cli.campaign-dry-run"
-    )
+    assert payload["runner_admission"]["authorization_id"] == ("auth.ticket.cli.campaign-dry-run")
     assert payload["run"]["status"] == "succeeded"
     assert list(tmp_path.iterdir()) == []
 
@@ -958,20 +955,16 @@ def test_campaign_cli_payload_serializes_supplied_task_center_readiness(tmp_path
         "local.execution_readiness.taskcenter.admission.adsorption.001"
     )
     assert payload["task_center_readiness"]["admission_state"] == "admitted"
-    assert payload["task_center_readiness"]["dispatch_approval_state"] == (
-        "not_dispatch_approved"
-    )
+    assert payload["task_center_readiness"]["dispatch_approval_state"] == ("not_dispatch_approved")
     assert payload["task_center_readiness"]["research_decision_package_ref"] == (
         "research-decision.rq.mission.adsorption.co2.ni111"
     )
     assert payload["task_center_readiness"]["task_graph_ref"] == (
         "task-graph.research-decision.rq.mission.adsorption.co2.ni111"
     )
-    assert payload["task_center_readiness"]["node_readiness"] == {
-        "domain_task_plan": "admitted"
-    }
+    assert payload["task_center_readiness"]["node_readiness"] == {"domain_task_plan": "admitted"}
     assert payload["task_center_readiness"]["next_actions"] == [
-        "await_taskcenter_persistence_slice"
+        "persist_taskcenter_admission_before_dispatch"
     ]
     assert payload["evidence"]["metadata"]["task_center_readiness"] == {
         key: payload["task_center_readiness"][key]
@@ -1025,16 +1018,10 @@ def test_campaign_cli_payload_serializes_supplied_vasp_input_preview(tmp_path) -
     assert payload["vasp_input_preview"]["preview_receipt_id"] == (
         "vasp-input-preview.adsorption.fixture.receipt"
     )
-    assert payload["vasp_input_preview"]["request_id"] == (
-        "vasp-input-preview.adsorption.fixture"
-    )
+    assert payload["vasp_input_preview"]["request_id"] == ("vasp-input-preview.adsorption.fixture")
     assert payload["vasp_input_preview"]["task_family"] == "adsorption"
-    assert payload["vasp_input_preview"]["task_graph_ref"] == (
-        "task-graph.adsorption.fixture"
-    )
-    assert payload["vasp_input_preview"]["input_role_previews"][0]["relative_path"] == (
-        "INCAR"
-    )
+    assert payload["vasp_input_preview"]["task_graph_ref"] == ("task-graph.adsorption.fixture")
+    assert payload["vasp_input_preview"]["input_role_previews"][0]["relative_path"] == ("INCAR")
     assert payload["vasp_input_preview"]["input_role_previews"][0]["would_write"] is False
     assert payload["vasp_input_preview"]["writes_files"] is False
     assert payload["vasp_input_preview"]["creates_run_directory"] is False
@@ -1048,15 +1035,12 @@ def test_campaign_cli_payload_serializes_supplied_vasp_input_preview(tmp_path) -
         tmp_path / "vasp_input_preview_bundle"
     )
     assert payload["vasp_input_bundle_preview"]["artifact_count"] == 0
-    assert payload["vasp_input_bundle_preview"]["file_manifest"][0][
-        "relative_path"
-    ] == "INCAR"
-    assert payload["vasp_input_bundle_preview"]["file_manifest"][0][
-        "would_write"
-    ] is False
-    assert payload["vasp_input_bundle_preview"]["file_manifest"][3][
-        "write_mode"
-    ] == "selection_required"
+    assert payload["vasp_input_bundle_preview"]["file_manifest"][0]["relative_path"] == "INCAR"
+    assert payload["vasp_input_bundle_preview"]["file_manifest"][0]["would_write"] is False
+    assert (
+        payload["vasp_input_bundle_preview"]["file_manifest"][3]["write_mode"]
+        == "selection_required"
+    )
     assert payload["vasp_input_bundle_preview"]["boundary_flags"] == {
         "writes_files": False,
         "creates_run_directory": False,
@@ -1077,9 +1061,7 @@ def test_campaign_cli_payload_serializes_supplied_vasp_input_preview(tmp_path) -
         "task_graph_ref": "task-graph.adsorption.fixture",
         "method_decision_ref": "method-decision.vasp.adsorption.fixture",
         "modeling_decision_ref": "modeling-decision.slab-adsorbate.fixture",
-        "parameter_decision_set_refs": [
-            "parameter-decision-set.vasp.adsorption.fixture"
-        ],
+        "parameter_decision_set_refs": ["parameter-decision-set.vasp.adsorption.fixture"],
         "authorization_ticket_ref": "authorization-ticket.preview-p0.fixture",
         "periodic_structure_ref": "structure.pt111-co.fixture",
         "method_profile_ref": "vasp.method.adsorption.fixture",
@@ -1125,12 +1107,14 @@ def test_campaign_cli_payload_serializes_supplied_vasp_input_preview(tmp_path) -
         "side_effect_level": "P0",
         "evidence_level": "dry_run",
     }
-    assert payload["evidence"]["metadata"]["vasp_input_bundle_preview"] == payload[
-        "vasp_input_bundle_preview"
-    ]
-    assert payload["local_evidence_package"]["context_metadata"][
-        "vasp_input_bundle_preview"
-    ] == payload["vasp_input_bundle_preview"]
+    assert (
+        payload["evidence"]["metadata"]["vasp_input_bundle_preview"]
+        == payload["vasp_input_bundle_preview"]
+    )
+    assert (
+        payload["local_evidence_package"]["context_metadata"]["vasp_input_bundle_preview"]
+        == payload["vasp_input_bundle_preview"]
+    )
     assert "run_handle" not in payload["evidence"]["metadata"]["vasp_input_preview"]
     assert "run_directory" not in payload["evidence"]["metadata"]["vasp_input_preview"]
     assert "workdir" not in payload["evidence"]["metadata"]["vasp_input_preview"]
@@ -1148,8 +1132,7 @@ def test_campaign_cli_payload_serializes_vasp_materialization_authorization_prev
         campaign_id="campaign.helper.vasp.materialization.auth",
         hypothesis_id="hypothesis.helper.vasp.materialization.auth",
         hypothesis_text=(
-            "VASP materialization authorization should be inspectable in "
-            "CLI dry-run output."
+            "VASP materialization authorization should be inspectable in CLI dry-run output."
         ),
         claim_text="VASP materialization authorization metadata remains preview-only.",
         literature_query="dry run oxide catalysis",
@@ -1161,12 +1144,10 @@ def test_campaign_cli_payload_serializes_vasp_materialization_authorization_prev
 
     metadata = payload["vasp_materialization_authorization_preview"]
     assert metadata["authorization_preview_id"] == (
-        "vasp-input-materialization-authorization."
-        "vasp-input-preview.adsorption.fixture"
+        "vasp-input-materialization-authorization.vasp-input-preview.adsorption.fixture"
     )
     assert metadata["readiness_id"] == (
-        "vasp-input-materialization-readiness."
-        "vasp-input-preview.adsorption.fixture"
+        "vasp-input-materialization-readiness.vasp-input-preview.adsorption.fixture"
     )
     assert metadata["authorization_id"] == "auth.vasp.materialization.preview"
     assert metadata["required_authorization_command"] == "vasp.input.materialize"
@@ -1184,14 +1165,8 @@ def test_campaign_cli_payload_serializes_vasp_materialization_authorization_prev
     assert metadata["file_manifest"][3]["relative_path"] == "POTCAR"
     assert metadata["file_manifest"][3]["write_mode"] == "selection_required"
     assert metadata["file_manifest"][3]["would_write"] is False
-    assert (
-        "final_input_approval_required_before_materialization"
-        in metadata["blockers"]
-    )
-    assert (
-        payload["evidence"]["metadata"]["vasp_materialization_authorization_preview"]
-        == metadata
-    )
+    assert "final_input_approval_required_before_materialization" in metadata["blockers"]
+    assert payload["evidence"]["metadata"]["vasp_materialization_authorization_preview"] == metadata
     assert (
         payload["local_evidence_package"]["context_metadata"][
             "vasp_materialization_authorization_preview"
@@ -1214,8 +1189,7 @@ def test_campaign_cli_payload_derives_vasp_materialization_authorization_preview
         campaign_id="campaign.helper.vasp.materialization.auth.derived",
         hypothesis_id="hypothesis.helper.vasp.materialization.auth.derived",
         hypothesis_text=(
-            "VASP materialization authorization should be derived in the "
-            "CLI dry-run path."
+            "VASP materialization authorization should be derived in the CLI dry-run path."
         ),
         claim_text="Derived VASP materialization authorization remains preview-only.",
         literature_query="dry run oxide catalysis",
@@ -1227,12 +1201,10 @@ def test_campaign_cli_payload_derives_vasp_materialization_authorization_preview
 
     metadata = payload["vasp_materialization_authorization_preview"]
     assert metadata["authorization_preview_id"] == (
-        "vasp-input-materialization-authorization."
-        "vasp-input-preview.adsorption.fixture"
+        "vasp-input-materialization-authorization.vasp-input-preview.adsorption.fixture"
     )
     assert metadata["readiness_id"] == (
-        "vasp-input-materialization-readiness."
-        "vasp-input-preview.adsorption.fixture"
+        "vasp-input-materialization-readiness.vasp-input-preview.adsorption.fixture"
     )
     assert metadata["authorization_id"] == "auth.vasp.materialization.preview"
     assert metadata["required_authorization_command"] == "vasp.input.materialize"
@@ -1245,10 +1217,7 @@ def test_campaign_cli_payload_derives_vasp_materialization_authorization_preview
     assert metadata["filesystem_authorization_gate"]["status"] == "pass"
     assert metadata["file_manifest"][3]["relative_path"] == "POTCAR"
     assert metadata["file_manifest"][3]["write_mode"] == "selection_required"
-    assert (
-        payload["evidence"]["metadata"]["vasp_materialization_authorization_preview"]
-        == metadata
-    )
+    assert payload["evidence"]["metadata"]["vasp_materialization_authorization_preview"] == metadata
     assert (
         payload["local_evidence_package"]["context_metadata"][
             "vasp_materialization_authorization_preview"
@@ -1269,8 +1238,7 @@ def test_campaign_cli_payload_derives_vasp_final_input_materialization_preflight
         campaign_id="campaign.helper.vasp.final.preflight.derived",
         hypothesis_id="hypothesis.helper.vasp.final.preflight.derived",
         hypothesis_text=(
-            "VASP final input materialization preflight should be derived in "
-            "the CLI dry-run path."
+            "VASP final input materialization preflight should be derived in the CLI dry-run path."
         ),
         claim_text="Derived VASP final input preflight remains preview-only.",
         literature_query="dry run oxide catalysis",
@@ -1282,8 +1250,7 @@ def test_campaign_cli_payload_derives_vasp_final_input_materialization_preflight
 
     metadata = payload["vasp_final_input_materialization_preflight"]
     assert metadata["preflight_id"] == (
-        "vasp-final-input-materialization-preflight."
-        "vasp-input-preview.adsorption.fixture"
+        "vasp-final-input-materialization-preflight.vasp-input-preview.adsorption.fixture"
     )
     assert metadata["preview_receipt_id"] == preview.preview_receipt_id
     assert metadata["task_id"] == "vasp-input-preview.adsorption.fixture"
@@ -1305,12 +1272,7 @@ def test_campaign_cli_payload_derives_vasp_final_input_materialization_preflight
         metadata["materialization_authorization_preview"]
         == payload["vasp_materialization_authorization_preview"]
     )
-    assert (
-        payload["evidence"]["metadata"][
-            "vasp_final_input_materialization_preflight"
-        ]
-        == metadata
-    )
+    assert payload["evidence"]["metadata"]["vasp_final_input_materialization_preflight"] == metadata
     assert (
         payload["local_evidence_package"]["context_metadata"][
             "vasp_final_input_materialization_preflight"
@@ -1325,10 +1287,7 @@ def test_campaign_cli_payload_derives_vasp_final_input_materialization_preflight
     assert gate["final_input_compiler_permitted"] is False
     assert gate["materialization_permitted"] is False
     assert gate["blockers"] == ["preflight_task_mismatch"]
-    assert (
-        payload["evidence"]["metadata"]["vasp_preflight_runner_admission_gate"]
-        == gate
-    )
+    assert payload["evidence"]["metadata"]["vasp_preflight_runner_admission_gate"] == gate
     assert (
         payload["local_evidence_package"]["context_metadata"][
             "vasp_preflight_runner_admission_gate"

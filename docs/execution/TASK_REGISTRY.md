@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0325 TaskCenter admission 未持久化前的状态解释边界
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0325 | 将纯 TaskCenter admission 的错误 `ready_to_dispatch`/过时 persistence 提示改为 `persistence_pending`，明确调用现有 `PersistentTaskAuthority.write_task_center_admission()` 后才可进入调度判断；保留纯函数无副作用 | codex | completed | L1_repair | readiness/TASK-0325.md; external execution design deleted after acceptance; source-backed admission/state/readiness/persistent-authority/MCP regressions, Ruff/format/compile, repository contracts and diff check; no storage implementation change, compute, remote write, scheduler action, scientific-default or claim-release change |
+
 ## TASK-0324 ResearchPlanStore 持久计划内容完整性校验
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

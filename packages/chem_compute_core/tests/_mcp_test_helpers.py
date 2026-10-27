@@ -118,7 +118,7 @@ def persistent_authority_fixture(root: Path) -> tuple[Path, dict[str, object]]:
             authoritative_ref=graph.task_graph_id,
             state_family="task_graph",
             previous_state="validated",
-            current_state="ready_to_dispatch",
+            current_state="persistence_pending",
             actor=request.operator,
             next_actions=admission.next_actions,
             evidence_refs=admission.evidence_expectation_refs,

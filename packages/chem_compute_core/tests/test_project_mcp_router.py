@@ -1563,7 +1563,7 @@ def test_compute_router_reads_real_sqlite_authority_after_resolver_rebuild(
             authoritative_ref=task_graph.task_graph_id,
             state_family="task_graph",
             previous_state="validated",
-            current_state="ready_to_dispatch",
+            current_state="persistence_pending",
             actor="operator.router.sqlite",
             next_actions=admission.next_actions,
             evidence_refs=admission.evidence_expectation_refs,

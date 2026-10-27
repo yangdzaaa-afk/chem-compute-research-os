@@ -71,9 +71,7 @@ def _explicit_vasp_scientific_decisions(
     selected_candidate: Any,
 ) -> dict[str, object]:
     method_source_refs = [
-        str(record["source_ref"])
-        for record in context.method_evidence
-        if record.get("source_ref")
+        str(record["source_ref"]) for record in context.method_evidence if record.get("source_ref")
     ]
     parameter_source_ref = str(context.parameter_evidence[0]["source_ref"])
     method_profile_ref = selected_candidate.method_profile_candidates[0]
@@ -113,9 +111,7 @@ def _explicit_vasp_scientific_decisions(
             forbidden_outputs=selected_candidate.forbidden_outputs,
         ),
         "parameter_decision_set": ParameterDecisionSetModel(
-            parameter_decision_set_id=(
-                f"parameter-decisions.{selected_candidate.workflow_id}"
-            ),
+            parameter_decision_set_id=(f"parameter-decisions.{selected_candidate.workflow_id}"),
             selected_workflow_ref=selected_candidate.workflow_id,
             selected_workflow_type=selected_candidate.workflow_type,
             domain="vasp",
@@ -256,9 +252,7 @@ def _admission_request_for_package(
                 "research_decision_package": package,
                 "campaign_spec": campaign_spec,
                 "task_graph": task_graph,
-                "task_node_refs": [
-                    node.node_id for node in task_graph.nodes if node.is_executable
-                ],
+                "task_node_refs": [node.node_id for node in task_graph.nodes if node.is_executable],
                 "node_payloads": node_payloads or campaign_spec.domain_nodes,
                 "artifact_expectation_refs": campaign_spec.domain_nodes[0][
                     "artifact_expectation_refs"
@@ -290,8 +284,11 @@ def test_fixture_admits_decision_gated_task_graph_without_forbidden_outputs() ->
     assert admission.source_package_sha256 == task_graph.source_package_sha256
     assert admission.task_graph_sha256 == task_graph.graph_sha256
     assert admission.node_readiness["domain_task_plan"] == "admitted"
-    assert admission.next_actions == ["await_taskcenter_persistence_slice"]
+    assert admission.next_actions == ["persist_taskcenter_admission_before_dispatch"]
     assert admission.blockers == []
+    assert admission.warnings == [
+        "admission is in-memory until PersistentTaskAuthority.write_task_center_admission(); dispatch remains unavailable"
+    ]
     assert admission.qualification_ceiling == "engineering_validation_only"
     assert admission.task_center_state_ref.startswith("taskcenter.state.")
     assert admission.forbidden_outputs == sorted(FORBIDDEN_OUTPUT_FIELDS)
@@ -310,10 +307,10 @@ def test_task_center_admission_builds_state_explanation() -> None:
     assert explanation.authoritative_ref == task_graph.task_graph_id
     assert explanation.state_family == "task_graph"
     assert explanation.previous_state == "validated"
-    assert explanation.current_state == "ready_to_dispatch"
+    assert explanation.current_state == "persistence_pending"
     assert explanation.actor == "assistant.fixture"
     assert explanation.blockers == []
-    assert explanation.next_actions == ["await_taskcenter_persistence_slice"]
+    assert explanation.next_actions == ["persist_taskcenter_admission_before_dispatch"]
     assert explanation.evidence_refs == [
         "evidence.expectation.research-decision.rq.mission.adsorption.co2.ni111"
     ]
@@ -334,17 +331,11 @@ def test_task_center_admission_requires_research_decision_package_ref() -> None:
         "research_decision_package": package,
         "campaign_spec": campaign_spec,
         "task_graph": task_graph,
-        "task_node_refs": [
-            node.node_id for node in task_graph.nodes if node.is_executable
-        ],
+        "task_node_refs": [node.node_id for node in task_graph.nodes if node.is_executable],
         "node_payloads": campaign_spec.domain_nodes,
-        "artifact_expectation_refs": campaign_spec.domain_nodes[0][
-            "artifact_expectation_refs"
-        ],
+        "artifact_expectation_refs": campaign_spec.domain_nodes[0]["artifact_expectation_refs"],
         "provenance_expectation_refs": package.provenance_refs,
-        "evidence_expectation_refs": campaign_spec.domain_nodes[0][
-            "evidence_expectation_refs"
-        ],
+        "evidence_expectation_refs": campaign_spec.domain_nodes[0]["evidence_expectation_refs"],
     }
 
     with pytest.raises(ValueError, match="research_decision_package_ref"):
@@ -412,9 +403,7 @@ def test_task_center_admission_revalidates_a_copied_request_at_execution_boundar
         recovery_ref="recovery-plan.taskcenter.adsorption.v2"
     )
     _campaign_spec, _task_graph, request = _admission_request_for_package(package)
-    copied_request = request.model_copy(
-        update={"research_decision_package": replacement_package}
-    )
+    copied_request = request.model_copy(update={"research_decision_package": replacement_package})
 
     with pytest.raises(ValueError, match="source_package_sha256"):
         admit_task_graph_to_task_center(copied_request)
@@ -434,10 +423,7 @@ def test_task_center_admission_blocks_nodes_missing_decision_refs() -> None:
     admission = admit_task_graph_to_task_center(request)
 
     assert admission.admission_state == TaskCenterAdmissionState.BLOCKED
-    assert (
-        f"missing_parameter_decision_set_ref:{node_payload['node_id']}"
-        in admission.blockers
-    )
+    assert f"missing_parameter_decision_set_ref:{node_payload['node_id']}" in admission.blockers
     assert "node_payloads_not_campaign_bound" in admission.blockers
     assert admission.next_actions == ["return_to_research_decision_or_parameter_gate"]
     dumped = admission.model_dump()
@@ -447,10 +433,7 @@ def test_task_center_admission_blocks_nodes_missing_decision_refs() -> None:
 
     assert explanation.previous_state == "validated"
     assert explanation.current_state == "blocked"
-    assert (
-        f"missing_parameter_decision_set_ref:{node_payload['node_id']}"
-        in explanation.blockers
-    )
+    assert f"missing_parameter_decision_set_ref:{node_payload['node_id']}" in explanation.blockers
     assert explanation.next_actions == ["return_to_research_decision_or_parameter_gate"]
     assert explanation.participant_status == {"taskcenter": "failed"}
     assert explanation.metadata["admission_state"] == "blocked"
@@ -483,16 +466,15 @@ def test_local_execution_readiness_package_preserves_admitted_chain_refs() -> No
     assert readiness.task_center_admission_ref == admission.admission_id
     assert readiness.task_center_state_ref == admission.task_center_state_ref
     assert (
-        readiness.state_explanation_ref
-        == "state.explanation.taskcenter.admission.adsorption.001"
+        readiness.state_explanation_ref == "state.explanation.taskcenter.admission.adsorption.001"
     )
-    assert readiness.state_explanation_current_state == "ready_to_dispatch"
+    assert readiness.state_explanation_current_state == "persistence_pending"
     assert readiness.authorization_ticket_refs == request.authorization_ticket_refs
     assert readiness.artifact_expectation_refs == request.artifact_expectation_refs
     assert readiness.provenance_expectation_refs == request.provenance_expectation_refs
     assert readiness.evidence_expectation_refs == request.evidence_expectation_refs
     assert readiness.qualification_ceiling == "engineering_validation_only"
-    assert readiness.next_actions == ["await_taskcenter_persistence_slice"]
+    assert readiness.next_actions == ["persist_taskcenter_admission_before_dispatch"]
     assert readiness.blockers == []
     assert readiness.node_readiness["domain_task_plan"] == "admitted"
 
@@ -566,8 +548,7 @@ def test_task_center_admission_blocks_execution_ready_payloads() -> None:
 
     assert admission.admission_state == TaskCenterAdmissionState.BLOCKED
     assert (
-        f"execution_approved_before_taskcenter_gate:{node_payload['node_id']}"
-        in admission.blockers
+        f"execution_approved_before_taskcenter_gate:{node_payload['node_id']}" in admission.blockers
     )
     assert (
         f"final_domain_input_ready_before_taskcenter_gate:{node_payload['node_id']}"

@@ -1,4 +1,10 @@
 # PR Ledger
+## INIT-0433 / TASK-0325 / 2026-10-27
+
+| id | scope | validation | limits |
+|---|---|---|---|
+| INIT-0433 | TaskCenter 内存 admission 明确标记 `persistence_pending`，固定下一步要求写入现有 PersistentTaskAuthority，禁止把未持久记录解释为 ready to dispatch | TEST-0926：TaskCenter/readiness/dry-run/persistent authority/MCP 聚焦选择器 **57 passed, 181 deselected**；Ruff/format/compile、仓库契约和 `git diff --check` 通过 | 只改变状态解释和下一步；不自动写库、不授权、不调度、不执行计算，不证明跨机器协调、科学资格或生产晋升；`.chem-compute/` 不入提交 |
+
 ## INIT-0432 / TASK-0324 / 2026-10-27
 
 | id | scope | validation | limits |

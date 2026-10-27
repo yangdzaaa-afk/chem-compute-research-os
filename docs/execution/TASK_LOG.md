@@ -1,4 +1,10 @@
 # Task Log
+## TASK-0325 / INIT-0433 / 2026-10-27 — TaskCenter admission 未持久化前的状态解释边界
+
+- 修复纯 TaskCenter admission 的状态解释漂移：内存计算结果不再显示 `ready_to_dispatch`，而是进入 `persistence_pending`；下一步固定为 `persist_taskcenter_admission_before_dispatch`，warning 明确要求调用已有 `PersistentTaskAuthority.write_task_center_admission()`，并说明调度仍不可用。
+- RED/GREEN：更新 admission、state explanation、local readiness、campaign dry-run、persistent authority 和 MCP helper 回归；聚焦选择器 **57 passed, 181 deselected**。Ruff、format、Python compile、仓库契约和 `git diff --check` 通过。
+- 本批只修复用户可见状态和下一步，不让纯函数产生持久副作用，不授予授权、runner、调度或科学资格；无真实计算、远端写入或 `.chem-compute/` 用户数据操作。能力仍保持 candidate。
+
 ## TASK-0324 / INIT-0432 / 2026-10-27 — ResearchPlanStore 持久计划内容完整性校验
 
 - 修复 project-local research plan 读取不验证实际持久内容的问题。新写入记录使用 `chem.compute.ops.research_plan.v2` 和 `plan_storage_sha256`，摘要覆盖脱敏后的完整 payload、schema、元数据和回执；篡改普通字段、回执或摘要时，`read()` 与 `list_summaries()` 均返回固定完整性边界。原 `plan_content_sha256` 继续用于脱敏前语义冲突检测，避免削弱敏感路径冲突保护。

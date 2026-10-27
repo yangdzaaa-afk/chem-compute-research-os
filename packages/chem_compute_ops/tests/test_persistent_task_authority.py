@@ -83,7 +83,7 @@ def _bundle() -> tuple[
             authoritative_ref=task_graph.task_graph_id,
             state_family="task_graph",
             previous_state="validated",
-            current_state="ready_to_dispatch",
+            current_state="persistence_pending",
             actor="operator.test",
             next_actions=admission.next_actions,
             evidence_refs=admission.evidence_expectation_refs,
@@ -201,9 +201,7 @@ def test_snapshot_requires_independent_task_and_state_records(tmp_path) -> None:
     )
     package, campaign, task_graph, admission, transition, explanation = _bundle()
     authority.write_research_decision_package(package)
-    with pytest.raises(
-        PersistentTaskAuthorityIntegrityError, match="TaskCenter admission"
-    ):
+    with pytest.raises(PersistentTaskAuthorityIntegrityError, match="TaskCenter admission"):
         authority.write_authority_snapshot(
             research_decision_package=package,
             campaign_spec=campaign,
@@ -358,9 +356,7 @@ def _execution_attempt_common(task_graph, package, admission, node, snapshot_rec
 
 def test_execution_attempt_lifecycle_is_bound_and_reconstructed_across_instances(tmp_path) -> None:
     database_path = tmp_path / "authority.sqlite3"
-    authority = PersistentTaskAuthority(
-        store=SqliteDurableStateStore(database_path=database_path)
-    )
+    authority = PersistentTaskAuthority(store=SqliteDurableStateStore(database_path=database_path))
     package, campaign, task_graph, admission, transition, explanation = _bundle()
     authority.write_research_decision_package(package)
     snapshot_receipt = _write_snapshot(
@@ -474,9 +470,7 @@ def test_execution_attempt_lifecycle_is_bound_and_reconstructed_across_instances
     )
     authority.write_execution_attempt(qualify, expected_revision=5)
 
-    restored = PersistentTaskAuthority(
-        store=SqliteDurableStateStore(database_path=database_path)
-    )
+    restored = PersistentTaskAuthority(store=SqliteDurableStateStore(database_path=database_path))
     history = restored.read_execution_attempt_history("attempt.r03.fixture")
     assert [item.stage for item in history] == [
         ExecutionLifecycleStage.PREPARED,

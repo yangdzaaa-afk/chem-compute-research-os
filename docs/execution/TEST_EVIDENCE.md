@@ -1,4 +1,11 @@
 # Test Evidence
+## TEST-0926 / TASK-0325 / 2026-10-27
+
+- RED：admitted TaskCenter admission 原先返回 `ready_to_dispatch`、`await_taskcenter_persistence_slice`，并声称持久 TaskCenter 未实现；源码已有 `PersistentTaskAuthority.write_task_center_admission()` 和跨进程 snapshot 读取。
+- GREEN：`tools/run_focused_tests.py packages/chem_compute_ops/tests/test_task_center_admission.py packages/chem_compute_ops/tests/test_persistent_task_authority.py packages/chem_compute_campaign/tests/test_dry_run_orchestration.py packages/chem_compute_campaign/tests/test_cli_dry_run_vertical_slice.py packages/chem_compute_core/tests/test_project_mcp_router.py -k 'task_center or persistent_authority or dry_run or readiness or sqlite_authority' -q --tb=short`：**57 passed, 181 deselected in 10.47s**。
+- 静态验证：Ruff check、Ruff format check、Python compile、`tools/verify_repo_contracts.py` 和 `git diff --check` 通过。
+- 限制：只验证内存 admission 与既有 SQLite authority 的解释边界；不自动写 authority、不执行调度/远端动作、真实计算、共享状态协调、科学资格、claim release 或生产晋升。
+
 ## TEST-0925 / TASK-0324 / 2026-10-27
 
 - RED：`ResearchPlanStore.read()` 原先只检查 JSON、`plan_id`、schema 和 receipt 身份，不验证已保存 payload 与 `plan_content_sha256` 或存储内容的绑定；修改普通计划字段后仍可读取。

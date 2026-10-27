@@ -1,4 +1,10 @@
 # OSS Reuse Ledger
+## OSS-0325 / TASK-0325 / 2026-10-27
+
+- 开源复用检查：检索 `task admission persistence pending state machine`, `workflow readiness before dispatch`, `durable task authority explanation`，并对比现有 TaskCenter pure builder、StateCenter explanation 和 `PersistentTaskAuthority`。问题是状态文字与已有内部持久能力不一致，不需要新的工作流引擎、队列或状态库。
+- 选择复用现有 Pydantic state explanation、固定 next-action 词典和 SQLite authority write/read；不采用新的调度框架或外部状态服务，因为本任务只修复 admission→persistence 的用户可见边界。无 legacy 代码复用、上游源码复制、新依赖或许可变化。
+- 验证：TEST-0926 的 TaskCenter/readiness/dry-run/persistent authority/MCP 回归、Ruff/format/compile、仓库契约和 diff check。剩余风险为自动持久化、调度接管、共享协调和生产运行。
+
 ## OSS-0324 / TASK-0324 / 2026-10-27
 
 - 开源复用检查：检索 `tamper evident persisted workflow plan`, `content hash redacted JSON`, `durable plan store integrity`，并对比现有 `ResearchPlanStore` 的 `plan_content_sha256`、脱敏器、原子替换和项目文件锁。缺口是存储内容没有独立摘要，不需要新的数据库、签名服务或工作流引擎。
