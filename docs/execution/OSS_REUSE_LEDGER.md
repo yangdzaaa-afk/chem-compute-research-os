@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+## OSS-0313 / TASK-0313 / 2026-10-27
+
+- 搜索：site:vasp.at wiki OUTCAR output files analysis pymatgen Vasprun existing；site:cclib.github.io Gaussian parse existing log ccopen data。读取官方 https://vasp.at/wiki/Vasprun.xml 与 https://cclib.github.io/methods.html，确认现有输出可直接供后处理，输出是否含某量取决于原计算；不是要求重算的理由，也不是凭文件名推断完整物理证据。
+- 选择：复用项目已有分类/路线目录、项目分析facade、cclib/pymatgen及固定科研图/报告/持久身份；补窄工程衔接。既有cclib1.8.1 BSD-3-Clause、pymatgen2026.5.4/pymatgen-core2026.7.16 MIT、Pydantic2.13.4 MIT由安装元数据核对，证据reuse-metadata.json。无新依赖、代码复制、NOTICE变更或legacy检查/导入。
+- 不采用新工作流框架或另写解析器：现有调用/安全/身份/图形链已能完成后处理，缺口仅默认路线与参数衔接。公开VASP上游样本来源https://raw.githubusercontent.com/materialsproject/pymatgen/v2025.6.14/tests/files/io/vasp/outputs/vasprun.xml.gz，仅外部既有验证数据，未新增源码fixture或冒充用户科研结果。TEST-0915记录实际源码/本地/远端/恢复/图报告证据。
+
 ## TASK-0312 / 2026-10-27 — 显式MSD拟合诊断
 
 - 检索/对比：`MDAnalysis MSD linear regime log log scipy linregress`; `SciPy linregress correlated residual assumptions`; `kinisi diffusion covariance`; `GROMACS v2025.4 calculateFitIndex int beginFit`。读取[MDAnalysis官方MSD](https://docs.mdanalysis.org/stable/documentation_pages/analysis/msd.html)、[SciPy公开回归接口](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.linregress.html)、[kinisi](https://kinisi-dev.github.io/kinisi/)及[上游2025.4源码](https://raw.githubusercontent.com/gromacs/gromacs/v2025.4/src/gromacs/trajectoryanalysis/modules/msd.cpp)。本机保存上游SHA dbb56eca9b607e522c37456f95e5cd2705d41f1684682b4813f65d5f27c26fce，只作行为核验，无复制源码。

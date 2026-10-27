@@ -1728,9 +1728,27 @@ def _classify_goal(user_goal_text: str) -> _GoalClassification:
             else (kind, system_class, properties)
             for kind, system_class, properties in matches
         ]
+    output_engines, output_analyses = _quantum_output_request(goal)
+    existing_quantum_output = bool(
+        output_engines is not None and not _new_quantum_run_requested(goal)
+    )
+    if existing_quantum_output:
+        matches.insert(
+            0,
+            ("quantum_output_analysis", "existing_quantum_output", ("calculation_output",)),
+        )
     kinds = {item[0] for item in matches}
     # Keep the more specific route; do not infer an unrelated extra calculation.
     suppressed: set[str] = set()
+    if (
+        existing_quantum_output
+        and "dos" in output_analyses
+        and not any(
+            _goal_has_term(goal, term)
+            for term in ("band", "bands", "electronic structure", "能带", "电子结构")
+        )
+    ):
+        suppressed.add("electronic_structure")
     if "charged_defect" in kinds:
         suppressed.update({"defect_stability", "thermochemistry"})
     if "defect_stability" in kinds:
@@ -1761,8 +1779,101 @@ def _classify_goal(user_goal_text: str) -> _GoalClassification:
             "system_class": system_class,
             "requested_task_kinds": [kind for kind, _, _ in matches],
             "requested_md_analysis_kinds": requested_md_analyses,
+            **(
+                {
+                    "requested_quantum_output_engines": output_engines,
+                    "requested_quantum_output_analyses": output_analyses,
+                }
+                if existing_quantum_output
+                else {}
+            ),
         },
         target_properties=properties,
+    )
+
+
+def _quantum_output_request(goal: str) -> tuple[list[str] | None, list[str]]:
+    """Recognize output inspection, without interpreting a path or choosing physics."""
+    engines = [
+        engine
+        for engine, terms in (
+            ("vasp", ("vasp", "outcar", "oszicar", "vasprun.xml", "doscar")),
+            ("gaussian", ("gaussian",)),
+        )
+        if any(_goal_has_term(goal, term) for term in terms)
+    ]
+    context = bool(engines) or any(
+        _goal_has_term(goal, term)
+        for term in ("quantum chemistry", "quantum calculation", "量化计算", "量子化学")
+    )
+    analysis = any(
+        _goal_has_term(goal, term)
+        for term in (
+            "analyze",
+            "analyse",
+            "analysis",
+            "plot",
+            "inspect",
+            "check",
+            "分析",
+            "解析",
+            "查看",
+            "检查",
+            "绘制",
+            "展示",
+            "看看",
+            "看一下",
+            "读取",
+            "绘图",
+        )
+    )
+    output = any(
+        _goal_has_term(goal, term)
+        for term in (
+            "output",
+            "outputs",
+            "log",
+            "logs",
+            "results",
+            "result",
+            "outcar",
+            "oszicar",
+            "vasprun.xml",
+            "doscar",
+            "输出",
+            "日志",
+            "结果",
+        )
+    )
+    observables = [
+        name
+        for name, terms in (
+            ("dos", ("dos", "pdos", "density of states", "态密度")),
+            ("convergence", ("convergence", "收敛")),
+        )
+        if any(_goal_has_term(goal, term) for term in terms)
+    ]
+    return (engines if context and analysis and (output or observables) else None), observables
+
+
+def _new_quantum_run_requested(goal: str) -> bool:
+    # A request to inspect output "without running again" remains postprocessing.
+    positive = re.sub(
+        r"\bwithout\s+(?:recalculating|running|submitting)\b[^,.;]*|"
+        r"\b(?:do not|don't|no need to)\s+(?:recalculate|calculate|run|submit)\b[^,.;]*|"
+        r"(?:不需要|不必|不要|无需|不再|不)\s*(?:重新|再次)?(?:计算|运行|提交)[^,\uff0c。;\uff1b]*",
+        "",
+        goal,
+    )
+    return bool(
+        re.search(
+            r"\b(?:calculate|recalculate|optimize|optimise|submit)\b|"
+            r"\b(?:run|start|launch)\s+(?:(?:a|new)\s+)*(?:vasp|gaussian|calculation)\b|"
+            r"(?:重新|再次|新建)\s*(?:进行)?\s*(?:计算|优化)|"
+            r"(?:运行|提交|启动|执行)\s*(?:新的?|一次)?\s*(?:vasp|gaussian|计算)|"
+            r"计算[^\uff0c。;\uff1b]*(?:并|然后)(?:分析|查看|绘制)",
+            positive,
+        )
     )
 
 
@@ -1813,6 +1924,36 @@ def _ambiguity_flags(classification: _GoalClassification) -> list[str]:
 
 def _route_specs_for_question(question: ResearchQuestionModel) -> list[dict[str, object]]:
     research_task_kind = question.target_system.get("research_task_kind")
+    if research_task_kind == "quantum_output_analysis":
+        requested_engines = question.target_system.get("requested_quantum_output_engines") or []
+        engine = question.target_system.get("quantum_output_engine") or (
+            requested_engines[0] if len(requested_engines) == 1 else None
+        )
+        if engine not in {"vasp", "gaussian"}:
+            return []
+        return [
+            _route_spec(
+                workflow_type=f"{engine}_existing_output_analysis",
+                modeling_assumptions=[
+                    "inspect explicitly located existing outputs; do not submit or restart a calculation",
+                    "parsed energies, structures and convergence observations do not establish scientific qualification",
+                ],
+                method_profile_candidates=[f"method.{engine}.output_analysis.v1"],
+                parameter_decision_candidates=[
+                    "parameter.analysis.output_source",
+                    "parameter.analysis.observable",
+                ],
+                required_capabilities=[f"capability.{engine}.output_parsing"],
+                required_tools=[f"tool-audit:{engine}-output-parser"],
+                required_authorizations=[],
+                expected_artifacts=[
+                    "source_bound_analysis",
+                    "scientific_figures",
+                    "analysis_report",
+                ],
+                expected_evidence_level="analysis_candidate",
+            )
+        ]
     if research_task_kind == "surface_adsorption":
         return [
             _route_spec(

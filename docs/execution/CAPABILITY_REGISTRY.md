@@ -1,5 +1,11 @@
 # Capability Registry
 
+## 已有量化输出的默认分析入口 / TASK-0313 / 2026-10-27
+
+既有capability.campaign.autonomous_project_tool_orchestration增加受限可用边界：中英文已有VASP/Gaussian输出查看，无需materials/原输入/新计算预算即可生成一次已有project analyze；自动保留输出位置、解析/DOS选择、模式及任务/运行身份，来源冲突、多引擎/多观察和独立科学目标不被部分执行。明确新计算继续原输入/资源门槛，不增加日常研究对象/审批中心。
+
+TEST-0915的真实公开VASP XML和既有Gaussian工程输出通过本地及实际SSH隔离副本收回、来源哈希/持久恢复、防重、固定科研图/报告。仅工程受限集成证据，保持candidate，不提升科学/通用量化/生产成熟度。独立HTML只保留结构原文，在线3D可查看；独立多输出分析/比较、科学参考态与更多物理量仍开放。
+
 ## MSD候选拟合与可视诊断 / TASK-0312 / 2026-10-27
 
 既有受限capability.md.gromacs_analysis现在可消费源文件绑定的md.msd.linear-fit-diagnostics.v1：完整原始区间至少3点数值拟合、显式单位/维数、实际选点/软件版本、候选cm²/s、残差与log-log科研图/中文报告/持久身份。原生2025.4 sub-ps拟合NaN不再被当作可用扩散数值，保留原文件并说明独立算法。直接工具契约要求显式单位、维数和区间，普通模式无新增研究/审批门槛。

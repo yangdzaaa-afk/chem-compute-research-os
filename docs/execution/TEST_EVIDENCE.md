@@ -1,5 +1,14 @@
 # Test Evidence
 
+## TEST-0915 / TASK-0313 / 2026-10-27
+
+- 父提交638057a3acb2366e81344a1ebdc2f66d1a9c8e7a独立git archive叠本批代码/文档增量，排除原9dirty；源码和命令绑定source-verification.json。首次分类RED26失败/3通过；新计算测试曾误要求越过缺材料检查，已改为实际材料需求。核心验证观察器曾误读嵌套调用的参数，已修测试自身；不把这些错误当产品缺陷。
+- focused runner：campaign整包、core既有/新量化入口与批量/恢复/daily/identity/Gaussian、ops计划存储/报告/说明，580 passed /12 deselected /273.80s。12项独立integration未选，不计通过，无缺库或服务失败。首次Ruff发现嵌套条件和中文标点，等价整理及转义后37通过；补中文“不重新计算”的识别后112通过/8.49s。最终触及Ruff/format/compile均0，仓库契约0。前后源码哈希分开保留，未重复无关整库验证。
+- 本地源码stdio科研入口4个独立进程：公开完整vasprun.xml 12685837bytes/SHA256 29c6c9abc4f35bda0140cf830002354c2603319eba65dbc107db4b249f5559ac，以及已归档Gaussian h2_thermo_41472.log 70068bytes/SHA256 daafa238ce033491766cb6ce9aef2867e559e8a43882a27041aada942c3125cc。无需steps/materials/资源预算，均完成单分析；新进程同请求返回相同分析身份，无重复执行。工作台2任务、DOS两通道各301点、Gaussian能量/几何判据共3图及1个结构。初次回放在分析全部成功后误读单数task_id/dos_curve，单独修最终验收脚本为实际task_ids/dos，不重做分析。
+- 实际远端烟测：yzw-cluster隔离quantum-existing-20261027-attempt-01中仅暂存上述2个副本（约12.8MB，30MB/每读60秒上限）；当前源码科研入口完成VASP/Gaussian只读定位、SCP收回、远端/本地SHA一致、解析，各以新进程恢复不重收。远端前后文件size/mtime/ctime相同，最终仅原2文件，0Slurm作业/0科学计算程序。remote-attempt-01/receipt.json保存命令、源版本、目标、预算、实际结果和停止条件；未碰其他任务或共享设置。
+- 浏览器实际验证任务筛选、DOS期刊坐标/双通道、Gaussian能量与几何判据图和在线3D结构；固定HTML字节相同loopback预览验证DOS及筛选，console无warning/error。报告SHA256 0f60bafa21c854dcd457da8a4576cf000af6071691c14a677039cf4bda1e2007。独立HTML未打包3D查看器，数据仍在，未将其记为交互结构通过。早期过期AX索引及summary角色选择失败已用新状态/真实按钮解决。
+- 全部实际证据 /Users/yangzhiwei/.cache/chem-compute/development-validation/20261027-quantum-existing-output/，含完整请求/回执、源码/依赖元数据、原始失败、日志、截图和导出报告。无项目MCP安装注册/同步、全局配置、新计算、科学/生产晋升或子agent；整体审计继续开放。
+
 ## TEST-0914 / TASK-0312 / 2026-10-27
 
 - 独立git archive父提交1062401006445d27e6dea43102ced4ca2a666cb3，叠本批owned及共享docs增量，排除9原dirty；pristine HEAD先运行新增领域测试确认缺模块RED。早期测试脚本语法错误与测试根未创建分别保留，不作为有效RED；实际回归RED在独立父源码记录。开发领域29GREEN、相关总92GREEN。

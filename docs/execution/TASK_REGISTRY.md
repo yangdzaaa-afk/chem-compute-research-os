@@ -1,5 +1,12 @@
 # Task Registry
 
+## TASK-0313 已有量化输出的默认科研分析入口
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0313 | 已有VASP/Gaussian输出识别、单分析参数/歧义边界、真实输出科研图报告和恢复 | codex | completed | L2_capability_slice | readiness/TASK-0313.md; archived execution design (external); TEST-0915 / INIT-0422; architecture/workflow/scientific/gate/OSS contracts; campaign AGENTS; officialVASP/cclib; RED/GREEN classifier/planner/schema, affected packages/static/contracts, actual archived source MCP/browser/report/restart; no new compute or MCP installation |
+
+
 ## TASK-0312 MSD拟合诊断、单位与科研图
 
 | Task ID | Title | Owner | Status | Level | Required reading / acceptance |

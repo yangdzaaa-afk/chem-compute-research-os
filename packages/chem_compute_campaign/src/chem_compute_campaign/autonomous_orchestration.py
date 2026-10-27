@@ -172,6 +172,12 @@ def build_autonomous_research_plan(
     )
     research_task_kind = str(question.target_system.get("research_task_kind") or "ambiguous")
     task_kinds = list(question.target_system.get("requested_task_kinds") or [research_task_kind])
+    quantum_output_analysis = research_task_kind == "quantum_output_analysis"
+    output_scope, output_missing = (
+        _quantum_existing_analysis_scope(request, question)
+        if quantum_output_analysis and not request.steps
+        else ({}, [])
+    )
     requested_md_observables = question.target_system.get("requested_md_analysis_kinds") or []
     multiple_md_observables = len(requested_md_observables) > 1
     md_observable_mismatch = bool(
@@ -185,8 +191,14 @@ def build_autonomous_research_plan(
         for candidate in _route_candidates_for_question(
             question,
             research_task_kind=task_kind,
-            composite=len(task_kinds) > 1 or multiple_md_observables or md_observable_mismatch,
+            composite=bool(
+                len(task_kinds) > 1
+                or multiple_md_observables
+                or md_observable_mismatch
+                or output_missing
+            ),
             md_analysis_kind=_scope_string(request.available_resources, "analysis_kind"),
+            quantum_output_engine=_scope_string(output_scope, "engine"),
         )
     ]
     if not candidate_methods:
@@ -208,10 +220,13 @@ def build_autonomous_research_plan(
         and _scope_string(request.available_resources, "analysis_source_path")
         else []
         if trajectory_analysis
+        else []
+        if quantum_output_analysis
         else _resolve_materials(request)
     )
-    if not resolved_materials:
+    if not resolved_materials and not quantum_output_analysis:
         needs_information.append("materials_or_structure_source")
+    needs_information.extend(output_missing)
     blockers: list[str] = []
     md_missing = (
         _md_scope_needs_information(request, resolved_materials)
@@ -243,9 +258,15 @@ def build_autonomous_research_plan(
     needs_information.extend(quantum_missing)
     steps = list(request.steps) or (
         []
-        if len(task_kinds) > 1 or md_missing or analysis_missing or quantum_missing
+        if len(task_kinds) > 1
+        or md_missing
+        or analysis_missing
+        or quantum_missing
+        or output_missing
         else _default_tool_steps(
-            request,
+            request.model_copy(update={"available_resources": output_scope})
+            if quantum_output_analysis
+            else request,
             research_task_kind=research_task_kind,
             plan_id=plan_id,
             materials=resolved_materials,
@@ -301,6 +322,7 @@ _EXECUTABLE_TASK_FAMILIES = frozenset(
         "ml_screening",
         "molecular_dynamics",
         "md_trajectory_analysis",
+        "quantum_output_analysis",
     }
 )
 
@@ -325,6 +347,7 @@ def _route_candidates_for_question(
     research_task_kind: str,
     composite: bool = False,
     md_analysis_kind: str | None = None,
+    quantum_output_engine: str | None = None,
 ) -> list[RouteCandidate]:
     if research_task_kind == "ambiguous":
         return []
@@ -334,6 +357,7 @@ def _route_candidates_for_question(
                 **question.target_system,
                 "research_task_kind": research_task_kind,
                 "md_analysis_kind": md_analysis_kind,
+                "quantum_output_engine": quantum_output_engine,
             }
         }
     )
@@ -349,6 +373,10 @@ def _route_candidates_for_question(
     }
     if md_analysis_kind in {"rdf", "energy", "msd"}:
         connected_routes["md_trajectory_analysis"] = f"gromacs_{md_analysis_kind}_analysis"
+    if quantum_output_engine in {"vasp", "gaussian"}:
+        connected_routes["quantum_output_analysis"] = (
+            f"{quantum_output_engine}_existing_output_analysis"
+        )
     candidates = []
     for spec in route_specs_for_question(routed_question):
         workflow_type = str(spec["workflow_type"])
@@ -367,6 +395,110 @@ def _route_candidates_for_question(
             )
         )
     return candidates
+
+
+_QUANTUM_OUTPUT_FIELDS = (
+    "project_root",
+    "task_id",
+    "engine",
+    "workdir",
+    "remote_workdir",
+    "backend",
+    "target",
+    "analysis_kind",
+    "log_path",
+    "gaussian_log_name",
+    "vasp_output_dir",
+    "artifact_names",
+    "parser",
+    "local_dir",
+    "resources",
+    "timeout_seconds",
+    "run_id",
+    "execution_mode",
+    "dos_projection",
+    "dos_elements",
+    "analyze_arguments",
+    "project_lease_path",
+    "lease_id",
+    "logical_task_id",
+    "authorization_ticket_path",
+)
+
+
+def _quantum_existing_analysis_scope(
+    request: AutonomousResearchRequest,
+    question: ResearchQuestionModel,
+) -> tuple[dict[str, Any], list[str]]:
+    """Resolve an existing-output view, leaving path/content checks to its facade."""
+    scope = deepcopy(request.available_resources)
+    missing: list[str] = []
+    nested = scope.get("analyze_arguments")
+    if nested is not None and not isinstance(nested, dict):
+        return scope, ["quantum_analyze_arguments_mapping_required"]
+    for key, value in (nested or {}).items():
+        if key in scope and key != "analyze_arguments" and scope[key] != value:
+            missing.append(f"quantum_analysis_argument_conflict:{key}")
+        elif key in _QUANTUM_OUTPUT_FIELDS:
+            scope[key] = deepcopy(value)
+    goal_engines = question.target_system.get("requested_quantum_output_engines") or []
+    if len(goal_engines) > 1:
+        missing.append("multiple_quantum_output_engines_required")
+    engine = _scope_string(scope, "engine")
+    if engine and goal_engines and engine not in goal_engines:
+        missing.append("quantum_output_engine_conflict")
+    engine = engine or (goal_engines[0] if len(goal_engines) == 1 else None)
+    if engine not in {"vasp", "gaussian"}:
+        missing.append("quantum_output_engine_required")
+        return scope, missing
+    scope["engine"] = engine
+    requested = question.target_system.get("requested_quantum_output_analyses") or []
+    if len(requested) > 1:
+        missing.append("multiple_quantum_output_analyses_required")
+    kind = _scope_string(scope, "analysis_kind")
+    if kind and requested and kind not in requested:
+        missing.append("quantum_requested_observable_conflicts_with_analysis_kind")
+    kind = kind or (
+        requested[0] if len(requested) == 1 else "log" if engine == "gaussian" else "output"
+    )
+    scope["analysis_kind"] = kind
+    if kind not in (
+        {"output", "convergence", "dos"} if engine == "vasp" else {"log", "output", "convergence"}
+    ):
+        missing.append(f"{engine}_output_analysis_kind_required")
+    if engine == "gaussian" and scope.get("parser") not in (None, "", "text_summary"):
+        missing.append("gaussian_log_parser_required")
+    backend = _scope_string(scope, "backend") or (
+        "remote" if scope.get("remote_workdir") else "local"
+    )
+    scope["backend"] = backend
+    if not _scope_string(scope, "project_root", "workspace_root"):
+        missing.append("project_root_required")
+    local_field = "vasp_output_dir" if engine == "vasp" else "log_path"
+    other_field = "log_path" if engine == "vasp" else "vasp_output_dir"
+    if scope.get(other_field) or (scope.get(local_field) and scope.get("remote_workdir")):
+        missing.append("quantum_output_source_scope_conflict")
+    if backend == "local":
+        if scope.get("remote_workdir"):
+            missing.append("quantum_output_source_scope_conflict")
+        if not _scope_string(scope, local_field):
+            missing.append(
+                "vasp_output_dir_required" if engine == "vasp" else "gaussian_log_path_required"
+            )
+    elif backend in {"remote", engine, f"{engine}-slurm", f"{engine}_slurm"}:
+        if scope.get(local_field):
+            missing.append("quantum_output_source_scope_conflict")
+        if not _scope_string(scope, "remote_workdir"):
+            missing.append("remote_workdir_required")
+        if not _scope_string(scope, "target", "cluster"):
+            missing.append("target_required")
+        if engine == "vasp" and not scope.get("artifact_names"):
+            missing.append("vasp_artifact_names_required_for_read_only_collection")
+        if engine == "gaussian" and not _scope_string(scope, "gaussian_log_name"):
+            missing.append("gaussian_log_name_required")
+    else:
+        missing.append(f"{engine}_output_backend_required")
+    return scope, missing
 
 
 _MD_ANALYSIS_FIELDS = (
@@ -805,6 +937,32 @@ def _default_tool_steps(
         "research-" + plan_id.rsplit(".", 1)[-1][:12]
     )
     project_root = _scope_string(scope, "project_root", "workspace_root")
+    if research_task_kind == "quantum_output_analysis":
+        arguments = {
+            key: deepcopy(scope[key])
+            for key in _QUANTUM_OUTPUT_FIELDS
+            if scope.get(key) is not None
+        }
+        arguments.update(
+            task_id=base_task_id,
+            project_root=project_root,
+            execute=request.execute_requested,
+            run_id=_scope_string(scope, "run_id")
+            or f"{base_task_id}-{plan_id.rsplit('.', 1)[-1][:12]}",
+        )
+        target = _scope_string(scope, "target", "cluster")
+        if target:
+            arguments["target"] = target
+        return [
+            AutonomousToolStep(
+                step_id="analyze",
+                tool_name="chem_compute_project_analyze",
+                arguments=arguments,
+                stage_kind="analyze",
+                terminal_statuses=["planned", "ok", "completed", "review", "blocked", "failed"],
+                result_requirements=["parsed_result_or_scientific_review"],
+            )
+        ]
     if research_task_kind == "md_trajectory_analysis":
         if _md_existing_analysis_needs_information(request):
             return []
