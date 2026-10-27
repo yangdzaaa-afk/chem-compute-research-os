@@ -1,5 +1,12 @@
 # Test Evidence
 
+## TEST-0919 / TASK-0317 / 2026-10-27
+
+- `node --test apps/research_workbench/tests/*.test.cjs`：**35 passed**。新增回归覆盖首屏源码不含 `sampleProjection`、初始/离线 `projection.json` 失败保持 unavailable、已有 `live/stale` 真实快照断连保留并标记 stale；报告损坏路径继续不替换为演示结果。
+- `node --check apps/research_workbench/app.js`：通过；`uv run python tools/verify_repo_contracts.py`：`[OK] repository contracts verified`。直接使用系统 Python 3.9 时因缺少 `tomllib` 失败，改用仓库现有 `uv` 的 Python 3.12 环境完成同一检查，未修改项目依赖。
+- Chrome loopback 回放 `http://127.0.0.1:8765/` 使用无 `projection.json` 的静态目录：可见“投影不可用”“等待真实投影”“暂时没有任务”“暂时没有结果”，图区域提示暂无图；详细回执为 `/Users/yangzhiwei/.cache/chem-compute/development-validation/20261027-workbench-failclosed-20261027/browser-replay.json`。
+- 仅验证展示 fail-closed 和旧快照 stale 工程边界，不证明科学资格、生产服务或全系统完成；无真实计算、远端写入、MCP安装注册或全局设置变化。
+
 ## TEST-0918 / TASK-0316 / 2026-10-27
 
 - 受限测试使用外部Python和独立源码入口：`tools/run_focused_tests.py` 对 VASP/ops/core 电子历史选择器为 **18 passed**；受影响包整包回归为 **937 passed, 5 skipped, 202 warnings**，5项仅因未配置PostgreSQL/Qdrant/MinIO/Redis隔离服务而跳过；Node前端为 **32 passed**；`tools/verify_repo_contracts.py`、本批相关Ruff、format、compile通过。

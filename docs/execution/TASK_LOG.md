@@ -1,5 +1,12 @@
 # Task Log
 
+## TASK-0317 / INIT-0426 / 2026-10-27 — 工作台真实投影连接前 fail-closed
+
+- 删除 `apps/research_workbench/app.js` 的内置 `sampleProjection`，首屏状态只使用空 `unavailable` 投影和固定 schema 常量；无真实 `projection.json` 时不显示演示任务、结构、数值或科研图。
+- 离线读取失败按已有真实状态分流：初次无真实数据保持 unavailable；已有 `live/stale` 快照保留原数据并标记 `stale`，数据源提示明确说明等待或无法读取真实投影。历史外部 `projection_state: demo` 仍可兼容读取，但产品不再生成 demo 初始状态。
+- TEST-0919：35项前端测试通过（含新增初始状态、离线失败和旧快照断连回归）；`node --check apps/research_workbench/app.js` 与 `uv run python tools/verify_repo_contracts.py` 通过；Chrome loopback回放证据 `/Users/yangzhiwei/.cache/chem-compute/development-validation/20261027-workbench-failclosed-20261027/browser-replay.json` 显示 unavailable、0任务、无结果和无图。
+- 本批不改变投影/报告 schema、项目 EventSource、科学默认、授权边界、远端动作或依赖；无新计算、无远端写入、无MCP安装注册、无科学/生产晋升。执行设计已归档到外部证据目录并删除仓库副本；原有9项dirty与`.chem-compute/`保留。
+
 ## TASK-0316 / INIT-0425 / 2026-10-27 — VASP电子自洽过程来源绑定与科研图
 
 - 完成受限电子历史切片：复用可选 `pymatgen.Oszicar.electronic_steps`，保留原始电子步 `N`、`E`、带符号 `dE`/`d eps`、`ncg`、`rms`、`rms(c)`、循环边界、源SHA-256、上游版本和解析版本；输入限8 MB、100000条记录，缺库/压缩/坏格式/容量超限明确不可用，离子OSZICAR解析继续可用。

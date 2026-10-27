@@ -136,7 +136,7 @@ const WorkbenchTaskScope = (() => {
   }
 
   function unavailableProjection(previous, fallback) {
-    const canRetain = previous && !["demo", "unavailable", "unspecified"].includes(previous.projection_state);
+    const canRetain = previous && ["live", "stale"].includes(previous.projection_state);
     return canRetain ? { ...previous, stale: true, stale_reason: "暂时无法读取最新数据；保留上次结果，请核对更新时间。" } : fallback;
   }
 

@@ -1,5 +1,9 @@
 # Capability Registry
 
+## 工作台真实投影连接前 fail-closed / TASK-0317 / 2026-10-27
+
+`capability.ops.workbench_result_projection` 增加首屏和读取失败的诚实边界：产品代码不再生成内置科研 demo；没有真实 `projection.json` 时只显示 `unavailable` 空状态，已有 `live/stale` 快照读取失败时保留旧数据并标记 `stale`。历史外部 `projection_state: demo` 只作为兼容标签。TEST-0919 的35项前端、语法/契约检查和Chrome loopback回放通过，能力保持 `candidate`，不提升科学资格或生产晋升。
+
 ## VASP电子自洽历史观察 / TASK-0316 / 2026-10-27
 
 既有 `capability.vasp.output_analysis` 与工作台/报告增加受限电子历史观察边界：复用 `pymatgen.Oszicar.electronic_steps`，按循环保留原始 `N/E/dE/d eps`、源SHA-256、上游和解析版本；固定两图在首个离子汇总前即可更新，最近8循环/每循环末128条，断段和清空规则明确。输出分析契约升级为 `chem.compute.vasp.output.v2`，离子历史兼容保留。

@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+## OSS-0317 / TASK-0317 / 2026-10-27
+
+- 开源复用检查：检索 `native browser DOM empty state`, `EventSource reconnect stale snapshot`, 以及当前工作台 `projection_state`/报告实现；对比现有工作台状态与浏览器原生渲染能力。该任务只修正状态初始化和失败分流，不新增解析器、绘图库、服务框架或依赖。
+- 选择复用当前 `chem_compute_ops` 投影 schema、`WorkbenchTaskScope.unavailableProjection`、原生 `fetch`/`EventSource` 和现有测试/报告链；不采用新的前端框架、状态库或外部断线库，因为会重复现有边界并扩大依赖面。无legacy代码复用、无上游源码复制、无依赖/锁文件/许可变更。
+- owner：`apps/research_workbench`；验证：TEST-0919 前端回归、Node语法、仓库契约和Chrome loopback。剩余风险为真实服务/多用户生产可用性与科学资格仍未验证。
+
 ## OSS-0316 / TASK-0316 / 2026-10-27
 
 - 检索并核对官方 [VASP OSZICAR](https://vasp.at/wiki/OSZICAR) 与 [pymatgen VASP API](https://pymatgen.org/pymatgen.io.vasp.html)：`E` 为电子步自由能，`dE`/`d eps` 为电子步变化；电子循环由 `pymatgen.Oszicar.electronic_steps` 按循环分组。选择现有可选解析接口作为适配边界，不复制上游解析器、不另建化学解析器或第二套图形/报告系统。

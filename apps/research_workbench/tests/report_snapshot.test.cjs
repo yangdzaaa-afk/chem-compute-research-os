@@ -12,7 +12,7 @@ function openSnapshot(text) {
   const state = { projection: { workspace_id: "demo" } };
   let rendered;
   const context = vm.createContext({
-    state, emptyProjection: empty, sampleProjection: { schema_version: "test-schema" },
+    state, emptyProjection: empty, PROJECTION_SCHEMA_VERSION: "test-schema",
     byId: () => ({ textContent: text }),
     render: () => { rendered = state.projection; },
     fetch: () => { throw new Error("Snapshot must not fetch"); },

@@ -18,7 +18,7 @@ function harness() {
     addEventListener(name, callback) { this.listeners[name] = callback; }
   }
   const context = vm.createContext({
-    state, emptyProjection: empty, sampleProjection: { schema_version: "test" },
+    state, emptyProjection: empty, PROJECTION_SCHEMA_VERSION: "test",
     WorkbenchTaskScope: scope, EventSource: Events, URL,
     window: { location: { href: "http://localhost/" }, history: { replaceState() {} } },
     escapeHtml: text => String(text),
@@ -46,6 +46,35 @@ test("late first-project response cannot replace second-project data or attach i
   assert.equal(h.streams.length, 1);
   assert.equal(h.streams[0].url, "./events?project=second");
   assert.equal(h.rendered.some(item => item.title === "A"), false);
+});
+
+test("initial workbench source has no embedded scientific projection", () => {
+  assert.doesNotMatch(source, /const sampleProjection\s*=/);
+  assert.match(source, /projection:\s*emptyProjection/);
+  assert.match(source, /view:\s*emptyProjection/);
+  assert.doesNotMatch(source, /示例数据（尚未连接投影）/);
+});
+
+test("offline projection failure starts unavailable instead of preserving an empty placeholder", async () => {
+  const h = harness();
+  const loading = h.context.loadProjection({ serviceMode: false, projectId: null });
+  h.requests[0].finish({}, false);
+  await loading;
+  assert.equal(h.state.projection.projection_state, "unavailable");
+  assert.equal(h.state.projection.tasks.length, 0);
+  assert.match(h.state.dataSource, /无法读取真实投影|等待真实投影/);
+});
+
+test("offline projection failure preserves a real snapshot and marks it stale", async () => {
+  const h = harness();
+  h.state.projection = h.payload("real snapshot");
+  const loading = h.context.loadProjection({ serviceMode: false, projectId: null });
+  h.requests[0].finish({}, false);
+  await loading;
+  assert.equal(h.state.projection.title, "real snapshot");
+  assert.equal(h.state.projection.stale, true);
+  assert.match(h.state.projection.stale_reason, /保留上次结果/);
+  assert.match(h.state.dataSource, /无法读取真实投影/);
 });
 
 test("switch clears prior data; unreadable second project cannot retain first even with identical workspace IDs", async () => {

@@ -1,106 +1,4 @@
-const sampleProjection = {
-  schema_version: "chem_compute.ops.research_workbench.v1",
-  workspace_id: "workspace.tea-exploration",
-  title: "茶展催化反应路径",
-  updated_at: "刚刚收到局部结果",
-  projection_state: "demo",
-  stale: false,
-  qualification_ceiling: "demo_only",
-  blockers: [],
-  warnings: ["当前显示的是内置演示数据，不是计算结果。"],
-  next_actions: ["启动本地工作台服务并提供 projection.json 后再查看真实投影。"],
-  evidence_refs: [],
-  authoritative_refs: [],
-  tasks: [
-    { task_id: "task.path", title: "自由能路径筛选", status: "running", completed: 2, total: 8, needs_attention: false,
-      stages: [{ stage_id: "stage.structure", label: "结构准备", status: "completed", completed: 8, total: 8 },
-        { stage_id: "stage.optimize", label: "几何优化", status: "running", completed: 2, total: 8 },
-        { stage_id: "stage.analysis", label: "结果整理", status: "pending", completed: 0, total: 1 }] },
-    { task_id: "task.experiment", title: "实验与计算对照", status: "waiting", completed: 1, total: 3, needs_attention: true,
-      stages: [{ stage_id: "stage.import", label: "表征数据整理", status: "waiting", completed: 1, total: 3 }] }
-  ],
-  structures: [{ structure_id: "structure.a", label: "A* · 起始态", format: "xyz", data: "3\nA*\nC 0 0 0\nO 1.25 0 0\nH 1.85 0.75 0" }],
-  energy_path: [
-    { point_id: "state.a", label: "A*", order: 0, energy: -10.2, relative_energy: 0, energy_kind: "free_energy", unit: "eV", status: "qualified", structure_ref: { ref_id: "structure.a", ref_type: "structure" }, calculation_ref: { ref_id: "calc.a", ref_type: "calculation" } },
-    { point_id: "state.b", label: "B*", order: 1, energy: -9.8, relative_energy: 0.4, energy_kind: "free_energy", unit: "eV", status: "preliminary", calculation_ref: { ref_id: "calc.b", ref_type: "calculation" } },
-    { point_id: "state.c", label: "C*", order: 2, energy: null, relative_energy: null, energy_kind: "free_energy", unit: "eV", status: "pending", calculation_ref: { ref_id: "calc.c", ref_type: "calculation" } }
-  ],
-  energy_series: [
-    { series_id: "bare", label: "TiOₓ", color: "#2856a3", points: [
-      { point_id: "bare.a", label: "A*", order: 0, relative_energy: 0, status: "qualified", structure_ref: { ref_id: "structure.a", ref_type: "structure" }, calculation_ref: { ref_id: "calc.a", ref_type: "calculation" } },
-      { point_id: "bare.b", label: "B*", order: 1, relative_energy: -1.25, status: "preliminary" },
-      { point_id: "bare.c", label: "C*", order: 2, relative_energy: null, status: "pending" },
-    ] },
-    { series_id: "decorated", label: "adFe–TiOₓ", color: "#ed4b9b", points: [
-      { point_id: "decorated.a", label: "A*", order: 0, relative_energy: 0, status: "qualified" },
-      { point_id: "decorated.b", label: "B*", order: 1, relative_energy: -1.55, status: "preliminary" },
-      { point_id: "decorated.c", label: "C*", order: 2, relative_energy: null, status: "pending" },
-    ] },
-  ],
-  figures: [
-    { figure_id: "demo.adsorption", figure_type: "adsorption_energy", chart_type: "bar", title: "不同铜晶面的吸附能比较", x_axis_label: "铜晶面", y_axis_label: "吸附能", y_axis_unit: "eV", data_note: "演示数据，仅用于展示图形样式；不是论文数据或计算结果。", series: [
-      { series_id: "furfural", label: "糠醛吸附", color: "#2856a3", points: [
-        { point_id: "ads-211", x: "Cu(211)", y: -0.84, status: "illustrative" },
-        { point_id: "ads-110", x: "Cu(110)", y: -0.62, status: "illustrative" },
-        { point_id: "ads-100", x: "Cu(100)", y: -0.71, status: "illustrative" },
-        { point_id: "ads-111", x: "Cu(111)", y: -0.53, status: "illustrative" },
-      ] },
-    ] },
-    { figure_id: "demo.activation-barrier", figure_type: "activation_barrier", chart_type: "bar", title: "不同铜晶面上的反应能垒", x_axis_label: "基元反应", y_axis_label: "活化能垒", y_axis_unit: "eV", data_note: "演示数据，仅用于展示图形样式；不是论文数据或计算结果。", series: [
-      { series_id: "cu211", label: "Cu(211)", color: "#2856a3", points: [
-        { point_id: "barrier-211-a", x: "FCHO* → FCHOH*", y: 0.62, status: "illustrative" },
-        { point_id: "barrier-211-b", x: "FCH₂O* → FCH₂OH*", y: 0.91, status: "illustrative" },
-      ] },
-      { series_id: "cu111", label: "Cu(111)", color: "#b24d36", points: [
-        { point_id: "barrier-111-a", x: "FCHO* → FCHOH*", y: 0.78, status: "illustrative" },
-        { point_id: "barrier-111-b", x: "FCH₂O* → FCH₂OH*", y: 1.14, status: "illustrative" },
-      ] },
-      { series_id: "cu100", label: "Cu(100)", color: "#43836b", points: [
-        { point_id: "barrier-100-a", x: "FCHO* → FCHOH*", y: 0.55, status: "illustrative" },
-        { point_id: "barrier-100-b", x: "FCH₂O* → FCH₂OH*", y: 0.83, status: "illustrative" },
-      ] },
-    ] },
-    { figure_id: "demo.rdf", figure_type: "rdf", chart_type: "line", title: "径向分布函数", x_axis_label: "距离 r", x_axis_unit: "nm", y_axis_label: "径向分布函数 g(r)", data_note: "演示数据，仅用于展示图形样式；不是论文数据或轨迹分析结果。", series: [
-      { series_id: "rdf-oo", label: "O–O", color: "#2856a3", points: [
-        { point_id: "oo-0", x: 0.2, y: 0.0, status: "illustrative" }, { point_id: "oo-1", x: 0.3, y: 0.4, status: "illustrative" }, { point_id: "oo-2", x: 0.4, y: 3.8, status: "illustrative" }, { point_id: "oo-3", x: 0.5, y: 1.8, status: "illustrative" }, { point_id: "oo-4", x: 0.7, y: 1.0, status: "illustrative" }, { point_id: "oo-5", x: 1.0, y: 1.0, status: "illustrative" },
-      ] },
-      { series_id: "rdf-oh", label: "O–H", color: "#b24d36", points: [
-        { point_id: "oh-0", x: 0.2, y: 0.0, status: "illustrative" }, { point_id: "oh-1", x: 0.3, y: 0.8, status: "illustrative" }, { point_id: "oh-2", x: 0.4, y: 2.7, status: "illustrative" }, { point_id: "oh-3", x: 0.5, y: 1.4, status: "illustrative" }, { point_id: "oh-4", x: 0.7, y: 1.0, status: "illustrative" }, { point_id: "oh-5", x: 1.0, y: 1.0, status: "illustrative" },
-      ] },
-      { series_id: "rdf-ok", label: "O–K", color: "#43836b", points: [
-        { point_id: "ok-0", x: 0.2, y: 0.0, status: "illustrative" }, { point_id: "ok-1", x: 0.3, y: 0.2, status: "illustrative" }, { point_id: "ok-2", x: 0.4, y: 0.7, status: "illustrative" }, { point_id: "ok-3", x: 0.5, y: 1.5, status: "illustrative" }, { point_id: "ok-4", x: 0.7, y: 1.1, status: "illustrative" }, { point_id: "ok-5", x: 1.0, y: 1.0, status: "illustrative" },
-      ] },
-    ] },
-    { figure_id: "demo.coordination-distance", figure_type: "coordination_number", chart_type: "line", title: "配位数随距离的累积变化", x_axis_label: "距离 r", x_axis_unit: "nm", y_axis_label: "配位数 N(r)", data_note: "演示数据，仅用于展示图形样式；配位数曲线应由相应 MD 分析结果提供。", series: [
-      { series_id: "cn-low", label: "低盐", color: "#2856a3", points: [
-        { point_id: "cnl-0", x: 0.2, y: 0.0, status: "illustrative" }, { point_id: "cnl-1", x: 0.35, y: 0.2, status: "illustrative" }, { point_id: "cnl-2", x: 0.5, y: 1.1, status: "illustrative" }, { point_id: "cnl-3", x: 0.65, y: 1.8, status: "illustrative" }, { point_id: "cnl-4", x: 0.8, y: 2.0, status: "illustrative" },
-      ] },
-      { series_id: "cn-high", label: "高盐", color: "#d28a36", points: [
-        { point_id: "cnh-0", x: 0.2, y: 0.0, status: "illustrative" }, { point_id: "cnh-1", x: 0.35, y: 0.3, status: "illustrative" }, { point_id: "cnh-2", x: 0.5, y: 1.6, status: "illustrative" }, { point_id: "cnh-3", x: 0.65, y: 2.8, status: "illustrative" }, { point_id: "cnh-4", x: 0.8, y: 3.1, status: "illustrative" },
-      ] },
-    ] },
-    { figure_id: "demo.coordination-concentration", figure_type: "concentration_trend", chart_type: "line", title: "配位数随电解质浓度的变化", x_axis_label: "K₂CO₃ 浓度", x_axis_unit: "mol L⁻¹", y_axis_label: "配位数（无量纲）", data_note: "演示数据，仅用于展示图形样式；不是论文数据或计算结果。", series: [
-      { series_id: "cn-vs-c", label: "K⁺ 水合配位数", color: "#2856a3", points: [
-        { point_id: "cnc-0", x: 0, y: 1.8, status: "illustrative" }, { point_id: "cnc-1", x: 1, y: 1.6, status: "illustrative" }, { point_id: "cnc-2", x: 2, y: 1.4, status: "illustrative" }, { point_id: "cnc-3", x: 3, y: 1.2, status: "illustrative" }, { point_id: "cnc-4", x: 4, y: 1.0, status: "illustrative" },
-      ] },
-    ] },
-    { figure_id: "demo.hydrogen-bond-concentration", figure_type: "concentration_trend", chart_type: "line", title: "氢键数量随电解质浓度的变化", x_axis_label: "K₂CO₃ 浓度", x_axis_unit: "mol L⁻¹", y_axis_label: "氢键数量", y_axis_unit: "个", data_note: "演示数据，仅用于展示图形样式；不是论文数据或计算结果。", series: [
-      { series_id: "hydrogen-bonds", label: "统计氢键", color: "#b24d36", points: [
-        { point_id: "hbc-0", x: 0, y: 232, status: "illustrative" }, { point_id: "hbc-1", x: 1, y: 224, status: "illustrative" }, { point_id: "hbc-2", x: 2, y: 211, status: "illustrative" }, { point_id: "hbc-3", x: 3, y: 190, status: "illustrative" }, { point_id: "hbc-4", x: 4, y: 172, status: "illustrative" },
-      ] },
-    ] },
-  ],
-  raw_results: [
-    { result_id: "result.a", label: "A* 总自由能", type: "free_energy", status: "qualified", value: "0.00 eV", source: "calc.a" },
-    { result_id: "result.b", label: "B* 总自由能", type: "free_energy", status: "preliminary", value: "0.40 eV", source: "calc.b" }
-  ]
-};
-
-sampleProjection.energy_path.forEach(point => { point.task_ids = ["task.path"]; });
-sampleProjection.energy_series.forEach(series => { series.task_ids = ["task.path"]; });
-sampleProjection.structures.forEach(structure => { structure.task_ids = ["task.path"]; });
-sampleProjection.raw_results.forEach(result => { result.task_ids = ["task.path"]; });
-sampleProjection.figures.forEach(figure => { figure.task_ids = ["task.experiment"]; });
+const PROJECTION_SCHEMA_VERSION = "chem_compute.ops.research_workbench.v1";
 
 const statusLabels = {
   ok: "已返回",
@@ -108,33 +6,14 @@ const statusLabels = {
   qualified: "已通过检查", running: "进行中", waiting: "等待输入", submitted: "已提交",
   collected: "已收回", planned: "已规划", blocked: "受阻", review: "需复核", unknown: "状态未知",
 };
-const state = {
-  projection: sampleProjection,
-  selectedTask: null,
-  resultVersion: "current",
-  selectedStructure: null,
-  structureFollowLatest: true,
-  expandedTasks: new Set(),
-  view: sampleProjection,
-  structureSignature: null,
-  structureViewer: null,
-  loadSequence: 0,
-  dataSource: "示例数据（尚未连接投影）",
-  serviceMode: false,
-  projectId: null,
-  projects: [],
-  projectStream: null,
-  catalogSequence: 0,
-};
-
 const emptyProjection = {
-  schema_version: sampleProjection.schema_version,
+  schema_version: PROJECTION_SCHEMA_VERSION,
   workspace_id: "workspace.unavailable",
   title: "科研工作区",
-  updated_at: "等待投影",
+  updated_at: "等待真实投影",
   projection_state: "unavailable",
-  stale: true,
-  stale_reason: "投影文件不存在或无法通过 schema 校验。",
+  stale: false,
+  stale_reason: "尚未读取真实投影；没有可展示的科研数据。",
   qualification_ceiling: "not_qualified",
   blockers: ["workbench_projection_unavailable"],
   warnings: [],
@@ -142,6 +21,25 @@ const emptyProjection = {
   evidence_refs: [],
   authoritative_refs: [],
   tasks: [], structures: [], energy_path: [], energy_series: [], figures: [], raw_results: [],
+};
+
+const state = {
+  projection: emptyProjection,
+  selectedTask: null,
+  resultVersion: "current",
+  selectedStructure: null,
+  structureFollowLatest: true,
+  expandedTasks: new Set(),
+  view: emptyProjection,
+  structureSignature: null,
+  structureViewer: null,
+  loadSequence: 0,
+  dataSource: "等待真实投影",
+  serviceMode: false,
+  projectId: null,
+  projects: [],
+  projectStream: null,
+  catalogSequence: 0,
 };
 
 function byId(id) { return document.getElementById(id); }
@@ -744,7 +642,7 @@ async function loadProjection({ serviceMode = state.serviceMode, projectId = sta
     const response = await fetch(projectEndpoint("projection.json", projectId), { cache: "no-store" });
     if (!response.ok) throw new Error(`projection.json: ${response.status}`);
     const projection = await response.json();
-    if (projection?.schema_version !== sampleProjection.schema_version) throw new Error("unsupported projection schema");
+    if (projection?.schema_version !== PROJECTION_SCHEMA_VERSION) throw new Error("unsupported projection schema");
     if (sequence !== state.loadSequence || projectId !== state.projectId) return;
     Object.assign(state, WorkbenchTaskScope.reconcileSelection(state, projection));
     state.projection = projection;
@@ -757,7 +655,9 @@ async function loadProjection({ serviceMode = state.serviceMode, projectId = sta
       state.dataSource = "暂时无法读取最新投影，等待重新连接";
       state.serviceMode = true;
     } else {
-      console.info("Using embedded workbench fixture", error.message);
+      state.projection = WorkbenchTaskScope.unavailableProjection(state.projection, emptyProjection);
+      state.dataSource = state.projection.stale ? "无法读取真实投影，保留上次结果" : "等待真实投影";
+      state.serviceMode = false;
     }
   }
   render();
@@ -771,7 +671,7 @@ async function connectWorkbench() {
     state.projection = emptyProjection;
     try {
       const report = JSON.parse(reportElement.textContent);
-      if (report?.manifest?.schema_version !== "chem_compute.ops.workbench_report.v1" || report?.projection?.schema_version !== sampleProjection.schema_version) throw new Error("unsupported report schema");
+      if (report?.manifest?.schema_version !== "chem_compute.ops.workbench_report.v1" || report?.projection?.schema_version !== PROJECTION_SCHEMA_VERSION) throw new Error("unsupported report schema");
       if (!["tasks", "figures", "structures", "energy_path", "energy_series", "raw_results"].every(key => Array.isArray(report.projection[key])) || typeof report.projection.workspace_id !== "string" || typeof report.projection.title !== "string") throw new Error("incomplete report projection");
       state.projection = report.projection;
       state.dataSource = "内嵌结果快照 · 不接收后续更新";

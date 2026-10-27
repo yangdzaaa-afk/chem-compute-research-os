@@ -1,5 +1,11 @@
 # PR Ledger
 
+## INIT-0426 / TASK-0317 / 2026-10-27
+
+| id | scope | validation | limits |
+|---|---|---|---|
+| INIT-0426 | 工作台真实投影连接前 fail-closed；移除内置科研演示状态，初次不可用与真实旧快照 stale 分流 | TEST-0919：35项前端测试、Node语法、`uv run python tools/verify_repo_contracts.py`；Chrome loopback无投影回放为 unavailable/0任务/无结果/无图 | 不变更投影/报告 schema、EventSource、科学默认或授权；无计算、远端写入、MCP安装注册、科学/生产晋升；原9dirty与`.chem-compute/`不入提交 |
+
 ## INIT-0425 / TASK-0316 / 2026-10-27
 
 | id | scope | validation | limits |

@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0317 工作台真实投影连接前 fail-closed
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0317 | 移除工作台首屏内置演示投影；初次无真实投影显示 unavailable，真实旧快照断连保留并标 stale | codex | completed | L2_capability_slice | readiness/TASK-0317.md; archived execution design outside source (TASK-0317_EXECUTION_DESIGN.completed.md, SHA256 in TEST-0919); TEST-0919 / INIT-0426; architecture/data/workbench/report/OSS contracts; frontend tests, syntax/contracts, minimal no-service browser replay; no remote action, new dependency, MCP installation, schema or scientific-default change |
+
 ## TASK-0316 电子自洽过程科研图
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

@@ -109,11 +109,14 @@ VASP、Gaussian 和 GROMACS 曲线解析现绑定实际读取的文件字节。�
 
 The service binds to `127.0.0.1`, validates the projection schema, serves
 `/health`, `/projection.json`, `/report.html`, and `/events`, and never runs an engine or writes
-authoritative task state. The page can still be opened directly for the embedded
-fixture, but that view is explicitly labelled as demonstration data. The page
-uses Plotly.js for scientific charts and 3Dmol.js for the structure viewer; the
-application code owns only the workbench state, task aggregation, and links
-between result points and source structures.
+authoritative task state. The page can be opened directly, but it waits for a
+real projection and shows an unavailable state when none is present; it never
+creates illustrative tasks, structures, values, or figures. Historical
+projections may still declare `projection_state: "demo"`, which remains a
+compatibility label rather than a product fallback. The page uses Plotly.js
+for scientific charts and 3Dmol.js for the structure viewer; the application
+code owns only the workbench state, task aggregation, and links between result
+points and source structures.
 
 The page first checks the local service and then tries an optional
 `projection.json` beside `index.html` using the
