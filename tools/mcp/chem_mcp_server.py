@@ -2854,6 +2854,44 @@ def compute_router_tools() -> list[ToolSpec]:
             },
         ),
         ToolSpec(
+            name="chem_compute_research_replan",
+            description=(
+                "Validate answers to a saved clarification plan and persist a new read-only "
+                "plan with parent lineage. Answers are bound to request_id and answer_type; "
+                "the parent is never overwritten, project tools are never called, and execute "
+                "is not supported by this entry. Scientific decisions, authorization and "
+                "dispatch remain separate gates."
+            ),
+            input_schema=object_schema(
+                {
+                    "project_root": {"type": "string", "minLength": 1},
+                    "parent_plan_id": {"type": "string", "minLength": 1},
+                    "answers": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "request_id": {"type": "string", "minLength": 1},
+                                "value": {},
+                            },
+                            "required": ["request_id", "value"],
+                            "additionalProperties": False,
+                        },
+                    },
+                    "execute": {"type": "boolean"},
+                },
+                required=["project_root", "parent_plan_id", "answers"],
+            ),
+            handler=chem_compute_research_replan,
+            annotations={
+                "title": "Replan from clarification answers",
+                "readOnlyHint": False,
+                "destructiveHint": False,
+                "idempotentHint": True,
+                "openWorldHint": False,
+            },
+        ),
+        ToolSpec(
             name="chem_compute_text_input_hygiene",
             description=(
                 "Scan or normalize current-workdir computational text inputs for LF, UTF-8 BOM, "
@@ -11080,6 +11118,60 @@ def chem_compute_research_orchestrate(arguments: JsonDict) -> JsonDict:
         "plan_persistence": persistence,
         "side_effects_executed": False,
     }
+
+
+def chem_compute_research_replan(arguments: JsonDict) -> JsonDict:
+    """Safely replan a saved information-gap plan without dispatching tools."""
+
+    from chem_compute_campaign.autonomous_orchestration import (
+        AutonomousResearchPlan,
+        replan_autonomous_research,
+    )
+    from chem_compute_ops.research_plan_store import ResearchPlanStore
+
+    try:
+        project_root = _research_project_root(arguments)
+        parent_plan_id = str(arguments.get("parent_plan_id") or "")
+        if not parent_plan_id:
+            raise ValueError("research_plan_parent_identity_missing")
+        if arguments.get("execute") is True:
+            return _research_blocked("clarification_replan_execution_not_supported")
+        raw_answers = arguments.get("answers")
+        if not isinstance(raw_answers, list):
+            raise ValueError("clarification_answers_must_be_a_list")
+        store = ResearchPlanStore(project_root)
+        with store.execution_lock(parent_plan_id):
+            parent_record = store.read(parent_plan_id)
+            if parent_record is None:
+                return _research_blocked("research_plan_missing")
+            parent_payload = _research_plan_view(parent_record)
+            parent = AutonomousResearchPlan.model_validate(parent_payload)
+            child = replan_autonomous_research(parent, raw_answers)
+            child_payload = child.model_dump(mode="json")
+            _research_validate_step_scope(child.steps, project_root)
+            store.write(child_payload)
+            saved = store.read(child.plan_id)
+            if saved is None:
+                raise ValueError("research_replan_persistence_missing")
+            saved_payload = _research_plan_view(saved)
+            return {
+                **_research_nonexecution_metadata(saved_payload, execute_requested=False),
+                "status": ("needs_information" if child.needs_information else "planned"),
+                "plan": saved_payload,
+                "parent_plan_id": parent.plan_id,
+                "information_requests": list(child.needs_information),
+                "clarification_requests": list(saved_payload.get("clarification_requests") or []),
+                "plan_persistence": {"status": "saved", "recoverable": True},
+                "side_effects_executed": False,
+            }
+    except (ValueError, TypeError, OSError) as exc:
+        return {
+            **_research_blocked(
+                str(exc) if isinstance(exc, ValueError) else "research_replan_failed"
+            ),
+            "plan_persistence": _research_persistence_error(exc),
+            "side_effects_executed": False,
+        }
 
 
 def chem_compute_research_list_plans(arguments: JsonDict) -> JsonDict:

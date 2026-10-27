@@ -5,9 +5,11 @@ from chem_compute_campaign.autonomous_orchestration import (
     AutonomousResearchPlan,
     AutonomousResearchRequest,
     AutonomousToolStep,
+    ResearchClarificationAnswer,
     build_autonomous_research_plan,
     continue_autonomous_research,
     orchestrate_autonomous_research,
+    replan_autonomous_research,
 )
 
 
@@ -19,6 +21,61 @@ def _request(*steps: AutonomousToolStep) -> AutonomousResearchRequest:
         available_resources={"cluster": "test-cluster", "partition": "short", "max_cpus": 8},
         steps=list(steps),
     )
+
+
+def test_replan_binds_answers_and_preserves_parent_identity() -> None:
+    parent = build_autonomous_research_plan(
+        AutonomousResearchRequest(
+            research_question="Calculate adsorption energy on a Cu surface",
+            available_resources={"cluster": "test-cluster"},
+        )
+    )
+    answer = ResearchClarificationAnswer(
+        request_id="clarification.materials_or_structure_source",
+        value=["structures/cu.vasp"],
+    )
+
+    child = replan_autonomous_research(parent, [answer])
+    repeated = replan_autonomous_research(parent, [answer])
+
+    assert child.plan_id == repeated.plan_id
+    assert child.parent_plan_id == parent.plan_id
+    assert child.replan_source == "clarification_answers"
+    assert child.clarification_answer_digest == repeated.clarification_answer_digest
+    assert child.resource_scope == parent.resource_scope
+    assert parent.parent_plan_id is None
+    assert parent.clarification_requests[0].request_id == answer.request_id
+    assert child.steps == []
+
+
+@pytest.mark.parametrize(
+    ("answers", "message"),
+    [
+        ([{"request_id": "clarification.unknown", "value": "x"}], "unknown"),
+        (
+            [
+                {"request_id": "clarification.materials_or_structure_source", "value": "x"},
+                {"request_id": "clarification.materials_or_structure_source", "value": "y"},
+            ],
+            "duplicate",
+        ),
+        ([], "missing"),
+        (
+            [{"request_id": "clarification.materials_or_structure_source", "value": True}],
+            "type_mismatch",
+        ),
+    ],
+)
+def test_replan_rejects_unbound_or_malformed_answers(answers, message) -> None:
+    parent = build_autonomous_research_plan(
+        AutonomousResearchRequest(
+            research_question="Calculate adsorption energy on a Cu surface",
+            available_resources={"cluster": "test-cluster"},
+        )
+    )
+
+    with pytest.raises(ValueError, match=message):
+        replan_autonomous_research(parent, answers)
 
 
 @pytest.mark.parametrize(

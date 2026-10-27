@@ -737,3 +737,14 @@ TASK-0272 (2026-10-26): compared the existing Plotly/3Dmol browser renderers, na
 TASK-0285 (2026-10-26): searched `MDN details summary element cclib optdone geovalues documentation`; read https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/details and https://cclib.github.io/data_notes.html#optdone . Native disclosure controls provide keyboard-operable progressive detail without another UI stack; existing cclib/parser data separates optimization evidence from termination. Reuse current engine flags and the project projection, not a second parser, scientific validator, report engine or workflow framework. External pages are behavior references only, with no source copying or new linking/dependency license obligation. No legacy code inspected.
 
 TASK-0286: searched `pymatgen Vasprun complete_dos parse_dos efermi get_spd_dos documentation` and read official https://pymatgen.org/pymatgen.io.vasp.html#pymatgen.io.vasp.outputs.Vasprun and https://pymatgen.org/pymatgen.electronic_structure.html plus installed 2026.5.4 API/docstrings. Vasprun exposes raw energies, efermi and spin densities; CompleteDos aggregates spd or element-spd. Selected existing modeling extra; existing DOSCAR/EIGENVAL tool remains a lightweight summary. A custom XML implementation would duplicate mature parsing; a second plotting library is unnecessary. No new dependency, vendored code, legacy inspection or scientific default. Upstream sample is downloaded only to external developer-validation storage.
+## OSS-0329 / TASK-0329 / 2026-10-27
+
+- 功能：自治科研计划的结构化澄清答案校验、稳定重规划身份和父子计划 lineage。
+- 搜索词：`Pydantic model_validator frozen model validation`; `JSON Schema answer type validation`; `Temporal workflow signal update`; `Prefect pause resume input validation`。
+- 考虑项目：当前仓库已有 `Pydantic` 模型/校验和 `ResearchPlanStore`；Pydantic 官方 validators 文档（https://docs.pydantic.dev/latest/concepts/validators/）；JSON Schema 官方规范（https://json-schema.org/specification）；Temporal Python SDK；Prefect。
+- 选择：继续使用当前仓库的 Pydantic `BaseModel`/`model_validator` 和标准库 JSON canonicalization，作为 `chem_compute_campaign` 的行为实现；复用现有 `ResearchPlanStore` v2 完整性与原子写入边界。集成模式为内部模型/行为参考，不增加依赖。
+- 拒绝：不引入 Temporal/Prefect，因为本任务是 project-local、无执行副作用的答案校验和重新规划，采用它们会重复工作流状态权威并扩大部署边界；不引入 JSON Schema runtime，因为现有 Pydantic 已覆盖结构和类型约束，MCP schema 继续由现有 `object_schema` 暴露。
+- 许可证据：Pydantic 和 JSON Schema 均有官方公开文档；本任务不复制代码、不 vendor、不新增依赖。Temporal/Prefect 未被采用，不产生许可证或传递依赖影响。
+- 影响：只修改 campaign/ops/MCP 源码和测试；无 legacy 复用、无新增包、无安装/同步、无远程动作。
+- 测试：TASK-0329 closeout 将加入 planner/MCP/store 的拒绝、lineage、确定性、跨实例读回和零工具调用测试。
+- 剩余风险：答案如何转化为正式科学决策、TaskGraph、授权和执行仍需独立任务；当前能力保持 candidate/engineering_validation_only。

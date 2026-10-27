@@ -1,4 +1,10 @@
 # PR Ledger
+## INIT-0437 / TASK-0329 / 2026-10-27
+
+| id | scope | validation | limits |
+|---|---|---|---|
+| INIT-0437 | 接收持久化澄清答案并生成不可覆盖的父子重规划计划；新增稳定身份、答案类型/绑定校验和独立 MCP 入口，材料来源仅进入 `materials`，不执行项目工具 | TEST-0930：campaign/MCP 重规划选择器 **72 passed, 192 deselected**；ResearchPlanStore **20 passed**；Ruff/format/compile、仓库契约和 `git diff --check` 通过 | 重规划不创建科研决策、TaskGraph、授权、dispatch、科学资格或 claim；`execute=true` 明确拒绝；无计算/远端动作/MCP 安装同步；`.chem-compute/` 不入提交 |
+
 ## INIT-0436 / TASK-0328 / 2026-10-27
 
 | id | scope | validation | limits |

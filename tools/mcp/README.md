@@ -56,6 +56,15 @@ the missing-input reason codes; `clarification_requests` adds user-answerable
 questions, answer shapes, and the planning stages they unblock. No project tool
 is called and no `resume_token` is issued.
 
+Use `chem_compute_research_replan` with the saved `parent_plan_id` and one answer
+for every `clarification_requests[].request_id`. The handler validates the parent
+plan integrity, rejects unknown, duplicate, missing, or type-mismatched answers,
+and writes a new deterministic plan with `parent_plan_id` lineage while leaving
+the parent untouched. A material/structure-source answer can populate the new
+plan's explicit `materials`; other answers remain user clarification context and
+cannot directly create scientific decisions or parameters. This entry is
+non-executing, never issues a `resume_token`, and rejects `execute=true`.
+
 Preview (`execute=false`) and execution use the same logical plan ID. Plans and
 compact continuation receipts are derived project-local records, not compute
 authorization or the authoritative task database. The entry resolves a project

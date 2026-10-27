@@ -51,6 +51,7 @@ class AutonomousResearchRequest(BaseModel):
     materials: list[str] = Field(default_factory=list)
     available_resources: dict[str, Any] = Field(default_factory=dict)
     steps: list[AutonomousToolStep] = Field(default_factory=list)
+    planning_context: dict[str, Any] = Field(default_factory=dict)
     execute_requested: bool = False
 
     @model_validator(mode="after")
@@ -186,10 +187,29 @@ class ResearchClarificationRequest(BaseModel):
         return self
 
 
+class ResearchClarificationAnswer(BaseModel):
+    """A typed answer bound to one persisted clarification request."""
+
+    model_config = ConfigDict(frozen=True)
+
+    request_id: str
+    value: Any
+
+    @model_validator(mode="after")
+    def validate_answer(self) -> ResearchClarificationAnswer:
+        if not self.request_id.strip():
+            raise ValueError("clarification answer request_id must be non-empty")
+        _validate_json_value(self.value)
+        return self
+
+
 class AutonomousResearchPlan(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     plan_id: str
+    parent_plan_id: str | None = None
+    replan_source: str | None = None
+    clarification_answer_digest: str | None = None
     research_task_kind: str
     research_task_kinds: list[str] = Field(default_factory=list)
     route_catalog_version: str = "chem_compute.research_routes.v1"
@@ -205,6 +225,30 @@ class AutonomousResearchPlan(BaseModel):
     route_candidates: list[RouteCandidate] = Field(default_factory=list)
     planning_status: Literal["ready", "needs_information", "blocked"] = "ready"
     automatic_boundary: str = "Run ordinary project operations within the supplied resource scope; pause on scientific or destructive ambiguity."
+
+
+def _validate_json_value(value: Any, *, _path: str = "value") -> None:
+    """Reject non-JSON answer objects before they can affect plan identity."""
+
+    import math
+
+    if value is None or isinstance(value, (str, bool, int)):
+        return
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            raise ValueError(f"{_path} must contain finite JSON numbers")
+        return
+    if isinstance(value, list):
+        for index, item in enumerate(value):
+            _validate_json_value(item, _path=f"{_path}[{index}]")
+        return
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if not isinstance(key, str):
+                raise ValueError(f"{_path} object keys must be strings")
+            _validate_json_value(item, _path=f"{_path}.{key}")
+        return
+    raise ValueError(f"{_path} must be JSON-compatible")
 
 
 def build_autonomous_research_plan(
@@ -379,6 +423,116 @@ def build_autonomous_research_plan(
             else {}
         ),
     )
+
+
+def replan_autonomous_research(
+    previous_plan: AutonomousResearchPlan | Mapping[str, Any],
+    answers: Sequence[ResearchClarificationAnswer | Mapping[str, Any]],
+) -> AutonomousResearchPlan:
+    """Validate answers for one persisted plan and derive a new read-only plan.
+
+    This function deliberately accepts only clarification requests from the parent
+    plan. It does not create decision objects, authorization, executable steps, or
+    a continuation token.
+    """
+
+    import hashlib
+    import json
+
+    parent = AutonomousResearchPlan.model_validate(previous_plan)
+    if not parent.plan_id.strip():
+        raise ValueError("research_plan_parent_identity_missing")
+    if parent.planning_status != "needs_information":
+        raise ValueError("research_plan_clarification_window_expired")
+    if not parent.clarification_requests:
+        raise ValueError("research_plan_has_no_clarification_requests")
+    if len({item.request_id for item in parent.clarification_requests}) != len(
+        parent.clarification_requests
+    ):
+        raise ValueError("research_plan_clarification_identity_invalid")
+    expected = {item.request_id: item for item in parent.clarification_requests}
+    if len(answers) > 64:
+        raise ValueError("clarification_answers_too_many")
+    supplied: list[ResearchClarificationAnswer] = []
+    seen: set[str] = set()
+    for raw in answers:
+        answer = (
+            raw
+            if isinstance(raw, ResearchClarificationAnswer)
+            else ResearchClarificationAnswer.model_validate(raw)
+        )
+        if answer.request_id in seen:
+            raise ValueError("clarification_answer_duplicate_request_id")
+        if answer.request_id not in expected:
+            raise ValueError("clarification_answer_request_id_unknown")
+        seen.add(answer.request_id)
+        request = expected[answer.request_id]
+        _validate_clarification_answer_shape(request, answer.value)
+        supplied.append(answer)
+    if seen != set(expected):
+        raise ValueError("clarification_answer_missing_request_id")
+
+    canonical_answers = [
+        {"request_id": answer.request_id, "value": answer.value}
+        for answer in sorted(supplied, key=lambda item: item.request_id)
+    ]
+    canonical = json.dumps(
+        canonical_answers, ensure_ascii=True, sort_keys=True, separators=(",", ":")
+    )
+    answer_digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    materials: list[str] = []
+    context: list[dict[str, Any]] = []
+    for answer in supplied:
+        request = expected[answer.request_id]
+        if request.reason_code == "materials_or_structure_source":
+            values = answer.value if isinstance(answer.value, list) else [answer.value]
+            materials.extend(str(value).strip() for value in values)
+        else:
+            context.append({"request_id": answer.request_id, "value": answer.value})
+    materials = _unique_strings(materials)
+    clarification_text = json.dumps(
+        context, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    )
+    research_question = parent.normalized_question
+    if context:
+        research_question += (
+            "\n用户澄清信息 (仅作为重新规划输入, 仍需独立科学决策): " + clarification_text
+        )
+    request = AutonomousResearchRequest(
+        research_question=research_question,
+        materials=materials,
+        available_resources=deepcopy(parent.resource_scope),
+        planning_context={
+            "parent_plan_id": parent.plan_id,
+            "clarification_answer_digest": answer_digest,
+        },
+        execute_requested=False,
+    )
+    child = build_autonomous_research_plan(request)
+    return child.model_copy(
+        update={
+            "parent_plan_id": parent.plan_id,
+            "replan_source": "clarification_answers",
+            "clarification_answer_digest": answer_digest,
+        }
+    )
+
+
+def _validate_clarification_answer_shape(request: ResearchClarificationRequest, value: Any) -> None:
+    if request.answer_type in {"text", "selection"}:
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError("clarification_answer_type_mismatch")
+    elif request.answer_type == "path":
+        values = value if isinstance(value, list) else [value]
+        if not values or any(not isinstance(item, str) or not item.strip() for item in values):
+            raise ValueError("clarification_answer_type_mismatch")
+        if any("\x00" in item for item in values):
+            raise ValueError("clarification_answer_path_invalid")
+    elif request.answer_type == "mapping":
+        if not isinstance(value, dict):
+            raise ValueError("clarification_answer_type_mismatch")
+    elif request.answer_type == "boolean" and type(value) is not bool:
+        raise ValueError("clarification_answer_type_mismatch")
 
 
 _EXECUTABLE_TASK_FAMILIES = frozenset(

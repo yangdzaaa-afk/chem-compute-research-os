@@ -1,4 +1,11 @@
 # Task Log
+## TASK-0329 / INIT-0437 / 2026-10-27 — 澄清答案安全摄取与自治科研计划重新规划
+
+- 增加 `ResearchClarificationAnswer`、`replan_autonomous_research` 和独立 `chem_compute_research_replan` 入口。答案必须绑定父计划中的 `request_id`，未知、重复、缺失、类型不匹配或非 JSON 值 fail-closed；父计划完整性先由既有 `ResearchPlanStore` 校验，父计划不可覆盖。
+- 重新规划为相同父计划和答案生成稳定的新 `plan_id`，保存 `parent_plan_id`、`replan_source` 和答案摘要哈希。材料/结构来源答案只进入明确的 `materials`；其他澄清信息保留为重新规划上下文，不直接生成科学方法、模型、参数、授权或执行步骤。仍返回规划节点、候选路线、澄清字段和旧字符串兼容字段，不发 `resume_token`，不调用项目工具。
+- RED/GREEN：campaign 新增 6 项重规划/拒绝回归；MCP 新增父子持久化、未知答案和 `execute=true` 拒绝回归；campaign/MCP 聚焦 **72 passed, 192 deselected**，ResearchPlanStore **20 passed**。Ruff check/format、Python compile、仓库契约和 `git diff --check` 通过。
+- 本批仍是 engineering validation/candidate；不证明澄清答案已成为正式科研决策、TaskGraph、授权、后台调度、科学资格、claim release 或生产晋升；未执行计算、远端动作、MCP 安装/同步或 `.chem-compute/` 操作。
+
 ## TASK-0328 / INIT-0436 / 2026-10-27 — `needs_information` 转为可回答的持久化澄清请求
 
 - 为自治科研计划增加冻结的 `ResearchClarificationRequest`，把现有缺失信息代码转换为用户可直接回答的问题、答案形状、阻塞规划阶段和 `auto_inference_allowed=false` 边界；旧 `needs_information` 与 MCP `information_requests` 字符串列表保持兼容。

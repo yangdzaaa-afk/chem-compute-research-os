@@ -3042,6 +3042,87 @@ def test_research_information_response_exposes_persisted_identity_and_next_actio
     assert saved["planning_steps"] == result["plan"]["planning_steps"]
 
 
+def test_research_replan_persists_child_lineage_without_dispatching_tools(
+    tmp_path, monkeypatch
+) -> None:
+    from chem_compute_ops.research_plan_store import ResearchPlanStore
+
+    server = load_chem_mcp_server()
+    calls = []
+    monkeypatch.setattr(server, "invoke_mcp_tool", lambda *args, **kwargs: calls.append(args))
+    parent_result = server.chem_compute_research_orchestrate(
+        {
+            "research_question": "Calculate adsorption energy on a Cu surface",
+            "available_resources": {"project_root": str(tmp_path)},
+            "execute": True,
+        }
+    )
+    parent_id = parent_result["plan_id"]
+    child_result = server.chem_compute_research_replan(
+        {
+            "project_root": str(tmp_path),
+            "parent_plan_id": parent_id,
+            "answers": [
+                {
+                    "request_id": "clarification.materials_or_structure_source",
+                    "value": ["structures/cu.vasp"],
+                }
+            ],
+        }
+    )
+
+    assert child_result["status"] == "needs_information"
+    assert child_result["parent_plan_id"] == parent_id
+    assert child_result["plan"]["parent_plan_id"] == parent_id
+    assert child_result["plan_id"] != parent_id
+    assert child_result["resume_token"] is None
+    assert child_result["side_effects_executed"] is False
+    assert calls == []
+    store = ResearchPlanStore(tmp_path)
+    parent = store.read(parent_id)
+    child = store.read(child_result["plan_id"])
+    assert parent["parent_plan_id"] is None
+    assert child["parent_plan_id"] == parent_id
+
+
+def test_research_replan_rejects_unknown_answer_and_execute(tmp_path, monkeypatch) -> None:
+    from chem_compute_ops.research_plan_store import ResearchPlanStore
+
+    server = load_chem_mcp_server()
+    monkeypatch.setattr(
+        server, "invoke_mcp_tool", lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError())
+    )
+    parent_result = server.chem_compute_research_orchestrate(
+        {
+            "research_question": "Calculate adsorption energy on a Cu surface",
+            "available_resources": {"project_root": str(tmp_path)},
+            "execute": True,
+        }
+    )
+    parent_id = parent_result["plan_id"]
+    invalid = server.chem_compute_research_replan(
+        {
+            "project_root": str(tmp_path),
+            "parent_plan_id": parent_id,
+            "answers": [{"request_id": "clarification.unknown", "value": "x"}],
+        }
+    )
+    assert invalid["status"] == "blocked"
+    assert invalid["side_effects_executed"] is False
+    assert "clarification_answer_request_id_unknown" in invalid["blockers"]
+    rejected = server.chem_compute_research_replan(
+        {
+            "project_root": str(tmp_path),
+            "parent_plan_id": parent_id,
+            "answers": [],
+            "execute": True,
+        }
+    )
+    assert rejected["status"] == "blocked"
+    assert "clarification_replan_execution_not_supported" in rejected["blockers"]
+    assert ResearchPlanStore(tmp_path).list_summaries()["total"] == 1
+
+
 def test_research_preview_response_exposes_plan_identity_and_preview_boundary(tmp_path) -> None:
     server = load_chem_mcp_server()
     result = server.chem_compute_research_orchestrate(

@@ -1,4 +1,10 @@
 # Capability Registry
+## 自治科研计划的澄清答案安全重规划 / TASK-0329 / 2026-10-27
+
+`capability.campaign.autonomous_project_tool_orchestration` 增加受限的答案闭环：独立 `chem_compute_research_replan` 校验已保存父计划的完整性、`request_id` 绑定、答案形状和 JSON 值，生成稳定新计划并保存 `parent_plan_id` 与答案摘要哈希。父计划不可变；材料/结构来源答案只进入 `materials`，其他答案不直接成为科学方法、模型、参数、授权或执行输入。重规划保留规划树、候选路线、结构化澄清请求和兼容信息字段，零项目工具调用且不发 `resume_token`。
+
+TEST-0930 通过 campaign/MCP 重规划选择器 72 项及 ResearchPlanStore 20 项，另有 Ruff/format/compile/仓库契约/diff 检查。能力保持 `candidate` / `engineering_validation_only`；正式科研决策、TaskGraph、后台调度、共享权威、科学资格、claim release 和生产晋升仍未验证。
+
 ## TaskCenter authority chain 顺序持久化 / TASK-0326 / 2026-10-27
 
 `capability.ops.persistent_task_authority_chain` 新增显式本地 P0 顺序入口：先验证已持久 ResearchDecisionPackage，再写入并读回 TaskCenter admission、匹配的 StateTransition/StateExplanation 和 authority snapshot；返回三份记录与四份回执，中途缺失、漂移或 CAS 冲突 fail-closed。能力保持 `candidate` / `engineering_validation_only`，不把顺序完成解释为跨记录原子事务、dispatch approval、共享生产 authority 或科学资格。

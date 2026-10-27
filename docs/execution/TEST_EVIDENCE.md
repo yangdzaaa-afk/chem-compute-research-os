@@ -1,4 +1,12 @@
 # Test Evidence
+## TEST-0930 / TASK-0329 / 2026-10-27
+
+- RED/GREEN：planner 先覆盖未知、重复、缺失、类型错误答案拒绝；GREEN 后验证相同父计划与答案生成稳定 `plan_id`、父计划不可变、`parent_plan_id`/答案摘要哈希保留，重规划不生成可执行 `steps`。
+- MCP：`test_research_replan_persists_child_lineage_without_dispatching_tools`、`test_research_replan_rejects_unknown_answer_and_execute` 通过；答案入口跨 `ResearchPlanStore` 读回父子记录，零 `invoke_mcp_tool` 调用，`resume_token=null`，`execute=true` 拒绝。
+- 聚焦验证：`tools/run_focused_tests.py --no-install packages/chem_compute_campaign/tests/test_autonomous_orchestration.py packages/chem_compute_core/tests/test_project_mcp_router.py -k 'research_replan or autonomous_orchestration or research_information_response or research_route_preview' -q`：**72 passed, 192 deselected**；`packages/chem_compute_ops/tests/test_research_plan_store.py`：**20 passed**。
+- 静态验证：触及 Python 文件 Ruff check、Ruff format check、Python compile、`tools/verify_repo_contracts.py`（`[OK] repository contracts verified`）和 `git diff --check` 通过。
+- 限制：只证明当前源码和临时 project root 的答案校验、父子持久化和零工具调用；不证明正式科学决策、方法/模型/参数、授权/调度/计算、科学资格、claim release 或生产晋升。无远端写入、MCP 安装/同步或 `.chem-compute/` 操作。
+
 ## TEST-0929 / TASK-0328 / 2026-10-27
 
 - RED：计划只有 `needs_information` 字符串代码，新增材料缺失澄清和 MCP 持久化断言初始分别因缺少 `clarification_requests` 字段和顶层返回失败；未接通路线还暴露了信息追加顺序问题，修复后再验证。
