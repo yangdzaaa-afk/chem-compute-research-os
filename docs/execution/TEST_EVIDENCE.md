@@ -1781,3 +1781,10 @@ Clean source `7ed81276ab3215de30eca404494416ba7881ad8a` (`source_tree_dirty=fals
 - 覆盖：旧 `plugin list` 文本顺序兼容；registry-backed list JSON 的 schema/source/scope/资格上限；单插件和全量 `inspect`；四个真实注册 ID、engine family、局部契约 probe 能力；未知插件非零 fail-closed。CLI 仅调用 Campaign 注册表工厂，不触发 runner、文件写入、远端或授权。
 - 静态验证：触及 Python 文件 Ruff check、Ruff format check、Python `compileall`、`tools/verify_repo_contracts.py`（`[OK] repository contracts verified`）和 `git diff --check` 全部通过；`uv lock --offline` 同步内部 workspace 依赖。
 - 范围：只证明本地内存 registry/CLI 发现和工程验证元数据；不证明外部 executable、runner/SSH/SLURM、持久权威、科学资格、claim release 或生产晋升；无 MCP 安装/同步、真实计算或 `.chem-compute/` 操作。
+
+## TEST-0936 / TASK-0335 (2026-10-27)
+
+- 聚焦命令：`/Users/yangzhiwei/.cache/chem-compute/venv/bin/python tools/run_focused_tests.py --no-install --pytest-target /tmp/chem-campaign-workbench-pytest packages/chem_compute_campaign/tests/test_campaign_queue_orchestrator.py packages/chem_compute_campaign/tests/test_restart_reconciliation.py packages/chem_compute_campaign/tests/test_campaign_workbench_observation.py packages/chem_compute_ops/tests/test_workbench_projection.py packages/chem_compute_ops/tests/test_workbench_currentness.py packages/chem_compute_ops/tests/test_campaign_workbench_observer.py -q -p no:cacheprovider`；结果 **49 passed**。
+- 覆盖：submit/poll/reconcile 快照、sink 写失败隔离、并行任务重建、状态/run/evidence/blockers/next actions、未知状态/身份/引用 fail-closed、旧 projection 结果保留和既有 campaign/ops queue/workbench 回归。
+- 静态验证：触及文件 Ruff check、Ruff format check、Python `compileall`、`tools/verify_repo_contracts.py`（`[OK] repository contracts verified`）和 `git diff --check` 全部通过。
+- 范围：只证明当前源码、内存/临时 project-root 和本地 derived projection；不证明 queue authority、真实 runner/SSH/SLURM、科学解析、共享事件流、claim release、科学资格或生产晋升；无计算、远端写入、MCP 安装/同步或 `.chem-compute/` 操作。

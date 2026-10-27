@@ -791,3 +791,10 @@ TASK-0286: searched `pymatgen Vasprun complete_dos parse_dos efermi get_spd_dos 
 - 拒绝 Python entry points、pluggy、stevedore 和动态安装发现：它们会扩大安装/运行时边界，当前任务没有动态插件生命周期需求；不复用 legacy CLI。无新增外部许可证、vendor、安装或生产配置变化。
 - 测试：`TEST-0935` 覆盖文本兼容、list/inspect JSON、真实 registry ID/family/capabilities、未知插件 fail-closed 和工程资格上限；CLI 回归 25 passed、1 skipped。
 - 剩余风险：内置 registry 发现不证明外部 executable、runner、授权、科学资格、claim release 或生产晋升；entry-point/动态插件任务需独立 ADR 与依赖审查。
+
+## OSS-0335 / TASK-0335 / 2026-10-27
+
+- 检查范围：Python callback observer pattern 官方语义；AiiDA workflow/provenance projection；FireWorks LaunchPad workflow state；Temporal Python workflow signals；现有 `QueueConsumerPort` 与 workbench projection contract。
+- 选择复用当前仓库的 `QueueConsumerPort`、`QueueTaskRecord`、`CampaignQueueOrchestrator`、`rebuild_project_projection_from_authority()` 和标准库 `Callable`/`Mapping`/JSON；外部 workflow/event frameworks 仅作行为参考，不作为运行时依赖。
+- 理由：本切片只需要可选、版本化、脱敏的本地 observation callback 和原子 derived projection；引入 Temporal、Prefect、AiiDA、FireWorks、NATS、Redis 或 entry-point 框架会扩大运行时、持久化和部署边界，不能替代现有 queue authority/runner/科学资格闭环。无外部代码复制、无 legacy 导入、无新依赖。
+- 验证与风险：TEST-0936；投影仍是 engineering-validation-only，observer 不执行 runner、不解析原始输出、不提升资格、不提供共享事件流或 claim release。

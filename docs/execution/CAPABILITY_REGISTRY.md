@@ -4075,3 +4075,9 @@ set PYTHONPATH=src && python -c "from chem_compute_core import QueueConsumerPort
 - evidence: `TEST-0935`, `packages/chem_compute_campaign/src/chem_compute_campaign/plugin_inventory.py`, `packages/chem_compute_cli/src/chem_compute_cli/main.py`, `packages/chem_compute_cli/tests/test_plugin_inventory_cli.py`
 - mock_dry_run_debt: no external executable detection, runner registry, authorization admission, persistent state, scientific qualification, claim release, dynamic entry-point installation, or production operations
 - decision: keep as candidate / engineering_validation_only; do not treat registry registration or local probe success as execution or scientific readiness
+
+## TASK-0335 / INIT-0442 / 2026-10-27
+
+- `capability.campaign.queue_observation_sink`: candidate，engineering_validation_only；可在 queue submit/poll/reconcile 后发出版本化、脱敏快照。
+- `capability.ops.workbench_result_projection`: candidate，engineering_validation_only；可校验 queue 快照并原子重建 project-local derived projection，保留状态、run/evidence 引用、阻塞和固定下一步。
+- 下游边界：不把 projection 视为 authority，不替代 runner/持久 queue、科学解析、资格门、claim release、共享事件流或生产晋升。

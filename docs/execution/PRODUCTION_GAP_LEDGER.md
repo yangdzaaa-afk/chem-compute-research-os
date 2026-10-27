@@ -219,3 +219,8 @@ This ledger separates design coverage from production completion. `PLAN-B001` th
 已关闭受限工程展示缺口：OUTCAR 中明确的 `T=`/`temperature T=` 记录现在进入来源绑定的 VASP 分析结果和工作台曲线，支持中途快照、来源替换、无效值拒绝和空快照清空。TEST-0934 记录 60 项源码回归、静态检查和仓库契约通过。
 
 仍开放：真实 AIMD 运行、恒温器正确性、热平衡、采样充分性、热力学收敛、温度统计/不确定度、科学资格、claim release、共享生产持久化和生产晋升。该切片不关闭任何通用 VASP 或整体科研系统 gap。
+
+## TASK-0335 / INIT-0442 / 2026-10-27
+
+- 已关闭的局部缺口：并行 campaign queue/runner 状态和 produced evidence 现在可通过可选 sink 自动进入 project-local workbench derived projection，减少重启后手工衔接。
+- 仍开放的生产缺口：共享/权威任务持久化、真实 runner 接管、跨实例事件流、科学结果解析与资格、claim/release、恢复策略和生产就绪仍需独立任务与证据。

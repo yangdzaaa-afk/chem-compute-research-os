@@ -21,6 +21,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from chem_compute_core import QueueTaskState
 from chem_compute_ops._file_lock import project_file_lock as _projection_lock
 from chem_compute_ops.workbench_gaussian_geometry import (
     GEOMETRY_LABELS,
@@ -338,6 +339,13 @@ def rebuild_project_projection_from_authority(
                     else f"authority:{task_id}"
                 ),
             }
+            evidence_refs = payload.get("evidence_refs")
+            if isinstance(evidence_refs, list):
+                result["evidence_refs"] = [
+                    _safe_reference(item)
+                    for item in evidence_refs
+                    if isinstance(item, str) and item.strip()
+                ][:_MAX_LIST_ITEMS]
             diagnosis = payload.get("failure_diagnosis")
             if isinstance(diagnosis, Mapping) and diagnosis:
                 result["details"] = {"failure_diagnosis": dict(diagnosis)}
@@ -378,17 +386,26 @@ def rebuild_project_projection_from_authority(
             "energy_series",
             "figures",
             "raw_results",
-            "evidence_refs",
         ):
             setattr(rebuilt, field, getattr(current, field))
+        rebuilt.evidence_refs = _merge_refs(current.evidence_refs, rebuilt.evidence_refs)
         rebuilt.qualification_ceiling = current.qualification_ceiling
         if current.qualification_ceiling == "not_qualified":
             persisted_ceilings = [
-                authority.get("payload", {}).get("qualification_ceiling")
+                (
+                    authority.get("payload", {}).get("qualification_ceiling")
+                    if isinstance(authority.get("payload"), Mapping)
+                    else authority.get("qualification_ceiling")
+                )
                 for authority in authority_records
                 if isinstance(authority, Mapping)
-                and isinstance(authority.get("payload"), Mapping)
-                and authority["payload"].get("qualification_ceiling")
+                and (
+                    (
+                        isinstance(authority.get("payload"), Mapping)
+                        and authority["payload"].get("qualification_ceiling")
+                    )
+                    or authority.get("qualification_ceiling")
+                )
                 in {
                     "not_qualified",
                     "engineering_validation",
@@ -413,6 +430,94 @@ def rebuild_project_projection_from_authority(
             )
         _atomic_write_projection(path, rebuilt)
     return path
+
+
+def build_campaign_workbench_observer(
+    project_root: str | Path,
+    *,
+    title: str = "科研工作区",
+) -> Any:
+    """Build a fail-closed sink for versioned campaign queue observations."""
+
+    def observe(payload: Mapping[str, Any]) -> dict[str, Any]:
+        if not isinstance(payload, Mapping) or payload.get("schema_version") != (
+            "chem_compute.campaign_queue_observation.v1"
+        ):
+            raise ValueError("queue_observation_schema_invalid")
+        campaign_id = payload.get("campaign_id")
+        graph_id = payload.get("graph_id")
+        if not _observation_identifier(campaign_id) or not _observation_identifier(graph_id):
+            raise ValueError("queue_observation_identity_invalid")
+        tasks = payload.get("tasks")
+        if not isinstance(tasks, list) or len(tasks) > 10_000:
+            raise ValueError("queue_observation_tasks_invalid")
+        records: list[dict[str, Any]] = []
+        allowed_states = {item.value for item in QueueTaskState}
+        for task in tasks:
+            if not isinstance(task, Mapping):
+                raise ValueError("queue_observation_task_invalid")
+            task_id = task.get("task_id")
+            node_id = task.get("node_id")
+            state = task.get("state")
+            if state not in allowed_states:
+                raise ValueError("queue_observation_state_invalid")
+            if not _observation_identifier(task_id) or not _observation_identifier(node_id):
+                raise ValueError("queue_observation_identity_invalid")
+            if task.get("campaign_id") != campaign_id or task.get("graph_id") != graph_id:
+                raise ValueError("queue_observation_identity_invalid")
+            evidence_refs = task.get("produced_evidence_refs", [])
+            if not isinstance(evidence_refs, list) or len(evidence_refs) > _MAX_LIST_ITEMS:
+                raise ValueError("queue_observation_reference_invalid")
+            if any(not _observation_reference(ref) for ref in evidence_refs):
+                raise ValueError("queue_observation_reference_invalid")
+            blockers = task.get("blockers", [])
+            next_actions = task.get("next_actions", [])
+            if not isinstance(blockers, list) or not isinstance(next_actions, list):
+                raise ValueError("queue_observation_message_invalid")
+            if not all(
+                isinstance(item, str) and _safe_text(item) for item in [*blockers, *next_actions]
+            ):
+                raise ValueError("queue_observation_message_invalid")
+            run_id = task.get("run_id")
+            records.append(
+                {
+                    "task_id": task_id,
+                    "engine": task.get("engine_family") or "unknown",
+                    "action": "status",
+                    "current_status": state,
+                    "status": state,
+                    "run_id": run_id,
+                    "job_ids": [run_id] if isinstance(run_id, str) else [],
+                    "scheduler_terminal_confirmed": state in {"completed", "failed", "cancelled"},
+                    "blockers": list(blockers)[:_MAX_LIST_ITEMS],
+                    "next_actions": list(next_actions)[:_MAX_LIST_ITEMS],
+                    "evidence_refs": list(evidence_refs),
+                    "qualification_ceiling": "engineering_validation",
+                    "event_recorded_at_ns": 0,
+                }
+            )
+        path = rebuild_project_projection_from_authority(
+            project_root=project_root,
+            authority_records=records,
+            title=title,
+        )
+        return {"status": "written", "path": str(path), "task_count": len(records)}
+
+    return observe
+
+
+def _observation_identifier(value: Any) -> bool:
+    return isinstance(value, str) and bool(
+        re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}", value)
+    )
+
+
+def _observation_reference(value: Any) -> bool:
+    return (
+        isinstance(value, str)
+        and bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:/-]{0,159}", value))
+        and not any(token in value.lower() for token in ("password", "secret", "token=", "api_key"))
+    )
 
 
 def _operation_projection_update(
@@ -706,6 +811,11 @@ def _operation_projection_update(
     refs.extend(
         WorkbenchReference(ref_id="sha256:" + item["sha256"], ref_type="artifact")
         for item in binding["output_identity"].values()
+    )
+    refs.extend(
+        WorkbenchReference(ref_id=_safe_reference(item), ref_type="evidence")
+        for item in _as_list(result.get("evidence_refs"))
+        if isinstance(item, str) and item.strip()
     )
     qualification = _qualification_ceiling(current.qualification_ceiling, result)
     next_actions = _safe_messages(_as_list(result.get("next_actions"))) or _next_actions(
@@ -2348,6 +2458,7 @@ __all__ = [
     "WorkbenchStage",
     "WorkbenchStructure",
     "WorkbenchTask",
+    "build_campaign_workbench_observer",
     "merge_workbench_projection",
 ]
 

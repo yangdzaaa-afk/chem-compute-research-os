@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0335 Campaign 队列结果自动回接工作台
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0335 | 为 `CampaignQueueOrchestrator` 增加可选、脱敏、版本化的 campaign queue observation sink；ops 层将完整任务快照原子重建到项目工作台，包含状态/run/evidence/blockers/next actions，观察写失败不改变队列事实 | codex | completed | L2_capability_slice | readiness/TASK-0335.md; TEST-0936 / INIT-0442; source-backed RED/GREEN campaign observation and ops projection tests, campaign/ops regressions `49 passed`, Ruff/format/compile, repository contracts and diff check; no compute, remote write, scheduler action, MCP installation/sync, authorization, scientific qualification or claim-release change |
+
 ## TASK-0334 CLI 插件注册表发现和检查
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

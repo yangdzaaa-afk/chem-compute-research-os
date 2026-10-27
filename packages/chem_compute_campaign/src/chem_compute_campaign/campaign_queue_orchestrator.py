@@ -6,6 +6,9 @@ repair branch orchestration, and the durable queue consumer + runner dispatcher.
 
 from __future__ import annotations
 
+import hashlib
+import re
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from typing import Any
 
@@ -35,6 +38,7 @@ from chem_compute_core import (
 )
 
 CAMPAIGN_QUEUE_ORCHESTRATOR_VERSION = "chem_compute_campaign.queue_orchestrator.v1"
+CAMPAIGN_QUEUE_OBSERVATION_VERSION = "chem_compute.campaign_queue_observation.v1"
 
 
 class _FrozenModel(BaseModel):
@@ -103,6 +107,7 @@ class CampaignQueueOrchestrator:
         *,
         queue_consumer: QueueConsumerPort,
         runner_dispatcher: RunnerDispatcherPort,
+        observation_sink: Callable[[Mapping[str, Any]], Mapping[str, Any] | None] | None = None,
     ) -> None:
         """Initialize orchestrator with queue and dispatcher.
 
@@ -112,6 +117,8 @@ class CampaignQueueOrchestrator:
         """
         self._queue = queue_consumer
         self._dispatcher = runner_dispatcher
+        self._observation_sink = observation_sink
+        self.last_observation_error: str | None = None
 
     def submit_campaign(
         self,
@@ -156,6 +163,8 @@ class CampaignQueueOrchestrator:
                 priority=priority,
                 runner_profile_ref="default.runner",  # Use default runner profile
             )
+
+        self._emit_observation(campaign_id=campaign_id, graph_id=graph_id, nodes=nodes)
 
         return CampaignQueueBinding(
             campaign_id=campaign_id,
@@ -288,7 +297,11 @@ class CampaignQueueOrchestrator:
                         state=CampaignDagNodeState.RUNNING,
                     )
                 )
-        return schedule_multi_engine_campaign_dag(nodes, graph_id=graph_id, results=tuple(results))
+        schedule = schedule_multi_engine_campaign_dag(
+            nodes, graph_id=graph_id, results=tuple(results)
+        )
+        self._emit_observation(campaign_id=campaign_id, graph_id=graph_id, nodes=nodes)
+        return schedule
 
     def _poll_task(
         self,
@@ -476,7 +489,95 @@ class CampaignQueueOrchestrator:
                     blockers=blockers,
                 )
             )
+        self._emit_observation(campaign_id=campaign_id, graph_id=graph_id, nodes=nodes)
         return tuple(reports)
+
+    def _emit_observation(
+        self,
+        *,
+        campaign_id: str,
+        graph_id: str,
+        nodes: tuple[CampaignDagNodeSpec, ...],
+    ) -> None:
+        """Send a bounded queue snapshot to an optional derived-state sink."""
+
+        if self._observation_sink is None:
+            return
+        tasks: list[dict[str, Any]] = []
+        for node in nodes:
+            task = self._queue.get_task(f"{campaign_id}.{node.node_id}")
+            if task is None or task.spec.graph_id != graph_id:
+                continue
+            state = task.state.value
+            blockers = (
+                ["queue_task_failed"]
+                if state == QueueTaskState.FAILED.value
+                else ["queue_task_cancelled"]
+                if state == QueueTaskState.CANCELLED.value
+                else ["queue_task_blocked"]
+                if state == QueueTaskState.BLOCKED.value
+                else []
+            )
+            if (
+                task.failure_message
+                == "Collected evidence is empty or missing expected output refs"
+            ):
+                blockers = ["evidence_collection_incomplete"]
+            tasks.append(
+                {
+                    "task_id": task.spec.task_id,
+                    "node_id": task.spec.node_id,
+                    "campaign_id": task.spec.campaign_id,
+                    "graph_id": task.spec.graph_id,
+                    "engine_family": task.spec.engine_family,
+                    "state": state,
+                    "runner_state": task.runner_state.value if task.runner_state else None,
+                    "run_id": task.run_id,
+                    "failure_message": (
+                        task.failure_message
+                        if task.failure_message
+                        == "Collected evidence is empty or missing expected output refs"
+                        else None
+                    ),
+                    "produced_evidence_refs": [
+                        self._observation_evidence_ref(ref) for ref in task.produced_evidence_refs
+                    ],
+                    "state_updated_at": task.state_updated_at.isoformat(),
+                    "blockers": blockers,
+                    "next_actions": self._observation_next_actions(state),
+                    "qualification_ceiling": "engineering_validation",
+                }
+            )
+        payload = {
+            "schema_version": CAMPAIGN_QUEUE_OBSERVATION_VERSION,
+            "campaign_id": campaign_id,
+            "graph_id": graph_id,
+            "observed_at": datetime.now(UTC).isoformat(),
+            "tasks": tasks,
+        }
+        try:
+            self._observation_sink(payload)
+            self.last_observation_error = None
+        except Exception as exc:  # pragma: no cover - defensive boundary
+            self.last_observation_error = str(exc)[:160] or type(exc).__name__
+
+    @staticmethod
+    def _observation_next_actions(state: str) -> list[str]:
+        if state in {"failed", "cancelled", "blocked"}:
+            return ["检查固定失败、取消或阻塞原因并决定是否建立受控恢复分支"]
+        if state in {"pending", "ready"}:
+            return ["等待依赖或调度"]
+        if state in {"dispatched", "running"}:
+            return ["继续观察 runner 状态"]
+        if state == "completed":
+            return ["核对 evidence refs 和后续科学解析"]
+        return ["检查任务状态来源"]
+
+    @staticmethod
+    def _observation_evidence_ref(value: str) -> str:
+        if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}", value):
+            return value
+        return "evidence.sha256." + hashlib.sha256(value.encode("utf-8")).hexdigest()
 
     def _enqueue_node(
         self,

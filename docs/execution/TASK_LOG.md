@@ -4744,3 +4744,11 @@ TASK-0253 operator correction (2026-10-21): user explicitly prohibits local Mac 
 - 复用选择：现有内部 registry；未引入 Python entry points、pluggy、stevedore、legacy CLI 或新第三方依赖。锁文件仅同步新增的内部 workspace 依赖到 campaign。
 - 验证：TEST-0935 的新增/CLI 回归 **25 passed, 1 skipped**；Ruff、format、compile、`tools/verify_repo_contracts.py`、`git diff --check` 通过。无 MCP 安装/同步、真实计算、远端写入、调度或授权消费。
 - 边界：这是 candidate / engineering-validation-only 的本地发现能力，不代表 executable、runner、科学资格、claim release 或生产就绪。
+
+## TASK-0335 / INIT-0442 / 2026-10-27 — Campaign 队列观察回接工作台
+
+- 在 `CampaignQueueOrchestrator` 增加可选 `chem_compute.campaign_queue_observation.v1` sink；`submit_campaign`、`poll_and_update` 和 `reconcile_active_tasks` 后发送完整、限界、脱敏的 task 状态快照。sink 异常被隔离并记录在 `last_observation_error`，不改变 queue 事实。
+- `chem_compute_ops` 新增 project-root 绑定的 fail-closed observer，校验 campaign/graph/task identity、状态、消息和 evidence refs，复用 `rebuild_project_projection_from_authority()` 原子重建 derived workbench；evidence 只进入 `WorkbenchReference(ref_type="evidence")`，资格上限固定为 `engineering_validation`。
+- 选择：复用现有 `QueueConsumerPort`、`QueueTaskRecord`、workbench projection contract 和 Python 标准库 callback/JSON；参考 AiiDA/FireWorks/Temporal 的状态/provenance 语义但不引入 workflow/event framework、数据库、daemon 或新依赖，不复制 legacy 代码。
+- 验证：TEST-0936 的 campaign/ops 新增与相关回归 **49 passed**；Ruff check/format、Python `compileall`、`tools/verify_repo_contracts.py`（`[OK] repository contracts verified`）和 `git diff --check` 通过。
+- 边界：这是本地可选 queue observation 到 project-local derived projection 的 candidate / engineering-validation-only 桥；不提供 queue authority、runner 接管、科学解析、claim release、共享事件流、实时服务或生产就绪，不触碰 `.chem-compute/` 用户数据。
