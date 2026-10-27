@@ -7892,3 +7892,9 @@ Risk gate:
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |
 |---|---|---|---|---|---|
 | TASK-0337 | 为现有 `ResearchWorkbenchProjection` 接入统一、只读的 `result_state` 语义，贯穿 project operation、campaign queue observation、authority rebuild 和离线报告/前端；区分运行中观察、已观察、需复核、未收敛、失败、取消、仅工程验证和内部审查，保持旧 projection 兼容且不自动升级 claim/release | codex | completed | L2_capability_slice | readiness/TASK-0337.md; TEST-0938 / INIT-0444; source-backed RED/GREEN VASP/Gaussian/MD/queue/rebuild/report checks; touched Ruff/format/compile, frontend tests, repository contracts and diff check; no compute, remote write, scheduler action, MCP installation/sync, scientific qualification, claim-release or production promotion |
+
+## TASK-0338 澄清答案驱动的自治科研计划重新生成
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0338 | 修复已持久化自治科研计划的澄清答案重新规划，使父计划原始科研问题和路线身份保持不变；材料来源答案继续只进入 `materials`；旧计划缺字段时保守兼容恢复；不执行工具、不消费授权、不提升科学资格 | codex | completed | L2_capability_slice | readiness/TASK-0338.md; TEST-0939 / INIT-0445; source-backed RED/GREEN campaign/MCP/ResearchPlanStore replan tests, focused campaign/core regressions, Ruff/format/compile, repository contracts and diff check; no compute, remote write, scheduler action, MCP installation/sync, authorization consumption, scientific-default or claim-release change |

@@ -1,5 +1,12 @@
 # OSS Reuse Ledger
 
+## OSS-0338 / TASK-0338 / 2026-10-27
+
+- 开源复用检查：检索 `Pydantic optional backward compatible persisted model field`, `workflow replan preserve original question`, `Temporal workflow signal replan context`, `Prefect pause resume input`，并对比现有 `AutonomousResearchPlan`、`AutonomousResearchRequest`、`build_autonomous_research_plan()`、`ResearchPlanStore` 和 MCP 重规划入口。
+- 选择继续复用当前 Pydantic frozen plan/request models、既有 deterministic route classifier、clarification answer validation、standard-library canonical JSON digest 和 `ResearchPlanStore` v2 integrity boundary；通过可选 `research_question` 字段保留原始用户意图，不增加依赖。
+- 不采用 Temporal、Prefect、AiiDA、FireWorks 或 JSON Schema runtime：本切片是 project-local、无执行副作用的计划重规划兼容修复，外部工作流引擎会重复现有计划权威并扩大部署边界。无 legacy 代码、上游源码复制、vendor、许可证或依赖变化。
+- 验证：TEST-0939 的父子重规划、旧 payload 兼容、MCP 持久化/零调用和自治入口/量子/MD 回归；Ruff/format/compile、仓库契约和 diff check。剩余风险为正式科学决策、TaskGraph、授权、后台调度、科学资格和生产晋升仍开放。
+
 ## OSS-0330 / TASK-0330 / 2026-10-27
 
 - 开源复用检查：检索 `VASP OUTCAR TOTAL-FORCE history parser`, `pymatgen OUTCAR ionic forces`, `py4vasp forces trajectory`，并对比当前 `ForceMetrics`、`stream_outcar_summary`、`WorkbenchFigure` 及现有来源身份/报告链。官方 VASP `OUTCAR`/力块语义和 pymatgen/py4vasp 可作行为参考，但本切片只需要把当前已验证的完整力块摘要接入既有内部契约。

@@ -1,4 +1,10 @@
 # Capability Registry
+## 自治科研计划澄清答案路线保持 / TASK-0338 / 2026-10-27
+
+自治科研计划现在保存 caller-supplied `research_question`，澄清答案重新规划优先复用父计划原始问题，因此材料/结构来源答案可以恢复父计划的 `research_task_kind` 和已有只读 executable route，而不会把内部 `normalized_question` 再次当作用户问题解析为 `ambiguous`。旧计划缺少该字段时仅按已保存路线使用受限兼容模板。材料答案仍只进入 `materials`，其他答案仍是规划上下文；父计划不可变，重规划不执行项目工具、不发 `resume_token`、不创建科学决策或授权。
+
+TEST-0939 通过 campaign 69 项、MCP 重规划 2 项及自治入口/量子/MD 相关 196 项回归，并通过 Ruff/format/compile/仓库契约/diff 检查。能力保持 `candidate` / `engineering_validation_only`；正式科研决策、TaskGraph、后台调度、科学资格、claim release 和生产晋升仍未验证。
+
 ## 自治科研计划的澄清答案安全重规划 / TASK-0329 / 2026-10-27
 
 `capability.campaign.autonomous_project_tool_orchestration` 增加受限的答案闭环：独立 `chem_compute_research_replan` 校验已保存父计划的完整性、`request_id` 绑定、答案形状和 JSON 值，生成稳定新计划并保存 `parent_plan_id` 与答案摘要哈希。父计划不可变；材料/结构来源答案只进入 `materials`，其他答案不直接成为科学方法、模型、参数、授权或执行输入。重规划保留规划树、候选路线、结构化澄清请求和兼容信息字段，零项目工具调用且不发 `resume_token`。

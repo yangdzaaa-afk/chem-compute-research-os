@@ -1,4 +1,12 @@
 # Test Evidence
+## TEST-0939 / TASK-0338 / 2026-10-27
+
+- RED：原始问题未保存，材料来源答案重新规划把 `surface_adsorption question: adsorption_energy, adsorption_sites` 当作用户问题再次解析，实际返回 `ambiguous`、`needs_information` 和空 `steps`。
+- GREEN：计划新增可选原始 `research_question` 字段；重规划优先复用父问题，材料答案绑定到 `materials` 后恢复 `surface_adsorption`、生成 `prepare/submit/monitor/collect/analyze` 只读链；旧 payload 缺字段时用已记录路线的受限模板兼容恢复。父计划、父子身份、答案摘要、稳定 child ID 和 `execute=false` 边界均有断言。
+- 聚焦验证：`tools/run_focused_tests.py --no-install ... test_autonomous_orchestration.py -q`：**69 passed**；项目 MCP 重规划选择器：**2 passed**；自治入口/量子/MD 相关六文件：**196 passed**。
+- 静态验证：触及 Python 文件 Ruff check、Ruff format check、Python compile、`tools/verify_repo_contracts.py`（`[OK] repository contracts verified`）和 `git diff --check` 通过。
+- 限制：只证明当前源码和临时 project root 的计划重规划、持久化/零工具调用边界；不证明正式科研决策、TaskGraph、方法/模型/参数、授权/调度/计算、科学资格、claim release 或生产晋升。无远端写入、MCP 安装/同步或 `.chem-compute/` 操作。
+
 ## TEST-0931 / TASK-0330 / 2026-10-27
 
 - RED：新增完整 `TOTAL-FORCE` 力历史和来源绑定工作台曲线断言初始因缺少 `force_history` 与 force figure 失败；GREEN 后覆盖完整块、活动约束、截断尾部、重启分段、空快照和新来源替换。

@@ -1,4 +1,10 @@
 # PR Ledger
+## INIT-0445 / TASK-0338 / 2026-10-27
+
+| id | scope | validation | limits |
+|---|---|---|---|
+| INIT-0445 | 保存自治科研计划原始问题并修复澄清答案重规划的路线退化；材料答案恢复已有 surface adsorption 只读工具链，旧计划缺字段时使用受限路线回退 | TEST-0939：campaign **69 passed**；MCP 重规划 **2 passed**；自治入口/量子/MD 聚焦 **196 passed**；Ruff/format/compile、仓库契约和 `git diff --check` 通过 | 仍是 candidate/engineering validation；不创建科研决策、TaskGraph、授权、dispatch、科学资格或 claim；无计算/远端动作/MCP 安装同步；`.chem-compute/` 不入提交 |
+
 ## INIT-0438 / TASK-0330 / 2026-10-27
 
 | id | scope | validation | limits |

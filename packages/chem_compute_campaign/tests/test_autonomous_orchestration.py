@@ -43,9 +43,41 @@ def test_replan_binds_answers_and_preserves_parent_identity() -> None:
     assert child.replan_source == "clarification_answers"
     assert child.clarification_answer_digest == repeated.clarification_answer_digest
     assert child.resource_scope == parent.resource_scope
+    assert parent.research_question == "Calculate adsorption energy on a Cu surface"
+    assert child.research_question == parent.research_question
+    assert child.research_task_kind == "surface_adsorption"
+    assert child.normalized_question.startswith("surface_adsorption question:")
+    assert child.steps
+    assert child.steps[0].arguments["structure_path"] == "structures/cu.vasp"
+    assert child.planning_status == "ready"
     assert parent.parent_plan_id is None
     assert parent.clarification_requests[0].request_id == answer.request_id
-    assert child.steps == []
+
+
+def test_replan_recovers_route_for_legacy_plan_without_raw_question() -> None:
+    parent = build_autonomous_research_plan(
+        AutonomousResearchRequest(
+            research_question="Calculate adsorption energy on a Cu surface",
+            available_resources={"cluster": "test-cluster"},
+        )
+    )
+    legacy_payload = parent.model_dump(mode="json")
+    legacy_payload.pop("research_question")
+
+    child = replan_autonomous_research(
+        legacy_payload,
+        [
+            {
+                "request_id": "clarification.materials_or_structure_source",
+                "value": ["structures/cu.vasp"],
+            }
+        ],
+    )
+
+    assert child.research_task_kind == "surface_adsorption"
+    assert child.steps
+    assert child.steps[0].arguments["structure_path"] == "structures/cu.vasp"
+    assert all(step.arguments["execute"] is False for step in child.steps)
 
 
 @pytest.mark.parametrize(

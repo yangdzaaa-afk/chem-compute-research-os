@@ -210,6 +210,7 @@ class AutonomousResearchPlan(BaseModel):
     parent_plan_id: str | None = None
     replan_source: str | None = None
     clarification_answer_digest: str | None = None
+    research_question: str | None = None
     research_task_kind: str
     research_task_kinds: list[str] = Field(default_factory=list)
     route_catalog_version: str = "chem_compute.research_routes.v1"
@@ -400,6 +401,7 @@ def build_autonomous_research_plan(
     )
     return AutonomousResearchPlan(
         plan_id=plan_id,
+        research_question=request.research_question,
         research_task_kind=str(question.target_system.get("research_task_kind") or "ambiguous"),
         research_task_kinds=task_kinds,
         normalized_question=question.normalized_question,
@@ -493,7 +495,16 @@ def replan_autonomous_research(
     clarification_text = json.dumps(
         context, ensure_ascii=False, sort_keys=True, separators=(",", ":")
     )
-    research_question = parent.normalized_question
+    research_question = parent.research_question or {
+        "surface_adsorption": "Calculate adsorption energy on a surface and report adsorption sites.",
+        "diffusion": "Calculate a diffusion barrier on a surface.",
+        "defect_stability": "Calculate defect formation energy.",
+        "thermochemistry": "Calculate thermochemistry.",
+        "molecular_dynamics": "Run a molecular dynamics simulation.",
+        "md_trajectory_analysis": "Analyze a molecular dynamics trajectory for energy.",
+        "quantum_output_analysis": "Analyze existing quantum chemistry output.",
+        "ml_screening": "Screen materials with machine learning.",
+    }.get(parent.research_task_kind, parent.normalized_question)
     if context:
         research_question += (
             "\n用户澄清信息 (仅作为重新规划输入, 仍需独立科学决策): " + clarification_text

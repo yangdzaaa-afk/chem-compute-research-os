@@ -3071,9 +3071,16 @@ def test_research_replan_persists_child_lineage_without_dispatching_tools(
         }
     )
 
-    assert child_result["status"] == "needs_information"
+    assert child_result["status"] == "planned"
+    assert child_result["planning_status"] == "ready"
     assert child_result["parent_plan_id"] == parent_id
     assert child_result["plan"]["parent_plan_id"] == parent_id
+    assert child_result["plan"]["research_task_kind"] == "surface_adsorption"
+    assert (
+        child_result["plan"]["research_question"] == "Calculate adsorption energy on a Cu surface"
+    )
+    assert child_result["plan"]["steps"]
+    assert child_result["plan"]["steps"][0]["arguments"]["structure_path"] == "structures/cu.vasp"
     assert child_result["plan_id"] != parent_id
     assert child_result["resume_token"] is None
     assert child_result["side_effects_executed"] is False

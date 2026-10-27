@@ -1,4 +1,11 @@
 # Task Log
+## TASK-0338 / INIT-0445 / 2026-10-27 — 澄清答案驱动的自治科研计划重新生成
+
+- 修复澄清答案重新规划再次解析 `parent.normalized_question` 导致路线丢失的问题。`AutonomousResearchPlan` 现在向后兼容保存原始 `research_question`；新计划优先复用该问题，材料来源答案可恢复 `surface_adsorption` 路线并生成只读 executable `steps`，父计划保持不可变。
+- 对缺少原始问题字段的旧持久计划增加保守路线回退；仅使用已记录的 `research_task_kind` 选择受限问题模板，不猜测科学方法、模型、参数或授权。答案上下文仍不直接进入科学决策，`execute_requested=False`、无 `resume_token`、无项目工具调用。
+- RED/GREEN：旧回归先复现 child 退化为 `ambiguous`；campaign 重规划回归 **69 passed**，MCP 重规划选择器 **2 passed**，自治入口/量子/MD 相关聚焦回归 **196 passed**。Ruff/format/compile、仓库契约和 `git diff --check` 通过。
+- 本批仍是 candidate/engineering validation；不证明正式科研决策、TaskGraph、授权、后台调度、科学资格、claim release 或生产晋升；无真实计算、远端动作、MCP 安装/同步或 `.chem-compute/` 操作。
+
 ## TASK-0330 / INIT-0438 / 2026-10-27 — VASP离子/力历史观察进入工作台
 
 - 在现有 `ForceMetrics` 的完整 `TOTAL-FORCE` 块边界上增加逐块顺序号、最大笛卡尔力、活动自由度最大力及原子索引历史；保留最终块、历史峰值、截断尾部和旧字段语义，并通过 `chem.compute.vasp.outcar-force-history.v1` 标识解析版本。
