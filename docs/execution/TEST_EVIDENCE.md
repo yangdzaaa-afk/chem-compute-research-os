@@ -1,4 +1,11 @@
 # Test Evidence
+## TEST-0928 / TASK-0327 / 2026-10-27
+
+- RED：信息不足、多主题和未接通路线原先只有空 `steps`、候选路线和字符串 `needs_information`，没有可审查的阶段/依赖树；新增 planner 与 MCP 持久化断言后先按预期失败。
+- GREEN：`tools/run_focused_tests.py --no-install packages/chem_compute_campaign/tests/test_autonomous_orchestration.py packages/chem_compute_core/tests/test_project_mcp_router.py -k 'research or route or planning_steps or autonomous' -q --tb=short`：**256 passed in 122.57s**。覆盖 `planning_steps` 与 `steps` 分离、`execution_ready=false`、声子路线零工具调用、project-local 持久化和读回。
+- 静态验证：触及文件 Ruff check、Ruff format check、Python compile、`uv run --no-sync python tools/verify_repo_contracts.py`（`[OK] repository contracts verified`）和 `git diff --check` 通过。
+- 限制：只证明当前源码临时 project root 的候选规划树和持久 round trip；不证明正式科研决策包、可执行 TaskGraph、方法/模型/参数选择、授权/调度/计算、科学资格、claim release 或生产晋升。无远端写入、MCP 安装/同步或 `.chem-compute/` 操作。
+
 ## TEST-0927 / TASK-0326 / 2026-10-27
 
 - RED：现有调用方需要手动写入 ResearchDecisionPackage、TaskCenter admission、StateTransition、StateExplanation 和 authority snapshot，缺少一个表示链条完整性的显式入口。

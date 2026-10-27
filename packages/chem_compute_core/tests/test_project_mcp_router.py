@@ -3005,6 +3005,8 @@ def test_research_route_preview_is_persisted_and_unavailable_execution_never_dis
     saved = ResearchPlanStore(tmp_path).read(result["plan"]["plan_id"])
     assert saved["route_candidates"] == result["plan"]["route_candidates"]
     assert saved["research_task_kinds"] == ["phonon"]
+    assert saved["planning_steps"] == result["plan"]["planning_steps"]
+    assert saved["planning_steps"][-1]["stage_kind"] == "decision_gate"
 
 
 def test_research_information_response_exposes_persisted_identity_and_next_action(
@@ -3032,7 +3034,9 @@ def test_research_information_response_exposes_persisted_identity_and_next_actio
     assert result["next_action"]
     assert "information_requests" in result["next_action"]
     assert calls == []
-    assert ResearchPlanStore(tmp_path).read(result["plan_id"])["plan_id"] == result["plan_id"]
+    saved = ResearchPlanStore(tmp_path).read(result["plan_id"])
+    assert saved["plan_id"] == result["plan_id"]
+    assert saved["planning_steps"] == result["plan"]["planning_steps"]
 
 
 def test_research_preview_response_exposes_plan_identity_and_preview_boundary(tmp_path) -> None:

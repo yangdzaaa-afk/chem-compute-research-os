@@ -131,6 +131,37 @@ class RouteCandidate(BaseModel):
     )
 
 
+class AutonomousPlanningStep(BaseModel):
+    """A read-only planning node, never an executable project-tool call."""
+
+    model_config = ConfigDict(frozen=True)
+
+    step_id: str
+    stage_kind: Literal[
+        "identify_question",
+        "review_characterization",
+        "candidate_route",
+        "input_readiness",
+        "decision_gate",
+        "route_selection",
+    ]
+    label: str
+    depends_on: list[str] = Field(default_factory=list)
+    route_workflow_type: str | None = None
+    required_information: list[str] = Field(default_factory=list)
+    execution_ready: Literal[False] = False
+
+    @model_validator(mode="after")
+    def validate_planning_step(self) -> AutonomousPlanningStep:
+        if not self.step_id.strip() or not self.label.strip():
+            raise ValueError("planning step_id and label must be non-empty")
+        if self.step_id in self.depends_on:
+            raise ValueError("a planning step cannot depend on itself")
+        if len(set(self.depends_on)) != len(self.depends_on):
+            raise ValueError("planning dependency edges must be unique")
+        return self
+
+
 class AutonomousResearchPlan(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -140,6 +171,7 @@ class AutonomousResearchPlan(BaseModel):
     route_catalog_version: str = "chem_compute.research_routes.v1"
     normalized_question: str
     resource_scope: dict[str, Any]
+    planning_steps: list[AutonomousPlanningStep] = Field(default_factory=list)
     steps: list[AutonomousToolStep] = Field(default_factory=list)
     blockers: list[str] = Field(default_factory=list)
     needs_information: list[str] = Field(default_factory=list)
@@ -256,6 +288,12 @@ def build_autonomous_research_plan(
         else []
     )
     needs_information.extend(quantum_missing)
+    planning_steps = _build_planning_steps(
+        request,
+        route_candidates=route_candidates,
+        needs_information=_unique_strings(needs_information),
+        observations=observations,
+    )
     steps = list(request.steps) or (
         []
         if len(task_kinds) > 1
@@ -294,6 +332,7 @@ def build_autonomous_research_plan(
         research_task_kinds=task_kinds,
         normalized_question=question.normalized_question,
         resource_scope=deepcopy(request.available_resources),
+        planning_steps=planning_steps,
         steps=steps,
         blockers=blockers,
         needs_information=_unique_strings(needs_information),
@@ -395,6 +434,97 @@ def _route_candidates_for_question(
             )
         )
     return candidates
+
+
+def _build_planning_steps(
+    request: AutonomousResearchRequest,
+    *,
+    route_candidates: Sequence[RouteCandidate],
+    needs_information: Sequence[str],
+    observations: Sequence[ScientificObservation],
+) -> list[AutonomousPlanningStep]:
+    """Compile a reviewable candidate tree without creating executable steps.
+
+    Caller-supplied tool steps are already an explicit execution contract. The
+    planning tree is therefore only generated for the autonomous planning path,
+    where it records what remains to be reviewed before a future decision package
+    or project-tool chain can be admitted.
+    """
+
+    if request.steps:
+        return []
+    steps = [
+        AutonomousPlanningStep(
+            step_id="identify-question",
+            stage_kind="identify_question",
+            label="识别科研问题与目标体系",
+            required_information=[
+                item
+                for item in needs_information
+                if item
+                in {
+                    "target_system_missing",
+                    "target_property_missing",
+                    "research_task_kind_unclear",
+                }
+            ],
+        ),
+        AutonomousPlanningStep(
+            step_id="review-characterization",
+            stage_kind="review_characterization",
+            label="审查已有表征与用户观察",
+            depends_on=["identify-question"],
+            required_information=[] if observations else ["characterization_observations_optional"],
+        ),
+    ]
+    if not route_candidates:
+        steps.append(
+            AutonomousPlanningStep(
+                step_id="route-selection",
+                stage_kind="route_selection",
+                label="补充路线选择所需信息",
+                depends_on=["review-characterization"],
+                required_information=list(needs_information),
+            )
+        )
+        return steps
+    for index, candidate in enumerate(route_candidates, start=1):
+        route_id = f"candidate-route-{index}"
+        input_id = f"input-readiness-{index}"
+        gate_id = f"decision-gate-{index}"
+        steps.extend(
+            [
+                AutonomousPlanningStep(
+                    step_id=route_id,
+                    stage_kind="candidate_route",
+                    label=f"审查候选路线 {candidate.workflow_type}",
+                    depends_on=["review-characterization"],
+                    route_workflow_type=candidate.workflow_type,
+                    required_information=[candidate.expected_evidence_level],
+                ),
+                AutonomousPlanningStep(
+                    step_id=input_id,
+                    stage_kind="input_readiness",
+                    label=f"核对路线 {candidate.workflow_type} 的输入与资源",
+                    depends_on=[route_id],
+                    route_workflow_type=candidate.workflow_type,
+                    required_information=list(needs_information),
+                ),
+                AutonomousPlanningStep(
+                    step_id=gate_id,
+                    stage_kind="decision_gate",
+                    label=f"等待路线 {candidate.workflow_type} 的科学决策与授权门禁",
+                    depends_on=[input_id],
+                    route_workflow_type=candidate.workflow_type,
+                    required_information=[
+                        "research_decision_package",
+                        "method_modeling_parameter_decisions",
+                        "authorization_if_controlled",
+                    ],
+                ),
+            ]
+        )
+    return steps
 
 
 _QUANTUM_OUTPUT_FIELDS = (

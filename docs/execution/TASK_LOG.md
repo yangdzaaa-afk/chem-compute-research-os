@@ -1,4 +1,11 @@
 # Task Log
+## TASK-0327 / INIT-0435 / 2026-10-27 — 缺少内部 steps 时生成可审查候选任务树
+
+- 为没有 caller-supplied `steps` 的自治科研计划增加冻结的 `planning_steps`。它按问题识别、表征审查、候选路线、输入就绪和科学决策/授权门禁形成确定性规划树；每个节点明确 `execution_ready=false`，与可执行 `steps` 分离。
+- 计划仍复用现有 route catalog、Pydantic 序列化和 `ResearchPlanStore` 内容完整性校验。MCP 入口持久化并跨进程读回规划树；信息不足、多主题和未接通路线继续零工具调用、fail-closed，不猜测方法/参数，不创建 ResearchDecisionPackage，不消费授权。
+- RED/GREEN：新增 planner 节点与 MCP 持久化断言；相关 campaign/MCP 选择器 **256 passed**。Ruff check/format、Python compile、`tools/verify_repo_contracts.py` 和 `git diff --check` 通过。
+- 本批仍是 engineering validation/candidate；不证明正式科研决策、TaskGraph 可执行、后台调度、科学资格、claim release 或生产晋升；未执行计算、远端动作、MCP 安装/同步或 `.chem-compute/` 操作。
+
 ## TASK-0326 / INIT-0434 / 2026-10-27 — TaskCenter authority chain 显式持久化入口
 
 - 增加 `PersistentTaskAuthority.write_task_center_authority_chain()` 和 `PersistentTaskAuthorityChainResult`，统一按已持久 `ResearchDecisionPackage`、TaskCenter admission、StateTransition、StateExplanation、authority snapshot 的顺序写入；每一条记录继续复用现有校验与 compare-and-set，返回三份状态记录和四份持久回执。

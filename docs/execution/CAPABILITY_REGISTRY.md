@@ -248,6 +248,21 @@ Status: `integration_validated`; promotion level: `candidate`; closure: `L3 fixt
 
 源码日常入口现支持同许可/运行环境的独立目录原生 Slurm 数组、有期限的会话外阶段推进，以及固定晶胞普通自旋方法的 WAVECAR/CHGCAR 电子续算。TEST-0867 的隔离集群实算覆盖数组、后台 static → frequency 提交、三种电子检查点读取和收敛，以及丢失回执后的精确子项对账。工作进程依赖宿主机开机联网和有效项目许可，不是远端系统服务。SOC、非共线、DFT+U、meta-GGA、变晶胞专用续算不在该路径内。零频工程模型未通过热化学验收；这些证据只扩展工程使用边界，不更改任何科学能力的晋升级别或历史晋升要求。
 
+## 自治科研计划的可审查规划树 / TASK-0327 / 2026-10-27
+
+没有 caller-supplied `steps` 时，`AutonomousResearchPlan` 现在持久化只读
+`planning_steps`：问题识别、表征审查、候选路线、输入就绪和
+ResearchDecision/授权门禁均有稳定身份和依赖。它与可执行 `steps` 分开，
+`execution_ready=false`，信息不足、多主题和未接通路线继续零工具调用并
+fail-closed。复用现有 route catalog、Pydantic 计划序列化和 ResearchPlanStore
+完整性摘要；不引入工作流引擎、图数据库或后台调度器。
+
+Status: `fixture_validated`; promotion level: `candidate`; closure: `L2 contract_validated`。
+TEST-0928 覆盖 planner/MCP 规划节点、持久化读回和零工具调用。规划树不构成
+ResearchDecisionPackage、可执行 TaskGraph、最终输入、授权、dispatch、科学
+资格或 claim release；正式方法/模型/参数决策、后台调度、共享权威和生产晋升
+仍需独立任务。
+
 ## Unified Research Entry / TASK-0270, TASK-0271, TASK-0273, TASK-0274, TASK-0276 / 2026-10-26
 
 `capability.campaign.autonomous_project_tool_orchestration` 接收科研问题、表征、材料和明确资源范围，复用已有项目工具生成准备、提交、监控、收回与分析链。新增路线候选、假设、方法/参数主题与预期产物；电子结构、声子、弹性等未接通执行器的任务族仅预览，多主题不执行半个需求，不自动填充科学参数。

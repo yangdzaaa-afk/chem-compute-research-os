@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0327 缺少内部 steps 时生成可审查候选任务树
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0327 | 在科研入口没有 caller-supplied `steps` 时，将问题识别、候选路线、输入准备和科学决策门禁编译为持久化的只读 `planning_steps`；与可执行 `steps` 分离，信息不足仍 fail-closed，不猜测科学参数、不消费授权、不触发工具 | codex | completed | L2_capability_slice | readiness/TASK-0327.md; TEST-0928 / INIT-0435; source-backed RED/GREEN planner and MCP persistence regressions, focused campaign/core tests, Ruff/format/compile, repository contracts and diff check; no compute, remote write, scheduler action, authorization consumption, scientific-default or claim-release change |
+
 ## TASK-0326 TaskCenter authority chain 显式持久化入口
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

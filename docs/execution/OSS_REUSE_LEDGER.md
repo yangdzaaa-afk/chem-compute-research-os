@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+## OSS-0327 / TASK-0327 / 2026-10-27
+
+- 开源复用检查：检索 `reviewable workflow planning graph before execution`, `workflow DAG inspectable before execution`, `Prefect dry run planning`，并对比现有 `AutonomousResearchPlan`、route catalog、ResearchPlanStore 和 `ResearchDecisionTaskGraphModel`。缺口是信息不足时缺少只读规划节点，不需要引入第二个工作流引擎或图数据库。
+- 选择复用现有 Pydantic 计划模型、候选路线和项目本地持久化/哈希校验；不采用 Prefect/Temporal/Dagster 或 AiiDA，因为它们不能替代本项目的 ResearchDecisionPackage、TaskCenter、授权和科学门禁，且会把候选计划误接到执行基础设施。无 legacy 代码、上游源码复制、新依赖或许可变化。
+- 验证：TASK-0327 的 planner/MCP 持久化、零工具调用、跨进程读取、Ruff/format/compile、仓库契约和 diff check。剩余风险为正式科研决策包、可执行 TaskGraph、后台调度和科学资格仍需独立任务。
+
 | 2026-10-27 | TASK-0326 | Explicit local TaskCenter authority chain persistence | Python `sqlite3` transaction/CAS semantics and the existing Chem Compute `DurableStateStorePort`/`SqliteDurableStateStore`; AiiDA and FireWorks persistence/restart concepts as behavior references | Reuse the existing Chem Compute typed authority models, per-record compare-and-set store, state builders, and snapshot readback. AiiDA/FireWorks are not adopted because this task needs a narrow local authority adapter, not a second workflow engine or database. Python `sqlite3` documentation and SQLite isolation documentation were checked; no upstream source is copied. | existing internal contract reuse / official standard-library behavior reference | No new dependency, no copied code, no legacy package import, no shared database migration. | `chem_compute_ops` | none | focused chain/restart/failure/CAS tests; Ruff/format/compile; repository contracts; diff check | Sequential writes are intentionally not a cross-record transaction; shared production authority, dispatch, scientific qualification and promotion remain open. | TASK-0326 |
 ## OSS-0325 / TASK-0325 / 2026-10-27
 

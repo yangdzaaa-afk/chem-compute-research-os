@@ -1,6 +1,7 @@
 """Cross-engine campaign planner."""
 
 from chem_compute_campaign.autonomous_orchestration import (
+    AutonomousPlanningStep,
     AutonomousResearchPlan,
     AutonomousResearchRequest,
     AutonomousRunReceipt,
@@ -122,6 +123,7 @@ __all__ = [
     "RESEARCH_DECISION_TASK_GRAPH_CONTRACT_VERSION",
     "RESEARCH_INPUT_PROVENANCE_CONTRACT_VERSION",
     "SCIENTIFIC_DECISION_CONTRACT_VERSION",
+    "AutonomousPlanningStep",
     "AutonomousResearchPlan",
     "AutonomousResearchRequest",
     "AutonomousRunReceipt",

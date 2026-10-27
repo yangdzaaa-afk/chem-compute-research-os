@@ -50,6 +50,18 @@ def test_unconnected_routes_are_informative_and_never_submit(goal, family, route
         item.expected_artifacts and item.modeling_assumptions for item in plan.route_candidates
     )
     assert all(item.parameter_decision_candidates for item in plan.route_candidates)
+    assert [step.stage_kind for step in plan.planning_steps[:2]] == [
+        "identify_question",
+        "review_characterization",
+    ]
+    assert len(plan.planning_steps) == 2 + 3 * len(plan.route_candidates)
+    assert {step.stage_kind for step in plan.planning_steps[2:]} == {
+        "candidate_route",
+        "input_readiness",
+        "decision_gate",
+    }
+    assert all(not step.execution_ready for step in plan.planning_steps)
+    assert plan.planning_steps[4].depends_on == ["input-readiness-1"]
     assert AutonomousResearchPlan.model_validate_json(plan.model_dump_json()) == plan
 
 
@@ -290,6 +302,28 @@ def test_ambiguous_question_reports_a_boundary_instead_of_guessing() -> None:
     assert plan.blockers == []
     assert plan.planning_status == "needs_information"
     assert "research_task_kind_unclear" in plan.needs_information
+    assert plan.planning_steps[-1].stage_kind == "route_selection"
+    assert plan.planning_steps[-1].required_information == plan.needs_information
+
+
+def test_planning_steps_are_read_only_and_separate_from_executable_steps() -> None:
+    plan = build_autonomous_research_plan(_request().model_copy(update={"materials": []}))
+
+    assert plan.steps == []
+    assert [step.stage_kind for step in plan.planning_steps] == [
+        "identify_question",
+        "review_characterization",
+        "candidate_route",
+        "input_readiness",
+        "decision_gate",
+        "candidate_route",
+        "input_readiness",
+        "decision_gate",
+        "candidate_route",
+        "input_readiness",
+        "decision_gate",
+    ]
+    assert all(not step.execution_ready for step in plan.planning_steps)
 
 
 def test_chinese_research_question_uses_the_same_internal_route() -> None:

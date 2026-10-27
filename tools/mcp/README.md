@@ -37,6 +37,12 @@ other routes return candidate methods, assumptions, expected outputs, and the
 explicit `execution_route_unavailable` boundary. A route candidate is not a final
 method choice or proof that the backend is ready.
 
+When caller-supplied `steps` are absent, the persisted plan also contains
+read-only `planning_steps`. These nodes expose question identification,
+characterization review, candidate-route review, input readiness, and the
+ResearchDecision/authorization gate. They have `execution_ready=false` and are
+never dispatched; only the separate `steps` collection can reach a project tool.
+
 Every non-executed response exposes the same top-level planning metadata:
 `plan_id` and `planning_status` identify the persisted plan,
 `execution_skipped_reason` distinguishes `preview_only`, `needs_information`,

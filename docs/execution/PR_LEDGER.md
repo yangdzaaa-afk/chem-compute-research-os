@@ -1,4 +1,10 @@
 # PR Ledger
+## INIT-0435 / TASK-0327 / 2026-10-27
+
+| id | scope | validation | limits |
+|---|---|---|---|
+| INIT-0435 | 在缺少 caller-supplied `steps` 时生成只读 `planning_steps`，并通过既有计划存储完整性边界持久化；执行器仍只消费独立的 `steps` | TEST-0928：campaign/MCP 研究入口相关选择器 **256 passed**；Ruff/format/compile、仓库契约和 `git diff --check` 通过 | 规划树不等于 ResearchDecisionPackage、TaskGraph、授权、dispatch、科学资格或 claim；无计算/远端动作/MCP 安装同步；`.chem-compute/` 不入提交 |
+
 ## INIT-0434 / TASK-0326 / 2026-10-27
 
 | id | scope | validation | limits |
