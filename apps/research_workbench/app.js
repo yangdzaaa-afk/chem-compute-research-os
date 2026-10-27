@@ -11,6 +11,12 @@ const resultStateLabels = {
   needs_review: "需要复核", not_converged: "未收敛", failed: "失败", cancelled: "已取消",
   engineering_only: "仅工程验证", internal_review: "内部审查", publication_ready: "可发布资格待确认",
 };
+const qualificationCeilingLabels = {
+  not_qualified: "尚待核查",
+  engineering_validation: "已验证工具运行，科学条件仍需核查",
+  internal_review: "仅限内部审查，不能直接对外发布",
+  publication_ready: "已达到发布前核查边界，仍需完成正式发布审查",
+};
 const emptyProjection = {
   schema_version: PROJECTION_SCHEMA_VERSION,
   workspace_id: "workspace.unavailable",
@@ -73,7 +79,7 @@ function renderProjectionNotices() {
   byId("projection-notices").hidden = !notices.length;
   byId("projection-state").textContent = projectionStateLabel(projection.projection_state, projection.stale);
   byId("result-state").textContent = resultStateLabels[projection.result_state] || "结果状态未声明";
-  byId("qualification-ceiling").textContent = ({not_qualified: "尚待核查", engineering_validation: "已验证工具运行，科学条件仍需核查"})[projection.qualification_ceiling] || "按来源记录核查使用条件";
+  byId("qualification-ceiling").textContent = qualificationCeilingLabels[projection.qualification_ceiling] || "按来源记录核查使用条件";
 }
 
 function renderResultNotes() {

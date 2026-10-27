@@ -118,6 +118,43 @@ test("explicit empty/unknown project is encoded, never silently changed to defau
   assert.equal(h.context.projectEndpoint("projection.json", "../bad&project=other"), "./projection.json?project=..%2Fbad%26project%3Dother");
 });
 
+test("qualification ceiling labels keep internal and publication boundaries distinct", () => {
+  const sourceStart = source.indexOf("function renderProjectionNotices()");
+  const sourceEnd = source.indexOf("function renderResultNotes()");
+  const elements = new Map();
+  const view = {
+    projection_state: "live",
+    result_state: "internal_review",
+    qualification_ceiling: "internal_review",
+    stale: false,
+    stale_reason: null,
+    notice_task_ids: ["task.1"],
+    blockers: [],
+    warnings: [],
+    next_actions: [],
+  };
+  const context = vm.createContext({
+    state: { view },
+    resultStateLabels: { internal_review: "内部审查" },
+    qualificationCeilingLabels: {
+      internal_review: "仅限内部审查，不能直接对外发布",
+      publication_ready: "已达到发布前核查边界，仍需完成正式发布审查",
+    },
+    projectionStateLabel: value => value,
+    escapeHtml: value => String(value),
+    byId(id) {
+      if (!elements.has(id)) elements.set(id, { textContent: "", hidden: false, innerHTML: "" });
+      return elements.get(id);
+    },
+  });
+  vm.runInContext(source.slice(sourceStart, sourceEnd), context);
+  context.renderProjectionNotices();
+  assert.equal(elements.get("qualification-ceiling").textContent, "仅限内部审查，不能直接对外发布");
+  view.qualification_ceiling = "publication_ready";
+  context.renderProjectionNotices();
+  assert.equal(elements.get("qualification-ceiling").textContent, "已达到发布前核查边界，仍需完成正式发布审查");
+});
+
 test("clearing a project releases each old Plotly chart before removing its DOM", () => {
   const order = [];
   const charts = [{ id: "a" }, { id: "b" }];
