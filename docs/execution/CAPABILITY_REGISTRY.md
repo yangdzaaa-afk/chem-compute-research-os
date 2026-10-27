@@ -263,6 +263,18 @@ ResearchDecisionPackage、可执行 TaskGraph、最终输入、授权、dispatch
 资格或 claim release；正式方法/模型/参数决策、后台调度、共享权威和生产晋升
 仍需独立任务。
 
+## 自治科研计划的可回答澄清请求 / TASK-0328 / 2026-10-27
+
+自治入口现在把 `needs_information` 的内部原因代码转换为持久化的
+`clarification_requests`：每项包含用户问题、答案形状、阻塞的规划阶段、
+原因代码和禁止自动推断标记。MCP 非执行响应保留原有字符串兼容，同时暴露
+结构化澄清请求；信息不足与未接通路线继续零工具调用并 fail-closed。
+
+Status: `fixture_validated`; promotion level: `candidate`; closure: `L2 contract_validated`。
+TEST-0929 覆盖材料缺失、任务路线不可执行、计划读回和旧字段兼容。该字段
+不接收用户答案，不创建 ResearchDecisionPackage，不选择方法/参数，不授权、
+提交或发布 claim；答案摄取、正式决策、后台调度和生产晋升仍需独立任务。
+
 ## Unified Research Entry / TASK-0270, TASK-0271, TASK-0273, TASK-0274, TASK-0276 / 2026-10-26
 
 `capability.campaign.autonomous_project_tool_orchestration` 接收科研问题、表征、材料和明确资源范围，复用已有项目工具生成准备、提交、监控、收回与分析链。新增路线候选、假设、方法/参数主题与预期产物；电子结构、声子、弹性等未接通执行器的任务族仅预览，多主题不执行半个需求，不自动填充科学参数。

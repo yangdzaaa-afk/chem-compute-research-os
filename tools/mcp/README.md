@@ -52,7 +52,9 @@ continuation and persistence failures also expose `failure_reason`,
 `skipped_steps`, `qualification_ceiling`, and an explicit `resume_token=null`;
 these fields describe the safe boundary and never authorize replay. When
 `needs_information` is returned, `information_requests` remains the source of
-the missing inputs; no project tool is called and no `resume_token` is issued.
+the missing-input reason codes; `clarification_requests` adds user-answerable
+questions, answer shapes, and the planning stages they unblock. No project tool
+is called and no `resume_token` is issued.
 
 Preview (`execute=false`) and execution use the same logical plan ID. Plans and
 compact continuation receipts are derived project-local records, not compute

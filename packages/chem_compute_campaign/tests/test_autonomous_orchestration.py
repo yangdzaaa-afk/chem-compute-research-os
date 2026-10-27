@@ -399,6 +399,22 @@ def test_missing_materials_is_a_structured_information_request() -> None:
     assert plan.steps == []
 
 
+def test_missing_information_has_a_user_answerable_clarification_request() -> None:
+    request = _request().model_copy(update={"materials": [], "steps": []})
+
+    plan = build_autonomous_research_plan(request)
+
+    assert [item.reason_code for item in plan.clarification_requests] == [
+        "materials_or_structure_source"
+    ]
+    request_item = plan.clarification_requests[0]
+    assert request_item.question
+    assert request_item.answer_type == "path"
+    assert request_item.blocking is True
+    assert any(stage.startswith("input-readiness") for stage in request_item.required_for)
+    assert request_item.auto_inference_allowed is False
+
+
 def test_characterization_is_exposed_as_observations_and_route_candidates() -> None:
     request = _request().model_copy(
         update={"characterization": {"particle_size": {"value": 5.2, "unit": "nm"}}}

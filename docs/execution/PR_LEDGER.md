@@ -1,4 +1,10 @@
 # PR Ledger
+## INIT-0436 / TASK-0328 / 2026-10-27
+
+| id | scope | validation | limits |
+|---|---|---|---|
+| INIT-0436 | 将自治计划的 `needs_information` 代码映射为持久化 `clarification_requests`，并在 MCP 非执行返回中暴露用户问题、答案形状和阻塞阶段；保留旧字符串字段 | TEST-0929：自治编排/MCP 研究入口选择器 **257 passed**，澄清专项 **2 passed**；Ruff/format/compile、仓库契约和 `git diff --check` 通过 | 澄清请求不等于科研决策、TaskGraph、授权、dispatch、科学资格或 claim；无计算/远端动作/MCP 安装同步；`.chem-compute/` 不入提交 |
+
 ## INIT-0435 / TASK-0327 / 2026-10-27
 
 | id | scope | validation | limits |

@@ -1,4 +1,11 @@
 # Task Log
+## TASK-0328 / INIT-0436 / 2026-10-27 — `needs_information` 转为可回答的持久化澄清请求
+
+- 为自治科研计划增加冻结的 `ResearchClarificationRequest`，把现有缺失信息代码转换为用户可直接回答的问题、答案形状、阻塞规划阶段和 `auto_inference_allowed=false` 边界；旧 `needs_information` 与 MCP `information_requests` 字符串列表保持兼容。
+- MCP 非执行响应新增顶层 `clarification_requests`，计划存储通过已有 Pydantic 序列化和内容摘要持久化；未接通路线、材料缺失和任务类型不清时仍零工具调用，不自动选择方法/参数、不消费授权。
+- RED/GREEN：新增材料缺失澄清和声子路线持久化回归；自治编排/MCP 相关选择器 **257 passed**，澄清专项 **2 passed**。Ruff check/format、Python compile、`tools/verify_repo_contracts.py` 和 `git diff --check` 通过。
+- 本批仍是 engineering validation/candidate；不证明答案接收、ResearchDecisionPackage、可执行 TaskGraph、后台调度、科学资格、claim release 或生产晋升；未执行计算、远端动作、MCP 安装/同步或 `.chem-compute/` 操作。
+
 ## TASK-0327 / INIT-0435 / 2026-10-27 — 缺少内部 steps 时生成可审查候选任务树
 
 - 为没有 caller-supplied `steps` 的自治科研计划增加冻结的 `planning_steps`。它按问题识别、表征审查、候选路线、输入就绪和科学决策/授权门禁形成确定性规划树；每个节点明确 `execution_ready=false`，与可执行 `steps` 分离。

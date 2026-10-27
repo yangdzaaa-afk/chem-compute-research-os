@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+## OSS-0328 / TASK-0328 / 2026-10-27
+
+- 开源复用检查：检索 `workflow clarification request schema`, `human in the loop missing information workflow`, `Pydantic durable plan question contract`，并对比现有 `needs_information`、`AutonomousResearchPlan`、`planning_steps` 和 `ResearchPlanStore`。缺口是内部代码没有用户可回答语义，不需要新的问答框架、工作流引擎或数据库。
+- 选择复用现有 Pydantic 冻结模型、路线/阶段 ID、标准字符串映射和既有计划内容哈希；不采用外部 human-in-the-loop 或 workflow SDK，因为本任务只表达缺失信息，不接收答案或驱动执行。无 legacy 代码、上游源码复制、新依赖或许可变化。
+- 验证：TEST-0929 的 planner/MCP 澄清、持久化、旧字段兼容和零调用回归，以及 Ruff/format/compile、仓库契约和 diff check。剩余风险为答案接收、正式科学决策和生产调度仍需独立任务。
+
 ## OSS-0327 / TASK-0327 / 2026-10-27
 
 - 开源复用检查：检索 `reviewable workflow planning graph before execution`, `workflow DAG inspectable before execution`, `Prefect dry run planning`，并对比现有 `AutonomousResearchPlan`、route catalog、ResearchPlanStore 和 `ResearchDecisionTaskGraphModel`。缺口是信息不足时缺少只读规划节点，不需要引入第二个工作流引擎或图数据库。

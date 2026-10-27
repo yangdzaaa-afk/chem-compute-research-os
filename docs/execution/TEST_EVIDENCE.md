@@ -1,4 +1,11 @@
 # Test Evidence
+## TEST-0929 / TASK-0328 / 2026-10-27
+
+- RED：计划只有 `needs_information` 字符串代码，新增材料缺失澄清和 MCP 持久化断言初始分别因缺少 `clarification_requests` 字段和顶层返回失败；未接通路线还暴露了信息追加顺序问题，修复后再验证。
+- GREEN：`tools/run_focused_tests.py --no-install packages/chem_compute_campaign/tests/test_autonomous_orchestration.py packages/chem_compute_core/tests/test_project_mcp_router.py -k 'research or route or planning_steps or autonomous or clarification' -q --tb=short`：**257 passed in 124.30s**；澄清专项 **2 passed in 4.81s**。覆盖用户问题、答案类型、阻塞阶段、旧字符串兼容、计划读回和零工具调用。
+- 静态验证：触及文件 Ruff check、Ruff format check、Python compile、`uv run --no-sync python tools/verify_repo_contracts.py`（`[OK] repository contracts verified`）和 `git diff --check` 通过。
+- 限制：只证明当前源码临时 project root 的澄清提示和持久 round trip；不证明答案摄取、正式科研决策、可执行 TaskGraph、授权/调度/计算、科学资格、claim release 或生产晋升。无远端写入、MCP 安装/同步或 `.chem-compute/` 操作。
+
 ## TEST-0928 / TASK-0327 / 2026-10-27
 
 - RED：信息不足、多主题和未接通路线原先只有空 `steps`、候选路线和字符串 `needs_information`，没有可审查的阶段/依赖树；新增 planner 与 MCP 持久化断言后先按预期失败。

@@ -3002,11 +3002,14 @@ def test_research_route_preview_is_persisted_and_unavailable_execution_never_dis
     assert result["status"] == "needs_information"
     assert calls == []
     assert result["plan"]["route_candidates"][0]["workflow_type"] == "vasp_phonon"
+    assert result["clarification_requests"]
+    assert result["clarification_requests"] == result["plan"]["clarification_requests"]
     saved = ResearchPlanStore(tmp_path).read(result["plan"]["plan_id"])
     assert saved["route_candidates"] == result["plan"]["route_candidates"]
     assert saved["research_task_kinds"] == ["phonon"]
     assert saved["planning_steps"] == result["plan"]["planning_steps"]
     assert saved["planning_steps"][-1]["stage_kind"] == "decision_gate"
+    assert saved["clarification_requests"] == result["clarification_requests"]
 
 
 def test_research_information_response_exposes_persisted_identity_and_next_action(

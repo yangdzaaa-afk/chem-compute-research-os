@@ -162,6 +162,30 @@ class AutonomousPlanningStep(BaseModel):
         return self
 
 
+class ResearchClarificationRequest(BaseModel):
+    """A user-facing question for a missing planning input, never an auto-choice."""
+
+    model_config = ConfigDict(frozen=True)
+
+    request_id: str
+    reason_code: str
+    question: str
+    answer_type: Literal["text", "path", "selection", "mapping", "boolean"]
+    required_for: list[str] = Field(default_factory=list)
+    blocking: bool = True
+    auto_inference_allowed: Literal[False] = False
+
+    @model_validator(mode="after")
+    def validate_request(self) -> ResearchClarificationRequest:
+        if not self.request_id.strip() or not self.reason_code.strip():
+            raise ValueError("clarification request identity must be non-empty")
+        if not self.question.strip():
+            raise ValueError("clarification question must be non-empty")
+        if not self.required_for:
+            raise ValueError("clarification request must identify a planning stage")
+        return self
+
+
 class AutonomousResearchPlan(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -172,6 +196,7 @@ class AutonomousResearchPlan(BaseModel):
     normalized_question: str
     resource_scope: dict[str, Any]
     planning_steps: list[AutonomousPlanningStep] = Field(default_factory=list)
+    clarification_requests: list[ResearchClarificationRequest] = Field(default_factory=list)
     steps: list[AutonomousToolStep] = Field(default_factory=list)
     blockers: list[str] = Field(default_factory=list)
     needs_information: list[str] = Field(default_factory=list)
@@ -288,12 +313,6 @@ def build_autonomous_research_plan(
         else []
     )
     needs_information.extend(quantum_missing)
-    planning_steps = _build_planning_steps(
-        request,
-        route_candidates=route_candidates,
-        needs_information=_unique_strings(needs_information),
-        observations=observations,
-    )
     steps = list(request.steps) or (
         []
         if len(task_kinds) > 1
@@ -323,6 +342,15 @@ def build_autonomous_research_plan(
                 needs_information.append(f"execution_route_unavailable:{task_kind}")
         if len(task_kinds) > 1:
             needs_information.append("composite_execution_route_unavailable")
+    planning_steps = _build_planning_steps(
+        request,
+        route_candidates=route_candidates,
+        needs_information=_unique_strings(needs_information),
+        observations=observations,
+    )
+    clarification_requests = _clarification_requests_for_information(
+        _unique_strings(needs_information), route_candidates=route_candidates
+    )
     planning_status: Literal["ready", "needs_information", "blocked"] = (
         "needs_information" if needs_information else "ready"
     )
@@ -333,6 +361,7 @@ def build_autonomous_research_plan(
         normalized_question=question.normalized_question,
         resource_scope=deepcopy(request.available_resources),
         planning_steps=planning_steps,
+        clarification_requests=clarification_requests,
         steps=steps,
         blockers=blockers,
         needs_information=_unique_strings(needs_information),
@@ -525,6 +554,59 @@ def _build_planning_steps(
             ]
         )
     return steps
+
+
+def _clarification_requests_for_information(
+    needs_information: Sequence[str], *, route_candidates: Sequence[RouteCandidate]
+) -> list[ResearchClarificationRequest]:
+    route_stage_ids = [
+        f"{stage}-{index}"
+        for index, _candidate in enumerate(route_candidates, start=1)
+        for stage in ("input-readiness", "decision-gate")
+    ]
+    requests: list[ResearchClarificationRequest] = []
+    for reason_code in _unique_strings(needs_information):
+        if reason_code == "materials_or_structure_source":
+            question = "请提供要研究的材料或结构文件路径\uff0c并说明每个路径对应的材料。"
+            answer_type = "path"
+            required_for = route_stage_ids or ["route-selection"]
+        elif reason_code == "target_system_missing":
+            question = "请说明研究对象\u3001组成和必要的结构或体系范围。"
+            answer_type = "text"
+            required_for = ["identify-question", "route-selection"]
+        elif reason_code == "target_property_missing":
+            question = "请说明希望计算或分析的目标性质\uff0c以及需要的输出形式。"
+            answer_type = "text"
+            required_for = ["identify-question", "route-selection"]
+        elif reason_code == "research_task_kind_unclear":
+            question = (
+                "请明确要进行的任务类型\uff0c例如结构优化\u3001吸附能\u3001轨迹分析或已有输出解析。"
+            )
+            answer_type = "selection"
+            required_for = ["identify-question", "route-selection"]
+        elif reason_code.startswith("execution_route_unavailable:"):
+            task_kind = reason_code.split(":", 1)[1]
+            question = (
+                f"当前任务类型 {task_kind} 只有候选路线\uff0c没有接通的自动执行链。"
+                "请确认是否只需要路线预览\uff0c或提供经过批准的执行路线。"
+            )
+            answer_type = "selection"
+            required_for = route_stage_ids or ["route-selection"]
+        else:
+            question = f"请补充规划所需信息\uff1a{reason_code}。"
+            answer_type = "text"
+            required_for = route_stage_ids or ["route-selection"]
+        request_id = "clarification." + re.sub(r"[^A-Za-z0-9_.-]+", "_", reason_code)
+        requests.append(
+            ResearchClarificationRequest(
+                request_id=request_id,
+                reason_code=reason_code,
+                question=question,
+                answer_type=answer_type,
+                required_for=required_for,
+            )
+        )
+    return requests
 
 
 _QUANTUM_OUTPUT_FIELDS = (

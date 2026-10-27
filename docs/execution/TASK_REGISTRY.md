@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0328 `needs_information` 转为可回答的持久化澄清请求
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0328 | 为自治科研计划从内部缺失信息代码生成确定性、可持久化的 `clarification_requests`，包含问题、答案形状、阻塞阶段和原因；保留旧 `needs_information`/`information_requests` 字符串兼容，不自动猜测或执行 | codex | completed | L2_capability_slice | readiness/TASK-0328.md; TEST-0929 / INIT-0436; source-backed RED/GREEN planner/MCP persistence and zero-tool-call tests, focused campaign/core tests, Ruff/format/compile, repository contracts and diff check; no compute, remote write, scheduler action, authorization consumption, scientific-default or claim-release change |
+
 ## TASK-0327 缺少内部 steps 时生成可审查候选任务树
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |
