@@ -367,6 +367,48 @@ def build_result_note(
             findings.append(
                 "曲线或直线拟合不证明已进入线性扩散区; 软件两半拟合差不是置信区间, 采样与扩散系数科学资格未评估。"
             )
+            from chem_compute_ops.workbench_msd import verified_msd_fit
+
+            diagnostic = verified_msd_fit(data)
+            if diagnostic is not None:
+                if diagnostic.get("native_fit", {}).get("status") == "nonfinite":
+                    findings.append(
+                        "原生扩散拟合为非有限值, 未使用该D; 保留原始文件, 使用独立显式区间诊断。"
+                    )
+                if diagnostic.get("status") == "estimated":
+                    d = diagnostic
+                    findings.append(
+                        f"完整原始 {d['sample_count']} 点中选中 {d['fit_count']} 点; "
+                        f"实际拟合区间 {d['actual_fit_window'][0]:.6g} 至 {d['actual_fit_window'][1]:.6g} ps。"
+                    )
+                    findings.append(
+                        f"候选 D = {d['candidate_diffusion_cm2_s']:.6g} cm²/s, "
+                        f"按斜率/(2*3)及 nm²/ps 到 cm²/s 的0.01因子转换; "
+                        f"截距 {d['intercept']:.6g} nm², 残差 RMSE {d['residual_rmse']:.6g} nm²。"
+                    )
+                    r2, alpha = d.get("r_squared"), d.get("log_log_exponent")
+                    if _finite_observation(r2):
+                        findings.append(f"描述性线性拟合 R² = {r2:.6g}; 高拟合度不证明扩散。")
+                    if _finite_observation(alpha):
+                        findings.append(
+                            f"同区间正值的 log-log 幂指数 alpha = {alpha:.6g}; 接近2提示短时平方增长, 接近1仅是进一步核查线性区的线索。"
+                        )
+                    findings.append(
+                        "MSD点彼此相关, 不将普通最小二乘误差当作扩散系数置信区间; 未自动确认扩散区或科学合格。"
+                    )
+                else:
+                    reason = {
+                        "too_few_fit_points": "所选区间不足3个数据点",
+                        "fit_window_outside_data": "所选拟合区间超出实际曲线范围",
+                        "negative_msd_slope": "所选区间斜率为负",
+                        "raw_statistics_limit_exceeded": "完整数据超过本地统计容量",
+                        "expected_single_static_atom_group": "当前诊断要求单个静态原子组",
+                        "msd_fit_dependencies_unavailable": "需要安装NumPy和SciPy分析依赖",
+                        "numerical_fit_failed": "数值拟合不能得到有限结果",
+                        "time_not_strictly_increasing": "时间间隔不严格递增",
+                        "invalid_msd_values": "时间或均方位移存在无效数值",
+                    }.get(diagnostic.get("reason"), "数据或方法条件不足")
+                    findings.append(f"独立拟合诊断暂不可用: {reason}, 原始MSD曲线保留。")
         actions.append("检查分析区间、选择组、单位和周期边界, 再评估有效采样量、自相关与重复轨迹。")
     else:
         findings.append("已返回的输出可供查看; 其方法适用性和收敛证据需按计算目的核查。")

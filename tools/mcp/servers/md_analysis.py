@@ -5,7 +5,6 @@ import json
 import math
 import re
 import tempfile
-from itertools import pairwise
 from pathlib import Path
 
 from chem_compute_core.execution_mode import (
@@ -77,18 +76,30 @@ def tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="md_analysis_diffusion_from_msd",
-            description="Fit supplied time/MSD values in input units; estimate only, no sampling/PBC qualification.",
+            description="Fit an explicit lag window with declared units/dimensions; descriptive MSD diagnostics and candidate D only, no diffusion or sampling qualification.",
             input_schema=object_schema(
                 {
                     "time": {"type": "array", "items": {"type": "number"}},
                     "msd": {"type": "array", "items": {"type": "number"}},
                     "dimensions": {"type": "integer", "minimum": 1, "maximum": 3},
+                    "time_unit": {"type": "string", "enum": ["fs", "ps", "ns", "s"]},
+                    "msd_unit": {"type": "string", "enum": ["nm^2", "angstrom^2", "m^2"]},
+                    "fit_start": {"type": "number", "minimum": 0},
+                    "fit_end": {"type": "number", "exclusiveMinimum": 0},
                     "topology_ref": {"type": "string"},
                     "force_field_ref": {"type": "string"},
                     "method_profile_ref": {"type": "string"},
                     "sampling_ref": {"type": "string"},
                 },
-                required=["time", "msd"],
+                required=[
+                    "time",
+                    "msd",
+                    "dimensions",
+                    "time_unit",
+                    "msd_unit",
+                    "fit_start",
+                    "fit_end",
+                ],
             ),
             handler=md_analysis_diffusion_from_msd,
         ),
@@ -215,44 +226,30 @@ def md_analysis_diffusion_from_msd(arguments: JsonDict) -> JsonDict:
     readiness = md_analysis_readiness_gate(arguments)
     if readiness["status"] != "PASS":
         return md_analysis_blocked_payload(readiness)
+    from chem_compute_md.msd_fit import MsdFitParameters, fit_msd
+
+    fields = MsdFitParameters.model_fields
+    parameters = MsdFitParameters.model_validate(
+        {k: arguments[k] for k in fields if k in arguments}
+    )
     if max(len(arguments["time"]), len(arguments["msd"])) > 100_000:
         raise ValueError("MSD point count exceeds local analysis limit of 100000")
-    time = [float(value) for value in arguments["time"]]
-    msd = [float(value) for value in arguments["msd"]]
-    if len(time) != len(msd) or len(time) < 2:
-        raise ValueError("time and msd must have the same length >= 2")
-    if any(not math.isfinite(value) or value < 0 for value in (*time, *msd)):
-        raise ValueError("time and msd must be finite and nonnegative")
-    if any(right <= left for left, right in pairwise(time)):
-        raise ValueError("time must be strictly increasing")
-    dimensions = arguments.get("dimensions", 3)
-    if isinstance(dimensions, bool) or dimensions not in (1, 2, 3):
-        raise ValueError("dimensions must be 1, 2 or 3")
-    x_mean = sum(time) / len(time)
-    y_mean = sum(msd) / len(msd)
-    denom = sum((x - x_mean) ** 2 for x in time)
-    if not math.isfinite(denom) or denom <= 0:
-        raise ValueError("MSD fit needs a finite nonzero time variance")
-    slope = sum((x - x_mean) * (y - y_mean) for x, y in zip(time, msd, strict=True)) / denom
-    if not math.isfinite(slope) or slope < 0:
-        raise ValueError("MSD fit must produce a finite nonnegative slope")
+    diagnostic = fit_msd(arguments["time"], arguments["msd"], parameters)
+    if diagnostic["status"] != "estimated":
+        raise ValueError(diagnostic["reason"])
     return md_boundary_payload(
         {
             "status": "ok",
-            "points": len(time),
-            "analysis_kind": "linear_msd_estimate",
+            "analysis_kind": "msd_fit_diagnostics",
             "estimate_only": True,
             "units_validated": False,
-            "diffusion_units": "input_msd_unit / input_time_unit",
-            "fit_window": [time[0], time[-1]],
+            "declared_unit_conversion_validated": True,
+            "readiness": readiness,
+            "msd_fit_diagnostics": diagnostic,
             "warnings": [
-                "Unweighted fit over all supplied points in input units; diffusion regime, PBC, "
+                "Declared units converted; source unit correctness, diffusion regime, PBC, "
                 "correlation, uncertainty and finite-size corrections are unverified."
             ],
-            "slope": slope,
-            "dimensions": dimensions,
-            "diffusion_coefficient": slope / (2 * dimensions),
-            "readiness": readiness,
         }
     )
 

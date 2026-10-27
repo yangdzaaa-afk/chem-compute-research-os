@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+## TASK-0312 / 2026-10-27 — 显式MSD拟合诊断
+
+- 检索/对比：`MDAnalysis MSD linear regime log log scipy linregress`; `SciPy linregress correlated residual assumptions`; `kinisi diffusion covariance`; `GROMACS v2025.4 calculateFitIndex int beginFit`。读取[MDAnalysis官方MSD](https://docs.mdanalysis.org/stable/documentation_pages/analysis/msd.html)、[SciPy公开回归接口](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.linregress.html)、[kinisi](https://kinisi-dev.github.io/kinisi/)及[上游2025.4源码](https://raw.githubusercontent.com/gromacs/gromacs/v2025.4/src/gromacs/trajectoryanalysis/modules/msd.cpp)。本机保存上游SHA dbb56eca9b607e522c37456f95e5cd2705d41f1684682b4813f65d5f27c26fce，只作行为核验，无复制源码。
+- 选择既有可选SciPy linregress/NumPy，MD领域窄显式参数/单位/窗口与XVG绑定适配，现有固定期刊XY组件和报告，不手写OLS/新绘图库。实际NumPy2.5.1和SciPy1.18.0，许可证由安装元数据复核（BSD系，NumPy含既有许可组合）；仍为已有sampling extra，无新生产依赖、锁/NOTICE或legacy变更。
+- GROMACS原生D因非整数ps端点转换为int在样本中NaN，不能作为候选数值；独立SciPy方法保留原始文件并显式区别。MDAnalysis建议排除ballistic/长lag并用log-log线索，采用诊断不自动阈值。kinisi需要位移协方差/相关随机游走输入，平均XVG不足，拒绝虚构其推断或OLS置信区间。TEST-0914记录完整原始点/单位/窗口/源/真实回放/NumPy oracle与图报告；科学采样/扩散推断仍开放。
+
 ## TASK-0311 远端运行环境与闭环补充 / 2026-10-27
 
 - 沿用同任务已核验官方GROMACS2025.4方法与现有规划/项目/远端运行器/身份/XVG/固定科研图链，未复制上游或legacy代码、引入生产依赖或重新实现MSD。为真实旧集群缺新版且断网选择conda-forge nompi稳定二进制与官方micromamba离线环境；未改共享module或全局环境。检索/选择项：GROMACS2025.4 linux-64 nompi、micromamba offline explicit environment、当前module/executable边界。

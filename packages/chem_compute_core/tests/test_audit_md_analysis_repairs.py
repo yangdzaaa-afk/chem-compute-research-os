@@ -19,13 +19,23 @@ def test_ordinary_statistics_need_no_research_refs(tmp_path, mode):
         histogram = analysis.md_analysis_rdf_from_distances(
             {"distances": [0.2, 0.8, 1.2], "bin_width": 0.5, "r_max": 1.1}
         )
-        diffusion = analysis.md_analysis_diffusion_from_msd({"time": [0, 1, 2], "msd": [0, 6, 12]})
+        diffusion = analysis.md_analysis_diffusion_from_msd(
+            {
+                "time": [0, 1, 2],
+                "msd": [0, 6, 12],
+                "dimensions": 3,
+                "time_unit": "ps",
+                "msd_unit": "nm^2",
+                "fit_start": 0,
+                "fit_end": 2,
+            }
+        )
     assert energy["mean"] == -2
     assert histogram["analysis_kind"] == "pair_distance_histogram"
     assert histogram["normalized"] is False
     assert sum(row["count"] for row in histogram["bins"]) == 2
     assert histogram["bins"][-1]["r_max"] == 1.1
-    assert diffusion["diffusion_coefficient"] == pytest.approx(1)
+    assert diffusion["msd_fit_diagnostics"]["candidate_diffusion_cm2_s"] == pytest.approx(0.01)
     assert diffusion["estimate_only"] is True
     assert diffusion["units_validated"] is False
     for result in (energy, histogram, diffusion):
@@ -83,4 +93,33 @@ def test_histogram_rejects_invalid_or_unbounded_inputs(changes):
 )
 def test_msd_fit_rejects_invalid_or_nonphysical_inputs(changes):
     with execution_mode_scope("assist"), pytest.raises(ValueError):
-        analysis.md_analysis_diffusion_from_msd({"time": [0, 1, 2], "msd": [0, 2, 4], **changes})
+        analysis.md_analysis_diffusion_from_msd(
+            {
+                "time": [0, 1, 2],
+                "msd": [0, 2, 4],
+                "dimensions": 3,
+                "time_unit": "ps",
+                "msd_unit": "nm^2",
+                "fit_start": 0,
+                "fit_end": 2,
+                **changes,
+            }
+        )
+
+
+@pytest.mark.parametrize("missing", ["dimensions", "time_unit", "msd_unit", "fit_start", "fit_end"])
+def test_msd_tool_has_no_implicit_units_dimension_or_fit_window(missing):
+    arguments = {
+        "time": [0, 1, 2],
+        "msd": [0, 6, 12],
+        "dimensions": 3,
+        "time_unit": "ps",
+        "msd_unit": "nm^2",
+        "fit_start": 0,
+        "fit_end": 2,
+    }
+    arguments.pop(missing)
+    with execution_mode_scope("assist"), pytest.raises(ValueError):
+        analysis.md_analysis_diffusion_from_msd(arguments)
+    spec = next(t for t in analysis.tools() if t.name == "md_analysis_diffusion_from_msd")
+    assert missing in spec.input_schema["required"]

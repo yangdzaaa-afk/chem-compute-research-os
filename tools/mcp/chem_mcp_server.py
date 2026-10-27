@@ -8231,10 +8231,17 @@ def _project_facade_gromacs_plot_result(
     """Parse only verified collected XVG bytes; a bad binding yields no numeric data."""
     from chem_compute_core.contracts import ArtifactBundle, ArtifactReceipt
     from chem_compute_md.local_output import parse_md_artifacts
+    from chem_compute_md.msd_fit import MsdFitParameters
     from output_identity import verified_output_snapshot
 
     result = dict(analysis_result) if isinstance(analysis_result, dict) else {}
     result.pop("sampling_diagnostics", None)
+    result.pop("msd_fit_diagnostics", None)
+    # Recompute diagnostics from verified bytes; never retain caller-supplied summaries.
+    parser_parameters = dict(result.get("parser_parameters", {}))
+    for key in ("msd_fit_diagnostics", "msd_fit_diagnostics_sha256"):
+        parser_parameters.pop(key, None)
+    result["parser_parameters"] = parser_parameters
     artifacts = [
         item
         for item in collection.get("artifacts", [])
@@ -8249,6 +8256,26 @@ def _project_facade_gromacs_plot_result(
             details = snapshot.identity[path.name]
             plot_data = None
             try:
+                msd_fit = None
+                if (
+                    result.get("analysis_kind") == "msd"
+                    and isinstance(result.get("msd_parameters"), dict)
+                    and result["msd_parameters"].get("profile_id")
+                    == GromacsMsdParameters.profile_id
+                ):
+                    msd = result["msd_parameters"]
+                    method = GromacsMsdParameters.model_validate(
+                        {key: msd[key] for key in GromacsMsdParameters.model_fields}
+                    ).observation()
+                    if method != msd:
+                        raise ValueError("msd_method_observation_mismatch")
+                    msd_fit = MsdFitParameters(
+                        dimensions=method["dimensions"],
+                        time_unit=method["time_unit"],
+                        msd_unit=method["msd_unit"],
+                        fit_start=method["msd_fit_start_ps"],
+                        fit_end=method["msd_fit_end_ps"],
+                    )
                 parsed = parse_md_artifacts(
                     ArtifactBundle(
                         run_id="md.analysis.plot",
@@ -8265,6 +8292,7 @@ def _project_facade_gromacs_plot_result(
                     ),
                     include_plot_data=True,
                     include_sampling_diagnostics=result.get("analysis_kind") == "energy",
+                    msd_fit_parameters=msd_fit,
                 )
                 file_data = parsed.data["files"][0]
                 plot_data = file_data["plot_data"]
@@ -8297,6 +8325,19 @@ def _project_facade_gromacs_plot_result(
                             json.dumps(diagnostic, sort_keys=True, allow_nan=False).encode()
                         ).hexdigest(),
                     }
+                if "msd_fit_diagnostics" in file_data:
+                    diagnostic = file_data["msd_fit_diagnostics"]
+                    result["msd_fit_diagnostics"] = diagnostic
+                    result["parser_parameters"].update(
+                        msd_fit_diagnostics={
+                            key: diagnostic[key]
+                            for key in ("profile_id", "parameters", "software_versions", "status")
+                            if key in diagnostic
+                        },
+                        msd_fit_diagnostics_sha256=hashlib.sha256(
+                            json.dumps(diagnostic, sort_keys=True, allow_nan=False).encode()
+                        ).hexdigest(),
+                    )
             except (ValueError, KeyError):
                 result.pop("plot_data", None)
                 result["plot_warning"] = "曲线未更新: XVG 数据格式无法解析; 已回收的原文件保留"

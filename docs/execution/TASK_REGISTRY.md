@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0312 MSD拟合诊断、单位与科研图
+
+| Task ID | Title | Owner | Status | Level | Required reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0312 | 完整原始MSD的显式拟合、残差/幂指数、单位候选与科研图/报告/恢复 | codex | completed | L2_capability_slice | readiness/TASK-0312.md; archived execution design (external); TEST-0914 / INIT-0421; engine/scientific/gate/OSS contracts; MD/ops AGENTS; officialSciPy/MDAnalysis/GROMACS2025.4; full raw/strict/window/identity/directtool/fixedplots, packages/static/contracts, realXVG replay/oracle/browser/report/restart; no new remote compute or science promotion |
+
 ## TASK-0311 真实轨迹 MSD 自动分析与科研图
 
 | task_id | scope | owner | status | level | reading / acceptance |

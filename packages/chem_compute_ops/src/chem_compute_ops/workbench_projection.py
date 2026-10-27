@@ -1117,6 +1117,11 @@ def _xvg_plot_figures(
             {
                 "msd_parameters": analysis.get("msd_parameters"),
                 "gromacs_version": analysis.get("gromacs_version"),
+                "msd_fit_method": (
+                    analysis["parser_parameters"].get("msd_fit_diagnostics")
+                    if isinstance(analysis.get("parser_parameters"), Mapping)
+                    else None
+                ),
             }
             if analysis.get("analysis_kind") == "msd"
             else {}
@@ -1187,7 +1192,10 @@ def _xvg_plot_figures(
     title = _safe_text(plot.get("title"), fallback="分析曲线")
     if len(series) == 1 and series[0].label not in title:
         title += f" · {series[0].label}"
-    return [
+    from chem_compute_ops.workbench_msd import msd_fit_figures
+
+    return msd_fit_figures(
+        analysis,
         WorkbenchFigure(
             task_ids=[task_key],
             figure_id=_stable_id(f"xvg-figure:{slot}"),
@@ -1200,8 +1208,8 @@ def _xvg_plot_figures(
             source_ref=source,
             data_note=note,
             point_update="replace",
-        )
-    ]
+        ),
+    )
 
 
 def _numeric_result_rows(

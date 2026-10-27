@@ -9,6 +9,7 @@ from chem_compute_core.contracts import ArtifactBundle, ParsedResult
 from chem_compute_core.local_engine_files import verify_artifact_file
 from chem_compute_core.log_stream import scan_text_log
 
+from chem_compute_md.msd_fit import MsdFitParameters, xvg_msd_fit
 from chem_compute_md.sampling_diagnostics import MAX_ROWS, MAX_SCALARS, sampling_diagnostics
 
 _XVG_HEADER = re.compile(r'^@\s*(title|xaxis\s+label|yaxis\s+label|s(\d+)\s+legend)\s+"(.*)"\s*$')
@@ -32,6 +33,7 @@ def parse_md_artifacts(
     *,
     include_plot_data: bool = False,
     include_sampling_diagnostics: bool = False,
+    msd_fit_parameters: MsdFitParameters | None = None,
 ) -> ParsedResult:
     files = []
     refs = []
@@ -72,7 +74,9 @@ def parse_md_artifacts(
                     if "axis" in line and "label" in line:
                         summary["axis_labels"] = (summary["axis_labels"] + [line])[-4:]
                     if (
-                        include_plot_data or include_sampling_diagnostics
+                        include_plot_data
+                        or include_sampling_diagnostics
+                        or msd_fit_parameters is not None
                     ) and path.suffix.lower() == ".xvg":
                         match = _XVG_HEADER.fullmatch(line)
                         if match:
@@ -102,7 +106,9 @@ def parse_md_artifacts(
                     if summary["first_row"] is None:
                         summary["first_row"] = values
                     summary["last_row"] = values
-                    if include_sampling_diagnostics and not sampling_state["exceeded"]:
+                    if (
+                        include_sampling_diagnostics or msd_fit_parameters is not None
+                    ) and not sampling_state["exceeded"]:
                         sampling_state["scalars"] += len(values)
                         if (
                             len(raw_rows) >= _MAX_SAMPLING_ROWS
@@ -152,6 +158,15 @@ def parse_md_artifacts(
                 sample_count=summary["row_count"],
                 source_sha256=receipt["source_sha256"],
                 metadata=metadata,
+                legends=legends,
+                limit_exceeded=sampling_state["exceeded"],
+            )
+        if msd_fit_parameters is not None and path.suffix.lower() == ".xvg":
+            summary["msd_fit_diagnostics"] = xvg_msd_fit(
+                raw_rows,
+                parameters=msd_fit_parameters,
+                source_sha256=receipt["source_sha256"],
+                sample_count=summary["row_count"],
                 legends=legends,
                 limit_exceeded=sampling_state["exceeded"],
             )

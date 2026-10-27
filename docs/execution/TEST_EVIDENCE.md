@@ -1,5 +1,14 @@
 # Test Evidence
 
+## TEST-0914 / TASK-0312 / 2026-10-27
+
+- 独立git archive父提交1062401006445d27e6dea43102ced4ca2a666cb3，叠本批owned及共享docs增量，排除9原dirty；pristine HEAD先运行新增领域测试确认缺模块RED。早期测试脚本语法错误与测试根未创建分别保留，不作为有效RED；实际回归RED在独立父源码记录。开发领域29GREEN、相关总92GREEN。
+- focused runner独立MD/ops整包及core test_msd_fit_workflow/test_audit_md_analysis_repairs/test_gromacs_msd/test_gromacs_rdf/test_gromacs_analysis_identity/test_md_sampling_workflow/test_md_engine_gromacs，-m 'not integration'：832 passed / 2 skipped / 3 deselected（38s）。2跳过为未配置PostgreSQL/Redis独立验收服务，不因缺库；Ruff/format/py_compile/verify_repo_contracts全exit0。只调整nm²科研单位字形后28相关图/报告/说明回归及该文件Ruff/format再通过，无重复整库验收。
+- 覆盖显式单位/维数/窗口、转换、零/负/非有限/字符串/bool/严格递增/不足点/区间越界，完整25001原始点回归与绘图抽稀分离/容量拒绝保留曲线、t²高R²不接受扩散、nativeNaN、方法版本/来源哈希/摘要哈希/分析身份/持久权威和固定图。无OLS置信区间/自动扩散PASS。
+- 使用TEST-0913已收回真实MSD XVG SHA256 4a779b559f959c480b7a97b27e153fa14c48241d1bfd5a884ff1f5033ef0484b，7点中0.01–0.05ps共5点拟合；独立NumPy lstsq斜率0.0016070434nm²/ps、截距-1.8747806e-5nm²、残差RMSE4.481349510153384e-6nm²、log-log幂指数1.9998923837509872和候选D2.678405666666667e-6cm²/s，全部相对1e-12吻合。短轨迹只验算术/工程，不能解释为扩散；原生D为非有限值。
+- 源码stdio md-analysis调用返回同值；独立新进程读回analysis.bcf9ba5bfeceaeb0744b8986bb89aa427c4fbfb56ba03ec870c0b8c6465f3485和相同诊断SHA/3图。字节和mtime不变；0新远端命令/0新计算。首次回放因外部证据目录未创建在记录前拒绝，补建后完成，失败已保留。
+- 浏览器实际检查曲线叠线/残差/log-log、中文方法和导出报告；科研单位nm²/cm²无代码样式轴（实际cm²/s）。报告附件保持下载，预览以字节完全相同HTML的临时loopback服务检查。所有证据 /Users/yangzhiwei/.cache/chem-compute/development-validation/20261027-msd-fit，含source-verification.json、tests.xml、numeric-oracle.json、direct-mcp-result.json、restart.log、real-msd-fit-report-final.html及截图；无安装注册项目MCP/全局设置修改。
+
 ## TEST-0913 / TASK-0311 / 2026-10-27 — 实际稳定新版远端 MSD 与重启恢复
 
 - 独立git archive父提交01fca76fbddd61c67a2918ec23192116d2619eee，叠加本批7个owned文件，排除原9dirty，清除PYTHONPATH并指定导出CHEM_COMPUTE_REPO_ROOT；source-verification.json绑定代码hash及实际命令。111直接GREEN，最终1108 passed/2 skipped/15 deselected（38.33s）；跳过项仅未配置隔离PostgreSQL/Redis。Ruff、format、py_compile、verify_repo_contracts.py均0。新增真实shell回归证明前缀/bin/二进制symlink逃逸执行前退出64，shell样式合法目录按字面处理，旧版本仍退出66；冲突/越界/非分析操作不联系远端。初次RED10项与测试自身路径fixture/错误名称修正已保留，不视为产品科学验证。
