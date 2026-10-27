@@ -1,4 +1,10 @@
 # PR Ledger
+## INIT-0448 / TASK-0341 / 2026-10-27
+
+| id | scope | validation | limits |
+|---|---|---|---|
+| INIT-0448 | 将资格上限、结果状态、证据/权威引用、诊断和未完成核查项统一派生为 `qualification_basis`，让 project-local projection、固定 HTML 报告和浏览器工作台共同显示资格依据边界 | TEST-0942：结构化依据聚焦 **47 passed**；workbench ops **510 passed, 5 skipped**；前端 **38 passed**；Ruff/format/compile、仓库契约和 `git diff --check` 通过 | 保持 candidate/engineering validation；依据对象不授予科学资格、不执行 claim release、不触发执行；无计算/远端动作/MCP 安装同步/授权消费；`.chem-compute/` 不入提交 |
+
 ## INIT-0447 / TASK-0340 / 2026-10-27
 
 | id | scope | validation | limits |

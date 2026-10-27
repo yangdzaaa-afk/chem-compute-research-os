@@ -46,6 +46,7 @@ _IDENTITY_DRIFT_REASON = "当前结果来源身份发生变化; 请重新核对�
 
 FIGURE_CAPABILITY_REGISTRY_VERSION = "chem_compute.ops.figure_capabilities.v1"
 RESULT_EXPLANATION_SCHEMA_VERSION = "chem_compute.ops.workbench-result-explanation.v1"
+QUALIFICATION_BASIS_SCHEMA_VERSION = "chem_compute.ops.workbench-qualification-basis.v1"
 FIGURE_CAPABILITY_REGISTRY: tuple[dict[str, object], ...] = (
     {"figure_type": "energy_profile", "chart_type": "step", "domain": "DFT/reaction"},
     {"figure_type": "energy_comparison", "chart_type": "bar", "domain": "DFT"},
@@ -198,6 +199,19 @@ class WorkbenchTask(BaseModel):
     stages: list[WorkbenchStage] = Field(default_factory=list)
 
 
+class WorkbenchQualificationBasis(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    schema_version: str = QUALIFICATION_BASIS_SCHEMA_VERSION
+    status: str = Field(min_length=1)
+    qualification_ceiling: str = Field(min_length=1)
+    summary: str = Field(min_length=1)
+    evidence_refs: list[str] = Field(default_factory=list)
+    authoritative_refs: list[str] = Field(default_factory=list)
+    diagnostics: list[str] = Field(default_factory=list)
+    missing_checks: list[str] = Field(default_factory=list)
+
+
 class WorkbenchResultExplanation(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -208,6 +222,7 @@ class WorkbenchResultExplanation(BaseModel):
     allowed_use: str = Field(min_length=1)
     scientific_boundary: str = Field(min_length=1)
     next_actions: list[str] = Field(default_factory=list)
+    qualification_basis: WorkbenchQualificationBasis
 
 
 class WorkbenchStructure(BaseModel):
@@ -267,11 +282,7 @@ class ResearchWorkbenchProjection(BaseModel):
 
     @model_validator(mode="after")
     def derive_result_explanation(self) -> ResearchWorkbenchProjection:
-        self.result_explanation = _build_result_explanation(
-            state=self.result_state,
-            qualification=self.qualification_ceiling,
-            next_actions=self.next_actions,
-        )
+        self.result_explanation = _derive_result_explanation(self)
         return self
 
 
@@ -499,11 +510,6 @@ def rebuild_project_projection_from_authority(
         )
         rebuilt.notice_task_ids = [task.task_id for task in rebuilt.tasks]
         rebuilt.result_state = _projection_result_state(rebuilt)
-        rebuilt.result_explanation = _build_result_explanation(
-            state=rebuilt.result_state,
-            qualification=rebuilt.qualification_ceiling,
-            next_actions=rebuilt.next_actions,
-        )
         if (
             current.raw_results
             or current.figures
@@ -517,6 +523,7 @@ def rebuild_project_projection_from_authority(
                     "任务状态已从权威记录重建。保留的历史图、结构和结果未重新解析。请核对来源及更新时间。"
                 ],
             )
+        rebuilt.result_explanation = _derive_result_explanation(rebuilt)
         _atomic_write_projection(path, rebuilt)
     return path
 
@@ -2119,8 +2126,97 @@ _RESULT_EXPLANATION_TEXT: dict[str, tuple[str, str]] = {
 }
 
 
+def _qualification_basis_status(
+    state: str,
+    qualification: str,
+    blockers: Sequence[str],
+    diagnostics: Sequence[str],
+) -> str:
+    if blockers or state in {"needs_review", "not_converged", "failed", "cancelled"}:
+        return "blocked"
+    if diagnostics:
+        return "partial"
+    if qualification == "not_qualified":
+        return "not_evaluated"
+    if qualification == "engineering_validation":
+        return "engineering_validation"
+    if qualification == "internal_review":
+        return "internal_review"
+    if qualification == "publication_ready":
+        return "publication_review"
+    return "observed"
+
+
+def _qualification_basis_summary(status: str) -> str:
+    return {
+        "blocked": "存在阻塞、失败、未收敛或需复核事实，科学资格不能向上解释。",
+        "partial": "已有部分诊断或结果观察，但尚未形成完整的科学资格依据。",
+        "not_evaluated": "当前只有结果观察，尚未形成可核验的科学资格依据。",
+        "engineering_validation": "当前依据最多支持工程验证，科学门禁仍需按任务目的核查。",
+        "internal_review": "当前依据最多支持内部审查，不能作为外部发布批准。",
+        "publication_review": "当前仍需正式发布审查，依据对象不等于发布批准。",
+        "observed": "当前依据来自已记录的结果观察，科学适用性仍需核查。",
+    }.get(status, "资格依据状态未知，按保守边界处理。")
+
+
+def _qualification_missing_checks(*, state: str, qualification: str, status: str) -> list[str]:
+    checks: list[str] = []
+    if state in {"unavailable", "running_observation"}:
+        checks.append("等待完整结果和来源后再评估科学用途")
+    if state in {"needs_review", "not_converged", "failed", "cancelled"}:
+        checks.append("处理当前状态和诊断后重新核对科学门禁")
+    if state in {"observed", "engineering_only", "internal_review", "publication_ready"}:
+        checks.append("按任务目的核对方法适用性、收敛或采样和参考态")
+    if qualification == "not_qualified":
+        checks.append("尚未提供科学资格评估和完整证据包")
+    elif qualification == "engineering_validation":
+        checks.append("工程验证上限不能替代任务特定的科学资格核查")
+    elif qualification == "internal_review":
+        checks.append("内部审查上限不能替代正式发布审查")
+    elif qualification == "publication_ready":
+        checks.append("仍需完成正式发布审查和 claim release 门禁")
+    if status == "blocked" and "处理当前状态和诊断后重新核对科学门禁" not in checks:
+        checks.append("先处理已记录的阻塞或诊断")
+    return list(dict.fromkeys(checks))
+
+
+def _build_qualification_basis(
+    *,
+    state: str,
+    qualification: str,
+    evidence_refs: Sequence[str],
+    authoritative_refs: Sequence[str],
+    blockers: Sequence[str],
+    diagnostics: Sequence[str],
+) -> WorkbenchQualificationBasis:
+    clean_diagnostics = _safe_messages(diagnostics)
+    status = _qualification_basis_status(state, qualification, blockers, clean_diagnostics)
+    return WorkbenchQualificationBasis(
+        status=status,
+        qualification_ceiling=qualification,
+        summary=_qualification_basis_summary(status),
+        evidence_refs=list(dict.fromkeys(_safe_reference(ref) for ref in evidence_refs if ref)),
+        authoritative_refs=list(
+            dict.fromkeys(_safe_reference(ref) for ref in authoritative_refs if ref)
+        ),
+        diagnostics=clean_diagnostics,
+        missing_checks=_qualification_missing_checks(
+            state=state,
+            qualification=qualification,
+            status=status,
+        ),
+    )
+
+
 def _build_result_explanation(
-    *, state: str, qualification: str, next_actions: Sequence[str]
+    *,
+    state: str,
+    qualification: str,
+    next_actions: Sequence[str],
+    evidence_refs: Sequence[str] = (),
+    authoritative_refs: Sequence[str] = (),
+    blockers: Sequence[str] = (),
+    diagnostics: Sequence[str] = (),
 ) -> WorkbenchResultExplanation:
     summary, boundary = _RESULT_EXPLANATION_TEXT.get(
         state,
@@ -2145,6 +2241,47 @@ def _build_result_explanation(
         allowed_use=qualification_text,
         scientific_boundary=boundary,
         next_actions=actions,
+        qualification_basis=_build_qualification_basis(
+            state=state,
+            qualification=qualification,
+            evidence_refs=evidence_refs,
+            authoritative_refs=authoritative_refs,
+            blockers=blockers,
+            diagnostics=diagnostics,
+        ),
+    )
+
+
+def _projection_diagnostics(projection: ResearchWorkbenchProjection) -> list[str]:
+    diagnostics: list[str] = [*projection.blockers, *projection.warnings]
+    for task in projection.tasks:
+        for stage in task.stages:
+            diagnostics.extend(stage.blockers)
+            diagnostics.extend(stage.warnings)
+            if stage.result_note:
+                diagnostics.extend(item.code for item in stage.result_note.diagnostics)
+    return _safe_messages(diagnostics)
+
+
+def _projection_blockers(projection: ResearchWorkbenchProjection) -> list[str]:
+    blockers = list(projection.blockers)
+    for task in projection.tasks:
+        for stage in task.stages:
+            blockers.extend(stage.blockers)
+    return _safe_messages(blockers)
+
+
+def _derive_result_explanation(
+    projection: ResearchWorkbenchProjection,
+) -> WorkbenchResultExplanation:
+    return _build_result_explanation(
+        state=projection.result_state,
+        qualification=projection.qualification_ceiling,
+        next_actions=projection.next_actions,
+        evidence_refs=[ref.ref_id for ref in projection.evidence_refs],
+        authoritative_refs=[ref.ref_id for ref in projection.authoritative_refs],
+        blockers=_projection_blockers(projection),
+        diagnostics=_projection_diagnostics(projection),
     )
 
 
@@ -2227,11 +2364,7 @@ def coerce_workbench_projection(
     )
     if "result_state" not in model.model_fields_set:
         model.result_state = _projection_result_state(model)
-    model.result_explanation = _build_result_explanation(
-        state=model.result_state,
-        qualification=model.qualification_ceiling,
-        next_actions=model.next_actions,
-    )
+    model.result_explanation = _derive_result_explanation(model)
     return model
 
 
@@ -2614,11 +2747,7 @@ def merge_workbench_projection(
     merged.figures = _merge_figures(current_model.figures, update_model.figures)
     merged.raw_results = _merge_raw_results(current_model.raw_results, update_model.raw_results)
     merged.result_state = _projection_result_state(merged)
-    merged.result_explanation = _build_result_explanation(
-        state=merged.result_state,
-        qualification=merged.qualification_ceiling,
-        next_actions=merged.next_actions,
-    )
+    merged.result_explanation = _derive_result_explanation(merged)
     return merged
 
 

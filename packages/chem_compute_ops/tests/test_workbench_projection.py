@@ -609,6 +609,66 @@ def test_projection_derives_one_conservative_result_explanation(tmp_path: Path) 
     assert "发布" not in projection.result_explanation.allowed_use
 
 
+def test_result_explanation_derives_structured_qualification_basis() -> None:
+    projection = ResearchWorkbenchProjection.model_validate(
+        {
+            "workspace_id": "workspace.qualification-basis",
+            "title": "资格依据",
+            "qualification_ceiling": "engineering_validation",
+            "result_state": "needs_review",
+            "blockers": ["project_blocker"],
+            "warnings": ["project_warning"],
+            "evidence_refs": [{"ref_type": "evidence", "ref_id": "evidence.1"}],
+            "authoritative_refs": [{"ref_type": "task", "ref_id": "task-authority.1"}],
+            "tasks": [
+                {
+                    "task_id": "task.qualification-basis",
+                    "title": "资格依据任务",
+                    "stages": [
+                        {
+                            "stage_id": "stage.review",
+                            "label": "结果复核",
+                            "status": "review",
+                            "blockers": ["stage_blocker"],
+                            "warnings": ["stage_warning"],
+                        }
+                    ],
+                }
+            ],
+        }
+    )
+
+    assert projection.result_explanation is not None
+    basis = projection.result_explanation.qualification_basis
+    assert basis.schema_version == "chem_compute.ops.workbench-qualification-basis.v1"
+    assert basis.status == "blocked"
+    assert basis.qualification_ceiling == "engineering_validation"
+    assert basis.evidence_refs == ["evidence.1"]
+    assert basis.authoritative_refs == ["task-authority.1"]
+    assert basis.diagnostics == [
+        "project_blocker",
+        "project_warning",
+        "stage_blocker",
+        "stage_warning",
+    ]
+    assert basis.missing_checks
+
+
+def test_warning_only_qualification_basis_remains_partial() -> None:
+    projection = ResearchWorkbenchProjection.model_validate(
+        {
+            "workspace_id": "workspace.qualification-warning",
+            "title": "资格提示",
+            "qualification_ceiling": "engineering_validation",
+            "result_state": "observed",
+            "warnings": ["sampling_not_evaluated"],
+        }
+    )
+
+    assert projection.result_explanation is not None
+    assert projection.result_explanation.qualification_basis.status == "partial"
+
+
 @pytest.mark.parametrize("engine", ["gaussian", "md"])
 def test_terminal_analysis_engines_share_observed_boundary(tmp_path: Path, engine: str) -> None:
     analysis = (

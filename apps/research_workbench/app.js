@@ -35,6 +35,16 @@ const emptyProjection = {
     allowed_use: "当前没有已确认的科学资格上限。",
     scientific_boundary: "当前内容不能支持科学比较、科学结论或对外发布。",
     next_actions: ["检查真实投影和项目工作台服务。"],
+    qualification_basis: {
+      schema_version: "chem_compute.ops.workbench-qualification-basis.v1",
+      status: "not_evaluated",
+      qualification_ceiling: "not_qualified",
+      summary: "当前只有结果观察，尚未形成可核验的科学资格依据。",
+      evidence_refs: [],
+      authoritative_refs: [],
+      diagnostics: [],
+      missing_checks: ["等待完整结果和来源后再评估科学用途"],
+    },
   },
   blockers: ["workbench_projection_unavailable"],
   warnings: [],
@@ -96,6 +106,11 @@ function renderProjectionNotices() {
   const explanation = projection.result_explanation || {};
   byId("result-explanation").textContent = [explanation.summary, explanation.scientific_boundary]
     .filter(Boolean).join(" ") || "结果边界尚未声明";
+  const basis = explanation.qualification_basis || {};
+  byId("qualification-basis").textContent = [
+    basis.summary,
+    ...(basis.missing_checks || []),
+  ].filter(Boolean).join(" ") || "资格依据尚未声明";
 }
 
 function renderResultNotes() {

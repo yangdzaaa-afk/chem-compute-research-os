@@ -200,6 +200,12 @@ project-local projection, browser workbench, and fixed HTML report. Older
 projections without this field are upgraded in memory; the explanation never
 raises the scientific qualification ceiling or performs claim release.
 
+Its nested `qualification_basis` records the same projection's qualification
+ceiling, evidence and authority references, diagnostic codes, and checks that
+remain incomplete. This is an explanation of recorded facts and missing review
+work; it is not a scientific evaluator, acceptance decision, or publication
+approval.
+
 VASP 项目分析新增 `analysis_kind="dos"`，只读解析收回的 `vasprun.xml`。
 `dos_projection` 可选 `total`、`spd`、`element_spd`；最后一种配合 `dos_elements`
 指定最多四个元素。复用已有可选建模库 pymatgen，不读取 POTCAR、不计算新能量。

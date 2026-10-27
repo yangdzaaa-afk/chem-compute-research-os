@@ -159,6 +159,7 @@ from chem_compute_ops.task_center import (
     explain_task_center_admission_state,
 )
 from chem_compute_ops.workbench_projection import (
+    QUALIFICATION_BASIS_SCHEMA_VERSION,
     RESULT_EXPLANATION_SCHEMA_VERSION,
     ResearchWorkbenchProjection,
     WorkbenchEnergyPoint,
@@ -166,6 +167,7 @@ from chem_compute_ops.workbench_projection import (
     WorkbenchFigure,
     WorkbenchFigurePoint,
     WorkbenchFigureSeries,
+    WorkbenchQualificationBasis,
     WorkbenchReference,
     WorkbenchResultExplanation,
     WorkbenchStage,
@@ -197,6 +199,7 @@ __all__ = [
     "PRODUCTION_SUBMISSION_STAGING_ATTEMPT_VERSION",
     "PRODUCTION_SUBMISSION_STAGING_CONTEXT_VERSION",
     "PRODUCTION_SUBMISSION_STAGING_DESCRIPTOR_VERSION",
+    "QUALIFICATION_BASIS_SCHEMA_VERSION",
     "RESULT_EXPLANATION_SCHEMA_VERSION",
     "SSH_SLURM_TRANSPORT_PROFILE_VERSION",
     "ArtifactBackedEvidenceStore",
@@ -286,6 +289,7 @@ __all__ = [
     "WorkbenchFigure",
     "WorkbenchFigurePoint",
     "WorkbenchFigureSeries",
+    "WorkbenchQualificationBasis",
     "WorkbenchReference",
     "WorkbenchResultExplanation",
     "WorkbenchServer",

@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0341 工作台科学资格依据结构化解释
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0341 | 在现有 `result_explanation` 中增加只读、版本化的 `qualification_basis`，汇总已有资格上限、证据引用、阶段诊断和未完成核查项，并让浏览器工作台与固定 HTML 报告复用；不新增科学阈值、不执行资格判定或 claim release | codex | completed | L2_capability_slice | readiness/TASK-0341.md; TEST-0942 / INIT-0448; source-backed RED/GREEN projection/report/browser tests, 169-item workbench ops regressions, Ruff/format/compile, repository contracts and diff check; no compute, remote write, scheduler action, MCP installation/sync, authorization, scientific qualification or claim-release change |
+
 ## TASK-0340 工作台统一结果边界解释
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

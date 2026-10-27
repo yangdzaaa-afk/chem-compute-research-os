@@ -1,4 +1,10 @@
 # Capability Registry
+## 工作台科学资格依据结构化解释 / TASK-0341 / 2026-10-27
+
+`capability.ops.research_workbench_projection` 在既有 `result_explanation` 下增加版本化 `qualification_basis`，统一展示当前资格上限、结果状态、evidence/authority refs、诊断项和未完成核查项；固定报告与浏览器工作台复用同一对象。`blocked` 与 `partial` 只表达已记录事实，不执行新的科学门禁。
+
+能力成熟度保持 `candidate` / `engineering_validation_only`。TEST-0942 的结构化依据聚焦 **47 项**、受影响 workbench ops **169 项**、前端 **38 项**及静态/契约检查通过。该对象不是科学资格 authority、evaluator、claim release 或发布批准；共享持久化、通用科学资格和生产晋升仍未验证。
+
 ## 工作台统一结果边界解释 / TASK-0340 / 2026-10-27
 
 `capability.ops.research_workbench_projection` 现在在同一 project-local projection 中派生版本化 `result_explanation`，并由固定 HTML 报告和浏览器工作台复用；解释包含结果状态、资格上限、允许用途、科学边界和下一步动作。旧投影缺字段时安全补齐，未知状态 fail-closed 到保守措辞。

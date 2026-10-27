@@ -1,4 +1,11 @@
 # Task Log
+## TASK-0341 / INIT-0448 / 2026-10-27 — 工作台科学资格依据结构化解释
+
+- 在已有 `result_explanation` 下增加版本化 `chem_compute.ops.workbench-qualification-basis.v1`，只聚合投影中的 `qualification_ceiling`、`result_state`、证据/权威引用、项目和阶段诊断及未完成核查项。`blocked` 只由 blocker 或失败/未收敛/需复核状态触发；只有 warning/观察记录时标为 `partial`，避免把一般提示误报为阻塞。
+- 固定 HTML 报告 manifest/摘要和浏览器状态栏复用同一 `qualification_basis`；旧投影缺字段时安全派生，顶层 `chem_compute_ops` 公开模型和 schema version。README 明确该对象是事实和缺口说明，不是科学 evaluator、接受决定或发布批准。
+- RED/GREEN：先复现投影、报告和浏览器没有共同结构化依据，再完成实现。最终聚焦 Python 回归 **47 passed**，受影响 workbench ops 回归 **169 passed**，ops 包级测试 **510 passed, 5 skipped**，前端全量 **38 passed**；Ruff/format/compile、`tools/verify_repo_contracts.py` 和 `git diff --check` 通过。
+- 本批只完成本地工程展示边界，能力保持 `candidate` / `engineering_validation_only`；不改变 parser、runner、queue、authorization、科学阈值或 claim release，不执行真实计算、远端动作、MCP 安装/同步或生产晋升。
+
 ## TASK-0340 / INIT-0447 / 2026-10-27 — 工作台统一结果边界解释
 
 - 在 `ResearchWorkbenchProjection` 增加版本化、只读的 `chem_compute.ops.workbench-result-explanation.v1` 派生对象；由现有 `result_state`、`qualification_ceiling` 和 `next_actions` 生成保守的摘要、允许用途、科学边界和后续动作。旧投影缺字段时在内存中安全补齐，authority rebuild 与 merge 重新派生，避免持久化解释漂移。

@@ -132,6 +132,14 @@ test("qualification ceiling labels keep internal and publication boundaries dist
     blockers: [],
     warnings: [],
     next_actions: [],
+    result_explanation: {
+      summary: "结果需复核",
+      scientific_boundary: "不能直接作为科学结论",
+      qualification_basis: {
+        summary: "资格依据不完整",
+        missing_checks: ["核对方法适用性"],
+      },
+    },
   };
   const context = vm.createContext({
     state: { view },
@@ -150,6 +158,8 @@ test("qualification ceiling labels keep internal and publication boundaries dist
   vm.runInContext(source.slice(sourceStart, sourceEnd), context);
   context.renderProjectionNotices();
   assert.equal(elements.get("qualification-ceiling").textContent, "仅限内部审查，不能直接对外发布");
+  assert.match(elements.get("qualification-basis").textContent, /资格依据不完整/);
+  assert.match(elements.get("qualification-basis").textContent, /核对方法适用性/);
   view.qualification_ceiling = "publication_ready";
   context.renderProjectionNotices();
   assert.equal(elements.get("qualification-ceiling").textContent, "已达到发布前核查边界，仍需完成正式发布审查");
@@ -198,6 +208,8 @@ test("the workbench renders the persisted result boundary explanation", () => {
   assert.match(source, /byId\("result-explanation"\)/);
   assert.match(source, /projection\.result_explanation/);
   assert.match(source, /scientific_boundary/);
+  assert.match(source, /qualification_basis/);
+  assert.match(source, /missing_checks/);
 });
 
 test("clearing a project releases each old Plotly chart before removing its DOM", () => {
