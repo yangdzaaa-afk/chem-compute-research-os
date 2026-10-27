@@ -27,6 +27,15 @@ const emptyProjection = {
   stale_reason: "尚未读取真实投影；没有可展示的科研数据。",
   qualification_ceiling: "not_qualified",
   result_state: "unavailable",
+  result_explanation: {
+    schema_version: "chem_compute.ops.workbench-result-explanation.v1",
+    state: "unavailable",
+    qualification_ceiling: "not_qualified",
+    summary: "尚未得到可展示的真实结果。",
+    allowed_use: "当前没有已确认的科学资格上限。",
+    scientific_boundary: "当前内容不能支持科学比较、科学结论或对外发布。",
+    next_actions: ["检查真实投影和项目工作台服务。"],
+  },
   blockers: ["workbench_projection_unavailable"],
   warnings: [],
   next_actions: ["检查 projection.json 路径和本地工作台服务。"],
@@ -84,6 +93,9 @@ function renderProjectionNotices() {
   byId("projection-state").textContent = projectionStateLabel(projection.projection_state, projection.stale);
   byId("result-state").textContent = resultStateLabels[projection.result_state] || "结果状态未声明";
   byId("qualification-ceiling").textContent = qualificationCeilingLabels[projection.qualification_ceiling] || "按来源记录核查使用条件";
+  const explanation = projection.result_explanation || {};
+  byId("result-explanation").textContent = [explanation.summary, explanation.scientific_boundary]
+    .filter(Boolean).join(" ") || "结果边界尚未声明";
 }
 
 function renderResultNotes() {

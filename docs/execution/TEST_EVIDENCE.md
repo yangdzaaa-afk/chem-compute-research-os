@@ -1,4 +1,12 @@
 # Test Evidence
+## TEST-0941 / TASK-0340 / 2026-10-27
+
+- RED：旧投影没有共同的 `result_explanation`，固定报告 manifest 和浏览器也无法消费同一稳定解释对象；新增断言先复现该缺口。
+- GREEN：`ResearchWorkbenchProjection` 以 `chem_compute.ops.workbench-result-explanation.v1` 派生解释，旧投影缺字段时安全补齐；authority rebuild、merge、HTML manifest 和浏览器状态栏保持一致，未知状态使用保守措辞。
+- 聚焦验证：`python tools/run_focused_tests.py --no-install packages/chem_compute_ops/tests/test_workbench_projection.py packages/chem_compute_ops/tests/test_workbench_result_notes.py packages/chem_compute_ops/tests/test_workbench_report.py packages/chem_compute_ops/tests/test_import.py -q`：**59 passed**；`node --test apps/research_workbench/tests/*.test.cjs`：**38 passed**；`node --check apps/research_workbench/app.js` 通过。
+- 静态验证：触及 Python 文件 Ruff check、Ruff format check、Python compile、`tools/verify_repo_contracts.py`（`[OK] repository contracts verified`）和 `git diff --check` 通过。
+- 限制：只证明当前源码的本地派生展示、报告快照和浏览器呈现；不证明科学收敛、化学合理性、科学资格、claim release、共享持久化、真实 runner、生产发布或晋升。无真实计算、远端写入、调度、MCP 安装/同步、授权消费或 `.chem-compute/` 操作。
+
 ## TEST-0940 / TASK-0339 / 2026-10-27
 
 - RED：带 `characterization` 的父计划包含来源标记表征观察，但澄清答案重规划后子计划 `observations=[]`；MCP 路径同样无法在持久化子计划中保留这些观察。

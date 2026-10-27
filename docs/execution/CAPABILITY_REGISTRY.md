@@ -1,4 +1,10 @@
 # Capability Registry
+## 工作台统一结果边界解释 / TASK-0340 / 2026-10-27
+
+`capability.ops.research_workbench_projection` 现在在同一 project-local projection 中派生版本化 `result_explanation`，并由固定 HTML 报告和浏览器工作台复用；解释包含结果状态、资格上限、允许用途、科学边界和下一步动作。旧投影缺字段时安全补齐，未知状态 fail-closed 到保守措辞。
+
+能力新增 `capability.ops.result_wording_boundary`，成熟度保持 `candidate` / `engineering_validation_only`。TEST-0941 的投影/报告/import 聚焦 **59 项**、前端 **38 项**及静态/契约检查通过。该解释是用户理解层，不是科学资格 authority，不改变 parser、runner、queue、authorization、科学阈值或 claim release；共享持久化、通用科学资格和生产晋升仍未验证。
+
 ## 自治科研计划重规划保留表征观察 / TASK-0339 / 2026-10-27
 
 `capability.campaign.autonomous_project_tool_orchestration` 现在在澄清答案驱动的父子计划重规划中保留父计划已有的来源标记 `ScientificObservation`；子计划使用深拷贝避免与父计划共享可变列表。材料答案仍只进入 `materials`，其他答案仍是规划上下文，重规划不执行项目工具、不发 `resume_token`、不创建科学决策或授权。

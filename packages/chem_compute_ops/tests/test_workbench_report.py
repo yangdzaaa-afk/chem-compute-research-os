@@ -115,6 +115,8 @@ def test_report_is_a_fixed_exact_snapshot_with_sources_and_missing_values(tmp_pa
     assert payload["manifest"]["raw_artifacts_included"] is False
     assert payload["manifest"]["qualification_ceiling"] == "engineering_validation"
     assert payload["manifest"]["result_state"] == "needs_review"
+    assert payload["manifest"]["result_explanation"] == payload["projection"]["result_explanation"]
+    assert "需复核" in payload["projection"]["result_explanation"]["summary"]
     assert payload["projection"]["stale"] is True
     assert payload["projection"]["figures"][0]["series"][0]["points"][1]["y"] is None
     assert b"window.pwned=1</script>" not in html

@@ -1,4 +1,10 @@
 # PR Ledger
+## INIT-0447 / TASK-0340 / 2026-10-27
+
+| id | scope | validation | limits |
+|---|---|---|---|
+| INIT-0447 | 将投影的结果状态、资格上限和下一步动作统一派生为版本化 `result_explanation`，让 project-local projection、固定 HTML 报告和浏览器工作台使用同一保守边界说明，并通过顶层包接口公开模型 | TEST-0941：投影/结果备注/报告/import 聚焦 **59 passed**；前端 **38 passed**；Ruff/format/compile、仓库契约和 `git diff --check` 通过 | 保持 candidate/engineering validation；解释不授予科学资格、不执行 claim release、不触发执行；无计算/远端动作/MCP 安装同步/授权消费；`.chem-compute/` 不入提交 |
+
 ## INIT-0446 / TASK-0339 / 2026-10-27
 
 | id | scope | validation | limits |

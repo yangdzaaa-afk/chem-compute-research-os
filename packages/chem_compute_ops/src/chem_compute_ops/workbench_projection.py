@@ -5,6 +5,8 @@ projection may be refreshed with partial results while preserving prior points,
 task summaries, and source references.
 """
 
+# ruff: noqa: RUF001 -- Chinese punctuation in user-facing projection text.
+
 from __future__ import annotations
 
 import hashlib
@@ -19,7 +21,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from chem_compute_core import QueueTaskState
 from chem_compute_ops._file_lock import project_file_lock as _projection_lock
@@ -43,6 +45,7 @@ _IDENTITY_DRIFT_WARNING = "workbench_result_identity_changed"
 _IDENTITY_DRIFT_REASON = "当前结果来源身份发生变化; 请重新核对输入和分析版本。"
 
 FIGURE_CAPABILITY_REGISTRY_VERSION = "chem_compute.ops.figure_capabilities.v1"
+RESULT_EXPLANATION_SCHEMA_VERSION = "chem_compute.ops.workbench-result-explanation.v1"
 FIGURE_CAPABILITY_REGISTRY: tuple[dict[str, object], ...] = (
     {"figure_type": "energy_profile", "chart_type": "step", "domain": "DFT/reaction"},
     {"figure_type": "energy_comparison", "chart_type": "bar", "domain": "DFT"},
@@ -195,6 +198,18 @@ class WorkbenchTask(BaseModel):
     stages: list[WorkbenchStage] = Field(default_factory=list)
 
 
+class WorkbenchResultExplanation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    schema_version: str = RESULT_EXPLANATION_SCHEMA_VERSION
+    state: str = Field(min_length=1)
+    qualification_ceiling: str = Field(min_length=1)
+    summary: str = Field(min_length=1)
+    allowed_use: str = Field(min_length=1)
+    scientific_boundary: str = Field(min_length=1)
+    next_actions: list[str] = Field(default_factory=list)
+
+
 class WorkbenchStructure(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -236,6 +251,7 @@ class ResearchWorkbenchProjection(BaseModel):
         "internal_review",
         "publication_ready",
     ] = "unavailable"
+    result_explanation: WorkbenchResultExplanation | None = None
     blockers: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
     next_actions: list[str] = Field(default_factory=list)
@@ -248,6 +264,15 @@ class ResearchWorkbenchProjection(BaseModel):
     energy_series: list[WorkbenchEnergySeries] = Field(default_factory=list)
     figures: list[WorkbenchFigure] = Field(default_factory=list)
     raw_results: list[dict[str, Any]] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def derive_result_explanation(self) -> ResearchWorkbenchProjection:
+        self.result_explanation = _build_result_explanation(
+            state=self.result_state,
+            qualification=self.qualification_ceiling,
+            next_actions=self.next_actions,
+        )
+        return self
 
 
 def workbench_projection_path(project_root: str | Path) -> Path:
@@ -474,6 +499,11 @@ def rebuild_project_projection_from_authority(
         )
         rebuilt.notice_task_ids = [task.task_id for task in rebuilt.tasks]
         rebuilt.result_state = _projection_result_state(rebuilt)
+        rebuilt.result_explanation = _build_result_explanation(
+            state=rebuilt.result_state,
+            qualification=rebuilt.qualification_ceiling,
+            next_actions=rebuilt.next_actions,
+        )
         if (
             current.raw_results
             or current.figures
@@ -2045,6 +2075,79 @@ def _derive_result_state(
     return "observed"
 
 
+_RESULT_EXPLANATION_TEXT: dict[str, tuple[str, str]] = {
+    "unavailable": (
+        "尚未得到可展示的真实结果。",
+        "当前内容不能支持科学比较、科学结论或对外发布。",
+    ),
+    "running_observation": (
+        "计算仍在运行，当前数据只是中间观察。",
+        "中间数据不代表最终收敛、采样充分或科学资格。",
+    ),
+    "observed": (
+        "已有输出可查看，但科学适用性和证据条件仍需核查。",
+        "图形和数值不自动证明收敛、化学合理性或论文可用性。",
+    ),
+    "needs_review": (
+        "已有结果或任务状态需复核。",
+        "在阻塞、来源或诊断问题解决前，不应把结果作为科学结论使用。",
+    ),
+    "not_converged": (
+        "当前输出未达到已声明的收敛条件。",
+        "未收敛结果只能用于诊断和后续修复，不能作为科学资格或已收敛科学结果。",
+    ),
+    "failed": (
+        "计算任务已失败，已保留可用状态和诊断。",
+        "失败记录不等于科学结果，也不应在原因未核实前自动重投。",
+    ),
+    "cancelled": (
+        "计算任务已取消，停止原因和已有输出仍需核对。",
+        "取消状态不等于成功完成或科学结果合格。",
+    ),
+    "engineering_only": (
+        "操作和解析链已到达工程验证边界。",
+        "工程验证不等于科学资格、论文结论或对外发布许可。",
+    ),
+    "internal_review": (
+        "结果可供内部审查，但仍受内部资格边界限制。",
+        "内部审查不等于已接受科学结论或外部发布许可。",
+    ),
+    "publication_ready": (
+        "结果达到发布前核查边界，仍需完成正式发布审查。",
+        "该状态不执行 claim release，也不替代人工审查和完整证据包。",
+    ),
+}
+
+
+def _build_result_explanation(
+    *, state: str, qualification: str, next_actions: Sequence[str]
+) -> WorkbenchResultExplanation:
+    summary, boundary = _RESULT_EXPLANATION_TEXT.get(
+        state,
+        (
+            "结果状态未能可靠分类，已按保守边界处理。",
+            "未知状态不能支持科学结论、claim release 或对外发布。",
+        ),
+    )
+    qualification_text = {
+        "not_qualified": "当前没有已确认的科学资格上限。",
+        "engineering_validation": "当前最多用于工程验证和内部诊断。",
+        "internal_review": "当前最多用于内部审查。",
+        "publication_ready": "当前仍需正式发布审查。",
+    }.get(qualification, "资格上限未能核实，按更保守边界处理。")
+    actions = _safe_messages(next_actions)
+    if not actions:
+        actions = ["核对来源、诊断和科学门禁后再决定下一步"]
+    return WorkbenchResultExplanation(
+        state=state if state in _RESULT_EXPLANATION_TEXT else "unavailable",
+        qualification_ceiling=qualification,
+        summary=summary,
+        allowed_use=qualification_text,
+        scientific_boundary=boundary,
+        next_actions=actions,
+    )
+
+
 def _projection_result_state(projection: ResearchWorkbenchProjection) -> str:
     """Derive one aggregate state from task evidence without upgrading claims."""
 
@@ -2124,6 +2227,11 @@ def coerce_workbench_projection(
     )
     if "result_state" not in model.model_fields_set:
         model.result_state = _projection_result_state(model)
+    model.result_explanation = _build_result_explanation(
+        state=model.result_state,
+        qualification=model.qualification_ceiling,
+        next_actions=model.next_actions,
+    )
     return model
 
 
@@ -2506,6 +2614,11 @@ def merge_workbench_projection(
     merged.figures = _merge_figures(current_model.figures, update_model.figures)
     merged.raw_results = _merge_raw_results(current_model.raw_results, update_model.raw_results)
     merged.result_state = _projection_result_state(merged)
+    merged.result_explanation = _build_result_explanation(
+        state=merged.result_state,
+        qualification=merged.qualification_ceiling,
+        next_actions=merged.next_actions,
+    )
     return merged
 
 

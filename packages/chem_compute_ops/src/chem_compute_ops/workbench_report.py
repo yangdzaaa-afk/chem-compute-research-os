@@ -21,7 +21,7 @@ from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 
-from .workbench_projection import ResearchWorkbenchProjection
+from .workbench_projection import coerce_workbench_projection
 from .workbench_runtime import ProjectionFileStore, ProjectionSnapshot
 
 _VIEWER = "vendor/3dmol/3Dmol-min.js"
@@ -222,9 +222,7 @@ def build_workbench_report(snapshot: ProjectionSnapshot, *, static_root: str | P
     """Render one self-contained HTML review using the same reusable frontend."""
     from plotly.offline import get_plotlyjs, get_plotlyjs_version
 
-    projection = ResearchWorkbenchProjection.model_validate(
-        snapshot.projection.model_dump(mode="python")
-    )
+    projection = coerce_workbench_projection(snapshot.projection.model_dump(mode="python"))
     if projection.projection_state in {"demo", "unavailable"}:
         raise ValueError("report_projection_unavailable")
     payload = projection.model_dump(mode="python")
@@ -276,6 +274,9 @@ def build_workbench_report(snapshot: ProjectionSnapshot, *, static_root: str | P
         },
         "qualification_ceiling": projection.qualification_ceiling,
         "result_state": projection.result_state,
+        "result_explanation": projection.result_explanation.model_dump(mode="python")
+        if projection.result_explanation
+        else None,
         "claim_release_performed": False,
         "raw_artifacts_included": False,
         "limitations": _LIMITATIONS,
@@ -309,6 +310,8 @@ def build_workbench_report(snapshot: ProjectionSnapshot, *, static_root: str | P
       <h2>阶段结果报告</h2><p>固定快照 · 生成于 {html.escape(manifest["created_at"])}<br>
       数据记录时间：{html.escape(projection.updated_at or "未记录")} · 导出时状态：{html.escape(projection.projection_state)}</p>
       <p>可保存中途结果；尚未完成或待核查的点继续保留原状态。</p>
+      <p><strong>结果边界：</strong>{html.escape(projection.result_explanation.summary)}<br>
+      <strong>科学使用限制：</strong>{html.escape(projection.result_explanation.scientific_boundary)}</p>
       <div class="report-downloads">{downloads}</div>
       <details><summary>报告边界与来源核对</summary><ul>{"".join(f"<li>{html.escape(text)}</li>" for text in _LIMITATIONS)}</ul>
       <p>投影 SHA-256：<code>{manifest["projection_sha256"]}</code></p>

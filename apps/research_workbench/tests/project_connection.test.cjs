@@ -194,6 +194,12 @@ test("queue notices remain visible when the referenced task has no result note",
   assert.doesNotMatch(elements.get("projection-notices").innerHTML, /first_blocker/);
 });
 
+test("the workbench renders the persisted result boundary explanation", () => {
+  assert.match(source, /byId\("result-explanation"\)/);
+  assert.match(source, /projection\.result_explanation/);
+  assert.match(source, /scientific_boundary/);
+});
+
 test("clearing a project releases each old Plotly chart before removing its DOM", () => {
   const order = [];
   const charts = [{ id: "a" }, { id: "b" }];

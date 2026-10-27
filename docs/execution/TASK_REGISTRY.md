@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0340 工作台统一结果边界解释
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0340 | 将现有 `result_state`、`qualification_ceiling`、阻塞/警告和下一步动作汇总为只读、版本化、可恢复的 `result_explanation`，供 project-local projection、浏览器工作台和固定 HTML 报告共同使用；未知状态保守解释，不改变科学资格、claim release 或执行 | codex | completed | L2_capability_slice | readiness/TASK-0340.md; TEST-0941 / INIT-0447; source-backed RED/GREEN projection/report/browser tests, focused ops regressions, Ruff/format/compile, repository contracts and diff check; no compute, remote write, scheduler action, MCP installation/sync, authorization, scientific qualification or claim-release change |
+
 ## TASK-0339 澄清答案重规划保留表征观察上下文
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

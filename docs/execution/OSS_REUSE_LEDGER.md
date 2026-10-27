@@ -1,5 +1,13 @@
 # OSS Reuse Ledger
 
+## OSS-0340 / TASK-0340 / 2026-10-27
+
+- 开源复用检查：检索 `Pydantic backward compatible derived projection field`, `workflow result state explanation`, `scientific report wording evidence ceiling`，并对比当前 `ResearchWorkbenchProjection`、`WorkbenchResultNote`、`projection_surface._result_wording` 和 `workbench_report`。官方 Pydantic 2 模型校验/序列化行为与本地模型足以支持缺字段的向后兼容派生；AiiDA、FireWorks、Temporal 的状态/结果解释可作为行为参考，但本切片不需要第二套工作流状态服务。
+- 选择复用当前 Pydantic projection、固定诊断白名单、现有 result-state 派生函数和报告/前端同一 projection payload；新增字段使用版本化内部 schema 标识，不新增第三方依赖，不复制上游代码。
+- 拒绝采用 AiiDA/FireWorks/Temporal、JSON Schema runtime 或新的报告框架：它们会重复当前本地投影和结果备注边界，无法提供科学资格判定，也会扩大部署与持久化范围。无 legacy 代码、vendor-copy、许可证或锁文件变化。
+- 参考：Pydantic 官方文档 `https://docs.pydantic.dev/latest/concepts/models/`；行为参考项目按其公开文档/协议语义使用，不引入运行时依赖。owner 为 `chem_compute_ops` 与 `apps/research_workbench`。
+- 验证：TEST-0941 完成投影/报告/浏览器 RED-GREEN 回归、Ruff/format/compile、仓库契约和 diff check。剩余风险为解释仍是派生展示边界，不替代科学资格、claim release、共享权威或生产发布。
+
 ## OSS-0339 / TASK-0339 / 2026-10-27
 
 - 开源复用检查：检索 `Pydantic model_copy preserve nested observations`, `workflow replan context preservation`, `human clarification workflow evidence context`，并对比现有 `AutonomousResearchPlan`、`ScientificObservation`、`replan_autonomous_research()` 和 `ResearchPlanStore`。

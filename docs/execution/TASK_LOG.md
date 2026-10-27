@@ -1,4 +1,11 @@
 # Task Log
+## TASK-0340 / INIT-0447 / 2026-10-27 — 工作台统一结果边界解释
+
+- 在 `ResearchWorkbenchProjection` 增加版本化、只读的 `chem_compute.ops.workbench-result-explanation.v1` 派生对象；由现有 `result_state`、`qualification_ceiling` 和 `next_actions` 生成保守的摘要、允许用途、科学边界和后续动作。旧投影缺字段时在内存中安全补齐，authority rebuild 与 merge 重新派生，避免持久化解释漂移。
+- 固定 HTML 报告 manifest 和摘要、浏览器工作台状态栏复用同一解释；顶层 `chem_compute_ops` 导出模型和 schema version，README 明确该字段不提升科学资格、不执行 claim release。未知状态和矛盾边界按更保守措辞处理。
+- RED/GREEN：投影、报告和浏览器先复现缺少共同解释对象，再完成修复。聚焦 Python 回归 **59 passed**，前端 `node --test apps/research_workbench/tests/*.test.cjs` **38 passed**；Ruff/format/compile、`tools/verify_repo_contracts.py` 和 `git diff --check` 通过。
+- 本批只完成本地投影/报告/浏览器的用户理解边界，能力保持 `candidate` / `engineering_validation_only`；不改变 parser、runner、queue、authorization 或科学阈值，不执行真实计算、远端动作、MCP 安装/同步、claim release 或生产晋升。
+
 ## TASK-0339 / INIT-0446 / 2026-10-27 — 澄清答案重规划保留表征观察上下文
 
 - 修复自治科研计划重规划时丢失父计划 `observations` 的信息连续性问题。`replan_autonomous_research()` 现在在构建子计划后深拷贝父计划的来源标记 `ScientificObservation`，保持父计划不可变且不把澄清答案升级成科学决策。

@@ -586,6 +586,29 @@ def test_operation_projection_uses_shared_result_state(
     assert projection.result_state not in {"accepted", "scientific_success"}
 
 
+def test_projection_derives_one_conservative_result_explanation(tmp_path: Path) -> None:
+    path = record_project_operation_result(
+        project_root=tmp_path,
+        task_id="not-converged-explanation",
+        engine="vasp",
+        action="analyze",
+        result={"status": "ok", "warnings": ["vasp_not_converged"]},
+    )
+
+    projection = ResearchWorkbenchProjection.model_validate_json(path.read_text(encoding="utf-8"))
+
+    assert projection.result_state == "not_converged"
+    assert projection.result_explanation is not None
+    assert projection.result_explanation.schema_version == (
+        "chem_compute.ops.workbench-result-explanation.v1"
+    )
+    assert projection.result_explanation.state == "not_converged"
+    assert "未达到" in projection.result_explanation.summary
+    assert "科学资格" in projection.result_explanation.scientific_boundary
+    assert "accepted" not in projection.result_explanation.summary
+    assert "发布" not in projection.result_explanation.allowed_use
+
+
 @pytest.mark.parametrize("engine", ["gaussian", "md"])
 def test_terminal_analysis_engines_share_observed_boundary(tmp_path: Path, engine: str) -> None:
     analysis = (
@@ -688,6 +711,8 @@ def test_legacy_projection_defaults_to_unavailable_result_state() -> None:
     )
 
     assert projection.result_state == "unavailable"
+    assert projection.result_explanation is not None
+    assert projection.result_explanation.state == "unavailable"
 
 
 def test_project_operation_result_preserves_corrupt_projection(tmp_path: Path) -> None:
