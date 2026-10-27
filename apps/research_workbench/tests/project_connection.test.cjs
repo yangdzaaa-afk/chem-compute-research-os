@@ -155,6 +155,45 @@ test("qualification ceiling labels keep internal and publication boundaries dist
   assert.equal(elements.get("qualification-ceiling").textContent, "已达到发布前核查边界，仍需完成正式发布审查");
 });
 
+test("queue notices remain visible when the referenced task has no result note", () => {
+  const sourceStart = source.indexOf("function renderProjectionNotices()");
+  const sourceEnd = source.indexOf("function renderResultNotes()");
+  const elements = new Map();
+  const view = {
+    projection_state: "live",
+    result_state: "needs_review",
+    qualification_ceiling: "engineering_validation",
+    stale: false,
+    stale_reason: null,
+    notice_task_ids: ["vasp:task.first", "gaussian:task.second"],
+    blockers: ["first_blocker", "second_blocker"],
+    warnings: [],
+    next_actions: ["first_action", "second_action"],
+    tasks: [
+      { task_id: "vasp:task.first", stages: [{ result_note: null }] },
+      { task_id: "gaussian:task.second", stages: [{ result_note: null }] },
+    ],
+  };
+  const context = vm.createContext({
+    state: { view },
+    resultStateLabels: { needs_review: "需要复核" },
+    qualificationCeilingLabels: { engineering_validation: "工程验证" },
+    projectionStateLabel: value => value,
+    escapeHtml: value => String(value),
+    byId(id) {
+      if (!elements.has(id)) elements.set(id, { textContent: "", hidden: false, innerHTML: "" });
+      return elements.get(id);
+    },
+  });
+  vm.runInContext(source.slice(sourceStart, sourceEnd), context);
+  context.renderProjectionNotices();
+  assert.match(elements.get("projection-notices").innerHTML, /first_blocker/);
+  assert.match(elements.get("projection-notices").innerHTML, /second_action/);
+  view.tasks[0].stages[0].result_note = { summary: "已有输出需要核查" };
+  context.renderProjectionNotices();
+  assert.doesNotMatch(elements.get("projection-notices").innerHTML, /first_blocker/);
+});
+
 test("clearing a project releases each old Plotly chart before removing its DOM", () => {
   const order = [];
   const charts = [{ id: "a" }, { id: "b" }];

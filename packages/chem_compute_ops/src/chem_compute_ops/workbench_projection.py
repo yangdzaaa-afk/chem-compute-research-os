@@ -427,6 +427,52 @@ def rebuild_project_projection_from_authority(
             ]
             if persisted_ceilings:
                 rebuilt.qualification_ceiling = persisted_ceilings[-1]
+        # A queue snapshot may contain several task authority records. Keep the
+        # project-level notices as an aggregate instead of exposing only the
+        # last task processed by the rebuild loop.
+        rebuilt.blockers = _merge_messages(
+            [],
+            [
+                blocker
+                for task in rebuilt.tasks
+                for stage in task.stages
+                for blocker in stage.blockers
+            ],
+        )
+        rebuilt.warnings = _merge_messages(
+            [],
+            [
+                warning
+                for task in rebuilt.tasks
+                for stage in task.stages
+                for warning in stage.warnings
+            ],
+        )
+        rebuilt.next_actions = _merge_messages(
+            [
+                *[
+                    action
+                    for authority in authority_records
+                    if isinstance(authority, Mapping)
+                    for payload in [
+                        authority.get("payload")
+                        if isinstance(authority.get("payload"), Mapping)
+                        else authority
+                    ]
+                    if isinstance(payload, Mapping)
+                    for action in _as_list(payload.get("next_actions"))
+                    if isinstance(action, str)
+                ],
+                *rebuilt.next_actions,
+            ],
+            [
+                action
+                for task in rebuilt.tasks
+                for stage in task.stages
+                for action in (stage.result_note.next_actions if stage.result_note else [])
+            ],
+        )
+        rebuilt.notice_task_ids = [task.task_id for task in rebuilt.tasks]
         rebuilt.result_state = _projection_result_state(rebuilt)
         if (
             current.raw_results

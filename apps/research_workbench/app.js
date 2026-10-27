@@ -70,8 +70,12 @@ function projectionStateLabel(stateValue, stale = false) {
 function renderProjectionNotices() {
   const projection = state.view;
   const notices = projection.stale_reason ? [`<span class="notice notice-warning">${escapeHtml(projection.stale_reason)}</span>`] : [];
-  // Operation diagnostics live with their task; only legacy/global notices use this box.
-  if (!(projection.notice_task_ids || []).length) {
+  // Operation diagnostics live with a task result note. Queue snapshots can
+  // have several tasks without notes, so keep their aggregate notices visible.
+  const noticedTaskIds = new Set(projection.notice_task_ids || []);
+  const hasTaskResultNote = (projection.tasks || []).some(task => noticedTaskIds.has(task.task_id)
+    && (task.stages || []).some(stage => stage.result_note));
+  if (!hasTaskResultNote) {
     const messages = [...(projection.blockers || []), ...(projection.warnings || []), ...(projection.next_actions || [])];
     if (messages.length) notices.push(`<details class="notice"><summary>工作区提示（${messages.length}）</summary>${messages.map(item => `<p>${escapeHtml(item)}</p>`).join("")}</details>`);
   }

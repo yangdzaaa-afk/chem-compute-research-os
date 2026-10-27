@@ -638,6 +638,50 @@ def test_campaign_queue_observation_uses_engineering_only_result_state(tmp_path:
     assert projection.qualification_ceiling == "engineering_validation"
 
 
+def test_campaign_queue_observation_aggregates_multi_task_notices(tmp_path: Path) -> None:
+    observe = build_campaign_workbench_observer(tmp_path)
+    result = observe(
+        {
+            "schema_version": "chem_compute.campaign_queue_observation.v1",
+            "campaign_id": "campaign.aggregate",
+            "graph_id": "graph.aggregate",
+            "tasks": [
+                {
+                    "task_id": "task.first",
+                    "node_id": "node.first",
+                    "campaign_id": "campaign.aggregate",
+                    "graph_id": "graph.aggregate",
+                    "state": "blocked",
+                    "engine_family": "vasp",
+                    "produced_evidence_refs": [],
+                    "blockers": ["first_blocker"],
+                    "next_actions": ["first_action"],
+                },
+                {
+                    "task_id": "task.second",
+                    "node_id": "node.second",
+                    "campaign_id": "campaign.aggregate",
+                    "graph_id": "graph.aggregate",
+                    "state": "completed",
+                    "engine_family": "gaussian",
+                    "produced_evidence_refs": ["evidence.second"],
+                    "blockers": ["second_blocker"],
+                    "next_actions": ["second_action"],
+                },
+            ],
+        }
+    )
+
+    projection = ResearchWorkbenchProjection.model_validate_json(
+        Path(result["path"]).read_text(encoding="utf-8")
+    )
+
+    assert projection.notice_task_ids == ["vasp:task.first", "gaussian:task.second"]
+    assert projection.blockers == ["first_blocker", "second_blocker"]
+    assert projection.next_actions == ["first_action", "second_action"]
+    assert projection.result_state == "needs_review"
+
+
 def test_legacy_projection_defaults_to_unavailable_result_state() -> None:
     projection = ResearchWorkbenchProjection.model_validate(
         {"workspace_id": "workspace.legacy", "title": "旧快照"}
