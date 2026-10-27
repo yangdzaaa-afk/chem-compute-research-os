@@ -421,6 +421,7 @@ from chem_compute_core.provenance_store import (
 )
 from chem_compute_core.queue_consumer import (
     QUEUE_CONSUMER_CONTRACT_VERSION,
+    QUEUE_DISPATCH_CLAIM_CONTRACT_VERSION,
     QueueConsumerMetrics,
     QueueConsumerPort,
     QueueTaskPriority,
@@ -643,6 +644,7 @@ __all__ = [
     "PROVENANCE_STORE_CONTRACT_VERSION",
     # Queue consumer
     "QUEUE_CONSUMER_CONTRACT_VERSION",
+    "QUEUE_DISPATCH_CLAIM_CONTRACT_VERSION",
     "RECOVERY_RECONSTRUCTION_CONTRACT_VERSION",
     "REMOTE_EXECUTION_BINDING_CONTRACT_VERSION",
     # Runner dispatcher

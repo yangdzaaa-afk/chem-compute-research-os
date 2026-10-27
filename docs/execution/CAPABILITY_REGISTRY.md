@@ -4081,3 +4081,6 @@ set PYTHONPATH=src && python -c "from chem_compute_core import QueueConsumerPort
 - `capability.campaign.queue_observation_sink`: candidate，engineering_validation_only；可在 queue submit/poll/reconcile 后发出版本化、脱敏快照。
 - `capability.ops.workbench_result_projection`: candidate，engineering_validation_only；可校验 queue 快照并原子重建 project-local derived projection，保留状态、run/evidence 引用、阻塞和固定下一步。
 - 下游边界：不把 projection 视为 authority，不替代 runner/持久 queue、科学解析、资格门、claim release、共享事件流或生产晋升。
+## TASK-0336 / INIT-0443 / 2026-10-27
+
+Campaign 队列编排的本地候选能力新增原子 ready-task claim：跨 SQLite 实例只有一个 claim winner，第二个编排器可解释地跳过 runner；runner 失败可释放 claim，成功绑定真实 `run_id`，重启对账保留未决 claim 并 fail-closed。成熟度仍为 `engineering_validated` / `candidate`，没有改变科学资格、claim release 或生产状态。共享 PostgreSQL 实例、分布式接管、外部 runner 幂等和生产运维仍是后续前置条件。

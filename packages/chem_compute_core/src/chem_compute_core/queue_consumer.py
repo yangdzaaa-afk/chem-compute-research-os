@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from chem_compute_core.contracts import DomainRef, RunnerQueueState
 
 QUEUE_CONSUMER_CONTRACT_VERSION = "chem_compute_core.queue_consumer.v1"
+QUEUE_DISPATCH_CLAIM_CONTRACT_VERSION = "chem_compute_core.queue_dispatch_claim.v1"
 
 
 class QueueTaskState(StrEnum):
@@ -79,6 +80,9 @@ class QueueTaskRecord(_FrozenModel):
     max_retries: int = Field(default=3, ge=0)
     state_updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     produced_evidence_refs: tuple[str, ...] = Field(default_factory=tuple)
+    dispatch_claim_contract_version: str | None = None
+    dispatch_claim_id: str | None = None
+    dispatch_claimed_at: datetime | None = None
 
     @property
     def is_terminal(self) -> bool:
@@ -164,6 +168,7 @@ class QueueConsumerPort(Protocol):
         task_id: str,
         run_id: str,
         runner_profile_ref: str,
+        claim_id: str | None = None,
     ) -> QueueTaskRecord:
         """Mark a task as dispatched to a runner.
 
@@ -178,6 +183,23 @@ class QueueConsumerPort(Protocol):
         Raises:
             ValueError: If task not found or not in READY state
         """
+        ...
+
+    def claim_ready_task(self, *, task_id: str, claim_id: str) -> QueueTaskRecord:
+        """Atomically reserve one READY task before invoking a runner.
+
+        The claim is durable and must be supplied to ``mark_dispatched`` or
+        ``release_dispatch_claim``. A claimed task is no longer returned by
+        ``get_ready_tasks``.
+        """
+        ...
+
+    def release_dispatch_claim(self, *, task_id: str, claim_id: str) -> QueueTaskRecord:
+        """Release a matching claim without changing the task's READY state."""
+        ...
+
+    def get_dispatch_claims(self, *, limit: int = 1000) -> tuple[QueueTaskRecord, ...]:
+        """Return bounded claims that have no bound runner run id."""
         ...
 
     def update_runner_state(

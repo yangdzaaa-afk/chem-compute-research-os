@@ -21,6 +21,7 @@ from pydantic import ValidationError
 from chem_compute_core.authorization import evaluate_authorization_ticket_for_side_effect
 from chem_compute_core.contracts import GateStatus, RunnerQueueState
 from chem_compute_core.queue_consumer import (
+    QUEUE_DISPATCH_CLAIM_CONTRACT_VERSION,
     QueueConsumerMetrics,
     QueueConsumerPort,
     QueueTaskPriority,
@@ -71,6 +72,12 @@ def _record_from_row(row: tuple[object, ...]) -> QueueTaskRecord:
 
 
 def _validate_record_shape(record: QueueTaskRecord) -> None:
+    if (record.dispatch_claim_id is None) != (record.dispatch_claimed_at is None):
+        raise SqliteQueueIntegrityError("queue dispatch claim fields are incomplete")
+    if record.dispatch_claim_id is not None and (
+        record.dispatch_claim_contract_version != QUEUE_DISPATCH_CLAIM_CONTRACT_VERSION
+    ):
+        raise SqliteQueueIntegrityError("queue dispatch claim contract version drift")
     if record.state in {QueueTaskState.DISPATCHED, QueueTaskState.RUNNING} and (
         not record.run_id or record.dispatched_at is None
     ):
@@ -265,6 +272,7 @@ class SqliteQueueConsumer(QueueConsumerPort):
                 dep_id in by_id and by_id[dep_id].state == QueueTaskState.COMPLETED
                 for dep_id in record.spec.depends_on_task_ids
             )
+            and record.dispatch_claim_id is None
         ]
         ready.sort(
             key=lambda record: (priority_order[record.spec.priority], record.spec.enqueued_at)
@@ -272,7 +280,12 @@ class SqliteQueueConsumer(QueueConsumerPort):
         return tuple(ready[:limit])
 
     def mark_dispatched(
-        self, *, task_id: str, run_id: str, runner_profile_ref: str
+        self,
+        *,
+        task_id: str,
+        run_id: str,
+        runner_profile_ref: str,
+        claim_id: str | None = None,
     ) -> QueueTaskRecord:
         if not run_id.strip() or not runner_profile_ref.strip():
             raise ValueError("dispatch identity must be non-empty")
@@ -282,6 +295,10 @@ class SqliteQueueConsumer(QueueConsumerPort):
                 raise ValueError(f"Task {task_id} not found")
             if task.state != QueueTaskState.READY:
                 raise ValueError(f"Task {task_id} is not in READY state (current: {task.state})")
+            if task.dispatch_claim_id is not None and task.dispatch_claim_id != claim_id:
+                raise ValueError("dispatch_claim_conflict")
+            if claim_id is not None and task.dispatch_claim_id != claim_id:
+                raise ValueError("dispatch_claim_conflict")
             now = datetime.now(UTC)
             updated = task.model_copy(
                 update={
@@ -292,10 +309,62 @@ class SqliteQueueConsumer(QueueConsumerPort):
                     "started_at": None,
                     "completed_at": None,
                     "state_updated_at": now,
+                    "dispatch_claim_contract_version": None,
+                    "dispatch_claim_id": None,
+                    "dispatch_claimed_at": None,
                 }
             )
             self._store_record(connection, updated)
         return updated
+
+    def claim_ready_task(self, *, task_id: str, claim_id: str) -> QueueTaskRecord:
+        if not task_id.strip() or not claim_id.strip():
+            raise ValueError("dispatch_claim_identity_required")
+        with self._write_transaction() as connection:
+            task = self._load_task(connection, task_id)
+            if task is None:
+                raise ValueError(f"Task {task_id} not found")
+            if task.state != QueueTaskState.READY or task.dispatch_claim_id is not None:
+                raise ValueError("dispatch_claim_conflict")
+            now = datetime.now(UTC)
+            updated = task.model_copy(
+                update={
+                    "dispatch_claim_contract_version": QUEUE_DISPATCH_CLAIM_CONTRACT_VERSION,
+                    "dispatch_claim_id": claim_id,
+                    "dispatch_claimed_at": now,
+                    "state_updated_at": now,
+                }
+            )
+            self._store_record(connection, updated)
+        return updated
+
+    def release_dispatch_claim(self, *, task_id: str, claim_id: str) -> QueueTaskRecord:
+        with self._write_transaction() as connection:
+            task = self._load_task(connection, task_id)
+            if task is None:
+                raise ValueError(f"Task {task_id} not found")
+            if task.state != QueueTaskState.READY or task.dispatch_claim_id != claim_id:
+                raise ValueError("dispatch_claim_conflict")
+            updated = task.model_copy(
+                update={
+                    "dispatch_claim_contract_version": None,
+                    "dispatch_claim_id": None,
+                    "dispatch_claimed_at": None,
+                    "state_updated_at": datetime.now(UTC),
+                }
+            )
+            self._store_record(connection, updated)
+        return updated
+
+    def get_dispatch_claims(self, *, limit: int = 1000) -> tuple[QueueTaskRecord, ...]:
+        if type(limit) is not int or not 1 <= limit <= 10_000:
+            raise ValueError("dispatch_claim_limit_invalid")
+        with self._read_connection() as connection:
+            return tuple(
+                record
+                for record in self._load_all(connection)
+                if record.state == QueueTaskState.READY and record.dispatch_claim_id is not None
+            )[:limit]
 
     def update_runner_state(
         self,
@@ -386,6 +455,9 @@ class SqliteQueueConsumer(QueueConsumerPort):
                         "retry_count": task.retry_count + 1,
                         "state_updated_at": now,
                         "produced_evidence_refs": (),
+                        "dispatch_claim_contract_version": None,
+                        "dispatch_claim_id": None,
+                        "dispatch_claimed_at": None,
                     }
                 )
             else:
@@ -396,6 +468,9 @@ class SqliteQueueConsumer(QueueConsumerPort):
                         "completed_at": now,
                         "failure_message": failure_message,
                         "state_updated_at": now,
+                        "dispatch_claim_contract_version": None,
+                        "dispatch_claim_id": None,
+                        "dispatch_claimed_at": None,
                     }
                 )
             self._store_record(connection, updated)
@@ -454,6 +529,9 @@ class SqliteQueueConsumer(QueueConsumerPort):
                     "completed_at": now,
                     "failure_message": "Cancelled by user",
                     "state_updated_at": now,
+                    "dispatch_claim_contract_version": None,
+                    "dispatch_claim_id": None,
+                    "dispatch_claimed_at": None,
                 }
             )
             self._store_record(connection, updated)

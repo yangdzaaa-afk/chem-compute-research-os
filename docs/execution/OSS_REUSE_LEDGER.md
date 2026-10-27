@@ -798,3 +798,14 @@ TASK-0286: searched `pymatgen Vasprun complete_dos parse_dos efermi get_spd_dos 
 - 选择复用当前仓库的 `QueueConsumerPort`、`QueueTaskRecord`、`CampaignQueueOrchestrator`、`rebuild_project_projection_from_authority()` 和标准库 `Callable`/`Mapping`/JSON；外部 workflow/event frameworks 仅作行为参考，不作为运行时依赖。
 - 理由：本切片只需要可选、版本化、脱敏的本地 observation callback 和原子 derived projection；引入 Temporal、Prefect、AiiDA、FireWorks、NATS、Redis 或 entry-point 框架会扩大运行时、持久化和部署边界，不能替代现有 queue authority/runner/科学资格闭环。无外部代码复制、无 legacy 导入、无新依赖。
 - 验证与风险：TEST-0936；投影仍是 engineering-validation-only，observer 不执行 runner、不解析原始输出、不提升资格、不提供共享事件流或 claim release。
+## OSS-0336 / TASK-0336 / 2026-10-27
+
+| item | decision |
+|---|---|
+| feature | Campaign queue ready-task atomic claim and duplicate dispatch protection |
+| search / references | Existing Chem Compute `QueueConsumerPort`, SQLite `BEGIN IMMEDIATE`, PostgreSQL conditional `UPDATE ... RETURNING` and row-lock semantics; no external source code copied |
+| selected path | Reuse project-owned queue contracts and Python/SQLite/PostgreSQL transaction primitives; add a narrow versioned claim field and adapter methods |
+| rejected path | A workflow engine, Redis lock, distributed lease package, or external idempotency framework would add another authority and cannot make an external runner submit reversible |
+| dependency / license | No new dependency, no vendoring, no legacy import |
+| validation | SQLite two-instance claim race, release/matching dispatch, campaign conflict and restart unresolved claim tests; PostgreSQL source SQL/protocol review |
+| remaining risk | Shared production PostgreSQL, runner-side idempotency, distributed takeover, claim expiry/manual resolution and production load remain open |

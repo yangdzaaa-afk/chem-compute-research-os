@@ -215,3 +215,45 @@ def test_concurrent_duplicate_enqueue_has_one_winner_and_readable_database(tmp_p
     restored = SqliteQueueConsumer(database_path=database).get_task("race")
     assert restored is not None
     assert restored.state == QueueTaskState.READY
+
+
+def test_concurrent_ready_claim_has_one_winner_and_hides_task(tmp_path) -> None:
+    database = tmp_path / "queue.sqlite3"
+    SqliteQueueConsumer(database_path=database).enqueue_task(_spec("claim-race"))
+
+    def claim(claim_id: str) -> str:
+        try:
+            SqliteQueueConsumer(database_path=database).claim_ready_task(
+                task_id="claim-race", claim_id=claim_id
+            )
+            return "won"
+        except ValueError as exc:
+            assert str(exc) == "dispatch_claim_conflict"
+            return "lost"
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        results = tuple(executor.map(claim, ("claim-a", "claim-b")))
+
+    assert sorted(results) == ["lost", "won"]
+    queue = SqliteQueueConsumer(database_path=database)
+    assert queue.get_ready_tasks() == ()
+    assert len(queue.get_dispatch_claims()) == 1
+
+
+def test_claim_release_and_matching_dispatch_are_restart_safe(tmp_path) -> None:
+    database = tmp_path / "queue.sqlite3"
+    queue = SqliteQueueConsumer(database_path=database)
+    queue.enqueue_task(_spec("claim-release"))
+    queue.claim_ready_task(task_id="claim-release", claim_id="claim-1")
+    assert queue.get_ready_tasks() == ()
+    queue.release_dispatch_claim(task_id="claim-release", claim_id="claim-1")
+    assert queue.get_ready_tasks()[0].spec.task_id == "claim-release"
+    queue.claim_ready_task(task_id="claim-release", claim_id="claim-2")
+    dispatched = queue.mark_dispatched(
+        task_id="claim-release",
+        run_id="run-claim-release",
+        runner_profile_ref="local.mock",
+        claim_id="claim-2",
+    )
+    assert dispatched.dispatch_claim_id is None
+    assert SqliteQueueConsumer(database_path=database).get_dispatch_claims() == ()

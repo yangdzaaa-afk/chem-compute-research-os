@@ -113,6 +113,32 @@ def test_unknown_run_is_actionable_and_leaves_queue_unchanged(tmp_path) -> None:
     assert restarted._queue.get_task("campaign.A").run_id == run_id
 
 
+def test_unresolved_dispatch_claim_is_actionable_without_resubmission(tmp_path) -> None:
+    database = tmp_path / "queue.sqlite3"
+    dispatcher = InMemoryRunnerDispatcher()
+    runner = MockEngineRunner("vasp", ("default.runner",))
+    dispatcher.register_runner(engine_family="vasp", runner=runner)
+    orchestrator = _orchestrator(database, dispatcher)
+    orchestrator.submit_campaign(
+        campaign_id="campaign",
+        graph_id="campaign.graph",
+        nodes=(_node(),),
+        authorization_ref=DomainRef(ref_type="authorization", ref_id="auth.test"),
+        decision_package_ref=DomainRef(ref_type="research_decision", ref_id="decision.test"),
+    )
+    orchestrator._queue.claim_ready_task(task_id="campaign.A", claim_id="crashed-process")
+
+    restarted = _orchestrator(database, dispatcher)
+    report = restarted.reconcile_active_tasks(
+        campaign_id="campaign", graph_id="campaign.graph", nodes=(_node(),)
+    )[0]
+
+    assert report.disposition == "needs_attention"
+    assert report.blockers == ("dispatch_claim_unresolved",)
+    assert restarted._queue.get_task("campaign.A").dispatch_claim_id == "crashed-process"
+    assert runner._runs == {}
+
+
 def test_missing_node_binding_is_actionable_without_mutation(tmp_path) -> None:
     database = tmp_path / "queue.sqlite3"
     dispatcher = InMemoryRunnerDispatcher()

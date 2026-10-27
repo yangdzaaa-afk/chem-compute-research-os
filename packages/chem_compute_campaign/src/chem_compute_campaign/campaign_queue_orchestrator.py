@@ -11,6 +11,7 @@ import re
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from typing import Any
+from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -205,9 +206,59 @@ class CampaignQueueOrchestrator:
         if campaign_id is not None:
             ready_tasks = tuple(t for t in ready_tasks if t.spec.campaign_id == campaign_id)[:limit]
 
+        # Claimed READY tasks are intentionally hidden from the ordinary ready
+        # set. Surface a bounded, actionable conflict for this campaign so a
+        # second process can explain why it skipped runner submission.
+        claimed_tasks = self._queue.get_dispatch_claims(limit=fetch_limit)
+        if campaign_id is not None:
+            claimed_tasks = tuple(t for t in claimed_tasks if t.spec.campaign_id == campaign_id)
+        if claimed_tasks:
+            ready_tasks = tuple(ready_tasks) + tuple(
+                claimed_tasks[: max(0, limit - len(ready_tasks))]
+            )
+
         results: list[RunnerDispatchReceipt | RunnerDispatchFailure] = []
 
         for task in ready_tasks:
+            if task.dispatch_claim_id is not None:
+                results.append(
+                    RunnerDispatchFailure(
+                        task_id=task.spec.task_id,
+                        engine_family=task.spec.engine_family,
+                        runner_profile_ref=task.spec.runner_profile_ref,
+                        failure_kind="dispatch_conflict",
+                        failure_message=(
+                            "Task is already claimed by another dispatcher; "
+                            "runner submission was skipped"
+                        ),
+                        retryable=True,
+                    )
+                )
+                continue
+            claim_id = f"{task.spec.task_id}:{uuid4().hex}"
+            try:
+                self._queue.claim_ready_task(
+                    task_id=task.spec.task_id,
+                    claim_id=claim_id,
+                )
+            except ValueError as exc:
+                if str(exc) != "dispatch_claim_conflict":
+                    raise
+                results.append(
+                    RunnerDispatchFailure(
+                        task_id=task.spec.task_id,
+                        engine_family=task.spec.engine_family,
+                        runner_profile_ref=task.spec.runner_profile_ref,
+                        failure_kind="dispatch_conflict",
+                        failure_message=(
+                            "Task is already claimed by another dispatcher; "
+                            "runner submission was skipped"
+                        ),
+                        retryable=True,
+                    )
+                )
+                continue
+
             # Create dispatch request
             request = RunnerDispatchRequest(
                 task_id=task.spec.task_id,
@@ -231,8 +282,13 @@ class CampaignQueueOrchestrator:
                     task_id=task.spec.task_id,
                     run_id=result.run_id,
                     runner_profile_ref=result.runner_profile_ref,
+                    claim_id=claim_id,
                 )
             elif isinstance(result, RunnerDispatchFailure):
+                self._queue.release_dispatch_claim(
+                    task_id=task.spec.task_id,
+                    claim_id=claim_id,
+                )
                 self._queue.mark_failed(
                     task_id=task.spec.task_id,
                     failure_message=result.failure_message,
@@ -409,6 +465,25 @@ class CampaignQueueOrchestrator:
             raise ValueError("reconciliation_limit_invalid")
         node_by_id = {node.node_id: node for node in nodes}
         reports: list[CampaignTaskReconciliation] = []
+        for task in self._queue.get_dispatch_claims(limit=limit):
+            if task.spec.campaign_id != campaign_id or task.spec.graph_id != graph_id:
+                continue
+            node = node_by_id.get(task.spec.node_id)
+            blocker = (
+                "campaign_node_binding_missing" if node is None else "dispatch_claim_unresolved"
+            )
+            reports.append(
+                CampaignTaskReconciliation(
+                    task_id=task.spec.task_id,
+                    campaign_id=task.spec.campaign_id,
+                    graph_id=task.spec.graph_id,
+                    before_state=task.state,
+                    after_state=task.state,
+                    runner_state=task.runner_state,
+                    disposition="needs_attention",
+                    blockers=(blocker,),
+                )
+            )
         for task in self._queue.get_active_tasks(limit=limit):
             if task.spec.campaign_id != campaign_id:
                 continue

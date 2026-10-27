@@ -14,6 +14,7 @@ from chem_compute_core.authorization import (
 )
 from chem_compute_core.contracts import GateStatus, RunnerQueueState
 from chem_compute_core.queue_consumer import (
+    QUEUE_DISPATCH_CLAIM_CONTRACT_VERSION,
     QueueConsumerMetrics,
     QueueConsumerPort,
     QueueTaskPriority,
@@ -98,6 +99,8 @@ class InMemoryQueueConsumer(QueueConsumerPort):
                 # Skip if not in READY state
                 if task.state != QueueTaskState.READY:
                     continue
+                if task.dispatch_claim_id is not None:
+                    continue
 
                 # Filter by engine family if specified
                 if engine_family is not None and task.spec.engine_family != engine_family:
@@ -135,6 +138,7 @@ class InMemoryQueueConsumer(QueueConsumerPort):
         task_id: str,
         run_id: str,
         runner_profile_ref: str,
+        claim_id: str | None = None,
     ) -> QueueTaskRecord:
         """Mark a task as dispatched to a runner."""
         with self._lock:
@@ -144,6 +148,10 @@ class InMemoryQueueConsumer(QueueConsumerPort):
 
             if task.state != QueueTaskState.READY:
                 raise ValueError(f"Task {task_id} is not in READY state (current: {task.state})")
+            if task.dispatch_claim_id is not None and task.dispatch_claim_id != claim_id:
+                raise ValueError("dispatch_claim_conflict")
+            if claim_id is not None and task.dispatch_claim_id != claim_id:
+                raise ValueError("dispatch_claim_conflict")
 
             updated = QueueTaskRecord(
                 spec=task.spec,
@@ -154,9 +162,63 @@ class InMemoryQueueConsumer(QueueConsumerPort):
                 retry_count=task.retry_count,
                 max_retries=task.max_retries,
                 state_updated_at=datetime.now(UTC),
+                dispatch_claim_contract_version=None,
+                dispatch_claim_id=None,
+                dispatch_claimed_at=None,
             )
             self._tasks[task_id] = updated
             return updated
+
+    def claim_ready_task(self, *, task_id: str, claim_id: str) -> QueueTaskRecord:
+        if not task_id.strip() or not claim_id.strip():
+            raise ValueError("dispatch_claim_identity_required")
+        with self._lock:
+            task = self._tasks.get(task_id)
+            if task is None:
+                raise ValueError(f"Task {task_id} not found")
+            if task.state != QueueTaskState.READY or task.dispatch_claim_id is not None:
+                raise ValueError("dispatch_claim_conflict")
+            now = datetime.now(UTC)
+            updated = task.model_copy(
+                update={
+                    "dispatch_claim_contract_version": QUEUE_DISPATCH_CLAIM_CONTRACT_VERSION,
+                    "dispatch_claim_id": claim_id,
+                    "dispatch_claimed_at": now,
+                    "state_updated_at": now,
+                }
+            )
+            self._tasks[task_id] = updated
+            return updated
+
+    def release_dispatch_claim(self, *, task_id: str, claim_id: str) -> QueueTaskRecord:
+        with self._lock:
+            task = self._tasks.get(task_id)
+            if task is None:
+                raise ValueError(f"Task {task_id} not found")
+            if task.state != QueueTaskState.READY or task.dispatch_claim_id != claim_id:
+                raise ValueError("dispatch_claim_conflict")
+            updated = task.model_copy(
+                update={
+                    "dispatch_claim_contract_version": None,
+                    "dispatch_claim_id": None,
+                    "dispatch_claimed_at": None,
+                    "state_updated_at": datetime.now(UTC),
+                }
+            )
+            self._tasks[task_id] = updated
+            return updated
+
+    def get_dispatch_claims(self, *, limit: int = 1000) -> tuple[QueueTaskRecord, ...]:
+        if type(limit) is not int or not 1 <= limit <= 10_000:
+            raise ValueError("dispatch_claim_limit_invalid")
+        with self._lock:
+            claimed = [
+                task
+                for task in self._tasks.values()
+                if task.state == QueueTaskState.READY and task.dispatch_claim_id is not None
+            ]
+            claimed.sort(key=lambda task: task.dispatch_claimed_at or task.state_updated_at)
+            return tuple(claimed[:limit])
 
     def update_runner_state(
         self,

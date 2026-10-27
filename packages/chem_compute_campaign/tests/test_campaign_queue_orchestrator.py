@@ -131,6 +131,19 @@ def test_campaign_filter_with_no_match_leaves_other_tasks_ready(chain: tuple) ->
     assert vasp.submissions == gaussian.submissions == []
 
 
+def test_dispatch_claim_conflict_skips_runner_submission(chain: tuple) -> None:
+    orchestrator, queue, _, (vasp, gaussian), _ = chain
+    queue.claim_ready_task(task_id="campaign.A", claim_id="other-process-claim")
+
+    (result,) = orchestrator.dispatch_ready_tasks(campaign_id="campaign")
+
+    assert isinstance(result, RunnerDispatchFailure)
+    assert result.failure_kind == "dispatch_conflict"
+    assert result.retryable is True
+    assert vasp.submissions == gaussian.submissions == []
+    assert queue.get_task("campaign.A").dispatch_claim_id == "other-process-claim"
+
+
 def test_two_engines_progress_only_through_orchestrator(chain: tuple) -> None:
     orchestrator, queue, _, (vasp, gaussian), context = chain
     status = orchestrator.get_campaign_status(**context)

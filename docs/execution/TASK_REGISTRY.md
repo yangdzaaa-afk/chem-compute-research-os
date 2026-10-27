@@ -7881,3 +7881,8 @@ Risk gate:
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |
 |---|---|---|---|---|---|
 | TASK-0329 | 接收已持久化自治科研计划的结构化澄清答案，严格绑定原始 `plan_id`/`request_id`，校验答案形状，保留父子 lineage，生成不可覆盖的新计划；材料来源答案只进入 `materials`，其他答案不直接选择科学方法/模型/参数/授权；新增独立 MCP 重新规划入口，仍零项目工具调用、无 `resume_token`、无执行和科学资格提升 | codex | completed | L2_capability_slice | readiness/TASK-0329.md; TEST-0930 / INIT-0437; source-backed RED/GREEN planner/MCP/ResearchPlanStore tests, focused campaign/core tests, Ruff/format/compile, repository contracts and diff check; no compute, remote write, scheduler action, authorization consumption, scientific-default or claim-release change |
+## TASK-0336 Campaign ready task 原子认领与重复 dispatch 防护
+
+| task_id | scope | owner | status | level | reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0336 | 为 campaign queue 增加版本化 ready-task dispatch claim；runner 调用前原子认领，冲突 fail-closed，成功绑定真实 `run_id`，失败释放 claim，重启保留未决 claim 并进入 `needs_attention` | codex | completed | L2_capability_slice | readiness/external TASK-0336_READINESS.md; TEST-0937 / INIT-0443; SQLite 多实例竞争、claim/release/dispatch、campaign conflict、restart unresolved claim；PostgreSQL SQL/protocol source check；Ruff/format/compile、repository contracts、diff check；无计算、远端写入、调度动作、MCP 安装/同步 |

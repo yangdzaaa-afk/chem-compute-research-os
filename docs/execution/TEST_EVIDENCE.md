@@ -1788,3 +1788,12 @@ Clean source `7ed81276ab3215de30eca404494416ba7881ad8a` (`source_tree_dirty=fals
 - 覆盖：submit/poll/reconcile 快照、sink 写失败隔离、并行任务重建、状态/run/evidence/blockers/next actions、未知状态/身份/引用 fail-closed、旧 projection 结果保留和既有 campaign/ops queue/workbench 回归。
 - 静态验证：触及文件 Ruff check、Ruff format check、Python `compileall`、`tools/verify_repo_contracts.py`（`[OK] repository contracts verified`）和 `git diff --check` 全部通过。
 - 范围：只证明当前源码、内存/临时 project-root 和本地 derived projection；不证明 queue authority、真实 runner/SSH/SLURM、科学解析、共享事件流、claim release、科学资格或生产晋升；无计算、远端写入、MCP 安装/同步或 `.chem-compute/` 操作。
+## TEST-0937 / TASK-0336 (2026-10-27)
+
+| check | result |
+|---|---|
+| focused source tests | `/Users/yangzhiwei/.cache/chem-compute/venv/bin/python tools/run_focused_tests.py --no-install --pytest-target /tmp/chem-campaign-dispatch-claim-pytest packages/chem_compute_core/tests/test_sqlite_queue_consumer.py packages/chem_compute_core/tests/test_queue_consumer_and_runner_dispatcher.py packages/chem_compute_campaign/tests/test_campaign_queue_orchestrator.py packages/chem_compute_campaign/tests/test_restart_reconciliation.py packages/chem_compute_campaign/tests/test_campaign_workbench_observation.py -q -p no:cacheprovider` — **44 passed** |
+| static | touched-file `ruff check` passed; touched-file `ruff format --check` passed after formatting; touched-source `compileall` passed |
+| repository contract | `/Users/yangzhiwei/.cache/chem-compute/venv/bin/python tools/verify_repo_contracts.py` — `[OK] repository contracts verified` |
+| touched-source compile | `python -m compileall -q` on the five changed source modules — passed; a broad package compile was not used as evidence because pre-existing macOS `._*` AppleDouble files contain null bytes |
+| boundary | SQLite/InMemory behavior is source-backed; PostgreSQL is SQL/protocol source evidence only because no local service was configured; no runner, SSH, SLURM, remote write, MCP sync, scientific qualification or claim release |

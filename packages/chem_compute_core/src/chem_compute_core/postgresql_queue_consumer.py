@@ -27,6 +27,7 @@ from chem_compute_core.authorization import (
 from chem_compute_core.contracts import DomainRef, GateStatus, RunnerQueueState
 from chem_compute_core.metadata_store import MetadataStoreProfile
 from chem_compute_core.queue_consumer import (
+    QUEUE_DISPATCH_CLAIM_CONTRACT_VERSION,
     QueueConsumerMetrics,
     QueueConsumerPort,
     QueueTaskPriority,
@@ -193,10 +194,31 @@ class PostgresqlQueueConsumer(QueueConsumerPort):
                         enqueued_at TIMESTAMP NOT NULL,
                         state_updated_at TIMESTAMP NOT NULL,
                         produced_evidence_refs JSONB NOT NULL DEFAULT '[]'::jsonb,
+                        dispatch_claim_contract_version TEXT,
+                        dispatch_claim_id TEXT,
+                        dispatch_claimed_at TIMESTAMP,
                         created_at TIMESTAMP NOT NULL DEFAULT NOW(),
                         updated_at TIMESTAMP NOT NULL DEFAULT NOW()
                     )
                 """)
+
+                cur.execute(
+                    f"ALTER TABLE {self._profile.schema_name}.queue_tasks "
+                    "ADD COLUMN IF NOT EXISTS dispatch_claim_contract_version TEXT"
+                )
+                cur.execute(
+                    f"ALTER TABLE {self._profile.schema_name}.queue_tasks "
+                    "ADD COLUMN IF NOT EXISTS dispatch_claim_id TEXT"
+                )
+                cur.execute(
+                    f"ALTER TABLE {self._profile.schema_name}.queue_tasks "
+                    "ADD COLUMN IF NOT EXISTS dispatch_claimed_at TIMESTAMP"
+                )
+                cur.execute(
+                    f"CREATE INDEX IF NOT EXISTS idx_queue_tasks_dispatch_claim "
+                    f"ON {self._profile.schema_name}.queue_tasks(dispatch_claim_id) "
+                    "WHERE dispatch_claim_id IS NOT NULL"
+                )
 
                 # Create indexes for common queries
                 cur.execute(f"""
@@ -330,7 +352,7 @@ class PostgresqlQueueConsumer(QueueConsumerPort):
                 query = f"""
                     SELECT *
                     FROM {self._profile.schema_name}.queue_tasks
-                    WHERE state = 'ready'
+                    WHERE state = 'ready' AND dispatch_claim_id IS NULL
                 """
 
                 params: list[Any] = []
@@ -390,6 +412,7 @@ class PostgresqlQueueConsumer(QueueConsumerPort):
         task_id: str,
         run_id: str,
         runner_profile_ref: str,
+        claim_id: str | None = None,
     ) -> QueueTaskRecord:
         """Mark a task as dispatched to a runner."""
         conn = self._get_connection()
@@ -405,12 +428,16 @@ class PostgresqlQueueConsumer(QueueConsumerPort):
                         runner_state = 'submitted',
                         run_id = %s,
                         dispatched_at = %s,
+                        dispatch_claim_contract_version = NULL,
+                        dispatch_claim_id = NULL,
+                        dispatch_claimed_at = NULL,
                         state_updated_at = %s,
                         updated_at = %s
                     WHERE task_id = %s AND state = 'ready'
+                        AND (%s IS NULL AND dispatch_claim_id IS NULL OR dispatch_claim_id = %s)
                     RETURNING *
                 """,
-                    (run_id, now, now, now, task_id),
+                    (run_id, now, now, now, task_id, claim_id, claim_id),
                 )
 
                 row = cur.fetchone()
@@ -423,6 +450,89 @@ class PostgresqlQueueConsumer(QueueConsumerPort):
         except Exception:
             conn.rollback()
             raise
+        finally:
+            self._return_connection(conn)
+
+    def claim_ready_task(self, *, task_id: str, claim_id: str) -> QueueTaskRecord:
+        if not task_id.strip() or not claim_id.strip():
+            raise ValueError("dispatch_claim_identity_required")
+        conn = self._get_connection()
+        try:
+            with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+                now = datetime.now(UTC)
+                cur.execute(
+                    f"""
+                    UPDATE {self._profile.schema_name}.queue_tasks
+                    SET dispatch_claim_contract_version = %s,
+                        dispatch_claim_id = %s,
+                        dispatch_claimed_at = %s,
+                        state_updated_at = %s,
+                        updated_at = %s
+                    WHERE task_id = %s AND state = 'ready' AND dispatch_claim_id IS NULL
+                    RETURNING *
+                    """,
+                    (
+                        QUEUE_DISPATCH_CLAIM_CONTRACT_VERSION,
+                        claim_id,
+                        now,
+                        now,
+                        now,
+                        task_id,
+                    ),
+                )
+                row = cur.fetchone()
+                if row is None:
+                    raise ValueError("dispatch_claim_conflict")
+                conn.commit()
+                return self._row_to_record(row)
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            self._return_connection(conn)
+
+    def release_dispatch_claim(self, *, task_id: str, claim_id: str) -> QueueTaskRecord:
+        conn = self._get_connection()
+        try:
+            with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+                now = datetime.now(UTC)
+                cur.execute(
+                    f"""
+                    UPDATE {self._profile.schema_name}.queue_tasks
+                    SET dispatch_claim_contract_version = NULL,
+                        dispatch_claim_id = NULL,
+                        dispatch_claimed_at = NULL,
+                        state_updated_at = %s,
+                        updated_at = %s
+                    WHERE task_id = %s AND state = 'ready' AND dispatch_claim_id = %s
+                    RETURNING *
+                    """,
+                    (now, now, task_id, claim_id),
+                )
+                row = cur.fetchone()
+                if row is None:
+                    raise ValueError("dispatch_claim_conflict")
+                conn.commit()
+                return self._row_to_record(row)
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            self._return_connection(conn)
+
+    def get_dispatch_claims(self, *, limit: int = 1000) -> tuple[QueueTaskRecord, ...]:
+        if not 1 <= limit <= 10000:
+            raise ValueError("dispatch_claim_limit_invalid")
+        conn = self._get_connection()
+        try:
+            with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+                cur.execute(
+                    f"SELECT * FROM {self._profile.schema_name}.queue_tasks "
+                    "WHERE state = 'ready' AND dispatch_claim_id IS NOT NULL "
+                    "ORDER BY dispatch_claimed_at LIMIT %s",
+                    (limit,),
+                )
+                return tuple(self._row_to_record(row) for row in cur.fetchall())
         finally:
             self._return_connection(conn)
 
@@ -593,6 +703,9 @@ class PostgresqlQueueConsumer(QueueConsumerPort):
                             dispatched_at = NULL,
                             started_at = NULL,
                             failure_message = %s,
+                            dispatch_claim_contract_version = NULL,
+                            dispatch_claim_id = NULL,
+                            dispatch_claimed_at = NULL,
                             retry_count = %s,
                             state_updated_at = %s,
                             updated_at = %s
@@ -611,6 +724,9 @@ class PostgresqlQueueConsumer(QueueConsumerPort):
                             runner_state = 'failed',
                             completed_at = %s,
                             failure_message = %s,
+                            dispatch_claim_contract_version = NULL,
+                            dispatch_claim_id = NULL,
+                            dispatch_claimed_at = NULL,
                             state_updated_at = %s,
                             updated_at = %s
                         WHERE task_id = %s
@@ -715,6 +831,9 @@ class PostgresqlQueueConsumer(QueueConsumerPort):
                         runner_state = 'cancelled',
                         completed_at = %s,
                         failure_message = 'Cancelled by user',
+                        dispatch_claim_contract_version = NULL,
+                        dispatch_claim_id = NULL,
+                        dispatch_claimed_at = NULL,
                         state_updated_at = %s,
                         updated_at = %s
                     WHERE task_id = %s
@@ -834,4 +953,7 @@ class PostgresqlQueueConsumer(QueueConsumerPort):
                 if isinstance(row["produced_evidence_refs"], str)
                 else row["produced_evidence_refs"]
             ),
+            dispatch_claim_contract_version=row.get("dispatch_claim_contract_version"),
+            dispatch_claim_id=row.get("dispatch_claim_id"),
+            dispatch_claimed_at=row.get("dispatch_claimed_at"),
         )
