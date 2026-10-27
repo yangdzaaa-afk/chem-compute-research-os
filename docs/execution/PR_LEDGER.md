@@ -614,3 +614,5 @@ TASK-0245: independent cross-platform MCP path repair. Changes: shared resolver/
 | TASK-0252 | Durable task continuation, own-job cancellation, safe input recovery and campaign reconciliation | 76 focused tests; real held-job cancel 43669; no scientific engine or promotion |
 
 | TASK-0253 | Independent release management, actual supported engine file adapters and unified installed project CLI | 331 passed/1 skipped; 37-tool relocated MCP+CLI smoke; contracts/static checks passed; clean 7ed8127 release installed/registered with TEST-0865; desktop reload and Windows CI unverified; no science promotion |
+
+| TASK-0331 | 2026-10-27 | 本地持久 Campaign Queue 跨实例恢复 | 新增 `SqliteQueueConsumer`、完整性校验和 12 项 SQLite 队列测试；core/campaign queue 回归 35 passed、2 PostgreSQL 配置缺失跳过；保持本地 engineering-validation-only，不宣称共享生产队列、科学资格或晋升 |

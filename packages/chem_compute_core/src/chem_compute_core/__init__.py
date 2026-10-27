@@ -460,6 +460,11 @@ from chem_compute_core.runner_dispatcher import (
     RunnerDispatchReceipt,
     RunnerDispatchRequest,
 )
+from chem_compute_core.sqlite_queue_consumer import (
+    SQLITE_QUEUE_SCHEMA_VERSION,
+    SqliteQueueConsumer,
+    SqliteQueueIntegrityError,
+)
 from chem_compute_core.state_center import (
     ParticipantStatus,
     StateExplanationModel,
@@ -642,6 +647,7 @@ __all__ = [
     "REMOTE_EXECUTION_BINDING_CONTRACT_VERSION",
     # Runner dispatcher
     "RUNNER_DISPATCHER_CONTRACT_VERSION",
+    "SQLITE_QUEUE_SCHEMA_VERSION",
     "STRUCTURE_REVIEW_CONTRACT_VERSION",
     "STRUCTURE_REVIEW_REPLAY_SCHEMA_VERSION",
     "STRUCTURE_SCIENTIFIC_VALIDATION_CONTRACT_VERSION",
@@ -930,6 +936,8 @@ __all__ = [
     "ScientificDecisionContext",
     "SideEffectLevel",
     "SnapshotHistoryWindow",
+    "SqliteQueueConsumer",
+    "SqliteQueueIntegrityError",
     "StallDecision",
     "StallSeverity",
     "StateExplanationModel",

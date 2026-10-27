@@ -4714,3 +4714,10 @@ TASK-0253 operator correction (2026-10-21): user explicitly prohibits local Mac 
 - 前端保留现有 Plotly 增强渲染；当 CDN 或 Plotly 不可用时，自由能台阶和普通 XY/柱状图改用浏览器原生 SVG，已有 figure card、部分结果和缺失值提示继续保留，不把整块工作台替换为空状态。
 - 验证：242 项相关回归通过；`node --check apps/research_workbench/app.js`、Ruff、`tools/verify_repo_contracts.py`、`git diff --check` 通过。没有安装依赖、注册 MCP、远程写入、真实计算或科学资格晋升。
 - 边界：SVG 是基础离线绘制器，不替代 Plotly 的缩放、悬停和导出工具；当前仍是只读工作台投影。
+
+## TASK-0331 / 2026-10-27
+
+- 交付：新增 `chem_compute_core.sqlite_queue_consumer.SqliteQueueConsumer`，以单文件 SQLite 持久化 `QueueTaskRecord` 的完整 JSON、schema marker 和 SHA-256；新实例可恢复 READY/PENDING/DISPATCHED/RUNNING/terminal 状态、依赖释放、重试、取消、active tasks、metrics 和 evidence refs。
+- 选择：复用现有 `QueueConsumerPort`、Pydantic 队列模型、内存/PostgreSQL 生命周期语义及 `SqliteDurableStateStore` 的完整性思路；不新增依赖，不复制 legacy/OSS 代码。
+- 验证：新增 SQLite 队列测试 12 passed；core/campaign queue 回归 35 passed、2 个 PostgreSQL 配置缺失跳过；后续 closeout 还需 Ruff、format、compile、repository contracts 和 diff check。
+- 边界：这是本地单用户 engineering-validation-only 恢复能力，不是共享 PostgreSQL/NATS、分布式协调、runner 接管、科学资格、claim release 或生产晋升证据；活动任务恢复保留原状态，不猜测 runner 结果。

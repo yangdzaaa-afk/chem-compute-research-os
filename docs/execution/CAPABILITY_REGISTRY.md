@@ -3689,7 +3689,7 @@ asp_final_input_materialization_preflight output is observability metadata only 
 - **能力类型**: infrastructure
 - **状态**: `integration_validated`
 - **晋升级别**: `candidate`
-- **关联任务**: PROM-T0045, PROM-T0046
+- **关联任务**: PROM-T0045, PROM-T0046, TASK-0331
 
 ### 提供的功能
 
@@ -3700,6 +3700,10 @@ asp_final_input_materialization_preflight output is observability metadata only 
 - `QueueTaskState`: 任务状态枚举（PENDING, READY, DISPATCHED, RUNNING, COMPLETED, FAILED, CANCELLED, BLOCKED）
 - `QueueTaskPriority`: 优先级枚举（CRITICAL, HIGH, NORMAL, LOW）
 - `QueueConsumerMetrics`: 队列度量（各状态任务计数、延迟统计）
+
+**本地持久实现** (`chem_compute_core.sqlite_queue_consumer`):
+- `SqliteQueueConsumer`: 单用户本地 SQLite 队列，支持跨实例状态恢复、依赖释放、生命周期更新、重试/取消、活动任务读回和完整性拒绝
+- `SqliteQueueIntegrityError`: 损坏 JSON、摘要漂移、schema marker 漂移或非法队列记录的 fail-closed 错误
 
 **运行器分发器合约** (`chem_compute_core.runner_dispatcher`):
 - `RunnerDispatcherPort`: 运行器分发协议
@@ -3757,6 +3761,7 @@ B:\Chem_Compute\.venv-main\Scripts\python.exe examples/campaign_queue_replay_dem
 8. ✅ 运行器容量限制检查
 9. ✅ Campaign 队列编排器提交和分发
 10. ✅ 端到端 Campaign 重放（VASP + Gaussian 跨引擎依赖链）
+11. ✅ 本地 SQLite 跨实例恢复、损坏记录拒绝和并发重复入队边界（TASK-0331）
 
 **合约验证**:
 ```bash
@@ -3774,11 +3779,11 @@ python -c "from chem_compute_core import QueueConsumerPort, QueueTaskSpec, Runne
 
 ### 限制
 
-1. **仅提供协议和合约**: 当前实现仅定义 `Protocol` 接口，未提供生产级持久化实现
+1. **共享生产持久化仍未完成**: 当前新增的 SQLite 适配器只面向本地单用户开发和恢复，不替代 PostgreSQL/NATS 共享生产数据面
 2. **测试使用内存实现**: `InMemoryQueueConsumer` 和 `MockEngineRunner` 仅用于测试，不适合生产
-3. **无持久化存储**: 队列状态和运行器状态不持久化到数据库或对象存储
+3. **无共享生产持久化**: 本地 SQLite 会持久化队列任务，但共享 HA 数据库、对象存储和运行器注册表仍未接入
 4. **无分布式支持**: 未实现跨进程或跨节点的队列消费和任务分发
-5. **无故障恢复**: 进程重启后队列状态丢失
+5. **仅有本地重启恢复**: SQLite 新实例可读回任务和 active 状态，但不会推断 runner 结果，也没有分布式接管
 6. **无监控和告警**: 缺少队列深度监控、延迟告警、运行器健康检查
 7. **无负载均衡**: 未实现多运行器实例的负载均衡
 8. **端到端演示使用内存实现**: PROM-T0046 演示使用 `InMemoryQueueConsumer` 和 `MockEngineRunner`，未集成持久化存储
@@ -3834,7 +3839,7 @@ set PYTHONPATH=src && python -c "from chem_compute_core import QueueConsumerPort
 ### Mock/Dry-run 债务
 
 - ✅ 队列消费者和运行器分发器协议已定义
-- ❌ 持久化队列实现仍是 mock（`InMemoryQueueConsumer` 仅用于测试）
+- ⚠️ 共享生产持久化队列仍未晋升；`SqliteQueueConsumer` 只降低本地开发/重启恢复债务，`InMemoryQueueConsumer` 仍只用于测试
 - ❌ 运行器分发器实现仍是 mock（`InMemoryRunnerDispatcher` 仅用于测试）
 - ❌ 引擎运行器仍是 mock（`MockEngineRunner` 仅用于测试）
 - ❌ Campaign 集成层仍未通过端到端集成测试

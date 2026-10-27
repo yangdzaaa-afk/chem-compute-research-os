@@ -754,3 +754,15 @@ TASK-0286: searched `pymatgen Vasprun complete_dos parse_dos efermi get_spd_dos 
 - 影响：只修改 campaign/ops/MCP 源码和测试；无 legacy 复用、无新增包、无安装/同步、无远程动作。
 - 测试：TASK-0329 closeout 将加入 planner/MCP/store 的拒绝、lineage、确定性、跨实例读回和零工具调用测试。
 - 剩余风险：答案如何转化为正式科学决策、TaskGraph、授权和执行仍需独立任务；当前能力保持 candidate/engineering_validation_only。
+
+## TASK-0331 (2026-10-27)
+
+- 功能：本地 SQLite `QueueConsumerPort` 持久实现，覆盖跨实例恢复、依赖释放、生命周期、重试/取消、活动任务和损坏记录拒绝。
+- 搜索词：`Python sqlite3 BEGIN IMMEDIATE transaction official documentation`; `SQLite WAL busy_timeout integrity`; `AiiDA restart workflow persistence`; `FireWorks launchpad restart`; `PostgreSQL queue consumer existing Chem Compute`。
+- 考虑项目：Python 标准库 `sqlite3`/SQLite 官方事务语义；现有 `QueueConsumerPort`、`InMemoryQueueConsumer`、`PostgresqlQueueConsumer`；现有 `chem_compute_ops.SqliteDurableStateStore`；AiiDA、FireWorks 作为持久工作流行为参考；PostgreSQL/NATS 作为共享生产数据面参考。
+- 选择：复用现有 typed queue models/protocol、标准库 SQLite canonical JSON + `BEGIN IMMEDIATE`、以及现有 SQLite durable-state 的 fail-closed 完整性模式；集成模式为内部 adapter/official behavior reference，不新增依赖、不复制源码。
+- 拒绝：不引入 AiiDA/FireWorks/Temporal/Prefect 作为第二个工作流引擎；不把 PostgreSQL/NATS 生产适配器的存在当成本地 SQLite 资格；不修改 legacy 包或共享 schema。
+- 许可证据：Python 标准库为 PSF-2.0，SQLite 为 public-domain software；本任务无代码复制、vendor、锁文件或依赖变更。
+- 影响：只修改 `chem_compute_core` 导出/SQLite adapter/测试和执行登记；无真实计算、远端动作、MCP 安装/同步、授权消费或科学默认变化。
+- 测试：`test_sqlite_queue_consumer.py` 覆盖 12 项跨实例、生命周期、依赖、完整性和并发边界；现有 core/campaign queue 聚焦回归 `35 passed, 2 skipped`。
+- 剩余风险：SQLite 只证明单用户本地恢复；共享 HA、分布式锁、runner 注册表、监控告警、真实引擎、科学资格、claim release 和生产晋升仍由 GAP-013 后续任务负责。

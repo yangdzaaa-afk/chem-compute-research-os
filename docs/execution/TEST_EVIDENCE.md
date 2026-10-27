@@ -1753,3 +1753,10 @@ Clean source `7ed81276ab3215de30eca404494416ba7881ad8a` (`source_tree_dirty=fals
 - Focused selector: `/Users/yangzhiwei/.cache/chem-compute/venv/bin/python -m pytest packages/chem_compute_ops/tests/test_workbench_runtime.py packages/chem_compute_ops/tests/test_workbench_projection.py packages/chem_compute_ops/tests/test_research_plan_store.py packages/chem_compute_campaign/tests/test_autonomous_orchestration.py packages/chem_compute_core/tests/test_project_task_continuation.py packages/chem_compute_core/tests/test_project_mcp_router.py -q`: **242 passed in 120.47s**.
 - Static checks: `node --check apps/research_workbench/app.js`; managed Ruff on touched Python/runtime files; `tools/verify_repo_contracts.py`; `git diff --check`: **PASS**.
 - Scope: source-backed local tests and browser-source syntax only; no dependency installation, MCP registration, remote write, scheduler submission, real compute, claim release or promotion. The SVG fallback itself is implemented in the browser source and retains the existing Plotly path when available.
+
+## TEST-0932 / TASK-0331 / 2026-10-27
+
+- 聚焦命令：`/Users/yangzhiwei/.cache/chem-compute/venv/bin/python tools/run_focused_tests.py --no-install --pytest-target /tmp/chem-queue-pytest packages/chem_compute_core/tests/test_sqlite_queue_consumer.py packages/chem_compute_core/tests/test_queue_consumer_and_runner_dispatcher.py packages/chem_compute_core/tests/test_postgresql_queue_and_runner_integration.py packages/chem_compute_campaign/tests/test_campaign_queue_orchestrator.py -q -p no:cacheprovider`。
+- 结果：`35 passed, 2 skipped`；新增 `test_sqlite_queue_consumer.py` 单独 `12 passed`。跳过项仅因 PostgreSQL 测试数据库未配置。
+- 覆盖：跨实例 round trip、依赖完成后释放 READY、重复入队、dispatch/run/complete、retry/cancel、active recovery、corrupt JSON/状态/contract version、digest/schema marker drift、缺失依赖 fail-closed、并发重复入队和 metrics。
+- 范围：当前源码和临时 SQLite；未安装/同步 MCP，未执行 SSH/SLURM、远端写入、真实计算、共享数据库迁移、授权消费、科学资格、claim release 或生产晋升。
