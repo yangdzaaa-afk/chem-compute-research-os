@@ -47,6 +47,10 @@ from chem_compute_vasp.neb_observation import (
     VaspNebParserFile,
     parse_vasp_neb_observation,
 )
+from chem_compute_vasp.oszicar_electronic import (
+    OSZICAR_ELECTRONIC_CONTRACT,
+    parse_oszicar_electronic_history,
+)
 from chem_compute_vasp.parse import (
     VaspRealOutputDirectoryRequest,
     parse_vasp_real_output_directory,
@@ -7787,7 +7791,8 @@ def vasp_parse_oszicar(arguments: JsonDict) -> JsonDict:
     if blocker is not None:
         return blocker
     assert path is not None
-    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    source_bytes = path.read_bytes()
+    lines = source_bytes.decode("utf-8", errors="replace").splitlines()
     steps: list[JsonDict] = []
     electronic_steps = 0
     last_electronic_step: JsonDict | None = None
@@ -7820,10 +7825,29 @@ def vasp_parse_oszicar(arguments: JsonDict) -> JsonDict:
                     "delta_eigenvalue_ev": float(match.group(2)),
                     "raw": line.strip(),
                 }
+    try:
+        electronic_history = parse_oszicar_electronic_history(
+            ArtifactReceipt(
+                artifact_id="vasp.oszicar.electronic",
+                uri=str(path),
+                sha256=hashlib.sha256(source_bytes).hexdigest(),
+                byte_size=len(source_bytes),
+                media_type="text/plain",
+                role="output",
+            )
+        )
+    except (ValueError, OSError) as exc:
+        electronic_history = {
+            "schema_version": OSZICAR_ELECTRONIC_CONTRACT,
+            "status": "unavailable",
+            "reason": str(exc),
+            "cycles": [],
+        }
     return project_local_vasp_parser_result(
         {
             "status": "ok",
             "path": str(path),
+            "electronic_history": electronic_history,
             "ionic_steps": steps,
             "ionic_step_count": len(steps),
             "electronic_step_count": electronic_steps,

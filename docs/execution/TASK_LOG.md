@@ -1,5 +1,13 @@
 # Task Log
 
+## TASK-0316 / INIT-0425 / 2026-10-27 — VASP电子自洽过程来源绑定与科研图
+
+- 完成受限电子历史切片：复用可选 `pymatgen.Oszicar.electronic_steps`，保留原始电子步 `N`、`E`、带符号 `dE`/`d eps`、`ncg`、`rms`、`rms(c)`、循环边界、源SHA-256、上游版本和解析版本；输入限8 MB、100000条记录，缺库/压缩/坏格式/容量超限明确不可用，离子OSZICAR解析继续可用。
+- 工作台和独立报告增加固定电子步 `E`、`dE/d eps` 两图：最近8个循环、每循环末128条，保留原始N，循环/无效或非递增N断段，缺失留空，不平滑、不补值、不设收敛阈值；新快照无有效电子历史会清空旧曲线。中途观察保持running/review，不升级科学资格。
+- `chem.compute.vasp.output.v2` 绑定电子解析器状态、版本、上游版本及源身份；`TASK-0316_EXECUTION_DESIGN.md` 已归档到 `/Users/yangzhiwei/.cache/chem-compute/development-validation/20261027-scf-history/TASK-0316_EXECUTION_DESIGN.completed.md`，SHA256=`6769843a98c791f83f7237f3ab74764f634566a6a0762a48b4324bcbbe68d7c0` 后删除仓库副本。
+- TEST-0918：针对性18 passed；受影响包937 passed/5 skipped/202 warnings；前端32 passed；契约、相关Ruff/format/compile通过。公开60循环/310电子记录、既有集群40记录逐点核对，`vasprun.xml` 与 `OSZICAR` 最大误差 `4.94e-9 eV`；当前源码项目根内三路径恢复通过。0新作业、0远端写入、0科学程序。
+- 电子曲线是工程观察，不证明电子/离子/力收敛、论文资格或生产成熟度；AIMD `T=`、完整力历史、多来源比较、更多物理量和自动科研闭环仍开放。全局静态基线38个无关format失败和1个无关import排序失败保持未修改；原9项dirty与`.chem-compute/`保留。
+
 ## TASK-0315 / INIT-0424 / 2026-10-27 — 同次VASP输出的联合查看与离子步科研图
 
 - 完成先设计的受限联合路线：VASP DOS+收敛复用现有一次facade分析及同一验证快照，不要求用户准备步骤；保留所有原参数，显式不兼容单一kind及其他独立目标不半执行。新增固定OSZICAR F/汇总d E曲线，保留原值/步号/hash/分析身份、缺失空点/重置断段/末128条标记/无有效新数据清空。官方说明d E含义依模式，未派生能差或增加收敛阈值。

@@ -6936,14 +6936,31 @@ def _project_facade_vasp_parse_local_outputs(
                     }
                 ]
         if not _project_facade_delegated_blocked(result):
+            history = (
+                result.get("analysis_result", {})
+                .get("oszicar_summary", {})
+                .get("electronic_history", {})
+            )
             result.update(
                 output_identity=snapshot.identity,
                 output_origin=snapshot.origin,
-                parser_contract="chem.compute.vasp.output.v1",
+                parser_contract="chem.compute.vasp.output.v2",
                 parser_parameters={
-                    key: arguments[key]
-                    for key in ("analysis_kind", "dos_projection", "dos_elements")
-                    if key in arguments
+                    **{
+                        key: arguments[key]
+                        for key in ("analysis_kind", "dos_projection", "dos_elements")
+                        if key in arguments
+                    },
+                    **(
+                        {
+                            "electronic_history_parser": {
+                                key: history.get(key)
+                                for key in ("schema_version", "status", "upstream_versions")
+                            }
+                        }
+                        if history
+                        else {}
+                    ),
                 },
             )
         return result

@@ -1,5 +1,13 @@
 # Test Evidence
 
+## TEST-0918 / TASK-0316 / 2026-10-27
+
+- 受限测试使用外部Python和独立源码入口：`tools/run_focused_tests.py` 对 VASP/ops/core 电子历史选择器为 **18 passed**；受影响包整包回归为 **937 passed, 5 skipped, 202 warnings**，5项仅因未配置PostgreSQL/Qdrant/MinIO/Redis隔离服务而跳过；Node前端为 **32 passed**；`tools/verify_repo_contracts.py`、本批相关Ruff、format、compile通过。
+- 解析边界覆盖首个离子汇总前电子记录、多循环、缺列/非有限值、非递增N断线、8 MB/100000条/压缩限制、源文件哈希和解析后身份核验、缺库/坏格式不可用、缺电子历史清空旧图；固定图ID、来源引用、分析ID、JSON/CSV和中途状态均回归。全局静态检查仍有38个无关历史format文件和1个无关历史import排序文件，逐字节与任务前基线一致，未修改也不计入本批失败。
+- 外部公开60循环/310条电子记录逐条与原始OSZICAR核对；既有集群Co输出1循环/40条逐条核对；同一输出的 `vasprun.xml` 与 `OSZICAR` 电子能量最大绝对差 `4.939999964648223e-09 eV`。当前源码回放使用项目根内 `public`、`remote`、`partial` 三个副本，输出身份、电子解析器子参数和完整电子历史均一致，回执为 `/Users/yangzhiwei/.cache/chem-compute/development-validation/20261027-scf-history/attempt-02/final-source-current-replay-receipt.json`。
+- 浏览器回执 `/Users/yangzhiwei/.cache/chem-compute/development-validation/20261027-scf-history/attempt-02/browser-receipt.json`：三个任务筛选、电子两图、缩放/复位、精确JSON/CSV下载逐值一致，CSV 346行，控制台无warning/error，报告只请求自身文件；在线Plotly正常，另一次CDN不可用时已用SVG fallback，仍保留该在线依赖边界。完整报告和截图均在同一外部证据目录。
+- 真实/公开输出只读回放，无新计算、无新作业、无远端写入；科学资格与工程验证分开，电子图不代表科学收敛或生产晋升。执行设计外部归档文件SHA256为`6769843a98c791f83f7237f3ab74764f634566a6a0762a48b4324bcbbe68d7c0`。
+
 ## TEST-0917 / TASK-0315 / 2026-10-27
 
 - 父提交baf3170498c8a3a20773aedc50aeaa6ed235b360独立git archive叠本批7个源码/文档，原9dirty排除；source-verification.json绑定逐文件SHA。RED6失败/34通过，早期41GREEN/core7GREEN；campaign/ops整包及相关core最终922 passed /2 skipped /15 deselected /69.29s。2跳过仅未配置PostgreSQL/Redis独立服务验收，15 integration未选，不计通过、无缺库失败。最终等价标点转义后50直接回归/8.60s及Ruff/format/compile通过；契约通过，前端32通过。

@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+## OSS-0316 / TASK-0316 / 2026-10-27
+
+- 检索并核对官方 [VASP OSZICAR](https://vasp.at/wiki/OSZICAR) 与 [pymatgen VASP API](https://pymatgen.org/pymatgen.io.vasp.html)：`E` 为电子步自由能，`dE`/`d eps` 为电子步变化；电子循环由 `pymatgen.Oszicar.electronic_steps` 按循环分组。选择现有可选解析接口作为适配边界，不复制上游解析器、不另建化学解析器或第二套图形/报告系统。
+- 复用既有项目输出身份、SHA-256来源绑定、持久分析、Plotly/SVG图、CSV/HTML报告和MCP入口；`pymatgen 2026.5.4`/`pymatgen-core 2026.7.16` MIT、`Plotly 6.9.0` MIT等安装元数据记录在 `/Users/yangzhiwei/.cache/chem-compute/development-validation/20261027-scf-history/reuse-metadata.json`。无新生产依赖、无legacy代码复用、无上游源码复制。
+- 电子历史适配增加8 MB/100000条边界、有限值规范化、源文件前后身份核验和明确不可用状态；独立oracle只用于公开/集群回放，不把解析成功当作科学资格。TEST-0918记录实际来源、版本、边界和报告/浏览器验证。
+
 ## OSS-0315 / TASK-0315 / 2026-10-27
 
 - 检索existing VASP DOS convergence OSZICAR pymatgen，读取官方 https://pymatgen.org/pymatgen.io.vasp.html 与 https://vasp.at/wiki/OSZICAR 。后者区分电子步dE和汇总d E，后者含义依模式、静态亦有不同解释，因此图保留原值/模式边界，不统一派生相邻能差或设新阈值。

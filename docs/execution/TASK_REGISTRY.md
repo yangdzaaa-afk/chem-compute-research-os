@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0316 电子自洽过程科研图
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0316 | 成熟Oszicar电子循环适配、固定E/dE/deps图、来源/解析版本/中途观察/报告恢复 | codex | completed | L2_capability_slice | readiness/TASK-0316.md; archived execution design outside source (TASK-0316_EXECUTION_DESIGN.completed.md, SHA256 in TEST-0918); TEST-0918 / INIT-0425; engine/package/scientific/gate/OSS contracts; VASP/ops AGENTS; officialVASP/pymatgen/py4vasp; isolated-source packages/static/contracts, realoutput oracle/MCP/read-onlyremote/restart/browser; no new compute or MCP installation |
+
 ## TASK-0315 VASP收敛观察与DOS联合查看
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

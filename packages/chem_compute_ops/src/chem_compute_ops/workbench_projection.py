@@ -621,6 +621,7 @@ def _operation_projection_update(
         action=safe_action,
         source_id=source_id,
         result=result,
+        previous_figures=current.figures,
     )
     energy_path = (
         []
@@ -846,6 +847,7 @@ def _numeric_figures(
     action: str,
     source_id: str,
     result: Mapping[str, Any],
+    previous_figures: Sequence[WorkbenchFigure] = (),
 ) -> list[WorkbenchFigure]:
     analysis = result.get("analysis_result")
     if not isinstance(analysis, Mapping):
@@ -904,6 +906,9 @@ def _numeric_figures(
     figures.extend(_dos_plot_figures(analysis, engine=engine, task_id=task_id))
     if engine == "vasp":
         figures.extend(_vasp_ionic_figures(result, task_id=task_id))
+        figures.extend(
+            _vasp_electronic_figures(result, task_id=task_id, previous_figures=previous_figures)
+        )
     if engine == "gaussian":
         figures.extend(_gaussian_geometry_figures(analysis, task_id=task_id, source_id=source_id))
     return figures
@@ -1004,6 +1009,135 @@ def _vasp_ionic_figures(result, *, task_id):
             )
         )
     return figures
+
+
+def _vasp_electronic_figures(result, *, task_id, previous_figures=()):
+    analysis = result.get("analysis_result")
+    summary = analysis.get("oszicar_summary") if isinstance(analysis, Mapping) else None
+    history = summary.get("electronic_history") if isinstance(summary, Mapping) else None
+    if not isinstance(history, Mapping):
+        ids = {
+            _stable_id(f"figure:vasp:{task_id}:electronic:{key}") for key in ("energy", "changes")
+        }
+        if not any(figure.figure_id in ids for figure in previous_figures):
+            return []
+        history = {}
+    identity = _output_binding(result)["output_identity"].get("OSZICAR")
+    bound = (
+        identity
+        and history.get("source_sha256") == identity["sha256"]
+        and history.get("schema_version") == "chem.compute.vasp.oszicar-electronic.v1"
+        and history.get("status") == "available"
+    )
+    cycles = history.get("cycles")
+    cycles = cycles if bound and isinstance(cycles, list) else []
+    segments = []
+    truncated = len(cycles) > 8
+    for cycle in cycles[-8:]:
+        if not isinstance(cycle, Mapping) or type(cycle.get("record_index")) is not int:
+            continue
+        rows = cycle.get("steps")
+        if not isinstance(rows, list):
+            continue
+        truncated |= len(rows) > 128
+        current = []
+        previous = None
+        for index, row in enumerate(rows[-128:], start=max(0, len(rows) - 128)):
+            step = row.get("N") if isinstance(row, Mapping) else None
+            if type(step) is not int or step <= 0 or (previous is not None and step <= previous):
+                if current:
+                    segments.append((cycle["record_index"], current))
+                    current = []
+                previous = None
+            if type(step) is not int or step <= 0:
+                continue
+            current.append((index, step, row))
+            previous = step
+        if current:
+            segments.append((cycle["record_index"], current))
+    truncated |= len(segments) > 8
+    segments = segments[-8:]
+
+    def finite(value):
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None
+        try:
+            return float(value) if math.isfinite(value) else None
+        except OverflowError:
+            return None
+
+    valid = any(
+        finite(row.get(field)) is not None
+        for _, segment in segments
+        for _, _, row in segment
+        for field in ("E", "dE", "deps")
+    )
+    note = (
+        "OSZICAR电子自洽观察, 不代表收敛合格; E/dE/d eps均保留带符号原值, "
+        "不是离子步汇总d E或热化学自由能。循环记录按解析顺序编号, 不推断真实离子步; "
+        "缺失值留空, 循环边界及无效或非递增N处断段, 不平滑/补值或自动判定失败。"
+    )
+    if truncated:
+        note += "已截断: 最近8个循环内至多显示末8个连续段, 每循环末128条; 保留原电子N。"
+    if not valid:
+        note += "本次无已绑定来源的有效电子观察, 不能沿用旧曲线。"
+        segments = []
+    source = (
+        WorkbenchReference(ref_id="sha256:" + identity["sha256"], ref_type="artifact")
+        if identity
+        else None
+    )
+    task_key = f"vasp:{_identifier(task_id)}"
+
+    def figure(key, title, label, fields):
+        field_valid = any(
+            finite(row.get(field)) is not None
+            for _, segment in segments
+            for _, _, row in segment
+            for field in fields
+        )
+        return WorkbenchFigure(
+            task_ids=[task_key],
+            figure_id=_stable_id(f"figure:vasp:{task_id}:electronic:{key}"),
+            figure_type="convergence_curve",
+            chart_type="line",
+            title=f"VASP · {task_id} · 电子自洽{title}",
+            x_axis_label="原始电子迭代 N",
+            y_axis_label=label,
+            y_axis_unit="eV",
+            data_note=note if field_valid else note + "本图缺少有效值, 不能沿用旧曲线。",
+            source_ref=source,
+            data_status="preliminary" if field_valid else "unavailable",
+            point_update="replace",
+            series=[
+                WorkbenchFigureSeries(
+                    task_ids=[task_key],
+                    series_id=_stable_id(f"scf:{task_id}:{field}:{cycle}:{order}"),
+                    label=f"循环记录 {cycle} · 段 {order + 1} · {field}",
+                    points=[
+                        WorkbenchFigurePoint(
+                            task_ids=[task_key],
+                            point_id=_stable_id(f"scf:{task_id}:{field}:{cycle}:{index}"),
+                            x=step,
+                            y=finite(row.get(field)),
+                            label=f"循环记录 {cycle} · 记录 {index + 1} · N={step}",
+                            source_ref=source,
+                        )
+                        for index, step, row in segment
+                    ],
+                )
+                for order, (cycle, segment) in enumerate(segments if field_valid else [])
+                for field in fields
+            ],
+        )
+
+    return [
+        figure(key, title, label, fields)
+        for key, title, label, fields in (
+            ("energy", "电子能量", "电子步自由能 E", ("E",)),
+            ("changes", "能量变化", "电子步 dE / d eps", ("dE", "deps")),
+        )
+    ]
 
 
 def _gaussian_geometry_figures(analysis, *, task_id, source_id):
