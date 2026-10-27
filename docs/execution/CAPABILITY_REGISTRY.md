@@ -1,5 +1,9 @@
 # Capability Registry
 
+## 科研入口失败与继续边界统一解释 / TASK-0319 / 2026-10-27
+
+`capability.campaign.research_entry_status_explanation` 现在覆盖计划缺失、令牌失效、不可继续回执和最终回执保存失败等阻塞分支：返回 `plan_id`、`planning_status`、`execution_skipped_reason`、`failure_reason`、当前/等待阶段、失败/跳过步骤、`needs_user_intervention`、`qualification_ceiling` 和明确的 `resume_token=null`。最终保存失败保留已发生副作用和原有执行事实，不能被解释为未提交。TEST-0921 通过源码回归、静态检查和仓库契约；能力保持 `candidate`，不提升科学资格、执行路线或生产晋升。
+
 ## 科研入口信息不足状态解释 / TASK-0318 / 2026-10-27
 
 `capability.campaign.research_entry_status_explanation` 为非执行科研入口返回增加统一顶层身份与边界：`plan_id`、`planning_status`、`execution_skipped_reason`、`next_action`，以及明确的 `resume_token=null`/`needs_continuation=false`。`needs_information` 计划继续持久化、保留候选路线与缺失信息，并在零项目工具调用的情况下要求调用方补充信息后重新规划。TEST-0920 通过源码回归、持久ID复核、静态检查和仓库契约；能力保持 `candidate`，不提升科学资格、执行路线或生产晋升。

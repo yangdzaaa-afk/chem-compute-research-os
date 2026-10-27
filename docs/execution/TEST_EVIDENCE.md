@@ -1,5 +1,12 @@
 # Test Evidence
 
+## TEST-0921 / TASK-0319 / 2026-10-27
+
+- RED：新增计划令牌失效、计划缺失和最终回执保存失败断言初始因缺少 `plan_id`、`execution_skipped_reason` 和资格/人工介入边界字段失败；实现后新增/扩展回归 **3 passed**。
+- 相关源码回归：`tools/run_focused_tests.py packages/chem_compute_core/tests/test_research_entry_recovery.py -q`：**25 passed**；研究入口、量子批处理、已有量化输出和路由选择器合并运行：**268 passed**。
+- `ruff check`、`ruff format --check`、Python `compileall` 和 `tools/verify_repo_contracts.py`：通过；验证使用 `/Users/yangzhiwei/.cache/chem-compute/venv/bin/python`，因为当前 macOS 环境没有 Windows B-drive Python。
+- 证据只证明源代码返回契约和禁止重放边界；没有执行真实计算、远端写入、MCP 安装/同步、科学资格或生产晋升。已有工作树 dirty 台账与 `.chem-compute/` 用户数据未纳入变更。
+
 ## TEST-0920 / TASK-0318 / 2026-10-27
 
 - RED：新增 `test_research_information_response_exposes_persisted_identity_and_next_action` 与 `test_research_preview_response_exposes_plan_identity_and_preview_boundary` 初始各因缺失顶层 `plan_id` 失败；实现后同选择器 **2 passed**。

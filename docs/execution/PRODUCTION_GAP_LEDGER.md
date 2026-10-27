@@ -1,5 +1,11 @@
 # Production Gap Ledger
 
+## TASK-0319 科研入口失败与继续边界缺少统一解释 / 2026-10-27
+
+已关闭受限接口解释断点：计划缺失、继续令牌失效、不可继续回执和最终保存失败现在保留计划身份、失败原因、阶段/分支事实、人工介入边界、科学资格上限和 `resume_token=null`；保存失败仍明确 `side_effects_executed=true`，禁止把不确定提交当作未提交。TEST-0921 通过25项新增/相关恢复回归、268项科研入口与路由回归、Ruff/format/compile 和仓库契约检查。
+
+仍开放：真实调度状态对账、跨进程执行接管、后台自治、工作台自动投影回接、科学方法/参数资格、claim release 和生产晋升仍需独立任务；本批没有执行真实计算或远端动作。
+
 ## TASK-0318 科研入口信息不足时缺少顶层下一步 / 2026-10-27
 
 已关闭受限接口解释断点：非执行科研入口现在返回持久 `plan_id`、`planning_status`、`execution_skipped_reason` 和 `next_action`；`needs_information` 保留 `information_requests`、完整候选路线和持久计划，同时明确零项目工具调用且不发放 `resume_token`。TEST-0920 通过30项相关源码回归、静态/契约检查和外部源码复现。

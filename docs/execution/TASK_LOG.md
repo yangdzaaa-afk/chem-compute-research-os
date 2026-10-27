@@ -1,5 +1,11 @@
 # Task Log
 
+## TASK-0319 / INIT-0428 / 2026-10-27 — 科研入口失败与继续边界统一解释
+
+- 修复科研入口阻塞返回在不同失败路径字段不一致的问题。计划缺失、继续令牌失效、不可继续回执和最终回执保存失败现在统一返回 `plan_id`、`planning_status`、`execution_skipped_reason`、`failure_reason`、阶段/分支列表、`needs_user_intervention`、`qualification_ceiling`、`resume_token=null` 和 `needs_continuation=false`；已有回执事实继续保留，最终保存失败仍标记已发生副作用并禁止重放。
+- RED/GREEN：新增两项恢复回归，并扩展最终保存失败断言；相关研究入口与路由回归 `268 passed`。Ruff、format、compile 和 `tools/verify_repo_contracts.py` 通过。TEST-0921 记录本轮结果。
+- 本批只改变受限返回解释，不改变计划生成、工具调用顺序、continue 重放规则、授权/资源/科学默认、工作台数据或远端动作；能力保持 candidate。原有工作树脏台账和 `.chem-compute/` 用户数据未纳入本任务提交。
+
 ## TASK-0318 / INIT-0427 / 2026-10-27 — 科研入口信息不足状态的可解释持久返回
 
 - `chem_compute_research_orchestrate` 的非执行返回现在统一暴露顶层 `plan_id`、`planning_status`、`execution_skipped_reason`、`next_action`、`resume_token=null` 和 `needs_continuation=false`；`needs_information` 仍保留原始 `information_requests`，不调用项目工具、不发放继续令牌。

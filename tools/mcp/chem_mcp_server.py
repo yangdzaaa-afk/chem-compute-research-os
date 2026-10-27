@@ -10749,15 +10749,42 @@ def chem_compute_campaign_plan_candidate_structures(arguments: JsonDict) -> Json
     }
 
 
-def _research_blocked(reason: str, *, plan: JsonDict | None = None) -> JsonDict:
+def _research_blocked(
+    reason: str,
+    *,
+    plan: JsonDict | None = None,
+    receipt: JsonDict | None = None,
+) -> JsonDict:
+    plan_payload = plan if isinstance(plan, dict) else {}
+    receipt_payload = receipt if isinstance(receipt, dict) else {}
+    plan_id = receipt_payload.get("plan_id") or plan_payload.get("plan_id")
+    information_requests = list(
+        receipt_payload.get("information_requests") or plan_payload.get("needs_information") or []
+    )
+    blockers = list(receipt_payload.get("blockers") or [])
+    if reason not in blockers:
+        blockers.append(reason)
     return {
         "status": "blocked",
-        "blockers": [reason],
+        "blockers": blockers,
         "plan": plan,
+        "plan_id": plan_id,
+        "planning_status": plan_payload.get("planning_status"),
+        "execution_skipped_reason": reason,
+        "failure_reason": reason,
         "next_action": "核对已保存的研究计划和当前作业状态后继续,不要重复提交。",
         "side_effects_executed": False,
         "can_promote_to_success": False,
         "publication_ready": False,
+        "information_requests": information_requests,
+        "current_stage": receipt_payload.get("current_stage"),
+        "waiting_stages": list(receipt_payload.get("waiting_stages") or []),
+        "failed_steps": list(receipt_payload.get("failed_steps") or []),
+        "skipped_steps": list(receipt_payload.get("skipped_steps") or []),
+        "needs_continuation": False,
+        "needs_user_intervention": True,
+        "resume_token": None,
+        "qualification_ceiling": receipt_payload.get("qualification_ceiling", "not_qualified"),
     }
 
 
@@ -10906,11 +10933,13 @@ def _run_persisted_research(store, plan: JsonDict, request, *, previous=None) ->
         # not permission to replay operations whose final save failed.
         return {
             **payload,
-            "status": "blocked",
+            **_research_blocked(
+                "research_receipt_persistence_failed",
+                plan=_research_plan_view(plan),
+                receipt=compact,
+            ),
             "execution_outcome": receipt.status,
-            "blockers": ["research_receipt_persistence_failed"],
-            "needs_continuation": False,
-            "resume_token": None,
+            "side_effects_executed": side_effects,
             "next_action": "工具已调用,但保存回执失败;先核对现有作业,不要重新提交。",
             "plan_persistence": _research_persistence_error(exc),
         }
@@ -11037,7 +11066,9 @@ def chem_compute_research_continue(arguments: JsonDict) -> JsonDict:
                 or not isinstance(latest, dict)
                 or latest.get("resume_token") != supplied_token
             ):
-                return _research_blocked("research_resume_token_invalid")
+                return _research_blocked(
+                    "research_resume_token_invalid", plan=_research_plan_view(plan)
+                )
             previous = AutonomousRunReceipt.model_validate(latest)
             steps = [AutonomousToolStep.model_validate(step) for step in plan.get("steps") or []]
             _research_validate_step_scope(steps, project_root)
@@ -11050,7 +11081,16 @@ def chem_compute_research_continue(arguments: JsonDict) -> JsonDict:
             # Validate the full waiting receipt without performing an observation.
             checked = continue_autonomous_research(request, previous, lambda *_: {})
             if checked.status != "waiting":
-                return {**checked.model_dump(mode="json"), "side_effects_executed": False}
+                checked_payload = checked.model_dump(mode="json")
+                return {
+                    **checked_payload,
+                    **_research_blocked(
+                        "research_receipt_not_resumable",
+                        plan=_research_plan_view(plan),
+                        receipt=checked_payload,
+                    ),
+                    "side_effects_executed": False,
+                }
             if arguments.get("execute") is False:
                 return {
                     **checked.model_dump(mode="json"),

@@ -340,6 +340,9 @@ def test_final_save_failure_keeps_uncertain_marker_and_never_replays(entry, monk
     monkeypatch.setattr(ResearchPlanStore, "write_receipt", fail_final)
     result = server.chem_compute_research_orchestrate(args)
     assert result["status"] == "blocked"
+    assert result["execution_skipped_reason"] == "research_receipt_persistence_failed"
+    assert result["needs_user_intervention"] is True
+    assert result["qualification_ceiling"] == "engineering_check"
     assert result["execution_outcome"] == "waiting"
     assert result["side_effects_executed"] is True
     assert result["resume_token"] is None
@@ -372,6 +375,48 @@ def test_corrupt_receipt_with_empty_token_never_reaches_tools(entry):
     store.write_receipt(plan_id, {"plan_id": plan_id, "status": "completed", "resume_token": None})
     result = _continue(entry, {"plan_id": plan_id, "resume_token": ""})
     assert result["status"] == "blocked"
+    assert calls == []
+
+
+def test_blocked_research_response_keeps_plan_and_recovery_boundary(entry):
+    server, args, calls, _, _ = entry
+    first = server.chem_compute_research_orchestrate({**args, "execute": False})
+    result = server.chem_compute_research_continue(
+        {
+            "project_root": args["available_resources"]["project_root"],
+            "plan_id": first["plan_id"],
+            "resume_token": "resume.invalid-token",
+        }
+    )
+    assert result["status"] == "blocked"
+    assert result["plan_id"] == first["plan_id"]
+    assert result["planning_status"] == first["planning_status"]
+    assert result["execution_skipped_reason"] == "research_resume_token_invalid"
+    assert result["resume_token"] is None
+    assert result["needs_continuation"] is False
+    assert result["needs_user_intervention"] is True
+    assert result["qualification_ceiling"] == "not_qualified"
+    assert result["information_requests"] == []
+    assert calls == []
+
+
+def test_missing_research_plan_block_is_explicitly_non_resumable(entry):
+    server, args, calls, *_ = entry
+    result = server.chem_compute_research_continue(
+        {
+            "project_root": args["available_resources"]["project_root"],
+            "plan_id": "research-plan.12345678abcdef12",
+            "resume_token": "resume.1234567890abcdef",
+        }
+    )
+    assert result["status"] == "blocked"
+    assert result["plan_id"] is None
+    assert result["planning_status"] is None
+    assert result["execution_skipped_reason"] == "research_plan_missing"
+    assert result["resume_token"] is None
+    assert result["needs_continuation"] is False
+    assert result["needs_user_intervention"] is True
+    assert result["qualification_ceiling"] == "not_qualified"
     assert calls == []
 
 

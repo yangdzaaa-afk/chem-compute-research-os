@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0319 科研入口失败与继续边界的统一解释
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0319 | 为阻塞、令牌失效、计划缺失、不可继续回执和最终保存失败统一返回计划身份、失败原因、阶段/分支事实、人工介入、资格上限和不可重放边界；保持现有执行与 fail-closed 语义 | codex | completed | L2_capability_slice | readiness/TASK-0319.md; campaign/workflow/scientific/gate/OSS contracts; source-backed MCP RED/GREEN, research-entry recovery/router regressions, Ruff/format/compile, repository contracts and diff check; no compute, remote write, MCP installation/sync, authorization/scientific-default change |
+
 ## TASK-0318 科研入口信息不足状态的可解释持久返回
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

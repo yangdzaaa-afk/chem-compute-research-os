@@ -40,7 +40,11 @@ method choice or proof that the backend is ready.
 Every non-executed response exposes the same top-level planning metadata:
 `plan_id` and `planning_status` identify the persisted plan,
 `execution_skipped_reason` distinguishes `preview_only`, `needs_information`,
-and `blocked`, and `next_action` explains what the caller can do next. When
+and `blocked`, and `next_action` explains what the caller can do next. Blocked
+continuation and persistence failures also expose `failure_reason`,
+`needs_user_intervention`, `current_stage`, `waiting_stages`, `failed_steps`,
+`skipped_steps`, `qualification_ceiling`, and an explicit `resume_token=null`;
+these fields describe the safe boundary and never authorize replay. When
 `needs_information` is returned, `information_requests` remains the source of
 the missing inputs; no project tool is called and no `resume_token` is issued.
 

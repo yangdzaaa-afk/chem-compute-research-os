@@ -1,5 +1,11 @@
 # PR Ledger
 
+## INIT-0428 / TASK-0319 / 2026-10-27
+
+| id | scope | validation | limits |
+|---|---|---|---|
+| INIT-0428 | 科研入口阻塞、令牌失效、计划缺失、不可继续回执和最终保存失败统一保留计划身份、失败原因、阶段/分支事实、人工介入、资格上限和不可重放边界 | TEST-0921：新增/扩展恢复回归与相关科研入口/路由选择器共268 passed；Ruff/format/compile、`tools/verify_repo_contracts.py`、`git diff --check` | 无新计算/远端写入/MCP安装注册/授权或科学默认变化；不改变计划生成、工具调用顺序、continue 重放语义、工作台或科学资格；原有 dirty 台账与 `.chem-compute/` 不入提交 |
+
 ## INIT-0427 / TASK-0318 / 2026-10-27
 
 | id | scope | validation | limits |

@@ -203,8 +203,10 @@ XYZ/MOL/SDF 相对路径，或保留已上传任务目录内的 `.gjf/.com` 输�
 当入口不能安全进入执行时，返回顶层 `plan_id`、`planning_status`、
 `execution_skipped_reason` 和 `next_action`。`needs_information` 时，
 `information_requests` 列出缺少的输入，计划仍会尽量保存供核对，但不会调用项目工具，
-也不会生成 `resume_token`；补齐信息后重新调用入口即可。`execute=false` 的可执行计划标记
-为 `preview_only`，只有显式 `execute=true` 才会进入既有项目工具链。
+也不会生成 `resume_token`；补齐信息后重新调用入口即可。阻塞的继续或回执保存失败还会返回
+`failure_reason`、`needs_user_intervention`、当前/等待阶段、失败和跳过步骤、
+`qualification_ceiling` 及 `resume_token=null`，表示需要先对账或人工处理，不能据此重投。
+`execute=false` 的可执行计划标记为 `preview_only`，只有显式 `execute=true` 才会进入既有项目工具链。
 
 VASP 的输入生成、上传、预检设置分别用现有 `input_bundle_arguments`、
 `materialize_arguments`、`preflight_arguments`；它们只进入准备阶段。

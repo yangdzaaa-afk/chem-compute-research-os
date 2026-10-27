@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+## OSS-0319 / TASK-0319 / 2026-10-27
+
+- 开源复用检查：检索 `resumable workflow failure response status explanation`, `MCP blocked result contract`, `durable receipt reconciliation`，并对比当前 `AutonomousRunReceipt`、`ResearchPlanStore` 与 MCP 入口。缺口是现有返回字段未在阻塞路径统一，不需要新的工作流框架、错误库或协议 SDK。
+- 选择复用当前研究入口字典、Pydantic 回执、标准 Python 序列化和项目本地计划存储；不采用 Temporal/Prefect/Dagster 或新 MCP SDK，因为它们不能改善这一层的失败解释闭环，会重复现有计划与持久化边界。无 legacy 代码、上游源码复制、新依赖或许可变更。
+- owner：`tools/mcp` 与 `chem_compute_core` 源码回归；验证：TASK-0319 聚焦研究入口回归、Ruff/format/compile、仓库契约和差异检查。剩余风险为真实调度对账、后台自治、科学资格和生产晋升仍未验证。
+
 ## OSS-0318 / TASK-0318 / 2026-10-27
 
 - 开源复用检查：检索 `workflow plan status next action resumable API response`, `Pydantic JSON Schema error response`, `MCP tool result contract`，对比现有 MCP handler、`AutonomousResearchPlan`、`AutonomousRunReceipt` 和 `ResearchPlanStore`。本任务是现有返回元数据的窄补充，不引入新的工作流框架、错误库或响应依赖。
