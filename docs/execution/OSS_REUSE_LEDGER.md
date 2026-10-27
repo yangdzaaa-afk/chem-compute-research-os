@@ -783,3 +783,11 @@ TASK-0286: searched `pymatgen Vasprun complete_dos parse_dos efermi get_spd_dos 
 - 检索并核对官方 [VASP MD tutorial](https://vasp.at/tutorials/latest/md/part1/) 对 `T` 为 instantaneous temperature 的说明，并比较 pymatgen、AiiDA-VASP 及公开 AIMD 温度提取示例的行为边界。
 - 选择继续复用当前仓库的标准库流式 `scan_text_log`/`stream_outcar_summary`、来源 SHA-256、解析版本和既有 `WorkbenchFigure` 投影；不引入 pymatgen/AiiDA/新的温度解析或图形依赖，也不复制外部代码。原因是本切片只需要有限的源文本观察，已有解析/来源/工作台契约已经覆盖所需持久边界。
 - 外部资料仅作为字段语义和边界参考；温度观察不被升级为恒温器正确性、热平衡、采样充分性、热力学收敛或科学资格。无新增依赖、legacy 复用、安装或生产配置变化。
+
+## OSS-0334 / TASK-0334 / 2026-10-27
+
+- 检索并核对 Python 官方 `importlib.metadata` entry-points 文档、`pluggy`、`stevedore` 以及现有仓库 `PluginRegistry`/四个引擎插件；本切片只需要内存注册表发现和受限 CLI 元数据。
+- 选择复用现有 `chem_compute_core.PluginRegistry`、`CalculationEngine` 和四个引擎的无副作用 `probe`，由跨引擎的 `chem_compute_campaign.build_builtin_plugin_registry` 装配，CLI 只消费该接口；集成模式为内部 adapter/behavior reference，不新增第三方依赖或复制代码。
+- 拒绝 Python entry points、pluggy、stevedore 和动态安装发现：它们会扩大安装/运行时边界，当前任务没有动态插件生命周期需求；不复用 legacy CLI。无新增外部许可证、vendor、安装或生产配置变化。
+- 测试：`TEST-0935` 覆盖文本兼容、list/inspect JSON、真实 registry ID/family/capabilities、未知插件 fail-closed 和工程资格上限；CLI 回归 25 passed、1 skipped。
+- 剩余风险：内置 registry 发现不证明外部 executable、runner、授权、科学资格、claim release 或生产晋升；entry-point/动态插件任务需独立 ADR 与依赖审查。

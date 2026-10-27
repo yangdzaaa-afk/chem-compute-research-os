@@ -20,12 +20,14 @@ from chem_compute_core.authorization import (
 )
 from chem_compute_core.contracts import (
     ArtifactRole,
+    CalculationEngine,
     CollectionPackage,
     ComputeAuthorization,
     DomainRef,
     ExecutionPackage,
     GateStatus,
     MaterializedInputBundle,
+    ProbeResult,
     RunHandle,
     RunnerArtifactCollectionRequest,
     RunnerCancelRequest,
@@ -33,6 +35,7 @@ from chem_compute_core.contracts import (
     RunnerLogStreamRequest,
     RunnerPollRequest,
     RunnerSubmitRequest,
+    RuntimeContext,
 )
 from chem_compute_core.repair_contracts import (
     ReentryDecisionRequest,
@@ -44,6 +47,7 @@ from pydantic import ValidationError
 from chem_compute_campaign import (
     MissionSeedRequest,
     ResearchDecisionPackageModel,
+    build_builtin_plugin_registry,
     build_campaign_dry_run_cli_payload,
     build_campaign_dry_run_cli_payload_from_spec,
     build_campaign_plan_cli_payload,
@@ -63,6 +67,12 @@ from chem_compute_ops import (
 _DEFAULT_WORKDIR = Path(".")
 _LOCAL_FAKE_RUNNER = LocalFakeRunner()
 _T = TypeVar("_T")
+
+_PLUGIN_INVENTORY_LIMITATIONS = [
+    "Built-in registry discovery does not prove an external executable is installed.",
+    "Runner availability, authorization, scientific qualification, and claim release require separate gates.",
+]
+_BUILTIN_PLUGIN_ORDER = ("vasp.default", "gaussian.default", "md.default", "ml.default")
 
 app = typer.Typer(help="chem-compute Research OS CLI")
 dev_app = typer.Typer(help="Developer commands")
@@ -106,11 +116,106 @@ def dev_verify() -> None:
     raise typer.Exit(result.returncode)
 
 
+def _plugin_inventory_item(engine: CalculationEngine) -> dict[str, object]:
+    plugin_id = engine.engine_id
+    family = engine.engine_family.value
+    probe: ProbeResult = engine.probe(
+        RuntimeContext(workspace=Path.cwd(), environment="development")
+    )
+    return {
+        "plugin_id": plugin_id,
+        "engine_family": family,
+        "registered": True,
+        "probe_scope": "local_contract_only",
+        "probe_ok": probe.ok,
+        "capabilities": list(probe.capabilities),
+        "execution_available": False,
+        "scientifically_qualified": False,
+        "qualification_ceiling": "engineering_validation",
+        "limitations": list(_PLUGIN_INVENTORY_LIMITATIONS),
+    }
+
+
+def _plugin_inventory_payload() -> dict[str, object]:
+    registry = build_builtin_plugin_registry()
+    registered_ids = set(registry.list_ids())
+    items = [
+        _plugin_inventory_item(registry.get(plugin_id))
+        for plugin_id in _BUILTIN_PLUGIN_ORDER
+        if plugin_id in registered_ids
+    ]
+    return {
+        "schema_version": "chem_compute.cli.plugin_inventory.v1",
+        "action": "plugin.list",
+        "source": "built_in_plugin_registry",
+        "discovery_scope": "built_in_plugins_only",
+        "qualification_ceiling": "engineering_validation",
+        "execution_available": False,
+        "scientifically_qualified": False,
+        "limitations": list(_PLUGIN_INVENTORY_LIMITATIONS),
+        "plugins": items,
+    }
+
+
 @plugin_app.command("list")
-def plugin_list() -> None:
-    """List discovered plugins. Full discovery is implemented later."""
-    for plugin_id in ["vasp.default", "gaussian.default", "md.default", "ml.default"]:
-        typer.echo(plugin_id)
+def plugin_list(
+    json_output: Annotated[
+        bool, typer.Option("--json", help="Emit machine-readable inventory.")
+    ] = False,
+) -> None:
+    """List plugins registered by the built-in local registry."""
+    payload = _plugin_inventory_payload()
+    if json_output:
+        typer.echo(json.dumps(payload, indent=2, sort_keys=True))
+        return
+    for item in payload["plugins"]:
+        typer.echo(cast(dict[str, object], item)["plugin_id"])
+
+
+@plugin_app.command("inspect")
+def plugin_inspect(
+    plugin_id: Annotated[
+        str | None,
+        typer.Option("--plugin-id", help="Inspect one registered plugin; omit for all plugins."),
+    ] = None,
+    json_output: Annotated[
+        bool, typer.Option("--json", help="Emit machine-readable details.")
+    ] = False,
+) -> None:
+    """Inspect built-in plugin contract metadata without runner or remote access."""
+    payload = _plugin_inventory_payload()
+    if plugin_id is None:
+        payload["action"] = "plugin.inspect"
+        typer.echo(
+            json.dumps(payload, indent=2, sort_keys=True)
+            if json_output
+            else "\n".join(
+                cast(dict[str, object], item)["plugin_id"] for item in payload["plugins"]
+            )
+        )
+        return
+    plugin = next(
+        (
+            cast(dict[str, object], item)
+            for item in cast(list[object], payload["plugins"])
+            if cast(dict[str, object], item)["plugin_id"] == plugin_id
+        ),
+        None,
+    )
+    if plugin is None:
+        raise typer.BadParameter(f"unknown plugin: {plugin_id}", param_hint="--plugin-id")
+    result = {
+        "schema_version": "chem_compute.cli.plugin_inspect.v1",
+        "action": "plugin.inspect",
+        "source": payload["source"],
+        "discovery_scope": payload["discovery_scope"],
+        "plugin": plugin,
+    }
+    if json_output:
+        typer.echo(json.dumps(result, indent=2, sort_keys=True))
+        return
+    for key, value in result["plugin"].items():
+        typer.echo(f"{key}: {value}")
 
 
 @mission_app.command("create")

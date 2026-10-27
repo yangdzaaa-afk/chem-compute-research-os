@@ -4064,3 +4064,14 @@ set PYTHONPATH=src && python -c "from chem_compute_core import QueueConsumerPort
 `capability.vasp.outcar_observation` 与 `capability.ops.research_workbench_projection` 增加受限 AIMD 温度观察：当前源码从 OUTCAR 流式提取明确 `T=`/`temperature T=`，保留出现顺序、有限 Kelvin 值、解析版本和来源 SHA-256；工作台以来源绑定的 `convergence_curve`、`K`、`preliminary` 形式展示，并在来源变化、无效记录或空快照时 fail-closed 清空旧曲线。TEST-0934 通过 60 项受影响回归及静态/契约检查。
 
 能力仍保持 `candidate` / `engineering_validation_only`。温度曲线不表示恒温器设置正确、热平衡完成、采样充分、热力学收敛、科学资格、claim release 或生产晋升；真实 AIMD、统计采样和科学资格需要独立门禁与证据。
+
+### capability.cli.plugin_inventory
+
+- title: Built-in plugin inventory and inspect CLI
+- maturity: `L2_engineering_validated` / `candidate`
+- owner_package: `chem_compute_campaign`, `chem_compute_cli`
+- provides: cross-engine `PluginRegistry` assembly for the four current built-in engines; text-compatible `plugin list`; versioned JSON inventory and single/all-plugin inspect with engine ID, family, local contract probe capabilities, scope, and qualification ceiling
+- downstream_usability: Codex/local automation can discover registered built-in plugin contracts and choose a later route; output is read-only metadata and cannot authorize or dispatch work
+- evidence: `TEST-0935`, `packages/chem_compute_campaign/src/chem_compute_campaign/plugin_inventory.py`, `packages/chem_compute_cli/src/chem_compute_cli/main.py`, `packages/chem_compute_cli/tests/test_plugin_inventory_cli.py`
+- mock_dry_run_debt: no external executable detection, runner registry, authorization admission, persistent state, scientific qualification, claim release, dynamic entry-point installation, or production operations
+- decision: keep as candidate / engineering_validation_only; do not treat registry registration or local probe success as execution or scientific readiness

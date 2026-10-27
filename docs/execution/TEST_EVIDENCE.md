@@ -1774,3 +1774,10 @@ Clean source `7ed81276ab3215de30eca404494416ba7881ad8a` (`source_tree_dirty=fals
 - 解析边界覆盖显式 `T=`/`temperature T=`、chunk 流式读取、出现顺序、负值/`nan`/`inf`/布尔值/歧义 thermostat 或目标温度拒绝、空历史、schema version 和 source SHA-256；工作台覆盖 `K`、`preliminary`、source mismatch、无效/空快照清空和固定 figure ID。
 - 静态验证：触及文件 `ruff check`、`ruff format --check`、Python `compileall`、`tools/verify_repo_contracts.py`（`[OK] repository contracts verified`）和 `git diff --check` 全部通过。
 - 证据上限：仅证明当前源码的受限文本观察和投影边界；未执行真实 AIMD/采样、SSH/SLURM、远端写入、MCP 安装/同步、科学资格、claim release 或生产晋升。
+
+## TEST-0935 / TASK-0334 (2026-10-27)
+
+- 聚焦命令：`/Users/yangzhiwei/.cache/chem-compute/venv/bin/python tools/run_focused_tests.py --no-install --pytest-target /tmp/chem-plugin-inventory-pytest packages/chem_compute_cli/tests/test_run_cli.py packages/chem_compute_cli/tests/test_campaign_plan_cli.py packages/chem_compute_cli/tests/test_mission_decision_cli.py packages/chem_compute_cli/tests/test_evidence_repair_cli.py packages/chem_compute_cli/tests/test_workflow_audit.py packages/chem_compute_cli/tests/test_plugin_inventory_cli.py -q -p no:cacheprovider`；结果 **25 passed, 1 skipped**。
+- 覆盖：旧 `plugin list` 文本顺序兼容；registry-backed list JSON 的 schema/source/scope/资格上限；单插件和全量 `inspect`；四个真实注册 ID、engine family、局部契约 probe 能力；未知插件非零 fail-closed。CLI 仅调用 Campaign 注册表工厂，不触发 runner、文件写入、远端或授权。
+- 静态验证：触及 Python 文件 Ruff check、Ruff format check、Python `compileall`、`tools/verify_repo_contracts.py`（`[OK] repository contracts verified`）和 `git diff --check` 全部通过；`uv lock --offline` 同步内部 workspace 依赖。
+- 范围：只证明本地内存 registry/CLI 发现和工程验证元数据；不证明外部 executable、runner/SSH/SLURM、持久权威、科学资格、claim release 或生产晋升；无 MCP 安装/同步、真实计算或 `.chem-compute/` 操作。

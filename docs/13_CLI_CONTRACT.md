@@ -46,6 +46,20 @@ chem-compute ops repair-reenter
 chem-compute ops health
 ```
 
+插件发现命令使用当前仓库内置注册表，不执行 runner 或远端探测：
+
+```bash
+chem-compute plugin list
+chem-compute plugin list --json
+chem-compute plugin inspect --plugin-id PLUGIN_ID --json
+chem-compute plugin inspect --json
+```
+
+`plugin list --json` 返回 `chem_compute.cli.plugin_inventory.v1`；单插件检查返回
+`chem_compute.cli.plugin_inspect.v1`。这些输出只描述内置注册、引擎 family 和本地契约
+能力，资格上限为 `engineering_validation`，并固定标记不可执行、未完成科学资格；它们
+不能替代 runner、授权、科学门禁或 claim release。
+
 ## CLI rules
 
 - CLI functions must be thin.

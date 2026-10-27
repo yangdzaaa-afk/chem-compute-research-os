@@ -626,3 +626,5 @@ TASK-0245: independent cross-platform MCP path repair. Changes: shared resolver/
 ## INIT-0440 / TASK-0333 / 2026-10-27
 
 | INIT-0440 | VASP AIMD 温度历史观察接入 | TEST-0934：温度解析、来源绑定、无效值/空快照清空、来源替换和 VASP 工作台曲线回归 60 passed；Ruff/format/compile、仓库契约、diff check | 仅工程观察；不表示恒温器正确、热平衡、采样充分、热力学收敛、科学资格、真实 AIMD 或生产晋升；无计算/远端写入/MCP安装同步 |
+
+| TASK-0334 | 2026-10-27 | CLI 插件注册表发现和检查 | 复用跨引擎 Campaign 注册表工厂，新增 list/inspect JSON 与文本兼容；TEST-0935：CLI 聚焦回归 25 passed、1 skipped，Ruff/format/compile、仓库契约、diff check 通过 | 仅内置 registry 和本地契约 probe；不证明外部软件、runner、授权、科学资格、claim release 或生产晋升；无计算、远端写入、MCP 安装/同步 |

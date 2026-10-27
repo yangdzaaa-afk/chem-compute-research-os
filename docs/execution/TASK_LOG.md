@@ -4736,3 +4736,11 @@ TASK-0253 operator correction (2026-10-21): user explicitly prohibits local Mac 
 - 工作台新增来源绑定的 VASP AIMD 瞬时温度 `convergence_curve`。曲线使用 `K`、`preliminary` 和 `point_update=replace`；来源不匹配、无效值、缺少历史或空快照会清空旧曲线并标记 `unavailable`。说明明确温度观察不代表恒温器正确、热平衡、采样充分、热力学收敛、科学资格或论文结论。
 - RED/GREEN 与相关回归共 **60 passed**；触及文件 Ruff/format、Python compile、`tools/verify_repo_contracts.py` 和 `git diff --check` 通过。仓库外执行设计已删除。
 - 本批只关闭 OUTCAR 温度观察到工作台的工程缺口；未执行真实 AIMD、调度/远端动作、MCP 安装/同步或科学资格判断，能力仍为 candidate / engineering_validation_only；采样充分性、热平衡、热力学结论、claim release 和生产晋升继续开放。
+
+## TASK-0334 / INIT-0441 / 2026-10-27 — CLI 插件注册表发现和检查
+
+- 将跨引擎插件装配放入 `chem_compute_campaign.build_builtin_plugin_registry`，复用 core `PluginRegistry` 和 VASP/Gaussian/MD/ML 现有引擎对象；CLI 不直接反向依赖引擎包，保持包边界。
+- `chem-compute plugin list` 保留四行文本输出，并新增 `--json` 的 `chem_compute.cli.plugin_inventory.v1`；新增 `chem-compute plugin inspect`，支持单插件或全量 JSON `chem_compute.cli.plugin_inspect.v1`。每项包含真实 ID、engine family、probe 能力和 `local_contract_only` 范围，明确 `execution_available=false`、`scientifically_qualified=false` 和 `engineering_validation` 上限；未知 ID fail-closed。
+- 复用选择：现有内部 registry；未引入 Python entry points、pluggy、stevedore、legacy CLI 或新第三方依赖。锁文件仅同步新增的内部 workspace 依赖到 campaign。
+- 验证：TEST-0935 的新增/CLI 回归 **25 passed, 1 skipped**；Ruff、format、compile、`tools/verify_repo_contracts.py`、`git diff --check` 通过。无 MCP 安装/同步、真实计算、远端写入、调度或授权消费。
+- 边界：这是 candidate / engineering-validation-only 的本地发现能力，不代表 executable、runner、科学资格、claim release 或生产就绪。

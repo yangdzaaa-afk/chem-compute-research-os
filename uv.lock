@@ -357,8 +357,11 @@ version = "0.1.0"
 source = { editable = "packages/chem_compute_campaign" }
 dependencies = [
     { name = "chem-compute-core" },
+    { name = "chem-compute-gaussian" },
     { name = "chem-compute-knowledge" },
     { name = "chem-compute-lit" },
+    { name = "chem-compute-md" },
+    { name = "chem-compute-ml" },
     { name = "chem-compute-vasp" },
     { name = "pydantic" },
 ]
@@ -366,8 +369,11 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "chem-compute-core", editable = "packages/chem_compute_core" },
+    { name = "chem-compute-gaussian", editable = "packages/chem_compute_gaussian" },
     { name = "chem-compute-knowledge", editable = "packages/chem_compute_knowledge" },
     { name = "chem-compute-lit", editable = "packages/chem_compute_lit" },
+    { name = "chem-compute-md", editable = "packages/chem_compute_md" },
+    { name = "chem-compute-ml", editable = "packages/chem_compute_ml" },
     { name = "chem-compute-vasp", editable = "packages/chem_compute_vasp" },
     { name = "pydantic", specifier = ">=2.10" },
 ]

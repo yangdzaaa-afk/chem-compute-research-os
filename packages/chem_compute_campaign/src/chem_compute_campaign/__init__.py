@@ -59,6 +59,7 @@ from chem_compute_campaign.orchestration_audit import (
     CampaignOrchestrationGapAudit,
     audit_campaign_orchestration_gaps,
 )
+from chem_compute_campaign.plugin_inventory import build_builtin_plugin_registry
 from chem_compute_campaign.repair_orchestration import (
     CampaignRepairBranchOrchestration,
     CampaignRepairBranchRequest,
@@ -190,6 +191,7 @@ __all__ = [
     "bind_repair_branch_to_queue",
     "bind_research_decision_evidence",
     "build_autonomous_research_plan",
+    "build_builtin_plugin_registry",
     "build_campaign_dry_run_cli_payload",
     "build_campaign_dry_run_cli_payload_from_spec",
     "build_campaign_plan_cli_payload",

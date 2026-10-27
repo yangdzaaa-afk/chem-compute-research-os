@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0334 CLI 插件注册表发现和检查
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0334 | 将 `chem-compute plugin list` 接入现有 `PluginRegistry`，增加受限 `--json` inventory 和 `plugin inspect`，输出真实引擎 ID/family/契约能力及 engineering-validation 限制；保留文本兼容，不调用 runner/远端/授权 | codex | completed | L2_capability_slice | readiness/TASK-0334.md; TEST-0935 / INIT-0441; source-backed CLI RED/GREEN inventory/inspect tests, CLI regressions `25 passed, 1 skipped`, Ruff/format/compile, repository contracts and diff check; no compute, remote write, scheduler action, MCP installation/sync, scientific qualification, authorization or claim-release change |
+
 ## TASK-0328 `needs_information` 转为可回答的持久化澄清请求
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |
