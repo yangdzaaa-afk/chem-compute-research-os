@@ -38,6 +38,8 @@ WORKBENCH_PROJECTION_RELATIVE_PATH = Path(".chem-compute") / "workbench" / "proj
 _MAX_TEXT_LENGTH = 160
 _MAX_LIST_ITEMS = 32
 _MAX_RAW_RESULTS = 256
+_IDENTITY_DRIFT_WARNING = "workbench_result_identity_changed"
+_IDENTITY_DRIFT_REASON = "当前结果来源身份发生变化; 请重新核对输入和分析版本。"
 
 FIGURE_CAPABILITY_REGISTRY_VERSION = "chem_compute.ops.figure_capabilities.v1"
 FIGURE_CAPABILITY_REGISTRY: tuple[dict[str, object], ...] = (
@@ -362,8 +364,14 @@ def rebuild_project_projection_from_authority(
                     *prior.result_history,
                     *(stage.result_note for stage in prior.stages if stage.result_note),
                 ][-32:]
-        rebuilt.projection_state = "live" if authority_records else "unspecified"
-        rebuilt.stale = False
+        # Authority status refreshes do not carry a new result identity. Keep an
+        # existing currentness warning until a later analysis binds a new
+        # identity and explicitly clears it.
+        rebuilt.projection_state = (
+            "stale" if current.stale else "live" if authority_records else "unspecified"
+        )
+        rebuilt.stale = current.stale
+        rebuilt.stale_reason = current.stale_reason if current.stale else None
         for field in (
             "structures",
             "energy_path",
@@ -448,6 +456,12 @@ def _operation_projection_update(
         r"calculation\.[a-f0-9]{64}", calculation_id
     ):
         calculation_id = None
+    binding = _output_binding(result)
+    identity_drift = safe_action == "analyze" and _identity_binding_drift(
+        current.raw_results, calculation_id, binding
+    )
+    if identity_drift:
+        warnings.append(_IDENTITY_DRIFT_WARNING)
     structures = _operation_structures(
         result=result, action=safe_action, task_key=task_key, calculation_id=calculation_id
     )
@@ -691,7 +705,7 @@ def _operation_projection_update(
         refs.append(WorkbenchReference(ref_id=source_id, ref_type="run"))
     refs.extend(
         WorkbenchReference(ref_id="sha256:" + item["sha256"], ref_type="artifact")
-        for item in _output_binding(result)["output_identity"].values()
+        for item in binding["output_identity"].values()
     )
     qualification = _qualification_ceiling(current.qualification_ceiling, result)
     next_actions = _safe_messages(_as_list(result.get("next_actions"))) or _next_actions(
@@ -701,9 +715,17 @@ def _operation_projection_update(
         workspace_id=current.workspace_id,
         title=current.title,
         updated_at=_utc_now(),
-        projection_state="live",
-        stale=False,
-        stale_reason=None,
+        projection_state=(
+            "stale" if identity_drift or (current.stale and safe_action == "status") else "live"
+        ),
+        stale=identity_drift or (current.stale and safe_action == "status"),
+        stale_reason=(
+            _IDENTITY_DRIFT_REASON
+            if identity_drift
+            else current.stale_reason
+            if current.stale and safe_action == "status"
+            else None
+        ),
         qualification_ceiling=qualification,
         blockers=blockers,
         warnings=warnings,
@@ -1781,6 +1803,39 @@ def _output_binding(result: Mapping[str, Any]) -> dict[str, Any]:
         if result.get("output_origin") in {"collected", "local_import"}
         else None,
     }
+
+
+def _identity_binding_drift(
+    current_rows: Sequence[Mapping[str, Any]],
+    calculation_id: str | None,
+    binding: Mapping[str, Any],
+) -> bool:
+    """Detect changed bound inputs for one calculation identity.
+
+    Output bytes can legitimately grow while a calculation is collected. Input
+    and analysis-input identities are different: reusing the same calculation
+    identity for different bytes makes an existing figure ambiguous, so the
+    projection must stay visibly stale until a new analysis binds the current
+    identity.
+    """
+
+    if not calculation_id:
+        return False
+    for row in current_rows:
+        if not isinstance(row, Mapping) or row.get("calculation_id") != calculation_id:
+            continue
+        # Versioned rows are retained for audit/history but must not make a
+        # fresh analysis appear stale after it has rebound the current identity.
+        if ".history." in str(row.get("result_id", "")):
+            continue
+        if row.get("type") in {"operation_status", "scheduler_job_status", "warning", "blocker"}:
+            continue
+        for field in ("input_identity", "analysis_input_identity"):
+            previous = row.get(field) if isinstance(row.get(field), Mapping) else {}
+            current = binding.get(field) if isinstance(binding.get(field), Mapping) else {}
+            if (previous or current) and dict(previous) != dict(current):
+                return True
+    return False
 
 
 def _analysis_warnings(value: Any) -> list[Any]:

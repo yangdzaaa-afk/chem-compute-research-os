@@ -1,10 +1,11 @@
 # Task Log
+## TASK-0322 / INIT-0430 / 2026-10-27 — 结果身份漂移触发工作台过期标记
 
-## TASK-0321 / 2026-10-27 — 项目内科研计划可发现与只读筛选
+- 同一 `calculation_id` 下，若新的分析绑定的 `input_identity` 或 `analysis_input_identity` 与当前活动结果不同，工作台现在保留固定过期原因和 `workbench_result_identity_changed` 警告；历史图/结果继续保留供复核。
+- 没有新身份的 `status` 更新，以及从 daily task authority 的跨进程重建，不再把已有过期投影恢复为 `live`。新的分析若明确重新绑定当前身份，可以清除该过期标记；历史版本行不会再次触发漂移。
+- RED/GREEN：身份漂移、状态刷新、权威重建和同身份恢复回归加入后，ops/core/report 相关选择器共 **69 passed**；Ruff、format、Python compile、`tools/verify_repo_contracts.py` 和 `git diff --check` 通过。
+- 本批只处理脱敏文件摘要身份和本地派生投影；不做输入重算、科学等价性判断、调度/远端动作、真实计算、claim release 或能力晋升；`.chem-compute/` 用户数据保持未触碰。
 
-- 关闭“新会话必须知道完整 `plan_id` 才能找到计划”的受限恢复缺口：`ResearchPlanStore.list_summaries()` 按稳定字段排序、支持状态和数量筛选，并对损坏记录返回固定跳过计数；新增 `chem_compute_research_list_plans` 只读路由。
-- 等待计划仅回显已有 `resume_token` 供调用方显式选择继续；摘要不含步骤参数、远端路径、秘密或任意错误文本，路由不调用项目工具、不改变锁/调度/资格。
-- 验证：新增存储/路由回归与相关选择器共 211 passed；Ruff、format、compile 通过。能力保持 candidate，真实调度对账、执行接管、科学资格和生产晋升仍开放。
 
 ## TASK-0320 / 2026-10-27 — 跨进程重建保留任务失败解释
 
@@ -331,12 +332,6 @@ TEST-0900：22核心回归、较广62通过及补依赖后Packmol1通过；4项�
 - TEST-0885：新回归先 4 failed；当前安装接口与网页交付测试 17 passed / 0.94s。用临时自造源码和启动器/假 ops 包验证文件排除、含空格路径、清单覆盖、篡改拒绝及分派，不调用真实项目 install、不注册 MCP。实际 ops HTTP/浏览器由未改动的 TEST-0883 提供；本轮不宣称完整目标电脑安装或 Windows/Linux 部署已通过。
 - 无新增依赖、复制外部代码、后台服务、全局配置、真实计算或科研资格变化。精确暂存验证外部记录于 `~/.cache/chem-compute/development-validation/20261026-workbench-delivery/`。登记后删除临时执行设计，保留 readiness。
 
-## TASK-0264 Codex 项目安装接口
-
-- 复用现有 portable installer、清单和锁定依赖提供 check/install/verify 统一 JSON/文本入口；只安装本项目，库只提示，集群软件和 Codex 注册不在范围内。收尾修复虚拟环境路径被 resolve 到基础 Python、空格/特殊字符命令引用、不完整源码误报 ready，以及验证进程无超时/无结构化启动错误的问题；参数数组可直接供 Codex 调用。
-- TEST-0884：新回归先 7 failed / 2 passed；修复后 13 passed。测试使用安装器替身和自造小 launcher，没有复制或安装本项目。实际 check 子进程只读检查当前 Python 3.12.15、保留虚拟环境路径，missing_python_dependencies=[]。check 仅确认依赖发行包存在，不代替可选软件或版本兼容性验证。
-- 本轮不执行任何实际 Chem MCP 安装、激活、注册、全局配置、SSH/Slurm 或集群软件动作；开发依赖获授权可补齐，本轮现有环境已足够。旧版文档记载的临时副本验证不作为本轮当前源验证。Windows 命令引用由源码测试覆盖，目标系统实测仍待目标电脑；不据此宣称跨平台现场部署完成。登记后删除临时执行设计，保留 readiness。
-
 ## TASK-0283 真实 MD 分析曲线接入科研工作台
 
 - 已回收并核实哈希的普通 XVG 由现有 MD 流式解析器按需给出标题、坐标、图例和有上限的原始展示点；项目入口回接既有时间序列图。保留 GROMACS Grace 头，复用 Plotly/SVG，无新增依赖、代码复制或第二套绘图器。单点即可显示，后续完整快照替换旧曲线尾部；任务、观察量和单位分别标识，失败保留原文件及旧图并提示未更新。
@@ -353,14 +348,12 @@ TEST-0900：22核心回归、较广62通过及补依赖后Packmol1通过；4项�
 - 当前源码项目入口实测作业 43750：8 个 Ar 原子 / 100 步，单节点/单 CPU/一分钟限额；实际 COMPLETED / 0:0 / 6 秒 / 1 CPU，GROMACS 日志确认 1 MPI 进程和 1 线程。四种输出按哈希收回，能量分析生成 11 个点；重提在任务权威处拒绝，未到 SSH。没有统计收敛、科研资格或晋升声明。
 - 外部证据 `~/.cache/chem-compute/development-validation/20261026-md-daily/` 保留全部失败夹具尝试（质心运动警告、证据根未建、输入与输出同名）及成功实测。无集群软件安装、Chem MCP 安装/注册、全局配置修改或用户作业改动。登记后删除本任务执行设计。实际 XVG 尚未自动成为工作台曲线，作为下一独立能力片段推进。
 
-
 ## TASK-0268 项目任务权威状态与投影重建
 
 - 日常事件写入现有外部 SQLite 状态库，以项目/任务身份、版本和事件时间阻止旧状态覆盖。复用已有项目证据隔离和文件锁，不增加目录层级或服务。恢复由数据库已提交记录选取详细事件，新事件绑定实际字节哈希；提交失败、丢失或篡改时不会误恢复未确认状态。旧格式保留原边界并在下次写入升级。
 - 重建工作台替换任务状态，保留原图、结构、结果和证据并提示历史数据未重新解析；损坏投影拒绝覆盖。范围查询按字面前缀匹配，超限拒绝而非静默丢任务。项目重建工具不执行计算。
 - TEST-0881：新实例、新进程、12 次线程写入及两个进程的 6 次写入、旧格式升级、失效提交和结果保全均通过。精确暂存快照的 ops 全包/项目任务/日常流程 404 passed / 5 隔离服务 skips，Ruff/format/compile/contracts 通过。混合工作树检查的两项失败来自独立的 MD 日常策略待收尾改动，未纳入本次提交；失败日志保留。
 - 仅仓库外临时 SQLite/合成项目与短 Python 进程。没有安装/注册 MCP、远端作业、用户数据迁移、共享服务部署或科学晋升。登记后删除执行设计；本地任务恢复闭环完成，共享生产状态和实时调度对账仍独立验证。
-
 
 ## TASK-0282 工作台任务归属与稳定刷新
 
@@ -369,12 +362,64 @@ TEST-0900：22核心回归、较广62通过及补依赖后Packmol1通过；4项�
 - TEST-0879：工作台/任务组合 42 passed；ops 全包及项目任务文件 365 passed / 5 skipped（隔离服务 profile 未配置，非缺库）；Node 7 passed；实际浏览器完成 A/B 切换、增量点、缩放/旋转保留、删除任务、断连提示和移除外部脚本的离线绘图截图。静态与仓库契约通过。已知待提交的工作台基础能力与本任务合并为一次可验证交付，任务权威及 MD 授权另行验收。
 - 两个临时服务已关闭，所有合成投影和截图在仓库外。没有 Chem MCP 安装/注册、全局配置修改、远程作业或科学晋升。登记后删除本任务及已验收 TASK-0272 的临时执行设计，保留 readiness。真实专用曲线适配、跨项目入口和参考态分组仍需推进。
 
-## TASK-0272 可扩展科研图能力与离线工作台
+## TASK-0281 任务权威旧夹具补齐
 
-- 将 `WorkbenchFigure.figure_type` 从固定集合改为可扩展字符串，并新增版本化 figure capability registry 与 `/figure-capabilities` 查询入口；图点支持误差上下界、数据状态、导出格式和能力版本字段，未知类型仍可安全进入通用图模板。
-- 前端保留现有 Plotly 增强渲染；当 CDN 或 Plotly 不可用时，自由能台阶和普通 XY/柱状图改用浏览器原生 SVG，已有 figure card、部分结果和缺失值提示继续保留，不把整块工作台替换为空状态。
-- 验证：242 项相关回归通过；`node --check apps/research_workbench/app.js`、Ruff、`tools/verify_repo_contracts.py`、`git diff --check` 通过。没有安装依赖、注册 MCP、远程写入、真实计算或科学资格晋升。
-- 边界：SVG 是基础离线绘制器，不替代 Plotly 的缩放、悬停和导出工具；当前仍是只读工作台投影。
+- 全包检查为 562 passed / 1 failed / 5 skipped；唯一失败来自合成准入对象缺少现行 `authorization_ticket_refs`。仅补齐测试夹具，并断言返回同一引用，生产校验保持不变。
+- 修复后的完整失败文件 13 passed / 3.38s；直接 Ruff/format/compile/diff 通过。5 个跳过项属于未配置的隔离 PostgreSQL/Qdrant/MinIO/Redis 服务验收，不是 Python 库缺失；本轮不将它们算作实际服务验证。
+- 完成登记后删除执行设计。没有真实计算或基础设施修改。
+
+## TASK-0280 渲染审计保留虚拟环境身份
+
+- 清单保留实际 Python 启动路径，解释器比较仅规范父目录与系统大小写；两个共享基础 Python 的虚拟环境仍被区分，另一环境在包探测前拒绝。复用既有精确包版本和源码审计，无新依赖或信任旁路。
+- 新回归先失败，修复后解释器与结构规则 60 passed；TEST-0877 的完整 VASP/工厂 366 passed 覆盖实际共识和篡改拒绝。完成登记后删除执行设计，保留 readiness。
+- 仅本地源码验证；无项目安装、MCP 注册、全局配置修改、远端作业或科学晋升。
+
+## TASK-0279 Intel Mac 独立结构渲染兼容
+
+- 复用既有 OVITO/Tachyon 与 ASE/PyVista/VTK 后端；Intel Mac 使用独立标识的 OVITO 3.11.3 配置，默认 3.15.5 保留。工厂通过指定解释器自动选择支持的精确配置，未知版本与配置篡改仍拒绝。平台依赖、工作区锁和便携锁同步。
+- TEST-0878：VASP 全包与工厂 366 passed / 589.47s，无跳过；已人工查看两个真实后端的四视图。支持目标的 8/8 平台/Python 解析通过；167 个开发依赖无冲突，7 组便携声明与包一致，锁和仓库契约通过。
+- 首次额外预解析错误地对所有包强制二进制并使用 macOS 13 默认下限，失败证据保留；核对官方 uv 文档和发行标签后按 macOS 14/glibc 2.34 目标验证，并允许纯 Python 源码包。没有声称其他系统完成实际出图验收。
+- 开发依赖仅安装于仓库外虚拟环境；无 Chem MCP 安装或注册。既有科学默认和资格不变。登记后删除执行设计，保留 readiness。
+
+## TASK-0278 VASP 旧夹具跨平台修复
+
+- 提交测试的虚拟落盘路径改用当前平台临时目录；产品证据夹具补齐合成 POTCAR 字节、对应哈希/长度和规范文件顺序。NEB 续接测试声明 tmp_path 外部证据和项目根；合成样式测试只替换运行库探测以匹配其假清单，实际渲染测试仍检查真实库版本。
+- 仅修复四个现有测试文件，未改生产路径、授权或完整性验证。提交/产品/NEB 首次修正后 32 passed / 10 failed，剩余原因为夹具 POTCAR 文件集合和证据根；最终产品证据 9 passed（6.04s），NEB + 结构规则 63 passed（29.02s），原提交分支已在前次检查通过。Ruff、格式和差异检查通过。
+- 本记录由用户要求的设计先行/完成登记流程保留；临时执行设计在验收后删除。独立结构渲染的实际版本兼容另由 TASK-0279 处理，无真实计算、Chem MCP 安装或注册。
+
+## TASK-0277 跨平台科学依赖安装兼容
+
+- Intel Mac 的结构依赖固定至有官方 cp311/cp312 安装包且实际验证的 RDKit 2025.9.3；其余平台保留原 >=2026.3.4,<2027 范围。工作区锁中的 2026.3.4 和便携锁中的既有 2026.9.1 分别保持，不作无关升级。搜索依赖显式加入 setuptools>=75,<81，为 PyXtal 0.6.7 提供 pkg_resources。
+- 使用 uv 重建受影响锁，全部便携输入与包声明一致；文档记录 Intel Mac phonopy 已验证的包级源码构建参数，不全平台关闭 OpenMP。没有项目 MCP 副本安装、注册或全局配置变更。
+- TEST-0876：结构与本地建模 26 passed；8/8 平台/Python 版本解析；156 个开发依赖无冲突且已安装 structure/search 依赖全部满足声明；uv lock --check、仓库契约和差异检查通过。扩大 VASP 包诊断为 300 passed / 35 failed / 10 errors：旧 Windows 路径、缺少现行字段的测试夹具和独立渲染依赖尚需下一批修复，不能把本任务完成解释成全包通过。
+- 外部证据：`~/.cache/chem-compute/development-validation/20261026-platform-dependencies/receipt.json`；保留初次验证脚本误将工作区锁版本当作便携锁版本的断言和纠正说明。实际科学行为仅在本机 Python 3.12 验证，其他组合为依赖解析。
+
+## TASK-0276 独立材料分支在等待时继续推进
+
+- 复用现有步骤依赖图：监控等待只暂停依赖它的子节点，同次调用继续准备、提交和观察独立材料；每个步骤每次调用最多一次。新增兼容的等待阶段列表 `waiting_stages`，旧 `current_stage` 仍为首个等待节点，旧单等待回执可继续读取。
+- 继续时重新观察所有等待节点，保留完成的前置和分支；A 完成而 B 仍运行时先收回分析 A，后续仅推进 B。汇总节点必须等齐全部前置。多等待回执检查重复/遗漏阶段、错工具、伪造提前完成子节点，异常回执零调用；继续令牌和同计划锁沿用 TASK-0274。
+- 将既有 ops 文件锁原样提取为内部 `_file_lock.py`，工作台与计划存储共用，计划不再依赖图形模块。敏感规划提示仍脱敏，但仅在实际将调用的步骤参数被脱敏时阻止执行，避免无用提示阻断可从项目权威解析的工具。
+- 验证：TEST-0875；新增独立分支回归初次 2 failed / 1 passed，修复后针对性 75 passed；最终 campaign + 本地计划/工作台 + 科研入口/相关路由组合 333 passed / 165 deselected。Ruff、格式、编译、仓库契约和差异检查通过。
+- 边界：既有项目许可、总预算和提交边界不变；没有新增调度器、线程池、后台服务、远程计算或科学默认值。任一实际失败仍按现有停止规则处理，不在本轮增加失败分支自动恢复；新科研任务族的执行器仍未全部接通。
+
+## TASK-0275 协调者失效与监控回归修复
+
+- 领导者资格改为检查数据库所有者、随机接管代际和数据库时钟下的有效心跳。过期心跳不能复活资格，同名旧对象不能续租或删除新代际，查询错误会清除缓存资格。每次短事务正常结束，关闭连接时仍只释放自己实际持有的代际。
+- 复用既有 PostgreSQL 表的 metadata 字段，无数据库迁移；动态表名使用 psycopg2 标识符组合。官方 PostgreSQL 时钟/条件 upsert 与 psycopg2 文档为行为依据，不新增依赖或调度器。
+- 校正 7 项监控旧夹具：使用当前队列/引用/执行器接口；多个同引擎执行器用协议替身验证聚合；明确断言空调度构造错误，不吞异常。去掉虚构的每分钟一个完成任务，改为两个真实采样间的计数变化/时间，首次采样、计数回退或时间不前进返回零速率；透传已有调度延迟观测。
+- TEST-0874：隔离真实 PostgreSQL 最终 26 passed；监控 14 passed；campaign 非集成测试 242 passed / 12 deselected；相关状态/工作台/项目/安装接口/MD 回归 66 passed。触及 Ruff（保留已有 Enum 兼容行为，排除既有 UP042 风格建议）、格式、编译、JavaScript 语法和差异检查通过。
+- 外部真实验证：`~/.cache/chem-compute/development-validation/20261026-coordination-repair/attempt-ko1wzqbw/receipt.json`，本地临时 PostgreSQL 20 connections / 16MB buffers，完成后正常关闭；保留初次失败尝试 `attempt-fmrb_52g`。没有用户数据库、集群作业、生产晋升、安装系统服务或注册 Chem MCP。
+
+## TASK-0270 / TASK-0271 / TASK-0273 / TASK-0274 科研入口本地生命周期收尾
+
+- 完成既有项目工具的五阶段生成、表征观察、最小补充信息、研究路线预览和本地可恢复计划。扩大电子结构、声子、弹性、AIMD、光谱、TS/IRC、覆盖度、溶剂界面、带电缺陷、经典 MD 与轨迹分析的识别；没有执行器的任务族明确只提供路线预览，多主题不执行半个需求，方法与参数仍是候选。
+- 预览和执行共用逻辑身份，编排与继续显式保持该身份；结构、资源和工具内容变化仍区分计划。保存比较未脱敏内容摘要，重复预览保留已经执行的步骤与回执。计划和回执拒绝错身份、损坏/过大记录、父级软链接和被脱敏的执行上下文。
+- 每次执行/继续先取得同计划跨进程锁、重新读取状态，再保存进行中标记；保存失败零工具调用。相同令牌竞争只推进一次，等待令牌轮换；终态、空/旧令牌、不合法监控阶段不能续接。只读继续不调用工具、不消耗令牌。最终回执保存失败保留进行中标记和实际返回步骤，要求先对账，不自动重提。
+- 修复 `collected` 成功被误判、作业失败被外层 `ok` 掩盖、历史副作用被计入当前只读调用，以及公开 schema 缺少监控阶段字段的问题。TASK-0274 的终态/复核保护与令牌轮换替代早期 TASK-0270/0271 关于复核放行和稳定令牌的粗略描述。
+- 复用现有路线目录、项目操作、Pydantic、本地计划存储与 ops 文件锁；对照 atomate2 官方代码的成熟路线组织方式，不采用另一套调度器或复制源码。没有引入生产依赖、修改科学默认值或受控授权。
+- 验证：TEST-0873。最初新增回归为 21 failed / 32 passed；修复后最终相关选择器 146 passed / 181 deselected；完整五文件检查曾为 325 passed / 1 failed（空资源误被项目根补齐），该缺陷已修复并纳入最终绿色选择器。仓库契约和触及文件静态检查通过。
+- 边界：本地文件、源码路由与注入工具验证，不代表真实集群、科学结果或生产晋升。独立材料分支仍在首个等待节点暂停；新任务族尚需执行器。监控旧夹具 7 项失败、真实隔离 PostgreSQL 领导者过期后旧对象仍自认有效的 1 项失败另行修复。未调用子 agent，未安装/注册/同步本机 Chem MCP。
+- 开发依赖已依用户授权补齐（外部验证根 `~/.cache/chem-compute/development-validation/20261026-dependency-audit`）；Intel Mac 的 RDKit wheel 仅可用 2025.9.3，低于当前可选依赖声明；phonopy 构建兼容参数与 PyXtal 所需 setuptools 范围保留在外部回执。这些环境处理尚不等于跨平台依赖策略已修复。
 
 ## TASK-0267 真实项目结果自动回接科研工作台
 
@@ -400,64 +445,11 @@ TEST-0900：22核心回归、较广62通过及补依赖后Packmol1通过；4项�
 - 验证：投影聚焦测试 `5 passed`；触及文件 Ruff、格式、编译和 `node --check` 通过；浏览器确认 6 幅图实际绘制、导出工具栏存在、桌面两列与窄屏单列均无横向溢出、无控制台错误。
 - 边界：仍是可复用的本地展示投影，尚未接入真实引擎结果适配器或实时投影服务；不代表计算完成、科学资格、论文结论或 MCP 安装注册。
 
-## TASK-0281 任务权威旧夹具补齐
+## TASK-0264 Codex 项目安装接口
 
-- 全包检查为 562 passed / 1 failed / 5 skipped；唯一失败来自合成准入对象缺少现行 `authorization_ticket_refs`。仅补齐测试夹具，并断言返回同一引用，生产校验保持不变。
-- 修复后的完整失败文件 13 passed / 3.38s；直接 Ruff/format/compile/diff 通过。5 个跳过项属于未配置的隔离 PostgreSQL/Qdrant/MinIO/Redis 服务验收，不是 Python 库缺失；本轮不将它们算作实际服务验证。
-- 完成登记后删除执行设计。没有真实计算或基础设施修改。
-
-## TASK-0279 Intel Mac 独立结构渲染兼容
-
-- 复用既有 OVITO/Tachyon 与 ASE/PyVista/VTK 后端；Intel Mac 使用独立标识的 OVITO 3.11.3 配置，默认 3.15.5 保留。工厂通过指定解释器自动选择支持的精确配置，未知版本与配置篡改仍拒绝。平台依赖、工作区锁和便携锁同步。
-- TEST-0878：VASP 全包与工厂 366 passed / 589.47s，无跳过；已人工查看两个真实后端的四视图。支持目标的 8/8 平台/Python 解析通过；167 个开发依赖无冲突，7 组便携声明与包一致，锁和仓库契约通过。
-- 首次额外预解析错误地对所有包强制二进制并使用 macOS 13 默认下限，失败证据保留；核对官方 uv 文档和发行标签后按 macOS 14/glibc 2.34 目标验证，并允许纯 Python 源码包。没有声称其他系统完成实际出图验收。
-- 开发依赖仅安装于仓库外虚拟环境；无 Chem MCP 安装或注册。既有科学默认和资格不变。登记后删除执行设计，保留 readiness。
-
-## TASK-0280 渲染审计保留虚拟环境身份
-
-- 清单保留实际 Python 启动路径，解释器比较仅规范父目录与系统大小写；两个共享基础 Python 的虚拟环境仍被区分，另一环境在包探测前拒绝。复用既有精确包版本和源码审计，无新依赖或信任旁路。
-- 新回归先失败，修复后解释器与结构规则 60 passed；TEST-0877 的完整 VASP/工厂 366 passed 覆盖实际共识和篡改拒绝。完成登记后删除执行设计，保留 readiness。
-- 仅本地源码验证；无项目安装、MCP 注册、全局配置修改、远端作业或科学晋升。
-
-## TASK-0278 VASP 旧夹具跨平台修复
-
-- 提交测试的虚拟落盘路径改用当前平台临时目录；产品证据夹具补齐合成 POTCAR 字节、对应哈希/长度和规范文件顺序。NEB 续接测试声明 tmp_path 外部证据和项目根；合成样式测试只替换运行库探测以匹配其假清单，实际渲染测试仍检查真实库版本。
-- 仅修复四个现有测试文件，未改生产路径、授权或完整性验证。提交/产品/NEB 首次修正后 32 passed / 10 failed，剩余原因为夹具 POTCAR 文件集合和证据根；最终产品证据 9 passed（6.04s），NEB + 结构规则 63 passed（29.02s），原提交分支已在前次检查通过。Ruff、格式和差异检查通过。
-- 本记录由用户要求的设计先行/完成登记流程保留；临时执行设计在验收后删除。独立结构渲染的实际版本兼容另由 TASK-0279 处理，无真实计算、Chem MCP 安装或注册。
-
-## TASK-0277 跨平台科学依赖安装兼容
-
-- Intel Mac 的结构依赖固定至有官方 cp311/cp312 安装包且实际验证的 RDKit 2025.9.3；其余平台保留原 >=2026.3.4,<2027 范围。工作区锁中的 2026.3.4 和便携锁中的既有 2026.9.1 分别保持，不作无关升级。搜索依赖显式加入 setuptools>=75,<81，为 PyXtal 0.6.7 提供 pkg_resources。
-- 使用 uv 重建受影响锁，全部便携输入与包声明一致；文档记录 Intel Mac phonopy 已验证的包级源码构建参数，不全平台关闭 OpenMP。没有项目 MCP 副本安装、注册或全局配置变更。
-- TEST-0876：结构与本地建模 26 passed；8/8 平台/Python 版本解析；156 个开发依赖无冲突且已安装 structure/search 依赖全部满足声明；uv lock --check、仓库契约和差异检查通过。扩大 VASP 包诊断为 300 passed / 35 failed / 10 errors：旧 Windows 路径、缺少现行字段的测试夹具和独立渲染依赖尚需下一批修复，不能把本任务完成解释成全包通过。
-- 外部证据：`~/.cache/chem-compute/development-validation/20261026-platform-dependencies/receipt.json`；保留初次验证脚本误将工作区锁版本当作便携锁版本的断言和纠正说明。实际科学行为仅在本机 Python 3.12 验证，其他组合为依赖解析。
-
-## TASK-0276 独立材料分支在等待时继续推进
-
-- 复用现有步骤依赖图：监控等待只暂停依赖它的子节点，同次调用继续准备、提交和观察独立材料；每个步骤每次调用最多一次。新增兼容的等待阶段列表 `waiting_stages`，旧 `current_stage` 仍为首个等待节点，旧单等待回执可继续读取。
-- 继续时重新观察所有等待节点，保留完成的前置和分支；A 完成而 B 仍运行时先收回分析 A，后续仅推进 B。汇总节点必须等齐全部前置。多等待回执检查重复/遗漏阶段、错工具、伪造提前完成子节点，异常回执零调用；继续令牌和同计划锁沿用 TASK-0274。
-- 将既有 ops 文件锁原样提取为内部 `_file_lock.py`，工作台与计划存储共用，计划不再依赖图形模块。敏感规划提示仍脱敏，但仅在实际将调用的步骤参数被脱敏时阻止执行，避免无用提示阻断可从项目权威解析的工具。
-- 验证：TEST-0875；新增独立分支回归初次 2 failed / 1 passed，修复后针对性 75 passed；最终 campaign + 本地计划/工作台 + 科研入口/相关路由组合 333 passed / 165 deselected。Ruff、格式、编译、仓库契约和差异检查通过。
-- 边界：既有项目许可、总预算和提交边界不变；没有新增调度器、线程池、后台服务、远程计算或科学默认值。任一实际失败仍按现有停止规则处理，不在本轮增加失败分支自动恢复；新科研任务族的执行器仍未全部接通。
-
-## TASK-0270 / TASK-0271 / TASK-0273 / TASK-0274 科研入口本地生命周期收尾
-
-- 完成既有项目工具的五阶段生成、表征观察、最小补充信息、研究路线预览和本地可恢复计划。扩大电子结构、声子、弹性、AIMD、光谱、TS/IRC、覆盖度、溶剂界面、带电缺陷、经典 MD 与轨迹分析的识别；没有执行器的任务族明确只提供路线预览，多主题不执行半个需求，方法与参数仍是候选。
-- 预览和执行共用逻辑身份，编排与继续显式保持该身份；结构、资源和工具内容变化仍区分计划。保存比较未脱敏内容摘要，重复预览保留已经执行的步骤与回执。计划和回执拒绝错身份、损坏/过大记录、父级软链接和被脱敏的执行上下文。
-- 每次执行/继续先取得同计划跨进程锁、重新读取状态，再保存进行中标记；保存失败零工具调用。相同令牌竞争只推进一次，等待令牌轮换；终态、空/旧令牌、不合法监控阶段不能续接。只读继续不调用工具、不消耗令牌。最终回执保存失败保留进行中标记和实际返回步骤，要求先对账，不自动重提。
-- 修复 `collected` 成功被误判、作业失败被外层 `ok` 掩盖、历史副作用被计入当前只读调用，以及公开 schema 缺少监控阶段字段的问题。TASK-0274 的终态/复核保护与令牌轮换替代早期 TASK-0270/0271 关于复核放行和稳定令牌的粗略描述。
-- 复用现有路线目录、项目操作、Pydantic、本地计划存储与 ops 文件锁；对照 atomate2 官方代码的成熟路线组织方式，不采用另一套调度器或复制源码。没有引入生产依赖、修改科学默认值或受控授权。
-- 验证：TEST-0873。最初新增回归为 21 failed / 32 passed；修复后最终相关选择器 146 passed / 181 deselected；完整五文件检查曾为 325 passed / 1 failed（空资源误被项目根补齐），该缺陷已修复并纳入最终绿色选择器。仓库契约和触及文件静态检查通过。
-- 边界：本地文件、源码路由与注入工具验证，不代表真实集群、科学结果或生产晋升。独立材料分支仍在首个等待节点暂停；新任务族尚需执行器。监控旧夹具 7 项失败、真实隔离 PostgreSQL 领导者过期后旧对象仍自认有效的 1 项失败另行修复。未调用子 agent，未安装/注册/同步本机 Chem MCP。
-- 开发依赖已依用户授权补齐（外部验证根 `~/.cache/chem-compute/development-validation/20261026-dependency-audit`）；Intel Mac 的 RDKit wheel 仅可用 2025.9.3，低于当前可选依赖声明；phonopy 构建兼容参数与 PyXtal 所需 setuptools 范围保留在外部回执。这些环境处理尚不等于跨平台依赖策略已修复。
-
-## TASK-0275 协调者失效与监控回归修复
-
-- 领导者资格改为检查数据库所有者、随机接管代际和数据库时钟下的有效心跳。过期心跳不能复活资格，同名旧对象不能续租或删除新代际，查询错误会清除缓存资格。每次短事务正常结束，关闭连接时仍只释放自己实际持有的代际。
-- 复用既有 PostgreSQL 表的 metadata 字段，无数据库迁移；动态表名使用 psycopg2 标识符组合。官方 PostgreSQL 时钟/条件 upsert 与 psycopg2 文档为行为依据，不新增依赖或调度器。
-- 校正 7 项监控旧夹具：使用当前队列/引用/执行器接口；多个同引擎执行器用协议替身验证聚合；明确断言空调度构造错误，不吞异常。去掉虚构的每分钟一个完成任务，改为两个真实采样间的计数变化/时间，首次采样、计数回退或时间不前进返回零速率；透传已有调度延迟观测。
-- TEST-0874：隔离真实 PostgreSQL 最终 26 passed；监控 14 passed；campaign 非集成测试 242 passed / 12 deselected；相关状态/工作台/项目/安装接口/MD 回归 66 passed。触及 Ruff（保留已有 Enum 兼容行为，排除既有 UP042 风格建议）、格式、编译、JavaScript 语法和差异检查通过。
-- 外部真实验证：`~/.cache/chem-compute/development-validation/20261026-coordination-repair/attempt-ko1wzqbw/receipt.json`，本地临时 PostgreSQL 20 connections / 16MB buffers，完成后正常关闭；保留初次失败尝试 `attempt-fmrb_52g`。没有用户数据库、集群作业、生产晋升、安装系统服务或注册 Chem MCP。
+- 复用现有 portable installer、清单和锁定依赖提供 check/install/verify 统一 JSON/文本入口；只安装本项目，库只提示，集群软件和 Codex 注册不在范围内。收尾修复虚拟环境路径被 resolve 到基础 Python、空格/特殊字符命令引用、不完整源码误报 ready，以及验证进程无超时/无结构化启动错误的问题；参数数组可直接供 Codex 调用。
+- TEST-0884：新回归先 7 failed / 2 passed；修复后 13 passed。测试使用安装器替身和自造小 launcher，没有复制或安装本项目。实际 check 子进程只读检查当前 Python 3.12.15、保留虚拟环境路径，missing_python_dependencies=[]。check 仅确认依赖发行包存在，不代替可选软件或版本兼容性验证。
+- 本轮不执行任何实际 Chem MCP 安装、激活、注册、全局配置、SSH/Slurm 或集群软件动作；开发依赖获授权可补齐，本轮现有环境已足够。旧版文档记载的临时副本验证不作为本轮当前源验证。Windows 命令引用由源码测试覆盖，目标系统实测仍待目标电脑；不据此宣称跨平台现场部署完成。登记后删除临时执行设计，保留 readiness。
 
 ## TASK-0263 科研工作台期刊式图形投影
 
@@ -4663,3 +4655,10 @@ Replaced empty unified plugin outputs with explicit-file materialization and has
 TASK-0253 delivery follow-through: TEST-0865 records fresh hashed runtime, clean immutable release 7ed8127, 439-file diagnosis, 37-tool actual protocol/installed-CLI readback and enabled Codex registration with prior-field preservation. All configuration backups and install evidence remain external. Desktop reload discovery is explicitly unverified; no automatic current-chat restart, remote computation or science promotion.
 
 TASK-0253 operator correction (2026-10-21): user explicitly prohibits local Mac MCP registration and requests uninstall/delete. Removed only global chem-compute entry while preserving all other current config fields, terminated its exact owned installed process (PID 16466), deleted the newly created immutable release/runtime/manager tree and empty external evidence directory. Original report, source, user .chem-compute and historical validation evidence untouched. Actual CLI readback: No MCP server named 'chem-compute' found. External receipt: `/Users/yangzhiwei/.cache/chem-compute/developer-validation/TASK-0253/uninstall-20261020T160335Z/receipt.json`. Do not automatically register or reinstall on this Mac. Audit status corrected: source fixes do not close outstanding platform/live-backend/scientific acceptance or historical failing-test investigation.
+
+## TASK-0272 可扩展科研图能力与离线工作台
+
+- 将 `WorkbenchFigure.figure_type` 从固定集合改为可扩展字符串，并新增版本化 figure capability registry 与 `/figure-capabilities` 查询入口；图点支持误差上下界、数据状态、导出格式和能力版本字段，未知类型仍可安全进入通用图模板。
+- 前端保留现有 Plotly 增强渲染；当 CDN 或 Plotly 不可用时，自由能台阶和普通 XY/柱状图改用浏览器原生 SVG，已有 figure card、部分结果和缺失值提示继续保留，不把整块工作台替换为空状态。
+- 验证：242 项相关回归通过；`node --check apps/research_workbench/app.js`、Ruff、`tools/verify_repo_contracts.py`、`git diff --check` 通过。没有安装依赖、注册 MCP、远程写入、真实计算或科学资格晋升。
+- 边界：SVG 是基础离线绘制器，不替代 Plotly 的缩放、悬停和导出工具；当前仍是只读工作台投影。

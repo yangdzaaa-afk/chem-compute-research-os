@@ -31,6 +31,10 @@ class WorkbenchResultNote(BaseModel):
 
 
 _MESSAGES = {
+    "workbench_result_identity_changed": (
+        "review",
+        "同一计算身份绑定的输入或分析来源发生变化, 现有图形已标为过期, 需重新核对来源和版本。",
+    ),
     "gromacs_msd_requires_stable_2025_or_newer": (
         "review",
         "当前 GROMACS 版本不能用于本次均方位移分析; 此方法要求稳定的 2025 或更新版, 旧版有时间取整和滞后分组缺陷, 程序未生成可信曲线。",

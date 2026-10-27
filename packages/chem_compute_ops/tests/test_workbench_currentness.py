@@ -148,6 +148,115 @@ def test_arbitrary_calculation_text_does_not_enter_projection(tmp_path):
     assert "/secret" not in path.read_text()
 
 
+def test_same_calculation_with_changed_analysis_input_is_marked_stale(tmp_path):
+    calculation = CALC_A
+    options = dict(
+        project_root=tmp_path,
+        task_id="sample",
+        engine="vasp",
+        action="analyze",
+    )
+    record_project_operation_result(
+        **options,
+        result={
+            "status": "ok",
+            "calculation_id": calculation,
+            "input_identity": {"INCAR": {"sha256": "a" * 64, "bytes": 1}},
+            "analysis_input_identity": {"OUTCAR": {"sha256": "c" * 64, "bytes": 1}},
+            "analysis_result": {"energy_ev": -1.0},
+        },
+    )
+    path = record_project_operation_result(
+        **options,
+        result={
+            "status": "ok",
+            "calculation_id": calculation,
+            "input_identity": {"INCAR": {"sha256": "b" * 64, "bytes": 1}},
+            "analysis_input_identity": {"OUTCAR": {"sha256": "d" * 64, "bytes": 1}},
+            "analysis_result": {"energy_ev": -2.0},
+        },
+    )
+    payload = json.loads(path.read_text())
+
+    assert payload["stale"] is True
+    assert payload["projection_state"] == "stale"
+    assert payload["stale_reason"] == "当前结果来源身份发生变化; 请重新核对输入和分析版本。"
+    assert "workbench_result_identity_changed" in payload["warnings"]
+
+    status_path = record_project_operation_result(
+        project_root=tmp_path,
+        task_id="sample",
+        engine="vasp",
+        action="status",
+        result={"status": "running", "calculation_id": calculation},
+    )
+    status_payload = json.loads(status_path.read_text())
+    assert status_payload["stale"] is True
+    assert status_payload["projection_state"] == "stale"
+
+    recovered_path = record_project_operation_result(
+        **options,
+        result={
+            "status": "ok",
+            "calculation_id": calculation,
+            "input_identity": {"INCAR": {"sha256": "b" * 64, "bytes": 1}},
+            "analysis_input_identity": {"OUTCAR": {"sha256": "d" * 64, "bytes": 1}},
+            "analysis_result": {"energy_ev": -2.1},
+        },
+    )
+    recovered = json.loads(recovered_path.read_text())
+    assert recovered["stale"] is False
+    assert recovered["projection_state"] == "live"
+
+
+def test_authority_status_rebuild_preserves_identity_drift_stale_marker(tmp_path):
+    calculation = CALC_A
+    options = dict(
+        project_root=tmp_path,
+        task_id="sample",
+        engine="vasp",
+        action="analyze",
+    )
+    record_project_operation_result(
+        **options,
+        result={
+            "status": "ok",
+            "calculation_id": calculation,
+            "input_identity": {"INCAR": {"sha256": "a" * 64, "bytes": 1}},
+            "analysis_input_identity": {"OUTCAR": {"sha256": "c" * 64, "bytes": 1}},
+            "analysis_result": {"energy_ev": -1.0},
+        },
+    )
+    record_project_operation_result(
+        **options,
+        result={
+            "status": "ok",
+            "calculation_id": calculation,
+            "input_identity": {"INCAR": {"sha256": "b" * 64, "bytes": 1}},
+            "analysis_input_identity": {"OUTCAR": {"sha256": "d" * 64, "bytes": 1}},
+            "analysis_result": {"energy_ev": -2.0},
+        },
+    )
+    path = rebuild_project_projection_from_authority(
+        project_root=tmp_path,
+        authority_records=[
+            {
+                "payload": {
+                    "task_id": "sample",
+                    "engine": "vasp",
+                    "action": "status",
+                    "status": "running",
+                    "calculation_id": calculation,
+                }
+            }
+        ],
+    )
+    payload = json.loads(path.read_text())
+    assert payload["stale"] is True
+    assert payload["projection_state"] == "stale"
+    assert payload["stale_reason"] == "当前结果来源身份发生变化; 请重新核对输入和分析版本。"
+
+
 def test_repeated_free_energy_analysis_updates_one_state_and_keeps_its_order(tmp_path):
     for run in ("one", "two"):
         path = record_project_operation_result(

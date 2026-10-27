@@ -1,10 +1,10 @@
 # Task Registry
 
-## TASK-0321 项目内科研计划可发现与只读筛选
+## TASK-0322 结果身份漂移触发工作台过期标记
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |
 |---|---|---|---|---|---|
-| TASK-0321 | 为项目内已持久化科研计划增加只读列举/筛选入口，跨新进程按计划身份、状态和最近回执重新发现可继续计划；保持安全字段白名单、锁与路径防护，不执行计划、不发放令牌、不改变资格或调度状态 | codex | completed | L2_capability_slice | readiness/TASK-0321.md; research plan store, MCP router, workflow/recovery contracts; source-backed RED/GREEN listing/restart discovery, focused ops/core/router tests, Ruff/format/compile, repository contracts and diff check; no compute, remote write, MCP installation/sync, scheduler action, authorization/scientific-default change |
+| TASK-0322 | 当同一 `calculation_id` 的分析输入身份发生变化时，将已有图形和结果标为过期并保留固定原因；后续无新输入身份的状态刷新不得清掉该标记，避免旧图被误认为当前结果 | codex | completed | L2_capability_slice | readiness/TASK-0322.md; workbench projection/result-note/report contracts; source-backed RED/GREEN identity-drift and status-refresh tests, focused ops/core tests, Ruff/format/compile, repository contracts and diff check; no compute, remote write, MCP installation/sync, scheduler action, scientific-default or claim-release change |
 
 ## TASK-0320 跨进程重建保留任务失败解释
 
@@ -273,22 +273,138 @@
 | --- | --- | --- | --- | --- | --- |
 | TASK-0284 | 将现有科研网页与只读启动入口加入同一便携快照，哈希覆盖且不带真实项目数据 | codex | completed | L2_capability_slice | readiness/TASK-0284.md; TEST-0885; existing portable installer/launcher and workbench runtime; TASK-0264/0283 evidence; isolated copy/dispatch tests; static/compile/contracts/diff |
 
-## TASK-0264 Codex 项目安装接口
-
-| Task ID | Objective | Owner | Status | Level | Required reading and verification |
-| --- | --- | --- | --- | --- | --- |
-| TASK-0264 | 为当前项目提供 Codex 可调用的环境检查、独立副本安装和验证接口；只报告缺失 Python 库，不自动安装外部软件或修改 Codex 配置 | codex | completed | L2_capability_slice | `readiness/TASK-0264.md`; portable installer/interface tests; Ruff/format/compile; `git diff --check` |
-
-- requested_change: Codex 可以用一个稳定入口检查目标电脑、安装本仓库运行副本、得到缺失 Python 依赖提示和机器可读结果；集群软件与科研依赖只作为提示。
-- boundary: 不注册本机 MCP、不写全局 Codex 配置、不安装 VASP/Gaussian/Slurm/MPI/MD/ML，不执行真实计算。
-- implementation: `tools/codex_install.py` provides `check`, `install`, and `verify`; it reuses the existing portable snapshot installer and returns versioned JSON payloads.
-- verification: TEST-0884; current isolated interface regressions and real read-only check; Ruff/format/compile/diff. No actual project installation or MCP registration on this development Mac; Windows/Linux deployment requires target-system verification.
-
 ## TASK-0283 真实 MD 曲线进入科研工作台
 
 | Task ID | Objective | Owner | Status | Level | Required reading and verification |
 | --- | --- | --- | --- | --- | --- |
 | TASK-0283 | 将核实哈希的真实 GROMACS XVG 与轴/图例交给已有工作台科研曲线，支持任务归属与增量替换 | codex | completed | L2_capability_slice | readiness/TASK-0283.md; TEST-0883; docs/09_DATA_PLATFORM_CONTRACT.md; docs/06_ENGINE_PLUGIN_CONTRACT.md; MD/ops package AGENTS; MD parser/workbench/router tests; actual EDR analysis and browser; static/contracts/diff |
+
+## TASK-0282 工作台任务归属与稳定刷新
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0282 | 让侧栏任务筛选图形、结果和结构；明确未归属数据并在增量刷新时保留选择和图形交互 | codex | completed | L2_capability_slice | readiness/TASK-0282.md; TEST-0879; docs/09_DATA_PLATFORM_CONTRACT.md; projection/runtime tests; Node scope tests; browser interaction/screenshots; Ruff/compile/contracts/diff |
+
+- scope: additive task ownership fields and reusable presentation filtering; no task execution, scientific default or qualification change.
+- completion_standard: separate task results do not mix; shared figures filter at point/series level; old unbound data remains accessible; refresh retains valid selections; browser verifies actual page.
+
+## TASK-0280 渲染审计保留虚拟环境身份
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0280 | 修复渲染审计解析 Python 软链接后丢失虚拟环境，以及不同环境共享基础 Python 时被混同的问题 | codex | completed | L2_capability_slice | readiness/TASK-0280.md; TEST-0877; existing runtime audit contract; interpreter identity regression; actual render and tamper tests; Ruff/compile/contracts/diff |
+
+- scope: preserve executable launch path and compare environment-specific interpreter identity; existing exact package and source validation retained.
+- completion_standard: manifest retains venv executable location; same base executable in different venvs is rejected before package probing; actual consensus/tamper validation no longer drops the configured environment.
+
+## TASK-0279 Intel Mac 独立结构渲染兼容
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0279 | 为 Intel Mac 增加明确版本的 OVITO 渲染配置并验证双后端实际出图，保持默认配置与完整性检查 | codex | completed | L2_capability_slice | readiness/TASK-0279.md; TEST-0878; docs/06_ENGINE_PLUGIN_CONTRACT.md; docs/12_VALIDATION_AND_GATE_CONTRACT.md; real render tests; focused production-backend tests; lock/contracts/Ruff/compile/diff |
+
+- dependency_gate: pass for officially distributed OVITO 3.11.3 Intel Mac wheels, PyVista 0.48.4 and VTK 9.6.2; no custom renderer or scientific engine.
+- scope: explicit alternate renderer profile, profile validation/selection in existing backend, platform dependency markers and development test interpreter portability; existing 3.15.5 profile remains default.
+- completion_standard: actual four-view render, repeatability, camera/coverage and three-parser consensus pass using installed dependencies; actual version appears in profile and audit, mismatched/tampered profiles remain rejected; no MCP registration or scientific qualification promotion.
+
+## TASK-0278 VASP 旧夹具跨平台修复
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0278 | 修复提交与产品证据测试中 Windows 专用路径及遗漏的现行材料证据字段 | codex | completed | L1_repair | affected VASP tests and current source validators; focused pytest; Ruff/format/compile/diff; TASK_LOG closeout |
+
+- scope: existing test fixtures only; no product contract, authorization check or scientific default relaxed.
+- completion_standard: submission service, product evidence and NEB continuation tests exercise their intended branches on POSIX and Windows using existing safe tmp_path roots and current evidence contracts.
+
+## TASK-0277 跨平台科学依赖安装兼容
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0277 | 修复 Intel Mac 结构依赖不可解析与晶体搜索缺少兼容运行库，同步便携锁定清单并验证实际科学库行为 | codex | completed | L2_capability_slice | readiness/TASK-0277.md; TEST-0876; docs/18_CODE_STYLE_AND_DEPENDENCY_POLICY.md; docs/23_OPEN_SOURCE_REUSE_POLICY.md; core/vasp package AGENTS.md; optional structure/search smoke; uv lock --check; portable manifest consistency; contracts/diff |
+
+- scope: dependency metadata, reproducible workspace/portable locks, developer dependencies and installation guidance; no production source or method-default change.
+- dependency_gate: pass for upstream PyPI distributions, existing lazy scientific adapters and uv workspace; no new engine or service.
+- completion_standard: Intel Mac selects a verified RDKit distribution without changing the existing range on other platforms; search extra includes the runtime needed by PyXtal; portable input declarations match package metadata; structure/search behavior passes with installed libraries; no local Chem MCP installation or registration.
+- boundary: platform resolution is not cross-platform scientific qualification; optional scientific stacks remain separate where incompatible.
+
+## TASK-0276 独立材料分支在等待时继续推进
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0276 | 首个材料运行时继续推进独立分支，并持久保存和续接多个等待节点 | codex | completed | L2_capability_slice | readiness/TASK-0276.md; TEST-0875; docs/07_WORKFLOW_DAG_CONTRACT.md; campaign/research-entry regression; Ruff/compile/contracts/diff |
+
+- scope: existing internal dependency graph and project-tool facade; additive waiting_stages receipt field.
+- acceptance: independent material branches all reach monitoring; only completed branches collect/analyze; fresh-store continuation does not repeat submissions or completed analysis.
+- boundary: existing operation budgets/authorization unchanged; no scheduler, thread pool, remote execution or scientific default.
+
+## TASK-0275 协调者失效与监控回归修复
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0275 | 修复数据库领导者过期后仍可自认有效及过期心跳复活，校正监控测试并使用实际采样吞吐量 | codex | completed | L2_capability_slice | readiness/TASK-0275.md; TEST-0874; docs/14_REAL_COMPUTE_AUTHORIZATION.md; focused campaign monitoring/distributed tests; isolated PostgreSQL smoke; Ruff/compile/diff |
+
+- scope: existing campaign coordination and monitoring; external temporary database only, no user jobs or existing database mutations.
+- acceptance: expired/stolen/old-generation leader cannot authorize work or renew; database error clears cached leadership; actual interval/count throughput; current-contract monitoring fixtures pass.
+- boundary: no distributed worker promotion, scheduler submission, scientific defaults, MCP installation or global configuration changes.
+
+## TASK-0274 研究入口持久续接与防重复推进
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0274 | 修复计划/回执身份漂移、静默保存失败、重复预览丢进度与并发继续重放 | codex | completed | L2_capability_slice | readiness/TASK-0274.md; TEST-0873; docs/09_DATA_PLATFORM_CONTRACT.md; focused campaign/ops/router tests; Ruff/compile/contracts/diff |
+
+- scope: existing campaign orchestration, project-local derived plan store, source-backed MCP entrypoints; no scientific defaults, dependency installation, remote writes or production promotion.
+- acceptance: saved plan identity survives generated steps and fresh-instance continuation; persistence errors visible before dispatch; previews preserve receipts; stale/terminal/concurrent continue cannot replay execution; symlink parents refused.
+
+## TASK-0273 科研路线预览与任务族扩展
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0273 | 将现有研究决策 route spec 接入自动科研入口，扩展常见计算任务族识别，并对尚未接通执行器的路线明确返回边界 | codex | completed | L2_capability_slice | readiness/TASK-0273.md; TEST-0873; docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md; research decision and autonomous orchestration tests; touched Ruff/compile; repository contracts; git diff --check |
+
+- requested_change: 计划返回路线候选、模型假设、方法/参数主题、所需工具、预期产物和执行可用性；新增电子结构、声子、弹性、AIMD、光谱、TS/IRC、覆盖度、溶剂/界面和带电缺陷任务族的保守识别。
+- affected_packages: `chem_compute_campaign`; source-backed campaign/router tests.
+- dependency_gate: pass for existing question classifier and route specs; fail for final method/parameter decisions, production engine qualification, claim release and real compute.
+- completion_standard: old explicit steps remain compatible; new route candidates are persisted; unsupported execution families never become generic submit steps.
+- boundary: no background worker, scheduler, new workflow engine, MCP installation or real compute.
+
+## TASK-0272 可扩展科研图能力与离线工作台
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0272 | 建立可查询科研图能力注册表，并在图形 CDN 不可用时使用原生 SVG 降级展示 | codex | completed | L2_capability_slice | readiness/TASK-0272.md; TEST-0880; TEST-0879; docs/09_DATA_PLATFORM_CONTRACT.md; workbench projection/runtime tests; node syntax; repository contracts; git diff --check |
+
+- requested_change: 去除 figure_type 固定集合对扩展的阻碍；增加误差和数据状态字段；前端离线仍显示基础图形。
+- affected_packages: chem_compute_ops; apps/research_workbench.
+- dependency_gate: pass for current projection and loopback runtime.
+- completion_standard: versioned registry endpoint, extensible projection types, SVG fallback, backward compatibility.
+- boundary: no scientific qualification, claim release, remote mutation, or MCP installation.
+
+## TASK-0271 科研问题入口与可恢复计划
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0271 | 让用户只提供科研问题、表征信息和可用资源时生成可审查计划，保存稳定计划并提供可继续入口 | codex | completed | L2_capability_slice | readiness/TASK-0271.md; TEST-0873; docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md; campaign orchestration and project MCP focused selectors; touched Ruff/compile; repository contracts; git diff --check |
+
+- requested_change: 取消用户手写内部 steps 的要求；结构化表征线索；允许无 materials 的计划预览；对模糊问题返回可补充信息；保存可恢复计划。
+- affected_packages: chem_compute_campaign; tools/mcp; chem_compute_ops.
+- dependency_gate: pass for existing project facade and task authority; fail for background worker, new scheduler, scientific claim release, and real remote mutation.
+- completion_standard: generated plan, structured information-needed response, stable persisted plan metadata, continuation compatibility, and preserved explicit-step behavior.
+- boundary: no background service, no change to controlled authorization, no scientific qualification or claim release.
+
+## TASK-0270 自动科研入口的阶段化执行与可恢复推进
+
+| Task ID | Objective | Owner | Status | Level | Required reading and verification |
+| --- | --- | --- | --- | --- | --- |
+| TASK-0270 | 将自动科研入口从仅生成 `prepare/status` 扩展为可暂停、可继续的 `prepare/submit/monitor/collect/analyze` 阶段链，并阻止运行中的任务提前进入回收和分析 | codex | completed | L2_capability_slice | `readiness/TASK-0270.md`; `docs/07_WORKFLOW_DAG_CONTRACT.md`; `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`; `docs/12_VALIDATION_AND_GATE_CONTRACT.md`; campaign orchestration and project MCP focused selectors; touched Ruff/format/compile; repository contracts; `git diff --check` |
+
+- requested_change: 用户无需手写内部 steps；系统在现有 project facade 范围内自动生成完整的阶段化计划，运行中状态返回可继续的 receipt，不向用户暴露内部票据。
+- affected_packages: `chem_compute_campaign`; `tools/mcp`; `chem_compute_ops`。
+- dependency_gate: pass for existing campaign models, project facade, task authority and workbench projection; fail for background worker, shared queue, new workflow engine and claim release.
+- real_compute_impact: current slice has no real compute or remote mutation; source-backed and injected lifecycle validation only.
+- completion_standard: default plan contains five stages; monitor running/queued state returns waiting and resume metadata; downstream collect/analyze are not invoked; explicit plans remain compatible.
+- verification: `readiness/TASK-0270.md`; focused campaign and router tests; touched static checks; repository contracts; `git diff --check`。
+- boundary: this slice does not create an offline daemon, change controlled authorization, choose scientific parameters, qualify results, or promote a capability.
 
 ## TASK-0269 日常模式单输入短 MD 提交准入
 
@@ -305,7 +421,6 @@
 - boundary: this does not promote MD scientific qualification, create a background service, enable arrays/batches, or change claim release.
 - closeout: effective mode is shared by admission/authorization/records; invalid, fractional, zero, boolean and conflicting resource values are rejected before side effects. External durable records are automatic, and failed/uncertain receipts never authorize retry. Existing output collision and duplicate-submission checks retained. Actual energy output has 11 points, but its workbench curve adapter remains a separate follow-up.
 
-
 ## TASK-0268 项目任务权威状态与投影重建
 
 | Task ID | Objective | Owner | Status | Level | Required reading and verification |
@@ -319,28 +434,6 @@
 - completion_standard: every saved daily task event updates one authority record keyed by project identity and task ID; payload contains only redacted status/job/input-hash fields; compare-and-set conflicts are handled without stale overwrite; latest authority state can be read after a new Python process; existing operation responses and detailed event files remain compatible; projection failures remain separate from authority failures.
 - verification: focused durable-state and project-task continuation selectors; Python compile; touched Ruff/format; repository contracts; `git diff --check`.
 - boundary: this slice does not create a background daemon, submit jobs, alter engine scientific defaults, or make the projection authoritative.
-
-
-## TASK-0282 工作台任务归属与稳定刷新
-
-| Task ID | Objective | Owner | Status | Level | Required reading and verification |
-| --- | --- | --- | --- | --- | --- |
-| TASK-0282 | 让侧栏任务筛选图形、结果和结构；明确未归属数据并在增量刷新时保留选择和图形交互 | codex | completed | L2_capability_slice | readiness/TASK-0282.md; TEST-0879; docs/09_DATA_PLATFORM_CONTRACT.md; projection/runtime tests; Node scope tests; browser interaction/screenshots; Ruff/compile/contracts/diff |
-
-- scope: additive task ownership fields and reusable presentation filtering; no task execution, scientific default or qualification change.
-- completion_standard: separate task results do not mix; shared figures filter at point/series level; old unbound data remains accessible; refresh retains valid selections; browser verifies actual page.
-
-## TASK-0272 可扩展科研图能力与离线工作台
-
-| Task ID | Objective | Owner | Status | Level | Required reading and verification |
-| --- | --- | --- | --- | --- | --- |
-| TASK-0272 | 建立可查询科研图能力注册表，并在图形 CDN 不可用时使用原生 SVG 降级展示 | codex | completed | L2_capability_slice | readiness/TASK-0272.md; TEST-0880; TEST-0879; docs/09_DATA_PLATFORM_CONTRACT.md; workbench projection/runtime tests; node syntax; repository contracts; git diff --check |
-
-- requested_change: 去除 figure_type 固定集合对扩展的阻碍；增加误差和数据状态字段；前端离线仍显示基础图形。
-- affected_packages: chem_compute_ops; apps/research_workbench.
-- dependency_gate: pass for current projection and loopback runtime.
-- completion_standard: versioned registry endpoint, extensible projection types, SVG fallback, backward compatibility.
-- boundary: no scientific qualification, claim release, remote mutation, or MCP installation.
 
 ## TASK-0267 真实项目结果自动回接科研工作台
 
@@ -396,111 +489,16 @@
 - boundary: no experimental electrochemistry plots, new data analysis, live projection service, MCP installation/registration, or fabricated scientific interpretation.
 - verification: projection tests `5 passed`; touched Ruff/format, JavaScript syntax and `git diff --check` passed; browser confirmed 6 rendered Plotly figures, SVG export controls, desktop two-column layout, narrow single-column layout, no horizontal overflow, and no console errors.
 
-## TASK-0279 Intel Mac 独立结构渲染兼容
+## TASK-0264 Codex 项目安装接口
 
 | Task ID | Objective | Owner | Status | Level | Required reading and verification |
 | --- | --- | --- | --- | --- | --- |
-| TASK-0279 | 为 Intel Mac 增加明确版本的 OVITO 渲染配置并验证双后端实际出图，保持默认配置与完整性检查 | codex | completed | L2_capability_slice | readiness/TASK-0279.md; TEST-0878; docs/06_ENGINE_PLUGIN_CONTRACT.md; docs/12_VALIDATION_AND_GATE_CONTRACT.md; real render tests; focused production-backend tests; lock/contracts/Ruff/compile/diff |
+| TASK-0264 | 为当前项目提供 Codex 可调用的环境检查、独立副本安装和验证接口；只报告缺失 Python 库，不自动安装外部软件或修改 Codex 配置 | codex | completed | L2_capability_slice | `readiness/TASK-0264.md`; portable installer/interface tests; Ruff/format/compile; `git diff --check` |
 
-- dependency_gate: pass for officially distributed OVITO 3.11.3 Intel Mac wheels, PyVista 0.48.4 and VTK 9.6.2; no custom renderer or scientific engine.
-- scope: explicit alternate renderer profile, profile validation/selection in existing backend, platform dependency markers and development test interpreter portability; existing 3.15.5 profile remains default.
-- completion_standard: actual four-view render, repeatability, camera/coverage and three-parser consensus pass using installed dependencies; actual version appears in profile and audit, mismatched/tampered profiles remain rejected; no MCP registration or scientific qualification promotion.
-
-## TASK-0280 渲染审计保留虚拟环境身份
-
-| Task ID | Objective | Owner | Status | Level | Required reading and verification |
-| --- | --- | --- | --- | --- | --- |
-| TASK-0280 | 修复渲染审计解析 Python 软链接后丢失虚拟环境，以及不同环境共享基础 Python 时被混同的问题 | codex | completed | L2_capability_slice | readiness/TASK-0280.md; TEST-0877; existing runtime audit contract; interpreter identity regression; actual render and tamper tests; Ruff/compile/contracts/diff |
-
-- scope: preserve executable launch path and compare environment-specific interpreter identity; existing exact package and source validation retained.
-- completion_standard: manifest retains venv executable location; same base executable in different venvs is rejected before package probing; actual consensus/tamper validation no longer drops the configured environment.
-
-## TASK-0278 VASP 旧夹具跨平台修复
-
-| Task ID | Objective | Owner | Status | Level | Required reading and verification |
-| --- | --- | --- | --- | --- | --- |
-| TASK-0278 | 修复提交与产品证据测试中 Windows 专用路径及遗漏的现行材料证据字段 | codex | completed | L1_repair | affected VASP tests and current source validators; focused pytest; Ruff/format/compile/diff; TASK_LOG closeout |
-
-- scope: existing test fixtures only; no product contract, authorization check or scientific default relaxed.
-- completion_standard: submission service, product evidence and NEB continuation tests exercise their intended branches on POSIX and Windows using existing safe tmp_path roots and current evidence contracts.
-
-## TASK-0277 跨平台科学依赖安装兼容
-
-| Task ID | Objective | Owner | Status | Level | Required reading and verification |
-| --- | --- | --- | --- | --- | --- |
-| TASK-0277 | 修复 Intel Mac 结构依赖不可解析与晶体搜索缺少兼容运行库，同步便携锁定清单并验证实际科学库行为 | codex | completed | L2_capability_slice | readiness/TASK-0277.md; TEST-0876; docs/18_CODE_STYLE_AND_DEPENDENCY_POLICY.md; docs/23_OPEN_SOURCE_REUSE_POLICY.md; core/vasp package AGENTS.md; optional structure/search smoke; uv lock --check; portable manifest consistency; contracts/diff |
-
-- scope: dependency metadata, reproducible workspace/portable locks, developer dependencies and installation guidance; no production source or method-default change.
-- dependency_gate: pass for upstream PyPI distributions, existing lazy scientific adapters and uv workspace; no new engine or service.
-- completion_standard: Intel Mac selects a verified RDKit distribution without changing the existing range on other platforms; search extra includes the runtime needed by PyXtal; portable input declarations match package metadata; structure/search behavior passes with installed libraries; no local Chem MCP installation or registration.
-- boundary: platform resolution is not cross-platform scientific qualification; optional scientific stacks remain separate where incompatible.
-
-## TASK-0276 独立材料分支在等待时继续推进
-
-| Task ID | Objective | Owner | Status | Level | Required reading and verification |
-| --- | --- | --- | --- | --- | --- |
-| TASK-0276 | 首个材料运行时继续推进独立分支，并持久保存和续接多个等待节点 | codex | completed | L2_capability_slice | readiness/TASK-0276.md; TEST-0875; docs/07_WORKFLOW_DAG_CONTRACT.md; campaign/research-entry regression; Ruff/compile/contracts/diff |
-
-- scope: existing internal dependency graph and project-tool facade; additive waiting_stages receipt field.
-- acceptance: independent material branches all reach monitoring; only completed branches collect/analyze; fresh-store continuation does not repeat submissions or completed analysis.
-- boundary: existing operation budgets/authorization unchanged; no scheduler, thread pool, remote execution or scientific default.
-
-## TASK-0274 研究入口持久续接与防重复推进
-
-| Task ID | Objective | Owner | Status | Level | Required reading and verification |
-| --- | --- | --- | --- | --- | --- |
-| TASK-0274 | 修复计划/回执身份漂移、静默保存失败、重复预览丢进度与并发继续重放 | codex | completed | L2_capability_slice | readiness/TASK-0274.md; TEST-0873; docs/09_DATA_PLATFORM_CONTRACT.md; focused campaign/ops/router tests; Ruff/compile/contracts/diff |
-
-- scope: existing campaign orchestration, project-local derived plan store, source-backed MCP entrypoints; no scientific defaults, dependency installation, remote writes or production promotion.
-- acceptance: saved plan identity survives generated steps and fresh-instance continuation; persistence errors visible before dispatch; previews preserve receipts; stale/terminal/concurrent continue cannot replay execution; symlink parents refused.
-
-## TASK-0273 科研路线预览与任务族扩展
-
-| Task ID | Objective | Owner | Status | Level | Required reading and verification |
-| --- | --- | --- | --- | --- | --- |
-| TASK-0273 | 将现有研究决策 route spec 接入自动科研入口，扩展常见计算任务族识别，并对尚未接通执行器的路线明确返回边界 | codex | completed | L2_capability_slice | readiness/TASK-0273.md; TEST-0873; docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md; research decision and autonomous orchestration tests; touched Ruff/compile; repository contracts; git diff --check |
-
-- requested_change: 计划返回路线候选、模型假设、方法/参数主题、所需工具、预期产物和执行可用性；新增电子结构、声子、弹性、AIMD、光谱、TS/IRC、覆盖度、溶剂/界面和带电缺陷任务族的保守识别。
-- affected_packages: `chem_compute_campaign`; source-backed campaign/router tests.
-- dependency_gate: pass for existing question classifier and route specs; fail for final method/parameter decisions, production engine qualification, claim release and real compute.
-- completion_standard: old explicit steps remain compatible; new route candidates are persisted; unsupported execution families never become generic submit steps.
-- boundary: no background worker, scheduler, new workflow engine, MCP installation or real compute.
-
-## TASK-0271 科研问题入口与可恢复计划
-
-| Task ID | Objective | Owner | Status | Level | Required reading and verification |
-| --- | --- | --- | --- | --- | --- |
-| TASK-0271 | 让用户只提供科研问题、表征信息和可用资源时生成可审查计划，保存稳定计划并提供可继续入口 | codex | completed | L2_capability_slice | readiness/TASK-0271.md; TEST-0873; docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md; campaign orchestration and project MCP focused selectors; touched Ruff/compile; repository contracts; git diff --check |
-
-- requested_change: 取消用户手写内部 steps 的要求；结构化表征线索；允许无 materials 的计划预览；对模糊问题返回可补充信息；保存可恢复计划。
-- affected_packages: chem_compute_campaign; tools/mcp; chem_compute_ops.
-- dependency_gate: pass for existing project facade and task authority; fail for background worker, new scheduler, scientific claim release, and real remote mutation.
-- completion_standard: generated plan, structured information-needed response, stable persisted plan metadata, continuation compatibility, and preserved explicit-step behavior.
-- boundary: no background service, no change to controlled authorization, no scientific qualification or claim release.
-
-## TASK-0270 自动科研入口的阶段化执行与可恢复推进
-
-| Task ID | Objective | Owner | Status | Level | Required reading and verification |
-| --- | --- | --- | --- | --- | --- |
-| TASK-0270 | 将自动科研入口从仅生成 `prepare/status` 扩展为可暂停、可继续的 `prepare/submit/monitor/collect/analyze` 阶段链，并阻止运行中的任务提前进入回收和分析 | codex | completed | L2_capability_slice | `readiness/TASK-0270.md`; `docs/07_WORKFLOW_DAG_CONTRACT.md`; `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`; `docs/12_VALIDATION_AND_GATE_CONTRACT.md`; campaign orchestration and project MCP focused selectors; touched Ruff/format/compile; repository contracts; `git diff --check` |
-
-- requested_change: 用户无需手写内部 steps；系统在现有 project facade 范围内自动生成完整的阶段化计划，运行中状态返回可继续的 receipt，不向用户暴露内部票据。
-- affected_packages: `chem_compute_campaign`; `tools/mcp`; `chem_compute_ops`。
-- dependency_gate: pass for existing campaign models, project facade, task authority and workbench projection; fail for background worker, shared queue, new workflow engine and claim release.
-- real_compute_impact: current slice has no real compute or remote mutation; source-backed and injected lifecycle validation only.
-- completion_standard: default plan contains five stages; monitor running/queued state returns waiting and resume metadata; downstream collect/analyze are not invoked; explicit plans remain compatible.
-- verification: `readiness/TASK-0270.md`; focused campaign and router tests; touched static checks; repository contracts; `git diff --check`。
-- boundary: this slice does not create an offline daemon, change controlled authorization, choose scientific parameters, qualify results, or promote a capability.
-
-## TASK-0275 协调者失效与监控回归修复
-
-| Task ID | Objective | Owner | Status | Level | Required reading and verification |
-| --- | --- | --- | --- | --- | --- |
-| TASK-0275 | 修复数据库领导者过期后仍可自认有效及过期心跳复活，校正监控测试并使用实际采样吞吐量 | codex | completed | L2_capability_slice | readiness/TASK-0275.md; TEST-0874; docs/14_REAL_COMPUTE_AUTHORIZATION.md; focused campaign monitoring/distributed tests; isolated PostgreSQL smoke; Ruff/compile/diff |
-
-- scope: existing campaign coordination and monitoring; external temporary database only, no user jobs or existing database mutations.
-- acceptance: expired/stolen/old-generation leader cannot authorize work or renew; database error clears cached leadership; actual interval/count throughput; current-contract monitoring fixtures pass.
-- boundary: no distributed worker promotion, scheduler submission, scientific defaults, MCP installation or global configuration changes.
+- requested_change: Codex 可以用一个稳定入口检查目标电脑、安装本仓库运行副本、得到缺失 Python 依赖提示和机器可读结果；集群软件与科研依赖只作为提示。
+- boundary: 不注册本机 MCP、不写全局 Codex 配置、不安装 VASP/Gaussian/Slurm/MPI/MD/ML，不执行真实计算。
+- implementation: `tools/codex_install.py` provides `check`, `install`, and `verify`; it reuses the existing portable snapshot installer and returns versioned JSON payloads.
+- verification: TEST-0884; current isolated interface regressions and real read-only check; Ruff/format/compile/diff. No actual project installation or MCP registration on this development Mac; Windows/Linux deployment requires target-system verification.
 
 ## TASK-0263 科研工作台期刊式图形投影
 

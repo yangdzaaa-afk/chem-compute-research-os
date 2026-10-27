@@ -1,10 +1,10 @@
 # Capability Registry
+## 工作台结果身份漂移过期边界 / TASK-0322 / 2026-10-27
 
-## 项目内科研计划发现 / TASK-0321 / 2026-10-27
+`capability.ops.workbench_result_currentness` 现在对同一 `calculation_id` 的 `input_identity` / `analysis_input_identity` 漂移 fail-closed：保留固定 stale 原因、工作台警告、历史版本和报告可读边界；无新身份的状态刷新或 authority rebuild 不会清掉过期标记，明确重新绑定当前身份的新分析可恢复。能力保持 `candidate`，不推断科学等价性、不自动重算、不改变调度或 claim release。
 
-`capability.campaign.research_entry_status_explanation` 增加受限恢复发现边界：项目本地 `ResearchPlanStore` 可按稳定字段列出安全摘要并筛选状态，等待计划带回已有 `resume_token` 供调用方显式选择继续；损坏记录只返回固定跳过计数。新增 `chem_compute_research_list_plans` 是只读路由，不调用项目工具、不确认调度、不重放步骤、不提高资格。
+TEST-0923 通过 69 项 ops/core/report 聚焦回归及 Ruff/format/compile/仓库契约/diff 检查。真实文件身份、跨机器数据版本服务、多用户权威和科学资格仍未验证。
 
-TEST-0923 通过相关存储/路由回归与静态检查。能力保持 `candidate`；跨项目索引、后台自治、真实调度对账、执行接管、科学资格、claim release 和生产晋升仍需独立证据。
 
 ## 跨进程任务失败解释恢复 / TASK-0320 / 2026-10-27
 
@@ -208,19 +208,29 @@ Status: `integration_validated`; promotion level: `candidate`。TEST-0883 包含
 
 Status: `integration_validated`; promotion level: `candidate`。TEST-0882 包含当前源码项目入口的真实 GROMACS 2022.2 / Slurm 作业 43750、回收/能量分析、实际资源读回和重提拒绝。只证明这一受限使用链；不证明长程采样、统计收敛、通用 MD 系统建模、其他后端或科学资格。该任务未扩展展示能力；后续 TASK-0283 / TEST-0883 已单独验证真实能量 XVG 的工作台曲线链。
 
-
 ## 日常任务本地状态恢复 / TASK-0268 / 2026-10-26
 
 日常任务将安全状态写入既有 SQLite，并以已提交状态选择详细恢复事件。新事件绑定字节哈希，同任务通过已有文件锁串行；旧事件无法覆盖新状态，失败提交不会成为最新记录。复用已有项目证据隔离，重建保留历史图、结构和结果并提示未重新解析。旧格式兼容读取，下次写入升级绑定。
 
 Status: `integration_validated`; promotion level: `candidate`; closure: `L3 fixture_replay_validated`。TEST-0881 验证真实本地文件/数据库与独立进程，但使用合成任务。该边界不保证远端调度事实已对账、不替代资源许可、不建立共享生产高可用，不晋升科学结果。工作台仍为派生视图。
 
-
 ## 工作台任务范围与稳定刷新 / TASK-0282 / 2026-10-26
 
 任务选择共同筛选科研图、结果和结构，兼容历史未归属数据；项目适配器按稳定任务身份分开绝对能量观察。局部结果更新保留当前任务、展开项、图形交互和未变结构视角，断连明确标记保留数据已过期。基础 SVG 支持分类轴对齐、缺失点留空和断线。
 
 Status: `integration_validated`; promotion level: `candidate`; closure: `L3 fixture_replay_validated`。TEST-0879 包含实际临时服务和合成数据的浏览器点击/截图及源码测试。它只证明展示行为；不证明跨任务科学可比性、实时调度状态正确、真实专用曲线已接通、离线 Plotly 交互、科研结论或生产部署。
+
+## 日常自动化使用边界 / TASK-0259--0261 / 2026-10-21
+
+源码日常入口现支持同许可/运行环境的独立目录原生 Slurm 数组、有期限的会话外阶段推进，以及固定晶胞普通自旋方法的 WAVECAR/CHGCAR 电子续算。TEST-0867 的隔离集群实算覆盖数组、后台 static → frequency 提交、三种电子检查点读取和收敛，以及丢失回执后的精确子项对账。工作进程依赖宿主机开机联网和有效项目许可，不是远端系统服务。SOC、非共线、DFT+U、meta-GGA、变晶胞专用续算不在该路径内。零频工程模型未通过热化学验收；这些证据只扩展工程使用边界，不更改任何科学能力的晋升级别或历史晋升要求。
+
+## Unified Research Entry / TASK-0270, TASK-0271, TASK-0273, TASK-0274, TASK-0276 / 2026-10-26
+
+`capability.campaign.autonomous_project_tool_orchestration` 接收科研问题、表征、材料和明确资源范围，复用已有项目工具生成准备、提交、监控、收回与分析链。新增路线候选、假设、方法/参数主题与预期产物；电子结构、声子、弹性等未接通执行器的任务族仅预览，多主题不执行半个需求，不自动填充科学参数。
+
+入口使用稳定逻辑计划 ID 和项目本地派生记录；先保存进行中标记，再调用工具；同计划加锁、当前等待令牌轮换、终态/错身份/保存失败/已脱敏上下文拒绝重放。只读继续和重复执行不再调用工具。进程中断或最终回执保存失败需要先对账；该入口在活动调用内按依赖推进独立材料分支，持久保存全部等待节点，先完成的分支先收回/分析，汇总等齐前置；不构成后台调度器。
+
+Status: `fixture_validated`; promotion level: `candidate`; closure: `L2 contract_validated`。TEST-0873 与 TEST-0875 是真实本地文件和注入项目调用证据，未执行集群作业；没有晋升科学能力、自动方法决策、引擎就绪、论文结论或生产可用性声明。外部任务权威和操作授权继续由已有机制负责。
 
 ## Research Workbench Projection Runtime / TASK-0266 / 2026-10-25
 
@@ -263,18 +273,6 @@ draws basic line/bar and free-energy figures with native SVG. Status:
 `L3 fixture_replay_validated`. The fallback is a presentation renderer only;
 it does not calculate uncertainty, qualify results, provide interactive Plotly
 controls, or establish a production visualization service.
-
-## 日常自动化使用边界 / TASK-0259--0261 / 2026-10-21
-
-源码日常入口现支持同许可/运行环境的独立目录原生 Slurm 数组、有期限的会话外阶段推进，以及固定晶胞普通自旋方法的 WAVECAR/CHGCAR 电子续算。TEST-0867 的隔离集群实算覆盖数组、后台 static → frequency 提交、三种电子检查点读取和收敛，以及丢失回执后的精确子项对账。工作进程依赖宿主机开机联网和有效项目许可，不是远端系统服务。SOC、非共线、DFT+U、meta-GGA、变晶胞专用续算不在该路径内。零频工程模型未通过热化学验收；这些证据只扩展工程使用边界，不更改任何科学能力的晋升级别或历史晋升要求。
-
-## Unified Research Entry / TASK-0270, TASK-0271, TASK-0273, TASK-0274, TASK-0276 / 2026-10-26
-
-`capability.campaign.autonomous_project_tool_orchestration` 接收科研问题、表征、材料和明确资源范围，复用已有项目工具生成准备、提交、监控、收回与分析链。新增路线候选、假设、方法/参数主题与预期产物；电子结构、声子、弹性等未接通执行器的任务族仅预览，多主题不执行半个需求，不自动填充科学参数。
-
-入口使用稳定逻辑计划 ID 和项目本地派生记录；先保存进行中标记，再调用工具；同计划加锁、当前等待令牌轮换、终态/错身份/保存失败/已脱敏上下文拒绝重放。只读继续和重复执行不再调用工具。进程中断或最终回执保存失败需要先对账；该入口在活动调用内按依赖推进独立材料分支，持久保存全部等待节点，先完成的分支先收回/分析，汇总等齐前置；不构成后台调度器。
-
-Status: `fixture_validated`; promotion level: `candidate`; closure: `L2 contract_validated`。TEST-0873 与 TEST-0875 是真实本地文件和注入项目调用证据，未执行集群作业；没有晋升科学能力、自动方法决策、引擎就绪、论文结论或生产可用性声明。外部任务权威和操作授权继续由已有机制负责。
 
 ## Daily-use Boundary / TASK-0246 / 2026-10-16
 
