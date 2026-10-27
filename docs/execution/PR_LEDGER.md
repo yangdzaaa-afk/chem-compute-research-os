@@ -1,4 +1,10 @@
 # PR Ledger
+## INIT-0431 / TASK-0323 / 2026-10-27
+
+| id | scope | validation | limits |
+|---|---|---|---|
+| INIT-0431 | campaign checkpoint 列表与恢复共享 envelope、SHA-256、payload 和 checkpoint 文件身份校验；损坏文件 fail-closed，不再作为可用 checkpoint 展示 | TEST-0924：fault recovery 聚焦测试 **13 passed**；Ruff/format/compile、仓库契约和 `git diff --check` 通过 | 仅本地外部 evidence-root 文件完整性；不执行恢复/重试/调度/远端动作，不证明共享存储备份、跨机器一致性、科学资格或生产晋升；`.chem-compute/` 不入提交 |
+
 ## INIT-0430 / TASK-0322 / 2026-10-27
 
 | id | scope | validation | limits |

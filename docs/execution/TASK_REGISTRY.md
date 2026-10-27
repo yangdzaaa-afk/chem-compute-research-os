@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0323 campaign checkpoint 列表读取必须校验完整性
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0323 | 外部 campaign checkpoint 列表读取复用恢复路径的 envelope、SHA-256、内容和文件名身份校验；发现损坏或身份漂移时 fail-closed，不把不可恢复文件列为可用 checkpoint | codex | completed | L1_repair | readiness/TASK-0323.md; fault recovery/checkpoint contracts; source-backed tamper, invalid-envelope, identity-mismatch and healthy-list regressions, focused campaign tests, Ruff/format/compile, repository contracts and diff check; no compute, remote write, scheduler action, scientific-default or claim-release change |
+
 ## TASK-0322 结果身份漂移触发工作台过期标记
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

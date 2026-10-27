@@ -1,4 +1,10 @@
 # Capability Registry
+## campaign checkpoint 持久文件完整性 / TASK-0323 / 2026-10-27
+
+`capability.campaign.fault_recovery_checkpoint_integrity` 现在让 checkpoint 列表与恢复共享 fail-closed 读取边界：校验文件类型/大小、JSON envelope、`payload`/`sha256`、SHA-256 内容、`CampaignCheckpoint` 模型和 checkpoint ID 与哈希文件名映射。损坏或身份漂移的 checkpoint 不会被列为可用恢复对象。
+
+TEST-0924 通过 13 项 fault recovery 聚焦回归及 Ruff/format/compile/仓库契约/diff 检查。能力保持 `candidate`；共享存储、备份恢复、跨机器一致性、恢复执行和科学资格仍未验证。
+
 ## 工作台结果身份漂移过期边界 / TASK-0322 / 2026-10-27
 
 `capability.ops.workbench_result_currentness` 现在对同一 `calculation_id` 的 `input_identity` / `analysis_input_identity` 漂移 fail-closed：保留固定 stale 原因、工作台警告、历史版本和报告可读边界；无新身份的状态刷新或 authority rebuild 不会清掉过期标记，明确重新绑定当前身份的新分析可恢复。能力保持 `candidate`，不推断科学等价性、不自动重算、不改变调度或 claim release。

@@ -1,4 +1,10 @@
 # Task Log
+## TASK-0323 / INIT-0431 / 2026-10-27 — campaign checkpoint 列表读取完整性校验
+
+- 修复外部 checkpoint 列表读取绕过完整性校验的问题。列表和恢复现在复用同一安全读取 helper，检查文件类型/大小、JSON envelope、`payload`/`sha256` 类型与格式、内容哈希、`CampaignCheckpoint` 解析以及 checkpoint ID 与文件名映射；任一损坏或身份漂移都 fail-closed 并返回固定 `ValueError` 原因。
+- RED/GREEN：健康 checkpoint 列表、payload 篡改、缺失 envelope 字段和 checkpoint identity/file mapping 漂移回归加入；fault recovery 聚焦测试 **13 passed**。Ruff、format、Python compile、仓库契约和 `git diff --check` 通过。
+- 本批只修复本地外部 evidence root 的持久文件读取边界；不执行恢复、重试、调度接管、远端动作、真实计算或科学资格判断；`.chem-compute/` 用户数据保持未触碰。能力仍保持 candidate。
+
 ## TASK-0322 / INIT-0430 / 2026-10-27 — 结果身份漂移触发工作台过期标记
 
 - 同一 `calculation_id` 下，若新的分析绑定的 `input_identity` 或 `analysis_input_identity` 与当前活动结果不同，工作台现在保留固定过期原因和 `workbench_result_identity_changed` 警告；历史图/结果继续保留供复核。

@@ -1,4 +1,10 @@
 # Production Gap Ledger
+## TASK-0323 campaign checkpoint 列表可能展示损坏文件 / 2026-10-27
+
+已关闭受限持久读取断点：`list_checkpoints()` 现在复用恢复路径的 envelope、SHA-256、payload 模型和 checkpoint ID/文件名映射校验；篡改、缺失字段、坏 payload 或身份漂移均 fail-closed，不会进入可用 checkpoint 列表。TEST-0924 通过 13 项 fault recovery 回归及静态/契约检查。
+
+仍开放：共享生产存储与备份、跨机器/多用户权威、原子替换和灾备恢复、调度接管/自动恢复、科学资格、claim release 和生产晋升；本批不执行恢复、重试、远端动作或真实计算。
+
 ## TASK-0322 同一计算身份的来源漂移仍可能显示旧图 / 2026-10-27
 
 已关闭受限工作台断点：输入或分析输入摘要身份变化会标为 stale 并保留固定复核原因；状态刷新和跨进程 authority rebuild 保留标记；新分析明确绑定当前身份后可恢复，历史版本不会重复触发。TEST-0923 通过 69 项相关回归及静态/契约检查。

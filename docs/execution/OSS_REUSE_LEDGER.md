@@ -1,4 +1,10 @@
 # OSS Reuse Ledger
+## OSS-0323 / TASK-0323 / 2026-10-27
+
+- 开源复用检查：检索 `durable checkpoint envelope hash validation`, `tamper evident checkpoint listing`, `Pydantic checkpoint integrity`，并对比现有 `FaultRecoveryManager.restore_from_checkpoint()`、`CampaignCheckpoint` 和 `write_new_text`；问题是列表读取绕过已有内部完整性边界，不需要新的恢复框架、对象存储或签名库。
+- 选择复用现有 checkpoint 文件命名哈希、标准库 `hashlib`/`json`、Pydantic `ValidationError` 和同一内部读取 helper；不采用新的数据库、DVC/LakeFS、工作流引擎或外部加密依赖，因为本任务只修复本地持久文件读取一致性。无 legacy 代码复用、上游源码复制、新依赖或许可变化。
+- 验证：TEST-0924 的健康/篡改/envelope/身份回归、Ruff/format/compile、仓库契约和 diff check。剩余风险为共享存储、备份、跨机器一致性和可信时间/签名根仍需独立任务。
+
 ## OSS-0322 / TASK-0322 / 2026-10-27
 
 - 开源复用检查：检索 `content addressed identity drift stale projection`, `Pydantic versioned model merge`, `DVC data version stale detection`，并对比现有 `_portable_file_identity`、Pydantic 工作台模型、`_merge_raw_results` 历史版本合并和 local authority rebuild。

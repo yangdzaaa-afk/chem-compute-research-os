@@ -24,7 +24,7 @@ from chem_compute_core.queue_consumer import (
     QueueTaskRecord,
 )
 from chem_compute_core.runner_dispatcher import RunnerDispatcherPort
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from chem_compute_campaign.campaign_queue_orchestrator import (
     CampaignQueueBinding,
@@ -235,19 +235,53 @@ class FaultRecoveryManager:
             path = self._checkpoint_root / (
                 hashlib.sha256(checkpoint_id.encode()).hexdigest() + ".json"
             )
-            if path.is_symlink() or path.stat().st_size > 10_000_000:
-                raise ValueError("checkpoint_file_invalid")
-            envelope = json.loads(path.read_text(encoding="utf-8"))
-            payload = envelope["payload"]
-            if hashlib.sha256(payload.encode()).hexdigest() != envelope["sha256"]:
-                raise ValueError("checkpoint_hash_mismatch")
-            checkpoint = CampaignCheckpoint.model_validate_json(payload)
-            if checkpoint.checkpoint_id != checkpoint_id:
-                raise ValueError("checkpoint_identity_mismatch")
-            self._checkpoints[checkpoint_id] = checkpoint
+            if path.exists():
+                checkpoint = self._read_checkpoint_file(path, checkpoint_id=checkpoint_id)
+                self._checkpoints[checkpoint_id] = checkpoint
         if checkpoint is None:
             raise ValueError(f"Checkpoint {checkpoint_id} not found")
         # Restore durable context only. Queue/scheduler current states stay authoritative.
+        return checkpoint
+
+    @staticmethod
+    def _read_checkpoint_file(
+        path: Path,
+        *,
+        checkpoint_id: str | None = None,
+    ) -> CampaignCheckpoint:
+        """Read and validate one durable checkpoint before exposing it."""
+        try:
+            if path.is_symlink() or path.stat().st_size > 10_000_000:
+                raise ValueError("checkpoint_file_invalid")
+        except OSError as exc:
+            raise ValueError("checkpoint_file_invalid") from exc
+        try:
+            envelope = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError, TypeError) as exc:
+            raise ValueError("checkpoint_envelope_invalid") from exc
+
+        if not isinstance(envelope, dict):
+            raise ValueError("checkpoint_envelope_invalid")
+        payload = envelope.get("payload")
+        digest = envelope.get("sha256")
+        if (
+            not isinstance(payload, str)
+            or not isinstance(digest, str)
+            or len(digest) != 64
+            or any(character not in "0123456789abcdef" for character in digest)
+        ):
+            raise ValueError("checkpoint_envelope_invalid")
+        if hashlib.sha256(payload.encode()).hexdigest() != digest:
+            raise ValueError("checkpoint_hash_mismatch")
+        try:
+            checkpoint = CampaignCheckpoint.model_validate_json(payload)
+        except (ValidationError, ValueError, TypeError) as exc:
+            raise ValueError("checkpoint_payload_invalid") from exc
+        if checkpoint_id is not None and checkpoint.checkpoint_id != checkpoint_id:
+            raise ValueError("checkpoint_identity_mismatch")
+        expected_name = hashlib.sha256(checkpoint.checkpoint_id.encode()).hexdigest() + ".json"
+        if path.name != expected_name:
+            raise ValueError("checkpoint_identity_mismatch")
         return checkpoint
 
     def list_checkpoints(
@@ -268,11 +302,8 @@ class FaultRecoveryManager:
             if len(files) > 1000:
                 raise ValueError("checkpoint_list_limit_exceeded")
             for path in files:
-                if path.is_symlink() or path.stat().st_size > 10_000_000:
-                    raise ValueError("checkpoint_file_invalid")
-                envelope = json.loads(path.read_text(encoding="utf-8"))
-                checkpoint = CampaignCheckpoint.model_validate_json(envelope["payload"])
-                self.restore_from_checkpoint(checkpoint_id=checkpoint.checkpoint_id)
+                checkpoint = self._read_checkpoint_file(path)
+                self._checkpoints[checkpoint.checkpoint_id] = checkpoint
         checkpoints = list(self._checkpoints.values())
 
         if campaign_id is not None:

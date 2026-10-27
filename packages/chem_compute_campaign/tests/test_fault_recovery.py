@@ -317,6 +317,7 @@ def test_durable_checkpoint_survives_restart_and_rejects_tamper(tmp_path, monkey
         queue_consumer=queue, runner_dispatcher=dispatcher, checkpoint_root=root
     )
     assert restarted.restore_from_checkpoint(checkpoint_id=checkpoint.checkpoint_id) == checkpoint
+    assert restarted.list_checkpoints() == (checkpoint,)
     path = next(root.glob("*.json"))
     envelope = json.loads(path.read_text())
     envelope["payload"] = envelope["payload"].replace("completed", "failed")
@@ -326,6 +327,58 @@ def test_durable_checkpoint_survives_restart_and_rejects_tamper(tmp_path, monkey
     )
     with pytest.raises(ValueError, match="checkpoint_hash_mismatch"):
         fresh.restore_from_checkpoint(checkpoint_id=checkpoint.checkpoint_id)
+    with pytest.raises(ValueError, match="checkpoint_hash_mismatch"):
+        fresh.list_checkpoints()
+
+
+def test_durable_checkpoint_list_rejects_invalid_envelope_and_identity(tmp_path, monkeypatch):
+    import hashlib
+    import json
+
+    monkeypatch.setenv("CHEM_COMPUTE_EVIDENCE_ROOT", str(tmp_path))
+    root = tmp_path / "checkpoints"
+    queue = InMemoryQueueConsumer()
+    dispatcher = InMemoryRunnerDispatcher()
+    manager = FaultRecoveryManager(
+        queue_consumer=queue, runner_dispatcher=dispatcher, checkpoint_root=root
+    )
+    node = CampaignDagScheduledNode(
+        node_id="one",
+        engine_family="vasp",
+        owner_package="chem_compute_vasp",
+        node_type="single_point",
+        task_ref_id="one",
+        task_ref_type="vasp.single_point",
+        state=CampaignDagNodeState.COMPLETED,
+    )
+    schedule = CampaignDagSchedule(
+        schedule_id="schedule",
+        graph_id="graph",
+        nodes=(node,),
+        execution_order=("one",),
+        status=CampaignDagScheduleStatus.COMPLETED,
+    )
+    manager.create_checkpoint(campaign_id="campaign", schedule=schedule)
+    path = next(root.glob("*.json"))
+    envelope = json.loads(path.read_text())
+
+    path.write_text(json.dumps({"payload": envelope["payload"]}))
+    with pytest.raises(ValueError, match="checkpoint_envelope_invalid"):
+        manager.list_checkpoints()
+
+    payload = json.loads(envelope["payload"])
+    payload["checkpoint_id"] = "checkpoint.other"
+    changed_payload = json.dumps(payload, separators=(",", ":"))
+    path.write_text(
+        json.dumps(
+            {
+                "payload": changed_payload,
+                "sha256": hashlib.sha256(changed_payload.encode()).hexdigest(),
+            }
+        )
+    )
+    with pytest.raises(ValueError, match="checkpoint_identity_mismatch"):
+        manager.list_checkpoints()
 
 
 def test_stale_runner_heartbeat_cleanup_is_idempotent_and_revived():

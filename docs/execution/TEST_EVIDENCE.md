@@ -1,4 +1,11 @@
 # Test Evidence
+## TEST-0924 / TASK-0323 / 2026-10-27
+
+- RED：`list_checkpoints()` 原先直接解析外部 `payload`，可绕过恢复路径的 `sha256`、envelope 类型和文件身份检查。
+- GREEN：`tools/run_focused_tests.py packages/chem_compute_campaign/tests/test_fault_recovery.py -q`：**13 passed in 2.47s**；覆盖健康列表、payload 篡改的哈希拒绝、缺失 envelope 字段拒绝，以及 checkpoint ID/文件名映射漂移拒绝。
+- 静态验证：Ruff check、Ruff format check、Python compile、`tools/verify_repo_contracts.py` 和 `git diff --check` 通过。
+- 限制：只验证源码临时目录中的本地持久文件边界；无真实计算、远端写入、调度操作、恢复执行、共享存储/备份验证、科学资格、claim release 或生产晋升。
+
 ## TEST-0923 / TASK-0322 / 2026-10-27
 
 - RED：补充回归前，`rebuild_project_projection_from_authority` 会把已有身份漂移 stale 投影无条件重置为 `live`；一次漂移后的历史版本也可能在后续同身份分析中持续触发漂移。
