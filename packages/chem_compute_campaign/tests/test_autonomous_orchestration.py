@@ -80,6 +80,32 @@ def test_replan_recovers_route_for_legacy_plan_without_raw_question() -> None:
     assert all(step.arguments["execute"] is False for step in child.steps)
 
 
+def test_replan_preserves_parent_characterization_observations() -> None:
+    parent = build_autonomous_research_plan(
+        AutonomousResearchRequest(
+            research_question="Calculate adsorption energy on a Cu surface",
+            characterization={"xps": "Cu 2p signal", "particle_size": {"value": 5.2, "unit": "nm"}},
+            available_resources={"cluster": "test-cluster"},
+        )
+    )
+    assert parent.observations
+
+    child = replan_autonomous_research(
+        parent,
+        [
+            {
+                "request_id": "clarification.materials_or_structure_source",
+                "value": ["structures/cu.vasp"],
+            }
+        ],
+    )
+
+    assert child.observations == parent.observations
+    assert [item.source for item in child.observations] == [
+        item.source for item in parent.observations
+    ]
+
+
 @pytest.mark.parametrize(
     ("answers", "message"),
     [

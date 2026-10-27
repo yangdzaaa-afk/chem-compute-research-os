@@ -1,4 +1,10 @@
 # Capability Registry
+## 自治科研计划重规划保留表征观察 / TASK-0339 / 2026-10-27
+
+`capability.campaign.autonomous_project_tool_orchestration` 现在在澄清答案驱动的父子计划重规划中保留父计划已有的来源标记 `ScientificObservation`；子计划使用深拷贝避免与父计划共享可变列表。材料答案仍只进入 `materials`，其他答案仍是规划上下文，重规划不执行项目工具、不发 `resume_token`、不创建科学决策或授权。
+
+TEST-0940 通过 campaign 自治编排 **70 项**、MCP 重规划/信息响应/路线预览 **4 项**，并通过 Ruff/format/compile、仓库契约和 `git diff --check`。能力保持 `candidate` / `engineering_validation_only`；正式科研决策、TaskGraph、后台调度、科学资格、claim release 和生产晋升仍未验证。
+
 ## 自治科研计划澄清答案路线保持 / TASK-0338 / 2026-10-27
 
 自治科研计划现在保存 caller-supplied `research_question`，澄清答案重新规划优先复用父计划原始问题，因此材料/结构来源答案可以恢复父计划的 `research_task_kind` 和已有只读 executable route，而不会把内部 `normalized_question` 再次当作用户问题解析为 `ambiguous`。旧计划缺少该字段时仅按已保存路线使用受限兼容模板。材料答案仍只进入 `materials`，其他答案仍是规划上下文；父计划不可变，重规划不执行项目工具、不发 `resume_token`、不创建科学决策或授权。

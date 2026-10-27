@@ -525,6 +525,9 @@ def replan_autonomous_research(
             "parent_plan_id": parent.plan_id,
             "replan_source": "clarification_answers",
             "clarification_answer_digest": answer_digest,
+            # Preserve the parent's source-labelled characterization facts while
+            # keeping clarification answers out of scientific decision objects.
+            "observations": deepcopy(parent.observations),
         }
     )
 

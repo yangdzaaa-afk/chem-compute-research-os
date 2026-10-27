@@ -1,4 +1,12 @@
 # Test Evidence
+## TEST-0940 / TASK-0339 / 2026-10-27
+
+- RED：带 `characterization` 的父计划包含来源标记表征观察，但澄清答案重规划后子计划 `observations=[]`；MCP 路径同样无法在持久化子计划中保留这些观察。
+- GREEN：子计划重规划现在深拷贝父计划 `observations`，保持 `ScientificObservation` 的 ID、来源、值和单位；父计划仍不可变，材料答案仍只进入 `materials`，工具调用数仍为零。
+- 聚焦验证：`tools/run_focused_tests.py --no-install packages/chem_compute_campaign/tests/test_autonomous_orchestration.py -q`：**70 passed**；`packages/chem_compute_core/tests/test_project_mcp_router.py -k 'research_replan or research_route_preview or research_information_response' -q`：**4 passed, 192 deselected**。
+- 静态验证：触及 Python 文件 Ruff check、Ruff format check、Python compile、`tools/verify_repo_contracts.py`（`[OK] repository contracts verified`）和 `git diff --check` 通过。
+- 限制：只证明当前源码和临时 project root 的观察上下文连续性；不证明正式科研决策、TaskGraph、方法/模型/参数、授权/调度/计算、科学资格、claim release 或生产晋升。无远端写入、MCP 安装/同步或 `.chem-compute/` 操作。
+
 ## TEST-0939 / TASK-0338 / 2026-10-27
 
 - RED：原始问题未保存，材料来源答案重新规划把 `surface_adsorption question: adsorption_energy, adsorption_sites` 当作用户问题再次解析，实际返回 `ambiguous`、`needs_information` 和空 `steps`。

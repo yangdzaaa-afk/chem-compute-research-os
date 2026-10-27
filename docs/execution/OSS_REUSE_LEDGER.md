@@ -1,5 +1,12 @@
 # OSS Reuse Ledger
 
+## OSS-0339 / TASK-0339 / 2026-10-27
+
+- 开源复用检查：检索 `Pydantic model_copy preserve nested observations`, `workflow replan context preservation`, `human clarification workflow evidence context`，并对比现有 `AutonomousResearchPlan`、`ScientificObservation`、`replan_autonomous_research()` 和 `ResearchPlanStore`。
+- 选择继续复用当前 Pydantic 冻结模型、标准库 `deepcopy` 和已有父子计划序列化/完整性边界；观察已经是计划内的来源标记对象，不需要引入新的工作流上下文或证据数据库。子计划显式深拷贝父计划 observations，避免共享可变列表引用。
+- 参考官方 Pydantic serialization/model copy 文档和已安装 Pydantic 2.13.4 MIT 许可证；不采用 Temporal、Prefect、AiiDA、FireWorks 或 JSON Schema runtime，因为本切片只修复本地重规划信息连续性，不接入执行或外部状态服务。无 legacy 代码、上游源码复制、vendor 或新依赖。
+- 验证：TEST-0940 的 campaign 重规划观察保留、MCP 持久化和零工具调用回归，另加 Ruff/format/compile、仓库契约和 diff check。剩余风险为正式科研决策、TaskGraph、授权、后台调度、科学资格、claim release 和生产晋升仍开放。
+
 ## OSS-0338 / TASK-0338 / 2026-10-27
 
 - 开源复用检查：检索 `Pydantic optional backward compatible persisted model field`, `workflow replan preserve original question`, `Temporal workflow signal replan context`, `Prefect pause resume input`，并对比现有 `AutonomousResearchPlan`、`AutonomousResearchRequest`、`build_autonomous_research_plan()`、`ResearchPlanStore` 和 MCP 重规划入口。

@@ -1,4 +1,10 @@
 # PR Ledger
+## INIT-0446 / TASK-0339 / 2026-10-27
+
+| id | scope | validation | limits |
+|---|---|---|---|
+| INIT-0446 | 澄清答案重规划保留父计划来源标记表征观察；子计划深拷贝 observations，MCP 持久化读回保持一致，答案和材料边界不变 | TEST-0940：campaign 自治编排 **70 passed**；MCP 重规划/信息响应/路线预览 **4 passed**；Ruff/format/compile、仓库契约和 `git diff --check` 通过 | 保持 candidate/engineering validation；不创建科研决策、TaskGraph、授权、dispatch、科学资格或 claim；无计算/远端动作/MCP 安装同步；`.chem-compute/` 不入提交 |
+
 ## INIT-0445 / TASK-0338 / 2026-10-27
 
 | id | scope | validation | limits |

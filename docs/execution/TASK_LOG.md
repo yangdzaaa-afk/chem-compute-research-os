@@ -1,4 +1,10 @@
 # Task Log
+## TASK-0339 / INIT-0446 / 2026-10-27 — 澄清答案重规划保留表征观察上下文
+
+- 修复自治科研计划重规划时丢失父计划 `observations` 的信息连续性问题。`replan_autonomous_research()` 现在在构建子计划后深拷贝父计划的来源标记 `ScientificObservation`，保持父计划不可变且不把澄清答案升级成科学决策。
+- RED/GREEN：新增带 XPS/粒径表征的父子计划回归；campaign 自治编排 **70 passed**，MCP 重规划/信息响应/路线预览 **4 passed**。Ruff/format/compile、`tools/verify_repo_contracts.py` 和 `git diff --check` 通过。
+- 本批只修复本地工程规划上下文连续性，保持 candidate/engineering validation；不创建 ResearchDecisionPackage、TaskGraph、授权、dispatch、科学资格或 claim，不执行计算、远端动作、MCP 安装/同步或 `.chem-compute/` 操作。
+
 ## TASK-0338 / INIT-0445 / 2026-10-27 — 澄清答案驱动的自治科研计划重新生成
 
 - 修复澄清答案重新规划再次解析 `parent.normalized_question` 导致路线丢失的问题。`AutonomousResearchPlan` 现在向后兼容保存原始 `research_question`；新计划优先复用该问题，材料来源答案可恢复 `surface_adsorption` 路线并生成只读 executable `steps`，父计划保持不可变。

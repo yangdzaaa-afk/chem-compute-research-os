@@ -3053,6 +3053,10 @@ def test_research_replan_persists_child_lineage_without_dispatching_tools(
     parent_result = server.chem_compute_research_orchestrate(
         {
             "research_question": "Calculate adsorption energy on a Cu surface",
+            "characterization": {
+                "xps": "Cu 2p signal",
+                "particle_size": {"value": 5.2, "unit": "nm"},
+            },
             "available_resources": {"project_root": str(tmp_path)},
             "execute": True,
         }
@@ -3081,6 +3085,7 @@ def test_research_replan_persists_child_lineage_without_dispatching_tools(
     )
     assert child_result["plan"]["steps"]
     assert child_result["plan"]["steps"][0]["arguments"]["structure_path"] == "structures/cu.vasp"
+    assert child_result["plan"]["observations"]
     assert child_result["plan_id"] != parent_id
     assert child_result["resume_token"] is None
     assert child_result["side_effects_executed"] is False
@@ -3090,6 +3095,7 @@ def test_research_replan_persists_child_lineage_without_dispatching_tools(
     child = store.read(child_result["plan_id"])
     assert parent["parent_plan_id"] is None
     assert child["parent_plan_id"] == parent_id
+    assert child["observations"] == parent["observations"]
 
 
 def test_research_replan_rejects_unknown_answer_and_execute(tmp_path, monkeypatch) -> None:

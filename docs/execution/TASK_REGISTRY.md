@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0339 澄清答案重规划保留表征观察上下文
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0339 | 修复自治科研计划从已持久父计划重规划时丢失原有 `observations`/表征上下文的问题；保留来源标记和父子计划边界，答案仍只补充允许的 `materials` 或澄清上下文，不创建科学决策、授权或执行 | codex | completed | L2_capability_slice | readiness/TASK-0339.md; TEST-0940 / INIT-0446; source-backed RED/GREEN campaign and MCP replan persistence tests, focused campaign/core regressions, Ruff/format/compile, repository contracts and diff check; no compute, remote write, scheduler action, MCP installation/sync, authorization consumption, scientific qualification or claim-release change |
+
 ## TASK-0335 Campaign 队列结果自动回接工作台
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |
