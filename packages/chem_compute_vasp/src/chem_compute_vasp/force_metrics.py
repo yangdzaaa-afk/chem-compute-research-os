@@ -22,6 +22,7 @@ class ForceMetrics:
         self.summary_force: float | None = None
         self.atom_count = len(self.mask) if self.mask else None
         self.latest_complete = False
+        self.history: list[dict[str, float | int | None]] = []
 
     def finish_block(self) -> None:
         rows, self.rows = self.rows, None
@@ -30,8 +31,28 @@ class ForceMetrics:
             self.last = rows
             self.latest_complete = True
             self.steps += 1
-            value = max(math.hypot(*row) for row in rows)
+            values = [math.hypot(*row) for row in rows]
+            value = max(values)
             self.peak = max(self.peak or 0, value)
+            active = (
+                [
+                    math.hypot(*(v if free else 0 for v, free in zip(row, flags, strict=True)))
+                    for row, flags in zip(rows, self.mask, strict=True)
+                ]
+                if self.mask is not None
+                else []
+            )
+            self.history.append(
+                {
+                    "step": self.steps,
+                    "max_force_ev_per_ang": value,
+                    "max_force_atom_1based": values.index(value) + 1,
+                    "active_max_force_ev_per_ang": max(active) if active else None,
+                    "active_max_force_atom_1based": active.index(max(active)) + 1
+                    if active
+                    else None,
+                }
+            )
 
     def consume(self, text: str) -> None:
         for line in text.splitlines():
@@ -90,6 +111,8 @@ class ForceMetrics:
             "latest_force_block_complete": self.latest_complete,
             "force_scope": "final_complete_block",
             "active_force_available": bool(active),
+            "force_history_schema_version": "chem.compute.vasp.outcar-force-history.v1",
+            "force_history": list(self.history),
         }
 
 

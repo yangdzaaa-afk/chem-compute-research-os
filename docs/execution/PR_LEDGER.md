@@ -1,4 +1,10 @@
 # PR Ledger
+## INIT-0438 / TASK-0330 / 2026-10-27
+
+| id | scope | validation | limits |
+|---|---|---|---|
+| INIT-0438 | 在已有完整 OUTCAR 力块解析上保留逐离子步最大笛卡尔/活动力观察，并通过现有来源绑定投影和报告图展示；空快照、重启段和新来源替换安全处理 | TEST-0931：VASP/ops 聚焦 **42 passed**；Ruff/format/compile、仓库契约和 `git diff --check` 通过 | 仅工程观察，保持 candidate/engineering_validation；不判定收敛、科学资格、claim 或生产就绪，不执行计算/远端动作/MCP安装同步；`.chem-compute/` 不入提交 |
+
 ## INIT-0437 / TASK-0329 / 2026-10-27
 
 | id | scope | validation | limits |

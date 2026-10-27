@@ -1,4 +1,11 @@
 # Test Evidence
+## TEST-0931 / TASK-0330 / 2026-10-27
+
+- RED：新增完整 `TOTAL-FORCE` 力历史和来源绑定工作台曲线断言初始因缺少 `force_history` 与 force figure 失败；GREEN 后覆盖完整块、活动约束、截断尾部、重启分段、空快照和新来源替换。
+- 聚焦验证：`tools/run_focused_tests.py --no-install packages/chem_compute_vasp/tests/test_force_metrics.py packages/chem_compute_vasp/tests/test_output_fixture_parse.py packages/chem_compute_ops/tests/test_workbench_vasp_force.py packages/chem_compute_ops/tests/test_workbench_vasp_ionic.py packages/chem_compute_ops/tests/test_workbench_vasp_electronic.py packages/chem_compute_ops/tests/test_workbench_intermediate_observation.py packages/chem_compute_ops/tests/test_workbench_currentness.py -q`：**42 passed**。
+- 静态验证：触及文件 Ruff check、Ruff format check、Python compile、`tools/verify_repo_contracts.py`（`[OK] repository contracts verified`）和 `git diff --check` 通过。
+- 限制：仅证明当前源码的完整力块观察和本地投影/报告边界；不证明电子/离子/力科学收敛、AIMD `T=`、多来源比较、真实计算、远端写入、调度恢复、claim release 或生产晋升。无 MCP 安装/同步、全局设置或 `.chem-compute/` 操作。
+
 ## TEST-0930 / TASK-0329 / 2026-10-27
 
 - RED/GREEN：planner 先覆盖未知、重复、缺失、类型错误答案拒绝；GREEN 后验证相同父计划与答案生成稳定 `plan_id`、父计划不可变、`parent_plan_id`/答案摘要哈希保留，重规划不生成可执行 `steps`。

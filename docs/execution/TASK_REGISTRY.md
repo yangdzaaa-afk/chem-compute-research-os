@@ -6,6 +6,12 @@
 |---|---|---|---|---|---|
 | TASK-0328 | 为自治科研计划从内部缺失信息代码生成确定性、可持久化的 `clarification_requests`，包含问题、答案形状、阻塞阶段和原因；保留旧 `needs_information`/`information_requests` 字符串兼容，不自动猜测或执行 | codex | completed | L2_capability_slice | readiness/TASK-0328.md; TEST-0929 / INIT-0436; source-backed RED/GREEN planner/MCP persistence and zero-tool-call tests, focused campaign/core tests, Ruff/format/compile, repository contracts and diff check; no compute, remote write, scheduler action, authorization consumption, scientific-default or claim-release change |
 
+## TASK-0330 VASP 离子/力历史观察进入工作台
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0330 | 从现有完整 `OUTCAR` `TOTAL-FORCE` 块保留逐离子步最大力观察，绑定来源/解析身份并进入工作台与独立报告共用 figure schema；支持中途快照、空快照、重启段和新来源替换，保持观察与科学资格边界分离 | codex | completed | L2_capability_slice | readiness/TASK-0330.md; external execution design deleted after acceptance; TEST-0931 / INIT-0438; source-backed RED/GREEN VASP force-history and workbench projection tests, focused VASP/ops regressions, Ruff/format/compile, repository contracts and diff check; no compute, remote write, scheduler action, MCP installation/sync, scientific-default, convergence gate, authorization or claim-release change |
+
 ## TASK-0327 缺少内部 steps 时生成可审查候选任务树
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

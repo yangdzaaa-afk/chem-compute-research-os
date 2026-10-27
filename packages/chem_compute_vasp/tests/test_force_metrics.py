@@ -21,6 +21,11 @@ def test_final_complete_block_preserves_historical_peak_and_mask():
     assert result["historical_max_force_ev_per_ang"] == 1
     assert result["active_max_force_atom_1based"] == 2
     assert result["complete_force_blocks"] == 2
+    assert [row["step"] for row in result["force_history"]] == [1, 2]
+    assert [row["max_force_ev_per_ang"] for row in result["force_history"]] == pytest.approx(
+        [1, (0.03**2 + 0.9**2 + 0.04**2) ** 0.5]
+    )
+    assert result["force_history"][1]["active_max_force_ev_per_ang"] == pytest.approx(0.05)
     truncated = text + "TOTAL-FORCE (eV/Angst)\n---\n0 0 0 9 0 0\n"
     assert parse_force_metrics(truncated, mask) == {**result, "latest_force_block_complete": False}
 
@@ -56,6 +61,8 @@ def test_stream_reads_poscar_constraints_across_chunks(tmp_path: Path):
     result = stream_outcar_summary(path, buffer_bytes=128)
     assert result["max_force_ev_per_ang"] == 0.8
     assert result["active_max_force_ev_per_ang"] == 0.04
+    assert result["force_history_schema_version"] == "chem.compute.vasp.outcar-force-history.v1"
+    assert [row["step"] for row in result["force_history"]] == [1]
 
 
 def test_missing_mask_is_not_an_active_force_measurement():

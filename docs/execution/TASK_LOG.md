@@ -1,4 +1,11 @@
 # Task Log
+## TASK-0330 / INIT-0438 / 2026-10-27 — VASP离子/力历史观察进入工作台
+
+- 在现有 `ForceMetrics` 的完整 `TOTAL-FORCE` 块边界上增加逐块顺序号、最大笛卡尔力、活动自由度最大力及原子索引历史；保留最终块、历史峰值、截断尾部和旧字段语义，并通过 `chem.compute.vasp.outcar-force-history.v1` 标识解析版本。
+- 工作台复用现有来源 SHA-256、分析身份、`WorkbenchFigure`、投影合并和报告链，新增最大笛卡尔力/最大活动力两条 `convergence_curve`。支持无效值留空、步号重启断段、空快照清空和新 `OUTCAR` 来源替换；曲线明确是观察，不代表收敛合格、科学资格或论文结论。
+- RED/GREEN：VASP/ops 聚焦 **42 passed**；触及文件 Ruff check/format、Python compile、`tools/verify_repo_contracts.py` 和 `git diff --check` 通过。执行设计暂存于外部验证目录，验收后删除。
+- 本批仅完成受限工程观察链；AIMD `T=`、多来源比较、电子/离子/力科学收敛资格、通用 VASP/生产能力和整体自治科研闭环仍开放；无真实计算、远端写入、调度、MCP安装/同步、全局设置或 `.chem-compute/` 操作。
+
 ## TASK-0329 / INIT-0437 / 2026-10-27 — 澄清答案安全摄取与自治科研计划重新规划
 
 - 增加 `ResearchClarificationAnswer`、`replan_autonomous_research` 和独立 `chem_compute_research_replan` 入口。答案必须绑定父计划中的 `request_id`，未知、重复、缺失、类型不匹配或非 JSON 值 fail-closed；父计划完整性先由既有 `ResearchPlanStore` 校验，父计划不可覆盖。

@@ -965,10 +965,118 @@ def _numeric_figures(
     if engine == "vasp":
         figures.extend(_vasp_ionic_figures(result, task_id=task_id))
         figures.extend(
+            _vasp_force_figures(result, task_id=task_id, previous_figures=previous_figures)
+        )
+        figures.extend(
             _vasp_electronic_figures(result, task_id=task_id, previous_figures=previous_figures)
         )
     if engine == "gaussian":
         figures.extend(_gaussian_geometry_figures(analysis, task_id=task_id, source_id=source_id))
+    return figures
+
+
+def _vasp_force_figures(result, *, task_id, previous_figures=()):
+    """Plot complete OUTCAR force-block maxima as source-bound observations."""
+    analysis = result.get("analysis_result")
+    summary = analysis.get("outcar_summary") if isinstance(analysis, Mapping) else None
+    identity = _output_binding(result)["output_identity"].get("OUTCAR")
+    figure_ids = {
+        _stable_id(f"figure:vasp:{task_id}:force:{key}") for key in ("cartesian", "active")
+    }
+    if not isinstance(summary, Mapping):
+        if not any(figure.figure_id in figure_ids for figure in previous_figures):
+            return []
+        summary = {}
+    history = summary.get("force_history")
+    history = (
+        history
+        if identity
+        and summary.get("force_history_schema_version")
+        == "chem.compute.vasp.outcar-force-history.v1"
+        and isinstance(history, list)
+        else []
+    )
+    task_key = f"vasp:{_identifier(task_id)}"
+    source = (
+        WorkbenchReference(ref_id="sha256:" + identity["sha256"], ref_type="artifact")
+        if identity
+        else None
+    )
+    segments = []
+    current = []
+    previous = None
+    for index, row in enumerate(history):
+        step = row.get("step") if isinstance(row, Mapping) else None
+        if type(step) is not int or step <= 0:
+            if current:
+                segments.append(current)
+                current = []
+            previous = None
+            continue
+        if previous is not None and step <= previous:
+            segments.append(current)
+            current = []
+        current.append((index, step, row))
+        previous = step
+    if current:
+        segments.append(current)
+
+    def finite(value):
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None
+        try:
+            return float(value) if math.isfinite(value) else None
+        except OverflowError:
+            return None
+
+    note = (
+        "OUTCAR完整TOTAL-FORCE块的逐步力观察\uff08解析版本 chem.compute.vasp.outcar-force-history.v1\uff09\uff0c"
+        "不代表收敛合格、科学资格或论文结论\uff1b"
+        "仅保留已完成力块的最大力\uff0c活动自由度最大力按解析器提供的约束摘要记录。"
+        "缺失值留空\uff0c步号不递增或无效处断段\uff0c不排序、不补值、不自动判定失败。"
+    )
+    if not segments:
+        note += "本次快照未获得已绑定来源的有效完整力块\uff0c不能沿用旧曲线。"
+    figures = []
+    for key, title, label, field in (
+        ("cartesian", "逐离子步最大笛卡尔力", "最大笛卡尔力", "max_force_ev_per_ang"),
+        ("active", "逐离子步最大活动力", "最大活动力", "active_max_force_ev_per_ang"),
+    ):
+        figures.append(
+            WorkbenchFigure(
+                task_ids=[task_key],
+                figure_id=_stable_id(f"figure:vasp:{task_id}:force:{key}"),
+                figure_type="convergence_curve",
+                chart_type="line",
+                title=f"VASP · {task_id} · {title}",
+                x_axis_label="完整力块顺序号",
+                y_axis_label=label,
+                y_axis_unit="eV/Å",
+                data_note=note,
+                source_ref=source,
+                data_status="preliminary" if segments else "unavailable",
+                point_update="replace",
+                series=[
+                    WorkbenchFigureSeries(
+                        task_ids=[task_key],
+                        series_id=_stable_id(f"force:{task_id}:{key}:segment:{order}"),
+                        label=f"OUTCAR · 观察段 {order + 1}",
+                        points=[
+                            WorkbenchFigurePoint(
+                                task_ids=[task_key],
+                                point_id=_stable_id(f"force:{task_id}:{key}:{index}"),
+                                x=step,
+                                y=finite(row.get(field)),
+                                label=f"完整力块 {index + 1} · 序号 {step}",
+                                source_ref=source,
+                            )
+                            for index, step, row in segment
+                        ],
+                    )
+                    for order, segment in enumerate(segments)
+                ],
+            )
+        )
     return figures
 
 

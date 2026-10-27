@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+## OSS-0330 / TASK-0330 / 2026-10-27
+
+- 开源复用检查：检索 `VASP OUTCAR TOTAL-FORCE history parser`, `pymatgen OUTCAR ionic forces`, `py4vasp forces trajectory`，并对比当前 `ForceMetrics`、`stream_outcar_summary`、`WorkbenchFigure` 及现有来源身份/报告链。官方 VASP `OUTCAR`/力块语义和 pymatgen/py4vasp 可作行为参考，但本切片只需要把当前已验证的完整力块摘要接入既有内部契约。
+- 选择复用当前 `ForceMetrics` 的六列力块解析、标准库 `math` 有限值检查、现有 VASP 输出摘要和 `chem_compute_ops` 固定 figure/report schema；不新增 pymatgen/py4vasp 依赖、不复制上游代码、不引入第二套轨迹解析器。pymatgen（MIT）和 py4vasp（Apache-2.0）均不需要进入生产依赖；官方参考只用于确认语义，生产数据仍以当前源码解析器和来源 SHA-256 为准。
+- 不采用 legacy 解析/工作流代码，也不采用 ASE/MDAnalysis，因为它们不能替代 `OUTCAR` 专用力块和现有工作台身份/持久边界。验证覆盖完整块、截断尾部、非有限/重启步、来源替换、空快照和报告复用；无新依赖、无许可/NOTICE 变化。剩余风险为 AIMD `T=`、多来源比较、科学收敛资格和通用 VASP 生产能力仍开放。
+
 ## OSS-0328 / TASK-0328 / 2026-10-27
 
 - 开源复用检查：检索 `workflow clarification request schema`, `human in the loop missing information workflow`, `Pydantic durable plan question contract`，并对比现有 `needs_information`、`AutonomousResearchPlan`、`planning_steps` 和 `ResearchPlanStore`。缺口是内部代码没有用户可回答语义，不需要新的问答框架、工作流引擎或数据库。
