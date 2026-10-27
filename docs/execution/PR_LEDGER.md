@@ -1,4 +1,10 @@
 # PR Ledger
+## INIT-0432 / TASK-0324 / 2026-10-27
+
+| id | scope | validation | limits |
+|---|---|---|---|
+| INIT-0432 | 新写入 research plan 使用 v2 `plan_storage_sha256` 绑定脱敏后完整 payload；读取/列表拒绝篡改普通字段、回执和摘要，保留 v1 兼容边界 | TEST-0925：ResearchPlanStore **20 passed**；研究入口/项目 MCP/计划存储相关选择器 **54 passed, 185 deselected**；Ruff/format/compile、仓库契约和 `git diff --check` 通过 | 仅新 v2 project-local 记录；v1/legacy 可读但不宣称字节完整性；不执行计算、远端/调度动作，不证明共享存储、备份或科学资格；`.chem-compute/` 不入提交 |
+
 ## INIT-0431 / TASK-0323 / 2026-10-27
 
 | id | scope | validation | limits |

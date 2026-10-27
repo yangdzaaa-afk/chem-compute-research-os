@@ -1,4 +1,10 @@
 # Task Log
+## TASK-0324 / INIT-0432 / 2026-10-27 — ResearchPlanStore 持久计划内容完整性校验
+
+- 修复 project-local research plan 读取不验证实际持久内容的问题。新写入记录使用 `chem.compute.ops.research_plan.v2` 和 `plan_storage_sha256`，摘要覆盖脱敏后的完整 payload、schema、元数据和回执；篡改普通字段、回执或摘要时，`read()` 与 `list_summaries()` 均返回固定完整性边界。原 `plan_content_sha256` 继续用于脱敏前语义冲突检测，避免削弱敏感路径冲突保护。
+- RED/GREEN：新增 clean round trip、普通字段篡改、回执篡改、缺失摘要、列表跳过和 v1 兼容回归；ResearchPlanStore **20 passed**，ResearchPlanStore/研究入口/项目 MCP 相关选择器 **54 passed, 185 deselected**。Ruff、format、Python compile、仓库契约和 `git diff --check` 通过。
+- 本批只改变 project-local 新记录的持久完整性读取边界；v1/legacy records 继续可读但不声称已验证存储字节，下次写入或回执更新会重写为 v2；无真实计算、远端写入、调度动作或科学资格判断。能力仍保持 candidate。
+
 ## TASK-0323 / INIT-0431 / 2026-10-27 — campaign checkpoint 列表读取完整性校验
 
 - 修复外部 checkpoint 列表读取绕过完整性校验的问题。列表和恢复现在复用同一安全读取 helper，检查文件类型/大小、JSON envelope、`payload`/`sha256` 类型与格式、内容哈希、`CampaignCheckpoint` 解析以及 checkpoint ID 与文件名映射；任一损坏或身份漂移都 fail-closed 并返回固定 `ValueError` 原因。

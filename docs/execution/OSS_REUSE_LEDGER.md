@@ -1,4 +1,10 @@
 # OSS Reuse Ledger
+## OSS-0324 / TASK-0324 / 2026-10-27
+
+- 开源复用检查：检索 `tamper evident persisted workflow plan`, `content hash redacted JSON`, `durable plan store integrity`，并对比现有 `ResearchPlanStore` 的 `plan_content_sha256`、脱敏器、原子替换和项目文件锁。缺口是存储内容没有独立摘要，不需要新的数据库、签名服务或工作流引擎。
+- 选择复用标准库 `hashlib`/`json`、现有脱敏与原子写入边界，增加独立 `plan_storage_sha256`；保留原语义摘要以检测敏感路径冲突。不采用 DVC/LakeFS、Temporal/Prefect、外部加密依赖或 legacy 实现，因为它们不能改善本地继续入口的最小完整性闭环。无新依赖、上游源码复制或许可变化。
+- 验证：TEST-0925 的计划/回执篡改、缺失摘要、列表跳过、v1 兼容和研究入口选择器，以及 Ruff/format/compile、仓库契约和 diff check。剩余风险为旧记录迁移、共享存储、备份、跨机器一致性和可信签名根。
+
 ## OSS-0323 / TASK-0323 / 2026-10-27
 
 - 开源复用检查：检索 `durable checkpoint envelope hash validation`, `tamper evident checkpoint listing`, `Pydantic checkpoint integrity`，并对比现有 `FaultRecoveryManager.restore_from_checkpoint()`、`CampaignCheckpoint` 和 `write_new_text`；问题是列表读取绕过已有内部完整性边界，不需要新的恢复框架、对象存储或签名库。

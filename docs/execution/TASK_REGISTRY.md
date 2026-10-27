@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0324 ResearchPlanStore 持久计划内容完整性校验
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0324 | 为新写入的 project-local research plan 增加覆盖脱敏后持久内容的 SHA-256；读取、继续和列表发现时拒绝内容、回执或摘要被篡改的 v2 记录，同时保留 v1 兼容边界 | codex | completed | L1_repair | readiness/TASK-0324.md; external execution design archived after acceptance; source-backed plan/receipt tamper, missing digest, list skip and v1 compatibility regressions, research-entry focused tests, Ruff/format/compile, repository contracts and diff check; no compute, remote write, scheduler action, scientific-default or claim-release change |
+
 ## TASK-0323 campaign checkpoint 列表读取必须校验完整性
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

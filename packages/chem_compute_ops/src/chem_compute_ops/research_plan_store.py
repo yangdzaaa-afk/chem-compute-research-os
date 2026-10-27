@@ -24,6 +24,9 @@ _PLAN_ID_RE = re.compile(r"^research-plan\.[A-Za-z0-9_-]{8,64}$")
 _MAX_PLAN_BYTES = 2_000_000
 _MAX_LIST_LIMIT = 100
 _RELATIVE_DIR = Path(".chem-compute") / "workbench" / "research-plans"
+_STORE_SCHEMA_V1 = "chem_compute.ops.research_plan.v1"
+_STORE_SCHEMA_V2 = "chem_compute.ops.research_plan.v2"
+_STORAGE_DIGEST_FIELD = "plan_storage_sha256"
 _LISTABLE_STATUSES = frozenset(
     {
         "blocked",
@@ -114,7 +117,8 @@ class ResearchPlanStore:
     def _write(self, plan: Mapping[str, Any]) -> Path:
         plan_id = _plan_id(plan)
         payload = _redact_plan(dict(plan))
-        payload["store_schema"] = "chem_compute.ops.research_plan.v1"
+        payload["store_schema"] = _STORE_SCHEMA_V2
+        payload[_STORAGE_DIGEST_FIELD] = _storage_digest(payload)
         payload["plan_id"] = plan_id
         data = json.dumps(
             payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
@@ -159,8 +163,17 @@ class ResearchPlanStore:
             raise ResearchPlanStoreError("research_plan_invalid") from exc
         if not isinstance(payload, dict) or payload.get("plan_id") != plan_id:
             raise ResearchPlanStoreError("research_plan_identity_mismatch")
-        if payload.get("store_schema") not in {None, "chem_compute.ops.research_plan.v1"}:
+        schema = payload.get("store_schema")
+        if schema not in {None, _STORE_SCHEMA_V1, _STORE_SCHEMA_V2}:
             raise ResearchPlanStoreError("research_plan_schema_unsupported")
+        if schema == _STORE_SCHEMA_V2:
+            digest = payload.get(_STORAGE_DIGEST_FIELD)
+            if (
+                not isinstance(digest, str)
+                or not re.fullmatch(r"[0-9a-f]{64}", digest)
+                or digest != _storage_digest(payload)
+            ):
+                raise ResearchPlanStoreError("research_plan_integrity_mismatch")
         receipt = payload.get("latest_receipt")
         if receipt is not None and (
             not isinstance(receipt, dict) or receipt.get("plan_id") != plan_id
@@ -278,6 +291,7 @@ def _logical_plan(plan: Mapping[str, Any]) -> dict[str, Any]:
         "latest_receipt",
         "store_schema",
         "plan_content_sha256",
+        _STORAGE_DIGEST_FIELD,
         "execution_context_redacted",
         "redacted_step_ids",
     }
@@ -293,6 +307,17 @@ def _logical_plan(plan: Mapping[str, Any]) -> dict[str, Any]:
 def _content_digest(plan: Mapping[str, Any]) -> str:
     canonical = json.dumps(
         _logical_plan(plan), sort_keys=True, ensure_ascii=True, separators=(",", ":")
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _storage_digest(payload: Mapping[str, Any]) -> str:
+    """Hash the complete redacted payload, excluding its own digest field."""
+    canonical_payload = {
+        key: value for key, value in payload.items() if key != _STORAGE_DIGEST_FIELD
+    }
+    canonical = json.dumps(
+        canonical_payload, sort_keys=True, ensure_ascii=True, separators=(",", ":")
     )
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 

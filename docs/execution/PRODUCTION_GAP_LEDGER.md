@@ -1,4 +1,10 @@
 # Production Gap Ledger
+## TASK-0324 ResearchPlanStore 计划内容可被篡改后继续读取 / 2026-10-27
+
+已关闭新写入 project-local 计划的受限完整性断点：`research_plan.v2` 记录使用 `plan_storage_sha256` 绑定脱敏后的完整 payload、schema、元数据和回执；普通字段、回执或摘要被修改时，读取和列表发现均 fail-closed。TEST-0925 通过 20 项计划存储回归、54 项相关入口回归及静态/契约检查。
+
+仍开放：旧 v1/legacy 记录的无损升级与字节完整性、共享生产权威、备份/灾备、跨机器一致性、签名信任根、调度接管、科学资格、claim release 和生产晋升；本批不执行计算、远端动作或自动迁移。
+
 ## TASK-0323 campaign checkpoint 列表可能展示损坏文件 / 2026-10-27
 
 已关闭受限持久读取断点：`list_checkpoints()` 现在复用恢复路径的 envelope、SHA-256、payload 模型和 checkpoint ID/文件名映射校验；篡改、缺失字段、坏 payload 或身份漂移均 fail-closed，不会进入可用 checkpoint 列表。TEST-0924 通过 13 项 fault recovery 回归及静态/契约检查。

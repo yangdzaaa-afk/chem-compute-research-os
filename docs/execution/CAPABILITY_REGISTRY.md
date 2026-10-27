@@ -1,4 +1,10 @@
 # Capability Registry
+## ResearchPlanStore 持久计划内容完整性 / TASK-0324 / 2026-10-27
+
+`capability.campaign.research_plan_persistence_integrity` 对新写入的 `chem.compute.ops.research_plan.v2` 记录绑定 `plan_storage_sha256`，覆盖脱敏后的完整 payload、schema、元数据和最新回执；普通字段、回执或摘要被篡改时，继续读取和列表发现 fail-closed。原 `plan_content_sha256` 仍保留用于脱敏前语义冲突检测，v1/legacy 读取兼容边界明确不宣称字节已验证。
+
+TEST-0925 通过 ResearchPlanStore 20 项、研究入口/项目 MCP/计划存储相关 54 项回归及 Ruff/format/compile/仓库契约/diff 检查。能力保持 `candidate`；旧记录迁移、共享存储、备份恢复、跨机器一致性、科学资格和生产晋升仍未验证。
+
 ## campaign checkpoint 持久文件完整性 / TASK-0323 / 2026-10-27
 
 `capability.campaign.fault_recovery_checkpoint_integrity` 现在让 checkpoint 列表与恢复共享 fail-closed 读取边界：校验文件类型/大小、JSON envelope、`payload`/`sha256`、SHA-256 内容、`CampaignCheckpoint` 模型和 checkpoint ID 与哈希文件名映射。损坏或身份漂移的 checkpoint 不会被列为可用恢复对象。

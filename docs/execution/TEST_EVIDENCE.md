@@ -1,4 +1,12 @@
 # Test Evidence
+## TEST-0925 / TASK-0324 / 2026-10-27
+
+- RED：`ResearchPlanStore.read()` 原先只检查 JSON、`plan_id`、schema 和 receipt 身份，不验证已保存 payload 与 `plan_content_sha256` 或存储内容的绑定；修改普通计划字段后仍可读取。
+- GREEN：`tools/run_focused_tests.py packages/chem_compute_ops/tests/test_research_plan_store.py -q`：**20 passed in 3.32s**；覆盖 v2 clean round trip、普通字段/回执篡改、缺失存储摘要、列表固定跳过原因和 v1 兼容。
+- 相关选择器：`tools/run_focused_tests.py packages/chem_compute_ops/tests/test_research_plan_store.py packages/chem_compute_core/tests/test_research_entry_recovery.py packages/chem_compute_core/tests/test_project_mcp_router.py -k 'research_plan or research or plan_store or continuation' -q --tb=short`：**54 passed, 185 deselected in 6.16s**。
+- 静态验证：Ruff check、Ruff format check、Python compile、`tools/verify_repo_contracts.py` 和 `git diff --check` 通过。
+- 限制：只验证隔离临时 project root；v1/legacy 读取兼容不等于旧字节完整性证明；无真实计算、远端写入、调度操作、共享存储/备份验证、科学资格、claim release 或生产晋升。
+
 ## TEST-0924 / TASK-0323 / 2026-10-27
 
 - RED：`list_checkpoints()` 原先直接解析外部 `payload`，可绕过恢复路径的 `sha256`、envelope 类型和文件身份检查。

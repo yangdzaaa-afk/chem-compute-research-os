@@ -31,6 +31,9 @@ def test_plan_store_round_trips_and_redacts_sensitive_fields(tmp_path) -> None:
     path = store.write(_plan())
 
     assert path.is_file()
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    assert stored["store_schema"] == "chem_compute.ops.research_plan.v2"
+    assert len(stored["plan_storage_sha256"]) == 64
     payload = store.read("research-plan.12345678abcdef12")
     assert payload is not None
     arguments = payload["steps"][0]["arguments"]
@@ -38,6 +41,50 @@ def test_plan_store_round_trips_and_redacts_sensitive_fields(tmp_path) -> None:
     assert "password" not in arguments
     assert arguments["resume_token"] == "safe-token"
     assert payload["redacted_step_ids"] == ["monitor"]
+
+
+def test_plan_store_rejects_tampered_v2_payload_and_lists_it_as_unreadable(tmp_path) -> None:
+    store = ResearchPlanStore(tmp_path)
+    path = store.write(_plan())
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    stored["normalized_question"] = "tampered question"
+    path.write_text(json.dumps(stored), encoding="utf-8")
+
+    with pytest.raises(ResearchPlanStoreError, match="research_plan_integrity_mismatch"):
+        store.read(_plan()["plan_id"])
+
+    result = store.list_summaries()
+    assert result["total"] == 0
+    assert result["skipped_records"] == 1
+    assert result["skipped_reasons"] == {"research_plan_integrity_mismatch": 1}
+
+
+def test_plan_store_rejects_tampered_receipt_or_missing_storage_digest(tmp_path) -> None:
+    store = ResearchPlanStore(tmp_path)
+    path = store.write(_plan())
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    stored["latest_receipt"] = {"plan_id": _plan()["plan_id"], "status": "completed"}
+    path.write_text(json.dumps(stored), encoding="utf-8")
+
+    with pytest.raises(ResearchPlanStoreError, match="research_plan_integrity_mismatch"):
+        store.read(_plan()["plan_id"])
+
+    stored.pop("plan_storage_sha256")
+    path.write_text(json.dumps(stored), encoding="utf-8")
+    with pytest.raises(ResearchPlanStoreError, match="research_plan_integrity_mismatch"):
+        store.read(_plan()["plan_id"])
+
+
+def test_plan_store_reads_legacy_v1_record_for_compatibility(tmp_path) -> None:
+    store = ResearchPlanStore(tmp_path)
+    path = store.write(_plan())
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    stored["store_schema"] = "chem_compute.ops.research_plan.v1"
+    stored.pop("plan_storage_sha256")
+    path.write_text(json.dumps(stored), encoding="utf-8")
+
+    payload = store.read(_plan()["plan_id"])
+    assert payload["store_schema"] == "chem_compute.ops.research_plan.v1"
 
 
 def test_store_records_only_steps_whose_execution_context_was_redacted(tmp_path) -> None:
