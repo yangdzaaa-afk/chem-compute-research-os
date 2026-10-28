@@ -36,13 +36,14 @@ const emptyProjection = {
     scientific_boundary: "当前内容不能支持科学比较、科学结论或对外发布。",
     next_actions: ["检查真实投影和项目工作台服务。"],
     qualification_basis: {
-      schema_version: "chem_compute.ops.workbench-qualification-basis.v1",
+      schema_version: "chem_compute.ops.workbench-qualification-basis.v2",
       status: "not_evaluated",
       qualification_ceiling: "not_qualified",
       summary: "当前只有结果观察，尚未形成可核验的科学资格依据。",
       evidence_refs: [],
       authoritative_refs: [],
       diagnostics: [],
+      diagnostic_details: [],
       missing_checks: ["等待完整结果和来源后再评估科学用途"],
     },
   },
@@ -107,8 +108,18 @@ function renderProjectionNotices() {
   byId("result-explanation").textContent = [explanation.summary, explanation.scientific_boundary]
     .filter(Boolean).join(" ") || "结果边界尚未声明";
   const basis = explanation.qualification_basis || {};
+  const severityLabels = { blocker: "阻塞", warning: "警告", diagnostic: "诊断" };
+  const scopeLabels = { project: "项目", task: "任务", stage: "阶段", result_note: "结果备注" };
+  const diagnosticDetails = (basis.diagnostic_details || []).slice(0, 8).map(item => {
+    const severity = severityLabels[item.severity] || item.severity || "诊断";
+    const scope = scopeLabels[item.scope] || item.scope || "来源";
+    const source = [item.task_id, item.stage_id, item.source_id].filter(Boolean).join("/");
+    const identity = [item.diagnostic_id, source].filter(Boolean).join(" · ");
+    return `${severity}/${scope}${identity ? ` [${identity}]` : ""}: ${item.message || item.code || "未命名诊断"}`;
+  });
   byId("qualification-basis").textContent = [
     basis.summary,
+    ...diagnosticDetails,
     ...(basis.missing_checks || []),
   ].filter(Boolean).join(" ") || "资格依据尚未声明";
 }

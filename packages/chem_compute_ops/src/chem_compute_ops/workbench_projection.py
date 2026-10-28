@@ -46,7 +46,7 @@ _IDENTITY_DRIFT_REASON = "当前结果来源身份发生变化; 请重新核对�
 
 FIGURE_CAPABILITY_REGISTRY_VERSION = "chem_compute.ops.figure_capabilities.v1"
 RESULT_EXPLANATION_SCHEMA_VERSION = "chem_compute.ops.workbench-result-explanation.v1"
-QUALIFICATION_BASIS_SCHEMA_VERSION = "chem_compute.ops.workbench-qualification-basis.v1"
+QUALIFICATION_BASIS_SCHEMA_VERSION = "chem_compute.ops.workbench-qualification-basis.v2"
 FIGURE_CAPABILITY_REGISTRY: tuple[dict[str, object], ...] = (
     {"figure_type": "energy_profile", "chart_type": "step", "domain": "DFT/reaction"},
     {"figure_type": "energy_comparison", "chart_type": "bar", "domain": "DFT"},
@@ -192,11 +192,26 @@ class WorkbenchTask(BaseModel):
     completed: int = Field(default=0, ge=0)
     total: int = Field(default=0, ge=0)
     needs_attention: bool = False
+    blockers: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
     current_run_id: str | None = None
     current_calculation_id: str | None = None
     current_event_recorded_at_ns: int = 0
     result_history: list[WorkbenchResultNote] = Field(default_factory=list)
     stages: list[WorkbenchStage] = Field(default_factory=list)
+
+
+class WorkbenchQualificationDiagnostic(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    diagnostic_id: str = Field(min_length=1)
+    severity: Literal["blocker", "warning", "diagnostic"]
+    scope: Literal["project", "task", "stage", "result_note"]
+    code: str = Field(min_length=1)
+    message: str = Field(min_length=1)
+    task_id: str | None = None
+    stage_id: str | None = None
+    source_id: str | None = None
 
 
 class WorkbenchQualificationBasis(BaseModel):
@@ -209,6 +224,7 @@ class WorkbenchQualificationBasis(BaseModel):
     evidence_refs: list[str] = Field(default_factory=list)
     authoritative_refs: list[str] = Field(default_factory=list)
     diagnostics: list[str] = Field(default_factory=list)
+    diagnostic_details: list[WorkbenchQualificationDiagnostic] = Field(default_factory=list)
     missing_checks: list[str] = Field(default_factory=list)
 
 
@@ -378,6 +394,8 @@ def rebuild_project_projection_from_authority(
                 "calculation_id": payload.get("calculation_id"),
                 "blockers": list(payload.get("blockers") or [])[:_MAX_LIST_ITEMS],
                 "warnings": list(payload.get("warnings") or [])[:_MAX_LIST_ITEMS],
+                "task_blockers": list(payload.get("task_blockers") or [])[:_MAX_LIST_ITEMS],
+                "task_warnings": list(payload.get("task_warnings") or [])[:_MAX_LIST_ITEMS],
                 "next_actions": list(payload.get("next_actions") or [])[:_MAX_LIST_ITEMS],
                 "qualification_ceiling": payload.get("qualification_ceiling"),
                 "task_event_recorded_at_ns": payload.get("event_recorded_at_ns", 0),
@@ -468,7 +486,8 @@ def rebuild_project_projection_from_authority(
         # last task processed by the rebuild loop.
         rebuilt.blockers = _merge_messages(
             [],
-            [
+            [blocker for task in rebuilt.tasks for blocker in task.blockers]
+            + [
                 blocker
                 for task in rebuilt.tasks
                 for stage in task.stages
@@ -477,7 +496,8 @@ def rebuild_project_projection_from_authority(
         )
         rebuilt.warnings = _merge_messages(
             [],
-            [
+            [warning for task in rebuilt.tasks for warning in task.warnings]
+            + [
                 warning
                 for task in rebuilt.tasks
                 for stage in task.stages
@@ -567,11 +587,17 @@ def build_campaign_workbench_observer(
             if any(not _observation_reference(ref) for ref in evidence_refs):
                 raise ValueError("queue_observation_reference_invalid")
             blockers = task.get("blockers", [])
+            warnings = task.get("warnings", [])
             next_actions = task.get("next_actions", [])
-            if not isinstance(blockers, list) or not isinstance(next_actions, list):
+            if (
+                not isinstance(blockers, list)
+                or not isinstance(warnings, list)
+                or not isinstance(next_actions, list)
+            ):
                 raise ValueError("queue_observation_message_invalid")
             if not all(
-                isinstance(item, str) and _safe_text(item) for item in [*blockers, *next_actions]
+                isinstance(item, str) and _safe_text(item)
+                for item in [*blockers, *warnings, *next_actions]
             ):
                 raise ValueError("queue_observation_message_invalid")
             run_id = task.get("run_id")
@@ -585,7 +611,8 @@ def build_campaign_workbench_observer(
                     "run_id": run_id,
                     "job_ids": [run_id] if isinstance(run_id, str) else [],
                     "scheduler_terminal_confirmed": state in {"completed", "failed", "cancelled"},
-                    "blockers": list(blockers)[:_MAX_LIST_ITEMS],
+                    "task_blockers": list(blockers)[:_MAX_LIST_ITEMS],
+                    "task_warnings": list(warnings)[:_MAX_LIST_ITEMS],
                     "next_actions": list(next_actions)[:_MAX_LIST_ITEMS],
                     "evidence_refs": list(evidence_refs),
                     "qualification_ceiling": "engineering_validation",
@@ -642,6 +669,8 @@ def _operation_projection_update(
     if intermediate and intermediate_notice not in warnings:
         warnings.append(intermediate_notice)
     blockers = _safe_messages(_as_list(result.get("blockers")))
+    task_blockers = _safe_messages(_as_list(result.get("task_blockers")))
+    task_warnings = _safe_messages(_as_list(result.get("task_warnings")))
     scheduler_rows = (
         _scheduler_result_rows(result, task_id=safe_task, engine=safe_engine)
         if safe_action == "status"
@@ -756,7 +785,9 @@ def _operation_projection_update(
         else None
     )
     needs_attention = any(
-        item.blockers
+        task_blockers
+        or any(diagnostic_needs_attention(code) for code in task_warnings)
+        or item.blockers
         or any(
             diagnostic_needs_attention(code)
             for code in item.warnings
@@ -803,6 +834,8 @@ def _operation_projection_update(
         completed=sum(item.completed for item in stages),
         total=sum(item.total for item in stages),
         needs_attention=needs_attention,
+        blockers=task_blockers,
+        warnings=task_warnings,
         current_run_id=current_run_id,
         current_calculation_id=current_calculation_id,
         current_event_recorded_at_ns=(
@@ -2188,6 +2221,7 @@ def _build_qualification_basis(
     authoritative_refs: Sequence[str],
     blockers: Sequence[str],
     diagnostics: Sequence[str],
+    diagnostic_details: Sequence[WorkbenchQualificationDiagnostic] = (),
 ) -> WorkbenchQualificationBasis:
     clean_diagnostics = _safe_messages(diagnostics)
     status = _qualification_basis_status(state, qualification, blockers, clean_diagnostics)
@@ -2200,6 +2234,7 @@ def _build_qualification_basis(
             dict.fromkeys(_safe_reference(ref) for ref in authoritative_refs if ref)
         ),
         diagnostics=clean_diagnostics,
+        diagnostic_details=list(diagnostic_details),
         missing_checks=_qualification_missing_checks(
             state=state,
             qualification=qualification,
@@ -2217,6 +2252,7 @@ def _build_result_explanation(
     authoritative_refs: Sequence[str] = (),
     blockers: Sequence[str] = (),
     diagnostics: Sequence[str] = (),
+    diagnostic_details: Sequence[WorkbenchQualificationDiagnostic] = (),
 ) -> WorkbenchResultExplanation:
     summary, boundary = _RESULT_EXPLANATION_TEXT.get(
         state,
@@ -2248,24 +2284,142 @@ def _build_result_explanation(
             authoritative_refs=authoritative_refs,
             blockers=blockers,
             diagnostics=diagnostics,
+            diagnostic_details=diagnostic_details,
         ),
     )
 
 
-def _projection_diagnostics(projection: ResearchWorkbenchProjection) -> list[str]:
-    diagnostics: list[str] = [*projection.blockers, *projection.warnings]
+def _qualification_diagnostic(
+    *,
+    severity: Literal["blocker", "warning", "diagnostic"],
+    scope: Literal["project", "task", "stage", "result_note"],
+    code: object,
+    message: object,
+    task_id: str | None = None,
+    stage_id: str | None = None,
+    source_id: str | None = None,
+) -> WorkbenchQualificationDiagnostic | None:
+    safe_code = _safe_text(code, fallback="unknown_diagnostic")
+    safe_message = _safe_text(message, fallback=safe_code)
+    safe_task = _safe_text(task_id, fallback="") if task_id else None
+    safe_stage = _safe_text(stage_id, fallback="") if stage_id else None
+    safe_source = _safe_text(source_id, fallback="") if source_id else None
+    return WorkbenchQualificationDiagnostic(
+        diagnostic_id=_stable_id(
+            "qualification-diagnostic:"
+            + "|".join(
+                [
+                    scope,
+                    severity,
+                    safe_task or "",
+                    safe_stage or "",
+                    safe_source or "",
+                    safe_code,
+                    safe_message,
+                ]
+            )
+        ),
+        severity=severity,
+        scope=scope,
+        code=safe_code,
+        message=safe_message,
+        task_id=safe_task,
+        stage_id=safe_stage,
+        source_id=safe_source,
+    )
+
+
+def _projection_diagnostic_details(
+    projection: ResearchWorkbenchProjection,
+) -> list[WorkbenchQualificationDiagnostic]:
+    details: list[WorkbenchQualificationDiagnostic] = []
+
+    def add(
+        *,
+        severity: Literal["blocker", "warning", "diagnostic"],
+        scope: Literal["project", "task", "stage", "result_note"],
+        code: object,
+        message: object,
+        task_id: str | None = None,
+        stage_id: str | None = None,
+        source_id: str | None = None,
+    ) -> None:
+        detail = _qualification_diagnostic(
+            severity=severity,
+            scope=scope,
+            code=code,
+            message=message,
+            task_id=task_id,
+            stage_id=stage_id,
+            source_id=source_id,
+        )
+        if detail is not None and detail.diagnostic_id not in {
+            item.diagnostic_id for item in details
+        }:
+            details.append(detail)
+
+    for blocker in projection.blockers:
+        add(severity="blocker", scope="project", code=blocker, message=blocker)
+    for warning in projection.warnings:
+        add(severity="warning", scope="project", code=warning, message=warning)
     for task in projection.tasks:
+        for blocker in task.blockers:
+            add(
+                severity="blocker",
+                scope="task",
+                code=blocker,
+                message=blocker,
+                task_id=task.task_id,
+            )
+        for warning in task.warnings:
+            add(
+                severity="warning",
+                scope="task",
+                code=warning,
+                message=warning,
+                task_id=task.task_id,
+            )
         for stage in task.stages:
-            diagnostics.extend(stage.blockers)
-            diagnostics.extend(stage.warnings)
+            for blocker in stage.blockers:
+                add(
+                    severity="blocker",
+                    scope="stage",
+                    code=blocker,
+                    message=blocker,
+                    task_id=task.task_id,
+                    stage_id=stage.stage_id,
+                )
+            for warning in stage.warnings:
+                add(
+                    severity="warning",
+                    scope="stage",
+                    code=warning,
+                    message=warning,
+                    task_id=task.task_id,
+                    stage_id=stage.stage_id,
+                )
             if stage.result_note:
-                diagnostics.extend(item.code for item in stage.result_note.diagnostics)
-    return _safe_messages(diagnostics)
+                for diagnostic in stage.result_note.diagnostics:
+                    add(
+                        severity="diagnostic" if diagnostic.level == "info" else "warning",
+                        scope="result_note",
+                        code=diagnostic.code,
+                        message=diagnostic.message,
+                        task_id=task.task_id,
+                        stage_id=stage.stage_id,
+                        source_id=stage.result_note.source_id,
+                    )
+    return details
+
+
+def _projection_diagnostics(projection: ResearchWorkbenchProjection) -> list[str]:
+    return _safe_messages([item.code for item in _projection_diagnostic_details(projection)])
 
 
 def _projection_blockers(projection: ResearchWorkbenchProjection) -> list[str]:
     blockers = list(projection.blockers)
     for task in projection.tasks:
+        blockers.extend(task.blockers)
         for stage in task.stages:
             blockers.extend(stage.blockers)
     return _safe_messages(blockers)
@@ -2282,6 +2436,7 @@ def _derive_result_explanation(
         authoritative_refs=[ref.ref_id for ref in projection.authoritative_refs],
         blockers=_projection_blockers(projection),
         diagnostics=_projection_diagnostics(projection),
+        diagnostic_details=_projection_diagnostic_details(projection),
     )
 
 
@@ -2301,6 +2456,8 @@ def _projection_result_state(projection: ResearchWorkbenchProjection) -> str:
     codes = [
         *projection.blockers,
         *projection.warnings,
+        *(warning for task in projection.tasks for warning in task.warnings),
+        *(blocker for task in projection.tasks for blocker in task.blockers),
         *(warning for stage in stage_items for warning in stage.warnings),
         *(blocker for stage in stage_items for blocker in stage.blockers),
     ]

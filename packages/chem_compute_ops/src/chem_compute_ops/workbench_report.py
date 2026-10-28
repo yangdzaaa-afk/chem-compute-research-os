@@ -306,20 +306,42 @@ def build_workbench_report(snapshot: ProjectionSnapshot, *, static_root: str | P
         for kind, ref in sorted(_source_refs(payload))
     )
     licenses = "\n\n".join(assets[name] for name in _VIEWER_LICENSES)
+    diagnostic_lines = "；".join(
+        f"{item.severity}/{item.scope} [{item.diagnostic_id}"
+        f"{(' · ' + '/'.join(filter(None, (item.task_id, item.stage_id, item.source_id)))) if any((item.task_id, item.stage_id, item.source_id)) else ''}]: {item.message}"
+        for item in projection.result_explanation.qualification_basis.diagnostic_details
+    )
     section = f"""<section class="panel report-summary" aria-label="阶段报告与数据导出">
       <h2>阶段结果报告</h2><p>固定快照 · 生成于 {html.escape(manifest["created_at"])}<br>
-      数据记录时间：{html.escape(projection.updated_at or "未记录")} · 导出时状态：{html.escape(projection.projection_state)}</p>
+      数据记录时间：{html.escape(projection.updated_at or "未记录")} · 导出时状态：{
+        html.escape(projection.projection_state)
+    }</p>
       <p>可保存中途结果；尚未完成或待核查的点继续保留原状态。</p>
       <p><strong>结果边界：</strong>{html.escape(projection.result_explanation.summary)}<br>
-      <strong>科学使用限制：</strong>{html.escape(projection.result_explanation.scientific_boundary)}<br>
-      <strong>资格依据：</strong>{html.escape(projection.result_explanation.qualification_basis.summary)}<br>
-      <strong>尚待核查：</strong>{html.escape("；".join(projection.result_explanation.qualification_basis.missing_checks))}</p>
+      <strong>科学使用限制：</strong>{
+        html.escape(projection.result_explanation.scientific_boundary)
+    }<br>
+      <strong>资格依据：</strong>{
+        html.escape(projection.result_explanation.qualification_basis.summary)
+    }<br>
+      <strong>资格诊断：</strong>{html.escape(diagnostic_lines or "未记录结构化诊断")}<br>
+      <strong>尚待核查：</strong>{
+        html.escape("；".join(projection.result_explanation.qualification_basis.missing_checks))
+    }</p>
       <div class="report-downloads">{downloads}</div>
-      <details><summary>报告边界与来源核对</summary><ul>{"".join(f"<li>{html.escape(text)}</li>" for text in _LIMITATIONS)}</ul>
+      <details><summary>报告边界与来源核对</summary><ul>{
+        "".join(f"<li>{html.escape(text)}</li>" for text in _LIMITATIONS)
+    }</ul>
       <p>投影 SHA-256：<code>{manifest["projection_sha256"]}</code></p>
-      <p>已有来源引用（不代表原文件已包含）：</p><ul>{refs or "<li>未记录来源引用</li>"}</ul></details>
-      <details><summary>三维查看器与开源许可</summary><p>3Dmol.js {html.escape(viewer_source["version"])} · BSD-3-Clause · 已内嵌，无需联网加载</p>
-      <pre style="white-space:pre-wrap;max-height:16rem;overflow:auto">{html.escape(licenses)}</pre></details></section>"""
+      <p>已有来源引用（不代表原文件已包含）：</p><ul>{
+        refs or "<li>未记录来源引用</li>"
+    }</ul></details>
+      <details><summary>三维查看器与开源许可</summary><p>3Dmol.js {
+        html.escape(viewer_source["version"])
+    } · BSD-3-Clause · 已内嵌，无需联网加载</p>
+      <pre style="white-space:pre-wrap;max-height:16rem;overflow:auto">{
+        html.escape(licenses)
+    }</pre></details></section>"""
     document = assets["index.html"]
     if any(
         document.count(anchor) != 1

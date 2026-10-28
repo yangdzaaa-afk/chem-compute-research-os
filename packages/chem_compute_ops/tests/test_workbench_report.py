@@ -31,6 +31,7 @@ def _source(tmp_path: Path) -> Path:
                 "stale_reason": "需要检查新一轮输入",
                 "qualification_ceiling": "engineering_validation",
                 "updated_at": "2026-10-26T08:00:00Z",
+                "warnings": ["sampling_not_evaluated"],
                 "tasks": [{"task_id": "md:first", "title": "第一次", "status": "running"}],
                 "evidence_refs": [{"ref_type": "artifact", "ref_id": "artifact.original"}],
                 "figures": [
@@ -120,6 +121,17 @@ def test_report_is_a_fixed_exact_snapshot_with_sources_and_missing_values(tmp_pa
     assert payload["projection"]["result_explanation"]["qualification_basis"]["evidence_refs"] == [
         "artifact.original"
     ]
+    assert (
+        payload["manifest"]["result_explanation"]["qualification_basis"]["diagnostic_details"][0][
+            "code"
+        ]
+        == "sampling_not_evaluated"
+    )
+    assert b"sampling_not_evaluated" in html
+    diagnostic_id = payload["manifest"]["result_explanation"]["qualification_basis"][
+        "diagnostic_details"
+    ][0]["diagnostic_id"]
+    assert f"[{diagnostic_id}]".encode() in html
     assert (
         payload["manifest"]["result_explanation"]["qualification_basis"]
         == payload["projection"]["result_explanation"]["qualification_basis"]

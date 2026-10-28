@@ -1,4 +1,5 @@
 import json
+import re
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -624,6 +625,8 @@ def test_result_explanation_derives_structured_qualification_basis() -> None:
                 {
                     "task_id": "task.qualification-basis",
                     "title": "资格依据任务",
+                    "blockers": ["task_blocker"],
+                    "warnings": ["task_warning"],
                     "stages": [
                         {
                             "stage_id": "stage.review",
@@ -640,7 +643,7 @@ def test_result_explanation_derives_structured_qualification_basis() -> None:
 
     assert projection.result_explanation is not None
     basis = projection.result_explanation.qualification_basis
-    assert basis.schema_version == "chem_compute.ops.workbench-qualification-basis.v1"
+    assert basis.schema_version == "chem_compute.ops.workbench-qualification-basis.v2"
     assert basis.status == "blocked"
     assert basis.qualification_ceiling == "engineering_validation"
     assert basis.evidence_refs == ["evidence.1"]
@@ -648,9 +651,28 @@ def test_result_explanation_derives_structured_qualification_basis() -> None:
     assert basis.diagnostics == [
         "project_blocker",
         "project_warning",
+        "task_blocker",
+        "task_warning",
         "stage_blocker",
         "stage_warning",
     ]
+    details = basis.diagnostic_details
+    assert [(item.severity, item.scope, item.code, item.message) for item in details] == [
+        ("blocker", "project", "project_blocker", "project_blocker"),
+        ("warning", "project", "project_warning", "project_warning"),
+        ("blocker", "task", "task_blocker", "task_blocker"),
+        ("warning", "task", "task_warning", "task_warning"),
+        ("blocker", "stage", "stage_blocker", "stage_blocker"),
+        ("warning", "stage", "stage_warning", "stage_warning"),
+    ]
+    assert details[4].task_id == "task.qualification-basis"
+    assert details[4].stage_id == "stage.review"
+    assert all(re.fullmatch(r"wb\.[a-f0-9]{24}", item.diagnostic_id) for item in details)
+    rebuilt = ResearchWorkbenchProjection.model_validate(projection.model_dump(mode="python"))
+    assert [
+        item.diagnostic_id
+        for item in rebuilt.result_explanation.qualification_basis.diagnostic_details
+    ] == [item.diagnostic_id for item in details]
     assert basis.missing_checks
 
 
@@ -667,6 +689,49 @@ def test_warning_only_qualification_basis_remains_partial() -> None:
 
     assert projection.result_explanation is not None
     assert projection.result_explanation.qualification_basis.status == "partial"
+
+
+def test_qualification_basis_keeps_result_note_diagnostic_source() -> None:
+    projection = ResearchWorkbenchProjection.model_validate(
+        {
+            "workspace_id": "workspace.qualification-note",
+            "title": "结果备注诊断",
+            "tasks": [
+                {
+                    "task_id": "task.note",
+                    "title": "备注任务",
+                    "stages": [
+                        {
+                            "stage_id": "stage.note",
+                            "label": "解析",
+                            "status": "review",
+                            "result_note": {
+                                "state": "review",
+                                "summary": "需要复核",
+                                "diagnostics": [
+                                    {
+                                        "code": "parser_incomplete",
+                                        "message": "解析结果不完整",
+                                        "level": "review",
+                                    }
+                                ],
+                                "source_id": "run.note",
+                                "recorded_at": "2026-10-27T00:00:00Z",
+                            },
+                        }
+                    ],
+                }
+            ],
+        }
+    )
+
+    details = projection.result_explanation.qualification_basis.diagnostic_details
+    assert [(item.severity, item.scope, item.code, item.message) for item in details] == [
+        ("warning", "result_note", "parser_incomplete", "解析结果不完整")
+    ]
+    assert details[0].task_id == "task.note"
+    assert details[0].stage_id == "stage.note"
+    assert details[0].source_id == "run.note"
 
 
 @pytest.mark.parametrize("engine", ["gaussian", "md"])
@@ -749,6 +814,7 @@ def test_campaign_queue_observation_aggregates_multi_task_notices(tmp_path: Path
                     "engine_family": "gaussian",
                     "produced_evidence_refs": ["evidence.second"],
                     "blockers": ["second_blocker"],
+                    "warnings": ["second_warning"],
                     "next_actions": ["second_action"],
                 },
             ],
@@ -761,8 +827,19 @@ def test_campaign_queue_observation_aggregates_multi_task_notices(tmp_path: Path
 
     assert projection.notice_task_ids == ["vasp:task.first", "gaussian:task.second"]
     assert projection.blockers == ["first_blocker", "second_blocker"]
+    assert projection.warnings == ["second_warning"]
     assert projection.next_actions == ["first_action", "second_action"]
     assert projection.result_state == "needs_review"
+    second_task = projection.tasks[1]
+    assert second_task.blockers == ["second_blocker"]
+    assert second_task.warnings == ["second_warning"]
+    assert {
+        (item.scope, item.code, item.task_id)
+        for item in projection.result_explanation.qualification_basis.diagnostic_details
+    } >= {
+        ("task", "second_blocker", "gaussian:task.second"),
+        ("task", "second_warning", "gaussian:task.second"),
+    }
 
 
 def test_legacy_projection_defaults_to_unavailable_result_state() -> None:

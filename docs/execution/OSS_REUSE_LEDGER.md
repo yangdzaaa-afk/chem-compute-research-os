@@ -3,8 +3,8 @@
 ## OSS-0341 / TASK-0341 / 2026-10-27
 
 - 开源复用检查：对比当前 `WorkbenchResultExplanation`、`WorkbenchResultNote`、`GateResult`、evidence reference 模型以及固定报告/浏览器 payload。现有 Pydantic projection 和诊断/引用契约已经能承载只读依据摘要，不需要引入 JSON Schema runtime、工作流状态库或新的资格引擎。
-- 选择复用已有 `qualification_ceiling`、`result_state`、blockers/warnings、stage result-note diagnostics、`evidence_refs` 和 `authoritative_refs`，新增版本化 `qualification_basis` 仅做事实聚合；不复制 AiiDA/FireWorks/Temporal 代码，不引入第三方依赖，也不改变任何科学阈值。
-- 验证：TEST-0942 完成 projection/report/browser RED-GREEN 回归、顶层兼容读取、Ruff/format/compile、仓库契约和 diff check。剩余风险为依据仍是工程展示层，不替代科学资格 evaluator、证据权威或 claim release。
+- 选择复用已有 `qualification_ceiling`、`result_state`、项目/任务/阶段 blockers/warnings、stage result-note diagnostics、`evidence_refs` 和 `authoritative_refs`，将 `qualification_basis` 升级为带稳定身份的 v2 事实聚合；不复制 AiiDA/FireWorks/Temporal 代码，不引入第三方依赖，也不改变任何科学阈值。
+- 验证：TEST-0942 完成 projection/report/browser RED-GREEN 回归、顶层兼容读取、511 项 ops 包回归、Ruff/format/compile、仓库契约和 diff check。剩余风险为依据仍是工程展示层，不替代科学资格 evaluator、证据权威或 claim release。
 
 ## OSS-0340 / TASK-0340 / 2026-10-27
 

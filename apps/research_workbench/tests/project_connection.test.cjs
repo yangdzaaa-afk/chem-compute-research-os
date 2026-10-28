@@ -138,6 +138,16 @@ test("qualification ceiling labels keep internal and publication boundaries dist
       qualification_basis: {
         summary: "资格依据不完整",
         missing_checks: ["核对方法适用性"],
+        diagnostic_details: [{
+          diagnostic_id: "wb.0123456789abcdef01234567",
+          severity: "warning",
+          scope: "stage",
+          task_id: "vasp:task-1",
+          stage_id: "stage.analyze",
+          source_id: "run.1",
+          code: "sampling_not_evaluated",
+          message: "统计采样尚未评估",
+        }],
       },
     },
   };
@@ -159,6 +169,9 @@ test("qualification ceiling labels keep internal and publication boundaries dist
   context.renderProjectionNotices();
   assert.equal(elements.get("qualification-ceiling").textContent, "仅限内部审查，不能直接对外发布");
   assert.match(elements.get("qualification-basis").textContent, /资格依据不完整/);
+  assert.match(elements.get("qualification-basis").textContent, /统计采样尚未评估/);
+  assert.match(elements.get("qualification-basis").textContent, /wb\.0123456789abcdef01234567/);
+  assert.match(elements.get("qualification-basis").textContent, /vasp:task-1\/stage\.analyze\/run\.1/);
   assert.match(elements.get("qualification-basis").textContent, /核对方法适用性/);
   view.qualification_ceiling = "publication_ready";
   context.renderProjectionNotices();
@@ -209,6 +222,7 @@ test("the workbench renders the persisted result boundary explanation", () => {
   assert.match(source, /projection\.result_explanation/);
   assert.match(source, /scientific_boundary/);
   assert.match(source, /qualification_basis/);
+  assert.match(source, /diagnostic_details/);
   assert.match(source, /missing_checks/);
 });
 
