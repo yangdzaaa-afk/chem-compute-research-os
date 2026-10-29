@@ -7,6 +7,7 @@ RunnerPort from PROM-P006) to work with the Campaign queue orchestration system
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -28,7 +29,9 @@ from chem_compute_core.contracts import (
     RunnerPort,
     RunnerQueueStatus,
     RunnerSubmitRequest,
+    RunnerSubmitResult,
 )
+from chem_compute_core.durable_state import DurableStateStorePort
 from chem_compute_core.runner_dispatcher import (
     EngineRunnerPort,
     RunnerCapabilities,
@@ -39,6 +42,14 @@ from chem_compute_core.runner_dispatcher import (
     validate_runner_queue_status,
     validate_runner_submit_result,
 )
+
+from chem_compute_campaign._runner_adapter_state import (
+    AdapterRunEntry,
+    AdapterSnapshot,
+    RunnerAdapterJournal,
+)
+
+LifecycleAuthorizationResolver = Callable[[RunHandle, str], ComputeAuthorization]
 
 
 @dataclass
@@ -72,6 +83,9 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
         engine_family: str,
         supported_profiles: tuple[str, ...],
         max_concurrent: int = 10,
+        state_store: DurableStateStorePort | None = None,
+        state_namespace: str | None = None,
+        lifecycle_authorization_resolver: LifecycleAuthorizationResolver | None = None,
     ) -> None:
         """Initialize the adapter.
 
@@ -80,12 +94,47 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
             engine_family: Engine family this adapter serves (vasp, gaussian, etc.)
             supported_profiles: Runner profiles this adapter supports
             max_concurrent: Maximum concurrent runs
+            state_store: Optional shared durable-state port for adapter context
+            state_namespace: Explicit stable adapter identity in that store
+            lifecycle_authorization_resolver: Application callback resolving current
+                authority for a copied handle and action on every lifecycle call
+
+        All three persistence arguments must be supplied together. The underlying
+        runner must independently support durable recovery. Pending submissions
+        never retry automatically; restored runs occupy capacity until freshly
+        observed terminal without an error. Dispatcher routing is separate.
         """
+        supplied = (
+            state_store is not None,
+            state_namespace is not None,
+            lifecycle_authorization_resolver is not None,
+        )
+        if any(supplied) and not all(supplied):
+            raise ValueError(
+                "durable adapter requires store, namespace and lifecycle authorization resolver"
+            )
+        if lifecycle_authorization_resolver is not None and not callable(
+            lifecycle_authorization_resolver
+        ):
+            raise ValueError("lifecycle authorization resolver must be callable")
+        self._journal = (
+            RunnerAdapterJournal(
+                state_store=state_store,
+                state_namespace=state_namespace,
+                engine_family=engine_family,
+                supported_profiles=supported_profiles,
+                max_concurrent=max_concurrent,
+            )
+            if state_store is not None
+            else None
+        )
+        self._lifecycle_authorization_resolver = lifecycle_authorization_resolver
         self._runner = ssh_slurm_runner
         self._engine_family = engine_family
         self._supported_profiles = supported_profiles
         self._max_concurrent = max_concurrent
         self._active_runs: dict[str, _ActiveRun] = {}
+        self._observed_runs: set[str] = set()
 
     def submit_task(
         self,
@@ -116,7 +165,7 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
             if runner_profile_ref not in self._supported_profiles:
                 raise ValueError(f"Profile '{runner_profile_ref}' not supported")
 
-            if len(self._active_runs) >= self._max_concurrent:
+            if self._journal is None and len(self._active_runs) >= self._max_concurrent:
                 raise ValueError("No available capacity")
 
             authorization = self._resolve_authorization(task_payload, authorization_ref)
@@ -176,11 +225,18 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
             # No underlying submission has been called in this preflight block.
             raise RunnerSubmissionRejectedError(str(exc)) from None
 
+        if self._journal is not None:
+            replay = self._reserve_submission(expected_request, collection_package)
+            if replay is not None:
+                return replay
+
         # Submit to underlying runner
         result = validate_runner_submit_result(
             self._runner.submit(submit_request), request=expected_request
         )
         run_id = result.run_handle.run_id
+        if self._journal is not None:
+            self._persist_submission(expected_request, collection_package, result)
         existing = self._active_runs.get(run_id)
         if existing is not None:
             if (
@@ -217,19 +273,17 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
         Raises:
             ValueError: If run_id not found
         """
-        if run_id not in self._active_runs:
-            raise ValueError(f"Run {run_id} not found")
-
-        record = self._active_runs[run_id]
+        record = self._active_run(run_id)
         status = self._runner.poll(
             RunnerPollRequest(
-                run_handle=record.run_handle,
-                authorization=record.authorization,
+                run_handle=record.run_handle.model_copy(deep=True),
+                authorization=self._current_authorization(record, "run.observe"),
                 requested_at=datetime.now(UTC),
             )
         )
         status = validate_runner_queue_status(status, run_id=run_id)
-        record.last_status = status
+        record.last_status = status.model_copy(deep=True)
+        self._observed_runs.add(run_id)
         return status
 
     def cancel(self, run_id: str) -> RunnerQueueStatus:
@@ -244,15 +298,12 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
         Raises:
             ValueError: If run_id not found
         """
-        if run_id not in self._active_runs:
-            raise ValueError(f"Run {run_id} not found")
-
-        record = self._active_runs[run_id]
+        record = self._active_run(run_id)
         result = self._runner.cancel(
             RunnerCancelRequest(
                 request_id=f"cancel_req.{run_id}",
-                run_handle=record.run_handle,
-                authorization=record.authorization,
+                run_handle=record.run_handle.model_copy(deep=True),
+                authorization=self._current_authorization(record, "run.cancel"),
                 reason="campaign dispatcher cancellation",
                 requested_at=datetime.now(UTC),
             )
@@ -260,7 +311,8 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
         result = validate_runner_cancel_result(
             result, request_id=f"cancel_req.{run_id}", run_handle=record.run_handle
         )
-        record.last_status = result.queue_status
+        record.last_status = result.queue_status.model_copy(deep=True)
+        self._observed_runs.add(run_id)
         return result.queue_status
 
     def collect_artifacts(self, run_id: str) -> tuple[str, ...]:
@@ -275,21 +327,21 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
         Raises:
             ValueError: If run_id not found or not complete
         """
-        if run_id not in self._active_runs:
-            raise ValueError(f"Run {run_id} not found")
-
-        record = self._active_runs[run_id]
+        record = self._active_run(run_id)
         status = self.get_status(run_id)
+        if self._journal is not None and status.failure is not None:
+            raise ValueError(f"Run {run_id} observation requires reconciliation")
         if not status.is_terminal:
             raise ValueError(f"Run {run_id} is not in a terminal state")
         collection_package = record.collection_package.model_copy(
-            update={"execution_attempt_ref": DomainRef(ref_id=run_id, ref_type="run")}
+            update={"execution_attempt_ref": DomainRef(ref_id=run_id, ref_type="run")},
+            deep=True,
         )
         result = self._runner.collect_artifacts(
             RunnerArtifactCollectionRequest(
                 request_id=f"collect_req.{run_id}",
-                run_handle=record.run_handle,
-                authorization=record.authorization,
+                run_handle=record.run_handle.model_copy(deep=True),
+                authorization=self._current_authorization(record, "run.collect"),
                 collection_package=collection_package,
             )
         )
@@ -310,8 +362,8 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
         return tuple(
             self._runner.stream_logs(
                 RunnerLogStreamRequest(
-                    run_handle=record.run_handle,
-                    authorization=record.authorization,
+                    run_handle=record.run_handle.model_copy(deep=True),
+                    authorization=self._current_authorization(record, "run.logs"),
                     stream=stream,
                     max_bytes=max_bytes,
                 )
@@ -324,9 +376,11 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
         Returns:
             Capabilities including supported profiles and capacity
         """
-        active_count = sum(
-            not record.last_status.is_terminal for record in self._active_runs.values()
-        )
+        pending_count = 0
+        if self._journal is not None:
+            _, snapshot = self._refresh_runs()
+            pending_count = sum(entry.result is None for entry in snapshot.entries.values())
+        active_count = pending_count + self._active_count()
 
         return RunnerCapabilities(
             engine_family=self._engine_family,
@@ -396,10 +450,149 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
         return CanonicalExecutionContext
 
     def _active_run(self, run_id: str) -> _ActiveRun:
+        if self._journal is not None:
+            self._refresh_runs()
         try:
             return self._active_runs[run_id]
         except KeyError as exc:
             raise ValueError(f"Run {run_id} not found") from exc
+
+    def _refresh_runs(self) -> tuple[int, AdapterSnapshot]:
+        assert self._journal is not None
+        revision, snapshot = self._journal.read()
+        restored = {}
+        for entry in snapshot.entries.values():
+            if entry.result is None:
+                continue
+            handle = entry.result.run_handle
+            existing = self._active_runs.get(handle.run_id)
+            if existing is not None:
+                if (
+                    existing.run_handle != handle
+                    or existing.submit_request != entry.request
+                    or existing.collection_package != entry.collection_package
+                ):
+                    raise ValueError("runner adapter cached context conflict")
+                restored[handle.run_id] = existing
+            else:
+                restored[handle.run_id] = _ActiveRun(
+                    task_id=entry.request.input_bundle.task_id,
+                    authorization=entry.request.authorization.model_copy(deep=True),
+                    run_handle=handle.model_copy(deep=True),
+                    collection_package=entry.collection_package.model_copy(deep=True),
+                    last_status=entry.result.queue_status.model_copy(deep=True),
+                    submit_request=entry.request.model_copy(deep=True),
+                )
+        if set(self._active_runs) - set(restored):
+            raise ValueError("runner adapter accepted context disappeared")
+        self._active_runs = restored
+        return revision, snapshot
+
+    def _reserve_submission(
+        self, request: RunnerSubmitRequest, collection: CollectionPackage
+    ) -> str | None:
+        assert self._journal is not None
+        self._check_current_authorization(request.authorization, request, "run.submit")
+        task_id = request.input_bundle.task_id
+        for _ in range(4):
+            revision, snapshot = self._refresh_runs()
+            existing = snapshot.entries.get(task_id)
+            if existing is not None:
+                if (
+                    existing.request.model_dump(exclude={"requested_at"})
+                    != request.model_dump(exclude={"requested_at"})
+                    or existing.collection_package != collection
+                ):
+                    raise ValueError("runner adapter submission context conflict")
+                if existing.result is None:
+                    raise RuntimeError("runner adapter submission unresolved; do not resubmit")
+                return existing.result.run_handle.run_id
+            pending = sum(entry.result is None for entry in snapshot.entries.values())
+            active = self._active_count()
+            if pending + active >= self._max_concurrent:
+                raise RunnerSubmissionRejectedError("No available capacity")
+            entries = {
+                **snapshot.entries,
+                task_id: AdapterRunEntry(request=request, collection_package=collection),
+            }
+            if self._journal.write(
+                revision,
+                snapshot.model_copy(update={"entries": entries}),
+                task_id=task_id,
+                exclusive=True,
+            ):
+                return None
+        raise RuntimeError("runner adapter intent contention; do not resubmit")
+
+    def _persist_submission(
+        self,
+        request: RunnerSubmitRequest,
+        collection: CollectionPackage,
+        result: RunnerSubmitResult,
+    ) -> None:
+        assert self._journal is not None
+        task_id = request.input_bundle.task_id
+        for _ in range(4):
+            revision, snapshot = self._journal.read()
+            entry = snapshot.entries.get(task_id)
+            if entry is None or entry.request != request or entry.collection_package != collection:
+                raise RuntimeError(
+                    "runner adapter original intent missing or changed; do not resubmit"
+                )
+            if entry.result is not None:
+                if entry.result != result:
+                    raise RunnerResponseBindingError("runner_submit_run_conflict")
+                return
+            accepted = entry.model_copy(update={"result": result})
+            entries = {**snapshot.entries, task_id: accepted}
+            if self._journal.write(
+                revision,
+                snapshot.model_copy(update={"entries": entries}),
+                task_id=task_id,
+                exclusive=False,
+            ):
+                return
+        raise RuntimeError("runner adapter result contention; do not resubmit")
+
+    def _current_authorization(self, record: _ActiveRun, action: str) -> ComputeAuthorization:
+        resolver = self._lifecycle_authorization_resolver
+        if resolver is None:
+            return record.authorization.model_copy(deep=True)
+        raw = resolver(record.run_handle.model_copy(deep=True), action)
+        if not isinstance(raw, ComputeAuthorization):
+            raise ValueError("current lifecycle authorization unavailable")
+        current = ComputeAuthorization.model_validate_json(raw.model_dump_json(warnings=False))
+        self._check_current_authorization(current, record.submit_request, action)
+        # Resolving authority may involve application I/O. Recheck the saved
+        # context before issuing the corresponding lifecycle request.
+        self._refresh_runs()
+        return current
+
+    def _active_count(self) -> int:
+        return sum(
+            not record.last_status.is_terminal
+            or (
+                self._journal is not None
+                and (run_id not in self._observed_runs or record.last_status.failure is not None)
+            )
+            for run_id, record in self._active_runs.items()
+        )
+
+    @staticmethod
+    def _check_current_authorization(
+        current: ComputeAuthorization, request: RunnerSubmitRequest, action: str
+    ) -> None:
+        expires = current.expires_at
+        if expires.tzinfo is None:
+            expires = expires.replace(tzinfo=UTC)
+        if (
+            not current.authorization_ticket_ref
+            or action not in current.allowed_actions
+            or request.runner_profile_id not in current.allowed_runner_profiles
+            or current.target_environment != request.authorization.target_environment
+            or expires <= datetime.now(UTC)
+        ):
+            raise ValueError("current lifecycle authorization denied")
 
 
 def create_ssh_slurm_engine_runner(
@@ -408,6 +601,9 @@ def create_ssh_slurm_engine_runner(
     engine_family: str,
     supported_profiles: tuple[str, ...],
     max_concurrent: int = 10,
+    state_store: DurableStateStorePort | None = None,
+    state_namespace: str | None = None,
+    lifecycle_authorization_resolver: LifecycleAuthorizationResolver | None = None,
 ) -> EngineRunnerPort:
     """Factory function to create an SSH/SLURM engine runner adapter.
 
@@ -418,6 +614,13 @@ def create_ssh_slurm_engine_runner(
         engine_family: Engine family (vasp, gaussian, md, ml)
         supported_profiles: Runner profiles to support
         max_concurrent: Maximum concurrent runs
+        state_store: Optional durable-state port, paired with namespace and resolver
+        state_namespace: Stable adapter identity for restoring the same context
+        lifecycle_authorization_resolver: Current authority callback for each action
+
+    Durable recovery requires all three optional arguments and a separately
+    durable underlying runner. Historical tickets do not authorize new actions.
+    The dispatcher must also restore its route to this adapter independently.
 
     Returns:
         Engine runner adapter ready for registration with dispatcher
@@ -457,4 +660,7 @@ def create_ssh_slurm_engine_runner(
         engine_family=engine_family,
         supported_profiles=supported_profiles,
         max_concurrent=max_concurrent,
+        state_store=state_store,
+        state_namespace=state_namespace,
+        lifecycle_authorization_resolver=lifecycle_authorization_resolver,
     )

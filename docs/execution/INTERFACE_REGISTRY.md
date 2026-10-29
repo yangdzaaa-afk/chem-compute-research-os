@@ -1,5 +1,11 @@
 # Interface Registry
 
+## 上层运行适配器可选持久恢复 / TASK-0425
+
+- SshSlurmEngineRunnerAdapter及create_ssh_slurm_engine_runner增加必须一起提供的state_store/state_namespace/lifecycle_authorization_resolver；缺省进程内行为保持，原EngineRunnerPort/RunnerPort与payload不改。回调接收复制的完整RunHandle与当前action，返回当前ComputeAuthorization，历史票据不是权限。
+- 私有chem_compute_campaign.runner_adapter_state.v1聚合原完整请求/收集计划/接受结果及配置；CAS意图先于submit，接受读回后返回，未知不重发，精确已接受请求可回放。与底层持久模式配套，原逐操作授权/命令/资源/目标门保留；dispatcher持久路由须另接。TEST-1027仅候选工程证据，历史晋升范围不扩大。
+
+
 ## 底层运行器的可选持久恢复 / TASK-0424
 
 - 原`RunnerPort`及transport v1 schema不改；`SshSlurmRunner`构造器新增成对可选`state_store`/`state_namespace`，缺省进程内行为保持。私有记录`chem_compute_ops.ssh_slurm_run_state.v1`保存原完整请求/transport/提交回执及接受结果，CAS独占意图和最终读回；精确已接受请求可重读，未决意图不能自动重发。

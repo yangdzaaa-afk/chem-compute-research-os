@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0425 上层运行适配器持久恢复
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0425 | core持久端口保存上层完整提交/收集上下文及容量意图，按当前应用回调解析逐操作授权；新实例接已持久底层运行器恢复四操作，未决不自动重发 | codex | completed | L2_capability_slice | readiness/TASK-0425.md；04/07/08/14/16/23、campaign/ops规则与ADR-0007/0018，复用已读；最近0422/0423/0424专项先验；上下层同重建/当前授权/并发与中断/冲突/容量/完整来源/原响应规则聚焦验收；TEST-1027：451最终/66新增，3文件静态/格式/内存编译与契约通过，外部精确13文件/提交干净收据；内存dispatcher路由和未决claim接管仍独立，不晋升，本地提交后干净，不推送 |
+
 ## TASK-0424 底层运行器的持久运行恢复
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

@@ -1,5 +1,11 @@
 # Component Registry
 
+## 上层运行适配器持久上下文 / TASK-0425
+
+- 既有campaign SSH/SLURM适配器通过私有RunnerAdapterJournal消费core持久端口/CAS，保存完整意图/接受结果与收集计划，复用ops SQLite；不另造数据库、队列或授权发行器。上下层分别配置持久模式，新实例可恢复四操作。
+- 应用回调逐次提供当前权限，回调后重验上下文；未决占容量不重发，新实例须无错误新鲜终态才释放。TEST-1027为合成工程验收，内存dispatcher路由/未决claim接管、共享运营与真实运行不在本项完成范围。
+
+
 ## 底层运行器持久上下文 / TASK-0424
 
 - `chem_compute_ops.ssh_slurm_runner.SshSlurmRunner`复用core持久状态端口保存完整提交意图、精确transport、原提交回执与接受结果；原SQLite实现负责事务/hash/history，不另造存储、队列或授权系统。显式store/namespace选择持久模式，缺省仍进程内；底层四操作可从完整原handle恢复，缓存不能绕过存储重验。

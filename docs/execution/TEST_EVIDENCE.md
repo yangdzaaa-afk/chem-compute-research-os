@@ -1,5 +1,13 @@
 # Test Evidence
 
+## TEST-1027 / TASK-0425 / 2026-10-30
+
+- 主解释器/Users/yangz/Python/environments/main-py312/bin/python经原tools/run_focused_tests.py，显式--python、仓库外--pytest-target /Users/yangz/Python/validation/pytest-target、--no-install。精确12份直接相关专项排除integration/real_compute，命令/环境/日志/XML/cache/tmp/静态/源码与暂存/提交收据位于/Users/yangz/Python/validation/chem-development-20261029/TASK-0425；无全仓pytest、相邻引擎、安装器或0373缺日志测试。
+- TEST-1027：最近0422/0423/0424专项178 passed（140.11s，生产修改前）；原新adapter缺旧run的RED为1预期失败；最终451 passed/0失败错误跳过（XML 3.466s），66新增。3文件Ruff/格式/内存编译及仓库契约通过；精确13文件、暂存/提交blob和干净核对见外部TASK-0425/receipt.json。
+- 独立新源码子进程同时恢复上下层四操作，禁真实进程和重复submit；同任务竞争仅一次submit，两个不同任务在容量1/2下保持前缀/上限。四种写前后中断、八种异常存储回执/读回及十种上下文损坏均保留实际状态并拒绝误报成功，24种当前权限拒绝不达runner。一次补测试的patch上下文不匹配，读回后精确应用；测试行内多语句经Ruff格式修复；旧Windows设计根/旧图只读识别，未刷新或安装。 原无存储模式、完整执行链/收集计划及四生命周期响应门回归通过；原提交票据到期后独立当前有效操作许可可恢复，历史票据不授予新权限，精确回放不回退观察。
+- 仅当前源码/合成fixture/假传输/仓库外临时SQLite工程验证，候选能力（candidate / engineering_validation_only）不晋升。未修复内存dispatcher跨进程路由和未决queue claim接管；远端接受与最终本地写非事务，丢失接受结果须独立核实。hash不认证发行者或抵抗完整数据库改写/回滚；历史逐操作回执、共享运营/独立身份/硬隔离、真实计算/训练/科学资格/生产晋升及原全面目标继续开放。TASK-0373两份历史执行JSONL仍缺失，不补造。无真实传输/SSH/调度/计算/模型/训练/服务、安装/MCP同步、全局/hooks、用户数据或根.chem-compute改动；整体goal active，本地提交不推送。
+
+
 ## TEST-1026 / TASK-0424 / 2026-10-30
 
 - 主解释器/Users/yangz/Python/environments/main-py312/bin/python经原tools/run_focused_tests.py，显式--python、仓库外--pytest-target /Users/yangz/Python/validation/pytest-target、--no-install。命令/环境/日志/XML/cache/tmp/官方资料/静态与源码/暂存/提交收据均在/Users/yangz/Python/validation/chem-development-20261029/TASK-0424。acceptance-command.json精确选择11份直接相关专项，排除integration/real_compute，无全仓/安装器/相邻引擎或0373缺日志测试。

@@ -129,11 +129,48 @@ controlled research context remain supported.
 An existing run ID cannot overwrite a different handle, request, authorization
 or collection plan. An identical reply preserves the existing observation;
 the generated request timestamp alone is excluded from this identity comparison.
-The adapter does not make submission idempotent at the backend or persist its
-in-memory handles. Any error after the underlying submit call remains an
-uncertain submission, retaining the queue claim until reconciliation. This
+Without explicit durable configuration, adapter handles remain in memory. The
+adapter does not make submission idempotent at the backend. Any error after the
+underlying submit call remains an uncertain submission, retaining the queue
+claim until reconciliation. This
 binding checks declarations, not actual execution, runner trust or scientific
 qualification. TASK-0407 and TEST-1008 record synthetic engineering acceptance.
+
+### Optional durable campaign adapter context
+
+The adapter and its factory accept `state_store`, `state_namespace` and
+`lifecycle_authorization_resolver` together. They reuse the core durable-state
+port: an exclusive CAS records the full submission and collection intent before
+calling the runner, then saves and reads back the validated accepted result.
+The same namespace must retain its engine, profiles and capacity configuration.
+An exact accepted request, ignoring only its generated timestamp, returns its
+original run ID without submitting again or replacing a newer observation.
+An unresolved intent, uncertain reply or failed write cannot trigger an
+automatic retry. Concurrent tasks preserve the aggregate's existing entries;
+pending intents occupy capacity.
+
+A new adapter reconstructs the original handle, request and full collection
+plan, and delegates status, logs, cancellation and artifact collection to the
+runner. The application callback receives a copied handle and action and must
+resolve current authorization; historical tickets cannot authorize new calls.
+The adapter checks the current ticket, action, profile, target and expiry and
+revalidates saved context after resolution. The underlying runner independently
+enforces its original durable context, authorization, resource, command and
+remote binding rules. Both layers must be configured for recovery.
+
+Restored runs conservatively occupy capacity until this adapter obtains a fresh
+terminal observation without an error. Terminal observations with errors also
+block completion collection. Mutable callback inputs and returned observations
+cannot change the saved context or free a capacity slot. Missing, conflicting or
+malformed saved context fails closed, including when a process has cached it.
+
+TASK-0425 and TEST-1027 cover synthetic transport and external temporary SQLite,
+including a fresh source process. This is engineering validation only. In-memory
+dispatcher routing, unresolved queue-claim takeover, remote acceptance lost
+before the final local write, historical per-operation receipts and shared
+operational durability remain separate work. No cross-system transaction,
+issuer authentication, scientific qualification or production promotion is
+established by these records.
 
 ## Execution Checklist
 
