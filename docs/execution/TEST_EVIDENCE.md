@@ -1,5 +1,13 @@
 # Test Evidence
 
+## TEST-1018 / TASK-0416 / 2026-10-30
+
+- 本机主解释器/Users/yangz/Python/environments/main-py312/bin/python经原tools/run_focused_tests.py，显式--python、仓库外--pytest-target /Users/yangz/Python/validation/pytest-target和--no-install。精确命令/日志/XML/cache/tmp、静态结果、核定文件及暂存/提交摘要收据均在/Users/yangz/Python/validation/chem-development-20261029/TASK-0416。acceptance-command.json选择新外部准备、原外部历史检查、原VASP准备/状态计划/入队/发布/收集以及campaign状态编译8份直接专项，排除integration/real_compute；无全仓、相邻引擎、安装器或0373历史缺日志测试。
+- 最近0413/0414/0415专项baseline97 passed（XML68.567s）；原准备schema拒绝目录声明的预期red1 failed（1.690s）；green81 passed（60.143s），focused138 passed（105.883s）。初次测试导入别名F401/F811及局部import格式I001已修，仅改测试导入，错误事实见process-notes.json，不冒称重建原始lint输出。最终前增补禁止可变队列/runner的四组合断言和状态计划嵌套目录规范化等价断言，生产代码首绿后未变。
+- 最终acceptance336 passed、0失败/错误/跳过，XML272.702s（终端272.71s）。31项新增逐节点核对通过，普通/电化学×assist/reproducible四组合实际覆盖原CLI假模型输出→排名→原队列→每个显式结构的原VASP内存输入→原状态计划和重放；输入不含POTCAR内容。原来源/分组/预测lineage、任务/提案、角色和全部结构输入/总预算校验保持。新源码进程禁止sklearn/skops、存储write及可变队列仍恢复相同准备/计划，文件字节mtime保持，无真实模型或runner执行。
+- 缺声明/null、非法相对/父遍历/symlink/源码/其他目录、source/pool/queue及sidecar越界先于领域/队列/renderer内容读取拒绝；模型/预测内容、环境、重算任务摘要、结构/角色和预算漂移拒绝。规范目录绑定准备及计划摘要，另一有效目录改变摘要且固定重放拒绝；无声明/null保持旧内容/摘要及返回。共享默认schema/写入口不扩权，外部计划不能直接入队。
+- 3个Python文件Ruff check/format --check、内存compile与tools/verify_repo_contracts.py通过；文本/diff、精确文件集合、暂存及提交blob摘要与提交后工作区/暂存区干净检查写入receipt.json。本轮仅合成fixture/假模型/声明几何及外部临时本地存储，无真实计算、远端/服务、安装同步/全局/hooks或用户数据/根.chem-compute改动；不晋升。状态入队及后续发布/收集/下一轮接线、原全面目标继续，本地提交不推送。
+
 ## TEST-1017 / TASK-0415 / 2026-10-30
 
 - 本机main-py312经原tools/run_focused_tests.py，显式--python、仓库外--pytest-target和--no-install；缓存/tmp/精确命令/日志/XML及收据在/Users/yangz/Python/validation/chem-development-20261029/TASK-0415。acceptance-command.json选择外部历史/原历史检查、外部队列/原准入、外部只读/排名/URI、已知标签排除/下一轮评估/VASP准备、只读SQLite、原router/daily_execution和campaign提案绑定直接专项；排除integration/real_compute，无全仓/无关引擎、安装器或0373缺日志测试。

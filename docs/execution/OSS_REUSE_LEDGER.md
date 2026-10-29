@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+## OSS-0416 / TASK-0416 / 2026-10-30
+
+- 检索原ml_vasp_preparation的_schema/_state_plan_schema/prepare/plan及state_admission/publication调用者，campaign ml_state_plan编译器、VASP日常内存renderer和core外部范围门；复核本会话Python3.12官方pathlib（is_relative_to/resolve/is_symlink），https://docs.python.org/3.12/library/pathlib.html及外部TASK-0416/official-pathlib.json原摘录，不另称新联网资料。
+- 选择原core/ML/VASP/campaign和现有jsonschema/Pydantic（MIT）、pathlib/SQLite（PSF标准库）作适配复用。原ASE/pymatgen生态的几何/输入能力无需替换原renderer；本项不推断几何或方法，不新编码科学算法。fsspec/MLflow/jobflow不能替代原路径权威、输入摘要、标签身份和状态总预算，无新依赖、锁文件、vendor或legacy读取/复制。
+- 单一只读合同覆盖内存准备及其依赖状态计划，显式范围绑定准备摘要/原计划及规范恢复请求；共享schema默认不扩权，后续入队/发布需独立验收。合成fixture/假模型/声明几何和临时SQLite，不写计算输入，不运行VASP，不证明科学资格/来源认证或生产晋升。
+
 ## OSS-0415 / TASK-0415 / 2026-10-30
 
 - 检索原queued-candidate-check的_admit_ranking_paths/_restore、ML的_artifact_read_scope/_check_prediction_evaluation_paths/_check_candidate_prediction_paths、core只读SQLite及原campaign提案重构；复核本会话官方Python3.12/pathlib资料https://docs.python.org/3.12/library/pathlib.html（is_relative_to、resolve、is_symlink），原摘录保存在外部TASK-0415/official-pathlib.json，不另称新联网/实时版本证据。

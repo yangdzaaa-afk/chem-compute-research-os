@@ -1,5 +1,13 @@
 # Chem Compute MCP Servers
 
+## 外部排名接入VASP内存准备与状态计划 / TASK-0416
+
+`ml_train_prepare_vasp_candidate`可在顶层声明`artifact_read_root`；保存其完整`replay_request`后，`ml_train_plan_vasp_states`通过原`preparation_request`嵌入同一声明。两者都只在内存生成结果，不落盘计算输入或实际入队。之前交接将准备整体称为写边界并不准确；状态入队、输入发布及派发各有独立入口。
+
+原核心门和完整排名恢复验证外部模型/预测，CSV、候选池、队列及旁文件保持原项目限制。原未派发任务摘要/提案重构、全部显式结构及标签角色、原VASP输入校验和状态总预算继续执行。规范目录进入准备内容及其摘要，状态计划通过原准备摘要绑定范围；换成另一个有效目录也会改变准备/计划摘要，固定恢复请求会拒绝。缺省/null省略，原项目内内容/摘要和返回保持；状态计划保存准备入口规范化后的恢复请求。
+
+共享准备/计划schema默认不接纳新声明，只有这两个只读工具主动选择接纳，后续有写入行为的工具不会因此自动扩权。恢复重新验证当前范围、原来源和队列，快照/计划本身不授予权限。无几何推断或科学默认变更，无模型、VASP、runner执行，不生成POTCAR内容；路径检查非OS沙箱，文件/队列观察非原子快照。仅合成fixture、假模型、声明结构及外部临时SQLite工程验收，不证明科学或生产资格。
+
 ## 外部排名进入原历史候选检查 / TASK-0415
 
 `ml_train_check_queued_candidates`现在接受顶层可选`artifact_read_root`，例如`{"project_root":"/absolute/project","artifact_read_root":"/absolute/evidence","request":{...},"request_sha256":"..."}`；`request`及摘要仍按原完整合同提供。一个显式目录应用于当前排名和全部声明历史排名的模型/预测；CSV、候选池和队列数据库保持项目内。当前及全部历史路径先验后才恢复排名、读取原SQLite精确任务集合，原来源/分组/排名和任务摘要、提案重构及完整身份列/状态策略仍执行。

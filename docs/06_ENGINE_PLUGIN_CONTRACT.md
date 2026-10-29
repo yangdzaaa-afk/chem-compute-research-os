@@ -1,5 +1,40 @@
 # 06 Engine Plugin Contract
 
+## External rankings in VASP memory preparation and state plans / TASK-0416
+
+`ml_train_prepare_vasp_candidate` accepts the original optional top-level
+`artifact_read_root`; `ml_train_plan_vasp_states` accepts it inside its original
+`preparation_request`. Both operations are P0 and render/compile only in memory.
+Historical references to preparation as a write boundary were an overbroad
+inference; state enqueue, input publication and dispatch are separate operations.
+
+Both registrations explicitly opt in. Shared preparation/state-plan schemas
+default to the original project-only contract, so later enqueue/publication
+callers do not silently accept the new read declaration. The original core
+scope gate and full ML ranking restoration validate external model/prediction
+files; CSV sources, candidate pool and queue database remain project-local.
+Queue paths/sidecars precede ranking reads; ranking/source checks precede queue
+content reads and VASP rendering. All canonical structures and label identity
+roles, undispatched queue/proposal identity and explicit method inputs remain
+subject to the original validators. No geometry or scientific defaults change.
+
+The normalized admitted directory is included in the preparation content/hash
+and canonical replay request. The original campaign compiler binds that hash
+into its plan and task payloads without a new plan/store/authority. A different
+valid declaration changes preparation and plan hashes; pinned replay rejects
+that change. Missing/null omits the field and preserves project-only contents,
+hashes and return shape. State planning uses the preparation's canonical replay
+request. Explicit replay rechecks scope, sources and current queue records;
+saved plans or hash matches never grant read or execution permission.
+
+The existing aggregate-budget and per-structure receipt contracts still apply.
+No input file, POTCAR content or child queue task is materialized; no model,
+VASP or runner is executed. File/queue observations remain non-atomic and WAL
+readers may coordinate sidecars. External state enqueue, publication, collection
+and round evaluation require their own integration and acceptance. Synthetic
+fixtures prove engineering connections only, with no scientific/production
+promotion or authentication of declared geometry and source issuers.
+
 ## External ranking history inspection / TASK-0415
 
 `ml_train_check_queued_candidates` opts into the existing optional top-level

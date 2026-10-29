@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0416 外部排名接入VASP内存准备和状态计划
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0416 | 原只读候选内存准备及依赖状态计划显式读取外部排名，绑定准备摘要/计划与规范恢复请求，保持共享默认和写入口范围 | codex | completed | L2_capability_slice | readiness/TASK-0416.md；04/06/07/08/15/17/23、core/campaign/ML/VASP规则及ADR-0011/0012/0018；TEST-1018：最近0413/0414/0415专项97 passed；收尾336 passed，含31项新增及普通/电化学两模式四组合，0失败/错误/跳过；3文件静态/格式/内存编译及契约通过。原CLI假模型→排名→原队列→原VASP内存输入/状态计划与跨进程恢复，范围/来源/任务/结构/预算/摘要漂移拒绝，旧null兼容及写入口不扩权；合成工程验证不晋升。本地提交干净，不推送，整体目标继续 |
+
 ## TASK-0415 外部排名进入原历史候选重叠检查
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

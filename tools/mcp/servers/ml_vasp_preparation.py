@@ -30,8 +30,8 @@ from servers.ml_queue_admission import _queue_path
 from servers.vasp_modeling_tools import _daily_render_schema
 
 
-def _schema() -> JsonDict:
-    from servers.ml_train import _ranking_schema
+def _schema(*, artifact_scope: bool = False) -> JsonDict:
+    from servers.ml_train import _artifact_scope_schema, _ranking_schema
 
     schema = _ranking_schema(restore=True)
     render = _daily_render_schema(restore=False)
@@ -52,7 +52,8 @@ def _schema() -> JsonDict:
     schema["required"].extend(
         ["queue_database_path", "task_id", "task_sha256", "structure_requests"]
     )
-    return schema
+    # Embedded mutating callers retain the original project-only contract.
+    return _artifact_scope_schema(schema) if artifact_scope else schema
 
 
 def tools() -> list[ToolSpec]:
@@ -69,8 +70,11 @@ def tools() -> list[ToolSpec]:
                 "sources and queue. No geometry inference, file materialization, training, dispatch "
                 "or qualification. Daily modes only; no model is loaded. WAL readers may coordinate "
                 "queue sidecars. References/geometry remain caller declarations."
+                " Optional artifact_read_root admits historical model/prediction files within "
+                "the current evidence root. CSV, pool and queue remain project-local; normalized "
+                "scope binds preparation and replay, without granting any execution permission."
             ),
-            input_schema=_schema(),
+            input_schema=_schema(artifact_scope=True),
             handler=ml_train_prepare_vasp_candidate,
             annotations={
                 "readOnlyHint": True,
@@ -91,8 +95,10 @@ def tools() -> list[ToolSpec]:
                 "authority references are provenance only. Aggregate budget fields are sums "
                 "across all states, not per-state defaults or scheduler enforcement. Daily modes "
                 "only; no training, geometry inference, model or scientific qualification."
+                " Its preparation_request may explicitly redeclare artifact_read_root; shared "
+                "schemas used by later enqueue/publication do not opt in automatically."
             ),
-            input_schema=_state_plan_schema(),
+            input_schema=_state_plan_schema(artifact_scope=True),
             handler=ml_train_plan_vasp_states,
             annotations={
                 "readOnlyHint": True,
@@ -104,8 +110,8 @@ def tools() -> list[ToolSpec]:
     ]
 
 
-def _state_plan_schema() -> JsonDict:
-    preparation = _schema()
+def _state_plan_schema(*, artifact_scope: bool = False) -> JsonDict:
+    preparation = _schema(artifact_scope=artifact_scope)
     definitions = preparation.pop("$defs")
     preparation["properties"].pop("project_root")
     preparation["required"].remove("project_root")
@@ -162,7 +168,7 @@ def ml_train_plan_vasp_states(arguments: JsonDict) -> JsonDict:
         return result(status="BLOCK", blockers=["ml_vasp_state_plan_daily_mode_required"])
     try:
         payload = json.loads(json.dumps(arguments, allow_nan=False))
-        if not Draft202012Validator(_state_plan_schema()).is_valid(payload):
+        if not Draft202012Validator(_state_plan_schema(artifact_scope=True)).is_valid(payload):
             raise ValueError("candidate state plan request schema is invalid")
         project = resolve_project_root(payload["project_root"])
         payload["project_root"] = str(project)
@@ -173,6 +179,10 @@ def ml_train_plan_vasp_states(arguments: JsonDict) -> JsonDict:
         prepared = ml_train_prepare_vasp_candidate(request)
         if prepared["status"] != "ok":
             return result(status="BLOCK", blockers=prepared["blockers"])
+        payload["preparation_request"] = {
+            key: value for key, value in prepared["replay_request"].items() if key != "project_root"
+        }
+        scope_result = {key: prepared[key] for key in ("artifact_read_root",) if key in prepared}
         database = _queue_path(project, request["queue_database_path"])
         parent = read_sqlite_queue_tasks(database_path=database, task_ids=[request["task_id"]])[0]
         plan = compile_ml_candidate_state_plan(
@@ -192,6 +202,7 @@ def ml_train_plan_vasp_states(arguments: JsonDict) -> JsonDict:
         ):
             raise ValueError("saved state plan differs from current rederived plan")
         return result(
+            **scope_result,
             plan=plan,
             plan_sha256=digest,
             replay_request={**payload, "expected_plan": plan, "expected_plan_sha256": digest},
@@ -261,7 +272,11 @@ def _match_queued_proposal(task, proposal: JsonDict) -> None:
 
 
 def ml_train_prepare_vasp_candidate(arguments: JsonDict) -> JsonDict:
-    from servers.ml_train import ml_train_validate_ranking
+    from servers.ml_train import (
+        _artifact_read_scope,
+        _artifact_scope_result,
+        ml_train_validate_ranking,
+    )
 
     mode = active_execution_mode() or configured_execution_mode()
     queue_read_attempted = False
@@ -288,10 +303,13 @@ def ml_train_prepare_vasp_candidate(arguments: JsonDict) -> JsonDict:
         return result(status="BLOCK", blockers=["ml_vasp_preparation_daily_mode_required"])
     try:
         payload = json.loads(json.dumps(arguments, allow_nan=False))
-        if not Draft202012Validator(_schema()).is_valid(payload):
+        if not Draft202012Validator(_schema(artifact_scope=True)).is_valid(payload):
             raise ValueError("candidate VASP preparation request schema is invalid")
         project = resolve_project_root(payload["project_root"])
         payload["project_root"] = str(project)
+        scope_result = _artifact_scope_result(_artifact_read_scope(payload))
+        payload.pop("artifact_read_root", None)
+        payload.update(scope_result)
         # No new file sources occur in structure_requests. Admit queue and ALL
         # sidecars before the ranking adapter admits and reads its own sources.
         database = _queue_path(project, payload["queue_database_path"])
@@ -300,6 +318,7 @@ def ml_train_prepare_vasp_candidate(arguments: JsonDict) -> JsonDict:
         ranking_read_attempted = True
         ranked = ml_train_validate_ranking(
             {key: payload[key] for key in ("project_root", "snapshot", "snapshot_sha256")}
+            | scope_result
         )
         if ranked["status"] != "ok":
             return result(status="BLOCK", blockers=ranked["blockers"])
@@ -367,6 +386,7 @@ def ml_train_prepare_vasp_candidate(arguments: JsonDict) -> JsonDict:
             }
         preparation = {
             "schema_version": "chem.compute.ml.vasp-candidate-preparation.v1",
+            **scope_result,
             "execution_mode": mode.value,
             "task_id": task.spec.task_id,
             "task_sha256": payload["task_sha256"],
@@ -385,6 +405,7 @@ def ml_train_prepare_vasp_candidate(arguments: JsonDict) -> JsonDict:
         if payload.get("expected_preparation_sha256", digest) != digest:
             raise ValueError("candidate preparation digest differs from pinned preparation")
         return result(
+            **scope_result,
             preparation=preparation,
             preparation_sha256=digest,
             replay_request={**payload, "expected_preparation_sha256": digest},

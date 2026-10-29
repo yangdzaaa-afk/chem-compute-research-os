@@ -1,5 +1,10 @@
 # Interface Registry
 
+## 外部排名进入VASP内存准备与计划 / TASK-0416
+
+- 原`ml_train_prepare_vasp_candidate`顶层可选`artifact_read_root`，原`ml_train_plan_vasp_states.preparation_request`可重声明同一目录；原core路径门/ML恢复、项目内source/pool/queue和旁文件检查、未派发任务/完整提案、标签角色/结构输入及状态总预算保持。
+- 规范目录进入准备内容/摘要及恢复请求，原campaign计划和task payload经准备摘要绑定，声明漂移拒绝固定准备/计划重放；缺省/null省略保留旧内容/摘要。两注册显式opt-in，共享_schema/_state_plan_schema默认项目内，后续入队/发布合同不扩权。两入口P0仅内存render/compile，无模型/VASP/runner、文件落盘或入队权。TEST-1018为合成工程验证，不晋升。
+
 ## 外部排名历史候选检查 / TASK-0415
 
 - 原`ml_train_check_queued_candidates`顶层可选`artifact_read_root`复用原core门，一次声明覆盖当前/全部历史排名的模型及预测；source/pool/queue仍限项目，全部路径先验后恢复及读队列。原request/snapshot/spec摘要、完整身份/状态策略与campaign提案重构保持。

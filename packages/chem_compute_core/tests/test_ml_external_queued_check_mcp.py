@@ -26,7 +26,7 @@ from chem_compute_core import read_sqlite_queue_tasks
 
 def test_history_scope_is_opt_in_without_expanding_other_contracts():
     load_chem_mcp_server()
-    from servers import ml_train
+    from servers import ml_train, ml_vasp_preparation
 
     tools = {tool.name: tool for tool in ml_train.tools()}
     tool = tools["ml_train_check_queued_candidates"]
@@ -34,10 +34,7 @@ def test_history_scope_is_opt_in_without_expanding_other_contracts():
     assert "artifact_read_root" not in tool.input_schema["required"]
     assert tool.annotations["readOnlyHint"] is True
     assert "artifact_read_root" not in ml_train._ranking_schema(restore=True)["properties"]
-    assert (
-        "artifact_read_root"
-        not in tools["ml_train_prepare_vasp_candidate"].input_schema["properties"]
-    )
+    assert "artifact_read_root" not in ml_vasp_preparation._schema()["properties"]
 
 
 @pytest.fixture
