@@ -1,5 +1,11 @@
 # Component Registry
 
+## 已接受派发结果恢复到原队列 / TASK-0427
+
+- core既有InMemoryRunnerDispatcher通过原持久journal提供独立只读结果查找；原内存/SQLite队列复用锁/写事务实现完整原记录比较及当前queue.dispatch授权后原子绑定。campaign显式reconcile连接两种可选能力，复用原新鲜poll、响应绑定和完整收集门；不新增队列、存储、授权发行器或执行系统。
+- TEST-1029：1143最终/88新增，四层同重建和新源码进程；旧backend无可选端口保持未决，不把历史接受结果当新授权。仅合成候选工程证据，无科学/生产晋升。
+
+
 ## 本地调度器持久路由 / TASK-0426
 
 - core既有InMemoryRunnerDispatcher显式消费core持久端口/CAS，私有RunnerDispatchJournal保存完整意图和接受回执/路由；复用ops SQLite，不另造队列、数据库、执行器或授权发行系统。应用重注册可信engine runner，原上下层独立恢复。

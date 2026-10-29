@@ -1,5 +1,15 @@
 # OSS Reuse Ledger
 
+## OSS-0427 / TASK-0427 / 2026-10-30
+
+| Task ID | Selection | Impact |
+|---|---|---|
+| TASK-0427 | core持久派发记录与本地队列原锁/SQLite事务，campaign既有恢复及收集门；按原claim绑定已接受结果 | 无新依赖/锁/vendor/legacy |
+
+- 检索`dispatch_claim_id reconcile_active_tasks mark_dispatched RunnerDispatchRequest RunnerDispatchJournal`，复核原本地/SQLite claim及authorization门、持久派发完整请求和已接受路由。原端口只能查询run，不能从原claim恢复接受结果；选择独立只读恢复能力和本地队列完整快照原子绑定，不调用可能重新提交的dispatch_task，不由run字符串猜身份。
+- 复用Python3.12 sqlite3官方事务资料（外部TASK-0424/official-sqlite3.html与reuse-sources.json）及既有Pydantic MIT/标准库PSF；此前jobflow/AiiDA/Nextflow对比不替代项目尝试身份/权限与收集门，不引入另一工作流；无新科学算法，不需ASE/pymatgen，未读旧仓库或复制第三方代码。
+- 可选能力端口保持旧backend行为；已保存接受结果可在当前队列许可下回接，历史数据不授权新派发，未知/无尝试标识不自动重试。仅合成工程验收，不晋升，真实远端核实/共享运营另项。
+
 ## OSS-0426 / TASK-0426 / 2026-10-30
 
 | Task ID | Selection | Impact |

@@ -166,8 +166,9 @@ malformed saved context fails closed, including when a process has cached it.
 
 TASK-0425 and TEST-1027 cover synthetic transport and external temporary SQLite,
 including a fresh source process. This is engineering validation only. Optional
-local dispatcher routing is described below. Unresolved queue-claim takeover, remote acceptance lost
-before the final local write, historical per-operation receipts and shared
+local dispatcher routing and accepted-only queue-claim recovery are described
+below. Remote acceptance lost before the final local write, historical
+per-operation receipts and shared
 operational durability remain separate work. No cross-system transaction,
 issuer authentication, scientific qualification or production promotion is
 established by these records.
@@ -204,10 +205,55 @@ and its complete saved plan.
 
 TASK-0426 and TEST-1028 cover local synthetic engineering validation with an
 external temporary SQLite store, including concurrent instances, interrupted
-writes and all three source layers restored in a fresh process. Queue-claim
-takeover, remote acceptance without its final local record, shared operational
-durability, historical per-operation receipts, issuer authentication and
+writes and all three source layers restored in a fresh process. Accepted-only
+queue-claim recovery is described below; remote acceptance without its final
+local record, shared operational durability, historical per-operation receipts,
+issuer authentication and
 scientific or production qualification remain outside this acceptance.
+
+### Recovering an accepted dispatch into its original queue claim
+
+Campaign dispatch requests and accepted receipts carry optional
+`dispatch_claim_id` and `queue_task_spec_sha256`. Campaign dispatch binds the
+actual claim and the complete serialized queue specification, including graph,
+node, dependencies, priority, source/evidence and enqueue time. Existing records
+without these fields remain readable, but cannot recover a queue claim.
+
+The optional `RunnerDispatchRecoveryPort.recover_dispatch` performs only an
+exact historical lookup. The local dispatcher reads its durable journal and
+matches the whole original request, excluding only `requested_at`. It neither
+resolves a new dispatch ticket nor calls a runner, submits, or writes durable
+state. A historical receipt grants no new authority. Missing records, pending
+intents and saved rejections cannot establish an accepted run; corrupt scope,
+version, hash or request/receipt bindings fail closed.
+
+During explicit campaign reconciliation, a matching accepted result may bind
+the run through the optional `QueueDispatchRecoveryPort`. The memory and SQLite
+queues compare the complete original READY claim record under their existing
+lock or write transaction, check current `queue.dispatch` authority, and
+recheck the snapshot after ticket resolution. Only then can they clear the
+claim and record the accepted run. A competing successful binding or lost
+write acknowledgment is accepted only after independent readback confirms the
+same full specification and run. Older backends without either optional port
+leave the claim unresolved.
+
+The restored task follows the original fresh-status, response-binding and
+complete-evidence collection checks. A poll failure reports the already-bound
+queue state truthfully; it does not release dependents. A competing terminal
+readback must also satisfy the original evidence-coverage rule before it can be
+reported as reconciled completion. Only a completed task with sufficient
+collected evidence can release its dependent tasks. No age
+based claim release, unknown-result adoption, new submission or retry is part
+of recovery. Runner lifecycle operations retain their independent current
+authorization checks.
+
+TASK-0427 and TEST-1029 cover synthetic engineering validation with external
+temporary SQLite, competing reconcilers, interrupted writes and a fresh source
+process rebuilding the queue and all three runner layers with submission and
+real subprocess calls forbidden. Remote acceptance without a confirmed local
+result, legacy attempts without claim identity, shared operational durability,
+issuer authentication, whole-store rollback, scientific qualification and
+production promotion remain outside this acceptance.
 
 ## Execution Checklist
 

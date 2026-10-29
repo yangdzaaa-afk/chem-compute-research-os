@@ -1,5 +1,14 @@
 # Test Evidence
 
+## TEST-1029 / TASK-0427 / 2026-10-30
+
+- 主解释器/Users/yangz/Python/environments/main-py312/bin/python经原tools/run_focused_tests.py，显式--python、仓库外--pytest-target /Users/yangz/Python/validation/pytest-target及--no-install；acceptance-command.json精确记录28份直接core/campaign/上下层专项，排除integration/real_compute。日志/XML/cache/tmp/静态和提交收据在/Users/yangz/Python/validation/chem-development-20261029/TASK-0427；未运行全仓/整个包pytest、相邻引擎/安装器/真实backend和0373缺日志测试，不扩大结论。
+- TEST-1029：最近0424/0425/0426专项202 passed（生产修改前）；原claim恢复缺口和竞争终态空证据各1项预期RED。新增88 passed；最终28份直接专项1143 passed/0失败错误跳过（XML 6.750s）。9文件Ruff/格式/内存编译、仓库契约及精确19文件/源码/暂存/提交blob与干净核对见外部TASK-0427/receipt.json。
+- 新增覆盖两种队列、完整规格九类漂移/六类尝试或记录冲突、当前许可六类拒绝、只读查找无runner/许可解析/CAS写、回调与查找I/O漂移、写前/写后中断、两恢复者竞争、损坏hash/版本/目标/claim/digest与旧记录/未决意图、缺可选能力/失配回执、查询失败后接续及空/缺证据不释放依赖、竞争终态证据检查。
+- 独立新源码进程同时重建队列、调度器、上层适配器及底层运行器，禁dispatch/submit/真实subprocess，用假executor完成新鲜状态查询/完整收集/后继释放，再恢复为空。联调初次因合成输入缺资源预算被现有授权门拒绝，诊断后补齐fixture预算；未放宽生产门。Ruff修正lambda定义、导入及导出排序；旧Windows设计根和代码图仅只读识别，无安装/刷新。
+- 仅当前源码、合成fixture、假传输与仓库外临时SQLite工程验收，候选能力（candidate / engineering_validation_only）不晋升。必须显式配置持久派发和上下两层恢复，并由应用重注册可信运行器。无原尝试身份的历史记录、pending intent、明确拒绝或未知远端结果不自动接管/释放/重发；数据库服务后端未加新可选端口，共享运营/发行者认证/整库回滚/真实运行、科学资格、生产晋升和原全面目标继续开放。TASK-0373两份历史执行JSONL仍缺失，不补造。无真实计算/训练/传输/SSH/调度/服务、安装/MCP同步、全局/hooks或用户数据/根.chem-compute变更；本地提交不推送，整体goal active。
+
+
 ## TEST-1028 / TASK-0426 / 2026-10-30
 
 - 主解释器/Users/yangz/Python/environments/main-py312/bin/python经原tools/run_focused_tests.py，显式--python、仓库外--pytest-target /Users/yangz/Python/validation/pytest-target及--no-install。acceptance-command.json精确选择19份直接相关core/上下层/campaign专项，排除integration/real_compute；日志/XML/cache/tmp/静态/源码/暂存/提交收据在/Users/yangz/Python/validation/chem-development-20261029/TASK-0426。未运行全仓或整个core包pytest、相邻引擎、安装器、真实backend及0373缺日志测试，不扩大验证结论。

@@ -202,6 +202,8 @@ class RunnerDispatchRequest(_FrozenModel):
     evidence_refs: tuple[str, ...] = Field(default_factory=tuple)
     resource_hints: dict[str, Any] = Field(default_factory=dict)
     requested_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    dispatch_claim_id: str | None = Field(default=None, min_length=1)
+    queue_task_spec_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
 
 class RunnerDispatchReceipt(_FrozenModel):
@@ -215,6 +217,8 @@ class RunnerDispatchReceipt(_FrozenModel):
     initial_state: RunnerQueueState
     dispatched_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     runner_metadata: dict[str, Any] = Field(default_factory=dict)
+    dispatch_claim_id: str | None = Field(default=None, min_length=1)
+    queue_task_spec_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
 
 class RunnerDispatchFailure(_FrozenModel):
@@ -339,6 +343,21 @@ class RunnerDispatcherPort(Protocol):
 
         Raises:
             ValueError: If run_id not found or not in terminal state
+        """
+        ...
+
+
+@runtime_checkable
+class RunnerDispatchRecoveryPort(Protocol):
+    """Optional read-only lookup of one exact claimed dispatch; never submits."""
+
+    def recover_dispatch(
+        self, request: RunnerDispatchRequest
+    ) -> RunnerDispatchReceipt | RunnerDispatchFailure | None:
+        """Read its saved outcome, requiring the original non-empty claim identity.
+
+        None means no confirmed outcome. A returned historical receipt grants
+        no new dispatch or lifecycle authority. Storage/scope conflicts fail.
         """
         ...
 

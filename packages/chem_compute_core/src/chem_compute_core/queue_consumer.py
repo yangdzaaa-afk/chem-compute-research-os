@@ -119,6 +119,45 @@ class QueueConsumerMetrics(_FrozenModel):
     observed_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
+def _checked_recovery_claim(expected: QueueTaskRecord, run_id: str) -> QueueTaskRecord:
+    from chem_compute_core.runner_dispatcher import _checked_submission_run_id
+
+    _checked_submission_run_id(run_id)
+    checked = QueueTaskRecord.model_validate_json(expected.model_dump_json(warnings=False))
+    if (
+        checked.contract_version != QUEUE_CONSUMER_CONTRACT_VERSION
+        or checked.spec.contract_version != QUEUE_CONSUMER_CONTRACT_VERSION
+        or checked.state != QueueTaskState.READY
+        or not checked.dispatch_claim_id
+        or not checked.dispatch_claim_id.strip()
+        or checked.dispatch_claimed_at is None
+        or checked.dispatch_claim_contract_version != QUEUE_DISPATCH_CLAIM_CONTRACT_VERSION
+        or checked.run_id is not None
+    ):
+        raise ValueError("recovery_claim_invalid")
+    return checked
+
+
+def _require_recovery_claim_match(
+    current: QueueTaskRecord | None, expected: QueueTaskRecord
+) -> None:
+    if current is None or current.model_dump(mode="json") != expected.model_dump(mode="json"):
+        raise ValueError("recovery_claim_snapshot_changed")
+
+
+@runtime_checkable
+class QueueDispatchRecoveryPort(Protocol):
+    """Optional atomic binding of an accepted run to a complete original claim."""
+
+    def bind_recovered_dispatch(self, *, expected: QueueTaskRecord, run_id: str) -> QueueTaskRecord:
+        """Check the full snapshot and current queue.dispatch authority under lock.
+
+        The dispatcher caller must independently establish the exact accepted
+        result. This operation neither submits nor releases an unresolved claim.
+        """
+        ...
+
+
 @runtime_checkable
 class QueueTaskReaderPort(Protocol):
     """Read existing task observations without requiring queue mutation methods."""

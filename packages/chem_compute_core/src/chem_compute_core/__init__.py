@@ -424,6 +424,7 @@ from chem_compute_core.queue_consumer import (
     QUEUE_DISPATCH_CLAIM_CONTRACT_VERSION,
     QueueConsumerMetrics,
     QueueConsumerPort,
+    QueueDispatchRecoveryPort,
     QueueTaskPriority,
     QueueTaskReaderPort,
     QueueTaskRecord,
@@ -460,6 +461,7 @@ from chem_compute_core.runner_dispatcher import (
     RunnerDispatcherPort,
     RunnerDispatchFailure,
     RunnerDispatchReceipt,
+    RunnerDispatchRecoveryPort,
     RunnerDispatchRequest,
 )
 from chem_compute_core.sqlite_queue_consumer import (
@@ -877,6 +879,7 @@ __all__ = [
     "QuantityKind",
     "QueueConsumerMetrics",
     "QueueConsumerPort",
+    "QueueDispatchRecoveryPort",
     "QueueTaskPriority",
     "QueueTaskReaderPort",
     "QueueTaskRecord",
@@ -920,6 +923,7 @@ __all__ = [
     "RunnerCapabilities",
     "RunnerDispatchFailure",
     "RunnerDispatchReceipt",
+    "RunnerDispatchRecoveryPort",
     "RunnerDispatchRequest",
     "RunnerDispatcherPort",
     "RunnerFailure",

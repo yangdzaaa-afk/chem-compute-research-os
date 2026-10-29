@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0427 已接受派发结果接回未决队列占用
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0427 | 队列占用身份绑定完整派发请求；独立只读恢复端口读取持久接受结果，本地队列事务核对完整占用/规格及当前queue.dispatch授权后接续原收集门，不提交或释放未知任务 | codex | completed | L2_capability_slice | readiness/TASK-0427.md；04/07/08/14/15/16/23、core/campaign规则及ADR-0007/0018，复用已读；最近0424/0425/0426专项202 passed；接受结果与queue绑定间中断RED，重启/当前权限/完整来源与claim冲突、并发及写中断、未知/旧记录保持、完成收集和依赖释放、新源码进程及直接回归，TEST-1029：1143最终/88新增，9文件静态/格式/内存编译与契约，外部精确19文件/提交干净收据；仅合成工程验证不晋升，本地提交后干净，不推送 |
+
 ## TASK-0426 本地调度器持久路由恢复
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

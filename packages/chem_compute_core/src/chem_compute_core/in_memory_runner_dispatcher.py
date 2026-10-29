@@ -288,6 +288,8 @@ class InMemoryRunnerDispatcher(RunnerDispatcherPort):
                 initial_state=initial_state,
                 dispatched_at=datetime.now(UTC),
                 runner_metadata=metadata,
+                dispatch_claim_id=request.dispatch_claim_id,
+                queue_task_spec_sha256=request.queue_task_spec_sha256,
             )
             if self._journal is not None:
                 try:
@@ -414,6 +416,27 @@ class InMemoryRunnerDispatcher(RunnerDispatcherPort):
         if self._journal.route(run_id) != entry:
             raise ValueError("dispatch route changed during runner resolution")
         return runner
+
+    def recover_dispatch(
+        self, request: RunnerDispatchRequest
+    ) -> RunnerDispatchReceipt | RunnerDispatchFailure | None:
+        """Read an exact original claim without submitting or resolving new authority.
+
+        Queue mutation still requires its current queue.dispatch authorization;
+        later runner actions independently require current lifecycle authority.
+        """
+        checked = RunnerDispatchRequest.model_validate_json(request.model_dump_json())
+        if (
+            checked.dispatch_claim_id is None
+            or not checked.dispatch_claim_id.strip()
+            or checked.queue_task_spec_sha256 is None
+        ):
+            raise ValueError("dispatch recovery requires original claim and queue spec identity")
+        if self._journal is None:
+            return None
+        with self._lock:
+            entry = self._journal.existing(checked)
+            return entry.outcome.model_copy(deep=True) if entry and entry.outcome else None
 
     def _durable_replay(
         self, request: RunnerDispatchRequest

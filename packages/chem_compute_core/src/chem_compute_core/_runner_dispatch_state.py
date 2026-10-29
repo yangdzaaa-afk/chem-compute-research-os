@@ -47,6 +47,11 @@ class DispatchEntry(BaseModel):
                 raise ValueError("dispatch outcome binding mismatch")
             if isinstance(outcome, RunnerDispatchReceipt):
                 _checked_submission_run_id(outcome.run_id)
+                if (
+                    outcome.dispatch_claim_id != request.dispatch_claim_id
+                    or outcome.queue_task_spec_sha256 != request.queue_task_spec_sha256
+                ):
+                    raise ValueError("dispatch claim or queue spec binding mismatch")
             elif outcome.failure_kind != "submission_rejected" or outcome.retryable:
                 raise ValueError("only definite pre-submit rejection can close a failed intent")
         return self

@@ -1,5 +1,12 @@
 # Interface Registry
 
+## 已接受派发结果的只读恢复和原子队列绑定 / TASK-0427
+
+- RunnerDispatchRequest/RunnerDispatchReceipt增加可选dispatch_claim_id与queue_task_spec_sha256；campaign普通派发保存实际占用及完整QueueTaskSpec JSON摘要。新代码可读缺省None旧记录，旧无身份不能自动回接；严格旧读者需更新后消费新字段，无安装副本兼容或同步结论。
+- 新可选RunnerDispatchRecoveryPort.recover_dispatch只读精确原请求（仅忽略requested_at），不调用派发/提交、runner、权限解析或CAS写。历史结果不授权新动作；新可选QueueDispatchRecoveryPort.bind_recovered_dispatch(expected, run_id)要求完整原READY占用快照、当前queue.dispatch许可及锁/事务内回调后重验。两端任一缺失保持未决，不增加旧必选端口要求、SQLite迁移或服务后端实现。
+- campaign恢复核对两身份及原响应字段，独立读回确认绑定后接原查询/收集/依赖门；写后丢确认/竞争只接受相同spec/run，查询失败报实际已绑定态，竞争完成证据仍需覆盖要求。TEST-1029仅工程验收，不释放未知占用，不扩大历史晋升。
+
+
 ## 本地调度器的可选持久路由 / TASK-0426
 
 - InMemoryRunnerDispatcher构造器新增成对可选state_store/state_namespace，显式持久模式要求skip_authorization=False；原RunnerDispatcherPort、派发请求/回执及无存储模式保持。应用重新注册runner，各层当前操作权限保持独立，不从run字符串推断引擎。

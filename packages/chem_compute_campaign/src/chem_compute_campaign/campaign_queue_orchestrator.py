@@ -37,6 +37,7 @@ from chem_compute_core import (
     RUNNER_DISPATCHER_CONTRACT_VERSION,
     DomainRef,
     QueueConsumerPort,
+    QueueDispatchRecoveryPort,
     QueueTaskPriority,
     QueueTaskRecord,
     QueueTaskSpec,
@@ -44,6 +45,7 @@ from chem_compute_core import (
     RunnerDispatcherPort,
     RunnerDispatchFailure,
     RunnerDispatchReceipt,
+    RunnerDispatchRecoveryPort,
     RunnerDispatchRequest,
     RunnerQueueState,
 )
@@ -51,6 +53,30 @@ from chem_compute_core import (
 CAMPAIGN_QUEUE_ORCHESTRATOR_VERSION = "chem_compute_campaign.queue_orchestrator.v1"
 CAMPAIGN_QUEUE_OBSERVATION_VERSION = "chem_compute.campaign_queue_observation.v1"
 ML_PROPOSAL_QUEUE_BINDING_VERSION = "chem_compute_campaign.ml_proposal_queue_binding.v1"
+
+
+def _claimed_dispatch_request(task: QueueTaskRecord, claim_id: str) -> RunnerDispatchRequest:
+    return RunnerDispatchRequest(
+        task_id=task.spec.task_id,
+        campaign_id=task.spec.campaign_id,
+        engine_family=task.spec.engine_family,
+        runner_profile_ref=task.spec.runner_profile_ref,
+        task_payload=task.spec.task_payload,
+        authorization_ref=task.spec.authorization_ref,
+        decision_package_ref=task.spec.decision_package_ref,
+        evidence_refs=task.spec.evidence_refs,
+        resource_hints=task.spec.resource_hints,
+        dispatch_claim_id=claim_id,
+        queue_task_spec_sha256=durable_state_payload_sha256(task.spec.model_dump(mode="json")),
+    )
+
+
+def _evidence_covers_node(evidence_refs: tuple[str, ...], node: CampaignDagNodeSpec) -> bool:
+    return (
+        bool(evidence_refs)
+        and all(ref.strip() for ref in evidence_refs)
+        and set(node.evidence_output_refs).issubset(evidence_refs)
+    )
 
 
 def _checked_dispatch_response(
@@ -505,17 +531,7 @@ class CampaignQueueOrchestrator:
                 continue
 
             # Create dispatch request
-            request = RunnerDispatchRequest(
-                task_id=task.spec.task_id,
-                campaign_id=task.spec.campaign_id,
-                engine_family=task.spec.engine_family,
-                runner_profile_ref=task.spec.runner_profile_ref,
-                task_payload=task.spec.task_payload,
-                authorization_ref=task.spec.authorization_ref,
-                decision_package_ref=task.spec.decision_package_ref,
-                evidence_refs=task.spec.evidence_refs,
-                resource_hints=task.spec.resource_hints,
-            )
+            request = _claimed_dispatch_request(task, claim_id)
 
             # Dispatch to runner
             result = self._dispatcher.dispatch_task(request)
@@ -643,11 +659,7 @@ class CampaignQueueOrchestrator:
             # Never send COMPLETED through update_runner_state: that releases
             # dependents before their parent's evidence has been collected.
             evidence_refs = self._dispatcher.collect_artifacts(run_id=task.run_id)
-            if (
-                not evidence_refs
-                or any(not ref.strip() for ref in evidence_refs)
-                or not set(node.evidence_output_refs).issubset(evidence_refs)
-            ):
+            if not _evidence_covers_node(evidence_refs, node):
                 return self._queue.mark_failed(
                     task_id=task.spec.task_id,
                     failure_message="Collected evidence is empty or missing expected output refs",
@@ -737,13 +749,29 @@ class CampaignQueueOrchestrator:
             raise ValueError("reconciliation_limit_invalid")
         node_by_id = {node.node_id: node for node in nodes}
         reports: list[CampaignTaskReconciliation] = []
+        recovered: list[QueueTaskRecord] = []
+        claimed_ids: set[str] = set()
+        before_states: dict[str, QueueTaskState] = {}
         for task in self._queue.get_dispatch_claims(limit=limit):
             if task.spec.campaign_id != campaign_id or task.spec.graph_id != graph_id:
                 continue
             node = node_by_id.get(task.spec.node_id)
+            claimed_ids.add(task.spec.task_id)
             blocker = (
                 "campaign_node_binding_missing" if node is None else "dispatch_claim_unresolved"
             )
+            if node is not None:
+                try:
+                    if node.engine_family != task.spec.engine_family:
+                        raise ValueError("campaign node engine mismatch")
+                    adopted = self._recover_dispatch_claim(task)
+                except (ValueError, OSError):
+                    adopted = None
+                    blocker = "dispatch_claim_recovery_unavailable"
+                if adopted is not None:
+                    before_states[task.spec.task_id] = task.state
+                    recovered.append(adopted)
+                    continue
             reports.append(
                 CampaignTaskReconciliation(
                     task_id=task.spec.task_id,
@@ -756,13 +784,18 @@ class CampaignQueueOrchestrator:
                     blockers=(blocker,),
                 )
             )
-        for task in self._queue.get_active_tasks(limit=limit):
+        active = tuple(
+            task
+            for task in self._queue.get_active_tasks(limit=limit)
+            if task.spec.task_id not in claimed_ids
+        )
+        for task in (*recovered, *active):
             if task.spec.campaign_id != campaign_id:
                 continue
             if task.spec.graph_id != graph_id:
                 continue
             node = node_by_id.get(task.spec.node_id)
-            before = task.state
+            before = before_states.get(task.spec.task_id, task.state)
             if node is None:
                 reports.append(
                     CampaignTaskReconciliation(
@@ -792,7 +825,11 @@ class CampaignQueueOrchestrator:
                 )
                 continue
             try:
-                updated = self._poll_task(task, node)
+                if task.state == QueueTaskState.COMPLETED and not _evidence_covers_node(
+                    task.produced_evidence_refs, node
+                ):
+                    raise _RunnerResponseBindingError("evidence_collection_incomplete")
+                updated = task if task.is_terminal else self._poll_task(task, node)
             except _RunnerResponseBindingError as exc:
                 reports.append(
                     CampaignTaskReconciliation(
@@ -800,7 +837,7 @@ class CampaignQueueOrchestrator:
                         campaign_id=task.spec.campaign_id,
                         graph_id=task.spec.graph_id,
                         before_state=before,
-                        after_state=before,
+                        after_state=task.state,
                         runner_state=task.runner_state,
                         disposition="needs_attention",
                         blockers=(str(exc),),
@@ -814,7 +851,7 @@ class CampaignQueueOrchestrator:
                         campaign_id=task.spec.campaign_id,
                         graph_id=task.spec.graph_id,
                         before_state=before,
-                        after_state=before,
+                        after_state=task.state,
                         runner_state=task.runner_state,
                         disposition="needs_attention",
                         blockers=("runner_status_unavailable",),
@@ -852,6 +889,62 @@ class CampaignQueueOrchestrator:
             )
         self._emit_observation(campaign_id=campaign_id, graph_id=graph_id, nodes=nodes)
         return tuple(reports)
+
+    def _recover_dispatch_claim(self, task: QueueTaskRecord) -> QueueTaskRecord | None:
+        """Reconnect only a saved accepted result; never calls dispatch or submit."""
+        if not isinstance(self._dispatcher, RunnerDispatchRecoveryPort) or not isinstance(
+            self._queue, QueueDispatchRecoveryPort
+        ):
+            return None
+        task = QueueTaskRecord.model_validate_json(task.model_dump_json(warnings=False))
+        if not task.dispatch_claim_id:
+            raise ValueError("dispatch claim missing")
+        request = _claimed_dispatch_request(task, task.dispatch_claim_id)
+        raw = self._dispatcher.recover_dispatch(request)
+        if raw is None:
+            return None
+        result = _checked_dispatch_response(raw, task)
+        if not isinstance(result, RunnerDispatchReceipt):
+            return None
+        if (
+            result.dispatch_claim_id != task.dispatch_claim_id
+            or result.queue_task_spec_sha256 != request.queue_task_spec_sha256
+        ):
+            raise ValueError("recovered dispatch claim or queue spec mismatch")
+        # Both the lookup and ticket resolution can involve I/O. The queue
+        # implementation compares this entire original snapshot under its own
+        # lock/transaction and rechecks queue.dispatch before the write.
+        try:
+            self._queue.bind_recovered_dispatch(
+                expected=task.model_copy(deep=True), run_id=result.run_id
+            )
+        except (ValueError, OSError):
+            # A competing reconciler or lost write acknowledgment may already
+            # have established exactly this binding. Independently read it back.
+            current = self._queue.get_task(task.spec.task_id)
+            if current is None or current.dispatch_claim_id is not None:
+                raise ValueError("dispatch claim could not be bound") from None
+        current = self._queue.get_task(task.spec.task_id)
+        if current is None:
+            raise ValueError("recovered queue record missing")
+        current = QueueTaskRecord.model_validate_json(current.model_dump_json(warnings=False))
+        if (
+            current.spec != task.spec
+            or current.run_id != result.run_id
+            or current.dispatch_claim_id is not None
+            or current.dispatch_claimed_at is not None
+            or current.dispatch_claim_contract_version is not None
+            or current.state
+            not in {
+                QueueTaskState.DISPATCHED,
+                QueueTaskState.RUNNING,
+                QueueTaskState.COMPLETED,
+                QueueTaskState.FAILED,
+                QueueTaskState.CANCELLED,
+            }
+        ):
+            raise ValueError("recovered queue binding mismatch")
+        return current
 
     def _emit_observation(
         self,

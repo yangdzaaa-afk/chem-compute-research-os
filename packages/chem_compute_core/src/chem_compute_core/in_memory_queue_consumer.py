@@ -22,6 +22,8 @@ from chem_compute_core.queue_consumer import (
     QueueTaskRecord,
     QueueTaskSpec,
     QueueTaskState,
+    _checked_recovery_claim,
+    _require_recovery_claim_match,
 )
 
 
@@ -132,6 +134,29 @@ class InMemoryQueueConsumer(QueueConsumerPort):
         claim_id: str | None = None,
     ) -> QueueTaskRecord:
         """Mark a task as dispatched to a runner."""
+        return self._mark_dispatched(
+            task_id=task_id, run_id=run_id, runner_profile_ref=runner_profile_ref, claim_id=claim_id
+        )
+
+    def bind_recovered_dispatch(self, *, expected: QueueTaskRecord, run_id: str) -> QueueTaskRecord:
+        expected = _checked_recovery_claim(expected, run_id)
+        return self._mark_dispatched(
+            task_id=expected.spec.task_id,
+            run_id=run_id,
+            runner_profile_ref=expected.spec.runner_profile_ref,
+            claim_id=expected.dispatch_claim_id,
+            expected=expected,
+        )
+
+    def _mark_dispatched(
+        self,
+        *,
+        task_id: str,
+        run_id: str,
+        runner_profile_ref: str,
+        claim_id: str | None,
+        expected: QueueTaskRecord | None = None,
+    ) -> QueueTaskRecord:
         with self._lock:
             task = self._tasks.get(task_id)
             if task is None:
@@ -146,7 +171,11 @@ class InMemoryQueueConsumer(QueueConsumerPort):
 
             if runner_profile_ref != task.spec.runner_profile_ref:
                 raise ValueError("dispatch_runner_profile_mismatch")
+            if expected is not None:
+                _require_recovery_claim_match(task, expected)
             self._authorization.authorize(task.spec, action="queue.dispatch")
+            if expected is not None:
+                _require_recovery_claim_match(self._tasks.get(task_id), expected)
 
             updated = QueueTaskRecord(
                 spec=task.spec,

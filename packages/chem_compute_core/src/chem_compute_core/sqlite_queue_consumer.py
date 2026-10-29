@@ -31,6 +31,8 @@ from chem_compute_core.queue_consumer import (
     QueueTaskRecord,
     QueueTaskSpec,
     QueueTaskState,
+    _checked_recovery_claim,
+    _require_recovery_claim_match,
 )
 
 SQLITE_QUEUE_SCHEMA_VERSION = "chem_compute_core.sqlite_queue_consumer.v1"
@@ -286,6 +288,29 @@ class SqliteQueueConsumer(QueueConsumerPort):
         runner_profile_ref: str,
         claim_id: str | None = None,
     ) -> QueueTaskRecord:
+        return self._mark_dispatched(
+            task_id=task_id, run_id=run_id, runner_profile_ref=runner_profile_ref, claim_id=claim_id
+        )
+
+    def bind_recovered_dispatch(self, *, expected: QueueTaskRecord, run_id: str) -> QueueTaskRecord:
+        expected = _checked_recovery_claim(expected, run_id)
+        return self._mark_dispatched(
+            task_id=expected.spec.task_id,
+            run_id=run_id,
+            runner_profile_ref=expected.spec.runner_profile_ref,
+            claim_id=expected.dispatch_claim_id,
+            expected=expected,
+        )
+
+    def _mark_dispatched(
+        self,
+        *,
+        task_id: str,
+        run_id: str,
+        runner_profile_ref: str,
+        claim_id: str | None,
+        expected: QueueTaskRecord | None = None,
+    ) -> QueueTaskRecord:
         if not run_id.strip() or not runner_profile_ref.strip():
             raise ValueError("dispatch identity must be non-empty")
         with self._write_transaction() as connection:
@@ -300,7 +325,11 @@ class SqliteQueueConsumer(QueueConsumerPort):
                 raise ValueError("dispatch_claim_conflict")
             if runner_profile_ref != task.spec.runner_profile_ref:
                 raise ValueError("dispatch_runner_profile_mismatch")
+            if expected is not None:
+                _require_recovery_claim_match(task, expected)
             self._authorization.authorize(task.spec, action="queue.dispatch")
+            if expected is not None:
+                _require_recovery_claim_match(self._load_task(connection, task_id), expected)
             now = datetime.now(UTC)
             updated = task.model_copy(
                 update={
