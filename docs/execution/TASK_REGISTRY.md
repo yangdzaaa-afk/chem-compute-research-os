@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0426 本地调度器持久路由恢复
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0426 | 现有本地调度器显式持久完整派发意图/接受路由，重启后接已恢复adapter执行查询/取消/收集；当前派发授权、唯一运行身份和未知不重发保持 | codex | completed | L2_capability_slice | readiness/TASK-0426.md；04/07/08/14/16/23、core/campaign规则及ADR-0007/0018，原已读复用；最近0423/0424/0425专项先验；三层重建、新进程、精确重读、授权/来源/配置漂移、CAS竞争/写中断与原派发不确定性/队列响应聚焦回归，TEST-1028：735最终/59新增，3文件静态/格式/内存编译与契约，外部精确13文件/提交干净收据；未决claim接管另项，仅合成工程验证不晋升，本地提交后干净，不推送 |
+
 ## TASK-0425 上层运行适配器持久恢复
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

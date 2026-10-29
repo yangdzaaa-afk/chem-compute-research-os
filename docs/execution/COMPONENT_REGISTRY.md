@@ -1,5 +1,11 @@
 # Component Registry
 
+## 本地调度器持久路由 / TASK-0426
+
+- core既有InMemoryRunnerDispatcher显式消费core持久端口/CAS，私有RunnerDispatchJournal保存完整意图和接受回执/路由；复用ops SQLite，不另造队列、数据库、执行器或授权发行系统。应用重注册可信engine runner，原上下层独立恢复。
+- 三类dispatcher生命周期重读路由，当前注册须支持原engine/profile；CAS并发保留前缀，未知不重发，精确回执重读不表示新鲜状态。TEST-1028仅合成工程验收，未决queue claim接管/真实运营另项，不晋升。
+
+
 ## 上层运行适配器持久上下文 / TASK-0425
 
 - 既有campaign SSH/SLURM适配器通过私有RunnerAdapterJournal消费core持久端口/CAS，保存完整意图/接受结果与收集计划，复用ops SQLite；不另造数据库、队列或授权发行器。上下层分别配置持久模式，新实例可恢复四操作。

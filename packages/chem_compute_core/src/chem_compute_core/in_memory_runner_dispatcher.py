@@ -1,4 +1,4 @@
-"""In-memory implementation of runner dispatcher for testing and local development.
+"""Local runner dispatcher with optional explicit durable dispatch context.
 
 This implementation provides a thread-safe, in-memory runner dispatcher that
 routes tasks to registered engine runners.
@@ -14,7 +14,9 @@ from chem_compute_core._queue_authorization import (
     AuthorizationTicketResolver,
     LocalOperationAuthorization,
 )
+from chem_compute_core._runner_dispatch_state import RunnerDispatchJournal
 from chem_compute_core.contracts import RunnerQueueState, RunnerQueueStatus
+from chem_compute_core.durable_state import DurableStateStorePort
 from chem_compute_core.runner_dispatcher import (
     EngineRunnerPort,
     RunnerCapabilities,
@@ -43,6 +45,8 @@ class InMemoryRunnerDispatcher(RunnerDispatcherPort):
         skip_authorization: bool = True,
         authorization_ticket_resolver: AuthorizationTicketResolver | None = None,
         target_environment: str = "development",
+        state_store: DurableStateStorePort | None = None,
+        state_namespace: str | None = None,
     ) -> None:
         """Initialize in-memory runner dispatcher.
 
@@ -50,7 +54,18 @@ class InMemoryRunnerDispatcher(RunnerDispatcherPort):
             skip_authorization: If True, skip authorization validation (default for testing)
             authorization_ticket_resolver: Trusted application lookup, never task JSON.
             target_environment: Trusted operation scope matched to the current ticket.
+            state_store: Optional shared durable-state port for intent and routes.
+            state_namespace: Stable identity, required together with state_store.
+
+        Durable mode requires strict current dispatch authorization. Applications
+        re-register trusted runners on restart; those runners independently own
+        their recovery and current lifecycle authority. Unresolved intents never
+        automatically resubmit. Without store/namespace, behavior stays in memory.
         """
+        if (state_store is None) != (state_namespace is None):
+            raise ValueError("durable dispatcher requires store and namespace together")
+        if state_store is not None and skip_authorization:
+            raise ValueError("durable dispatcher requires strict dispatch authorization")
         self._runners: dict[str, EngineRunnerPort] = {}
         self._runner_heartbeats: dict[str, datetime] = {}
         self._unhealthy_runners: set[str] = set()
@@ -60,6 +75,15 @@ class InMemoryRunnerDispatcher(RunnerDispatcherPort):
             skip_authorization=skip_authorization,
             authorization_ticket_resolver=authorization_ticket_resolver,
             target_environment=target_environment,
+        )
+        self._journal = (
+            RunnerDispatchJournal(
+                store=state_store,
+                namespace=state_namespace,
+                target_environment=target_environment,
+            )
+            if state_store is not None
+            else None
         )
 
     def register_runner(self, engine_family: str, runner: EngineRunnerPort) -> None:
@@ -112,7 +136,25 @@ class InMemoryRunnerDispatcher(RunnerDispatcherPort):
             return authorized
         request = authorized
 
+        if self._journal is not None:
+            try:
+                request = RunnerDispatchRequest.model_validate_json(request.model_dump_json())
+            except (TypeError, ValueError):
+                return RunnerDispatchFailure(
+                    task_id=request.task_id,
+                    engine_family=request.engine_family,
+                    runner_profile_ref=request.runner_profile_ref,
+                    failure_kind="invalid_payload",
+                    failure_message="Durable dispatch requires a serializable request.",
+                    retryable=False,
+                )
+
         with self._lock:
+            if self._journal is not None:
+                replay = self._durable_replay(request)
+                if replay is not None:
+                    return replay
+
             # Find runner for this engine family
             runner = self._runners.get(request.engine_family)
             if request.engine_family in self._unhealthy_runners:
@@ -177,6 +219,26 @@ class InMemoryRunnerDispatcher(RunnerDispatcherPort):
                 return authorized
             request = authorized
 
+            if self._journal is not None:
+                try:
+                    if not self._journal.reserve(request):
+                        return self._durable_replay(request) or _submission_uncertain(request)
+                    # Storage can involve I/O; revalidate authority and original
+                    # intent immediately before giving the runner a copied payload.
+                    authorized = self._authorized_dispatch_request(request)
+                    if isinstance(authorized, RunnerDispatchFailure):
+                        return authorized
+                    existing = self._journal.existing(request)
+                    if existing is None or existing.outcome is not None:
+                        return _submission_uncertain(request)
+                except Exception:
+                    return _submission_uncertain(request)
+
+            expected_request = request
+            if self._journal is not None:
+                expected_request = request.model_copy(deep=True)
+                request = request.model_copy(deep=True)
+
             # Submit task to runner
             try:
                 run_id = runner.submit_task(
@@ -188,16 +250,24 @@ class InMemoryRunnerDispatcher(RunnerDispatcherPort):
                 )
 
             except RunnerSubmissionRejectedError:
-                return RunnerDispatchFailure(
-                    task_id=request.task_id,
-                    engine_family=request.engine_family,
-                    runner_profile_ref=request.runner_profile_ref,
+                rejected = RunnerDispatchFailure(
+                    task_id=expected_request.task_id,
+                    engine_family=expected_request.engine_family,
+                    runner_profile_ref=expected_request.runner_profile_ref,
                     failure_kind="submission_rejected",
                     failure_message="Runner rejected the task before submission.",
                     retryable=False,
                 )
+                if self._journal is not None:
+                    try:
+                        self._journal.complete(expected_request, rejected)
+                    except Exception:
+                        return _submission_uncertain(expected_request)
+                return rejected
             except Exception:
-                return _submission_uncertain(request)
+                return _submission_uncertain(expected_request)
+
+            request = expected_request
 
             # A returned identifier is only usable when it cannot overwrite a
             # previously tracked execution, including one from another engine.
@@ -207,9 +277,10 @@ class InMemoryRunnerDispatcher(RunnerDispatcherPort):
                     return _submission_uncertain(request)
             except ValueError:
                 return _submission_uncertain(request)
-            self._dispatches[run_id] = (request.task_id, request.engine_family)
+            if self._journal is None:
+                self._dispatches[run_id] = (request.task_id, request.engine_family)
             initial_state, metadata = _initial_runner_observation(runner, run_id)
-            return RunnerDispatchReceipt(
+            receipt = RunnerDispatchReceipt(
                 task_id=request.task_id,
                 run_id=run_id,
                 engine_family=request.engine_family,
@@ -218,6 +289,13 @@ class InMemoryRunnerDispatcher(RunnerDispatcherPort):
                 dispatched_at=datetime.now(UTC),
                 runner_metadata=metadata,
             )
+            if self._journal is not None:
+                try:
+                    self._journal.complete(request, receipt)
+                except Exception:
+                    return _submission_uncertain(request)
+            self._dispatches[run_id] = (request.task_id, request.engine_family)
+            return receipt
 
     def _authorized_dispatch_request(
         self, request: RunnerDispatchRequest
@@ -241,6 +319,9 @@ class InMemoryRunnerDispatcher(RunnerDispatcherPort):
     ) -> RunnerQueueStatus:
         """Get current status of a dispatched run."""
         with self._lock:
+            if self._journal is not None:
+                runner = self._restored_runner(run_id)
+                return validate_runner_queue_status(runner.get_status(run_id), run_id=run_id)
             dispatch_info = self._dispatches.get(run_id)
             if dispatch_info is None:
                 raise ValueError(f"Run {run_id} not found")
@@ -259,6 +340,9 @@ class InMemoryRunnerDispatcher(RunnerDispatcherPort):
     ) -> RunnerQueueStatus:
         """Cancel a running task."""
         with self._lock:
+            if self._journal is not None:
+                runner = self._restored_runner(run_id)
+                return validate_runner_queue_status(runner.cancel(run_id), run_id=run_id)
             dispatch_info = self._dispatches.get(run_id)
             if dispatch_info is None:
                 raise ValueError(f"Run {run_id} not found")
@@ -298,6 +382,8 @@ class InMemoryRunnerDispatcher(RunnerDispatcherPort):
     ) -> tuple[str, ...]:
         """Collect evidence artifacts from a completed run."""
         with self._lock:
+            if self._journal is not None:
+                return self._restored_runner(run_id).collect_artifacts(run_id)
             dispatch_info = self._dispatches.get(run_id)
             if dispatch_info is None:
                 raise ValueError(f"Run {run_id} not found")
@@ -308,6 +394,47 @@ class InMemoryRunnerDispatcher(RunnerDispatcherPort):
                 raise ValueError(f"Runner for engine '{engine_family}' no longer available")
 
             return runner.collect_artifacts(run_id)
+
+    def _restored_runner(self, run_id: str) -> EngineRunnerPort:
+        assert self._journal is not None
+        entry = self._journal.route(run_id)
+        runner = self._runners.get(entry.request.engine_family)
+        if runner is None:
+            raise ValueError(
+                f"Runner for engine '{entry.request.engine_family}' no longer available"
+            )
+        capabilities = RunnerCapabilities.model_validate_json(
+            runner.get_capabilities().model_dump_json()
+        )
+        if (
+            capabilities.engine_family != entry.request.engine_family
+            or entry.request.runner_profile_ref not in capabilities.supported_profiles
+        ):
+            raise ValueError("restored runner does not support saved engine/profile")
+        if self._journal.route(run_id) != entry:
+            raise ValueError("dispatch route changed during runner resolution")
+        return runner
+
+    def _durable_replay(
+        self, request: RunnerDispatchRequest
+    ) -> RunnerDispatchReceipt | RunnerDispatchFailure | None:
+        assert self._journal is not None
+        try:
+            existing = self._journal.existing(request)
+            if existing is None:
+                return None
+            authorized = self._authorized_dispatch_request(request)
+            if isinstance(authorized, RunnerDispatchFailure):
+                return authorized
+            if self._journal.existing(request) != existing:
+                return _submission_uncertain(request)
+            return (
+                existing.outcome.model_copy(deep=True)
+                if existing.outcome is not None
+                else _submission_uncertain(request)
+            )
+        except Exception:
+            return _submission_uncertain(request)
 
 
 class MockEngineRunner(EngineRunnerPort):

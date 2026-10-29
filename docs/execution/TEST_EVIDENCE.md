@@ -1,5 +1,13 @@
 # Test Evidence
 
+## TEST-1028 / TASK-0426 / 2026-10-30
+
+- 主解释器/Users/yangz/Python/environments/main-py312/bin/python经原tools/run_focused_tests.py，显式--python、仓库外--pytest-target /Users/yangz/Python/validation/pytest-target及--no-install。acceptance-command.json精确选择19份直接相关core/上下层/campaign专项，排除integration/real_compute；日志/XML/cache/tmp/静态/源码/暂存/提交收据在/Users/yangz/Python/validation/chem-development-20261029/TASK-0426。未运行全仓或整个core包pytest、相邻引擎、安装器、真实backend及0373缺日志测试，不扩大验证结论。
+- TEST-1028：最近0423/0424/0425专项198 passed（61.75s，生产修改前）；原构造器缺持久参数的RED为1预期失败；最终735 passed/0失败错误跳过（XML 4.940s），59新增。3文件Ruff/格式/内存编译及仓库契约通过，精确13文件/源码/暂存/提交blob与干净核对见外部TASK-0426/receipt.json。
+- 新专项59 passed；独立新源码进程禁submit/真实subprocess，同时重建调度器/adapter/底层并恢复状态、日志、收集和取消。三层联调曾因fixture票据身份/引用类型被原门拒绝，修正测试输入；一次断言误把假executor的tuple当dict，读回类型后修正；子进程测试模块导入路径不适用，改为仅生产源码和显式假executor，失败断言仅报告stderr，环境repr在外部旧失败日志/XML去敏。生产门未放宽。旧Windows设计根/旧图只读识别，无刷新/安装。 其余覆盖三类dispatcher操作、当前授权六类拒绝、同/不同任务竞争、四种写前后中断、八种异常ack/readback、九种损坏记录、重复run身份、未知响应/明确拒绝、回调I/O漂移、缺配置/跳授权拒绝、当前注册engine/profile、初始观察错误、可变对象隔离、写入期间撤权和非JSON输入拒绝。
+- 仅当前源码/合成fixture/假传输/仓库外临时SQLite工程验证，候选能力（candidate / engineering_validation_only）不晋升。未决queue claim核对/接管、远端接受但本地结果丢失、历史逐操作回执、共享运营/身份认证/数据库完整回滚与真实运行/科学资格/生产晋升及原全面目标继续开放；应用须显式配置三层恢复，不自动注册可执行对象。TASK-0373两份历史执行JSONL仍缺失，不补造。无真实SSH/传输/调度/计算/模型/训练/服务、安装/MCP同步、全局/hooks、用户数据或根.chem-compute改动；整体goal active，本地提交不推送。
+
+
 ## TEST-1027 / TASK-0425 / 2026-10-30
 
 - 主解释器/Users/yangz/Python/environments/main-py312/bin/python经原tools/run_focused_tests.py，显式--python、仓库外--pytest-target /Users/yangz/Python/validation/pytest-target、--no-install。精确12份直接相关专项排除integration/real_compute，命令/环境/日志/XML/cache/tmp/静态/源码与暂存/提交收据位于/Users/yangz/Python/validation/chem-development-20261029/TASK-0425；无全仓pytest、相邻引擎、安装器或0373缺日志测试。

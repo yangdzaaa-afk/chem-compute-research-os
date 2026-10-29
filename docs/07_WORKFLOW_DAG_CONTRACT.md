@@ -165,12 +165,49 @@ cannot change the saved context or free a capacity slot. Missing, conflicting or
 malformed saved context fails closed, including when a process has cached it.
 
 TASK-0425 and TEST-1027 cover synthetic transport and external temporary SQLite,
-including a fresh source process. This is engineering validation only. In-memory
-dispatcher routing, unresolved queue-claim takeover, remote acceptance lost
+including a fresh source process. This is engineering validation only. Optional
+local dispatcher routing is described below. Unresolved queue-claim takeover, remote acceptance lost
 before the final local write, historical per-operation receipts and shared
 operational durability remain separate work. No cross-system transaction,
 issuer authentication, scientific qualification or production promotion is
 established by these records.
+
+### Optional durable local dispatch routing
+
+The existing local dispatcher accepts `state_store` and `state_namespace`
+together, with `skip_authorization=False`. Without those arguments it retains
+its in-memory behavior. The application supplies its current ticket resolver
+and target environment and re-registers trusted engine runners after restart;
+registrations are not serialized or inferred from a run ID. Each registered
+runner independently restores its execution context and enforces current
+lifecycle authority.
+
+Before calling an engine runner, the dispatcher uses the core durable-state
+port to CAS an exclusive full request intent. It records the accepted run route
+and original dispatch receipt only after validating the returned identifier and
+reading the completed record back. An exact saved request, excluding only
+`requested_at`, can read its original receipt before capacity checks, with fresh
+dispatch authorization and a recheck after resolver I/O. The original receipt
+is historical; status calls obtain a fresh observation. Explicit pre-submit
+rejections are preserved. Pending intents, ambiguous identifiers, exceptions or
+uncertain writes cannot authorize automatic resubmission.
+
+The aggregate binds task, campaign, engine, profile, complete payload, resource
+hints, authorization reference, evidence and decision references, and target
+environment. Concurrent updates preserve existing entries and accepted outcomes,
+and two tasks cannot adopt the same run ID. Every lifecycle route is re-read and
+validated, including after capability resolution; a cached entry cannot bypass
+missing, corrupt or changed records. The current registration must support the
+saved engine and profile. Dispatcher status and cancel replies retain the
+original response binding checks; collection delegates to the restored adapter
+and its complete saved plan.
+
+TASK-0426 and TEST-1028 cover local synthetic engineering validation with an
+external temporary SQLite store, including concurrent instances, interrupted
+writes and all three source layers restored in a fresh process. Queue-claim
+takeover, remote acceptance without its final local record, shared operational
+durability, historical per-operation receipts, issuer authentication and
+scientific or production qualification remain outside this acceptance.
 
 ## Execution Checklist
 

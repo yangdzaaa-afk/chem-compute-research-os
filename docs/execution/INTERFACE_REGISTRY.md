@@ -1,5 +1,11 @@
 # Interface Registry
 
+## 本地调度器的可选持久路由 / TASK-0426
+
+- InMemoryRunnerDispatcher构造器新增成对可选state_store/state_namespace，显式持久模式要求skip_authorization=False；原RunnerDispatcherPort、派发请求/回执及无存储模式保持。应用重新注册runner，各层当前操作权限保持独立，不从run字符串推断引擎。
+- 私有chem_compute_core.local_runner_dispatch_state.v1聚合完整请求/意图/接受结果并绑定target_environment；排除requested_at的精确已接受请求经当前runner.dispatch授权可读原回执，未知不重发，明确提交前拒绝可重读。新生命周期经当前engine/profile及存储重验，完整队列claim接管未实现，TEST-1028不扩大历史晋升范围。
+
+
 ## 上层运行适配器可选持久恢复 / TASK-0425
 
 - SshSlurmEngineRunnerAdapter及create_ssh_slurm_engine_runner增加必须一起提供的state_store/state_namespace/lifecycle_authorization_resolver；缺省进程内行为保持，原EngineRunnerPort/RunnerPort与payload不改。回调接收复制的完整RunHandle与当前action，返回当前ComputeAuthorization，历史票据不是权限。

@@ -1,5 +1,15 @@
 # OSS Reuse Ledger
 
+## OSS-0426 / TASK-0426 / 2026-10-30
+
+| Task ID | Selection | Impact |
+|---|---|---|
+| TASK-0426 | core持久状态/CAS及现有本地dispatcher、ops SQLite与原上下层恢复；当前应用重新注册可信runner | 无新依赖/锁/vendor/legacy |
+
+- 检索`InMemoryRunnerDispatcher _dispatches PostgresqlRunnerRegistry DurableStateStorePort runner.dispatch submission_uncertain`，比较原数据库持久路由、submission saga、adapter/底层恢复及本地授权。数据库registry需要服务/缓存注册，本轮不启服务；不由运行字符串猜测路由，不复制数据库基础设施或授权发行器。
+- 官方Python3.12 sqlite3资料与许可证据复用外部TASK-0424/official-sqlite3.html及reuse-sources.json，既有Pydantic MIT/标准库PSF、原CAS事务为选定实现。此前jobflow/AiiDA/Nextflow比较不能替代项目逐次授权和精确路由身份，不引入第二套工作流。无科学算法需求，不需ASE/pymatgen；未读旧仓库或复制第三方代码。
+- 选择现有core本地dispatcher的显式持久模式及私有领域记录，完整意图先于提交，接受结果读回后返回；本项补可观察的跨进程路由能力。仅合成工程证据，不晋升，未决队列claim接管另项。
+
 ## OSS-0425 / TASK-0425 / 2026-10-30
 
 | Task ID | Selection | Impact |
