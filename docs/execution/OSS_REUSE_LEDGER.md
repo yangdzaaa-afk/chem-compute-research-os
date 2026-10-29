@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+## OSS-0432 / TASK-0432 / 2026-10-30
+
+- 检索当前project_lease_schema/issue_project_operation_ticket/resolve_bound_ticket、evaluate_resource_scope、QueueTaskAuthorizationBinding、build_compute_authorization_from_ticket与固定状态具体物化；原预算缺GPU/storage/profile明确界限，选择原lease可选严格字段和只读应用投影，不另建发行器/授权存储。原发行ID和命令集抽为共用纯函数，原物化与解析共享同一sbatch描述。
+- 复用TASK-0424/reuse-sources.json及official-sqlite3.html的官方Python3.12 sqlite3/PSF证据、已装Pydantic2.13.4/MIT元数据与0429-0431的jobflow/AiiDA/Nextflow概念比较。通用工作流系统不能替代本项目当前父授权、确切路径/来源和逐操作门；ASE/pymatgen与本项授权衔接无新增科学算法关系。无新依赖/锁/vendor，不读legacy，不复制第三方代码；外部0432/reuse-sources.json保存复用依据。
+- 新解析器只读重验原内部submit票据、当前父lease、明确五类资源/组总额/原文字预算、profile/路径/命令/产物与有效期，返回原完整任务绑定；只投影派发和提交，不推定暂存或生命周期权限。仅合成工程验收，不认证真实发行者或晋升。
+
 ## OSS-0431 / TASK-0431 / 2026-10-30
 
 - 检索词：AuthorizationTicketResolver/LocalOperationAuthorization、issue_project_operation_ticket/validate_project_lease_scope、build_compute_authorization_from_ticket、RunnerDispatchMaterialization/AdapterRunEntry。原项目lease的internal票据ID与原enqueue-only来源不同，不能改宽历史权限或静默放松身份；选择core显式完整来源绑定，复用原权限评估、原票据投影、原适配器CAS及收集链，应用仍负责验证真实当前项目权限。

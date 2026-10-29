@@ -85,6 +85,25 @@ class PublishedVaspStateRunConfiguration(BaseModel):
     max_transfer_bytes: int = Field(gt=0, strict=True)
 
 
+def fixed_vasp_submission_command(
+    resources, config: PublishedVaspStateRunConfiguration
+) -> list[str]:
+    """One exact scheduler descriptor shared by materialization and authorization."""
+    if not isinstance(resources, MlStateResources):
+        resources = MlStateResources.model_validate_json(json.dumps(resources))
+    return [
+        "sbatch",
+        f"--chdir={config.remote_execution_binding.remote_workdir}",
+        f"--nodes={resources.max_nodes}",
+        f"--ntasks={resources.max_cpus}",
+        "--cpus-per-task=1",
+        f"--time={resources.max_walltime_minutes}",
+        f"--gpus={resources.max_gpus}",
+        f"--partition={config.partition}",
+        Path(config.submission_script_path).name,
+    ]
+
+
 def _observe_claim(context, request):
     _queue_path(context.project, str(context.database))
     records = read_sqlite_queue_tasks(
@@ -208,17 +227,7 @@ class PublishedVaspStateMaterializer:
             raise ValueError("fixed-state input or collection exceeds task storage budget")
         if config.max_transfer_bytes < sum(files[n][1] for n in _COLLECT_FILES[:4]):
             raise ValueError("collection budget cannot cover the four required input files")
-        command = [
-            "sbatch",
-            f"--chdir={binding.remote_workdir}",
-            f"--nodes={resources.max_nodes}",
-            f"--ntasks={resources.max_cpus}",
-            "--cpus-per-task=1",
-            f"--time={resources.max_walltime_minutes}",
-            f"--gpus={resources.max_gpus}",
-            f"--partition={config.partition}",
-            script.name,
-        ]
+        command = fixed_vasp_submission_command(resources, config)
         authority = self._authorization_resolver(request.authorization_ref.model_copy(deep=True))
         authority_binding = None
         expected_authority_id = request.authorization_ref.ref_id

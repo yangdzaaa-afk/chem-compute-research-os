@@ -496,6 +496,7 @@ def test_authorization_project_lease_is_user_facing_and_project_scoped(tmp_path:
             "collect",
             "analyze",
             "rerun",
+            "cancel",
         ]
         lease_path = Path(str(created["lease_path"]))
         assert lease_path.is_file()

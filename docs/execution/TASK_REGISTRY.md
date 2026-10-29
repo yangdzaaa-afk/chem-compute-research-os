@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0432 当前项目授权接固定状态派发权限
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0432 | 现有项目lease可选明确五类资源/runner界限；只读重验原内部submit票据及当前父授权，完整原任务绑定接原固定状态物化、假派发和接受恢复 | codex | completed | L2_capability_slice | readiness/TASK-0432.md；04/07/08/14/15/16/17/23、相关包规则及ADR-0007/0018；TEST-1034：最近0429-0431专项147 passed，明确界限RED，最终11模块489 passed/57新增，5文件静态/格式/内存编译及契约；两模式/来源/范围/过期撤销/五类与整组预算/精确命令产物/读取漂移/无写拒绝；原HEAD默认cancel复现后仅修正旧测试，生产默认不变。外部精确13文件提交/清洁收据，独立授权边界不混批，无新发行器/MCP执行入口/真实运行/远端/安装/子agent，不晋升，整体goal继续，本地提交干净不推送 |
+
 ## TASK-0431 原队列来源绑定独立当前派发权限
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

@@ -50,6 +50,49 @@ Persisted links are historical evidence only. Project-scope validation/issuance
 remains the existing application authorization responsibility; this binding is
 not an authority issuer or an enabled execution tool.
 
+### Current project authority for fixed VASP states
+
+Project leases optionally accept `resource_limits` with exactly `max_nodes`,
+`max_cpus`, `max_gpus`, `max_walltime_minutes`, and `max_storage_gb`, and an
+explicit nonempty `runner_profile_refs` list. Counts and minutes are strict
+integers; storage is a finite number; GPU and storage caps may be zero. Old
+text-only leases retain their existing daily-operation contract. They do not
+implicitly authorize the new fixed-state route.
+
+The trusted application can configure
+`ProjectLeaseFixedStateAuthorizationResolver` with complete original task specs,
+matching `PublishedVaspStateRunConfiguration` values, explicit project/evidence
+context and an existing internal submit ticket path. Use the existing
+`issue_project_operation_ticket` with action `submit_canonical_vasp_task`, engine
+`vasp`, operation `submit`, the exact target, the unique configured remote
+workdirs, the seven required collection files and exact commands from
+`fixed_vasp_submission_command`. The independently supplied remote binding must
+carry the resulting internal ticket ID. This sequence does not establish that
+files were staged or authorize a transfer.
+
+Every resolver call rereads the internal ticket and current parent lease,
+checks their original issuer identity, project/root/path/engine/operation,
+timestamps, revocation, exact command/artifact scope and full resource/profile
+limits. Required artifacts must be explicitly named by the parent, or covered
+by its explicit `*`; substring matches do not grant this route's permission.
+Exact commands reject glob metacharacters. Resource sums conservatively cover
+the complete bound group, including sequential walltime and storage; original
+text CPU/node/walltime and concurrent-node bounds also apply. This is admission
+validation, not accounting for other jobs or enforcement of scheduler quotas.
+
+The narrowed result authorizes only `queue.dispatch`, `runner.dispatch` and
+`run.submit`. P2 classifies the local dispatch projection; the concrete
+materializer and runner still enforce the actual submission's command, target,
+budget and execution gates. Observation, collection, cancellation, staging and
+enqueue permission are not inferred. A final reread rejects changes observed
+during resolution; it is not a transaction spanning authority files and the
+later side effect. The resolver creates no directories, tickets or records.
+Persisted bindings remain historical context and cannot renew current authority.
+
+TASK-0432 validates this composition only with synthetic leases, fixture inputs,
+fake runners and external temporary SQLite. No MCP execution tool, live backend
+qualification, scientific claim or production promotion is enabled by it.
+
 ## Required gates before product execution
 
 - schema gate

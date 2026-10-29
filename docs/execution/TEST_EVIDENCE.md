@@ -1,5 +1,13 @@
 # Test Evidence
 
+## TEST-1034 / TASK-0432 / 2026-10-30
+
+- 最终11模块489 passed/0失败错误跳过（pytest输出159.61s），包含57新增；5文件Ruff/格式/内存编译和仓库契约通过。精确13文件源码/暂存/提交和工作区/暂存区清洁核对见外部TASK-0432/receipt.json。
+- 主解释器/Users/yangz/Python/environments/main-py312/bin/python经原tools/run_focused_tests.py，显式--python、仓库外--pytest-target /Users/yangz/Python/validation/pytest-target及--no-install；acceptance-final-command.json记录11份直接专项。日志/XML/cache/tmp、原HEAD复现、静态及收据在/Users/yangz/Python/validation/chem-development-20261029/TASK-0432。最近0429-0431专项基线147 passed；明确资源界限未保存RED1项；新增57项单独通过。
+- 覆盖原工具创建可选明确lease资源/profile、旧路径兼容和非法值拒绝；原固定状态两日常模式经当前lease/原内部票据、原queue/dispatcher/具体物化/adapter到假runner及接受恢复，无重复提交，spec保持。逐项超五类资源、整组预算、原文字预算、过期/撤销、项目/目标/路径/profile/来源/命令/七产物、读取期间票据/父lease变化、返回值隔离、显式外部范围及无目录/票据写入、glob路径误授权拒绝。
+- 初次相关验收488 passed/1 failed，旧测试漏列既有默认cancel；仓库外运行基点5da9d20e原授权函数复现包含cancel（original-default.xml 1 passed），仅修正断言，单项corrected-existing.xml 1 passed后最终489全绿。生产默认未改，新投影不授予cancel。早期fixture误传远端binding合同字段/字典ref的setup错误及格式问题已修正；失败日志保留，未放松生产门。
+- 仅合成权限/输入、假runner和外置SQLite工程验收；新解析器只读，不发行权限、创建暂存事实或启用MCP执行入口，不推定生命周期权限。无全仓pytest、真实backend/计算/训练/SSH/调度/传输/远端写/服务、安装/MCP同步、全局/hooks或子agent。当前范围不证明其他项目作业配额、跨文件原子授权、发行者认证、科学/生产晋升；TASK-0373缺历史JSONL仍不补造，整体goal active。
+
 ## TEST-1033 / TASK-0431 / 2026-10-30
 
 - 最终11模块571 passed/0失败错误跳过（XML 99.417s），53新增；8文件Ruff/格式/内存编译和仓库契约通过。外置精确19文件源码/暂存/提交与清洁核对见receipt.json。

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import stat
@@ -37,6 +38,7 @@ PROJECT_ROOT_ENV = "CHEM_COMPUTE_PROJECT_ROOT"
 _ACTIVE_PROJECT_ROOT: ContextVar[str | None] = ContextVar(
     "chem_authorization_project", default=None
 )
+_READ_ONLY_ROOTS: ContextVar[bool] = ContextVar("chem_authorization_read_only", default=False)
 TICKET_ROOT_POLICY_VERSION = "authorization-ticket-root.v1"
 PROJECT_LEASE_VERSION = "chem.compute.project-lease.v1"
 # A project lease has no implicit duration. This is only a safety ceiling for
@@ -62,13 +64,15 @@ class AuthorizationTicketRootPolicyError(ValueError):
 
 
 @contextmanager
-def project_authorization_scope(project_root: str | None):
+def project_authorization_scope(project_root: str | None, *, read_only: bool = False):
     """Carry explicit project identity through nested ticket checks without global env changes."""
     token = _ACTIVE_PROJECT_ROOT.set(project_root or _ACTIVE_PROJECT_ROOT.get())
+    read_token = _READ_ONLY_ROOTS.set(read_only or _READ_ONLY_ROOTS.get())
     try:
         yield
     finally:
         _ACTIVE_PROJECT_ROOT.reset(token)
+        _READ_ONLY_ROOTS.reset(read_token)
 
 
 def project_authorization_call(handler):
@@ -162,6 +166,24 @@ def project_lease_schema() -> dict[str, object]:
         "remote_root": {"type": "string"},
         "engines": {"type": "array", "items": {"type": "string"}},
         "resource_budget": {"type": "string"},
+        "resource_limits": {
+            "type": "object",
+            "properties": {
+                name: {
+                    "type": "number" if name == "max_storage_gb" else "integer",
+                    "minimum": minimum,
+                }
+                for name, minimum in _PROJECT_RESOURCE_MINIMUMS.items()
+            },
+            "required": list(_PROJECT_RESOURCE_MINIMUMS),
+            "additionalProperties": False,
+        },
+        "runner_profile_refs": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": True,
+            "items": {"type": "string", "minLength": 1},
+        },
         "max_concurrent_nodes": {"type": "integer", "minimum": 1},
         "walltime_budget": {"type": "string"},
         "allowed_operations": {"type": "array", "items": {"type": "string"}},
@@ -384,7 +406,47 @@ def authorization_create_ticket(arguments: JsonDict) -> JsonDict:
     }
 
 
+_PROJECT_RESOURCE_MINIMUMS = {
+    "max_nodes": 1,
+    "max_cpus": 1,
+    "max_gpus": 0,
+    "max_walltime_minutes": 1,
+    "max_storage_gb": 0,
+}
+
+
+def validate_project_execution_limits(arguments: JsonDict) -> JsonDict:
+    """Optional explicit caps; never infer GPU, storage or profiles from text."""
+    result = {}
+    if "resource_limits" in arguments:
+        limits = arguments["resource_limits"]
+        if not isinstance(limits, dict) or set(limits) != set(_PROJECT_RESOURCE_MINIMUMS):
+            raise AuthorizationTicketRootPolicyError("project_execution_limits_invalid")
+        for name, minimum in _PROJECT_RESOURCE_MINIMUMS.items():
+            number = limits[name]
+            types = (int, float) if name == "max_storage_gb" else (int,)
+            try:
+                valid = type(number) in types and math.isfinite(number) and number >= minimum
+            except OverflowError:
+                valid = False
+            if not valid:
+                raise AuthorizationTicketRootPolicyError("project_execution_limits_invalid")
+        result["resource_limits"] = dict(limits)
+    if "runner_profile_refs" in arguments:
+        refs = arguments["runner_profile_refs"]
+        if (
+            not isinstance(refs, list)
+            or not refs
+            or any(type(r) is not str or not r.strip() or r != r.strip() or r == "*" for r in refs)
+            or len(set(refs)) != len(refs)
+        ):
+            raise AuthorizationTicketRootPolicyError("project_runner_profiles_invalid")
+        result["runner_profile_refs"] = list(refs)
+    return result
+
+
 def authorization_create_project_lease(arguments: JsonDict) -> JsonDict:
+    execution_limits = validate_project_execution_limits(arguments)
     context = configured_authorization_context(arguments)
     project_root = context["project_root"] or resolve_project_root()
     root, ticket_root_policy_id = resolve_requested_ticket_root(
@@ -446,6 +508,7 @@ def authorization_create_project_lease(arguments: JsonDict) -> JsonDict:
         "remote_root": optional_string(arguments.get("remote_root")),
         "engines": engines,
         "resource_budget": resource_budget,
+        **execution_limits,
         "max_concurrent_nodes": maximum_project_nodes,
         "walltime_budget": walltime_budget,
         "allowed_operations": operations,
@@ -670,6 +733,50 @@ def validate_project_lease_scope(
     }
 
 
+def project_operation_ticket_id(
+    *,
+    lease_id,
+    lease_sha256,
+    action,
+    operation,
+    target,
+    remote_paths,
+    expected_artifacts,
+    command_candidates,
+) -> str:
+    """Original issuer identity, also used by read-only application projections."""
+    descriptor = {
+        "lease_id": lease_id,
+        "lease_sha256": lease_sha256,
+        "action": action,
+        "operation": operation,
+        "target": target,
+        "remote_paths": sorted(str(item) for item in remote_paths),
+        "expected_artifacts": sorted(str(item) for item in expected_artifacts),
+        "command_candidates": sorted(
+            {str(item).strip() for item in command_candidates if str(item).strip()}
+        ),
+    }
+    digest = hashlib.sha256(
+        json.dumps(descriptor, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()[:20]
+    return f"internal.{safe_filename(str(lease_id or 'project'))}.{digest}"
+
+
+def project_operation_allowed_commands(*, action, operation, command_candidates) -> list[str]:
+    """Preserve the original issuer command vocabulary, including exact descriptors."""
+    command_map = {
+        "prepare": ["mkdir", "scp", "rsync", "sha256sum", "test"],
+        "submit": ["sinfo", "squeue", "mkdir", "scp", "sbatch"],
+        "observe": ["squeue", "scontrol", "sacct", "tail", "find"],
+        "collect": ["find", "scp", "rsync", "tar", "sha256sum"],
+        "analyze": ["find", "gmx", "scp", "sha256sum", "test"],
+        "rerun": ["squeue", "mkdir", "scp", "sbatch"],
+        "cancel": ["squeue", "scancel"],
+    }
+    return sorted(set([*command_map.get(operation, []), action, *command_candidates]))
+
+
 def issue_project_operation_ticket(
     arguments: JsonDict,
     *,
@@ -718,30 +825,16 @@ def issue_project_operation_ticket(
     exact_commands = sorted(
         {str(item).strip() for item in command_candidates or [] if str(item).strip()}
     )
-    command_map = {
-        "prepare": ["mkdir", "scp", "rsync", "sha256sum", "test"],
-        "submit": ["sinfo", "squeue", "mkdir", "scp", "sbatch"],
-        "observe": ["squeue", "scontrol", "sacct", "tail", "find"],
-        "collect": ["find", "scp", "rsync", "tar", "sha256sum"],
-        "analyze": ["find", "gmx", "scp", "sha256sum", "test"],
-        "rerun": ["squeue", "mkdir", "scp", "sbatch"],
-        "cancel": ["squeue", "scancel"],
-    }
-    descriptor = {
-        "lease_id": lease.get("authorization_id"),
-        "lease_sha256": hashlib.sha256(lease_path.read_bytes()).hexdigest(),
-        "action": action,
-        "operation": operation,
-        "target": target or lease.get("target"),
-        "remote_paths": sorted(str(item) for item in remote_paths or []),
-        "expected_artifacts": sorted(artifacts),
-        "command_candidates": exact_commands,
-    }
-    digest = hashlib.sha256(
-        json.dumps(descriptor, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    ).hexdigest()[:20]
-    ticket_id = (
-        f"internal.{safe_filename(str(lease.get('authorization_id') or 'project'))}.{digest}"
+    lease_sha256 = hashlib.sha256(lease_path.read_bytes()).hexdigest()
+    ticket_id = project_operation_ticket_id(
+        lease_id=lease.get("authorization_id"),
+        lease_sha256=lease_sha256,
+        action=action,
+        operation=operation,
+        target=target or lease.get("target"),
+        remote_paths=remote_paths or [],
+        expected_artifacts=artifacts,
+        command_candidates=exact_commands,
     )
     ticket_path = assert_confined_ticket_path(
         ticket_root / f"{ticket_id}.yaml", approved_root=ticket_root
@@ -754,7 +847,7 @@ def issue_project_operation_ticket(
             "authorization_id": ticket_id,
             "project_lease_id": lease.get("authorization_id"),
             "project_lease_path": str(lease_path),
-            "project_lease_sha256": descriptor["lease_sha256"],
+            "project_lease_sha256": lease_sha256,
             "engine": engine,
             "operation": operation,
             "project_root": lease.get("project_root"),
@@ -764,8 +857,8 @@ def issue_project_operation_ticket(
             "resource_budget": lease.get("resource_budget"),
             "max_concurrent_nodes": lease.get("max_concurrent_nodes"),
             "walltime_budget": lease.get("walltime_budget"),
-            "allowed_commands": sorted(
-                set([*command_map.get(operation, []), action, *exact_commands])
+            "allowed_commands": project_operation_allowed_commands(
+                action=action, operation=operation, command_candidates=exact_commands
             ),
             "allowed_actions": [action, operation],
             "expected_artifacts": artifacts,
@@ -1072,6 +1165,7 @@ def resolve_bound_ticket(arguments: JsonDict) -> tuple[Path, Path, str, JsonDict
             parent_path = assert_confined_ticket_path(parent_path, approved_root=root)
             parent = authorization_check_project_lease(
                 {
+                    **{k: arguments[k] for k in authorization_context_schema() if k in arguments},
                     "lease_path": str(parent_path),
                     "project_root": ticket.get("project_root"),
                     "target": ticket.get("target"),
@@ -1138,6 +1232,7 @@ def configured_authorization_context(
     The configured evidence base must still exist and satisfy the same policy.
     """
     arguments = arguments or {}
+    create_directories = create_directories and not _READ_ONLY_ROOTS.get()
     request_context = any(
         optional_string(arguments.get(name)) for name in authorization_context_schema()
     )
