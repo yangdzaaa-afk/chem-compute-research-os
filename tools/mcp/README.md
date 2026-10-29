@@ -1,5 +1,13 @@
 # Chem Compute MCP Servers
 
+## 外部状态任务的可恢复输入发布 / TASK-0419
+
+原发布工具ml_train_publish_vasp_state可消费0417的固定入队恢复请求，保留嵌套preparation_request.artifact_read_root，并选择一个未派发状态任务的task_id及完整task_spec_sha256。目录先规范化，再绑定原入队操作、candidate-state-inputs.json及保存的replay_request；等价拼写复用同一绑定，无声明/null保持旧内容，换有效目录不能收养旧组。外部目录只读模型/预测，CSV、候选池、队列/旁文件、POTCAR来源及目标目录仍限原项目。
+
+原固定计划与完整来源先重验，所有路径先于领域读取检查；显式外部来源还在发布输入前、每日输入发布后保存任务绑定前及成功报告前重验。漂移停止，保留实际文件；修复后显式重放原固定请求。原独占文件发布复用相同文件、拒绝覆盖冲突并恢复部分文件，七文件绑定核对及原队列进展检查保持。失败可能留下部分或全部文件，操作非组/跨来源/掉电事务。
+
+收集入口及共享默认schema未扩权，仍需单独验收。工具不写队列、不领取/派发任务、不运行模型/VASP或授予最终输入/科学资格；仅假模型、合成POTCAR、临时SQLite及仓库外临时文件工程验收，不证明真实运行或生产资格。
+
 ## 外部状态组的只读进展检查 / TASK-0418
 
 原只读工具ml_train_inspect_vasp_states可消费0417返回的入队恢复请求：删除内层唯一project_root作为admission_request，提交该对象的admission_request_sha256，并保留嵌套preparation_request中的artifact_read_root。工具先核对提交摘要，再规范目录、还原原操作身份，重验外部模型/预测与项目内CSV/pool/固定输入；所有路径先验后读取原精确任务/依赖单快照。等价目录同一身份，无声明/null保留旧结果；换另一有效目录不能接受旧准备或任务。

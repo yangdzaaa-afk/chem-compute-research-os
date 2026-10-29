@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0419 外部状态任务接原可恢复输入发布
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0419 | 原状态输入发布显式接纳外部来源、规范目录绑定原操作/发布清单与恢复，写入前及任务绑定/成功报告前重验固定计划及来源，保留部分文件恢复与收集默认范围 | codex | completed | L2_capability_slice | readiness/TASK-0419.md；04/06/07/08/14/15/17/23、core/campaign/ML/VASP规则及ADR-0011/0012/0018，复用本会话已读内容；最近0416/0417/0418专项；原CLI假模型→外部状态队列→合成POTCAR/原发布及恢复；普通/电化学两模式、范围/全部路径先验、来源/环境/结构/任务漂移、规范化/null兼容、写边界来源漂移保留前缀、逐文件中断与新源码进程恢复/并发；无模型/队列写/runner，收集默认不扩权；静态/契约及直接相关回归，TEST-1021：最近三项94 passed、扩展47 passed、最终349 passed/0失败错误跳过，47项新增及四组合全绿；2文件静态/格式/内存编译与契约通过，外部receipt含过程/源码摘要/提交干净核对；合成工程验收不晋升，收集/下一轮及全面目标继续，本地提交干净，不推送 |
+
 ## TASK-0418 外部状态队列接入原只读进展检查
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

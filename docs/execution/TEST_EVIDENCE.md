@@ -1,5 +1,12 @@
 # Test Evidence
 
+## TEST-1021 / TASK-0419 / 2026-10-30
+
+- 主解释器/Users/yangz/Python/environments/main-py312/bin/python经原tools/run_focused_tests.py，显式--python、仓库外--pytest-target /Users/yangz/Python/validation/pytest-target和--no-install；精确命令/日志/XML/cache/tmp、静态/来源摘要及文件/暂存/提交收据在/Users/yangz/Python/validation/chem-development-20261029/TASK-0419。acceptance-command.json为新外部发布、原发布、原每日VASP发布、原收集、外部入队/检查/准备及core只读SQLite八份直接专项，排除integration/real_compute，无全仓/安装器/相邻引擎/0373缺日志测试。
+- baseline94 passed（XML118.276s）；red1 failed（3.366s）预期复现原schema拒绝外部声明；green54 passed（71.351s），启动收集时仅4个初始新组合及原50项发布；expanded47 passed（71.311s）。新测试顶层及局部import排序已局部修正，事实保留process-notes.json，不重建未保存的原lint日志，无生产门放宽。
+- 最终acceptance349 passed/0失败错误跳过（XML 331.348s），47项新增和四组合逐节点核对。原CLI假模型→外部排名/固定准备计划/状态队列→原发布精确七文件/绑定及恢复，规范目录等价、另一有效目录拒绝旧组、项目null旧绑定和恢复请求保持。三操作边界model/环境共六种漂移分别保留0/6/7文件，修复后同请求恢复、不改队列；首/中/绑定独占链接前后六种中断恢复，完整/部分新源码进程禁止sklearn/skops、产物store写/可变队列/入队/runner仍恢复同一绑定，并发和已写文件字节mtime保持。八类非法范围和八类路径先于计划/领域/写入拒绝，六类来源/环境重放漂移及三类几何/角色/规格漂移拒绝，收集共享默认不扩权。
+- 2文件Ruff check/format --check、内存compile、tools/verify_repo_contracts.py及验收源码摘要核对通过；文本/diff、13文件集合、暂存/提交blob和工作区/暂存区干净见receipt.json。仅假模型/合成POTCAR/临时SQLite及外部临时文件工程证据，无真实模型/计算/runner/远端/服务或科学/生产晋升，不安装同步/改全局/hooks或用户数据/根.chem-compute；本地提交不推送，整体目标继续。
+
 ## TEST-1020 / TASK-0418 / 2026-10-30
 
 - 主解释器/Users/yangz/Python/environments/main-py312/bin/python经原tools/run_focused_tests.py，显式--python、仓库外--pytest-target /Users/yangz/Python/validation/pytest-target和--no-install；精确命令/原日志/XML/cache/tmp、静态/来源摘要及文件/暂存/提交收据在/Users/yangz/Python/validation/chem-development-20261029/TASK-0418。最终acceptance-command.json选择新外部检查、原检查/收集/发布、外部入队/准备、原入队/计划/准备、core只读SQLite及campaign状态计划11份直接专项，排除integration/real_compute；无全仓/安装器/相邻引擎/0373缺日志测试。

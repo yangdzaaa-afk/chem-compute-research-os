@@ -1,5 +1,10 @@
 # Interface Registry
 
+## 外部状态任务输入发布 / TASK-0419
+
+- ml_train_publish_vasp_state选择接纳admission_request.plan_request.preparation_request.artifact_read_root；规范目录进入原操作、绑定清单与固定replay_request，成功返回规范目录。等价拼写同一身份、缺省/null旧内容保持，另一有效目录不能接受旧固定组。
+- 所有路径先于原计划/领域读取，外部仅模型/预测，CSV/pool/queue/sidecar/POTCAR来源与workdir保持项目限制。显式来源在原输入发布调用前、绑定写前及报告成功前重验完整固定计划；漂移保留真实文件、固定摘要恢复。共享admission默认及collection调用不扩权，原只允许未派发精确任务/整组spec/独占文件/冲突及读回保持，TEST-1021仅合成工程验收。
+
 ## 外部状态组进展只读检查 / TASK-0418
 
 - ml_train_inspect_vasp_states选择性接纳admission_request.plan_request.preparation_request.artifact_read_root；先验原admission_request_sha256，规范后保存摘要及replay_request与原入队操作一致，结果返回规范目录。缺省/null完全保留旧结果，另一有效目录不能绕过原准备/任务绑定。

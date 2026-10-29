@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+## OSS-0419 / TASK-0419 / 2026-10-30
+
+- 检索原ml_state_publication的_schema/原固定plan/_observe/_binding、vasp_daily_publication的路径/POTCAR快照/原独占发布，0417规范操作身份、0418全路径先验和收集默认；复核本会话官方Python3.12 pathlib资料https://docs.python.org/3.12/library/pathlib.html（resolve/is_relative_to/is_symlink），原证据沿用外部TASK-0419/official-pathlib.json，非新联网或实时版本。
+- 选择现有core范围门/独占字节发布/只读SQLite、原VASP日常发布及固定计划/ML完整来源恢复；jsonschema/Pydantic（MIT）、pathlib/hashlib/SQLite（PSF标准库）。jobflow/AiiDA/MLflow不替代现有队列任务与输入发布/恢复事务；ASE/pymatgen无几何或新科学算法需求，避免重写已有renderer/出版机制。无新依赖/锁/vendor、第三方复制或legacy读取。
+- 单独写合同连接外部状态任务与原本地输入发布；范围绑定原操作与清单，三个操作边界重验来源，部分文件保留后显式恢复。合成POTCAR/假模型/临时SQLite，不验证真实执行、来源认证、组/跨来源原子性或科学/生产资格；收集默认不扩权，不晋升。
+
 ## OSS-0418 / TASK-0418 / 2026-10-30
 
 - 检索state_inspection的schema/操作摘要/只读观察、state_collection共用_revalidate_inputs的排名传参与准备重建、queued_candidate_check的_admit_ranking_paths、ML范围门及state_admission共享默认；复核本会话已有Python3.12官方pathlib资料https://docs.python.org/3.12/library/pathlib.html（resolve/is_relative_to/is_symlink），原证据保留外部TASK-0418/official-pathlib.json，不另称新联网或实时版本。

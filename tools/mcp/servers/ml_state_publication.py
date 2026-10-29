@@ -48,7 +48,7 @@ def _binding(operation_id, plan_sha256, database, spec, admission, publication_r
 
 
 def _schema() -> JsonDict:
-    admission = admission_schema()
+    admission = admission_schema(artifact_scope=True)
     definitions = admission.pop("$defs")
     admission["properties"].pop("project_root")
     admission["required"].remove("project_root")
@@ -98,6 +98,11 @@ def tools() -> list[ToolSpec]:
                 "sources and resumes partial files. Does not mutate, claim or dispatch queue tasks, "
                 "run models/training/science, or grant execution authority. Not a multi-file or "
                 "cross-source transaction; failed attempts may leave files. Daily modes only."
+                " Explicit nested preparation_request.artifact_read_root admits historical "
+                "model/prediction files; CSV/pool/queue, POTCAR sources and outputs remain "
+                "project-local. Normalize scope into the original operation, binding and replay. "
+                "Recheck external sources before inputs, before binding and before success. "
+                "Saved tasks/manifests grant no read scope, execution or scientific authority."
             ),
             input_schema=_schema(),
             handler=ml_train_publish_vasp_state,
@@ -172,6 +177,9 @@ def ml_train_publish_vasp_state(arguments: JsonDict) -> JsonDict:
     if mode not in {ExecutionMode.ASSIST, ExecutionMode.REPRODUCIBLE}:
         return result(blockers=["ml_state_publication_daily_mode_required"])
     try:
+        from servers.ml_queued_candidate_check import _admit_ranking_paths
+        from servers.ml_train import _artifact_read_scope, _artifact_scope_result
+
         payload = json.loads(json.dumps(arguments, allow_nan=False))
         if not Draft202012Validator(_schema()).is_valid(payload):
             raise ValueError("queued state publication request schema is invalid")
@@ -187,16 +195,37 @@ def ml_train_publish_vasp_state(arguments: JsonDict) -> JsonDict:
         for value in payload["potcar_component_paths"]:
             _project_path(project, value)
         admission = {"project_root": str(project), **payload["admission_request"]}
+        preparation = admission["plan_request"]["preparation_request"]
+        scope = _artifact_read_scope(preparation)
+        scope_result = _artifact_scope_result(scope)
+        preparation.pop("artifact_read_root", None)
+        preparation.update(scope_result)
+        database = _queue_path(project, preparation["queue_database_path"])
+        _admit_ranking_paths(project, preparation, artifact_read_root=scope)
         planned = ml_train_plan_vasp_states(
             {"project_root": str(project), **admission["plan_request"]}
         )
         if planned["status"] != "ok":
             return result(blockers=planned["blockers"])
+
+        def revalidate_external_plan():
+            if not scope_result:
+                return
+            current = ml_train_plan_vasp_states(
+                {"project_root": str(project), **admission["plan_request"]}
+            )
+            if current["status"] != "ok":
+                raise ValueError(
+                    "external publication sources failed revalidation: " + str(current["blockers"])
+                )
+            if (
+                current["plan"] != planned["plan"]
+                or current["plan_sha256"] != planned["plan_sha256"]
+            ):
+                raise ValueError("external fixed state plan changed during publication")
+
         operation_id = "state-queue.operation." + sha(admission)
         expected = _admitted_specs(planned["plan"], operation_id)
-        database = _queue_path(
-            project, admission["plan_request"]["preparation_request"]["queue_database_path"]
-        )
         task = _observe(database, expected, payload["task_id"])
         spec = task.spec.model_dump(mode="json")
         if sha(spec) != payload["task_spec_sha256"]:
@@ -230,6 +259,7 @@ def ml_train_publish_vasp_state(arguments: JsonDict) -> JsonDict:
         # The existing publisher admits all input/source paths and checks all
         # known input conflicts before its first write. The binding conflict
         # above is also checked before that call; later races remain partial.
+        revalidate_external_plan()
         write_attempted = True
         published = vasp_input_publish_daily(publication_request)
         write_attempted = published["write_attempted"]
@@ -238,6 +268,9 @@ def ml_train_publish_vasp_state(arguments: JsonDict) -> JsonDict:
         _queue_path(project, str(database))
         _observe(database, expected, payload["task_id"])
         _project_path(project, str(binding_path))
+        # A source change while publishing inputs must not gain a task binding.
+        # Preserve the publisher's exact files for explicit repair and replay.
+        revalidate_external_plan()
         write_attempted = True
         saved = _publish_vasp_compiled_inputs(workdir, {BINDING_NAME: raw})
         # Binding publication is a later persistence boundary than the daily
@@ -269,9 +302,11 @@ def ml_train_publish_vasp_state(arguments: JsonDict) -> JsonDict:
                 raise ValueError("published state input content changed before readback")
         _queue_path(project, str(database))
         _observe(database, expected, payload["task_id"])
+        revalidate_external_plan()
         changed = bool(published["side_effects_executed"] or saved["written_files"])
         return result(
             status="ok",
+            **scope_result,
             filesystem_materialized=True,
             queue_binding_verified=True,
             side_effects_executed=changed,

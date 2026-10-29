@@ -1,5 +1,39 @@
 # 06 Engine Plugin Contract
 
+## External fixed state input publication / TASK-0419
+
+`ml_train_publish_vasp_state` explicitly accepts the original optional
+`admission_request.plan_request.preparation_request.artifact_read_root`.
+The original core gate normalizes that directory before constructing the
+existing enqueue operation identity, task binding and pinned replay request.
+Equivalent directory spellings reuse the same binding. Missing/null omits
+the field and preserves the original project-only contents and identity;
+a different valid directory cannot adopt an existing committed task group.
+
+All paths are admitted before the original fixed-plan/domain replay: external
+scope applies only to historical model/prediction files; CSV/pool, queue and
+sidecars, ordered POTCAR sources and output workdir remain project-local.
+The original planner revalidates full ranking/source, structure, role, input,
+budget and queue commitments. Every admitted state spec is still compared
+exactly; only a selected undispatched task may publish its own prepared inputs.
+No caller can inject a replacement receipt or use a saved task as permission.
+
+For explicit external scope, the full pinned plan and sources are revalidated
+again before the daily publisher call, after that publisher and before the
+task binding is saved, and before success is reported. A detected change
+stops the operation without deleting or overwriting existing files. The saved
+request pins the same binding digest, allowing explicit replay after repair.
+The existing exclusive publisher retains identical files and resumes partial
+publication; original conflicts, task-progress checks and readback still apply.
+These are operation boundaries, not an atomic multi-file/source/queue or
+power-loss transaction. A failure may leave zero, partial or complete files.
+
+Only the publication registration opts in; the shared admission schema and
+collection caller keep their default until separately integrated. No queue
+mutation/claim/dispatch, model execution, final input approval or scientific
+qualification is granted. Synthetic potential bytes and fake models establish
+engineering recovery only, without source authentication or production promotion.
+
 ## External state group progress inspection / TASK-0418
 
 `ml_train_inspect_vasp_states` explicitly accepts the original optional
@@ -26,8 +60,8 @@ authorization issuance, retry or runner is involved. Queue declarations do not
 prove live execution or scientific results; source files and queue observations
 are not an atomic shared snapshot and SQLite may coordinate WAL sidecars.
 The shared recovery helper rejects external scope unless the caller opts in;
-publication and collection retain their original default boundary pending
-separate acceptance. Synthetic fixtures establish engineering behavior only,
+collection retains its original default boundary pending separate acceptance.
+Publication opts in separately under TASK-0419. Synthetic fixtures establish engineering behavior only,
 without scientific or production promotion.
 
 ## External state plans in the existing local queue / TASK-0417
@@ -57,9 +91,9 @@ valid scope changes the preparation/plan and operation binding and cannot adopt
 an existing fixed task group. The ticket authorizes `queue.enqueue` only, never
 claim, dispatch, model execution, input publication or scientific computation.
 
-The shared admission schema defaults to project-only. Publication and
-collection callers retain that default pending their own integration and
-acceptance; inspection opts in separately under TASK-0418. No new queue,
+The shared admission schema defaults to project-only. Collection retains that
+default pending its own integration and acceptance; inspection and publication
+opt in separately under TASK-0418 and TASK-0419. No new queue,
 authority system, scientific default or dependency is
 introduced. Synthetic fixtures/fake models and temporary SQLite establish
 engineering behavior only, without scientific or production promotion.
