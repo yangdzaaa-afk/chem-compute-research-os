@@ -35,11 +35,14 @@ from chem_compute_core.durable_state import DurableStateStorePort, durable_state
 from chem_compute_core.runner_dispatcher import (
     EngineRunnerPort,
     RunnerCapabilities,
+    RunnerDispatchMaterialization,
+    RunnerDispatchMaterializerPort,
     RunnerDispatchReceipt,
     RunnerDispatchRequest,
     RunnerResponseBindingError,
     RunnerSubmissionRejectedError,
     _checked_recovery_dispatch_request,
+    runner_dispatch_request_sha256,
     validate_runner_artifact_collection_result,
     validate_runner_cancel_result,
     validate_runner_queue_status,
@@ -67,6 +70,7 @@ class _ActiveRun:
     last_status: RunnerQueueStatus
     submit_request: RunnerSubmitRequest
     dispatch_request: RunnerDispatchRequest | None = None
+    materialized_dispatch_sha256: str | None = None
 
 
 class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
@@ -76,9 +80,10 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
     objects with authorization, execution packages, and artifact bundles) to the
     simpler EngineRunnerPort interface (which uses task payloads and basic status).
 
-    The adapter only accepts a fully materialized execution payload.  It does not
-    invent authorization, execution packages, input bundles, status, or evidence.
-    Every lifecycle call is delegated to the underlying ``RunnerPort``.
+    The adapter accepts an embedded materialized payload or an explicitly
+    configured application materializer for a durable claim-bound dispatch.
+    It does not invent authorization, execution packages, inputs or evidence.
+    Every lifecycle call delegates the saved context to the underlying runner.
     """
 
     def __init__(
@@ -91,6 +96,7 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
         state_store: DurableStateStorePort | None = None,
         state_namespace: str | None = None,
         lifecycle_authorization_resolver: LifecycleAuthorizationResolver | None = None,
+        dispatch_materializer: RunnerDispatchMaterializerPort | None = None,
     ) -> None:
         """Initialize the adapter.
 
@@ -103,6 +109,9 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
             state_namespace: Explicit stable adapter identity in that store
             lifecycle_authorization_resolver: Application callback resolving current
                 authority for a copied handle and action on every lifecycle call
+            dispatch_materializer: Optional trusted application port validating
+                fixed task sources and producing the full runnable context. It
+                requires durable mode and must never execute or mutate remotely.
 
         All three persistence arguments must be supplied together. The underlying
         runner must independently support durable recovery. Pending submissions
@@ -134,6 +143,13 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
             else None
         )
         self._lifecycle_authorization_resolver = lifecycle_authorization_resolver
+        if dispatch_materializer is not None and (
+            self._journal is None
+            or not isinstance(dispatch_materializer, RunnerDispatchMaterializerPort)
+            or not callable(dispatch_materializer.materialize_dispatch)
+        ):
+            raise ValueError("dispatch materializer requires durable adapter and explicit port")
+        self._dispatch_materializer = dispatch_materializer
         self._runner = ssh_slurm_runner
         self._engine_family = engine_family
         self._supported_profiles = supported_profiles
@@ -176,7 +192,6 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
                 task_payload=task_payload,
                 authorization_ref=authorization_ref,
             )
-            submit_request = expected_request.model_copy(deep=True)
             if dispatch_request is not None:
                 dispatch_request = _checked_recovery_dispatch_request(dispatch_request)
                 if (
@@ -192,9 +207,20 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
             # No underlying submission has been called in this preflight block.
             raise RunnerSubmissionRejectedError(str(exc)) from None
 
+        return self._submit_context(expected_request, collection_package, dispatch_request)
+
+    def _submit_context(
+        self,
+        expected_request: RunnerSubmitRequest,
+        collection_package: CollectionPackage,
+        dispatch_request: RunnerDispatchRequest | None,
+        materialized_dispatch_sha256: str | None = None,
+    ) -> str:
+        submit_request = expected_request.model_copy(deep=True)
+        task_id = expected_request.input_bundle.task_id
         if self._journal is not None:
             replay = self._reserve_submission(
-                expected_request, collection_package, dispatch_request
+                expected_request, collection_package, dispatch_request, materialized_dispatch_sha256
             )
             if replay is not None:
                 return replay
@@ -205,13 +231,20 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
         )
         run_id = result.run_handle.run_id
         if self._journal is not None:
-            self._persist_submission(expected_request, collection_package, result, dispatch_request)
+            self._persist_submission(
+                expected_request,
+                collection_package,
+                result,
+                dispatch_request,
+                materialized_dispatch_sha256,
+            )
         existing = self._active_runs.get(run_id)
         if existing is not None:
             if (
                 existing.run_handle != result.run_handle
                 or existing.collection_package != collection_package
                 or existing.dispatch_request != dispatch_request
+                or existing.materialized_dispatch_sha256 != materialized_dispatch_sha256
                 or existing.submit_request.model_dump(exclude={"requested_at"})
                 != expected_request.model_dump(exclude={"requested_at"})
             ):
@@ -228,13 +261,59 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
             last_status=result.queue_status,
             submit_request=expected_request,
             dispatch_request=dispatch_request,
+            materialized_dispatch_sha256=materialized_dispatch_sha256,
         )
 
         return run_id
 
     def submit_dispatch(self, request: RunnerDispatchRequest) -> str:
-        """Save the complete original claim context with the ordinary adapter intent."""
+        """Freeze original source and runnable context before the ordinary submit."""
         checked = _checked_recovery_dispatch_request(request)
+        if (
+            checked.engine_family != self._engine_family
+            or checked.runner_profile_ref not in self._supported_profiles
+        ):
+            raise RunnerSubmissionRejectedError("materialization engine or profile mismatch")
+        if self._journal is not None:
+            _, snapshot = self._refresh_runs()
+            existing = snapshot.entries.get(checked.task_id)
+            if existing is not None and existing.materialized_dispatch_sha256 is not None:
+                if runner_dispatch_request_sha256(
+                    existing.dispatch_request
+                ) != runner_dispatch_request_sha256(checked):
+                    raise ValueError("runner adapter original dispatch conflict")
+                # Replaying an accepted or uncertain source never invokes a
+                # potentially changed application materializer a second time.
+                self._check_current_authorization(
+                    existing.request.authorization, existing.request, "run.submit"
+                )
+                if existing.result is None:
+                    raise RuntimeError(
+                        "runner adapter submission pending; do not rematerialize or resubmit"
+                    )
+                return existing.result.run_handle.run_id
+            if existing is not None and self._dispatch_materializer is not None:
+                raise ValueError("existing submission does not belong to materialization path")
+        if self._dispatch_materializer is not None:
+            raw = self._dispatch_materializer.materialize_dispatch(checked.model_copy(deep=True))
+            try:
+                if not isinstance(raw, RunnerDispatchMaterialization):
+                    raise ValueError("materialization result type invalid")
+                resolved = RunnerDispatchMaterialization.model_validate_json(raw.model_dump_json())
+                digest = runner_dispatch_request_sha256(checked)
+                if resolved.dispatch_request_sha256 != digest:
+                    raise ValueError("materialization original dispatch mismatch")
+                # Reuse the durable entry's request/authority/collection binding
+                # gates before reserving anything or calling the lower runner.
+                entry = AdapterRunEntry(
+                    request=resolved.submit_request,
+                    collection_package=resolved.collection_package,
+                    dispatch_request=checked,
+                    materialized_dispatch_sha256=digest,
+                )
+            except (ValueError, TypeError) as exc:
+                raise RunnerSubmissionRejectedError("invalid dispatch materialization") from exc
+            return self._submit_context(entry.request, entry.collection_package, checked, digest)
         return self.submit_task(
             task_id=checked.task_id,
             runner_profile_ref=checked.runner_profile_ref,
@@ -261,18 +340,19 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
             exclude={"requested_at"}
         ):
             raise ValueError("accepted dispatch context conflict")
-        expected, collection = self._submission_context(
-            task_id=checked.task_id,
-            runner_profile_ref=checked.runner_profile_ref,
-            task_payload=checked.task_payload,
-            authorization_ref=checked.authorization_ref,
-        )
-        if (
-            expected.model_dump(exclude={"requested_at"})
-            != entry.request.model_dump(exclude={"requested_at"})
-            or collection != entry.collection_package
-        ):
-            raise ValueError("accepted materialized or collection context conflict")
+        if entry.materialized_dispatch_sha256 is None:
+            expected, collection = self._submission_context(
+                task_id=checked.task_id,
+                runner_profile_ref=checked.runner_profile_ref,
+                task_payload=checked.task_payload,
+                authorization_ref=checked.authorization_ref,
+            )
+            if (
+                expected.model_dump(exclude={"requested_at"})
+                != entry.request.model_dump(exclude={"requested_at"})
+                or collection != entry.collection_package
+            ):
+                raise ValueError("accepted materialized or collection context conflict")
         result = validate_runner_submit_result(entry.result, request=entry.request)
         return RunnerDispatchReceipt(
             task_id=checked.task_id,
@@ -567,6 +647,7 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
                     or existing.submit_request != entry.request
                     or existing.collection_package != entry.collection_package
                     or existing.dispatch_request != entry.dispatch_request
+                    or existing.materialized_dispatch_sha256 != entry.materialized_dispatch_sha256
                 ):
                     raise ValueError("runner adapter cached context conflict")
                 restored[handle.run_id] = existing
@@ -583,6 +664,7 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
                         if entry.dispatch_request is not None
                         else None
                     ),
+                    materialized_dispatch_sha256=entry.materialized_dispatch_sha256,
                 )
         if set(self._active_runs) - set(restored):
             raise ValueError("runner adapter accepted context disappeared")
@@ -594,6 +676,7 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
         request: RunnerSubmitRequest,
         collection: CollectionPackage,
         dispatch_request: RunnerDispatchRequest | None = None,
+        materialized_dispatch_sha256: str | None = None,
     ) -> str | None:
         assert self._journal is not None
         self._check_current_authorization(request.authorization, request, "run.submit")
@@ -606,6 +689,7 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
                     existing.request.model_dump(exclude={"requested_at"})
                     != request.model_dump(exclude={"requested_at"})
                     or existing.collection_package != collection
+                    or existing.materialized_dispatch_sha256 != materialized_dispatch_sha256
                     or (
                         existing.dispatch_request.model_dump(exclude={"requested_at"})
                         if existing.dispatch_request is not None
@@ -631,6 +715,7 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
                     request=request,
                     collection_package=collection,
                     dispatch_request=dispatch_request,
+                    materialized_dispatch_sha256=materialized_dispatch_sha256,
                 ),
             }
             if self._journal.write(
@@ -648,6 +733,7 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
         collection: CollectionPackage,
         result: RunnerSubmitResult,
         dispatch_request: RunnerDispatchRequest | None = None,
+        materialized_dispatch_sha256: str | None = None,
     ) -> None:
         assert self._journal is not None
         task_id = request.input_bundle.task_id
@@ -659,6 +745,7 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
                 or entry.request != request
                 or entry.collection_package != collection
                 or entry.dispatch_request != dispatch_request
+                or entry.materialized_dispatch_sha256 != materialized_dispatch_sha256
             ):
                 raise RuntimeError(
                     "runner adapter original intent missing or changed; do not resubmit"
@@ -728,6 +815,7 @@ def create_ssh_slurm_engine_runner(
     state_store: DurableStateStorePort | None = None,
     state_namespace: str | None = None,
     lifecycle_authorization_resolver: LifecycleAuthorizationResolver | None = None,
+    dispatch_materializer: RunnerDispatchMaterializerPort | None = None,
 ) -> EngineRunnerPort:
     """Factory function to create an SSH/SLURM engine runner adapter.
 
@@ -741,6 +829,8 @@ def create_ssh_slurm_engine_runner(
         state_store: Optional durable-state port, paired with namespace and resolver
         state_namespace: Stable adapter identity for restoring the same context
         lifecycle_authorization_resolver: Current authority callback for each action
+        dispatch_materializer: Optional application-owned source validation and
+            materialization port; requires durable mode, never loaded from tasks
 
     Durable recovery requires all three optional arguments and a separately
     durable underlying runner. Historical tickets do not authorize new actions.
@@ -787,4 +877,5 @@ def create_ssh_slurm_engine_runner(
         state_store=state_store,
         state_namespace=state_namespace,
         lifecycle_authorization_resolver=lifecycle_authorization_resolver,
+        dispatch_materializer=dispatch_materializer,
     )

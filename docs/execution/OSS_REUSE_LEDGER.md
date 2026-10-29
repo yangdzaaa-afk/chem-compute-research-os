@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+## OSS-0429 / TASK-0429 / 2026-10-30
+
+- 检索RunnerDispatchRequest/EngineDispatchRecoveryPort/AdapterRunEntry/_submission_context、ml_state_plan prepared_input、MCP ml_state_admission/publication与daily_vasp_submit。固定队列任务已有明确输入和来源，原adapter只读嵌入完整执行包；选择应用显式受信任物化端口，直接复用原适配器journal和提交/生命周期/收集门，不改原队列规格或平行执行系统。
+- 官方Python3.12 sqlite3/PSF及Pydantic MIT元数据证据复用TASK-0424外部官方资料；现有jobflow/AiiDA/Nextflow工作流概念不能替代本项目原claim/当前权限/已承诺输入，ASE/pymatgen不涉及新的科学渲染，不重写原renderer。不新增依赖/锁/vendor，不读legacy，不复制第三方代码。
+- 物化器由应用显式配置并负责输入/资源/路径/方法验证，不从任务载入代码或自动发行权限；本项只验证原运行链可消费固定来源及恢复冻结上下文，真实远端行为和MCP执行入口仍开放。
+
 ## OSS-0428 / TASK-0428 / 2026-10-30
 
 | Task ID | Selection | Impact |

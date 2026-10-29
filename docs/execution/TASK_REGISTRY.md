@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0429 固定队列任务接原适配器的显式物化派发
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0429 | 应用显式配置物化器，保留原claim/整份任务源并在底层提交前保存完整物化请求/收集计划；原队列无需改规格，重启及未决恢复不重新物化或提交 | codex | completed | L2_capability_slice | readiness/TASK-0429.md；04/07/08/14/15/16/23、core/campaign规则和ADR-0007/0018；最近0426/0427/0428专项、工具生成状态队列到原dispatcher/adapter合成派发收集、来源/回调/上下文冲突与并发中断、TEST-1031：1233最终/29新增，6文件静态/格式/内存编译及契约、外部精确16文件/提交清洁收据；应用物化合同独立边界不混批，仅工程验收不晋升，本地提交干净不推送 |
+
 ## TASK-0428 从适配器已保存接受结果修复未决派发路由
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

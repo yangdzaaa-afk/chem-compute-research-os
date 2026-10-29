@@ -308,6 +308,55 @@ confirmed acceptance, the result remains unresolved. Actual MCP execution-entry
 wiring, unknown remote-result reconciliation, shared operational durability,
 true runs, scientific qualification and production promotion remain open.
 
+### Materializing an unchanged queue source for runner submission
+
+Fixed candidate-state queue specifications contain prepared inputs and source
+lineage; they need not embed execution packages, credentials or mutable runtime
+configuration. In durable mode the application may explicitly configure a
+`RunnerDispatchMaterializerPort` on the existing runner adapter. Its
+`materialize_dispatch` receives a copied complete claim-bound dispatch and
+returns `RunnerDispatchMaterialization`: the original dispatch SHA-256, a
+complete `RunnerSubmitRequest` and `CollectionPackage`. The source digest
+excludes only the top-level call time. The adapter reconstructs the result and
+checks source, task, profile, authorization and collection-attempt bindings
+before reserving or submitting. The queue specification remains unchanged.
+
+This is a trusted application dependency, never code selected or loaded from a
+task payload. Its implementation must validate original sources, published
+inputs, paths, resources and scientific method requirements, resolve appropriate
+operation authority and perform no runner, queue or remote mutation. The generic
+adapter does not prove these application-specific checks, create authority or
+infer a scientific method. Current dispatcher and queue authorization gates
+remain independent. A digest binds content; it does not authenticate the
+materializer or certify scientific equivalence.
+
+The adapter stores the original dispatch, complete resolved submission and
+collection context, and optional `materialized_dispatch_sha256` in its existing
+intent before the lower submit. Existing compare-and-set, response binding,
+accepted-result persistence and independent readback rules apply. Accepted or
+pending materialized attempts never call the materializer again; uncertain
+submission remains unresolved. An existing embedded-payload attempt cannot be
+switched to a newly configured materializer. The original embedded path retains
+its full reconstruction and conflict checks.
+
+For a saved materialized attempt, read-only accepted lookup validates its
+persisted source commitment and context instead of reconstructing a runnable
+payload from the original source or invoking a current materializer. A fresh
+adapter can therefore recover acceptance and continue lifecycle operations
+without the materializer installed. Pending-dispatch repair still requires
+current dispatcher authority, queue binding requires current queue authority,
+and fresh status/complete collection retain their original gates. New readers
+accept older records with the optional marker absent; strict older readers need
+updating for the new field. Missing or damaged commitments fail closed.
+
+TASK-0429 / TEST-1031 cover a synthetic application materializer, current-source
+MCP-generated fixed-state queues in both daily modes, fake lower execution,
+collection, competing adapters, interrupted dispatch acceptance and independent
+source-process recovery. This establishes the integration contract; an actual
+production materializer, MCP execution-entry wiring, remote staging/input
+verification, shared durability, real runs and scientific/production
+qualification remain open.
+
 ## Execution Checklist
 
 - [x] Require an evidence-bound and digest-validated `ResearchDecisionPackageModel`.

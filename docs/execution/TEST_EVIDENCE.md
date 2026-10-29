@@ -1,5 +1,14 @@
 # Test Evidence
 
+## TEST-1031 / TASK-0429 / 2026-10-30
+
+- 主解释器/Users/yangz/Python/environments/main-py312/bin/python经原tools/run_focused_tests.py，显式--python、仓库外--pytest-target /Users/yangz/Python/validation/pytest-target及--no-install。acceptance-command.json固定31份直接专项，排除integration/real_compute；日志/XML/cache/tmp/静态/收据位于/Users/yangz/Python/validation/chem-development-20261029/TASK-0429。未跑全仓/整个包pytest、相邻引擎/安装器/真实backend和0373缺日志测试。
+- TEST-1031：生产修改前最近0426/0427/0428专项208 passed；缺物化合同1项预期RED。最终31份直接专项1233 passed/0失败错误跳过（XML 10.548s），包含29新增。工具入口生成固定状态队列在assist/reproducible经合成物化接原提交/重建/收集，原spec不变；新源码进程不调物化/提交/授权/真实subprocess。6文件Ruff/格式/内存编译、仓库契约及精确16文件源码/暂存/提交blob与干净核对见外部TASK-0429/receipt.json。
+- 新增覆盖错误物化类型/来源摘要/任务/请求/运行配置/授权/收集绑定，回调入参和保留输出变异隔离，提交前保存完整上下文、accepted/pending不重物化、六类源漂移、损坏来源及marker、显式持久配置、两实例CAS只提交一次、dispatcher接受回执中断后无物化修复、新源码进程；两日常模式工具真实入队/发布合成源接原链并保持spec。
+- 联调fixture初始缺精确当前票据身份和完整逐状态资源预算，被现有授权门拒绝；补fixture后原收集会把attempt绑定到run，修正测试预期。新进程曾依赖不可导入的测试packages命名空间，改为生产factory和本地假对象；变更文件未用变量/导入排序由Ruff修正，未放宽生产门。启动上下文只读识别旧Windows设计根/过期代码图，无安装或刷新。
+- 物化器为应用受信任端口，负责原来源/发布输入/资源/路径/方法检查及适当授权解析，不从任务载入代码，不提交/远端或队列写入、不发行权限。本项只有合成物化器和假runner；实际生产物化实现、MCP执行入口、远端输入核实、真实计算/训练/共享运营/科学资格和生产晋升仍开放。缺接受事实的pending不重发，hash不认证发行者或防整库回滚。无依赖安装/MCP同步、全局/hooks、真实SSH/调度/传输/服务或用户数据/根.chem-compute改动；TASK-0373两份历史执行JSONL仍缺失不补造。候选工程验收（candidate / engineering_validation_only）不晋升，整体goal active；本地提交不推送。
+
+
 ## TEST-1030 / TASK-0428 / 2026-10-30
 
 - 主解释器/Users/yangz/Python/environments/main-py312/bin/python经原tools/run_focused_tests.py，显式--python、仓库外--pytest-target /Users/yangz/Python/validation/pytest-target及--no-install；acceptance-command.json记录29份直接专项，排除integration/real_compute。外部日志/XML/cache/tmp/静态/提交收据位于/Users/yangz/Python/validation/chem-development-20261029/TASK-0428。未跑全仓/整个包pytest、相邻引擎/安装器/真实backend或0373缺日志测试。

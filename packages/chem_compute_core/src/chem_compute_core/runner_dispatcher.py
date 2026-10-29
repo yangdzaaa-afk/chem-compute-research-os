@@ -12,6 +12,7 @@ from typing import Any, Protocol, TypeVar, runtime_checkable
 from pydantic import BaseModel, ConfigDict, Field
 
 from chem_compute_core.contracts import (
+    CollectionPackage,
     DomainRef,
     RunHandle,
     RunnerArtifactCollectionResult,
@@ -21,6 +22,7 @@ from chem_compute_core.contracts import (
     RunnerSubmitRequest,
     RunnerSubmitResult,
 )
+from chem_compute_core.durable_state import durable_state_payload_sha256
 
 RUNNER_DISPATCHER_CONTRACT_VERSION = "chem_compute_core.runner_dispatcher.v1"
 
@@ -386,6 +388,35 @@ class EngineDispatchRecoveryPort(Protocol):
         self, request: RunnerDispatchRequest
     ) -> RunnerDispatchReceipt | None:
         """Read only an accepted exact original dispatch; never submit, poll or write."""
+        ...
+
+
+def runner_dispatch_request_sha256(request: RunnerDispatchRequest) -> str:
+    """Bind a materialization to the entire original claim, excluding only call time."""
+    checked = _checked_recovery_dispatch_request(request)
+    return durable_state_payload_sha256(checked.model_dump(mode="json", exclude={"requested_at"}))
+
+
+class RunnerDispatchMaterialization(BaseModel):
+    """Trusted application output; does not itself grant execution authority."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    dispatch_request_sha256: str = Field(pattern="^[0-9a-f]{64}$")
+    submit_request: RunnerSubmitRequest
+    collection_package: CollectionPackage
+
+
+@runtime_checkable
+class RunnerDispatchMaterializerPort(Protocol):
+    """Application-owned source/input/policy validation and runnable preparation.
+
+    Must not submit or perform runner, remote or queue mutations. The application
+    explicitly configures this dependency; never load code from task payloads.
+    """
+
+    def materialize_dispatch(self, request: RunnerDispatchRequest) -> RunnerDispatchMaterialization:
+        """Validate the complete original source and return its frozen runnable context."""
         ...
 
 

@@ -1,5 +1,11 @@
 # Component Registry
 
+## 应用物化端口接原持久适配器 / TASK-0429
+
+- core提供RunnerDispatchMaterializerPort/RunnerDispatchMaterialization和完整原请求摘要；campaign原SshSlurmEngineRunnerAdapter/factory显式注入，复用原AdapterRunEntry/Journal与提交/收集行为。完整来源和物化上下文同intent保存，accepted/pending及新实例恢复不调用物化器，原队列与调度器规格不改变；无新执行、存储、队列或授权系统。
+- TEST-1031：1233最终/29新增，工具生成固定状态两模式合成执行及收集、新进程和并发/中断；应用源/路径/科学检查仍由实际provider承担，仅候选工程不晋升。
+
+
 ## 已保存适配器接受事实的跨层修复 / TASK-0428
 
 - campaign既有SshSlurmEngineRunnerAdapter复用原物化预检和完整journal，先保存完整原派发上下文，再可独立只读核实历史接受事实；core既有InMemoryRunnerDispatcher新增显式本地reconcile能力，在当前权限/原意图/来源/注册重验后复用原CAS及独立读回。campaign原claim恢复先只读再可选修复，仍走队列原事务、fresh查询与完整收集门；不增加执行/存储/队列/授权发行系统。

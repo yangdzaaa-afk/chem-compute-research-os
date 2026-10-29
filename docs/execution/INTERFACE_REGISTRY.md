@@ -1,5 +1,12 @@
 # Interface Registry
 
+## 固定来源的可选显式派发物化合同 / TASK-0429
+
+- 新可选RunnerDispatchMaterializerPort.materialize_dispatch输出RunnerDispatchMaterialization(dispatch_request_sha256,submit_request,collection_package)；runner_dispatch_request_sha256绑定完整原claim请求，仅忽略顶层requested_at。adapter/factory新增可选dispatch_materializer，必须配持久上下文及可调用显式端口；不从payload载入代码。原必选端口保持。
+- 物化输出先重构、核对完整来源与任务/请求/profile/auth/collection-attempt，再复用原CAS持久及submit。AdapterRunEntry增加可选materialized_dispatch_sha256，缺省None读取历史嵌入路径；旧严格读者需更新。源/物化请求/完整收集计划为原接受上下文，恢复不重物化；旧尝试不能切换路径，原嵌入路径保留重建检查。
+- 应用物化端口负责源/输入/路径/资源/科学方法与授权解析且不得执行，generic adapter不认证这些应用规则。原dispatcher/queue/生命周期当前权限和收集门保持，TEST-1031仅合成工程合同，未提供生产物化器/MCP执行入口、迁移或运行时同步。
+
+
 ## 原派发上下文保存与显式接受回执修复 / TASK-0428
 
 - 新可选EngineDispatchRecoveryPort.submit_dispatch/recover_accepted_submission成对提供完整原派发先保存及只读接受事实核实；新可选RunnerDispatchReconciliationPort.reconcile_dispatch仅在当前runner.dispatch许可下修复现有原意图，可能写本地journal；原RunnerDispatchRecoveryPort.recover_dispatch仍严格只读，旧必选端口不变。

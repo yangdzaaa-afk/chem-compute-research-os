@@ -16,6 +16,7 @@ from chem_compute_core.durable_state import (
 from chem_compute_core.runner_dispatcher import (
     RunnerDispatchRequest,
     _checked_recovery_dispatch_request,
+    runner_dispatch_request_sha256,
     validate_runner_submit_result,
 )
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -30,6 +31,7 @@ class AdapterRunEntry(BaseModel):
     collection_package: CollectionPackage
     result: RunnerSubmitResult | None = None
     dispatch_request: RunnerDispatchRequest | None = None
+    materialized_dispatch_sha256: str | None = Field(default=None, pattern="^[0-9a-f]{64}$")
 
     @model_validator(mode="after")
     def validate_context(self) -> AdapterRunEntry:
@@ -51,6 +53,13 @@ class AdapterRunEntry(BaseModel):
                 or dispatch.authorization_ref.ref_id != auth.authorization_id
             ):
                 raise ValueError("runner adapter dispatch context binding mismatch")
+        if self.materialized_dispatch_sha256 is not None and (
+            self.dispatch_request is None
+            or self.materialized_dispatch_sha256
+            != runner_dispatch_request_sha256(self.dispatch_request)
+            or self.collection_package.execution_attempt_ref.ref_id != request.input_bundle.task_id
+        ):
+            raise ValueError("runner adapter materialization source or collection binding mismatch")
         return self
 
 
@@ -165,6 +174,7 @@ class RunnerAdapterJournal:
                 or restored.request != original.request
                 or restored.collection_package != original.collection_package
                 or restored.dispatch_request != original.dispatch_request
+                or restored.materialized_dispatch_sha256 != original.materialized_dispatch_sha256
                 or (original.result is not None and restored.result != original.result)
             ):
                 raise RuntimeError("runner adapter state prefix mismatch; do not resubmit")
