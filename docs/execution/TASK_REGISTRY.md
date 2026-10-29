@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0421 外部模型与预测接原下一轮评估
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0421 | 原下一轮评估显式读取外部模型/预测，规范当前目录绑定评估身份和恢复，原收集反馈/分组/预算重验与下游导入排序保持 | codex | completed | L2_capability_slice | readiness/TASK-0421.md；04/06/07/08/11/12/15/17/23、core/campaign/ML/VASP规则及ADR-0011/0012/0018，复用本会话已读；最近0418/0419/0420专项；外部不透明模型/转存预测→固定下一轮评估→原候选导入/排序/恢复；两模式及路径/file URI、范围/全路径先验、来源/分组/预算/队列漂移、规范化/null旧结果及新源码进程无模型/写入恢复；聚焦静态/契约及直接相关专项，TEST-1023：126基线/95首绿/最终444 passed，40新增和四组合全绿；2文件静态/格式/内存编译及契约通过，源码/提交干净核对见外部receipt；仅合成工程证据不晋升，生命周期及全面目标继续，本地提交干净，不推送 |
+
 ## TASK-0420 外部已发布状态接原只读收集与标签冻结
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

@@ -1,5 +1,14 @@
 # OSS Reuse Ledger
 
+## OSS-0421 / TASK-0421 / 2026-10-30
+
+| Task ID | Selection | Impact |
+|---|---|---|
+| TASK-0421 | 原core范围门与ML预测评估/反馈/排名适配复用 | 无新依赖/锁/vendor/legacy |
+
+- 检索ml_round_evaluation的_schema/路径先验/原评估/identity，ml_train的_artifact_scope_schema/_artifact_read_scope/_check_prediction_evaluation_paths、core worker_artifact_read_root和原round preparation/collected feedback及candidate import/ranking恢复。复核本会话官方Python3.12 pathlib资料https://docs.python.org/3.12/library/pathlib.html（resolve/is_relative_to/is_symlink）；外部TASK-0421/official-pathlib.json沿用原摘录，非新联网或实时版本。
+- 选择原core目录门、原ML完整预测评估/分组冻结验证与原反馈准备、既有导入排名恢复；jsonschema/Pydantic（MIT）及pathlib/hashlib/csv/SQLite（PSF标准库）适配复用。scikit-learn指标不能替代原来源/完整holdout绑定且无需加载模型库，MLflow/DVC/jobflow会引入重复权威，ASE/pymatgen无新科学算法需要。无新依赖/锁/vendor或legacy读取。
+- 仅原下一轮评估公共入口选择接纳范围，当前规范目录进入评估摘要和显式恢复；CSV/状态/队列不扩权，原分组/配方/训练评估来源和读取预算保持。只读合成工程验收，不晋升，生命周期及真实科学/生产边界另行推进。
 ## OSS-0420 / TASK-0420 / 2026-10-30
 
 - 检索ml_state_collection公共schema/保存admission门/完整输入重建与原发布文件/收集源验证，ML显式范围/历史排名路径先验、原review/bind_state/双状态反应标签与分组冻结专项；复核本会话官方Python3.12 pathlib证据https://docs.python.org/3.12/library/pathlib.html（resolve/is_relative_to/is_symlink），外部TASK-0420/official-pathlib.json沿用原摘录，非新联网或实时版本。

@@ -1,5 +1,28 @@
 # 06 Engine Plugin Contract
 
+## Explicit external scope for fixed next-round evaluation / TASK-0421
+
+`ml_train_evaluate_collected_next_round` accepts optional top-level
+`artifact_read_root`, using the existing current caller scope gate before
+domain or queue reads. Only historical model/prediction artifacts may be
+external; feedback CSVs, collected states, queues and sidecars retain their
+project scope. The original preparation is fully rederived before evaluation;
+its frozen groups, feature recipe, budget and model output contract remain
+authoritative. No dataset or training configuration is inferred from predictions.
+
+The canonical non-null directory enters the evaluation identity and replay
+request. Equivalent spellings preserve the full result; changing a valid
+directory cannot accept the original pinned evaluation hash. Missing/null
+preserves the original complete project-only result and digest. Every replay
+requires the current declaration and evidence-root checks; historical receipts
+do not grant read permission. The original complete-holdout error and optional
+interval evaluator, imported candidate ranking and ranking recovery are reused.
+No model is loaded, trained or executed, no files/queue are written, and no
+scientific default or qualification changes. Byte/source integrity and imported
+metrics do not authenticate model execution or establish scientific calibration.
+Cross-source observations are not atomic; independent lifecycle and dispatch
+qualification remain open.
+
 ## Explicit external scope for completed-state collection / TASK-0420
 
 `ml_train_prepare_published_state_collection` accepts the original optional
@@ -28,8 +51,8 @@ files, write a queue or run a model/runner. Independent reviewed state binding,
 reaction labels and grouped dataset freezing retain their existing contracts.
 Synthetic two-state tests carry publication evidence through those operations;
 they do not authenticate an issuer/execution or establish scientific validity.
-Observations remain non-atomic. Next-round model evaluation scope and independent
-lifecycle/dispatch qualification remain separate open work.
+Observations remain non-atomic. Next-round model evaluation scope is integrated
+separately under TASK-0421; independent lifecycle/dispatch qualification remains open.
 
 ## External fixed state input publication / TASK-0419
 

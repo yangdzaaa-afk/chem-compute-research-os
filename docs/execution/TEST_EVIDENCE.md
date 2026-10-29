@@ -1,5 +1,11 @@
 # Test Evidence
 
+## TEST-1023 / TASK-0421 / 2026-10-30
+
+- 主解释器/Users/yangz/Python/environments/main-py312/bin/python经原tools/run_focused_tests.py，显式--python、仓库外--pytest-target /Users/yangz/Python/validation/pytest-target及--no-install；命令/环境/日志/XML/cache/tmp/静态与文件/提交收据在/Users/yangz/Python/validation/chem-development-20261029/TASK-0421。acceptance-command.json精确选择新/原下一轮评估、原下一轮准备/收集反馈/日常外部产物及ML预测评估/候选预测/显式组成员8份直接专项，排除integration/real_compute，无全仓/安装器/相邻引擎/0373缺日志测试。
+- TEST-1023：最近三项126 passed（生产修改前完成），入口RED1预期失败，green95 passed；最终444 passed/0失败错误跳过（XML 124.820s），40新增逐节点及两模式×路径/file URI四组合通过。2文件Ruff/格式/内存compile及契约通过，最终源码摘要/文本/diff/精确13文件/暂存/提交blob与干净核对见外部TASK-0421/receipt.json。 RED为原公共schema拒绝目录，未用测试失败放宽生产门。四组合均为原合成电化学反馈、两日常模式×本地路径/file URI，原误差/来源/分组/导入排序和恢复逐节点验收。9种范围缺失/非法及11类模型/预测/CSV/状态/队列/旁文件/URI/软链接路径在领域或队列内容读取前拒绝；11种字节/反馈/队列/分组/预算/来源/摘要/配方/训练run/模型约定漂移拒绝。规范等价、有效目录更换身份、null旧完整结果、原区间统计相同和新源码进程禁模型库/写入/可变队列/runner恢复与字节mtime保持。
+- 仅不透明合成模型/转存预测、合成收集输出/审查和临时SQLite工程证据，不晋升；无真实模型加载/训练/推理、科学/runner/远端/服务、安装同步/全局/hooks或用户数据/根.chem-compute改动，完整性/误差/覆盖率不认证真实执行或科学校准，跨来源观察非原子。发布仍调用原planner而保留父任务未派发约束；生命周期/调度/硬隔离、真实模型与科学生产资格、0373两份历史JSONL及原全面目标开放，整体goal active；本地提交不推送。
+
 ## TEST-1022 / TASK-0420 / 2026-10-30
 
 - 主解释器/Users/yangz/Python/environments/main-py312/bin/python经原tools/run_focused_tests.py，显式--python、仓库外--pytest-target /Users/yangz/Python/validation/pytest-target和--no-install。精确命令/日志/XML/cache/tmp、静态与来源/文件/暂存/提交收据在/Users/yangz/Python/validation/chem-development-20261029/TASK-0420。acceptance-command.json选择新/原收集、外部发布/检查及原检查、原收集输入绑定/已准备状态反馈、core只读SQLite和ML电化学数据/冻结/显式组成员11份直接专项，排除integration/real_compute，无全仓/安装器/相邻引擎/0373缺日志测试。

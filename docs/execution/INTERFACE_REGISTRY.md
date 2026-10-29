@@ -1,5 +1,10 @@
 # Interface Registry
 
+## 下一轮评估显式外部只读范围 / TASK-0421
+
+- ml_train_evaluate_collected_next_round新增可选顶层artifact_read_root，仅历史模型/预测外部读取；原preparation_request不接范围，原反馈CSV/状态/队列/旁文件仍项目内。规范当前范围及全路径先于领域读取验证，原完整准备/分组/预算/模型约定与预测评估不变。
+- 非空规范范围绑定evaluation_sha256/evaluation_id和replay_request，等价拼写同结果、换有效目录拒绝旧固定摘要；缺省/null旧完整结果保持，保存内容不授予权限。原候选导入/排序/恢复可消费原receipt及evaluation_request但各次需显式范围，readOnly不执行模型或写入，不晋升。
+
 ## 外部已发布状态只读收集 / TASK-0420
 
 - ml_train_prepare_published_state_collection新增可选顶层artifact_read_root，当前调用者规范范围必须与保存preparation声明相等；清单不授予范围，缺省/null保持旧完整结果，等价目录同结果，另一有效目录拒绝。返回规范目录并保存replay_request，原source/source_sha256及发布引用/独立审查上下文保持。

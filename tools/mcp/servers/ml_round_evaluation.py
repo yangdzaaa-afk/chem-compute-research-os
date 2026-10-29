@@ -32,6 +32,8 @@ from servers.ml_round_preparation import ml_train_prepare_collected_next_round
 
 
 def _schema():
+    from servers.ml_train import _artifact_scope_schema
+
     schema = _dataset_schema("prediction_spec", MlPredictionEvaluationRequest)
     prediction = schema["properties"]["prediction_spec"]
     for field in ("dataset_snapshot", "training_profile_ref", "metric_names"):
@@ -49,7 +51,7 @@ def _schema():
         "type": "string",
         "pattern": "^[0-9a-f]{64}$",
     }
-    return schema
+    return _artifact_scope_schema(schema)
 
 
 def tools() -> list[ToolSpec]:
@@ -68,6 +70,10 @@ def tools() -> list[ToolSpec]:
                 "admitted before reads. Read only, no model loading/training/inference, writes, "
                 "queue mutation or execution permission. No issuer/science authentication or "
                 "atomic snapshot across sources. Daily modes only."
+                " Optional artifact_read_root admits historical model/prediction reads under "
+                "current caller scope; CSV/state/queue remain project-local. Canonical scope "
+                "binds evaluation identity and replay. Redeclare on every replay; saved "
+                "receipts never grant scope. Missing/null preserves project-only identity."
             ),
             input_schema=_schema(),
             handler=ml_train_evaluate_collected_next_round,
@@ -114,18 +120,28 @@ def ml_train_evaluate_collected_next_round(arguments):
         if lexical.is_absolute():
             assert_no_reparse_path(Path(lexical.anchor), lexical)
         project = resolve_project_root(payload["project_root"])
+        from servers.ml_train import (
+            _artifact_read_scope,
+            _artifact_scope_result,
+            _check_prediction_evaluation_paths,
+        )
+
+        scope = _artifact_read_scope(payload)
+        scope_result = _artifact_scope_result(scope)
+        payload.pop("artifact_read_root", None)
+        payload.update(scope_result)
+        payload["project_root"] = str(project)
         raw = payload["preparation_request"]
         # Admit prediction/model paths before the existing preparation adapter
         # admits every feedback CSV, state and queue sidecar, then reads sources.
         # This raw snapshot is used only for path admission, not as verified data.
-        from servers.ml_train import _check_prediction_evaluation_paths
-
         _check_prediction_evaluation_paths(
             project,
             {
                 **payload["prediction_spec"],
                 "dataset_snapshot": raw["feedback_request"]["dataset_update"]["updated_snapshot"],
             },
+            artifact_read_root=scope,
         )
         preparation = ml_train_prepare_collected_next_round({"project_root": str(project), **raw})
         attempted = preparation["readback_attempted"]
@@ -171,6 +187,7 @@ def ml_train_evaluate_collected_next_round(arguments):
             )
         )
         identity = {
+            **scope_result,
             "round_preparation": preparation,
             "receipt": evaluation.model_dump(mode="json"),
             "evaluation_request": evaluation_request,
