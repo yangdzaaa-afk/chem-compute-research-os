@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+## OSS-0418 / TASK-0418 / 2026-10-30
+
+- 检索state_inspection的schema/操作摘要/只读观察、state_collection共用_revalidate_inputs的排名传参与准备重建、queued_candidate_check的_admit_ranking_paths、ML范围门及state_admission共享默认；复核本会话已有Python3.12官方pathlib资料https://docs.python.org/3.12/library/pathlib.html（resolve/is_relative_to/is_symlink），原证据保留外部TASK-0418/official-pathlib.json，不另称新联网或实时版本。
+- 选择原core路径门/只读SQLite、原ML完整来源恢复、既有历史排名路径先验及VASP输入重建/状态观察。jsonschema/Pydantic（MIT）、pathlib/SQLite（PSF标准库）适配复用；jobflow/AiiDA/MLflow不替代原范围/来源与队列状态事务，ASE/pymatgen无新几何或科学算法需要。无新依赖/锁/vendor、第三方复制或legacy读取。
+- 原只读入口选择接纳目录并重建相同准备摘要，复用完整原验证；共用恢复默认拒绝外部声明，发布/收集不自动扩权。假模型/合成状态及外部临时SQLite工程验收，不验证实际执行、来源认证或科学/生产资格，不晋升。
+
 ## OSS-0417 / TASK-0417 / 2026-10-30
 
 - 检索state_admission的_schema/operation_id/_publish/_current、queue_admission的范围规范化与授权后排名重验、VASP准备/状态编译及publication/inspection/collection共享schema调用者；复核本会话已有官方Python3.12 pathlib文档https://docs.python.org/3.12/library/pathlib.html（resolve/is_relative_to/is_symlink），原证据沿用外部TASK-0417/official-pathlib.json，非新实时联网资料。

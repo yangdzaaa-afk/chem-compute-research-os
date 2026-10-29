@@ -1,5 +1,10 @@
 # Interface Registry
 
+## 外部状态组进展只读检查 / TASK-0418
+
+- ml_train_inspect_vasp_states选择性接纳admission_request.plan_request.preparation_request.artifact_read_root；先验原admission_request_sha256，规范后保存摘要及replay_request与原入队操作一致，结果返回规范目录。缺省/null完全保留旧结果，另一有效目录不能绕过原准备/任务绑定。
+- 全路径先验在领域/队列内容读取前；共用_revalidate_inputs仅artifact_scope=True调用可恢复外部来源并重建目录绑定的准备摘要，默认明确拒绝外部声明。父/状态进展不重放准入，原任务与直接依赖单快照，来源/环境/结构/角色/规格漂移拒绝。只读、无模型/写队列/runner，发布与收集公共合同不扩权；TEST-1020仅合成工程验收。
+
 ## 外部状态计划入队 / TASK-0417
 
 - 原`ml_train_enqueue_vasp_states`注册与handler选择接纳嵌套`plan_request.preparation_request.artifact_read_root`；共享`ml_state_admission._schema()`默认仍拒绝，后续发布/检查/收集不自动扩权。原准备/计划门规范化目录，缺省/null省略保留原操作身份；显式目录进入原操作摘要/意图/授权引用和恢复请求，仍只允许`queue.enqueue`。

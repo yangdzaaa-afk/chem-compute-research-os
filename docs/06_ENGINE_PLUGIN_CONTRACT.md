@@ -1,5 +1,35 @@
 # 06 Engine Plugin Contract
 
+## External state group progress inspection / TASK-0418
+
+`ml_train_inspect_vasp_states` explicitly accepts the original optional
+`admission_request.plan_request.preparation_request.artifact_read_root`.
+It verifies the submitted admission hash before normalizing the directory,
+then retains the canonical admission hash and operation identity used by the
+original enqueue tool. Missing/null omits the field and preserves the complete
+project-only result. Equivalent directory spellings preserve the observation;
+a different valid directory cannot reuse the committed preparation or tasks.
+
+The existing scope gate and ranking-path admission run before domain model or
+queue content reads. Model/prediction files may use the declared external
+directory; original CSV/pool and queue paths/sidecars remain project-local.
+The existing input recovery explicitly opts into this scope, revalidates the
+original ranking and sources and includes the normalized directory when
+reconstructing the committed preparation. It does not replay planning or
+admission. Normal parent/state progress is observed through the existing exact
+task/dependency snapshot; changed source contents, environment, structures,
+roles, commitments or task specs fail closed.
+
+The saved replay request explicitly carries the scope and is revalidated in
+each source process. No model execution, artifact write, mutable queue consumer,
+authorization issuance, retry or runner is involved. Queue declarations do not
+prove live execution or scientific results; source files and queue observations
+are not an atomic shared snapshot and SQLite may coordinate WAL sidecars.
+The shared recovery helper rejects external scope unless the caller opts in;
+publication and collection retain their original default boundary pending
+separate acceptance. Synthetic fixtures establish engineering behavior only,
+without scientific or production promotion.
+
 ## External state plans in the existing local queue / TASK-0417
 
 `ml_train_enqueue_vasp_states` explicitly opts into the optional
@@ -27,9 +57,10 @@ valid scope changes the preparation/plan and operation binding and cannot adopt
 an existing fixed task group. The ticket authorizes `queue.enqueue` only, never
 claim, dispatch, model execution, input publication or scientific computation.
 
-The shared admission schema defaults to project-only. Publication, inspection
-and collection callers retain that default pending their own integration and
-acceptance. No new queue, authority system, scientific default or dependency is
+The shared admission schema defaults to project-only. Publication and
+collection callers retain that default pending their own integration and
+acceptance; inspection opts in separately under TASK-0418. No new queue,
+authority system, scientific default or dependency is
 introduced. Synthetic fixtures/fake models and temporary SQLite establish
 engineering behavior only, without scientific or production promotion.
 

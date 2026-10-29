@@ -32,7 +32,7 @@ from servers.ml_state_collection import _revalidate_inputs
 
 
 def _schema() -> JsonDict:
-    admission = admission_schema()
+    admission = admission_schema(artifact_scope=True)
     definitions = admission.pop("$defs")
     admission["properties"].pop("project_root")
     admission["required"].remove("project_root")
@@ -64,6 +64,10 @@ def tools() -> list[ToolSpec]:
                 "Completed states still require original output collection and scientific review. "
                 "Queue status does not verify a live runner, input publication or actual execution. "
                 "Original sources must remain available; no cross-source atomicity. Daily modes only."
+                " The nested preparation_request may explicitly redeclare artifact_read_root for "
+                "external historical model/prediction files; CSV/pool/queue remain project-local. "
+                "Normalized scope binds the original admission and observation identities. "
+                "Saved tasks or plans never grant read or execution permission."
             ),
             input_schema=_schema(),
             handler=ml_train_inspect_vasp_states,
@@ -154,6 +158,9 @@ def ml_train_inspect_vasp_states(arguments: JsonDict) -> JsonDict:
     if mode not in {ExecutionMode.ASSIST, ExecutionMode.REPRODUCIBLE}:
         return result(blockers=["ml_state_inspection_daily_mode_required"])
     try:
+        from servers.ml_queued_candidate_check import _admit_ranking_paths
+        from servers.ml_train import _artifact_read_scope, _artifact_scope_result
+
         payload = json.loads(json.dumps(arguments, allow_nan=False))
         if not Draft202012Validator(_schema()).is_valid(payload):
             raise ValueError("state inspection request schema is invalid")
@@ -164,10 +171,19 @@ def ml_train_inspect_vasp_states(arguments: JsonDict) -> JsonDict:
             assert_no_reparse_path(Path(lexical.anchor), lexical)
         project = resolve_project_root(payload["project_root"])
         payload["project_root"] = str(project)
+        raw_preparation = payload["admission_request"]["plan_request"]["preparation_request"]
+        scope = _artifact_read_scope(raw_preparation)
+        scope_result = _artifact_scope_result(scope)
+        raw_preparation.pop("artifact_read_root", None)
+        raw_preparation.update(scope_result)
+        # Pin the caller's bytes above, then retain the same canonical admission
+        # identity used by enqueue. Null is the original project-only contract.
+        payload["admission_request_sha256"] = sha(payload["admission_request"])
         admission = {"project_root": str(project), **payload["admission_request"]}
         request = admission["plan_request"]
         preparation = {"project_root": str(project), **request["preparation_request"]}
         database = _queue_path(project, preparation["queue_database_path"])
+        _admit_ranking_paths(project, preparation, artifact_read_root=scope)
         plan = MlCandidateStatePlan.model_validate_json(
             json.dumps(request["expected_plan"])
         ).model_dump(mode="json")
@@ -180,7 +196,7 @@ def ml_train_inspect_vasp_states(arguments: JsonDict) -> JsonDict:
             raise ValueError("committed state tasks must be unique")
         # The existing recovery checks every ranking source path before its
         # first domain read, and rederives inputs without replaying admission.
-        _revalidate_inputs(project, preparation, plan, mode)
+        _revalidate_inputs(project, preparation, plan, mode, artifact_scope=True)
         selected = list(
             dict.fromkeys([*ids, *(d for s in expected for d in s.depends_on_task_ids)])
         )
@@ -196,6 +212,7 @@ def ml_train_inspect_vasp_states(arguments: JsonDict) -> JsonDict:
         digest = sha([record.model_dump(mode="json") for record in records])
         return result(
             status="ok",
+            **scope_result,
             inspection_id="ml-state-inspection."
             + sha({"admission": sha(admission), "queue": digest}),
             operation_id=operation,

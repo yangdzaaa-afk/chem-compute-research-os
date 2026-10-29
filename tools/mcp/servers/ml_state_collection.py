@@ -137,16 +137,25 @@ def _observe(project, database, expected, source):
     return task
 
 
-def _revalidate_inputs(project, request, plan, mode):
+def _revalidate_inputs(project, request, plan, mode, *, artifact_scope=False):
     """Recompute fixed input preparation from original ranking and explicit inputs.
 
     Queue progress is deliberately excluded: its historical observation hash is
     already committed by every admitted spec's operation ID and authorization.
     """
-    from servers.ml_train import ml_train_validate_ranking
+    from servers.ml_train import (
+        _artifact_read_scope,
+        _artifact_scope_result,
+        ml_train_validate_ranking,
+    )
+
+    if not artifact_scope and request.get("artifact_read_root") is not None:
+        raise ValueError("external input recovery requires explicit caller opt-in")
+    scope_result = _artifact_scope_result(_artifact_read_scope(request)) if artifact_scope else {}
 
     ranked = ml_train_validate_ranking(
         {key: request[key] for key in ("project_root", "snapshot", "snapshot_sha256")}
+        | scope_result
     )
     if ranked["status"] != "ok":
         raise ValueError("original ranking sources failed revalidation: " + str(ranked["blockers"]))
@@ -198,6 +207,7 @@ def _revalidate_inputs(project, request, plan, mode):
         inputs[identity] = {"render_receipt": rendered, "receipt_sha256": sha(rendered)}
     preparation = {
         "schema_version": "chem.compute.ml.vasp-candidate-preparation.v1",
+        **scope_result,
         "execution_mode": mode.value,
         "task_id": request["task_id"],
         "task_sha256": request["task_sha256"],

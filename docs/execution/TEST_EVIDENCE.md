@@ -1,5 +1,12 @@
 # Test Evidence
 
+## TEST-1020 / TASK-0418 / 2026-10-30
+
+- 主解释器/Users/yangz/Python/environments/main-py312/bin/python经原tools/run_focused_tests.py，显式--python、仓库外--pytest-target /Users/yangz/Python/validation/pytest-target和--no-install；精确命令/原日志/XML/cache/tmp、静态/来源摘要及文件/暂存/提交收据在/Users/yangz/Python/validation/chem-development-20261029/TASK-0418。最终acceptance-command.json选择新外部检查、原检查/收集/发布、外部入队/准备、原入队/计划/准备、core只读SQLite及campaign状态计划11份直接专项，排除integration/real_compute；无全仓/安装器/相邻引擎/0373缺日志测试。
+- baseline93 passed（98.940s）；red1 failed（3.121s）预期复现原schema拒绝目录；green106 passed（128.547s），仅初始4个新组合及原套件。扩展时尾段误插引起测试F841/F821、局部import顺序已修，事实保留process-notes.json，不重建未保存的原lint日志；expanded133 passed（178.093s）。
+- 最终acceptance435 passed、0失败/错误/跳过（XML 421.362s）。31项新增逐节点及普通/电化学×assist/reproducible四组合核对，原CLI假模型→排名/准备/计划/入队→原只读组观察；父completed及子running/completed进展可重放，不重计划/入队。新源码进程禁sklearn/skops、存储write/可变队列/runner恢复相同结果，字节/mtime保持。八类缺失/非法范围、六类source/pool/queue/sidecar/model/prediction路径在领域/队列读前拒绝，六类来源/环境漂移先于队列拒绝，三类结构/角色/规格绑定拒绝；规范目录等价，另一有效目录不可绕过准备，项目null完整旧结果相同，共享恢复默认及发布/收集schema不扩权。
+- 3文件Ruff check/format --check、内存compile及tools/verify_repo_contracts.py通过，最终源码摘要一致；文本/diff、14文件集合、暂存/提交blob及工作区/暂存区干净检查见receipt.json。仅合成工程验收，无真实模型/计算/runner/远端/服务或科学/生产晋升，不安装同步/改全局/hooks或用户数据/根.chem-compute；本地提交不推送，整体目标继续。
+
 ## TEST-1019 / TASK-0417 / 2026-10-30
 
 - 主解释器/Users/yangz/Python/environments/main-py312/bin/python经原tools/run_focused_tests.py，显式--python、仓库外--pytest-target /Users/yangz/Python/validation/pytest-target和--no-install；命令/日志/XML/cache/tmp、静态/来源复核、核定文件/暂存和提交摘要及干净检查在/Users/yangz/Python/validation/chem-development-20261029/TASK-0417。acceptance-command.json为13份直接专项：新外部状态入队、外部准备、原入队/发布/检查/收集/计划/准备、外部候选队列/原候选准入、只读/可变SQLite和campaign状态编译；排除integration/real_compute，无全仓/安装器/相邻引擎/0373历史缺日志测试。

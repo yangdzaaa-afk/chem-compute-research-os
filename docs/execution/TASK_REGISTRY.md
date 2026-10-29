@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0418 外部状态队列接入原只读进展检查
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0418 | 原状态检查显式读取外部来源，共用输入恢复选择性传目录并重建准备摘要绑定，保留原队列进展观察及后续默认范围 | codex | completed | L2_capability_slice | readiness/TASK-0418.md；04/06/07/08/14/15/17/23、core/campaign/ML/VASP规则及ADR-0011/0012/0018，复用本会话已读内容；最近0415/0416/0417专项；原CLI假模型→外部状态组→只读检查/进展与新源码进程恢复；范围/source/pool/queue/sidecar先验、来源/摘要/结构/任务漂移、规范化/null旧身份、无模型/产物write/可变队列/runner及字节mtime保持；共享恢复默认和收集/发布不扩权；静态/契约及直接相关回归，TEST-1020：最近三项93 passed、扩展133 passed、最终435 passed/0失败错误跳过，31项新增及四组合全绿；3文件静态/格式/内存编译与契约通过，外部receipt保留过程问题/源码摘要/提交后干净核对；合成工程验收不晋升。发布/收集/下一轮及全面目标继续，本地提交干净，不推送 |
+
 ## TASK-0417 外部状态计划接入原可恢复队列
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |
