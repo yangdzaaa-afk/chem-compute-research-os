@@ -7,12 +7,9 @@ original specs come from the trusted application, never from task payloads.
 
 from __future__ import annotations
 
-import hashlib
 import json
 from collections.abc import Mapping, Sequence
-from datetime import UTC, datetime
 
-import yaml
 from chem_compute_campaign.ml_state_plan import MlStateResources
 from chem_compute_core.authorization import AuthorizationTicketModel
 from chem_compute_core.contracts import DomainRef
@@ -85,71 +82,20 @@ class ProjectLeaseFixedStateAuthorizationResolver:
             return self._resolve()
 
     def _read(self):
-        path, root, _policy, ticket = auth.resolve_bound_ticket(
-            {**self._context, "ticket_path": self._ticket_path}
-        )
-        ticket_bytes = path.read_bytes()
-        if sha(yaml.safe_load(ticket_bytes)) != sha(ticket):
-            raise ValueError("internal ticket changed during read")
-        lease_path, _root, _policy, lease = auth._resolve_project_lease(
-            {
-                **self._context,
-                "ticket_root": str(root),
-                "lease_path": ticket.get("project_lease_path"),
-            }
-        )
-        lease_bytes = lease_path.read_bytes()
-        if sha(yaml.safe_load(lease_bytes)) != sha(lease):
-            raise ValueError("project lease changed during read")
-        if hashlib.sha256(lease_bytes).hexdigest() != ticket.get("project_lease_sha256"):
-            raise ValueError("current project lease differs from original internal ticket")
-        return ticket, lease, lease_path, (ticket_bytes, lease_bytes)
+        return auth.read_current_project_operation_ticket(self._context, self._ticket_path)
 
     def _resolve(self):
         ticket, lease, lease_path, observed = self._read()
-        scope = auth.validate_project_execution_limits(lease)
-        if set(scope) != {"resource_limits", "runner_profile_refs"}:
-            raise ValueError("explicit project resource and runner limits required")
+        scope = auth.validate_project_operation_projection(
+            ticket,
+            lease,
+            project_root=self._context["project_root"],
+            action=_ACTION,
+            operation="submit",
+            engine="vasp",
+        )
         limits, profiles = scope["resource_limits"], scope["runner_profile_refs"]
         project = auth.resolve_project_root(self._context["project_root"])
-        now = datetime.now(UTC)
-        for record in (lease, ticket):
-            created = auth.parse_timestamp(str(record.get("created_at") or ""))
-            expires = auth.parse_timestamp(str(record.get("expires_at") or ""))
-            if (
-                created is None
-                or expires is None
-                or created.tzinfo is None
-                or expires.tzinfo is None
-                or not created <= now < expires
-            ):
-                raise ValueError("current authorization timestamps invalid")
-        if auth.parse_timestamp(ticket["expires_at"]) > auth.parse_timestamp(lease["expires_at"]):
-            raise ValueError("internal ticket outlives project authorization")
-        if (
-            lease.get("schema_version") != auth.PROJECT_LEASE_VERSION
-            or ticket.get("schema_version") != "chem.compute.internal-operation-ticket.v1"
-            or ticket.get("status") != "authorized"
-            or ticket.get("revoked_at")
-            or ticket.get("engine") != "vasp"
-            or ticket.get("operation") != "submit"
-            or ticket.get("allowed_actions") != [_ACTION, "submit"]
-            or ticket.get("project_lease_id") != lease.get("authorization_id")
-            or ticket.get("project_root") != str(project)
-            or not isinstance(lease.get("stop_condition"), str)
-            or not lease["stop_condition"].strip()
-        ):
-            raise ValueError("internal submit authority identity or scope invalid")
-        for name in (
-            "resource_budget",
-            "max_concurrent_nodes",
-            "walltime_budget",
-            "stop_condition",
-            "operator",
-            "expires_at",
-        ):
-            if sha({name: ticket.get(name)}) != sha({name: lease.get(name)}):
-                raise ValueError("internal authority differs from current parent: " + name)
         commands, paths, targets = set(), set(), set()
         totals = dict.fromkeys(limits, 0)
         for spec in self._specs:

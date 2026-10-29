@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0433 当前项目授权接固定状态查询与收集
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0433 | 原已接受固定状态以当前项目observe/collect内部票据接原适配器和持久底层运行器；完整来源/handle/收集计划绑定、精确命令和当次父授权重验，不借旧提交权限续权 | codex | completed | L2_capability_slice | readiness/TASK-0433.md；复用04/07/08/14/15/16/17/23、core/campaign/ops规则和ADR-0007/0018；最近0430-0432专项、原状态派发后双层重启/当前查询/完整七文件收集/队列完成，过期撤销/来源/路径/命令/产物/预算/读取漂移拒绝，聚焦静态/契约；独立只读生命周期授权边界，不混取消/日志/执行入口/远端暂存，无真实运行/远端/安装/子agent，本地提交干净不推送；TEST-1035：547最终/53新增、204基线/107扩展，6文件静态/格式/内存编译与契约通过；两个RED已修复，外部精确14文件提交清洁收据，仅工程候选不晋升 |
+
 ## TASK-0432 当前项目授权接固定状态派发权限
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

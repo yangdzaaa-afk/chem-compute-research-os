@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+## OSS-0433 / TASK-0433 / 2026-10-30
+
+- 检索当前issue_project_operation_ticket/resolve_bound_ticket/validate_project_lease_scope、AdapterRunEntry/lifecycle_authorization_resolver、artifact_manifest_command/CollectionPackage、原squeue/sacct命令和QueueTaskAuthorizationBinding。选择原项目发行器/根路径撤销门/core投影/适配器原持久reader与逐操作callback/底层命令门；共用原查询命令、完整收集计划和当前父授权读取校验，不另建发行器或存储。
+- 复用TASK-0424/reuse-sources.json与official-sqlite3.html官方Python3.12/PSF证据、已装Pydantic2.13.4/MIT元数据和此前jobflow/AiiDA/Nextflow概念比较；本次无新外部检索。通用编排不能替代本项目不变接受来源与当次精确授权，ASE/pymatgen不涉及新增科学算法。Python标准库glob.escape服务原fnmatch字面命令匹配，json保留数值/布尔区别；无新依赖/锁/vendor/legacy或第三方代码复制，外部TASK-0433/reuse-sources.json记录选择。
+- 仅只读投影独立当前observe或collect权限；历史submit授权可失效而不修改原远端binding。假传输与外部SQLite验收不证明真实发行者、远端暂存/传输或科学/生产资格。
+
 ## OSS-0432 / TASK-0432 / 2026-10-30
 
 - 检索当前project_lease_schema/issue_project_operation_ticket/resolve_bound_ticket、evaluate_resource_scope、QueueTaskAuthorizationBinding、build_compute_authorization_from_ticket与固定状态具体物化；原预算缺GPU/storage/profile明确界限，选择原lease可选严格字段和只读应用投影，不另建发行器/授权存储。原发行ID和命令集抽为共用纯函数，原物化与解析共享同一sbatch描述。

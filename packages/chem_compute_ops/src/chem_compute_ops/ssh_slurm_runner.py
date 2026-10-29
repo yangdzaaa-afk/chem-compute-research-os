@@ -451,14 +451,7 @@ class SshSlurmRunner(RunnerPort):
 
     def poll(self, request: RunnerPollRequest) -> RunnerQueueStatus:
         record = self._require_record(request.run_handle)
-        queue_command = [
-            "squeue",
-            "-h",
-            "-j",
-            record.handle.external_id or "",
-            "-o",
-            "%T",
-        ]
+        queue_command, sacct_command = slurm_observation_commands(record.handle)
         decision = self._authorization_decision(
             authorization=request.authorization,
             action="run.observe",
@@ -508,14 +501,6 @@ class SshSlurmRunner(RunnerPort):
 
         scheduler_output = result.stdout.strip()
         if not scheduler_output:
-            sacct_command = [
-                "sacct",
-                "-n",
-                "-X",
-                "-j",
-                record.handle.external_id or "",
-                "--format=State",
-            ]
             accounting_decision = self._authorization_decision(
                 authorization=request.authorization,
                 action="run.observe",
@@ -1241,6 +1226,19 @@ def _log_filename(handle: RunHandle, stream: str) -> str:
     job_id = handle.external_id or "unknown"
     suffix = "err" if stream == "stderr" else "out"
     return f"slurm-{job_id}.{suffix}"
+
+
+def slurm_observation_commands(handle: RunHandle) -> tuple[list[str], list[str]]:
+    """Original exact query descriptors, shared with application authorization."""
+    job = handle.external_id or ""
+    return ["squeue", "-h", "-j", job, "-o", "%T"], [
+        "sacct",
+        "-n",
+        "-X",
+        "-j",
+        job,
+        "--format=State",
+    ]
 
 
 def _command_is_authorized(command: list[str], allowed_commands: list[str]) -> bool:

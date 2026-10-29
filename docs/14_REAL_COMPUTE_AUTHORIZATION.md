@@ -93,6 +93,44 @@ TASK-0432 validates this composition only with synthetic leases, fixture inputs,
 fake runners and external temporary SQLite. No MCP execution tool, live backend
 qualification, scientific claim or production promotion is enabled by it.
 
+### Current project observation and collection on accepted states
+
+The application may configure `ProjectLeaseFixedStateLifecycleAuthorizationResolver`
+as the existing durable adapter's `(RunHandle, action)` lifecycle callback. Supply
+the complete original task specs and materialization configurations, explicit
+project/evidence context, a trusted read-only `AdapterRunEntry` reader over the
+original adapter journal, and separate existing internal ticket paths keyed by
+`run.observe` and/or `run.collect`. No new issuer or storage is introduced.
+
+Derive each ticket with the original `issue_project_operation_ticket`, engine
+`vasp`, matching `observe`/`collect` operation, the accepted run's exact target
+and remote workdir. Observation uses both exact commands from
+`slurm_observation_commands` and no artifact list. Collection uses the exact
+`artifact_manifest_command` for the original seven files and byte budget, and
+those seven names as expected artifacts. The current parent must explicitly
+permit the operation, target, path and profile; collection must also fit its
+storage cap and named artifacts or explicit `*`. Observation allocates no new
+compute resources and does not require renewing an old submission budget.
+
+Every call validates the accepted handle, positive scheduler job ID, complete
+original task/dispatch source binding, original remote binding and the complete
+original collection plan shared through `fixed_vasp_collection_package`.
+Saved submission authority may have expired or been revoked: a separate current
+ticket grants only the requested observation or collection action. The remote
+binding retains its historical submission authorization reference. Exact
+manifest command text is escaped for the runner's existing glob matcher rather
+than granting wildcard command authority. All source callbacks precede the
+final current-ticket/parent reread. Changes observed during these reads are
+rejected; this is not an atomic transaction across stores or a later operation.
+
+TASK-0433 validates this route with fake transport, external temporary SQLite,
+both persistence layers restarted, and the original queue completed from a
+synthetic seven-file hash/byte manifest. No files are downloaded by that test.
+Ticket issuance, cancellation, logs, remote staging, MCP execution entry wiring,
+live backend behavior, scientific qualification and production promotion remain
+separate boundaries. A trusted reader and hashes do not authenticate an issuer
+or prevent replacement of a whole historical store.
+
 ## Required gates before product execution
 
 - schema gate

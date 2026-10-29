@@ -1190,6 +1190,91 @@ def resolve_bound_ticket(arguments: JsonDict) -> tuple[Path, Path, str, JsonDict
     return candidate, root, ticket_root_policy_id, ticket
 
 
+def read_current_project_operation_ticket(context: JsonDict, ticket_path: str):
+    """Read a current internal ticket/parent pair without creating authority roots.
+
+    Byte snapshots detect changes observed during projection, not an atomic
+    transaction with a later operation. No authority is derived from history.
+    """
+    with project_authorization_scope(context.get("project_root"), read_only=True):
+        path, root, _policy, ticket = resolve_bound_ticket({**context, "ticket_path": ticket_path})
+        ticket_bytes = path.read_bytes()
+        if json.dumps(yaml.safe_load(ticket_bytes), sort_keys=True, allow_nan=False) != json.dumps(
+            ticket, sort_keys=True, allow_nan=False
+        ):
+            raise ValueError("internal ticket changed during read")
+        lease_path, _root, _policy, lease = _resolve_project_lease(
+            {
+                **context,
+                "ticket_root": str(root),
+                "lease_path": ticket.get("project_lease_path"),
+            }
+        )
+        lease_bytes = lease_path.read_bytes()
+        if json.dumps(yaml.safe_load(lease_bytes), sort_keys=True, allow_nan=False) != json.dumps(
+            lease, sort_keys=True, allow_nan=False
+        ):
+            raise ValueError("project lease changed during read")
+        if hashlib.sha256(lease_bytes).hexdigest() != ticket.get("project_lease_sha256"):
+            raise ValueError("current project lease differs from original internal ticket")
+        return ticket, lease, lease_path, (ticket_bytes, lease_bytes)
+
+
+def validate_project_operation_projection(
+    ticket: JsonDict,
+    lease: JsonDict,
+    *,
+    project_root: str,
+    action: str,
+    operation: str,
+    engine: str,
+) -> JsonDict:
+    """Shared current-parent checks for narrow application permission projections."""
+    scope = validate_project_execution_limits(lease)
+    if set(scope) != {"resource_limits", "runner_profile_refs"}:
+        raise ValueError("explicit project resource and runner limits required")
+    now = datetime.now(UTC)
+    for record in (lease, ticket):
+        created = parse_timestamp(str(record.get("created_at") or ""))
+        expires = parse_timestamp(str(record.get("expires_at") or ""))
+        if (
+            created is None
+            or expires is None
+            or created.tzinfo is None
+            or expires.tzinfo is None
+            or not created <= now < expires
+        ):
+            raise ValueError("current authorization timestamps invalid")
+    if (
+        lease.get("schema_version") != PROJECT_LEASE_VERSION
+        or ticket.get("schema_version") != "chem.compute.internal-operation-ticket.v1"
+        or ticket.get("status") != "authorized"
+        or ticket.get("revoked_at")
+        or ticket.get("engine") != engine
+        or ticket.get("operation") != operation
+        or ticket.get("allowed_actions") != [action, operation]
+        or ticket.get("project_lease_id") != lease.get("authorization_id")
+        or ticket.get("project_root") != str(resolve_project_root(project_root))
+        or not isinstance(lease.get("stop_condition"), str)
+        or not lease["stop_condition"].strip()
+    ):
+        raise ValueError("internal operation authority identity or scope invalid")
+    # JSON preserves numeric/boolean distinctions that Python equality loses.
+    for name in (
+        "resource_budget",
+        "max_concurrent_nodes",
+        "walltime_budget",
+        "stop_condition",
+        "operator",
+        "expires_at",
+    ):
+        if json.dumps(ticket.get(name), sort_keys=True, allow_nan=False) != json.dumps(
+            lease.get(name), sort_keys=True, allow_nan=False
+        ):
+            raise ValueError("internal authority differs from current parent: " + name)
+    return scope
+
+
 def validate_ticket_root_binding(
     ticket: JsonDict,
     *,

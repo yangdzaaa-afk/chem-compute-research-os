@@ -1,5 +1,14 @@
 # Test Evidence
 
+## TEST-1035 / TASK-0433 / 2026-10-30
+
+- 最终13模块547 passed/0失败错误跳过（XML 222.619s），53新增；6文件静态/格式/内存编译与仓库契约通过。最终命令/13份直接专项见外部acceptance-final-command.json；精确14文件源码/暂存/提交、工作区与暂存区清洁收据见/Users/yangz/Python/validation/chem-development-20261029/TASK-0433/receipt.json。
+- 主解释器/Users/yangz/Python/environments/main-py312/bin/python经原tools/run_focused_tests.py，显式--python、--pytest-target /Users/yangz/Python/validation/pytest-target与--no-install；全部日志/XML/cache/tmp与合成SQLite外置。最近0430-0432六模块baseline.xml 204 passed；red.xml 1 failed复现缺当前解析器，first.xml 36 passed；callback-red.xml 1 failed复现末次来源回调撤销授权仍放行，修复后callback-green.xml 1 passed；expanded.xml 107 passed。
+- 新模块53项覆盖：原工具固定状态/项目submit授权/原物化/持久上下层→分别重启→当前独立observe/collect→七文件hash/byte证据与原queue完成；assist/reproducible×旧submit撤销/过期四组合，不重发不改spec；squeue空后sacct回退；单操作不扩权/返回隔离/解析无授权文件写入；当前撤销过期、票据命令/路径/action/engine/产物/父漂移，完整接受来源/handle/job/远端binding/收集ID/执行引用/来源位置/用途/扫描/预算/缺件策略拒绝。
+- 重新用原issuer派生与变更后父lease匹配的票据，直接核对当前storage/profile/产物列表及非法产物类型；失败不靠过时ID或父hash冒充。实际原adapter在collect拒绝时最多先查询，不发manifest；所有来源回调后再最后读当前授权，来源变化/回调撤销拒绝；manifest字面匹配不允许替换文件/附加命令。共享读取门保留JSON数值/布尔区别，0432全部57项回归通过。
+- 静态收据static.json含6文件Ruff/格式/内存编译、tools/verify_repo_contracts.py与git diff --check结果。此处只有当前源码/合成授权及输入/假executor/外部SQLite工程验证，manifest不下载文件，不证明发行者认证、真实远端、科学结果或生产晋升；不补造TASK-0373缺失历史。
+- 最终pytest退出码0，退出时另有3条文件流未关闭ResourceWarning，完整保存在acceptance-final.log；无来源堆栈，本项未把资源清理确认为通过，也不扩大为生产资格。
+
 ## TEST-1034 / TASK-0432 / 2026-10-30
 
 - 最终11模块489 passed/0失败错误跳过（pytest输出159.61s），包含57新增；5文件Ruff/格式/内存编译和仓库契约通过。精确13文件源码/暂存/提交和工作区/暂存区清洁核对见外部TASK-0432/receipt.json。

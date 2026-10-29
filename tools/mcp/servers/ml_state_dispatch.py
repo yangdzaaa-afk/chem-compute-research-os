@@ -104,6 +104,28 @@ def fixed_vasp_submission_command(
     ]
 
 
+def fixed_vasp_collection_package(
+    request: RunnerDispatchRequest, config: PublishedVaspStateRunConfiguration
+) -> CollectionPackage:
+    """Original complete collection plan shared with accepted-run validation."""
+    binding = config.remote_execution_binding
+    return CollectionPackage(
+        collection_package_id="vasp-state-collection." + runner_dispatch_request_sha256(request),
+        execution_attempt_ref=DomainRef(ref_type="run", ref_id=request.task_id),
+        source_locations=["ssh://" + binding.transport_target + binding.remote_workdir],
+        artifact_role_plan={
+            n: ArtifactRole.INPUT
+            if n in {"POSCAR", "INCAR", "KPOINTS", "POTCAR"}
+            else ArtifactRole.RAW_OUTPUT
+            for n in _COLLECT_FILES
+        },
+        sensitive_scan_required=True,
+        max_transfer_bytes=config.max_transfer_bytes,
+        expected_required_files=list(_COLLECT_FILES),
+        missing_file_policy="block_collection",
+    )
+
+
 def _observe_claim(context, request):
     _queue_path(context.project, str(context.database))
     records = read_sqlite_queue_tasks(
@@ -333,19 +355,5 @@ class PublishedVaspStateMaterializer:
                 runner_profile_id=request.runner_profile_ref,
                 remote_execution_binding=binding,
             ),
-            collection_package=CollectionPackage(
-                collection_package_id="vasp-state-collection." + digest,
-                execution_attempt_ref=DomainRef(ref_type="run", ref_id=request.task_id),
-                source_locations=["ssh://" + binding.transport_target + binding.remote_workdir],
-                artifact_role_plan={
-                    n: ArtifactRole.INPUT
-                    if n in {"POSCAR", "INCAR", "KPOINTS", "POTCAR"}
-                    else ArtifactRole.RAW_OUTPUT
-                    for n in _COLLECT_FILES
-                },
-                sensitive_scan_required=True,
-                max_transfer_bytes=config.max_transfer_bytes,
-                expected_required_files=list(_COLLECT_FILES),
-                missing_file_policy="block_collection",
-            ),
+            collection_package=fixed_vasp_collection_package(request, config),
         )
