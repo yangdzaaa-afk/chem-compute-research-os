@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+## OSS-0412 / TASK-0412 / 2026-10-30
+
+- Search: 当前core worker_local_input/worker_local_directory/完整请求摘要与原操作授权、ops只读ArtifactStore及ML交接/候选路径；官方Python3.12 pathlib文档is_relative_to、resolve(strict=True)、is_symlink（https://docs.python.org/3.12/library/pathlib.html）。记录在外部TASK-0412/research.json。
+- Selected: 原core/Pydantic/ops委托加显式请求绑定的单一只读产物目录；标准库pathlib（PSF许可）为路径语义参考，不复制外部代码，不增加包、锁或vendor，不引入legacy依赖。
+- Alternatives: fsspec抽象不能替代现有授权/原本地清单与哈希，不需新依赖；AiiDA/jobflow替换原存储/编排越过本切片；环境变量自动扩权缺少请求绑定，拒绝。按官方词法限制在包含检查前拒绝父遍历与各级symlink，每次读重验；非OS沙箱/原子文件快照。
+
 ## OSS-0411 / TASK-0411 / 2026-10-30
 
 - 检索词：site.docs.python.org os.link FileExistsError mkdir exist_ok false；读取官方https://docs.python.org/3.12/library/os.html，返回3.12.16文档，确认目录已存在的FileExistsError与hard-link语义。首次未指定版本返回3.15缓存页，不使用其新增参数；最终引用片段在外部TASK-0411/research.json，非实时发布证明。复核当前core独占publish_new_bytes、原ArtifactStore/本地适配器和0410领域发布、已有JSON Schema/项目路径门。

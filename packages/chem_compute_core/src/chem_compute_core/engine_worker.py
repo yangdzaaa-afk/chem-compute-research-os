@@ -56,6 +56,7 @@ class WorkerExecutionRequest(BaseModel):
     run_id: str = Field(min_length=1)
     runner_profile_id: str = Field(min_length=1)
     project_root: Path
+    artifact_read_root: Path | None = None
     resources: WorkerResourceBudget
     payload: dict[str, Any]
 
@@ -92,7 +93,11 @@ class EngineWorkerServices:
 
 
 def worker_request_sha256(request: WorkerExecutionRequest) -> str:
-    return sha256(_canonical(request.model_dump(mode="json"))).hexdigest()
+    payload = request.model_dump(mode="json")
+    # Preserve the original v1 command commitment when no scope was declared.
+    if request.artifact_read_root is None:
+        payload.pop("artifact_read_root")
+    return sha256(_canonical(payload)).hexdigest()
 
 
 def worker_command_descriptor(request: WorkerExecutionRequest) -> str:
@@ -119,8 +124,35 @@ def _plain_absolute_path(path: Path) -> Path:
     return path.resolve(strict=True)
 
 
-def worker_local_input(reference: str, *, project_root: Path) -> Path:
-    """Apply project and symlink scope before any domain validator reads bytes."""
+def _development_roots() -> list[Path]:
+    source_package = Path(__file__).resolve().parent
+    return [source_package] + [
+        parent
+        for parent in source_package.parents
+        if (parent / "pyproject.toml").is_file() and (parent / "AGENTS.md").is_file()
+    ]
+
+
+def worker_artifact_read_root(path: Path | None) -> Path | None:
+    """Admit one explicit artifact directory, never an implicit environment grant."""
+    if path is None:
+        return None
+    configured = os.environ.get("CHEM_COMPUTE_EVIDENCE_ROOT")
+    if not configured:
+        raise ValueError("worker_evidence_root_required")
+    root = _plain_absolute_path(Path(configured))
+    path = _plain_absolute_path(path)
+    if not root.is_dir() or not path.is_dir() or not path.is_relative_to(root):
+        raise ValueError("worker_artifact_scope_outside_evidence_or_missing")
+    if any(path.is_relative_to(base) or base.is_relative_to(path) for base in _development_roots()):
+        raise ValueError("worker_development_directory_forbidden")
+    return path
+
+
+def worker_local_input(
+    reference: str, *, project_root: Path, artifact_read_root: Path | None = None
+) -> Path:
+    """Check project or explicit artifact scope before domain validators read bytes."""
     if not isinstance(reference, str) or any(c in reference for c in "\r\n\0"):
         raise ValueError("worker_input_path_invalid")
     if reference.startswith("file:"):
@@ -129,29 +161,43 @@ def worker_local_input(reference: str, *, project_root: Path) -> Path:
             raise ValueError("worker_input_path_invalid")
     path = local_reference_path(reference)
     path = _plain_absolute_path(path)
-    if not path.is_relative_to(project_root):
+    scope = worker_artifact_read_root(artifact_read_root)
+    if not path.is_relative_to(project_root) and not (scope and path.is_relative_to(scope)):
         raise ValueError("worker_input_outside_project")
     return path
 
 
-def worker_local_directory(path: Path, *, project_root: Path) -> Path:
+def worker_local_directory(
+    path: Path, *, project_root: Path, artifact_read_root: Path | None = None
+) -> Path:
     """Check a raw configured directory path using the same project/symlink scope."""
     path = _plain_absolute_path(path)
-    if not path.is_dir() or not path.is_relative_to(project_root):
+    scope = worker_artifact_read_root(artifact_read_root)
+    if not path.is_dir() or not (path.is_relative_to(project_root) or path == scope):
         raise ValueError("worker_directory_outside_project_or_missing")
     return path
 
 
-def validate_worker_payload_paths(value: object, *, project_root: Path) -> None:
+def validate_worker_payload_paths(
+    value: object, *, project_root: Path, artifact_read_root: Path | None = None
+) -> None:
     """Check native source/artifact paths before domain model validators read them."""
     if isinstance(value, dict):
         for key, item in value.items():
             if key in {"source_path", "uri"}:
-                worker_local_input(item, project_root=project_root)
-            validate_worker_payload_paths(item, project_root=project_root)
+                worker_local_input(
+                    item,
+                    project_root=project_root,
+                    artifact_read_root=artifact_read_root if key == "uri" else None,
+                )
+            validate_worker_payload_paths(
+                item, project_root=project_root, artifact_read_root=artifact_read_root
+            )
     elif isinstance(value, (list, tuple)):
         for item in value:
-            validate_worker_payload_paths(item, project_root=project_root)
+            validate_worker_payload_paths(
+                item, project_root=project_root, artifact_read_root=artifact_read_root
+            )
 
 
 def _paths(request: WorkerExecutionRequest) -> tuple[Path, Path]:
@@ -164,13 +210,10 @@ def _paths(request: WorkerExecutionRequest) -> tuple[Path, Path]:
         raise ValueError("worker_explicit_directories_required")
     # Source checkouts and installed package directories cannot be evidence or
     # user projects. Installed wheels need no repository discovery service.
-    source_package = Path(__file__).resolve().parent
-    forbidden = [source_package]
-    for parent in source_package.parents:
-        if (parent / "pyproject.toml").is_file() and (parent / "AGENTS.md").is_file():
-            forbidden.append(parent)
+    forbidden = _development_roots()
     if any(path.is_relative_to(base) for path in (root, project) for base in forbidden):
         raise ValueError("worker_development_directory_forbidden")
+    worker_artifact_read_root(request.artifact_read_root)
     run_dir = root / "worker-runs" / sha256(request.run_id.encode()).hexdigest()
     if run_dir.exists() or run_dir.is_symlink():
         raise ValueError("worker_attempt_exists_reconcile_before_retry")
@@ -235,6 +278,7 @@ def execute_engine_workload(
     prepared = prepare(request, services=services) if services is not None else prepare(request)
     if not isinstance(prepared, PreparedEngineWorkload) or prepared.resources != budget:
         raise ValueError("worker_prepared_budget_mismatch")
+    worker_artifact_read_root(request.artifact_read_root)
     evaluation = authorize()
     # Atomic mkdir is the attempt claim; even an interrupted marker publication
     # leaves the directory occupied and never automatically re-executes.

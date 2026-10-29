@@ -1,5 +1,13 @@
 # Test Evidence
 
+## TEST-1014 / TASK-0412 / 2026-10-30
+
+- 当前main-py312经tools/run_focused_tests.py，显式--python、仓库外--pytest-target及--no-install；缓存/tmp/精确命令/日志/XML/研究/收据在/Users/yangz/Python/validation/chem-development-20261029/TASK-0412。acceptance-command.json选择ML/CLI全包、core原工作器/多产物/新scope/日常发布接候选/对象存储与训练清单/发布/评估/候选/排序工具、原router/daily_execution，ops原本地存储/URI及只读端口；排除integration/real_compute，未选全core/无关安装器或真实服务。
+- 最近0409/0410/0411专项179 passed（XML27.126s）；显式范围缺入口RED1 failed（0.86s），首绿2 passed（1.48s），扩展及原回归95 passed（4.53s），日常工具连接2 passed（1.86s），新进程恢复/边界16 passed（4.63s）。最终专项49 passed（XML4.748s），其中40项本次新增均通过，无失败/错误/跳过。
+- 最终收尾1994 passed、1 skipped、0失败/错误，XML105.206s（终端105.23s）。跳过为test_mission_decision_cli.py的研究决策完整绑定证据前提，既有skip理由保留，未降低前提或计作成功。0373两份历史真实execution JSONL缺失仍开放，本轮未重复选其测试，不补造证据。
+- 普通/电化学原日常发布→原交接→实际CLI假模型/逐树预测→原导入/排序与跨源码进程只读重放；模型库/存储write被禁止时恢复相同结果，文件字节/mtime不变，重复执行不再调用模型。验证原v1无声明/None摘要、原精确票据拒绝新scope、完整启动记录绑定、inspect不读来源、source_path/候选池保留项目、外部profile根精确匹配声明、缺失/非目录/相对/父遍历/源码和宽根拒绝、每次读对象/清单/祖先symlink及环境漂移、预检后与启动后漂移拒绝。原哈希/清单/namespace及无写端口保持。
+- 8个Python文件Ruff check/format --check和内存compile、tools/verify_repo_contracts.py通过；源检查结果见static.json，最终文本/暂存差异与提交内容摘要见receipt。未安装依赖/项目环境、注册同步MCP、修改全局或启用hooks，无真实模型/计算/runner/远端/数据库服务与用户数据/根.chem-compute改动。仅工程验证，不提升科学/生产资格；按用户新授权验收后本地提交并确认干净，不推送，整体目标继续。
+
 ## TEST-1013 / TASK-0342—TASK-0411 合并提交收尾 / 2026-10-30
 
 - 当前主解释器/Users/yangz/Python/environments/main-py312/bin/python运行tools/run_focused_tests.py，显式--python、仓库外--pytest-target /Users/yangz/Python/validation/pytest-target及--no-install。78项路径选择器为ML全包、当前改动的其他包专项及直接相关原queue/dispatch/store/router回归；-m 'not integration and not real_compute'。精确选择器/命令、日志/XML/cache/tmp、原268文件备份/摘要及差异均在/Users/yangz/Python/validation/chem-development-20261029/commit-closeout-20261030。

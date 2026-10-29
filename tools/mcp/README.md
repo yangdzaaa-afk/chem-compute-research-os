@@ -1,5 +1,19 @@
 # Chem Compute MCP Servers
 
+## 独立证据目录的发布结果接候选命令 / TASK-0412
+
+当训练发布工具把归档/模型/验证预测保存在项目之外的证据存储时，现有候选工作器请求可增加：
+
+```json
+{"artifact_read_root": "/absolute/evidence/store"}
+```
+
+这只是原完整请求中的可选字段。该目录必须已存在、位于当前显式 `CHEM_COMPUTE_EVIDENCE_ROOT` 内，并且精确等于原存储配置的本机根；不能用其父目录扩大匹配。使用原 `chem-compute worker inspect --request-file REQUEST` 可查看声明及完整请求的命令摘要；inspect不预检路径或来源。原操作授权必须覆盖声明后的精确摘要，环境变量本身不扩权，旧精确命令票据不覆盖变化。缺省/空值保持原v1摘要与项目内读取行为。
+
+原数据文件和候选池仍位于 `project_root`。额外目录只允许原产物读取；原只读端口继续拒绝所有写入，逐次核对目录/对象/清单和符号链接，并委托原哈希、清单、namespace及来源身份验证。公开请求、端口和模型前复核的完整约束见 `docs/06_ENGINE_PLUGIN_CONTRACT.md` 的TASK-0412条目。保存的候选预测可经原领域导入/排序在新进程只读恢复，不加载模型。
+
+这是独立证据发布到显式候选命令的工程接线。后续日常评估/排序工具当前仍有项目内产物读取限制，应单独推进其范围合同；本项未自动扩大这些工具的权限。原队列调度、独立运行生命周期、硬资源隔离和实际模型/科学/生产资格仍需后续验证。
+
 ## 已有训练归档发布、逐对象恢复与只读重验 / TASK-0411
 
 日常模式 `assist` / `reproducible` 新增 `ml_train_publish_training_archive`。外层提供 `project_root`、`archive_path`、`archive_sha256`、新的 `operation_dir` 和 `request`。内层是原 `MlRandomForestPublicationRequest` 的 JSON，必须省略 `archive_write_request.content`；工具从指定文件读取固定摘要的确切归档字节。原准备模式必须与当前模式一致，不加载模型、训练或推理。发布顺序仍为原归档、独立模型、验证预测、原误差评估及模型交接；原 `object_store.write` 票据和命名空间不扩大，日常使用无需研究决策包。

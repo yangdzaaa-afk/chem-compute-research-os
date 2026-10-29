@@ -1,5 +1,11 @@
 # Interface Registry
 
+## 工作器显式只读产物目录 / TASK-0412
+
+- 原WorkerExecutionRequest新增可选artifact_read_root（绝对本机目录）；缺省/None继续使用原v1规范摘要，声明时进入完整摘要和原run.execute精确command授权。worker inspect展示声明且不执行路径或来源预检；原模型/预算/其他引擎合同不变。
+- core复用路径门检查声明目录在当前显式CHEM_COMPUTE_EVIDENCE_ROOT内、存在且无父遍历/各级symlink，禁止覆盖源码/当前core包及其祖先范围；预检后认领前再验。worker_local_input/worker_local_directory/validate_worker_payload_paths仅新增可选读取范围，默认保持。原source_path始终项目内，ML另外约束候选pool_artifact项目内。
+- CLI把同一请求声明注入原LocalWorkerArtifactReader；外部profile原始根必须精确等于声明目录，逐次读仍执行原根/对象/manifest路径检查及原存储哈希/清单/namespace门；write始终拒绝。无新ArtifactStore/CAS/授权系统或profile迁移；仅路径准入，非OS沙箱/并发快照。
+
 ## 日常发布归档与可持久恢复入口 / TASK-0411
 
 - ml-train新增ml_train_publish_training_archive，参数project_root/archive_path/archive_sha256/operation_dir/request，内层原MlRandomForestPublicationRequest省略archive_write_request.content，由固定文件读取补入；可选resume_from.path/sha256固定原检查点。仅assist/reproducible且原准备模式一致，原object_store.write授权逐份保持；项目/来源/证据/store/对象/清单路径先验，显式外部evidence root与独占新叶目录，不接受内容字段/未知参数/非有限JSON。

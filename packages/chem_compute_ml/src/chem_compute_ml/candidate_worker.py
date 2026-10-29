@@ -43,7 +43,18 @@ def prepare_candidate_inference_worker(
         raise ValueError("ml_worker_artifact_reader_required")
 
     def check_paths():
-        validate_worker_payload_paths(request.payload, project_root=request.project_root)
+        # Candidate input stays project-scoped even when historical model
+        # artifacts are explicitly admitted from an external evidence store.
+        inference_payload = request.payload.get("inference_request", {})
+        if isinstance(inference_payload, dict):
+            validate_worker_payload_paths(
+                inference_payload.get("pool_artifact"), project_root=request.project_root
+            )
+        validate_worker_payload_paths(
+            request.payload,
+            project_root=request.project_root,
+            artifact_read_root=request.artifact_read_root,
+        )
 
     check_paths()
     spec = MlCandidateInferenceWorkload.model_validate_json(

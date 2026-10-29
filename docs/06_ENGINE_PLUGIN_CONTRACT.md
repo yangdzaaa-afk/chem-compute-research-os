@@ -1,5 +1,42 @@
 # 06 Engine Plugin Contract
 
+## Request-bound external artifact reads / TASK-0412
+
+The existing `chem_compute_core.engine_worker.v1` envelope adds optional
+`artifact_read_root` (absolute native directory path). Missing or null preserves
+its original v1 request hash and command descriptor. A declared directory is
+included in the full request hash and therefore in the existing `run.execute`
+command authorization; an old exact-command ticket does not cover the change.
+`worker inspect` reports the declaration but performs no path/source preflight.
+
+A declared directory must exist without symlink ancestors, remain within the
+current explicit `CHEM_COMPUTE_EVIDENCE_ROOT`, and neither contain nor be inside
+the development checkout or running core package. Parent traversal, missing,
+relative, non-directory and source-overlapping scopes fail before plugin work.
+Core checks again after preflight, before claiming the attempt. This environment
+variable alone grants no additional read scope.
+
+CLI injects the original `LocalWorkerArtifactReader` with that same declaration.
+For an external store its raw profile base directory must equal the declared
+directory, not merely be below a broad declared parent. Every read rechecks the
+original root/object/manifest paths and symlink ancestors, then delegates the
+original namespace, content/manifest hash and metadata checks. Write remains
+unconditionally forbidden; scope declaration confers no store write permission.
+The profile's existing literal `file://` base convention is unchanged.
+
+ML candidate preflight admits historical artifact `uri` values in the declared
+store; every native `source_path` and the candidate `pool_artifact` stay within
+`project_root`. These paths are rechecked before restricted restoration. Original
+dataset/group/reference provenance, model trust/version, budgets, evaluation and
+ranking remain unchanged. Training's source-only path remains project-scoped.
+Saved predictions/ranking can be read in a fresh source process through this
+read-only port without model libraries or execution. A post-start drift leaves
+started/failure evidence and no completion bundle; retries are never automatic.
+
+This revision connects independent-evidence publication to the original candidate
+worker. It is not an OS sandbox, concurrent-source snapshot, hard resource limit,
+queue scheduler, actual-model compatibility result or scientific qualification.
+
 日常归档发布接线（TASK-0411）：`ml-train` 的 `ml_train_publish_training_archive` 从固定文件/摘要组合原ML发布与原授权本地产物端口，外部证据目录独占记录逐对象意图/回复及确认检查点；可选原领域 `on_checkpoint` 在原读回成功后通知，不改变默认领域行为。显式恢复绑定同一原请求和新尝试目录，逐项重读，不收养未决写或覆盖现场；`ml_train_validate_training_publication` 只读重建原评估交接，不加载模型或续写权限。工作器端口仍只读，无队列/运行器自动执行、资源沙箱、事务或科学资格。本项仅工程接线，完整参数和边界见接口登记及MCP README，验证见TEST-1012。
 
 ## Purpose

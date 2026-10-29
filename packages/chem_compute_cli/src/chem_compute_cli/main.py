@@ -140,6 +140,9 @@ def worker_inspect(request_file: Annotated[Path, typer.Option("--request-file")]
                 "action": "run.execute",
                 "target_environment": "local",
                 "runner_profile_id": request.runner_profile_id,
+                "artifact_read_root": str(request.artifact_read_root)
+                if request.artifact_read_root is not None
+                else None,
                 "requested_resources": worker_requested_resources(request),
                 "execution_preflight_performed": False,
                 "model_executed": False,
@@ -175,7 +178,9 @@ def worker_execute(
             registry=build_builtin_plugin_registry(),
             services=EngineWorkerServices(
                 artifact_store_factory=lambda profile: LocalWorkerArtifactReader(
-                    profile, project_root=request.project_root
+                    profile,
+                    project_root=request.project_root,
+                    artifact_read_root=request.artifact_read_root,
                 )
             ),
         )
