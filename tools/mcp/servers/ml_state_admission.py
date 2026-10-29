@@ -47,8 +47,9 @@ from servers.ml_queue_admission import _existing_record, _publish, _queue_path
 from servers.ml_vasp_preparation import _state_plan_schema, ml_train_plan_vasp_states
 
 
-def _schema() -> JsonDict:
-    plan = _state_plan_schema()
+def _schema(*, artifact_scope: bool = False) -> JsonDict:
+    # Publication/inspection/collection must opt in at their own boundaries.
+    plan = _state_plan_schema(artifact_scope=artifact_scope)
     definitions = plan.pop("$defs")
     plan["properties"].pop("project_root")
     plan["required"].remove("project_root")
@@ -79,8 +80,12 @@ def tools() -> list[ToolSpec]:
                 "revalidates sources and fills missing tasks after partial failure; no overwrite, "
                 "claim, dispatch, model or scientific execution. Group writes are not atomic. "
                 "Daily modes only. A failed write attempt may leave tasks/evidence; reuse replay_request."
+                " Optional plan_request.preparation_request.artifact_read_root admits external "
+                "model/prediction reads only. Its normalized value binds operation/intent/authority; "
+                "external sources are revalidated after authority recording and before missing "
+                "state insertions. CSV/pool/queue remain project-local; later tools do not opt in."
             ),
-            input_schema=_schema(),
+            input_schema=_schema(artifact_scope=True),
             handler=ml_train_enqueue_vasp_states,
             annotations={
                 "readOnlyHint": False,
@@ -163,7 +168,7 @@ def ml_train_enqueue_vasp_states(arguments: JsonDict) -> JsonDict:
         return result(status="BLOCK", blockers=["ml_state_queue_daily_mode_required"])
     try:
         payload = json.loads(json.dumps(arguments, allow_nan=False))
-        if not Draft202012Validator(_schema()).is_valid(payload):
+        if not Draft202012Validator(_schema(artifact_scope=True)).is_valid(payload):
             raise ValueError("state queue admission request schema is invalid")
         project = resolve_project_root(payload["project_root"])
         payload["project_root"] = str(project)
@@ -173,6 +178,27 @@ def ml_train_enqueue_vasp_states(arguments: JsonDict) -> JsonDict:
         if planned["status"] != "ok":
             return result(status="BLOCK", blockers=planned["blockers"])
         plan = planned["plan"]
+        preparation = payload["plan_request"]["preparation_request"]
+        if preparation.get("artifact_read_root") is None:
+            preparation.pop("artifact_read_root", None)
+        else:
+            preparation["artifact_read_root"] = planned["artifact_read_root"]
+
+        def revalidate_external_plan() -> None:
+            if preparation.get("artifact_read_root") is None:
+                return
+            # A persisted authority or an already inserted prefix cannot admit
+            # stale external sources. Reuse the original pinned plan validators.
+            current = ml_train_plan_vasp_states(
+                {"project_root": str(project), **payload["plan_request"]}
+            )
+            if current["status"] != "ok":
+                raise ValueError(
+                    "external state plan revalidation failed: " + str(current["blockers"])
+                )
+            if current["plan_sha256"] != planned["plan_sha256"] or current["plan"] != plan:
+                raise ValueError("external state plan changed before queue write")
+
         database = _queue_path(
             project, payload["plan_request"]["preparation_request"]["queue_database_path"]
         )
@@ -254,6 +280,7 @@ def ml_train_enqueue_vasp_states(arguments: JsonDict) -> JsonDict:
             authorization_record_sha256=sha(authorization),
         )
         _queue_path(project, str(database))
+        revalidate_external_plan()
         # Recheck the entire group after recording authority, before inserting
         # the first task, so newly visible known conflicts do not add a prefix.
         for item in expected:
@@ -263,6 +290,8 @@ def ml_train_enqueue_vasp_states(arguments: JsonDict) -> JsonDict:
         for item in expected:
             _queue_path(project, str(database))
             if _current(database, item) is None:
+                if observed_ids:
+                    revalidate_external_plan()
                 try:
                     queue.enqueue_task(item.spec)
                 except ValueError as exc:

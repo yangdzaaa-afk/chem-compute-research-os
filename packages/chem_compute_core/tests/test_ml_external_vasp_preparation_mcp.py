@@ -414,20 +414,23 @@ def test_scope_cannot_bypass_structure_task_or_budget_contracts(external_prepara
     assert result["result_status"] == "blocked", result
 
 
-def test_external_plan_does_not_implicitly_enter_state_write_tool(external_preparation_case):
+def test_external_plan_is_rejected_by_default_shared_admission_schema(external_preparation_case):
+    from jsonschema import Draft202012Validator
+    from servers import ml_state_admission
+
     case = external_preparation_case
     prepared = _prepare(case)
     assert prepared["result_status"] == "ok", prepared
     plan = _plan(case, _plan_request(case, prepared["result"]))
     assert plan["result_status"] == "ok", plan
     arguments = {
+        "project_root": str(case.worker.project_root),
         "plan_request": {
             k: v for k, v in plan["result"]["replay_request"].items() if k != "project_root"
-        }
+        },
     }
     before = _files(case.root.parent)
-    result = _call(case.worker.project_root, "ml_train_enqueue_vasp_states", arguments, case.mode)
-    assert result["result_status"] in {"failed", "blocked"}, result
+    assert not Draft202012Validator(ml_state_admission._schema()).is_valid(arguments)
     assert before == _files(case.root.parent)
 
 

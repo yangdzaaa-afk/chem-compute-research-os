@@ -1,5 +1,10 @@
 # Interface Registry
 
+## 外部状态计划入队 / TASK-0417
+
+- 原`ml_train_enqueue_vasp_states`注册与handler选择接纳嵌套`plan_request.preparation_request.artifact_read_root`；共享`ml_state_admission._schema()`默认仍拒绝，后续发布/检查/收集不自动扩权。原准备/计划门规范化目录，缺省/null省略保留原操作身份；显式目录进入原操作摘要/意图/授权引用和恢复请求，仍只允许`queue.enqueue`。
+- 持久授权后打开队列写入器前及后续缺失状态插入前，重验完整固定计划及外部来源/范围；漂移保留证据/任务前缀而停止，原冲突/幂等/并发/状态进展及部分恢复复用。CSV/pool/queue仍限项目，逐任务事务不等于组/跨来源原子性，无模型/runner或科学默认变化。TEST-1019记录合成工程验收，不晋升。
+
 ## 外部排名进入VASP内存准备与计划 / TASK-0416
 
 - 原`ml_train_prepare_vasp_candidate`顶层可选`artifact_read_root`，原`ml_train_plan_vasp_states.preparation_request`可重声明同一目录；原core路径门/ML恢复、项目内source/pool/queue和旁文件检查、未派发任务/完整提案、标签角色/结构输入及状态总预算保持。

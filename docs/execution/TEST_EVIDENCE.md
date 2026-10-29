@@ -1,5 +1,13 @@
 # Test Evidence
 
+## TEST-1019 / TASK-0417 / 2026-10-30
+
+- 主解释器/Users/yangz/Python/environments/main-py312/bin/python经原tools/run_focused_tests.py，显式--python、仓库外--pytest-target /Users/yangz/Python/validation/pytest-target和--no-install；命令/日志/XML/cache/tmp、静态/来源复核、核定文件/暂存和提交摘要及干净检查在/Users/yangz/Python/validation/chem-development-20261029/TASK-0417。acceptance-command.json为13份直接专项：新外部状态入队、外部准备、原入队/发布/检查/收集/计划/准备、外部候选队列/原候选准入、只读/可变SQLite和campaign状态编译；排除integration/real_compute，无全仓/安装器/相邻引擎/0373历史缺日志测试。
+- baseline88 passed（XML67.885s）；red1 failed（2.154s）为原schema拒绝外部范围的预期复现。首次green1 failed（2.729s）中原外部连接已成功，但新测试错误保护整个证据根，包含本工具允许写入的授权/意图/结果文件；限定保护原产物存储及worker输出后修复，无生产门放宽。局部import的Ruff I001已在新测试限定修复，事实见process-notes.json，不重建原始lint日志。focused99 passed（103.663s）；4项source/pool/queue/sidecar边界在focused收集后新增，由最终验收覆盖。
+- 最终acceptance496 passed、0失败/错误/跳过，XML414.784s（终端414.80s）；32项新增逐节点核对，四个普通/电化学×assist/reproducible组合实际运行。原CLI假模型→排名→候选队列→两结构内存准备/固定计划→原状态SQLite；规范目录绑定原操作/意图/授权，原任务/模型预测来源、分组/标签角色/全部输入及预算保持。新源码进程禁止sklearn/skops、存储write及runner仍能恢复完整/部分状态组，原产物字节/mtime及已有任务保持。
+- 授权后model/validation/candidate/pool/source/环境六类漂移均保留记录、拒绝写入队列；修复后同请求恢复。第一状态写后模型漂移保留精确前缀并停止，未修复重放在持久化前拒绝，修复后补齐。四种逐任务提交前/后中断恢复、并发重放及已有blocked进展保持；等价目录同操作、另一有效目录不能收养旧组；原票据queue.enqueue不能claim。非法范围、source/pool/queue/sidecar越界先于领域/队列/证据写入拒绝，缺省/null保留原操作身份与任务，后续发布/检查/收集默认不扩权。
+- 3文件Ruff check/format --check、内存compile和tools/verify_repo_contracts.py通过，验收启动后源码摘要一致；文本/diff、14项精确文件集合、暂存/提交blob及提交后工作区/暂存区干净检查写入receipt.json。本轮仅合成fixture/假模型/声明几何和外部临时SQLite，不启动真实模型/科学计算/runner/远端/服务、不安装同步/改全局/hooks或用户数据/根.chem-compute，无科学/生产晋升；原全面目标继续，本地提交不推送。
+
 ## TEST-1018 / TASK-0416 / 2026-10-30
 
 - 本机主解释器/Users/yangz/Python/environments/main-py312/bin/python经原tools/run_focused_tests.py，显式--python、仓库外--pytest-target /Users/yangz/Python/validation/pytest-target和--no-install。精确命令/日志/XML/cache/tmp、静态结果、核定文件及暂存/提交摘要收据均在/Users/yangz/Python/validation/chem-development-20261029/TASK-0416。acceptance-command.json选择新外部准备、原外部历史检查、原VASP准备/状态计划/入队/发布/收集以及campaign状态编译8份直接专项，排除integration/real_compute；无全仓、相邻引擎、安装器或0373历史缺日志测试。

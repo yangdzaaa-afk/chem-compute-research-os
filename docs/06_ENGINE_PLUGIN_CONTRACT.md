@@ -1,5 +1,38 @@
 # 06 Engine Plugin Contract
 
+## External state plans in the existing local queue / TASK-0417
+
+`ml_train_enqueue_vasp_states` explicitly opts into the optional
+`plan_request.preparation_request.artifact_read_root` accepted by the original
+read-only preparation and planning tools. The directory is normalized through
+those original validators before it participates in the existing operation ID,
+immutable intent, enqueue-only authorization and replay request. Missing/null
+omits the declaration and preserves the project-only operation identity.
+
+The complete pinned plan is rederived from current external model/prediction
+files, original project CSV/pool and queue observations before persistence.
+After the immutable authorization record is published, the same original plan
+validators recheck scope, content, task identity, explicit structure inputs and
+budget before opening the queue writer. Later missing state insertions repeat
+this check after observing a prior state. A changed source stops admission;
+already written evidence and any exact task prefix remain available for an
+explicit retry after the source is repaired. Saved hashes and existing tasks
+cannot grant read scope or bypass current provenance validation.
+
+The original core queue owns individual transactions, exact-spec conflicts,
+concurrent replay and state preservation. Group admission remains non-atomic;
+path/content rechecks are not an OS sandbox or a cross-source transaction.
+Normalized equivalent directory spellings reuse the same operation. A different
+valid scope changes the preparation/plan and operation binding and cannot adopt
+an existing fixed task group. The ticket authorizes `queue.enqueue` only, never
+claim, dispatch, model execution, input publication or scientific computation.
+
+The shared admission schema defaults to project-only. Publication, inspection
+and collection callers retain that default pending their own integration and
+acceptance. No new queue, authority system, scientific default or dependency is
+introduced. Synthetic fixtures/fake models and temporary SQLite establish
+engineering behavior only, without scientific or production promotion.
+
 ## External rankings in VASP memory preparation and state plans / TASK-0416
 
 `ml_train_prepare_vasp_candidate` accepts the original optional top-level

@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0417 外部状态计划接入原可恢复队列
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0417 | 原状态入队显式接纳外部排名计划，规范范围绑定原操作/意图/授权，持久授权后入队前重验，保持组恢复和后续共享默认范围 | codex | completed | L2_capability_slice | readiness/TASK-0417.md；04/06/07/08/14/15/17/23、core/campaign/ML/VASP规则及ADR-0011/0012/0018；TEST-1019：最近三项88 passed；收尾496 passed，32项新增及四组合全绿，0失败/错误/跳过；3文件静态/格式/内存编译及契约通过。原CLI假模型→外部计划→原SQLite及新进程/部分恢复；授权后与两状态间来源漂移停止、并发/冲突/幂等/进展保持、enqueue-only及旧null身份验收。后续发布/检查/收集默认不扩权，合成工程验证不晋升；本地提交干净，不推送，整体目标继续 |
+
 ## TASK-0416 外部排名接入VASP内存准备和状态计划
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

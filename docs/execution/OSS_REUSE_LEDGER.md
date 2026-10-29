@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+## OSS-0417 / TASK-0417 / 2026-10-30
+
+- 检索state_admission的_schema/operation_id/_publish/_current、queue_admission的范围规范化与授权后排名重验、VASP准备/状态编译及publication/inspection/collection共享schema调用者；复核本会话已有官方Python3.12 pathlib文档https://docs.python.org/3.12/library/pathlib.html（resolve/is_relative_to/is_symlink），原证据沿用外部TASK-0417/official-pathlib.json，非新实时联网资料。
+- 选择原core授权/SQLite和现有不可覆盖证据发布、ML完整来源恢复及campaign固定计划，JSON Schema/jsonschema/Pydantic（MIT）、pathlib/SQLite（PSF标准库）适配复用。jobflow/AiiDA/MLflow的工作流/追踪能力不替代本项已有操作身份/原授权/组恢复和范围验证；ASE/pymatgen无新科学处理需求，不重新编码几何或科学算法。无新依赖/锁/vendor、第三方复制或legacy读取。
+- 本项独立写合同连接外部计划与原状态队列，规范范围绑定原意图/授权，持久授权后写前重验及临时SQLite中断恢复验收。共享默认不扩后续入口；组非原子/来源认证/真实执行及科学生产资格仍有边界，不晋升。
+
 ## OSS-0416 / TASK-0416 / 2026-10-30
 
 - 检索原ml_vasp_preparation的_schema/_state_plan_schema/prepare/plan及state_admission/publication调用者，campaign ml_state_plan编译器、VASP日常内存renderer和core外部范围门；复核本会话Python3.12官方pathlib（is_relative_to/resolve/is_symlink），https://docs.python.org/3.12/library/pathlib.html及外部TASK-0416/official-pathlib.json原摘录，不另称新联网资料。
