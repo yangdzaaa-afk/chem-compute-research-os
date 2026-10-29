@@ -1,5 +1,34 @@
 # Component Registry
 
+## 日常训练归档发布工具接线 / TASK-0411
+
+- tools/mcp/servers/ml_training_publication只组合原ML发布/重验、core独占文件发布与授权、ops本地ArtifactStore；ml_train注册两项工具。范围委托在原路径定位器resolve前检查各级符号链接及原对象/清单，存储布局/权限/不可变元数据仍由原端口拥有。领域层仅加可选读回确认回调，不引入队列、CAS、授权或实验跟踪权威，工作器只读端口不变。逐份确认记录支持显式新尝试恢复，来源/对象及原评估交接重验均不加载模型。TEST-1012仅合成工程证据；独立证据根到候选工作器的范围衔接、运行生命周期/硬隔离及科学/生产资格继续开放。
+
+## 训练归档发布领域组合 / TASK-0410
+
+- ML新增random_forest_publication，仅组合原归档读写、原验证导出/误差评估、原模型交接；实际写入与授权/不可变元数据仍由原core ArtifactStore和注入的ops适配器拥有。新请求/回执/异常保留显式预算、原写请求、三份原回执及部分失败恢复上下文；无新存储、CAS、事务、模型/评估算法、队列或授权组件。
+- 原验证读取助手允许返回已验完整读回执，默认行为保持；新发布边界据此绑定写/读授权和manifest，不放宽原校验。未修改工作器只读端口、CLI/MCP或运行器行为，TEST-1011仅为假后端/仓库外临时存储工程验收，不提升科学或生产资格。
+
+## 显式候选推理工作负载接线 / TASK-0409
+
+- core原工作器拥有可选应用端口注入、有界多产物和合计输出预算，复用原启动/授权/独占发布；ML新增candidate_worker只接原受限恢复/候选推理，不持有存储或执行权威；CLI注入ops的LocalWorkerArtifactReader，后者仅在项目范围检查后委托原本地产物存储读取并拒绝写入。原存储定位方法增加可选读取前路径检查钩子，默认行为保持。
+- 输出回执与原预测JSON经原导入/排序恢复；无新存储/CAS、队列、runner或模型算法。仅当前进程入口，原工作器单输出行为和ID保持，TEST-1010只支持假模型工程证据，不授予硬隔离/实际运行/科学或生产资格。
+
+## 显式引擎工作器 / TASK-0408
+
+- core.engine_worker拥有共享请求/资源合同、原操作授权调用、外部执行目录占用和既有独占文件发布；不实现新队列、调度器、ArtifactStore/CAS或授权系统。ML插件只提供原冻结训练/归档领域处理，CLI经原插件注册表调用可选prepare_worker_workload入口，不直接导入ML包或运行子进程。
+- 当前为调用方进程中的显式工作负载入口，隔离及硬资源限制由外层环境负责；不认证实际模型、科学或生产资格，不改变既有RunnerPort、EngineRunnerPort或其他引擎要求。接口与边界见06契约、INTERFACE_REGISTRY及TEST-1009。
+
+## 运行生命周期响应接纳补充 / TASK-0395
+
+- core既有runner_dispatcher契约拥有状态/取消/完成收集响应的重构和请求/运行/产物生成运行绑定；两派发器在返回/落库前消费，campaign适配器在缓存或返回完成证据前消费。无新组件/存储权威/负载算法，失败诊断仍由原RunnerPort承载；详见对应接口条目及ADR-0011补充。
+
+
+## 派发提交边界补充 / TASK-0394
+
+- core既有runner_dispatcher契约拥有明确未提交拒绝、提交不确定和运行状态重验；内存派发器/数据库注册器及campaign复用。campaign只管理原队列claim及计划证据门。无新队列、运行器、存储权威或科学资格；行为见INTERFACE_REGISTRY对应条目和ADR-0011补充。
+
+
 | Component | Package | Owner | Responsibility | Must not own |
 |---|---|---|---|---|
 | Gaussian checkpoint postprocess nodes | chem_compute_gaussian + chem_compute_core + tools/mcp | gaussian command/checkpoint/resource semantics / core runner and trusted-readback contracts / developer-tooling projection | own `chem_compute_gaussian.checkpoint_postprocess.v1`, four content-addressed node/command manifests for `chkchk`/`formchk`/`newzmat`/`cubegen`, Gaussian final-input/candidate/checkpoint/resource/output-storage/artifact/authorization/staging/readback/remote-binding gates, trusted-current-time dispatch reconstruction with attempt-level IDs, deterministic `Gaussian/16.A03` Slurm scripts, and the sole package-level `RunnerPort.submit` delegation; project one strict no-execution MCP builder while marking every legacy direct-wrapper result developer-only | local Gaussian installation, direct subprocess/SSH/Slurm, staging or artifact bytes, scheduler lifecycle ownership, collected-result parsing, durable evidence, thermochemistry/scientific qualification, claims, dependable-upstream status, installed-runtime synchronization, or capability promotion |

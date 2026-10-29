@@ -1,8 +1,27 @@
 # MCP 跨电脑独立安装
 
-本项目用户已明确要求：不要在当前本机 Mac 注册此 MCP；先前临时安装已卸载。本文是可移植安装参考，不授权开发会话自动安装、注册或恢复本机服务。
+本机同时用于项目开发和 Chem Compute 日常使用。源码仓库仅用于开发；日常运行应使用仓库外的独立安装副本和运行环境。本文记录安装布局与操作方式；仅检查或规划不代表已经安装依赖、创建运行副本或注册 MCP 客户端。
 
 开发仓库只用于修改代码。安装目录保存程序，实际项目目录保存任务，外部证据目录保存授权和执行证据。这三个目录应分开；程序会拒绝把源码或安装目录及其子目录当作实际项目。
+
+### 本机 macOS 目录规划
+
+在本机使用默认账户目录变量 `$HOME`，建议按以下职责放置文件，所有 Chem Compute 文件均位于源码仓库之外：
+
+| 内容 | 本机路径 | 用途 |
+|---|---|---|
+| `uv` 命令 | `$HOME/.local/bin/uv` | 管理 Python 版本、工作区和锁定依赖 |
+| uv 管理的 Python 3.12 | `$HOME/.local/share/uv/python/` | 开发与运行环境共用的基础解释器；不在该解释器中直接安装项目依赖 |
+| uv 下载缓存 | `$HOME/Library/Caches/uv/` | 可重建的下载和构建缓存 |
+| 开发虚拟环境 | `$HOME/Library/Application Support/ChemCompute/environments/dev-py312/` | 安装全部 workspace 包和开发工具，服务源码开发与测试 |
+| MCP 管理目录 | `$HOME/Library/Application Support/ChemCompute/manager/` | 保存当前/上一发行版本指针和管理入口 |
+| MCP 程序发行副本 | `$HOME/Library/Application Support/ChemCompute/releases/<版本或提交号>/` | 保存安装器从源码生成的独立、可核验程序副本 |
+| MCP 运行虚拟环境 | `$HOME/Library/Application Support/ChemCompute/environments/runtime-py312/` | 只安装运行锁文件依赖，供已安装副本启动 |
+| 可选科学环境 | `$HOME/Library/Application Support/ChemCompute/environments/<能力名>-py312/` | 按需隔离结构、缺陷、声子、ML 势或渲染依赖；互斥 extras 使用不同环境 |
+| 实际研究项目 | `$HOME/Documents/ChemCompute/projects/<项目名>/` | 保存用户输入、任务材料和项目输出 |
+| 执行证据 | `$HOME/Documents/ChemCompute/evidence/<项目名>/` | 保存真实执行授权、运行记录和收集证据，与程序和源码分离 |
+
+基础 Python 可由开发和运行环境共用，但两套虚拟环境不要合并：开发环境依赖随源码变化，运行环境则对应一个固定程序发行副本。可选科学库按实际功能增加，不放入通用运行环境。用户数据和执行证据不放进程序安装目录、虚拟环境或开发仓库。
 
 ## 安装
 
@@ -43,8 +62,7 @@ Windows 使用 PowerShell 字面量参数。源码目录不完整时检查不会
 `check` 检查 Python 范围和依赖发行包是否存在，不能替代安装后的清单与导入验证；
 它不证明所有可选科学软件或其版本已经兼容。
 
-当前开发 Mac 只用于源码开发与隔离验证，不执行本节的安装或注册命令。其他目标电脑
-可使用这些接口；实际 Windows/Linux 安装应在相应目标系统上验证。
+本机 Mac 同时可以作为开发机和程序用户机。开发工作使用源码仓库外的开发虚拟环境；日常使用按上方目录规划建立独立安装副本和运行环境。安装接口仍不会修改 Codex 全局配置；需要在 Codex 中使用时，再由用户明确完成客户端注册步骤。实际 Windows/Linux 安装应在相应目标系统上验证。
 
 ### 安装副本中的科研工作台
 

@@ -1,5 +1,7 @@
 # 06 Engine Plugin Contract
 
+日常归档发布接线（TASK-0411）：`ml-train` 的 `ml_train_publish_training_archive` 从固定文件/摘要组合原ML发布与原授权本地产物端口，外部证据目录独占记录逐对象意图/回复及确认检查点；可选原领域 `on_checkpoint` 在原读回成功后通知，不改变默认领域行为。显式恢复绑定同一原请求和新尝试目录，逐项重读，不收养未决写或覆盖现场；`ml_train_validate_training_publication` 只读重建原评估交接，不加载模型或续写权限。工作器端口仍只读，无队列/运行器自动执行、资源沙箱、事务或科学资格。本项仅工程接线，完整参数和边界见接口登记及MCP README，验证见TEST-1012。
+
 ## Purpose
 
 All compute backends implement one contract. Engine plugins may vary internally, but the campaign system must interact with all engines through a common protocol.
@@ -86,6 +88,50 @@ This candidate-level decision is not a digest of later materialized files. VASP
 POSCAR/INCAR/KPOINTS/POTCAR materialization and Gaussian GJF byte equality remain
 separate downstream gates under `PROM-T0029` and `PROM-T0033`.
 
+## ML archive publication bridge / TASK-0410
+
+`chem_compute_ml.random_forest_publication.v1` accepts an existing canonical
+archive in `archive_write_request` plus explicit archive/model/prediction/dataset
+byte limits, row limit and `max_total_payload_bytes`. The latter reserves the
+archive bytes, extracted model bytes and the complete prediction byte allowance;
+it excludes store manifests and the returned checkpoint/receipt. These are
+accepted-payload limits, not hard process-memory or I/O isolation.
+
+`publish_ml_random_forest_validation` uses the original archive writer and
+injected `ArtifactStore` to publish archive, opaque model and original-format
+validation predictions in that order. Derived writes preserve the original
+profile, namespace policy, ticket, operator, purpose, authorization command and
+producer; model/prediction keys are `ml/models/<sha256>.skops` and
+`ml/validation/<sha256>.json`. No permission is inferred from `run.execute`.
+Each actual write passes original `object_store.write` admission. The bridge is
+local-only because the original evaluator consumes local artifacts. It does
+not load models, create a new store or tracking service, change scientific
+profiles, write an external model registry, or connect CLI/MCP/queue execution.
+
+After every write, original hash-pinned readback binds content, manifest,
+role/media, producer/run, stored model identity and authorization reference.
+The bridge exports the original validation rows, recomputes original MAE/RMSE
+and creates `MlRandomForestHandoffReceipt` for existing candidate inference.
+Sources, frozen structure/reaction groups and reference evidence are revalidated
+by the original archive/evaluator/handoff path. Actual training is not attested.
+
+The three writes are not a transaction. `MlRandomForestPublicationError`
+preserves `stage`, confirmed `completed_writes`, `attempted_write` and any
+`last_write_receipt`. Callers explicitly save these records outside development
+source. Resume accepts an ordered prefix of original confirmed receipts and
+re-reads it before executing remaining writes. A response lost after storage or
+failed readback is unresolved, never an automatic retry/adoption/overwrite/delete.
+Prediction bytes bind the observed stored model ID, so their exact admission is
+checked after model readback; later rejection preserves earlier confirmed writes.
+
+The returned `chem_compute_ml.random_forest_publication_receipt.v1` contains
+the request, three original write receipts, original handoff and a digest.
+`validate_ml_random_forest_publication_receipt` reconstructs the whole result
+using only reads, without model libraries or renewing expired write authority.
+JSON construction alone does not validate a receipt. Original source files and
+objects remain required; no cross-file atomic snapshot or issuer authentication
+is added. The ceiling remains `engineering_validation_only`.
+
 ## Lifecycle
 
 ```text
@@ -151,3 +197,140 @@ The ML package must own:
 - active-learning scoring
 
 MLflow or other external trackers may be adapters, but core artifact/provenance remains authoritative.
+
+### Explicit in-process training worker / TASK-0408
+
+`chem-compute worker inspect --request-file REQUEST` reads only the bounded
+worker envelope and reports its canonical request hash, exact logical command
+descriptor, `run.execute` action, profile and resource scope. It does not
+preflight domain sources, authorize execution, construct a model or write files.
+The descriptor binds the complete request and is an authorization scope string,
+not an alternate executable command line.
+
+`chem-compute worker execute --request-file REQUEST --authorization-file TICKET`
+uses the original plugin registry and core authorization evaluator. The envelope
+is `chem_compute_core.engine_worker.v1` with `engine_id`, `workload_kind`,
+`task_id`, `run_id`, `runner_profile_id`, absolute `project_root`, `resources`
+and `payload`. Resources explicitly name `cpu_cores`, `memory_gb`,
+`max_walltime_minutes` and `max_output_bytes`; no training defaults are invented.
+For `ml.default` and `random_forest_training_archive.v1`, payload is the JSON
+form of the existing `MlRandomForestArchiveSpec`, preserving its frozen manifest,
+method parameters, versions, validation identity and model output contract.
+
+The ticket must authorize local `run.execute`, the exact descriptor and profile,
+CPU/memory/walltime/storage budgets, stop conditions and a compute-capable
+side-effect level. Admission is repeated after domain preflight using the
+current worker-host clock. The domain rejects wrong task/run/profile, unsupported
+metrics or serialization, source drift and files outside the project (including
+symlink ancestors) before fitting. Only explicitly requested MAE/RMSE metrics and
+explicit skops output are supported so the output can enter the original collected-training parser.
+Daily operation does not require a ResearchDecisionPackage or research review.
+
+An existing absolute `CHEM_COMPUTE_EVIDENCE_ROOT` outside development sources is
+mandatory before any write. Core claims a new `worker-runs/SHA256(run_id)`
+directory and exclusively publishes `started.json`, containing the request/hash,
+ticket hash and original authorization receipt, before the plugin executes.
+The ML plugin calls the original fit, archive compiler and canonical encoder;
+core exclusively publishes `training-archive.json` and `artifact_bundle.json`.
+The returned original `ArtifactBundle` can be reopened and passed to the original
+ML `parse`/`analyze` without loading models. Storage admission reserves the output
+ceiling plus 4 MB for bounded bookkeeping. This local engine output is not a new
+ArtifactStore/CAS or an external model-registry write.
+
+An occupied attempt directory is never executed again, even with identical
+inputs. After an error, preserve any output and `failed.json` when writable;
+missing completion remains uncertain. There is no automatic retry, cleanup,
+rollback or overwrite. New attempts require explicit planning and authorization.
+
+This synchronous worker executes in the caller's process. Process isolation and
+hard walltime/memory enforcement must be supplied by its execution environment;
+`resource_limits_enforced` remains false in the started record. It does not
+implement RunnerPort, queue dispatch, scheduler lifecycle, sandboxing or trusted
+executor attestation. TEST-1009 uses fake models only: real model compatibility,
+resource isolation, scheduler/candidate-inference wiring, scientific qualification
+and production promotion remain open. Source files must remain available for
+readback, and concurrent path/source substitution is not an atomic snapshot.
+
+### Explicit candidate inference worker / TASK-0409
+
+The same explicit worker command now supports `ml.default` workload
+`random_forest_candidate_inference.v1`. Its payload is
+`chem_compute_ml.candidate_inference_workload.v1`, containing `producer_ref`,
+`runner_profile_id`, the same four-field `resources`, and the complete original
+`MlRandomForestCandidateInferenceRequest` under `inference_request`. Task, run,
+profile and resource declarations must match the outer core request. The output
+ceiling must exceed the declared prediction-byte ceiling and covers all emitted
+files together; it remains an admission budget, not a hard process limit.
+
+Core optionally supplies `EngineWorkerServices` to the engine's existing
+`prepare_worker_workload` extension. Its application-injected
+`artifact_store_factory` returns the existing ArtifactStore port. CLI composition
+uses only `LocalWorkerArtifactReader`: it delegates original hash/manifest and
+metadata checks to LocalArtifactStoreAdapter, rejects project escapes and symlink
+roots/objects/manifests/ancestors before reading, and refuses every write. The
+original profile's literal `base_uri` convention is preserved. No engine imports
+ops or constructs a store, and no remote backend or credential lookup is used.
+Direct API applications must provide an equivalently scoped trusted port.
+
+Domain preflight checks native source/artifact paths before constructing models
+whose validators read files, then replays the original handoff and candidate-pool
+checks without loading an estimator. After the original second authorization and
+durable started marker, execution calls the original restricted restoration and
+per-tree inference once. It emits two files: `candidate-inference.json` carries
+the complete original inference receipt with role
+`ml_candidate_inference_receipt` and media type
+`application/vnd.chem-compute.ml-candidate-inference+json`;
+`candidate-predictions.json` contains the original `prediction_bytes`, with
+`application/json` and `raw_output`. The latter receipt and former document feed
+`import_ml_random_forest_candidate_inference`, then the existing ranking path.
+Readback requires no model import or inference and retains dataset/group/recipe,
+actual model, training/evaluation, candidate-row, method and source bindings.
+
+Prepared workloads may still return the original single EngineWorkerOutput, or
+a tuple of 1–16 outputs. Core validates all names and combined bytes before
+publishing any output; names are unique ignoring case, cannot use bookkeeping
+names and have a 240-byte UTF-8 ceiling. Single-output artifact IDs are unchanged;
+multiple-output IDs additionally bind the filename hash. Files publish
+exclusively, followed by one ArtifactBundle. A later publication failure preserves
+earlier files and the occupied attempt; there is no cross-file transaction,
+cleanup, automatic retry or fabricated completion bundle.
+
+This closes explicit candidate inference wiring only. Ordinary inspection,
+import and ranking remain read-only. Original default trust, version and method
+constraints are unchanged, and tree dispersion remains uncalibrated.
+TEST-1010 uses fake models only. Queue/RunnerPort integration, independent-process
+lifecycle recovery, hard resource isolation, trusted execution, actual model
+compatibility, scientific qualification and production promotion remain open.
+
+### Collected training validation / TASK-0406
+
+The original ML engine also accepts one canonical
+`chem_compute_ml.random_forest_archive.v1` artifact with the existing
+`ml_training_archive` role and
+`application/vnd.chem-compute.ml-training-archive+json` media type. This additive
+parser/analyzer behavior is identified by `ml.collected_training.v1`; the core
+port, archive schema and reported-metric behavior remain unchanged.
+
+The archive binds the bundle's run and every artifact's producer/run identity.
+The parser verifies collected bytes, rereads the original frozen dataset and
+training manifest, retains the structure/reaction grouping and complete fixed
+validation rows, and reuses the original unweighted single-target MAE/RMSE
+arithmetic. The 128-artifact and 64 MB archive acceptance ceilings apply before
+archive parsing, in addition to the archive's own declared limits. Unsupported
+metric names, ambiguous archives, mismatched identities and source drift fail.
+
+`ParsedResult.data.training_archives` and the matching analysis summary carry
+the recomputed validation metrics, exact artifact/dataset/recipe/manifest/row
+identity, declared profiles, original source refs, planned model ref and opaque
+embedded model digest. Other JSON outputs stay in `files` as reported numeric
+metrics and cannot replace the recomputed values. Reopening an `ArtifactBundle`
+and invoking `parse` rereads sources; analyzing a prior `ParsedResult` only
+projects that prior parse and does not revalidate source files.
+
+This read-only path does not load a model or write artifacts. It authenticates
+neither the executor nor actual training/inference, registers no model and does
+not supply the separately stored model/evaluation handoff needed by candidate
+ranking. Independent model evaluation, scientific qualification and capability
+promotion remain false; execution workers and hard resource isolation remain
+separate requirements. Bytes are bounded, but CPU/memory and cross-file atomicity
+are not guaranteed by this parser.

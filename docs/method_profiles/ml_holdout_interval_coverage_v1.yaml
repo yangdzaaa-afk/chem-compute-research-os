@@ -1,0 +1,28 @@
+profile_id: method.ml.holdout-interval-coverage
+version: "1"
+engine_family: ml
+software_versions:
+  - chem-compute-ml current-source (record tested HEAD and dirty hashes)
+parameters:
+  request: optional interval_spec; no interval defaults
+  file_contract: chem_compute_ml.row_predictions.v2
+  receipt_contract: chem_compute_ml.prediction_evaluation.v2
+  interval_fields: finite lower_bound and upper_bound in the explicit target_unit
+  coverage: count(lower_bound <= frozen_target <= upper_bound) / complete_holdout_count
+  comparison: abs(empirical_coverage - explicit nominal_coverage) <= explicit max_absolute_coverage_error
+  width: upper_bound - lower_bound; report finite mean and maximum in declared target_unit
+  point_prediction: no assumption that point predictions lie within the supplied interval
+convergence:
+  required: full validated frozen split, groups, row hashes, model/prediction bytes and explicit profiles
+  rejected: missing/duplicate/extra/wrong-split rows, invalid/reversed/nonfinite bounds, context drift or width overflow
+  replay: reread all frozen data/model/prediction sources and compare entire derived receipt
+validator_gate_ids:
+  - ml.external_evaluation.calibration.v2
+citation_refs:
+  - https://mapie.readthedocs.io/en/v1.2.1/generated/mapie.metrics.regression.regression_coverage_score.html
+known_limitations:
+  - No prediction, training or interval-construction model is loaded or executed.
+  - Source authenticity, method execution and target units remain unverified declarations.
+  - Marginal coverage at one level does not certify conditional coverage, statistical sufficiency or sharpness.
+  - Explicit tolerances are supplied policy, not scientifically calibrated defaults.
+  - Candidate uncertainty remains uncalibrated and scientific or production promotion is prohibited.

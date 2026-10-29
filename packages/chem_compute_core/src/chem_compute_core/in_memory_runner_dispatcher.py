@@ -10,10 +10,11 @@ import threading
 import uuid
 from datetime import UTC, datetime
 
-from chem_compute_core.authorization import (
-    evaluate_authorization_ticket_for_side_effect,
+from chem_compute_core._queue_authorization import (
+    AuthorizationTicketResolver,
+    LocalOperationAuthorization,
 )
-from chem_compute_core.contracts import GateStatus, RunnerQueueState, RunnerQueueStatus
+from chem_compute_core.contracts import RunnerQueueState, RunnerQueueStatus
 from chem_compute_core.runner_dispatcher import (
     EngineRunnerPort,
     RunnerCapabilities,
@@ -21,6 +22,11 @@ from chem_compute_core.runner_dispatcher import (
     RunnerDispatchFailure,
     RunnerDispatchReceipt,
     RunnerDispatchRequest,
+    RunnerSubmissionRejectedError,
+    _checked_submission_run_id,
+    _initial_runner_observation,
+    _submission_uncertain,
+    validate_runner_queue_status,
 )
 
 
@@ -31,18 +37,30 @@ class InMemoryRunnerDispatcher(RunnerDispatcherPort):
     and tracks their execution status.
     """
 
-    def __init__(self, *, skip_authorization: bool = True) -> None:
+    def __init__(
+        self,
+        *,
+        skip_authorization: bool = True,
+        authorization_ticket_resolver: AuthorizationTicketResolver | None = None,
+        target_environment: str = "development",
+    ) -> None:
         """Initialize in-memory runner dispatcher.
 
         Args:
             skip_authorization: If True, skip authorization validation (default for testing)
+            authorization_ticket_resolver: Trusted application lookup, never task JSON.
+            target_environment: Trusted operation scope matched to the current ticket.
         """
         self._runners: dict[str, EngineRunnerPort] = {}
         self._runner_heartbeats: dict[str, datetime] = {}
         self._unhealthy_runners: set[str] = set()
         self._dispatches: dict[str, tuple[str, str]] = {}  # run_id -> (task_id, engine_family)
         self._lock = threading.RLock()
-        self._skip_authorization = skip_authorization
+        self._authorization = LocalOperationAuthorization(
+            skip_authorization=skip_authorization,
+            authorization_ticket_resolver=authorization_ticket_resolver,
+            target_environment=target_environment,
+        )
 
     def register_runner(self, engine_family: str, runner: EngineRunnerPort) -> None:
         """Register an engine-specific runner.
@@ -83,38 +101,16 @@ class InMemoryRunnerDispatcher(RunnerDispatcherPort):
     ) -> RunnerDispatchReceipt | RunnerDispatchFailure:
         """Dispatch a task to the appropriate runner.
 
-        Validates authorization before dispatching (unless skip_authorization is True).
+        Revalidates runner.dispatch independently before capability checks and
+        immediately before submission. The resolver and runner are not one
+        transaction, and engine commands retain their own authorization gate.
+        Strict requests require explicit positive CPU and walltime budgets;
+        existing queue budget aliases are accepted without adding defaults.
         """
-        # Validate authorization ticket before dispatching
-        # Note: In production, request.authorization_ref (DomainRef) should be resolved
-        # to an actual AuthorizationTicketModel via a ticket store lookup.
-        # For testing, skip_authorization=True bypasses this check.
-        if not self._skip_authorization:
-            auth_evaluation = evaluate_authorization_ticket_for_side_effect(
-                ticket=None,  # TODO: Resolve request.authorization_ref to AuthorizationTicketModel
-                action="runner.dispatch",
-                target_environment="development",
-                operator="campaign_queue_orchestrator",
-                purpose=f"Dispatch task {request.task_id} for campaign {request.campaign_id}",
-                authoritative_refs=[
-                    request.campaign_id,
-                    request.task_id,
-                    request.authorization_ref.ref_id,
-                    request.decision_package_ref.ref_id,
-                ],
-                runner_profile_ref=request.runner_profile_ref,
-            )
-
-            if auth_evaluation.gate.status != GateStatus.PASS:
-                blockers = ", ".join(auth_evaluation.gate.blockers)
-                return RunnerDispatchFailure(
-                    task_id=request.task_id,
-                    engine_family=request.engine_family,
-                    runner_profile_ref=request.runner_profile_ref,
-                    failure_kind="authorization_denied",
-                    failure_message=f"Authorization denied: {blockers}",
-                    retryable=False,
-                )
+        authorized = self._authorized_dispatch_request(request)
+        if isinstance(authorized, RunnerDispatchFailure):
+            return authorized
+        request = authorized
 
         with self._lock:
             # Find runner for this engine family
@@ -174,6 +170,13 @@ class InMemoryRunnerDispatcher(RunnerDispatcherPort):
                     retryable=True,
                 )
 
+            # Capability queries may take time or observe revocation. Resolve
+            # again before submission and use the validated request snapshot.
+            authorized = self._authorized_dispatch_request(request)
+            if isinstance(authorized, RunnerDispatchFailure):
+                return authorized
+            request = authorized
+
             # Submit task to runner
             try:
                 run_id = runner.submit_task(
@@ -184,39 +187,52 @@ class InMemoryRunnerDispatcher(RunnerDispatcherPort):
                     resource_hints=request.resource_hints,
                 )
 
-                # Track dispatch
-                self._dispatches[run_id] = (request.task_id, request.engine_family)
-
-                # Get initial status
-                status = runner.get_status(run_id)
-
-                return RunnerDispatchReceipt(
-                    task_id=request.task_id,
-                    run_id=run_id,
-                    engine_family=request.engine_family,
-                    runner_profile_ref=request.runner_profile_ref,
-                    initial_state=status.state,
-                    dispatched_at=datetime.now(UTC),
-                )
-
-            except ValueError as e:
+            except RunnerSubmissionRejectedError:
                 return RunnerDispatchFailure(
                     task_id=request.task_id,
                     engine_family=request.engine_family,
                     runner_profile_ref=request.runner_profile_ref,
                     failure_kind="submission_rejected",
-                    failure_message=str(e),
+                    failure_message="Runner rejected the task before submission.",
                     retryable=False,
                 )
-            except Exception as e:
-                return RunnerDispatchFailure(
-                    task_id=request.task_id,
-                    engine_family=request.engine_family,
-                    runner_profile_ref=request.runner_profile_ref,
-                    failure_kind="unknown",
-                    failure_message=f"Dispatch failed: {e}",
-                    retryable=True,
-                )
+            except Exception:
+                return _submission_uncertain(request)
+
+            # A returned identifier is only usable when it cannot overwrite a
+            # previously tracked execution, including one from another engine.
+            try:
+                run_id = _checked_submission_run_id(run_id)
+                if run_id in self._dispatches:
+                    return _submission_uncertain(request)
+            except ValueError:
+                return _submission_uncertain(request)
+            self._dispatches[run_id] = (request.task_id, request.engine_family)
+            initial_state, metadata = _initial_runner_observation(runner, run_id)
+            return RunnerDispatchReceipt(
+                task_id=request.task_id,
+                run_id=run_id,
+                engine_family=request.engine_family,
+                runner_profile_ref=request.runner_profile_ref,
+                initial_state=initial_state,
+                dispatched_at=datetime.now(UTC),
+                runner_metadata=metadata,
+            )
+
+    def _authorized_dispatch_request(
+        self, request: RunnerDispatchRequest
+    ) -> RunnerDispatchRequest | RunnerDispatchFailure:
+        try:
+            return self._authorization.authorize(request, action="runner.dispatch")
+        except ValueError as exc:
+            return RunnerDispatchFailure(
+                task_id=request.task_id,
+                engine_family=request.engine_family,
+                runner_profile_ref=request.runner_profile_ref,
+                failure_kind="authorization_denied",
+                failure_message=str(exc),
+                retryable=False,
+            )
 
     def get_runner_status(
         self,
@@ -234,7 +250,7 @@ class InMemoryRunnerDispatcher(RunnerDispatcherPort):
             if runner is None:
                 raise ValueError(f"Runner for engine '{engine_family}' no longer available")
 
-            return runner.get_status(run_id)
+            return validate_runner_queue_status(runner.get_status(run_id), run_id=run_id)
 
     def cancel_run(
         self,
@@ -252,7 +268,7 @@ class InMemoryRunnerDispatcher(RunnerDispatcherPort):
             if runner is None:
                 raise ValueError(f"Runner for engine '{engine_family}' no longer available")
 
-            return runner.cancel(run_id)
+            return validate_runner_queue_status(runner.cancel(run_id), run_id=run_id)
 
     def get_capabilities(
         self,
@@ -326,10 +342,10 @@ class MockEngineRunner(EngineRunnerPort):
         """Submit a task for mock execution."""
         with self._lock:
             if runner_profile_ref not in self._supported_profiles:
-                raise ValueError(f"Profile '{runner_profile_ref}' not supported")
+                raise RunnerSubmissionRejectedError(f"Profile '{runner_profile_ref}' not supported")
 
             if len([s for s in self._runs.values() if not s.is_terminal]) >= self._max_concurrent:
-                raise ValueError("No available capacity")
+                raise RunnerSubmissionRejectedError("No available capacity")
 
             run_id = f"run.{self._engine_family}.{uuid.uuid4().hex[:8]}"
 

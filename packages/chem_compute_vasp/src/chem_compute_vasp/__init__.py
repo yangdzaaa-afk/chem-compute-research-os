@@ -18,6 +18,8 @@ from chem_compute_vasp.final_input_approval import (
     validate_vasp_submission_approval_v2,
 )
 from chem_compute_vasp.input_compile import (
+    VaspDailyInputRenderingReceipt,
+    VaspDailyInputRenderingRequest,
     VaspFinalInputMaterializationPreflight,
     VaspInputMaterializationAuthorizationPreview,
     VaspInputMaterializationReadiness,
@@ -34,7 +36,10 @@ from chem_compute_vasp.input_compile import (
     compile_vasp_input_preview,
     evaluate_vasp_input_materialization_readiness,
     preview_vasp_input_materialization_authorization,
+    render_daily_vasp_input_bundle,
     render_vasp_input_bundle,
+    restore_daily_vasp_input_bundle,
+    vasp_daily_input_receipt_sha256,
 )
 from chem_compute_vasp.materialization import (
     IMMUTABLE_VASP_STAGING_CONTRACT_VERSION,
@@ -326,6 +331,8 @@ __all__ = [
     "StructureReviewServiceError",
     "StructureSemanticRecord",
     "SupercellModelingRequest",
+    "VaspDailyInputRenderingReceipt",
+    "VaspDailyInputRenderingRequest",
     "VaspDualRenderBackend",
     "VaspDualRenderBackendError",
     "VaspDurableArtifactEvidence",
@@ -505,9 +512,11 @@ __all__ = [
     "preview_vasp_input_materialization_authorization",
     "qualify_vasp_neb_barrier",
     "rank_candidates",
+    "render_daily_vasp_input_bundle",
     "render_ovito_raw_vasp",
     "render_pyvista_raw_vasp",
     "render_vasp_input_bundle",
+    "restore_daily_vasp_input_bundle",
     "run_genetic_search",
     "serialize_genetic_search_session",
     "snapshot_to_vasp_structure_inputs",
@@ -517,6 +526,7 @@ __all__ = [
     "validate_rgba_panel",
     "validate_vasp_final_input_approval",
     "validate_vasp_submission_approval_v2",
+    "vasp_daily_input_receipt_sha256",
 ]
 __version__ = "0.1.0"
 

@@ -1,0 +1,35 @@
+profile_id: method.ml.known-label-exclusion
+version: "1"
+engine_family: ml
+task_type: candidate_selection
+intended_use: Opt-in exclusion of candidate CSV keys already present in the validated frozen labeled dataset.
+owner: chem_compute_ml
+reviewer: Explicit caller policy selection; no scientific calibration or automatic approval.
+input_assumptions:
+  - Frozen dataset and entire candidate pool/predictions are revalidated before exclusion.
+  - Caller explicitly supplies dataset-column to candidate-column mapping; all pairs form one composite key.
+  - Keys include the conditions needed to distinguish desired labels, such as potential or pH when applicable.
+software_versions:
+  - chem-compute-ml current-source; record tested HEAD and dirty file hashes
+parameters:
+  request: optional known_label_exclusion; no exclusion when absent
+  strategy: exact_csv_key
+  equality: Exact nonempty trimmed CSV string tuple in sorted dataset-column order.
+  normalization: None; numeric formatting, units, list order and structural equivalence are not inferred.
+  scope: All rows in every frozen split, including train, validation and test; target values are not compared.
+  forbidden_keys: Dataset target or split columns; candidate columns outside declared identity/features.
+  max_match_references: Explicit positive integer no greater than 1000000; fail rather than truncate matches.
+  result: Keep full imported scores; benchmark_payload exposes only eligible scores, with exclusions bound in receipt v2.
+convergence:
+  required: Valid original data/model/prediction/evaluation bindings, explicit keys/policy/sources and read budgets.
+  replay: Reread sources and rederive all matching row hashes and exclusions; reject drift even after outer rehash.
+  empty_eligible_pool: Existing ranking gate blocks proposals; never fall back to known candidates.
+validator_gate_ids:
+  - ml.active_learning_bridge.<request_id>
+citation_refs:
+  - https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.merge.html
+known_limitations:
+  - Exact keys do not prove scientific, geometric, numerical or unit equivalence.
+  - Omitting conditions from keys may exclude a desired different-condition label; keys remain an explicit caller decision.
+  - This policy does not choose or repair keys, calibrate uncertainty, recompute acquisition scores or authenticate model execution.
+  - Source authenticity, cross-source atomicity, scientific qualification and production promotion remain unverified.

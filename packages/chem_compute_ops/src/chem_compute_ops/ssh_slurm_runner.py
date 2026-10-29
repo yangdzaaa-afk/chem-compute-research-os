@@ -41,6 +41,12 @@ from chem_compute_core.contracts import (
 )
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from chem_compute_ops.remote_artifact_manifest import (
+    artifact_manifest_command,
+    parse_artifact_manifest,
+    validate_manifest_request,
+)
+
 SSH_SLURM_TRANSPORT_PROFILE_VERSION = "chem_compute_ops.ssh_slurm_transport_profile.v1"
 _REQUIRED_LIFECYCLE_COMMANDS = frozenset(
     {"sbatch", "squeue", "sacct", "tail", "sha256sum", "scancel"}
@@ -557,7 +563,8 @@ class SshSlurmRunner(RunnerPort):
     ) -> RunnerArtifactCollectionResult:
         record = self._require_record(request.run_handle)
         expected_files = request.collection_package.expected_required_files
-        command = ["sha256sum", *expected_files]
+        max_bytes = request.collection_package.max_transfer_bytes
+        command = artifact_manifest_command(expected_files, max_bytes)
         decision = self._authorization_decision(
             authorization=request.authorization,
             action="run.collect",
@@ -578,11 +585,13 @@ class SshSlurmRunner(RunnerPort):
                 failure=decision.failure,
                 authorization_receipt_ref=decision.receipt_ref,
             )
-        if not expected_files or any(not _is_filename(name) for name in expected_files):
+        try:
+            validate_manifest_request(expected_files, max_bytes)
+        except ValueError:
             failure = _failure(
                 run_id=record.handle.run_id,
                 kind=RunnerFailureKind.COLLECTION_FAILED,
-                message="SSH/Slurm collection requires safe declared filenames.",
+                message="SSH/Slurm collection requires unique safe filenames and a byte budget.",
                 retryable=False,
             )
             return RunnerArtifactCollectionResult(
@@ -624,30 +633,20 @@ class SshSlurmRunner(RunnerPort):
                 authorization_receipt_ref=decision.receipt_ref,
             )
 
-        checksums = _parse_checksums(result.stdout)
-        artifacts = [
-            ArtifactReceipt(
-                artifact_id=f"artifact.{record.handle.run_id}.{filename}",
-                uri=f"ssh://{self.target}{record.remote_workdir / filename}",
-                sha256=checksums[filename],
-                byte_size=0,
-                media_type="application/octet-stream",
-                role=request.collection_package.artifact_role_plan.get(filename, ArtifactRole.LOG),
-                producing_run_id=record.handle.run_id,
+        try:
+            manifest = parse_artifact_manifest(
+                result.stdout, filenames=expected_files, max_bytes=max_bytes
             )
-            for filename in expected_files
-            if filename in checksums
-        ]
-        if len(artifacts) != len(expected_files):
+        except ValueError:
             failure = _failure(
                 run_id=record.handle.run_id,
                 kind=RunnerFailureKind.COLLECTION_FAILED,
-                message="SSH/Slurm checksum output did not cover every declared artifact.",
+                message="SSH/Slurm artifact manifest is invalid, incomplete or exceeds its budget.",
                 retryable=True,
             )
             return RunnerArtifactCollectionResult(
                 request_id=request.request_id,
-                artifact_bundle=ArtifactBundle(run_id=record.handle.run_id, artifacts=artifacts),
+                artifact_bundle=ArtifactBundle(run_id=record.handle.run_id),
                 queue_status=_queue_status(
                     record.handle.run_id,
                     RunnerQueueState.FAILED,
@@ -657,6 +656,18 @@ class SshSlurmRunner(RunnerPort):
                 failure=failure,
                 authorization_receipt_ref=decision.receipt_ref,
             )
+        artifacts = [
+            ArtifactReceipt(
+                artifact_id=f"artifact.{record.handle.run_id}.{filename}",
+                uri=f"ssh://{self.target}{record.remote_workdir / filename}",
+                sha256=manifest[filename][0],
+                byte_size=manifest[filename][1],
+                media_type="application/octet-stream",
+                role=request.collection_package.artifact_role_plan.get(filename, ArtifactRole.LOG),
+                producing_run_id=record.handle.run_id,
+            )
+            for filename in expected_files
+        ]
         return RunnerArtifactCollectionResult(
             request_id=request.request_id,
             artifact_bundle=ArtifactBundle(run_id=record.handle.run_id, artifacts=artifacts),
@@ -1036,20 +1047,6 @@ def _log_filename(handle: RunHandle, stream: str) -> str:
     job_id = handle.external_id or "unknown"
     suffix = "err" if stream == "stderr" else "out"
     return f"slurm-{job_id}.{suffix}"
-
-
-def _is_filename(value: str) -> bool:
-    path = PurePosixPath(value)
-    return bool(value) and path.name == value and value not in {".", ".."}
-
-
-def _parse_checksums(stdout: str) -> dict[str, str]:
-    checksums: dict[str, str] = {}
-    for line in stdout.splitlines():
-        match = re.fullmatch(r"([0-9a-fA-F]{64})\s+\*?(.+)", line.strip())
-        if match and _is_filename(match.group(2)):
-            checksums[match.group(2)] = match.group(1).lower()
-    return checksums
 
 
 def _command_is_authorized(command: list[str], allowed_commands: list[str]) -> bool:

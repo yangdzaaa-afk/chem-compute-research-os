@@ -1,0 +1,39 @@
+# Summary-evidence engineering policy, not a scientific calibration certificate.
+profile_id: method.ml.external-calibration
+version: "2"
+engine_family: ml
+software_versions:
+  - chem-compute-ml current-source (record tested HEAD and dirty hashes)
+parameters:
+  evidence_contract: chem_compute_ml.external_calibration.v1
+  applicability: explicit prediction_kind and matching calibration kind; never infer from metric_name
+  classification_ece:
+    prediction_kind: classification_probability
+    error: supplied expected_calibration_error in [0, 1]
+    legacy_api_threshold_default: 0.1
+    method_requirement: explicit method_profile_ref and protocol_ref describing ECE definition/binning
+  regression_interval_coverage:
+    prediction_kind: regression
+    empirical_coverage: covered_count / sample_count
+    error: abs(empirical_coverage - nominal_coverage)
+    nominal_level: explicit value strictly between 0 and 1
+    limit: explicit max_absolute_coverage_error in [0, 1]; no default
+    interpretation: absolute marginal coverage gap at one supplied level; overcoverage also compared
+  blocked_when: missing/invalid/inapplicable/conflicting summaries, duplicate metrics or error > limit
+  equality: error == limit passes the scalar comparison
+  sample_count_limit: 9007199254740991  # exact integer representation in recorded float quantities
+convergence:
+  required: nonempty metrics; explicit source/method/protocol/artifact refs; finite native numbers
+  binding: evidence dataset_id/split_name/full sample_count must match the external dataset and metric
+  replay: reconstruct calibration gate from evidence and saved classification threshold; reject legacy/drift
+validator_gate_ids:
+  - ml.external_evaluation.calibration.v2
+citation_refs:
+  - https://scikit-learn.org/stable/modules/calibration.html
+  - https://mapie.readthedocs.io/en/v1.2.1/generated/mapie.metrics.regression.regression_coverage_score.html
+known_limitations:
+  - The preserved classification threshold is a compatibility value, not a calibrated target.
+  - Counts and ECE summaries are supplied evidence; no row-level interval or probability artifact is parsed here.
+  - A passing comparison does not prove sample independence, statistical sufficiency, conditional coverage or interval sharpness.
+  - Method/source references are bound declarations, not issuer authentication or an independent calibration execution.
+  - Candidate uncertainty remains uncalibrated; this does not authorize ranking promotion, science or production release.

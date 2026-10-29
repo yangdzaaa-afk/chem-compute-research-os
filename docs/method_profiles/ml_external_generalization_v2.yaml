@@ -1,0 +1,32 @@
+# Versioned engineering comparison policy; never a system-specific scientific calibration.
+profile_id: method.ml.external-generalization
+version: "2"
+engine_family: ml
+software_versions:
+  - chem-compute-ml current-source (record the tested commit and dirty hashes)
+parameters:
+  directions: [higher_is_better, lower_is_better]
+  direction_source: baseline_comparison.direction (required for every metric)
+  baseline_source: baseline_comparison.internal_validation_value
+  external_source: observed_value
+  higher_is_better_relative_drop: (internal - external) / abs(internal)
+  lower_is_better_relative_drop: (external - internal) / abs(internal)
+  legacy_api_threshold_default: 0.15
+  threshold_requirement: finite nonnegative value; record actual value in gate.metrics
+  warning_fraction: 0.7
+  blocked_when: relative_drop > max_performance_drop
+  warning_when: relative_drop > max_performance_drop * warning_fraction
+convergence:
+  required: nonempty comparisons; distinct metric IDs; explicit directions; finite native numbers
+  zero_baseline: blocked; relative degradation is undefined, use a separate absolute-error policy
+  overflow: blocked; do not clip, saturate or substitute zero
+validator_gate_ids:
+  - ml.external_evaluation.generalization.v2
+citation_refs:
+  - https://scikit-learn.org/stable/modules/model_evaluation.html
+known_limitations:
+  - Existing thresholds are preserved compatibility values, not calibrated for an alloy or target.
+  - Signed nonzero baselines use absolute magnitude as denominator; the declared direction is mandatory.
+  - Passing compares supplied scalar evidence only; it does not prove model generalization or independent execution.
+  - Calibration, distribution and contamination evidence have independent checks and limitations.
+  - Historical packages must be explicitly rebuilt; their prior gate statuses are not current v2 evidence.

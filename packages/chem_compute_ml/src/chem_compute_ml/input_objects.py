@@ -11,13 +11,14 @@ from chem_compute_core.contracts import (
     ScientificDecisionConsumption,
     ScientificDecisionContext,
 )
+from chem_compute_core.execution_mode import ExecutionMode
 from chem_compute_core.input_manifest import (
     compiled_input_file_binding,
     issue_decision_bound_input_manifest,
 )
 from pydantic import BaseModel, Field, model_validator
 
-from chem_compute_ml.dataset_ops import DatasetSnapshot
+from chem_compute_ml.dataset_ops import DatasetSnapshot, validate_frozen_dataset_snapshot
 from chem_compute_ml.task_families import (
     FORBIDDEN_OUTPUTS,
     FORBIDDEN_SIDE_EFFECTS,
@@ -26,20 +27,22 @@ from chem_compute_ml.task_families import (
     MlTaskFamily,
     normalize_ml_task_family,
     require_non_empty,
+    require_non_empty_list,
 )
 
 
 class MlInputObjectPreviewRequest(BaseModel):
     request_id: str
-    research_decision_package_ref: str
-    research_question_ref: str
-    task_graph_ref: str
+    execution_mode: ExecutionMode = ExecutionMode.CONTROLLED
+    research_decision_package_ref: str | None = None
+    research_question_ref: str | None = None
+    task_graph_ref: str | None = None
     task_family_decision: str
-    canonical_object_ref: DomainRef
-    coordinate_set_ref: DomainRef
-    method_decision_ref: str
-    modeling_decision_ref: str
-    parameter_decision_set_refs: list[str] = Field(min_length=1)
+    canonical_object_ref: DomainRef | None = None
+    coordinate_set_ref: DomainRef | None = None
+    method_decision_ref: str | None = None
+    modeling_decision_ref: str | None = None
+    parameter_decision_set_refs: list[str] = Field(default_factory=list)
     method_profile_ref: str
     method_profile_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     dataset_snapshot: DatasetSnapshot
@@ -48,32 +51,37 @@ class MlInputObjectPreviewRequest(BaseModel):
     split_spec: dict[str, Any] = Field(min_length=1)
     benchmark_suite_ref: str
     source_refs: list[str] = Field(default_factory=list)
-    decision_context: ScientificDecisionContext
+    decision_context: ScientificDecisionContext | None = None
 
     @model_validator(mode="after")
     def validate_request(self) -> MlInputObjectPreviewRequest:
+        if self.execution_mode is ExecutionMode.CONTROLLED and self.decision_context is None:
+            raise MlQualificationBoundaryError(
+                "controlled ML preparation requires decision_context"
+            )
+        _validate_mode_bindings(self)
+        validate_frozen_dataset_snapshot(self.dataset_snapshot)
         require_non_empty(self.request_id, "request_id")
-        require_non_empty(
-            self.research_decision_package_ref,
-            "research_decision_package_ref",
-        )
-        require_non_empty(self.research_question_ref, "research_question_ref")
-        require_non_empty(self.task_graph_ref, "task_graph_ref")
         require_non_empty(self.task_family_decision, "task_family_decision")
-        require_non_empty(self.method_decision_ref, "method_decision_ref")
         require_non_empty(self.method_profile_ref, "method_profile_ref")
-        if self.canonical_object_ref.ref_type not in {
+        if self.canonical_object_ref is not None and self.canonical_object_ref.ref_type not in {
             "canonical_structure",
             "canonical_molecule",
         }:
             raise MlQualificationBoundaryError("ML input preview requires a canonical object ref")
-        if self.coordinate_set_ref.ref_type != "coordinate_set":
+        if (
+            self.coordinate_set_ref is not None
+            and self.coordinate_set_ref.ref_type != "coordinate_set"
+        ):
             raise MlQualificationBoundaryError("ML input preview requires a coordinate-set ref")
         require_non_empty(self.benchmark_suite_ref, "benchmark_suite_ref")
         if self.dataset_snapshot.row_count <= 0:
             raise MlQualificationBoundaryError(
                 "ML input preview requires a non-empty dataset snapshot"
             )
+        _validate_frozen_input_specs(self)
+        if self.decision_context is None:
+            return self
         self.decision_context.validate_engine_bindings(
             research_decision_package_ref=self.research_decision_package_ref,
             task_graph_ref=self.task_graph_ref,
@@ -94,13 +102,14 @@ class MlInputObjectPreviewRequest(BaseModel):
 class MlInputObjectPreview(BaseModel):
     preview_id: str
     request_id: str
-    research_decision_package_ref: str
-    research_question_ref: str
-    task_graph_ref: str
+    execution_mode: ExecutionMode = ExecutionMode.CONTROLLED
+    research_decision_package_ref: str | None = None
+    research_question_ref: str | None = None
+    task_graph_ref: str | None = None
     task_family: str
-    canonical_object_ref: DomainRef
-    coordinate_set_ref: DomainRef
-    method_decision_ref: str
+    canonical_object_ref: DomainRef | None = None
+    coordinate_set_ref: DomainRef | None = None
+    method_decision_ref: str | None = None
     modeling_decision_ref: str | None = None
     parameter_decision_set_refs: list[str] = Field(default_factory=list)
     method_profile_ref: str
@@ -134,9 +143,9 @@ class MlInputObjectPreview(BaseModel):
 
     @model_validator(mode="after")
     def enforce_input_boundary(self) -> MlInputObjectPreview:
+        _validate_mode_bindings(self)
         require_non_empty(self.preview_id, "preview_id")
         require_non_empty(self.request_id, "request_id")
-        require_non_empty(self.method_decision_ref, "method_decision_ref")
         require_non_empty(self.method_profile_ref, "method_profile_ref")
         if self.method_profile_engine_family != EngineFamily.ML:
             raise MlQualificationBoundaryError("ML input preview requires an ML method profile")
@@ -183,25 +192,28 @@ class MlInputObjectPreview(BaseModel):
 def prepare_ml_input_object_preview(
     request: MlInputObjectPreviewRequest,
 ) -> MlInputObjectPreview:
+    request = MlInputObjectPreviewRequest.model_validate(request.model_dump())
     blockers = _input_blockers(request)
     preview_id = f"{request.request_id}.preview"
     decision_bound_input_manifest = None
-    compiled_payload = _compiled_input_bytes(request)
-    decision_bound_input_manifest = issue_decision_bound_input_manifest(
-        engine_family=EngineFamily.ML,
-        candidate_ref=preview_id,
-        decision_context=request.decision_context,
-        files=(
-            compiled_input_file_binding(
-                relative_path="ml-input-preview.json",
-                role="ml_compiled_input_object",
-                content=compiled_payload,
+    if request.execution_mode is ExecutionMode.CONTROLLED:
+        compiled_payload = _compiled_input_bytes(request)
+        decision_bound_input_manifest = issue_decision_bound_input_manifest(
+            engine_family=EngineFamily.ML,
+            candidate_ref=preview_id,
+            decision_context=request.decision_context,
+            files=(
+                compiled_input_file_binding(
+                    relative_path="ml-input-preview.json",
+                    role="ml_compiled_input_object",
+                    content=compiled_payload,
+                ),
             ),
-        ),
-    )
+        )
     return MlInputObjectPreview(
         preview_id=preview_id,
         request_id=request.request_id,
+        execution_mode=request.execution_mode,
         research_decision_package_ref=request.research_decision_package_ref,
         research_question_ref=request.research_question_ref,
         task_graph_ref=request.task_graph_ref,
@@ -219,7 +231,11 @@ def prepare_ml_input_object_preview(
         feature_spec=dict(request.feature_spec),
         split_spec=dict(request.split_spec),
         benchmark_suite_ref=request.benchmark_suite_ref,
-        planned_input_roles=_planned_input_roles(),
+        planned_input_roles=[
+            role
+            for role in _planned_input_roles()
+            if role != "research_question" or request.research_question_ref is not None
+        ],
         blockers=blockers,
         next_actions=_next_actions(blockers),
         dataset_validated=not blockers,
@@ -230,6 +246,8 @@ def prepare_ml_input_object_preview(
 
 
 def _compiled_input_bytes(request: MlInputObjectPreviewRequest) -> bytes:
+    if request.execution_mode is not ExecutionMode.CONTROLLED or request.decision_context is None:
+        raise MlQualificationBoundaryError("compiled decision-bound inputs require controlled mode")
     return json.dumps(
         {
             "research_question_ref": request.research_question_ref,
@@ -254,6 +272,8 @@ def _compiled_input_bytes(request: MlInputObjectPreviewRequest) -> bytes:
 def decision_bound_manifest_for_preview(
     preview: MlInputObjectPreview,
 ) -> DecisionBoundInputManifest:
+    if preview.execution_mode is not ExecutionMode.CONTROLLED:
+        raise MlQualificationBoundaryError("decision-bound manifest requires controlled ML preview")
     manifest = preview.decision_bound_input_manifest
     if manifest is None:
         raise MlQualificationBoundaryError("ML decision-bound input manifest is required")
@@ -268,6 +288,7 @@ def decision_bound_manifest_for_preview(
                 content=_compiled_input_bytes(
                     MlInputObjectPreviewRequest(
                         request_id=preview.request_id,
+                        execution_mode=preview.execution_mode,
                         research_decision_package_ref=preview.research_decision_package_ref,
                         research_question_ref=preview.research_question_ref,
                         task_graph_ref=preview.task_graph_ref,
@@ -335,26 +356,7 @@ def _validate_authoritative_ml_inputs(
             "ML ml_data_model does not match the frozen dataset, feature recipe, and split strategy"
         )
 
-    expected_split_spec = {
-        "strategy": snapshot.split_strategy.strategy,
-        "split_column": snapshot.split_strategy.split_column,
-        "method_profile_ref": snapshot.split_strategy.method_profile_ref,
-        "seed": snapshot.split_strategy.seed,
-        "split_refs": snapshot.split_ref_map,
-    }
-    if request.split_spec != expected_split_spec:
-        raise MlQualificationBoundaryError(
-            "ML split_spec does not match the frozen dataset snapshot"
-        )
-    if request.target_spec.get("column") != snapshot.feature_recipe.target_column:
-        raise MlQualificationBoundaryError(
-            "ML target_spec does not match the frozen feature recipe"
-        )
-    if tuple(request.feature_spec.get("columns", ())) != snapshot.feature_recipe.feature_columns:
-        raise MlQualificationBoundaryError(
-            "ML feature_spec does not match the frozen feature recipe"
-        )
-
+    expected_split_spec = snapshot.split_spec
     values = consumption.parameter_values_for_engine(EngineFamily.ML)
     expected_parameters = {
         "parameter.ml.dataset": {
@@ -376,6 +378,51 @@ def _validate_authoritative_ml_inputs(
             raise MlQualificationBoundaryError(
                 f"ML authoritative {key} parameter does not match the compiled input"
             )
+
+
+def _validate_mode_bindings(value: MlInputObjectPreviewRequest | MlInputObjectPreview) -> None:
+    decision_fields = (
+        "research_decision_package_ref",
+        "task_graph_ref",
+        "method_decision_ref",
+        "modeling_decision_ref",
+    )
+    if value.execution_mode is ExecutionMode.CONTROLLED:
+        for field in decision_fields:
+            require_non_empty(getattr(value, field), f"controlled {field}")
+        require_non_empty(value.research_question_ref, "controlled research_question_ref")
+        require_non_empty_list(
+            value.parameter_decision_set_refs, "controlled parameter_decision_set_refs"
+        )
+        if value.canonical_object_ref is None or value.coordinate_set_ref is None:
+            raise MlQualificationBoundaryError(
+                "controlled ML preparation requires canonical and coordinate refs"
+            )
+    elif (
+        any(getattr(value, field) is not None for field in decision_fields)
+        or value.parameter_decision_set_refs
+        or getattr(value, "decision_context", None) is not None
+        or getattr(value, "decision_bound_input_manifest", None) is not None
+    ):
+        raise MlQualificationBoundaryError(
+            "daily ML preview cannot carry controlled decision bindings"
+        )
+
+
+def _validate_frozen_input_specs(request: MlInputObjectPreviewRequest) -> None:
+    snapshot = request.dataset_snapshot
+    if request.split_spec != snapshot.split_spec:
+        raise MlQualificationBoundaryError(
+            "ML split_spec does not match the frozen dataset snapshot"
+        )
+    if request.target_spec.get("column") != snapshot.feature_recipe.target_column:
+        raise MlQualificationBoundaryError(
+            "ML target_spec does not match the frozen feature recipe"
+        )
+    if tuple(request.feature_spec.get("columns", ())) != snapshot.feature_recipe.feature_columns:
+        raise MlQualificationBoundaryError(
+            "ML feature_spec does not match the frozen feature recipe"
+        )
 
 
 def _planned_input_roles() -> list[str]:

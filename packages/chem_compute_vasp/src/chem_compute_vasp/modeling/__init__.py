@@ -10,6 +10,16 @@ from chem_compute_vasp.modeling.adsorption import (
     enumerate_adsorption_sites,
     place_adsorbate_candidate,
 )
+from chem_compute_vasp.modeling.collected_energy import (
+    VaspCollectedEnergyReceipt,
+    VaspCollectedEnergyRequest,
+    VaspCollectedEnergySource,
+    VaspCollectedInputBinding,
+    bind_vasp_collected_energy_state,
+    derive_collected_electrochemical_reaction_label,
+    validate_vasp_collected_energy_receipt,
+    vasp_collected_energy_review_ref,
+)
 from chem_compute_vasp.modeling.common import LocalModelCandidate, ModelingRequestBase
 from chem_compute_vasp.modeling.defects import DefectModelingRequest, enumerate_defect_candidates
 from chem_compute_vasp.modeling.elastic import (
@@ -18,6 +28,13 @@ from chem_compute_vasp.modeling.elastic import (
     ElasticStrainRequest,
     analyze_elastic_stress_strain,
     build_elastic_strain_candidates,
+)
+from chem_compute_vasp.modeling.electrochemistry import (
+    ElectrochemicalCorrection,
+    ElectrochemicalReactionLabel,
+    ElectrochemicalReactionRequest,
+    QualifiedEnergyState,
+    derive_electrochemical_reaction_label,
 )
 from chem_compute_vasp.modeling.formation_energy import (
     DefectFormationEnergyRequest,
@@ -92,6 +109,9 @@ __all__ = [
     "ElasticAnalysisRequest",
     "ElasticAnalysisResult",
     "ElasticStrainRequest",
+    "ElectrochemicalCorrection",
+    "ElectrochemicalReactionLabel",
+    "ElectrochemicalReactionRequest",
     "GeneticCandidateRecord",
     "GeneticSearchRequest",
     "GeneticSearchSession",
@@ -107,13 +127,19 @@ __all__ = [
     "PhononDisplacementRequest",
     "PreoptimizationRecord",
     "PreoptimizationRequest",
+    "QualifiedEnergyState",
     "RemoteMLIPRelaxationSummary",
     "SlabModelingRequest",
     "SupercellModelingRequest",
+    "VaspCollectedEnergyReceipt",
+    "VaspCollectedEnergyRequest",
+    "VaspCollectedEnergySource",
+    "VaspCollectedInputBinding",
     "VaspReevaluationHandoff",
     "VaspStructureInputs",
     "analyze_elastic_stress_strain",
     "analyze_phonon_force_set",
+    "bind_vasp_collected_energy_state",
     "build_elastic_strain_candidates",
     "build_phonon_displacements",
     "build_remote_mlip_preoptimization_record",
@@ -122,6 +148,8 @@ __all__ = [
     "build_vasp_reevaluation_handoff",
     "build_vasp_reevaluation_rendering_request",
     "calculate_defect_formation_energy",
+    "derive_collected_electrochemical_reaction_label",
+    "derive_electrochemical_reaction_label",
     "deserialize_genetic_search_session",
     "enumerate_adsorbate_candidates",
     "enumerate_adsorption_sites",
@@ -139,4 +167,6 @@ __all__ = [
     "run_genetic_search",
     "serialize_genetic_search_session",
     "snapshot_to_vasp_structure_inputs",
+    "validate_vasp_collected_energy_receipt",
+    "vasp_collected_energy_review_ref",
 ]

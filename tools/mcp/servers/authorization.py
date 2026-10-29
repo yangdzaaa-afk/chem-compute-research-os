@@ -1231,15 +1231,24 @@ def resolve_project_root(configured_value: str | None = None) -> Path:
         raise AuthorizationTicketRootPolicyError("project_root_missing") from error
     if not resolved.is_dir():
         raise AuthorizationTicketRootPolicyError("project_root_invalid")
+    assert_outside_runtime_roots(resolved)
+    if path_is_reparse_point(resolved):
+        raise AuthorizationTicketRootPolicyError("project_root_reparse_forbidden")
+    return resolved
+
+
+def assert_outside_runtime_roots(path: Path) -> None:
+    """Apply the existing source/install exclusions to a specific local target.
+
+    Project/evidence roots may be ancestors of a runtime tree. Check each
+    concrete target as well, including paths that do not yet exist.
+    """
     forbidden_roots = [PROJECT_ROOT, Path(__file__).resolve().parents[3]]
     for name in ("CHEM_COMPUTE_REPO_ROOT", "CHEM_COMPUTE_INSTALL_ROOT"):
         if value := optional_string(os.environ.get(name)):
             forbidden_roots.append(Path(value).expanduser().resolve())
-    if any(resolved.is_relative_to(root.resolve()) for root in forbidden_roots):
+    if any(path.resolve().is_relative_to(root.resolve()) for root in forbidden_roots):
         raise AuthorizationTicketRootPolicyError("project_root_not_configured")
-    if path_is_reparse_point(resolved):
-        raise AuthorizationTicketRootPolicyError("project_root_reparse_forbidden")
-    return resolved
 
 
 def compute_run_registry_path(ticket_root: Path) -> Path:

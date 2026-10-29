@@ -49,6 +49,24 @@ The checked-in persisted-manifest schema is `schemas/artifact_store_manifest.sch
 
 Reads require the expected content and manifest hashes from a prior receipt. Missing pairs raise `ArtifactStoreNotFoundError`; content, manifest, profile, path, or metadata mismatches raise `ArtifactStoreIntegrityError`. S3/MinIO, shared database writes, retention/deletion, durable provenance graphs, and evidence-package persistence remain separately gated.
 
+### Local file URI behavior revision / TASK-0405
+
+The v1 fields and manifest schema remain unchanged. New local object and manifest
+references use `Path.as_uri()` so literal percent characters, spaces, Unicode,
+`#` and `?` in supported filesystem names round-trip through the existing core
+decoder. The profile builder's existing literal local-root convention is not
+migrated by this revision.
+
+Hash-pinned reads and authorized idempotent retries also accept the exact
+historical `file://` plus literal-path spelling for the same located object.
+No other equivalent URI spelling is inferred. The original object URI, manifest
+bytes/hash, artifact ID and provenance are retained; the returned manifest
+location uses the new encoded spelling. Neither a read nor a retry rewrites an
+existing manifest. A historical ambiguous URI can still be unusable for generic
+URI consumers; accepting its hash-pinned store read is not an automatic repair
+or migration of that reference. New URI spelling does not relax authorization,
+profile, namespace, expected hash, size, metadata or immutability checks.
+
 ## Execution checklist
 
 | Action | Completion standard | Verification | Status |

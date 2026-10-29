@@ -88,6 +88,9 @@ claim_app = typer.Typer(help="Claim commands")
 campaign_app = typer.Typer(help="Campaign commands")
 ops_app = typer.Typer(help="Ops commands")
 validate_app = typer.Typer(help="Validation commands")
+worker_app = typer.Typer(
+    help="Explicit in-process engine workloads; caller supplies isolation and hard resource limits."
+)
 app.add_typer(dev_app, name="dev")
 app.add_typer(plugin_app, name="plugin")
 app.add_typer(mission_app, name="mission")
@@ -99,6 +102,105 @@ app.add_typer(claim_app, name="claim")
 app.add_typer(campaign_app, name="campaign")
 app.add_typer(ops_app, name="ops")
 app.add_typer(validate_app, name="validate")
+app.add_typer(worker_app, name="worker")
+
+
+def _read_worker_payload(path: Path, limit: int) -> bytes:
+    if not path.is_file() or path.stat().st_size > limit:
+        raise ValueError("worker_request_or_authorization_size_limit")
+    with path.open("rb") as handle:
+        content = handle.read(limit + 1)
+    if len(content) > limit:
+        raise ValueError("worker_request_or_authorization_size_limit")
+    return content
+
+
+@worker_app.command("inspect")
+def worker_inspect(request_file: Annotated[Path, typer.Option("--request-file")]) -> None:
+    """Show the exact logical authorization scope without loading sources or models."""
+    from chem_compute_core.engine_worker import (
+        WorkerExecutionRequest,
+        worker_command_descriptor,
+        worker_request_sha256,
+        worker_requested_resources,
+    )
+
+    try:
+        request = WorkerExecutionRequest.model_validate_json(
+            _read_worker_payload(request_file, 2_000_000)
+        )
+    except (ValueError, OSError):
+        typer.echo(json.dumps({"status": "invalid_worker_request"}))
+        raise typer.Exit(1) from None
+    typer.echo(
+        json.dumps(
+            {
+                "request_sha256": worker_request_sha256(request),
+                "command_descriptor": worker_command_descriptor(request),
+                "action": "run.execute",
+                "target_environment": "local",
+                "runner_profile_id": request.runner_profile_id,
+                "requested_resources": worker_requested_resources(request),
+                "execution_preflight_performed": False,
+                "model_executed": False,
+                "resource_isolation_required": True,
+            }
+        )
+    )
+
+
+@worker_app.command("execute")
+def worker_execute(
+    request_file: Annotated[Path, typer.Option("--request-file")],
+    authorization_file: Annotated[Path, typer.Option("--authorization-file")],
+) -> None:
+    """Execute one explicitly authorized workload; never retry an existing attempt."""
+    from chem_compute_core.engine_worker import (
+        EngineWorkerServices,
+        WorkerExecutionRequest,
+        execute_engine_workload,
+    )
+    from chem_compute_ops.worker_artifact_reader import LocalWorkerArtifactReader
+
+    try:
+        request = WorkerExecutionRequest.model_validate_json(
+            _read_worker_payload(request_file, 2_000_000)
+        )
+        ticket = AuthorizationTicketModel.model_validate_json(
+            _read_worker_payload(authorization_file, 1_000_000)
+        )
+        bundle = execute_engine_workload(
+            request,
+            ticket=ticket,
+            registry=build_builtin_plugin_registry(),
+            services=EngineWorkerServices(
+                artifact_store_factory=lambda profile: LocalWorkerArtifactReader(
+                    profile, project_root=request.project_root
+                )
+            ),
+        )
+    except Exception as exc:
+        # Source paths and backend diagnostics belong in preserved local
+        # records; stdout remains a stable machine-readable failure signal.
+        reason = str(exc).split(":", 1)[0]
+        blocker = (
+            reason
+            if reason.startswith(("worker_", "ml_worker_"))
+            and all(c.islower() or c == "_" for c in reason)
+            else "worker_execution_incomplete"
+        )
+        typer.echo(
+            json.dumps(
+                {
+                    "status": "incomplete",
+                    "automatic_retry": False,
+                    "error_type": type(exc).__name__,
+                    "blocker": blocker,
+                }
+            )
+        )
+        raise typer.Exit(1) from None
+    typer.echo(bundle.model_dump_json())
 
 
 @app.command()

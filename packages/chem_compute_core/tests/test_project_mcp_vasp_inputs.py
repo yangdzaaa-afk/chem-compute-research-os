@@ -1461,6 +1461,7 @@ def test_vasp_input_bundle_compile_emits_submit_handoff_summary(tmp_path: Path) 
             process,
             "vasp_input_bundle_compile",
             {
+                "project_root": str(tmp_path),
                 "workdir": str(workdir),
                 "task_family": "static",
                 "poscar_path": str(source / "POSCAR"),

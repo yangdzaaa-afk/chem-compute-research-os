@@ -1,4 +1,541 @@
 # Test Evidence
+
+## TEST-1013 / TASK-0342—TASK-0411 合并提交收尾 / 2026-10-30
+
+- 当前主解释器/Users/yangz/Python/environments/main-py312/bin/python运行tools/run_focused_tests.py，显式--python、仓库外--pytest-target /Users/yangz/Python/validation/pytest-target及--no-install。78项路径选择器为ML全包、当前改动的其他包专项及直接相关原queue/dispatch/store/router回归；-m 'not integration and not real_compute'。精确选择器/命令、日志/XML/cache/tmp、原268文件备份/摘要及差异均在/Users/yangz/Python/validation/chem-development-20261029/commit-closeout-20261030。
+- 合并验收4324 passed、0失败/错误/跳过，XML耗时692.827s（终端692.90s），98项第三方ASE/NumPy及spglib弃用警告保留在日志；不运行全core/无关安装器或真实服务，0373两份历史真实日志缺失仍未解决，本轮未选择这两项，不以通过覆盖缺失事实。最近0408/0409/0410基线151 passed与0411专项/收尾沿用TEST-1012，本轮当前源码再次覆盖相关行为。
+- 166份待提交Python文件Ruff check、format --check及内存compile、tools/verify_repo_contracts.py、268份文本卫生与git diff --check通过。首次非变更格式检查仅postgresql_runner_registry.py不通过，限定格式修正并验证AST一致，原报告保留；最终结果见静态日志。不安装或启用hooks，不自动格式化无关文件。
+- 仅合成fixture、假模型/runner、内存及外部临时本地存储；无真实模型/计算/远端或服务数据库、无MCP安装注册同步、无用户数据/根.chem-compute修改，无科学/生产晋升。此次增加本地Git提交及干净检查，依据用户2026-10-30明确授权；不推送，其他原边界保持，整体目标active。
+
+## TEST-1012 / TASK-0411 / 2026-10-30
+
+- 现有main-py312经tools/run_focused_tests.py显式--python、仓库外--pytest-target及--no-install；日志/命令/XML/cache/tmp/264项旧dirty备份、官方摘录、增量diff及收据均在/Users/yangz/Python/validation/chem-development-20261029/TASK-0411。acceptance选择ML全包、两类CLI工作器、core工作器/对象存储/训练清单/新发布/评估/候选/排序工具及router/daily_execution，ops本地存储/特殊URI/工作器只读端口；排除integration/real_compute，无真实模型、runner、远端或数据库服务。
+- 0408/0409/0410基线151 passed in6.55s；缺入口RED1 failed in1.122s。早期局部失败日志完整保留：普通指标被字符串搜索误识别成电化学、只读回执Python模式还原导致不可变tuple拒绝、授权scope fixture未指定command、来源内容错误仍写诊断记录的副作用预期不准、router对未知字段提前拒绝的状态预期不准；修正JSON模式还原及本次断言/fixture，不改原算法或放宽原权限。首完整107 passed，后110 passed in22.22s（含原0410的44项），无失败/错误/跳过。
+- 收尾1911 passed、0失败/错误/跳过/deselected，XML耗时97.292s（终端97.31s）。普通/电化学assist/reproducible固定文件发布→三份原对象→原评估交接，准确保存逐对象意图/原回复/确认检查点和完整结果；来源/实际模型/分组与指标保持。源码新进程及stdio可禁sklearn/skops导入从确认前缀续接；完整重验禁止任何write/记录，原票据过期仍可只读重验或三份检查点重放。
+- 失效/缺票据、精确command/归档SHA/预算/模式/内容字段/未知参数/NaN、项目/来源/证据/存储越界和各级symlink拒绝；同尝试并发仅一方写，不覆盖旧目录。第二/三份写前失败显式续接；写后丢回复、读回、回复记录、检查点写或清理失败不自动继续/收养；保存已确认前缀/最后回复/意图和未确认记录摘要。来源/对象/回执/检查点或请求漂移只读拒绝，记录与store不可相互包含，源内容验证失败仅保留诊断尝试。
+- 最终复核新增宽evidence root不能覆盖实际源码或未创建安装根目标的5项测试；原项目排除列表抽为同一助手，逐个具体目标复用，原resolve_project_root行为保持。此最终源码的scope-final选择新发布工具、训练清单工具和daily_execution，89 passed（XML29.433s，终端29.44s）；root-parity核对原项目根排除及上下文隔离，3 passed（XML0.841s）。没有重复全仓/无关安装器/0373历史真实日志测试，缺失历史证据仍开放。
+- 6文件Ruff check/format --check、内存compile、仓库契约、文本/diff及原文/AST/HEAD/index保护见外部receipt/protection；无安装同步/依赖/全局/hooks/用户数据/根.chem-compute/提交推送。仅工程验证，独立证据根到候选工作器的范围接线、硬资源隔离/可信执行/真实兼容性/科学与生产资格仍开放，不晋升。
+
+## TEST-1011 / TASK-0410 / 2026-10-30
+
+- 主环境main-py312经tools/run_focused_tests.py，显式--python、外部--pytest-target、--no-install，缓存/tmp/日志/XML与261项旧dirty备份均在/Users/yangz/Python/validation/chem-development-20261029/TASK-0410。acceptance-command.json选择ML全包、两类CLI工作器、core工作器/多产物/对象存储与训练清单/评估/候选/排序工具，ops本地存储/特殊URI/工作器只读端口；排除integration/real_compute，没有真实模型或runner/远端/服务数据库调用。
+- 最近0407/0408/0409基线211 passed in4.526s；入口RED1 failed in0.232s。首次28 passed/2 failed in2.921s，均为本次测试预期错误：电化学fixture误用普通数据的0.25误差（实际1.75）及引用不存在的preview.request；未改原算法，修正断言后30 passed in2.837s。原假候选推理/导入/排序链32 passed；扩展与原验证120 passed；最终本次44项专项通过。失败日志原样保留。
+- 收尾1643 passed、0失败/错误/跳过/deselected，终端55.73s，精确XML与每项测试见外部收据；含44项新专项。普通/电化学归档三份原存储写入后经原MAE/RMSE重算和实际模型身份交接，假候选推理逐树调用接原导入/排序；发布自身不加载/训练/预测。两份新源码进程禁止sklearn/skops仍完整重验发布回执，禁止任何write，结果摘要一致。
+- 每阶段写前失败可显式带原回执恢复；写后丢回复保持未决且原存储拒绝盲重试。原读回失败/写回复授权引用、媒体/角色/身份/manifest/scope/大小/hash漂移阻断下阶段并保留最后回复。缺票据/过期/前两类命名空间/来源/身份/四类预算在写前拒绝；预测后段预算/命名空间拒绝保留已写两份；精确预测键许可可使用实际内容准入。已完整检查点重验无写权限续期，完整重复无检查点不覆盖。来源、对象、回执与交接漂移只读重验均拒绝。
+- 4个Python文件Ruff/格式/内存compile和仓库契约通过，文本/diff及旧正文/函数AST/HEAD/index保护见receipt.json。未运行无关安装器/基础设施/全仓套件或重复0373历史真实JSONL测试，不补造缺失证据。只证明合成工程连接和只读恢复，无真实兼容性/科学/生产/可信发行者认证或跨对象事务资格，未晋升、未提交推送。
+
+## TEST-1010 / TASK-0409 / 2026-10-30
+
+- 本机main-py312经tools/run_focused_tests.py显式--python、仓库外--pytest-target、--no-install；命令/日志/XML/cache/tmp/255项旧dirty备份、官方资料及收据在/Users/yangz/Python/validation/chem-development-20261029/TASK-0409。acceptance-command.json选择ML/CLI全包，core工作器/多产物/授权/独占发布/文件适配/对象存储/训练清单与逐行评估工具，ops本地存储/URI/只读工作器端口；排除integration/real_compute。无真实模型加载/训练/推理或runner/远端/数据库服务。
+- 最近0406/0407/0408基线207 passed in3.29s；入口RED1 failed in0.81s（不支持工作负载）。首次接线60 passed/1 failed in2.36s；外部诊断1 failed in0.78s确认存储根目录不能走只接受文件的原URI读取器，新增core目录范围检查后61 passed in1.79s。边界43 passed in3.49s，最终新增47 passed in3.56s。早期测试导入/格式问题已修，补丁锚点不匹配时无部分应用，不计为产品验证失败。
+- 收尾1631 passed、1 skipped、0失败/错误/deselected，终端36.57s，精确XML耗时由receipt.json记录；47项本次专项全部通过。跳过为原研究决策测试要求完整研究证据，未削弱其前提；0373已知两项历史真实JSONL缺失仍开放，未再次选择非本次的历史日志测试，不将本轮通过当其修复。
+- 普通及电化学假模型经实际CLI、原授权/插件/交接预检/加载审查/逐树预测、多产物独占发布到原导入/排序；保留原分组/实际模型/训练评估/方法/来源，标准差未校准。两个新源码进程禁止sklearn/skops导入仍从保存bundle重放原排名，文件字节/mtime和假后端调用不变；重复尝试不再执行。缺权限/精确命令/profile/四类资源/有效期、内外身份/资源/候选预算/摘要不符、项目越界/候选symlink/来源漂移/缺evidence root/缺端口均模型前拒绝。启动记录先于恢复加载；推理失败和第二产物发布失败保留现场且不重跑；多产物空/超数/类型/重名/大小写冲突/保留名/总字节/长文件名先拒绝；只读端口保持原哈希/清单门且拒绝写入和各级symlink。
+- 11个Python文件Ruff/格式/内存编译及仓库契约/文本/diff、旧正文/原函数AST/HEAD/index保护见receipt.json。未运行含安装器/无关引擎或基础设施服务的全core/ops，遵守用户聚焦与不安装同步边界。只证明当前进程假后端调用与只读恢复，不认证真实模型/执行者、独立进程恢复、硬资源限制、科学资格或生产可用性；不晋升，无PR/提交推送。
+
+## TEST-1009 / TASK-0408 / 2026-10-30
+
+- 本机main-py312经tools/run_focused_tests.py显式--python、仓库外--pytest-target、--no-install；命令/日志/XML/cache/tmp/249项旧dirty备份与收据在/Users/yangz/Python/validation/chem-development-20261029/TASK-0408。收尾acceptance-command.json选择ML/CLI全包，core工作器、原授权/历史证据、独占发布/文件适配/规范链/提交绑定/训练清单与逐行评估工具；排除integration/real_compute。无真实模型加载/训练/推理、runner、服务数据库或远端。
+- 最近三项187 passed in3.738s；缺入口RED1 failed，首绿1 passed。初轮27 passed/1 failed为归档fixture指标不受原收集解析器支持，补执行前显式mae/rmse合同检查并修正本次fixture；其余早期Ruff/格式问题已修正。完整本次专项60 passed in2.389s，收尾共1616项：1613 passed、2 failed、1 skipped、0 errors/deselected，XML耗时31.521s（终端31.53s），60项本次专项均通过。
+- 两项失败为原test_authorization_evidence_integrity.py需要但当前缺失的auth.task-0183-vasp-minimal-si-20260721-v1.execution.jsonl与auth.task-0187-product-runner-marker-20260721-v1.execution.jsonl，0373已登记；本次未补造或改测试。跳过为原test_mission_decision_cli.py研究决策完整证据前提不足。该收尾不是全绿；历史证据问题继续开放，不归因于工作器实现，也不把跳过视为成功。
+- 假估计器/序列化调用经实际CLI、原插件注册/fit/compile进入归档，再由原parse/analyze重算MAE/RMSE，普通及完整电化学分组来源保留；保存bundle后两个新源码进程禁用sklearn/skops仍可恢复。检查缺授权/动作/精确命令/profile/环境/级别/有效期/stop/四类资源预算、来源漂移/项目范围/符号链接、缺evidence root与身份/输出合同不符均在模型前拒绝；只读inspect不读来源、不训练或伪称预检。覆盖当前时间双次复核、启动记录先于训练、目录竞争、重复/失败/发布失败不覆盖或自动再执行、异常输出拒绝。
+- 6个Python文件Ruff/格式/内存编译、仓库契约、文本/diff和旧dirty/HEAD/index保护见receipt.json；全core包含安装器及无关引擎，按用户聚焦和不安装同步边界未运行。仅工程调用/恢复证据；当前进程工作器没有硬资源隔离或调度接线，不证明真实模型兼容性、执行真实性、科学资格或生产可用性；无PR/能力晋升、提交推送。
+
+## TEST-1008 / TASK-0407 / 2026-10-30
+
+- 本机main-py312经tools/run_focused_tests.py显式--python、外部--pytest-target及--no-install，命令/日志/XML/cache/tmp/备份/收据均在/Users/yangz/Python/validation/chem-development-20261029/TASK-0407。最终acceptance-command.json含campaign全包，core提交/后续响应/容量/事务/不确定提交/原队列及授权/规范链/ML入队工具，ops假SSH/本地runner；排除integration/real_compute。未连接数据库服务、远端或执行真实runner/模型。
+- 最近三项基线158 passed in26.56s；错误请求/任务/profile原行为RED3 failed in0.66s；首绿102 passed in0.56s。扩展195 passed/4 failed in1.15s和195 passed/4 failed in0.90s为新fixture不满足原远端workdir/staging门；随后101 passed/1 failed in0.73s为工厂引用类型，修正后102 passed in0.70s。新增完整上下文与未来阶段拒绝后最终1439 passed，104项本次新专项，12项外部集成deselected，0失败/错误/跳过，67.09s；被排除测试不算成功。
+- 覆盖typed响应嵌套重验、缺句柄/空白运行/失败脱敏、请求/任务/profile/远端绑定、上下文/链完整保留与跨决策/图/任务/请求及未来解析阶段拒绝；普通请求无需研究上下文。原请求在底层被修改、原payload及响应在接纳后被修改均不污染后续原授权/句柄/收集计划。重复运行冲突不覆盖既有执行，精确回复不回退观察；内存与SQLite重开仍保留未决claim、不重提、不释放依赖。
+- 4个Python文件Ruff/格式/内存编译、仓库契约/文本/diff及旧dirty/HEAD/index保护见receipt.json。全core含安装器和无关域工具，按用户聚焦及不安装同步边界未运行；不扩大为真实执行、持久运行恢复、资源硬隔离或科学/生产资格。无PR/能力晋升、提交推送，0373历史证据不补造。
+
+## TEST-1007 / TASK-0406 / 2026-10-30
+
+- 主环境main-py312经tools/run_focused_tests.py显式--python、仓库外--pytest-target、--no-install。日志/XML/缓存/临时文件/原存储/备份在/Users/yangz/Python/validation/chem-development-20261029/TASK-0406，acceptance-command.json记录精确命令：ML包全套，原core文件适配/存储/训练清单/逐行评估/URI工具，以及ops原存储与URI专项；排除integration/real_compute。未跑全仓库、真实后端、模型或数据库服务。
+- 最近三项专项197 passed in26.50s；原parse拒绝规范归档RED1 failed in0.87s；首次GREEN因错误清单属性1 failed in0.65s，修正后168 passed in3.00s。最终新专项43 passed in1.62s，收尾1523 passed，43项本次新专项，0失败/错误/跳过/deselected，50.786s（终端50.80s）。无跳过或deselected；未把排除标记当执行成功。
+- 普通/电化学合成数据经假估计器、原授权临时store到原collect委托/parse/analyze，与原逐行评估值一致；来源/配方/分组/行/方法/模型计划身份保留，reported999指标不能覆盖重算值。保存bundle后重读会验证实际来源；篡改/丢失数据、归档、模型、角色/媒体/运行/生产者、重复归档/产物身份、重算外层哈希后的内部摘要/行/预算/版本/非有限数/重复JSON/规范字节改变均拒绝。
+- 两个独立当前源码进程禁用模型库导入仍重读普通/电化学bundle；特殊字符非JSON文件名按角色/媒体识别，解析保持临时文件字节/mtime；数量/字节预算在归档哈希读取前检查，验证后字节替换被拒绝。仅工程证据，不认证模型执行/生产者/独立模型评估/科学资格。静态/格式/内存compile/契约/文本/diff、原算法AST等价与241项旧dirty/HEAD/index保护见外部收据。
+
+## TEST-1006 / TASK-0405 / 2026-10-29
+
+- 本机main-py312经tools/run_focused_tests.py，显式--python、仓库外--pytest-target和--no-install；日志/XML/缓存/临时存储/SQLite/备份在/Users/yangz/Python/validation/chem-development-20261029/TASK-0405。acceptance-command.json为精确命令：原ops本地存储、新编码专项、原core存储/文件适配/0404与新ML路径工具专项，原ML归档/验证/交接/恢复/候选推理五专项；排除integration/real_compute，未跑全仓库或真实后端。
+- 最近0402/0403/0404专项249 passed in21.60s；新测试首轮收集错误1项（ops helper直接导入失败）后复用原runpy模式；原存储#根路径RED1 failed/37 deselected in0.52s，修复GREEN53 passed in7.40s。最终580 passed，46项本次新专项，0失败/错误/跳过/deselected，34.228s；原日志无deselected，未将标记排除当执行成功。
+- 覆盖空格、字面%23/%25、#、?、Unicode和组合的根/对象名/两处同时编码；原核心验证对象字节和清单路径，原存储新适配器重读/授权幂等保持全部原身份/摘要/来源、文件字节及mtime。新旧清单各由独立当前源码进程按保存read请求重开，无写入。精确历史raw URI不绕过原manifest预期哈希；重算哈希后的其他路径、localhost、query、fragment、双重编码和父段URI在读/重试中拒绝且不写。Mac实测无跳过；问号文件名专项在Windows受文件系统限制而显式跳过，不声称本轮Windows运行。
+- 四条普通/电化学assist/reproducible链以含中文/空格/%23/#的真实临时项目根调用原存储、评估/候选导入/排名/恢复/原队列，保留实际模型/冻结分组/方法/候选/推理来源、enqueue-only授权、新SQLite连接与幂等；另两条新源码MCP进程恢复原排名。仅假模型/合成数据，不执行真实模型、runner或数据库服务。静态/格式/内存compile/契约/文本/diff和旧236项dirty/HEAD/index保护见check-results.json/protection.json/receipt.json。
+
+## TEST-1005 / TASK-0404 / 2026-10-29
+
+- 使用本机main-py312经tools/run_focused_tests.py，显式--python、仓库外--pytest-target及--no-install；全部日志/XML/缓存/临时文件、原存储/SQLite和备份在/Users/yangz/Python/validation/chem-development-20261029/TASK-0404。acceptance-final-command.json为最终精确命令：新URI专项及原逐行评估/候选导入/排名/入队/轮次评估/队列候选检查/状态检查/反馈工具，原object_store/engine_file_adapters与ops.local_artifact_store，排除integration/real_compute；未跑全仓库或真实后端。
+- 最近0401/0402/0403专项252 passed in8.49s；原store URI排名RED1 failed in1.15s（ml_dataset_source_path_invalid），最小修复GREEN1 passed in1.16s；扩展178 passed in55.64s；补充19 passed/50 deselected in5.28s。首次两轮验收各462 passed/1 failed（188.62s/188.25s）；单独复现1 passed，URI专项加后续reproducible用例隔离复现69 passed/1 failed，完整错误指向本次fixture初始化顺序导致模式闭包泄漏。先导入生产工具后替换测试函数，隔离GREEN70 passed；没有放宽模式或路径门。最终463 passed，69项本次新专项，0失败/错误/跳过/deselected，188.587s；0 deselected由最终pytest原始汇总核对，非把标记排除当执行成功。
+- 四条原存储主链覆盖assist/reproducible及普通/电化学来源，原工具评估/导入/排序/JSON恢复、仅enqueue授权、本地SQLite新连接/幂等重放及模型/分组/方法/候选/来源保留。工具只读阶段文件字节/mtime和假加载/预测调用不变；新源码MCP进程无假后端即可恢复排名。允许普通路径/file/localhost/编码/空格，原引用保留；拒绝跨项目/普通及编码父段/各级symlink/相对或缺失/远程主机/协议/凭据/端口/查询/片段/控制字符。嵌套坏URI在域构造前拒绝，错URI在队列证据/数据库写入前拒绝，CSV URI保持拒绝。
+- 直接相关静态/格式/内存compile、仓库契约、文本/diff及234项旧dirty/HEAD/index保护以check-results.json、protection.json及receipt.json为准。仅合成CSV/ZIP、假加载器/假树和仓库外临时本地存储/SQLite，不认证执行者、模型性能、校准、科学资格或生产可用性；没有真实模型、runner、数据库服务、SSH/SLURM或远端操作。
+
+## TEST-1004 / TASK-0403 / 2026-10-29
+
+- 使用本机main-py312和tools/run_focused_tests.py，显式--python、外部--pytest-target、--no-install；日志/XML/缓存/临时文件与备份在/Users/yangz/Python/validation/chem-development-20261029/TASK-0403。最终精确命令acceptance-command.json：ML包全套、core原object_store/训练清单/评估/候选/排名工具/文件适配、ops原local_artifact_store，排除integration/real_compute标记。
+- 最近0400/0401/0402专项249 passed in7.43s；缺入口RED1 failed in0.31s。首轮1 passed/2 failed为本次回执构建的Python/JSON tuple边界，修正后3 passed in1.11s；扩展315 passed in7.09s；补充79 passed in3.37s；单树/原单位3 passed、79 deselected in0.66s。最终1419 passed，82项本次新专项，0失败/错误/跳过/deselected，41.355s。
+- 验证普通/电化学来源的原受限恢复、按配方投影、均值/总体标准差、原保存导入排序、标签角色/已知键排除及跨进程只读恢复；拒绝非法特征、身份/标签/分区列、预算/原生bool、错误形状/非有限/警告/异常输出、执行中来源变化、来源/回执漂移、保存字节替换。单树/一致预测的零离散度不标校准；原目标unit明确时拒绝不一致。保存仍经原授权门，缺票不写。
+- 局部静态/格式/内存编译、仓库契约、文本/diff及旧228项dirty保护的实际结果见check-results.json/protection.json/receipt.json；未用真实模型、runner、数据库、SSH/SLURM/远端或安装同步。本记录只支持工程行为，不支持科学资格/执行真实性或生产晋升。
+
+## TEST-1003 / TASK-0402 / 2026-10-29
+
+- main-py312经tools/run_focused_tests.py，显式--python、外部--pytest-target及--no-install；命令/日志/XML/缓存/临时存储、224项旧dirty备份及收据在/Users/yangz/Python/validation/chem-development-20261029/TASK-0402。收尾命令acceptance-command.json；ML包全套及原core/ops存储、训练清单/逐行评估工具/文件入口回归，排除integration/real_compute。
+- 最近三项专项基线259 passed in5.74s；缺入口RED1 failed in0.21s；路径首绿3 passed in0.74s。扩展初版234 passed/1 failed为测试动态dataclass实例比较，改为核对后端接口身份后237 passed in7.09s；补充13 passed/85 deselected in0.85s。故意复制非法预算的序列化警告已由专项断言捕获；无真实模型调用。最终结果由acceptance.xml、check-results.json和receipt.json记录。
+- 覆盖普通/电化学原交接到模型对象、明确trusted=[]调用顺序、未知类型不自动信任、固定库版本和兼容警告失败、异常容器及精确预算、参数/类型/形状/树身份漂移、源/产物变更与恢复、读取/后端异常不重试、重算摘要后回执漂移拒绝。新源码进程禁止sklearn/skops导入并注入假后端，仍能显式重放；旧只读交接禁止加载器仍通过。旧交接AST等价和109项原导出保护见refactor-equivalence.json。只证明假后端工程行为，不证明真实反序列化兼容性、训练或科学资格。
+- 收尾实测：1283 passed，98项本次新专项，0失败/错误/跳过/deselected，24.54s；直接相关静态、格式、内存编译、契约、文本和diff检查通过，旧内容保护及精确命令见外部receipt。
+
+
+## TEST-1002 / TASK-0401 / 2026-10-29
+
+- 使用本机main-py312，经tools/run_focused_tests.py显式指定主Python、外部--pytest-target与--no-install；命令/日志/XML/缓存/临时存储、220项旧dirty备份及收据在/Users/yangz/Python/validation/chem-development-20261029/TASK-0401。最终命令acceptance-command.json；选择ML包、core原object_store/训练清单与逐行评估工具/文件入口、ops原local_artifact_store，排除integration/real_compute。
+- 最近三项基线289 passed in4.17s；缺入口RED1 failed in0.84s；初次约束配置导致收集错误后修正，真实路径首绿3 passed in0.79s。扩展270 passed/1 failed为测试临时路径取值错误，修正后271 passed in5.01s；指标目标/合同补充5 passed/67 deselected in0.69s。最终验收统计及检查结果由外部acceptance.xml、check-results.json和receipt.json记录；不将计划命令当通过证据。
+- 覆盖普通/电化学来源经原归档/实际模型/原误差评估到显式映射、原模型包、候选导入和排序；实际模型引用随提案保留。拒绝重算摘要后的映射/参数/分区/来源/指标/存储/预览漂移、原始NaN/bool归一绕过、权限标记提升、错误预算/合同；读失败无重试，临时来源/产物漂移恢复后可重放。独立进程禁止sklearn/skops导入仍可恢复结果及排序。仅合成数据、假估计器/序列化、外部临时本地存储，不是真实训练/推理或科学验收。
+- 收尾实测：1185 passed，72项本次新专项，0失败/错误/跳过/deselected，21.11s；直接相关静态、格式、内存编译、仓库契约、文本和diff检查通过，保护结果见外部收据。
+
+
+## TEST-1001 / TASK-0400 / 2026-10-29
+
+- main-py312经tools/run_focused_tests.py显式--python、外部--pytest-target及--no-install；命令/日志/XML/缓存/临时存储/旧dirty备份及收据在/Users/yangz/Python/validation/chem-development-20261029/TASK-0400；最终精确命令acceptance-command.json。选择ML包全套、core原object_store/训练清单与逐行评估工具/文件入口、ops原local_artifact_store；排除integration/real_compute标记。无真实模型加载/训练/推理或runner/DB/SSH/SLURM/远端。
+- 最近0397/0398/0399专项253 passed in2.72s；缺模块RED1 failed in0.84s，首绿1 passed in0.56s；归档/评估扩展261 passed in4.71s；完整电化学来源/预算/原生bool补充5 passed、74 deselected in0.83s。最终1113 passed，79项本次新专项，0失败/错误/跳过/deselected，pytest耗时18.55s。
+- 覆盖原store独立模型与预测产物、计划/实际ID同时保留、原评估器完整validation误差重算及JSON恢复；错模型/预测替换/来源/分区/配方/运行/原指标序列拒绝、上下层回执与文件损坏、预算原生类型/上下限、读失败不重试不写、来源读取间漂移、错误恢复后正确重放及禁止导入模型库的新源码进程。电化学完整标签来源与逐结构成员分组沿用冻结快照进入原评估；无真实模型或不确定度校准。
+- Ruff最初导入/导出排序、未用测试变量和单行格式已修正；静态/格式、内存编译、仓库契约、文本/diff及216项旧dirty/HEAD/index保护见receipt.json。原模型/归档/评估代码和锁文件保持不变；未安装/同步依赖，不提升科学/生产资格。
+
+
+## TEST-1000 / TASK-0399 / 2026-10-29
+
+- main-py312经tools/run_focused_tests.py显式--python、外部--pytest-target及--no-install。全部命令/日志/XML/缓存/临时存储/备份与收据在/Users/yangz/Python/validation/chem-development-20261029/TASK-0399；最终精确命令acceptance-final-command.json，选择ML包全套、core原object_store/训练清单工具/引擎文件入口和ops原local_artifact_store专项，排除integration/real_compute标记。无真实训练/推理、runner/数据库/SSH/SLURM/远端。
+- 最近0396/0397/0398基线231 passed in6.44s；新入口RED1 setup error（缺模块）in0.60s；正常路径+旧训练103 passed in1.12s。两项边界反例先2 failed/1 deselected in0.82s后修正；扩展204 passed in2.21s，补充6 passed/102 deselected in0.69s。收尾首命令误写两个core选择器为根tests路径，0 tests/exit4；改正确路径后1010 passed，108项新专项，0失败/错误/跳过/deselected，pytest耗时10.31s。
+- 覆盖原授权拒绝先于解析/存储、元数据绑定、不可覆盖及前次manifest安全重试、参数/数据/版本/行/预测非有限漂移先拒绝、序列化一次及错误不重试、编码/摘要/重复键/canonical/预算检查、上下层读写回执与实际文件损坏、源删除/漂移拒绝及恢复后重读、完整电化学标签来源/逐成员分组、独立新源码进程恢复且模型库禁止导入。模型路径仅假估计器/假序列化器；真实skops只对合成标量dumps，1505字节，无load/fit/predict，见reuse-reference.json。
+- Ruff/格式、内存编译、仓库契约、文本/diff、离线uv锁检查及旧改动保护见receipt.json。首次外部锁选择按包名丢失多版本NumPy，被外部lock --check拒绝，修正为逐块保留后才复制入仓；无依赖安装/同步。工程可恢复字节不等于可信可执行模型、真实执行/模型注册或科学/生产资格；无晋升，0373历史缺失不补造。
+
+
+## TEST-0999 / TASK-0398 / 2026-10-29
+
+- 本机main-py312经tools/run_focused_tests.py显式--python、外部--pytest-target、--no-install；命令/日志/XML/缓存/临时数据/备份和收据位于/Users/yangz/Python/validation/chem-development-20261029/TASK-0398。最终选择器为ML包全套、test_ml_training_manifest_mcp.py、test_engine_file_adapters.py，排除integration/real_compute标记。无真实拟合/模型推理、runner/DB/SSH/SLURM/远端操作。
+- 基线278 passed in5.89s；首个新fixture原生校验错误1 error in0.23s，改为既有JSON接口后缺入口RED1 failed in0.35s，首绿1 passed in0.32s。初轮92 passed in0.37s；数值键映射误作向量RED1 failed/92 deselected in0.34s，修正后补充验收101 passed in0.89s。Ruff导入排序已修正。
+- 最终886 passed，102项本次新专项，0项deselected、0失败/跳过，pytest耗时9.90s。合成CSV/电化学标签完整来源与逐结构成员分组、实际固定矩阵/配方顺序/交错行号、两日常模式/JSON重放、18参数无隐式默认、版本/种子/并行/来源/复制参数/float32溢出先拒绝、有限一维输出、阶段失败不自动重试及原逐行评估器误差重算/恢复均覆盖；全部fit/predict调用来自假估计器。
+- 3个Python文件Ruff/格式/内存编译、仓库契约与离线lock --check通过；依赖解析只在仓库外副本进行，首次离线缓存不足后联网解析元数据，无安装或uv sync；只合入本包和两新增依赖记录。全新模型执行、模型存储/恢复、资源硬限制与科学/生产资格未证明；保护/文本/diff及源码哈希见收据。
+
+
+## TEST-0998 / TASK-0397 / 2026-10-29
+
+- 本机main-py312通过tools/run_focused_tests.py显式--python、外部--pytest-target及--no-install；命令、XML、cache/tmp、备份与收据均在/Users/yangz/Python/validation/chem-development-20261029/TASK-0397，最终选择器见acceptance-command.json。无训练/推理、真实runner/数据库/SSH/SLURM/远端操作。
+- 基线311 passed in0.93s；缺入口RED1 failed in0.22s；首绿1 passed in0.32s。扩展32 passed/2 failed为新测试误从包顶层导入未导出的CalculationTask，改为原contracts路径；随后领域/工具50 passed in5.33s。增加异常数值复制/行序/I/O反例后40 passed/3 failed，确证JSON归一化吞掉非有限参数；内部原始类型重验后43 passed in0.51s。
+- 最终：898 passed，59项本次新专项，0项deselected，0失败/跳过，pytest耗时66.87s。覆盖实际矩阵/特征与行序、训练验证固定分区/测试值排除、完整电化学来源/结构逐成员分组、非法数值、预算预检、来源读取失败/读取间漂移、复制/JSON恢复、原ML引擎校验与独占物化、两日常模式/路径先准入和新源码进程重放。假消费者不进行模型拟合；不证明训练/推理真实性、真实后端或科学/生产资格。
+
+
+## TEST-0997 / TASK-0396 / 2026-10-29
+
+- 本机main-py312经tools/run_focused_tests.py显式--python、外部--pytest-target和--no-install；命令/日志/XML/cache/tmp/保护备份及收据在/Users/yangz/Python/validation/chem-development-20261029/TASK-0396，最终精确命令为acceptance-command.json。无真实数据库/迁移/SSH/SLURM/科学执行。
+- 最近三项基线315 passed in0.98s。未终态取消RED1 failed/7 passed in0.18s；重复取消和终态轮询RED各1 failed in0.23s。初轮232 passed in0.73s；扩展原队列下一候选派发后233 passed in0.72s。首次Ruff导入/未用变量和局部格式已修正，原身份门测试仅补假SELECT行字段，不削弱断言。
+- 最终：1156 passed，70项本次新专项，12项外部集成deselected，0失败/跳过，pytest耗时2.26s。覆盖所有终态/非终态、查询取消交错、独立run/对象重建、终态冲突、原completed_at兼容、状态/容量/commit前后确认失败和rollback失败丢弃连接、本地双客户端锁序及容量恢复后下一候选原派发成功。假数据库只解释本适配器SQL及事务，本地锁不证明真实PostgreSQL语法、隔离或锁竞争；未安装离线SQL解析器。
+- 静态、局部格式、内存编译、仓库契约和旧改动保护见收据。数据库旧初始化方法中既有一行行尾空白保持，整文件文本非全绿；其他任务文件及新增diff检查通过。整体目标/科学与生产资格及0373历史证据仍开放，未提交推送。
+
+
+## TEST-0996 / TASK-0395 / 2026-10-29
+
+- 本机main-py312通过tools/run_focused_tests.py显式--python、仓库外--pytest-target和--no-install；命令/日志/XML/cache/tmp/保护备份及收据在/Users/yangz/Python/validation/chem-development-20261029/TASK-0395，最终命令见acceptance-command.json。无真实数据库/SSH/SLURM/科学执行；相关ops生命周期只使用RecordingRemoteExecutor。
+- 最近0392/0393/0394专项177 passed in0.97s。错run数据库观察RED1 failed in0.28s；错run收集RED1 failed in0.71s。初轮243 passed/1 failed in0.80s为新测试误把模型中合法嵌套字典当无效（Pydantic重构应正常接受），仅修正测试并补正常映射；之后249 passed in0.85s。初次静态导入/测试lambda风格已修正，不放宽生产门。
+- 最终：1088 passed，192项本次新专项，12项外部集成deselected，0失败/跳过，pytest耗时2.28s。覆盖两派发器各种状态/错run/无效复制模型/异常回滚及恢复，适配器缓存/取消请求与handle、收集请求/bundle/status/单产物来源/失败及非完成状态、空/无效引用、内存及SQLite重启错产物不完成并可恢复正确结果；静态、局部格式、内存编译、契约及旧改动保护见收据。数据库原初始化方法第91行的既有行尾空白保留，整文件文本非全绿；其他文件文本及新增diff检查通过。
+- 仅工程身份与成功完成声明，非实际运行/字节真实性/发行者或科学生产资格。未提交推送，0373两项历史真实JSONL缺失不补造。
+
+
+## TEST-0995 / TASK-0394 / 2026-10-29
+
+- 本机main-py312经tools/run_focused_tests.py显式--python、外部--pytest-target和--no-install；命令/日志/XML/cache/tmp/备份与收据在/Users/yangz/Python/validation/chem-development-20261029/TASK-0394，最终命令为acceptance-command.json。静态/格式命令禁用缓存，最终测试期间源码冻结。
+- 最近三项基线160 passed in1.04s；首次查询失败RED1 failed in0.26s。首轮199 passed/1 failed in0.87s源于新假连接用子串匹配，把FOR UPDATE查询当成UPDATE；修正为SQL首命令判定。新增恢复测试首次1收集错误为相对导入遗漏，已修正；随后48 passed in0.60s，扩展后230 passed in0.92s。初轮Ruff导入/未用项已修正；数据库文件原有整文件格式不合规，仅格式化本次触及方法，不改变相邻方法。
+- 最终：894 passed，66项本次新专项，12项外部集成deselected，0失败/跳过，pytest耗时2.25s。覆盖有效编号/首次查询失败/无效或错run状态、普通提交异常/明确未提交拒绝/无效或冲突编号、提交后INSERT/UPDATE/commit失败和rollback异常、不确定flag不能放开重试、SQLite重启不重提及后续原产物门恢复。当前只使用假连接，从未连接数据库；静态/格式/内存编译、契约/文本/diff和原dirty/旧台账/未改语法树/HEAD/index保护结果见外部收据。
+- 非真实运行、实际远端或数据库持久资格、科学资格和生产晋升；无子agent、安装同步/全局/hooks、用户数据及根.chem-compute写入、提交推送。
+
+- 文本检查保留一项既有基线：数据库源文件整文件仍在旧初始化方法第90行含行尾空白，原备份有三处。本次只格式化派发方法；其余文件文本和新增差异检查通过，未清理无关源码。
+
+
+## TEST-0994 / TASK-0393 / 2026-10-29
+
+- 本机main-py312经tools/run_focused_tests.py显式--python、外部--pytest-target和--no-install；命令/日志/XML/cache/tmp/备份及收据在/Users/yangz/Python/validation/chem-development-20261029/TASK-0393，最终精确命令为acceptance-command.json。全部静态检查显式禁用缓存，源码在最终验收期间冻结。
+- 最近0390/0391/0392基线147 passed in33.52s。RED首个新报告缺失1 failed in0.61s；错run失败和空产物误完成分别1 failed in0.40s，证明原行为缺口。初轮141 passed in0.84s；补多任务隔离和格式后63 passed in0.74s，57新专项/6旧源码响应及队列对照（仅排除明确时间戳）。初轮Ruff的导入/未用项及格式已修正；未放宽验证。导航JSON首次读取早于同一已启动进程终止，读取失败；等待原句柄终止后正常读取，无重启或刷新服务。
+- 最终：794 passed，57项新专项/6项旧源码匹配非完成响应及队列对照（仅排除明确时间戳），12项外部集成deselected，0失败/跳过，pytest耗时2.05s。覆盖各种错run状态/无效复制模型/未知及缺run、同run失败取消无重试、年龄边界/报告刷新、任务隔离、完成经显式计划转交原恢复门、内存和SQLite重启、空/输入来源冒充输出/收集暂不可用。静态/格式/内存编译、契约/文本/diff及旧dirty/旧正文/未改语法树/HEAD/index保护通过。
+- 仅声明身份/工程收集门，非实际运行或产物真实性、并发原子性、科学/生产资格；无真实模型/训练/计算/runner/远端、安装同步、用户数据或根.chem-compute变更，未提交推送。
+
+
+## TEST-0993 / TASK-0392 / 2026-10-29
+
+- 环境：本机main-py312；所有pytest由现有tools/run_focused_tests.py显式--python、外部--pytest-target、--no-install驱动。命令/日志/XML/收据在/Users/yangz/Python/validation/chem-development-20261029/TASK-0392/，精确命令见acceptance-command.json。
+- 基线：0389/0390/0391专项135 passed in75.39s。RED错task_id回执1 failed in0.39s。初轮91 passed/2 failed in0.62s为新测试将原队列派生重试属性等同回执retryable的错误断言，未改生产重试行为；修正后95 passed in0.54s。外部对照1收集错误为pytest导入模式、56 passed/2 failed为漏归一started_at，修正外部测试后58 passed in0.50s（54新专项/4前一dirty源码完整响应与队列对照，仅去明确时间戳）。初轮Ruff的raw正则提示已修正；完整失败日志保留，不累计各轮通过数。
+- 最终：735 passed，54项新专项/4项旧源码响应和队列对照（仅排除明确时间戳），12项外部集成deselected，0失败/跳过，pytest耗时1.90s。仅编排返回身份及不确定提交保护的工程证据；无实际模型/训练/科学计算/runner/远端、安装同步、科学或生产资格。源码在最终验收期间冻结；HEAD/index及范围外原dirty保持。
+
+
+## TEST-0992 / TASK-0391 / 2026-10-29
+
+- 主环境经tools/run_focused_tests.py，显式本机--python、仓库外--pytest-target及--no-install。命令/log/XML/cache/tmp/合成SQLite和原176 dirty完整备份在外部 /Users/yangz/Python/validation/chem-development-20261029/TASK-0391。原本干净的派发器源码另按未变HEAD保存，初始dirty清单证实它无本地改动；未覆盖旧备份。
+- 最近0388/0389/0390基线135 passed in80.67s。RED1 failed in0.26s为旧构造器无回调参数；初轮200 passed/1 failed in0.80s暴露严格新路径漏查请求时长，新增仅严格派发的显式正CPU/时长门及三个负例后204 passed in0.62s。外部对照首轮1收集错误因备份目录只含dirty文件，缺原干净派发器；按初始状态从HEAD补确切源版本后57 passed in0.58s，无生产放宽。
+- 最终359 passed，49项新专项/8项旧源码完整对照，0失败/跳过，0项deselected，pytest耗时63.34s；覆盖当前票据/回调异常/非模型/复制模型/身份/动作/环境/runner/过期/停止条件/预算别名、缺失/非法/冲突/超额拒绝，能力查询中撤销/缩额/失效/解析失败不提交，输入/解析引用副本隔离，逐调用重验、日常operation_request、严格队列经编排至假派发与SQLite重启重新注入。八项旧源码对照固定时钟/随机ID核对默认及无解析器完整返回、六组原队列授权完整评估JSON和拒绝消息。
+- 五个触及Python文件Ruff/格式/内存编译、仓库契约、范围文本/diff、原dirty/旧台账正文/未改AST/HEAD/暂存区保护通过。最终确切命令及结果见外部receipt.json；仅当前源码和假运行器，无模型训练推理/科学计算/真实runner/SSH/SLURM/远端或安装同步，不作为生产/科学或发行者认证。两次检查非跨源原子，内存run映射非持久，0373历史缺失JSONL保留；未提交。
+
+
+## TEST-0991 / TASK-0390 / 2026-10-29
+
+- 主环境经tools/run_focused_tests.py，显式本机--python、仓库外--pytest-target与--no-install；所有命令/log/XML/cache/tmp/合成项目SQLite/原173 dirty完整备份在外部 /Users/yangz/Python/validation/chem-development-20261029/TASK-0390。仅当前源码/合成fixture，不执行真实模型/训练/计算/runner/SSH/SLURM/远端或安装同步。
+- 最近0387/0388/0389基线146 passed in75.32s；RED1 passed/1 failed in2.02s，证实跨请求同候选双ready且新工具缺失；首轮2 passed in2.06s。扩展首轮测试缺闭括号导致1收集错误，修正后41 passed/2 failed in28.66s，失败为合成running/dispatched记录run_id仍None；补足fixture原core必需字段，无放宽生产合同。
+- 最终224 passed，44项新专项/3项旧源码完整对照，0失败/跳过，0项deselected，pytest耗时75.74s；覆盖完整历史来源和不可变规格/范围、全部状态/显式策略、跨候选池不同引用但相同身份及同引用不同身份、多个匹配/单次读取/全部排除、请求/历史/来源漂移拒绝、路径先准入、只读保护/进度重放、新源码进程恢复和原完整接口/双模式排名对照。触及3个Python文件Ruff/格式/内存编译、仓库契约、文本/diff、旧dirty/旧正文/未改AST/HEAD和暂存区保护通过，确切命令及结果见外部receipt.json。
+- 筛查结果仅对调用者明确指定历史集合和全部声明文本键有效；没有执行新模型、科学等价/校准/发行者认证、全队列或并发去重验证。原入队仍可绕过只读检查；top_k不补位。WAL sidecar协调/非跨源原子及0373历史两项真实JSONL缺失保持边界，不补造。未提交/推送。
+
+
+## TEST-0990 / TASK-0389 / 2026-10-29
+
+- 主环境通过tools/run_focused_tests.py，显式 --python /Users/yangz/Python/environments/main-py312/bin/python、--pytest-target /Users/yangz/Python/validation/pytest-target、--no-install；所有命令/log/XML/cache/tmp/合成项目/SQLite及原170 dirty备份位于外部 /Users/yangz/Python/validation/chem-development-20261029/TASK-0389/。只源码进程，无安装同步、真实模型/训练/推理/计算/远端。
+- 最近三项基线144 passed in43.05s；RED1 failed/1 deselected in1.80s（新入口缺失）。首轮2 failed in2.73s为测试把无依赖任务的ready误判pending；expanded21 passed/20 failed in36.73s为测试fixture未满足原core时间/claim/run完整性，以及测试路径、SQL摘要列和快照字段错误；修正后41 passed in38.08s，未放宽原core。初始lint的导入排序/单行语法已修。safety44 passed/1 failed in40.97s：验收运行期间补WAL限制文字，父子进程加载版本不同，仅limitations差异；冻结源码后以最终结果为准。
+- 最终296 passed，42项新专项/3项旧源码完整对照，0失败/跳过，0项deselected，pytest耗时236.40s；新专项覆盖双模式完整组/正常进度、全部队列状态、原失败信息与重试边界、直接依赖未完成/失败/取消/缺失、单次显式任务集读取、来源/承诺/规格/权限/模式/存储损坏拒绝、所有来源路径及queue/sidecar先准入、无writer/执行/重准入、字节/mtime/旧记录保护、新源码进程发现/恢复。3项旧源码对照覆盖全部旧工具公开接口完整JSON和双模式原排名恢复完整结果；原状态准备/计划/入队/发布/收集及core只读队列一并验收，确切选择器见acceptance-command.json。
+- 3个触及Python文件静态/格式/内存编译、仓库契约/范围文本/diff和旧dirty保护见receipt.json。start_task_context一次只读，旧Windows设计树不可用；图只匹配HEAD不代表dirty源码；旧Markdown解析器未识别实际OSS-0389标题，已查实，不刷新/安装。队列声明不是实际runner或科学资格证据；只读SQLite仍可能协调WAL sidecar，跨源非原子；0373缺失历史日志不计通过。
+
+
+## TEST-0989 / TASK-0388 / 2026-10-29
+
+- 主环境通过tools/run_focused_tests.py，显式 --python /Users/yangz/Python/environments/main-py312/bin/python、--pytest-target /Users/yangz/Python/validation/pytest-target、--no-install；所有命令/log/XML/cache/tmp/合成项目/SQLite及原166 dirty备份在外部 /Users/yangz/Python/validation/chem-development-20261029/TASK-0388/。仅源码进程，无安装同步或真实模型/训练/推理/计算/远端。
+- 最近三项基线155 passed in99.52s；原路径已知最高分可入选，选择新策略时旧合同拒绝字段RED1 failed in0.30s；first-green1 passed in0.22s；expanded39 passed in0.31s。首MCP/兼容8 passed/6 failed in5.48s：4项对照误用绑定函数名、2项误判原重放应不新增审计记录；修正断言，未改原队列。safety53 passed in5.39s，含49新项/4旧源码完整对照。初始lint4项已修正。
+- 最终997 passed，49项新专项/4项旧源码完整对照，0失败/跳过，0项deselected，pytest耗时92.22s；覆盖完整池先验、所有冻结分区、显式条件键/数值文本不归一、匹配原行/来源、预算/非法列/空白、全排除阻提案、来源漂移/重hash篡改拒绝；双日常模式MCP导入→原排名/恢复→原本地SQLite入队/重放，无领取派发；新源码进程schema/恢复。4项旧源码对照按有/无标签角色及两种序列化核对完整请求/回执/摘要/benchmark/候选绑定。受影响ML包及原MCP排名/队列/反馈/下一轮路径随同验收，实际选择器见acceptance-command.json。
+- 5个触及Python文件静态/格式/内存编译、跨包契约、范围文本/diff及旧dirty保护见receipt.json。start_task_context仅一次只读；旧Windows设计树不可用，图仅匹配HEAD非dirty源码；旧Markdown解析器未识别实际OSS-0388标题，不刷新/安装导航工具。精确文本匹配不认证科学等价、单位或键选择适用性；模型保持opaque，无发行者/实际执行/科学/生产晋升证明。0373历史缺失日志未补造。
+
+
+## TEST-0988 / TASK-0387 / 2026-10-29
+
+- 现有主Python通过tools/run_focused_tests.py，显式 --python /Users/yangz/Python/environments/main-py312/bin/python、--pytest-target /Users/yangz/Python/validation/pytest-target、--no-install；全部命令/log/XML/cache/tmp/合成项目/SQLite及原163 dirty备份在外部 /Users/yangz/Python/validation/chem-development-20261029/TASK-0387/。只源码进程，不安装同步或触用户数据，无真实模型训练计算/远端。
+- 最近0384/0385/0386基线150 passed in108.45s；入口RED1 failed/1 deselected in1.43s；首GREEN2 passed in2.23s；expanded53 passed in27.96s。整链首轮2 failed/53 deselected in2.88s为测试访问错误字段，修正到原prediction_evaluation.request.dataset_snapshot及冻结摘要/组断言后2 passed/53 deselected in2.85s；最初lint问题局限新增测试导入，已修正，最终检查另记录。
+- 新增专项与旧源码完整对照共59 passed in32.02s；最终442 passed，55项新专项/4项旧源码完整对照，0失败/跳过，0项deselected，pytest耗时78.38s。55新项覆盖两日常模式完整固定准备→预测误差/可选区间→原候选导入/排名/恢复；模型身份/字节、原预测dataset/配方/profile/run/完整holdout和预算、原输出/更新CSV/队列/分组/预算/准备摘要漂移、禁止手工观测/上下文替换/test冒充验证、全部路径/sidecar先准入、新当前源码进程恢复、无执行或队列写。4项旧源码对照覆盖双模式原预测评估和评估预览完整JSON/摘要。
+- 3个触及Python文件静态/格式/内存编译、仓库契约、范围文本/diff和旧dirty保护见receipt.json。start_task_context只检查，旧Windows设计树不可用；图元数据只匹配HEAD，不证明dirty源码；旧Markdown解析器未识别实际已登记的OSS-0387，不据此刷新/安装导航服务。来源发行者/训练推理/方法参考态科学资格、跨源原子性和生产晋升未证明。0373历史缺失日志不纳入通过。
+
+
+## TEST-0987 / TASK-0386 / 2026-10-29
+
+- 主环境通过tools/run_focused_tests.py，显式 --python /Users/yangz/Python/environments/main-py312/bin/python、--pytest-target /Users/yangz/Python/validation/pytest-target、--no-install；完整命令/log/XML/cache/临时项目/SQLite/合成输入与原160 dirty备份均在外部 /Users/yangz/Python/validation/chem-development-20261029/TASK-0386/。不安装或同步，不触用户数据/根.chem-compute，无真实执行。
+- baseline150 passed in128.69s，最近0383/0384/0385；red1 failed in1.06s为新工具缺失；first-green3 passed in1.80s，双日常模式准备无写→发布→实际反馈→下一轮输入准备和同文件复用；expanded38 passed in9.04s。safety43 passed in9.67s，40新项/3旧源码完整结果对照。随后完善发布成功但反馈失败的部分完成表达，最终包含该结果断言。
+- 最终325 passed，40项新专项/3项旧源码完整对照，0失败/跳过，0项deselected，pytest耗时103.15s，命令见acceptance-command.json。覆盖收集输出/输入/回执、固定队列输入、完成状态/run/产物、父CSV、候选和请求/分区覆盖、固定准备重hash篡改及来源漂移拒绝；全部路径/sidecar先准入、目标冲突不覆盖，独占发布前/后中断、并发复用、完整/部分现场新源码进程恢复，以及写后来源/队列变化保留CSV但不报告反馈通过。无queue/进程/runner调用或自动审查。旧反馈含/不含发布来源、通用标签准备/发布完整JSON和摘要对照保持。
+- 4个触及Python文件的静态/格式/内存编译、跨包契约、文本/diff和全部旧dirty保护见receipt.json；仅工程完整性证据，不认证来源/队列/审查发行者、实际执行、方法/参考态/赝势资格或科学/生产能力。原0373历史缺失日志不纳入通过。
+
+
+## TEST-0986 / TASK-0385 / 2026-10-29
+
+- 主环境经tools/run_focused_tests.py，显式 --python /Users/yangz/Python/environments/main-py312/bin/python、--pytest-target /Users/yangz/Python/validation/pytest-target、--no-install。所有命令/log/XML/cache/临时项目/SQLite/合成赝势和原157 dirty备份位于外部 /Users/yangz/Python/validation/chem-development-20261029/TASK-0385/；完整参数见各-command.json，不安装/同步，不触用户项目或根.chem-compute。
+- baseline125 passed in83.74s；red1 failed in1.55s为入口缺失；first-green3 passed in3.83s。expanded53 passed/1断言读取失败in51.35s，路由器已拒绝额外绑定，修正测试对null结果的处理；safety57 passed/1实际反馈来源丢失失败in54.24s，补投影保留后feedback-fix2 passed/56 deselected in2.65s。compatibility首轮5 passed in2.10s，完整对照原未选输入回执/能量回执/标签/数据行及两个发布清单和摘要；最终包含旧反馈完整计划对照。首次final选择器文件名错误，0测试/退出4；日志保留，实际最终命令为acceptance，不计通过。
+- 最终1026 passed，60项新专项/6项旧源码对照，12项外部集成/真实计算deselected，0失败/跳过，XML耗时223.269s，完整选择器见acceptance-command.json：新只读连接专项、原发布/准备/计划/入队/收集/反馈/下一轮、相关VASP和campaign测试、6项外部旧源码对照；外部集成/真实计算选择器明确排除。覆盖双模式、七发布文件/清单漂移或链接/缺失、固定历史重hash篡改、原排名/赝势和队列sidecar、全组规格/完成run/七产物/身份、父任务进度、新源码进程恢复、读中队列变化、禁止发布/修改/进程/自动审查、原解析→标签→双身份分组冻结，以及现有反馈传递发布来源。输出能量字节由显式审查后的原解析器验证，新入口不生成通过结论。
+- 触及静态/格式/内存编译、跨包契约、文本/diff和范围外旧改动保护见receipt.json。既有campaign其他文件3条静态告警/10个格式文件不在本项修复范围，未用其作为本项通过证据。仅本地合成工程验证，无实际科学/模型训练/runner或晋升。
+
+
+## TEST-0985 / TASK-0384 / 2026-10-29
+
+- 主环境通过tools/run_focused_tests.py，显式 --python /Users/yangz/Python/environments/main-py312/bin/python、--pytest-target /Users/yangz/Python/validation/pytest-target、--no-install；命令/log/XML/cache/临时项目/SQLite/合成势及全部154 dirty备份均在外部 /Users/yangz/Python/validation/chem-development-20261029/TASK-0384/。不触用户项目/根.chem-compute，不安装同步或执行真实任务。
+- 最近0381/0382/0383专项baseline112 passed in56.08s；red1 failed in1.66s为入口缺失；first-green2 passed in2.78s。expanded43 passed/3 fixture失败in40.54s，错误为枚举误作整数及不完整终态/领取记录；修正合成记录合法性，生产门未放宽。安全专项49 passed/1领取记录版本fixture失败in46.28s；补齐版本后fixture-fix3 passed/47 deselected in3.31s。中间失败保留，不重复计入最终通过。
+- 最终287 passed，50项新专项，0失败/跳过，XML耗时140.106s，命令见final-command.json；新专项覆盖两种日常模式的准确字节/来源/不改队列、任务/原源/全组规格错配、状态进展、同目录另状态/既存文件冲突、全部7文件发布前后中断、并发同请求复用、路径/势漂移、后段文件和队列变化、新源码完整/部分恢复及禁止入队/领取/派发/真实进程。
+- 触及4份Python源码/测试Ruff/格式/内存编译、仓库契约/范围文本/git diff --check以及旧dirty/正文/未改AST/HEAD/暂存保护结果见receipt.json。只提供当前源码/合成工程证据；无实际模型训练科学、运行器/远端、发行者或执行认证及科学/生产资格；原0373两项历史真实JSONL缺失不补造/计通过，未提交推送。
+
+## TEST-0984 / TASK-0383 / 2026-10-29
+
+- 主环境经tools/run_focused_tests.py，显式 --python /Users/yangz/Python/environments/main-py312/bin/python、--pytest-target /Users/yangz/Python/validation/pytest-target、--no-install；唯一basetemp/cache/源码子进程/log/XML及151 dirty备份在 /Users/yangz/Python/validation/chem-development-20261029/TASK-0383/。测试对象中的完整内部许可/intent/outcome也仅写该外部临时fixture；不触用户数据/根.chem-compute或安装同步。
+- 最近0380/0381/0382 baseline159 passed in33.87s；red1 failed in1.76s为新工具缺失；first-green1 passed in2.00s。expanded30 passed in21.04s；safety39 passed in25.60s；recovery-source2 passed in4.05s证明完整或只保存首任务后可经新源码进程重新核验并补齐，原记录保持。初始静态导入/分行和重复闭包只限新测试修正，生产门未放宽。
+- 最终535 passed，40项新专项，0失败/跳过，XML耗时107.086s，完整命令见final-command.json；新专项40项，覆盖双日常模式、完整spec仅授权/操作引用增量、独立queue.enqueue-only而dispatch/claim拒绝、全组/逐项预算、授权证据先于写入、10个任务/证据写入前后中断、同请求并发唯一组、后项已知/中途冲突保留、既存进度不重置、原来源/父任务/完整计划/重hash篡改拒绝，路径/sidecar/外部证据根/缺证据/注入和controlled前置拒绝，以及禁止进程/runner/领取/完成调用。
+- 触及3文件Ruff/格式/内存compile、tools/verify_repo_contracts.py、范围文本/git diff --check和旧dirty/原注册AST/正文/HEAD/暂存保护结果见receipt.json；无包级源码修改或无关格式化。仅当前源码/合成文件/临时SQLite的工程证据，不认证来源发行者、真实执行、科学或生产资格；原TASK-0373历史两项JSONL缺失不补造/计通过。无真实计算、模型训练、远端或提交推送。
+
+## TEST-0983 / TASK-0382 / 2026-10-29
+
+- 主环境经tools/run_focused_tests.py，显式 --python /Users/yangz/Python/environments/main-py312/bin/python、--pytest-target /Users/yangz/Python/validation/pytest-target、--no-install；唯一basetemp/cache/源码子进程/log/XML/完整命令与149 dirty备份均在 /Users/yangz/Python/validation/chem-development-20261029/TASK-0382/。不安装/同步MCP或导航索引。
+- baseline最近0379/0380/0381专项198 passed in38.63s。red1 error为新测试漏导出依赖fixture，修测试后red-confirmed1 failed in1.09s，证明错配固定输入仍接受；first-green1 passed in1.06s。expanded130 passed/2 failed in31.53s，失败均为测试启动源码进程参数错误，修测试后integration33 passed in9.78s；final-new35 passed in10.00s，新增两项无进程/队列修改及同结构额外状态拒绝。
+- compatibility3 passed in1.08s；在仓库外加载任务前真实源码，分别比较旧四文件收集、七文件输入绑定和通用反馈的完整结果JSON与稳定摘要，全部相等。不据此继承历史科学或生产资格。
+- 最终相关736 passed / 12外部后端集成deselected，0失败或跳过，XML耗时64.463s；覆盖完整有效另一份计划输入/实际改写并自洽重建收集输入、缺绑定/输入hash和内容矛盾、state/structure/parent/plan/preparation/完整候选预测来源漂移、标记移除/错kind/派生ID降级、混旧状态/重复结构、通用无收集入口绕过、下一轮保存对应证据重hash篡改及两日常模式新源码进程恢复。完整命令见final-command.json。
+- 触及3文件Ruff/格式/内存compile、仓库契约/范围文本/diff及原dirty/正文/AST/HEAD/暂存保护结果见外部receipt.json；包级既有静态问题不改、不声称全包静态GREEN。仅合成字节/临时SQLite，source-only，不执行模型/训练/DFT/runner/SSH/SLURM/远端，未提交/推送/科学或生产晋升；TASK-0373两项历史JSONL缺失不补造或计通过。
+
+## TEST-0982 / TASK-0381 / 2026-10-29
+
+- 主环境经tools/run_focused_tests.py，显式 --python /Users/yangz/Python/environments/main-py312/bin/python、--pytest-target /Users/yangz/Python/validation/pytest-target、--no-install；独立basetemp、cache/源码子进程/log/XML/完整命令均在/Users/yangz/Python，外部记录根 /Users/yangz/Python/validation/chem-development-20261029/TASK-0381/。原145 dirty备份及HEAD/暂存区保护，不刷新设计索引或同步MCP。
+- baseline最近0378/0379/0380专项153 passed in48.15s。red新入口缺失1 failed；first-green1 passed in2.34s。expanded69 passed/5 failed：测试夹具误用skip_authorization_check、另4项schema拒绝实际failed而非领域blocked，修测试不放宽生产门；integration74 passed in16.49s。scope37 passed in19.29s，含队列/池/模型/CSV外部路径和链接在领域/编译前拒绝，以及禁止入队/领取/派发/完成/运行进程反例。
+- budget-red2 failed确认浮点storage求和误拒精确小数预算和舍去小用量漏报；标准库Decimal按声明精确比较后budget-green2 passed in0.58s。无新科学参数/容差；整数预算仍严格且全量显式。新生成规格只在隔离fixture使用原SQLite合同保存/重读，无产品许可或真实runner。
+- final-focused最终727 passed，XML耗时82.835s，0失败/跳过；12项需要外部后端的integration按用户边界deselected，不计通过。选择campaign包本地tests和新工具、0378/0379/0380、收集反馈/下一轮准备；新编译/工具85项含完整结构/状态覆盖、严格有限资源和聚合越界、父状态/任务/来源漂移、回调缺失/修改、完整计划重hash篡改拒绝、输入/原文件/队列变化、双日常模式/新源码stdio恢复、无写入和真实执行。
+- 5触及Python文件Ruff check --no-cache、format --check、内存compile，tools/verify_repo_contracts.py、范围文本/git diff --check通过。包级非修改ruff另有3既有告警（distributed_coordination的2处UP042、test_production_load的SIM105）及10既有格式文件；全部11个文件与HEAD一致未改，证据package-static-baseline.json，不声称包级静态GREEN。初始触及静态导入/新测试单行布局/fixture导入问题已限定任务文件修正。
+- 仅合成输入、惰性模型字节和临时SQLite；无真实训练/推理/DFT/runner/SSH/SLURM/远端，未安装同步、提交或晋升。任务规格/引用不认证执行/科学/发行权威，后续入队授权、运行器/计划到收集连接仍开放；原TASK-0373两项历史真实JSONL缺失未解决，不补造或计通过。
+
+## TEST-0981 / TASK-0380 / 2026-10-29
+
+- 使用主环境经tools/run_focused_tests.py，显式 --python /Users/yangz/Python/environments/main-py312/bin/python、--pytest-target /Users/yangz/Python/validation/pytest-target、--no-install；cache/唯一basetemp/源码进程/日志/XML在/Users/yangz/Python。原145 dirty逐字节备份、完整命令、参考指针/公开库API文档及保护收据在 /Users/yangz/Python/validation/chem-development-20261029/TASK-0380/；导航只检查不刷新，旧Windows索引不可用，旧图不证明dirty源码。
+- baseline最近0377/0378/0379及原收集/反馈288 passed in52.72s。red1 failed为新fixture把per-atom element_symbols写为去重元素，修夹具后red-behavior1 failed确认新增字段未支持。first-green189 passed in56.54s；expanded27 passed/1 failed为label按原设计引用完整binding ID、测试误要求直接列全部原产物，修断言后integration37 passed in3.72s。compatibility42 passed in8.46s，含39新项和外部任务前源码3种能量口径完整JSON/审核与回执摘要对照；无绑定时新字段不进入旧序列化。初始Ruff仅导入/格式，限定任务文件修正。
+- final-focused最终478 passed，XML耗时113.783s，无失败/跳过；新绑定/新MCP及旧源码对照、原VASP收集/结构一致性/标签、日常收集/反馈/下一轮准备、campaign反馈/ML增量标签和最近三任务专项。验证固定回执/输入artifact/实际字节、结构/方法/原子数、hash/role/run/size、审核上下文、缺/重复/POSCAR身份不一致；四输入变化/丢失/链接及自洽重hash重新审核仍不能重贴其他结构；保存回执和标签恢复重新读原输入。
+- 合成发布→source_context→绑定→新源码进程恢复，两日常模式通过；新输入路径在bind/restore/label/feedback领域读取前拒绝链接。双状态绑定标签→更新CSV→下一轮计划保持七原产物，完成任务缺任一新增输入拒绝；不执行模型/训练/runner/远端。内容一致不证明VASP实际使用或许可/科学适用性，无跨文件原子快照。
+- 7触及Python文件Ruff check --no-cache、format --check和内存compile，tools/verify_repo_contracts.py、范围tools/check_text_files.py及git diff --check通过。旧台账/README正文、范围外dirty字节/未触及AST和HEAD/暂存区保持，receipt.json保存核对。TASK-0373两项历史真实JSONL缺失未解决、不补造或计入通过；无安装同步/提交/推送、科学或生产晋升。
+
+## TEST-0980 / TASK-0379 / 2026-10-29
+
+- 主环境经tools/run_focused_tests.py显式 --python /Users/yangz/Python/environments/main-py312/bin/python、--pytest-target /Users/yangz/Python/validation/pytest-target、--no-install；cache/唯一basetemp/新源码进程/日志/XML均在/Users/yangz/Python。精确命令、原142 dirty备份与源码前镜像及收据在 /Users/yangz/Python/validation/chem-development-20261029/TASK-0379/。导航只读不刷新，Windows设计根不可用，旧图只匹配HEAD不证明dirty源码。
+- 最近0376/0377/0378专项baseline143 passed in24.14s；red1 failed确认工具不存在。first-green1 passed in1.95s；extended68 passed in19.18s；extended-green71 passed in20.51s；去重四个相同路径变体并新增恢复/范围/schema反例后recovery-green74 passed in21.40s。初始Ruff仅导入排序/格式问题，限定新文件修正；所有阶段记录保留。
+- final-focused最终284 passed，XML耗时112.354s，无失败/跳过；包含新增发布74项、候选逐结构准备/日常渲染/原独占发布最近三任务专项、core原子发布、原VASP输入工具及相关路由schema/assist/controlled/路径回归。覆盖原渲染字节及显式参数不改、源逐组件/顺序/组合hash/总大小/128MiB边界、manifest先发布、六文件冲突/目录/链接、每个位置前/后写中断恢复、同内容重试inode/mtime不改、竞争/并发、固定摘要/来源/参数漂移及新源码进程从保存清单恢复。
+- 新增候选文件→排名→原日常入队→两状态准备→分别发布集成，确认task/candidate引用留在清单且原queue字节不变；阻止子进程和远端调用。全部源与输出路径在读取赝势字节前核对，受控/跨模式/未知字段/项目根/相对或仓库范围拒绝；失败后的副作用可能性不被抹去，源丢失/改变或新有效参数不覆盖旧文件；响应/manifest不包含赝势字节。
+- 3文件Ruff check --no-cache、format --check和内存compile，tools/verify_repo_contracts.py、范围tools/check_text_files.py及git diff --check通过。旧dirty范围外字节、旧台账/README正文、原服务除新增import/tools注册外AST以及HEAD/暂存区保持，见receipt.json。只证明工程内容绑定和本地恢复，非赝势许可/真实性、方法适用性、科学/生产资格；无模型/训练/计算/runner/远端、安装同步或提交推送。TASK-0373两项历史真实JSONL缺失仍开放，未补造或计入本次通过。
+
+## TEST-0979 / TASK-0378 / 2026-10-29
+
+- 主环境经tools/run_focused_tests.py，显式 --python /Users/yangz/Python/environments/main-py312/bin/python、外部 --pytest-target /Users/yangz/Python/validation/pytest-target、--no-install；cache/唯一basetemp/新源码进程脚本/日志/XML在/Users/yangz/Python。精确命令、原139 dirty备份和服务源码前镜像在 /Users/yangz/Python/validation/chem-development-20261029/TASK-0378/；导航只检查不刷新，历史Windows索引不可用，旧图不当作dirty源码新鲜证据。
+- 最近0375/0376/0377及候选上游baseline171 passed in17.00s；red1 failed确认工具不存在。first-green8 passed/1 failed为非法模式被路由schema拒绝、result=None而测试访问get，修断言未改生产门；extended33 passed/2 failed为合成terminal/claim记录缺完成/领取时间或版本，被原队列完整性门提前拒绝，补齐夹具后extended-green40 passed in15.73s；失败日志均保留。
+- final-focused最终437 passed in55.64s，无失败/跳过；包含新入口40项，原候选导入/排名/入队/完成反馈、campaign提案绑定、VASP日常内存渲染/结果结构一致性/独占发布回归。覆盖完整合成候选文件→排名→原日常入队→两状态内存渲染→JSON/新源码进程重放、两日常模式；缺/多/错结构、重复render_id、非法固定标志/单位/INCAR、原CSV/模型/候选池/预测文件漂移；队列自洽重写并重新固定摘要仍拒绝候选/分数/来源/引擎/终态/claim不符；队列/sidecar及排名来源越界/链接在读前拒绝，不调用持久队列mutation或进程执行。
+- 3触及Python文件Ruff check --no-cache / format --check、内存compile、tools/verify_repo_contracts.py、范围tools/check_text_files.py及git diff --check通过。原台账/README正文原序保留，原ml_train服务除import/tools注册外AST相同，范围外dirty字节和HEAD/暂存区不变，receipt.json保存核对。只证明调用者声明结构/来源的工程内容一致性；无真实模型/训练/计算/runner/远端，不认证几何/方法或科学/生产资格。TASK-0373两项历史真实JSONL缺失失败未解决，不补造或计入通过；未提交/推送。
+
+## TEST-0978 / TASK-0377 / 2026-10-29
+
+- 主环境通过tools/run_focused_tests.py，显式 --python /Users/yangz/Python/environments/main-py312/bin/python、外部 --pytest-target /Users/yangz/Python/validation/pytest-target、--no-install；cache/唯一basetemp/新进程临时脚本/日志/XML均在/Users/yangz/Python。精确命令、原134 dirty备份及源码前镜像在 /Users/yangz/Python/validation/chem-development-20261029/TASK-0377/；导航只检查不刷新，历史Windows设计根不可用，旧图匹配HEAD不证明dirty源码新鲜。
+- baseline 186 passed in24.19s：最近0374/0375/0376专项及原渲染/建模。red 28 failed确认日常API缺失；first-green 6 failed/58 passed记录严格模型before-validator的JSON数组问题，改字段级严格后second-green 64 passed。integration 63 passed/1 failed为外层daily decision_context测试预期与旧路由忽略行为不符；修测试核对上下文不绑定、新请求内层拒绝，未放宽生产验证。
+- compatibility 64 passed in5.07s，含58日常新项和6任务前源码对照。final-focused最终306 passed in93.10s，无失败/跳过，93条依赖弃用/弹性拟合提示仍保留；包含新日常58项、原受控Direct/Cartesian完整回执JSON/摘要及四原模型schema对照、新源码进程恢复、模式路由/严格schema/无文件和子进程副作用、最近三任务、原输入编译/受控渲染/建模和直接相关路由回归。
+- 5触及Python文件Ruff check --no-cache / format --check、内存compile通过；tools/verify_repo_contracts.py、范围tools/check_text_files.py和git diff --check通过。旧正文原序与源码范围外AST、旧dirty字节及HEAD/暂存区保护收据在receipt.json；无真实计算/模型/训练/runner/远端，不能作为科学或生产资格证据。TASK-0373两项缺历史真实JSONL失败未重新验收或修复，不计入本轮通过。
+
+## TEST-0977 / TASK-0376 / 2026-10-29
+
+- 主环境通过tools/run_focused_tests.py，显式 --python /Users/yangz/Python/environments/main-py312/bin/python、外部 --pytest-target /Users/yangz/Python/validation/pytest-target、--no-install；cache/唯一basetemp/日志/XML/旧源码对照/收据在 /Users/yangz/Python/validation/chem-development-20261029/TASK-0376/。baseline两阶段各236 passed/1 failed：最近三任务全部通过，旧输入fixture缺显式project_root导致拒绝；未放宽生产路径，给该测试补范围。
+- 原handler五类冲突RED5 failed（意外compiled并覆盖）；实现后green-publication29 passed/2注入器未建目录，修测试后green-recovery32 passed；green-router86 passed/2断言误将外层result_status当编译状态，修后compatibility45 passed。最终final-focused353 passed in89.74s，45新增发布项、4原源码字节/正常handoff对照；所有失败记录保留。
+- 验证全计划已知冲突前置、同字节不改inode/mtime、各文件中断/发布后清理错误恢复、同/异内容并发、检查后竞争不截断、新源码协议进程恢复、链接/目录/源漂移/丢失拒绝、发布目录POTCAR校验和preview只读；原router项目/controlled门及atomic_file_publish、输入/任务族、TASK-0373/0374/0375专项共验。
+- 4文件Ruff/check/format和内存compile、verify_repo_contracts.py通过，范围文本/diff及旧修改保护通过。只测试源码、合成文本和外部临时文件/SQLite，无真实模型/训练/计算/runner/远端或科学晋升。原TASK-0373两项历史JSONL缺失未解决、不补造或计入本次通过；已安装MCP未同步，无提交/推送。
+
+## TEST-0976 / TASK-0375 / 2026-10-29
+
+- 主环境经tools/run_focused_tests.py显式 --python /Users/yangz/Python/environments/main-py312/bin/python、外部 --pytest-target /Users/yangz/Python/validation/pytest-target、--no-install，cache/各阶段唯一basetemp/日志/XML/对照脚本均在 /Users/yangz/Python。完整命令与原127 dirty文件备份、官方参考及保护收据在 /Users/yangz/Python/validation/chem-development-20261029/TASK-0375/。基线选择最近三任务的区间/严格队列授权/候选入队与收集能量专项：342 passed in16.42s。
+- red.log新测试importlib收集方式不允许直接导入同目录未收集测试，改为现有runpy方式；red-behavior.log确认同总数Pt→Ni原实现不抛异常，1 failed。green.log收集/能量/真实格式解析专项95 passed in1.75s；expanded.log23 passed后补两个文件相同负计数反例，最终结构专项24项。feedback-green.log4 passed in2.27s，覆盖assist/reproducible的错误元素/组数：模拟旧门缺失而生成自洽回执/标签/数据增量，恢复当前门后确因poscar_contcar_species拒绝下一轮。
+- 外部test_valid_receipt_compatibility.py加载本项保存的原parse源码，三种能量口径比较完整状态回执JSON与摘要。compatibility.log3 failed为动态模块未放sys.modules导致Pydantic前向引用，非生产门失败；注册模块后compatibility-green.log3 passed in0.46s。已启动首联合仍加载旧脚本，final-focused.log349 passed/3同源失败；修正后final-green.log/XML最终352 passed in59.25s，无失败或警告。包含新结构24项、反馈4项和外部对照3项，不累加重叠阶段。
+- 最终范围：VASP新结构/collected_energy/energy_quantities/real_adsorption/output_fixture/electrochemical_labels，core新反馈/vasp_electrochemistry/collected_feedback/round_preparation，ML标签内容绑定/电化学冻结，campaign反馈及外部旧源码对照。验证错误元素/顺序/计数、非法或缺失坐标、相同名称分组不合并、长标签截断、空注释、零计数组、正常坐标/晶格/模式变化、回执恢复及不写原文件。不执行引擎、模型或远端。
+- 3触及Python文件限定格式化/导入排序；首次静态发现格式化挪动noqa位置，修注释后ruff-fixed/format-fixed均通过，3文件内存compile及仓库契约通过；最终范围文本/diff通过。保护核对原文件字节/旧台账正文、解析器仅两个原函数及一个新helper改变，其余AST不变，HEAD/暂存区不变。未跑全包/真实服务套件；此前TASK-0373两个真实JSONL缺失的历史失败未解决、未重造证据或计为本次通过。
+
+## TEST-0975 / TASK-0374 / 2026-10-29
+
+- 主环境通过tools/run_focused_tests.py，显式 --python /Users/yangz/Python/environments/main-py312/bin/python、外部 --pytest-target /Users/yangz/Python/validation/pytest-target、--no-install；cache/唯一basetemp/临时文件均在 /Users/yangz/Python。完整命令、日志/XML/原124文件备份、源码保护收据在 /Users/yangz/Python/validation/chem-development-20261029/TASK-0374/。最近三任务专项与原排名基线353 passed in7.00s，未重复实现TASK-0342/0343/0344。
+- red.log缺入口1 failed；green.log初实现错用PASS值1 failed，green-enum.log错误从根包导入GateStatus导致collection error，修为原contracts导入后green-import.log1 passed。expanded.log40 passed/1 failed与concurrent-diagnose.log复现两个首次调用读到部分schema；SQLite初始化显式事务发布表/marker、入口有限只读重试后concurrency-green.log240 passed in13.12s。imported-green.log新入口50 passed in13.95s。
+- final-focused.log/XML选择新入口、ranking/candidate_predictions/prediction_evaluation工具、SQLite/只读/严格授权、campaign提案/queue/restart/feedback及collected_feedback/round_preparation工具：446 passed in45.24s。覆盖无研究门/仅入队权限、授权证据先于持久队列、预算原始类型与路径/链接/孤立sidecar、非队列库不覆盖、完整来源/摘要/候选绑定、任务参数漂移、各发布/提交边界中断重试、两个并发调用、新源码进程恢复、第二候选共用库和证据冲突保护。纯内存mock状态不作为真实派发证据。
+- 4触及Python文件Ruff check/format --check（--no-cache）和内存compile通过，最初导入排序/格式问题仅限定修正。tools/verify_repo_contracts.py通过；最终范围内文本检查和git diff --check通过。首次text空参数调用没有检查文件，不计为文本验证，收尾显式文件列表另存text-scoped.log。旧函数AST/台账正文/范围外文件/HEAD/暂存区保护核对记录在receipt.json；无重复广泛验证或安装同步。
+- 只证明当前源码、合成文件、惰性模型字节与临时本地SQLite恢复；无真实训练/推理/计算/runner/远端、授权发行权威或科学/生产晋升。未运行依赖真实服务/历史产物的全core套件；TASK-0373扩展检查中2项历史真实JSONL缺失失败依旧未解决，不伪造或作为本次通过证据。用户数据与根.chem-compute保持不动，未提交/推送。
+
+## TEST-0974 / TASK-0373 / 2026-10-29
+
+- 主环境通过 tools/run_focused_tests.py，显式 --python /Users/yangz/Python/environments/main-py312/bin/python、外部 --pytest-target /Users/yangz/Python/validation/pytest-target、--no-install；各阶段唯一 basetemp、cache/字节码策略、完整 command.json、日志/XML 在 /Users/yangz/Python/validation/chem-development-20261029/TASK-0373/。最近三任务泛化/校准/区间加旧队列基线285 passed in2.08s；原 TASK-0342/0343/0344不重复实现。旧 queue_test_utils 是独立替身，不据其证明本次真实适配器行为。
+- red.log 真实内存/SQLite有效票据2 failed（缺resolver构造参数）；green.log 2 passed。expanded.log直接queue/auth/campaign/proposal 245 passed in1.03s；connected.log补资源别名/溢出、候选连接与跨实例竞争后254 passed in0.90s。新测试仅使用合成P1/P4票据、内存和临时SQLite；标记派发只是队列状态操作，不调用dispatcher或真实runner。相关既有编排测试使用纯内存mock。
+- final.log/XML额外纳入旧 test_authorization_evidence_integrity.py：371 passed、2 failed in2.65s。失败为 TASK-0183/TASK-0187历史真实执行JSONL在源码目录缺失；该测试文件与HEAD逐字节相同，historical-baseline.json记录独立执行HEAD两函数同样FileNotFoundError（无生产模块导入）。未创建历史日志、修改测试、跳过断言或把失败记为通过；历史证据迁移问题仍开放。
+- final-focused-command.json选择新真实适配器专项、SQLite/只读、authorization_validation_integration/authorization_ticket、campaign队列/重启/proposal/反馈及ML候选预测：370 passed in2.43s。覆盖有效授权消费、引用/模型/ID错误、回调故障、到期/范围/runner/停止条件/资源、撤销后ready过滤且claim/mark不改记录、重新授权恢复、SQLite重新注入/两实例竞争、候选幂等只读与撤销后新写拒绝、默认skip兼容。
+- 5个触及Python文件 Ruff check/format --check（--no-cache）和内存compile通过；新测试初次2项导入排序限定修复。tools/verify_repo_contracts.py、文本/diff检查通过；外部保护收据核对原120文件备份、未改文件字节和旧台账原序、HEAD/暂存区不变。没有全包/真实服务测试、安装同步、用户数据/.chem-compute写入、真实训练/计算/runner/远端、提交或科学/生产晋升。
+
+## TEST-0973 / TASK-0372 / 2026-10-29
+
+- 本机主环境通过tools/run_focused_tests.py，显式 --python /Users/yangz/Python/environments/main-py312/bin/python、外部 --pytest-target /Users/yangz/Python/validation/pytest-target、--no-install；每阶段唯一basetemp、cache、字节码策略和日志/XML/完整command.json在 /Users/yangz/Python/validation/chem-development-20261029/TASK-0372/。本项最近三任务/原逐行入口基线312 passed in15.51s；既有TASK-0342/0343/0344验收保留，不重复实现。
+- red.log记录缺interval_spec入口的1项RED；green.log80 passed in2.96s，expanded-ml.log153 passed in4.03s。strict-file-red.log确认文件False与0.0相等导致误放行（1 failed、1 passed），补文件模型原始类型检查后connected-green.log179 passed in9.55s。补SQLite跨实例/漂移后sqlite-green.log77 passed in1.71s；两新测试格式问题已限定格式化，Ruff初查无lint问题。
+- 外部test_v1_compatibility.py从本项保存的任务前源码加载原v1实现；validation/test相同输入下请求JSON、回执JSON、receipt_sha256均与当前逐字节一致，compatibility.log2 passed in0.31s。只执行合成文件解析，未加载模型或认证校准。
+- final.log/XML：全部ML tests加core的prediction_evaluation/candidate_predictions/ranking/training_preview/round_preparation 5个直接工具测试文件及外部v1对照，809 passed in31.47s，无警告；其中区间77项、工具新增4项、外部旧版对照2项。覆盖闭区间/零宽/点在区间外、严格规格/文件错配/缺重额外行、分区/预算/非有限/溢出、源文件/自重hash回执漂移、JSON/新进程/SQLite恢复、原校准组合及日常源码协议。
+- 5个触及Python文件Ruff check/format --check（--no-cache）、内存compile、tools/verify_repo_contracts.py及git diff --check通过。方法YAML经MethodProfile专项验证。外部check-preservation.py/收据核对原114文件备份hash，102原文件字节未变、12范围内修改，旧台账正文原序保留；HEAD和空暂存区不变。全部缓存/临时目录/备份/证据在仓库外；无真实模型/训练/计算、安装同步/远端或提交，未认证单位/来源/校准或科学资格。
+
+## TEST-0972 / TASK-0371 / 2026-10-29
+
+- 本机主环境通过 tools/run_focused_tests.py，显式 --python /Users/yangz/Python/environments/main-py312/bin/python、外部 --pytest-target /Users/yangz/Python/validation/pytest-target、--no-install；唯一 basetemp、cache、禁写/外部字节码策略和日志/XML在 /Users/yangz/Python。完整命令保存在外部 TASK-0371/run-tests.py 各阶段 command.json。最近三任务 collected_feedback/round_preparation 工具及 training_preparation/external_evaluation/generalization_evidence 基线200 passed in17.92s。
+- 缺校准/NaN/空指标旧实现均PASS，RED 3 failed in0.33s；首GREEN3 passed in0.30s。三文件扩展178 passed/3 failed（新copy夹具提前触发嵌套验证和布尔序列化类型问题），中间180 passed/1 failed后将校准对象设为始终重验并在解析JSON前重验原始计数，182 passed in0.37s。失败日志均保留，未放宽断言或生产校验。
+- 增加解析前布尔类型、数据引用、重复数据集及保存非默认阈值后，final-command.json 选择全部 packages/chem_compute_ml/tests：593 passed in5.93s，无警告；final.xml逐项核对新增文件95项，不累加重叠阶段数。前一次包验收591 passed in6.09s被此结果覆盖。覆盖分类/回归适用域、计数和容差边界、缺/重复/非法/非有限/冲突摘要、完整数据范围、恢复篡改、复制对象与原解析链；不运行整个core/campaign或真实服务测试。
+- 4个触及Python文件 Ruff check/format --check（--no-cache）、内存compile、tools/verify_repo_contracts.py及git diff --check通过；新测试初次import排序告警已限定修复。方法YAML经core MethodProfile验证。原111文件基线、官方参考/许可、本机元数据、全量命令和保护/验证收据均在 /Users/yangz/Python/validation/chem-development-20261029/TASK-0371/。
+- 仅合成标量/计数与当前源码工程验收，无校准拟合、真实模型/训练/计算、安装同步、远端操作、提交或科学生产晋升。
+
+## TEST-0971 / TASK-0370 / 2026-10-29
+
+- 通过本机主环境和 tools/run_focused_tests.py，显式 --python /Users/yangz/Python/environments/main-py312/bin/python、外部 --pytest-target /Users/yangz/Python/validation/pytest-target、--no-install；cache、唯一 basetemp、字节码策略、日志/XML 均在 /Users/yangz/Python。本项目录 TASK-0370/run-tests.py 保存每阶段完整命令。最近三任务 candidate_feedback/collected_feedback/round_preparation 工具加 ML training_preparation/external_evaluation 基线 173 passed in 25.08s。
+- 合成 MAE 恶化与缺内部对照，旧实现均错误 PASS，RED 2 failed in 0.32s；实现后两项加原专项 25 passed in 0.31s；扩展 generalization_evidence/external_evaluation 两文件 90 passed in 0.32s。覆盖高低方向、负基准、改善/警示/阻断边界、缺/重复比较、零/非法/非有限/溢出、非默认阈值、完整包、恢复漂移和解析复制对象、版本化方法规格。
+- 最终命令见 closeout-ml-command.json，明确选择 packages/chem_compute_ml/tests：498 passed in 5.62s，无警告；closeout-ml.xml 核对 test_generalization_evidence 的 67 项均通过，不累加重叠阶段数。直接消费者检索未发现包外调用，包内原解析资格专项已包含；未跑整个 core/campaign 或真实服务测试。
+- 3 个触及 Python 文件 Ruff check、format --check（--no-cache）、内存 compile，tools/verify_repo_contracts.py 及 git diff --check 通过。初次静态两处 import 排序已修；原有全角逗号告警经 HEAD 核对后仅加该行 noqa，不改文案语义。
+- 外部 TASK-0370 保存原106 dirty字节基线、2个原clean tracked HEAD基线、RED/GREEN/最终命令与XML、官方本机API文档/许可元数据及保护收据。仅合成标量和源码工程验证，无训练/推理/真实计算、安装同步、提交或生产晋升。
+
+## TEST-0970 / TASK-0369 / 2026-10-29
+
+- 主环境 focused runner 显式 --python /Users/yangz/Python/environments/main-py312/bin/python、仓库外 --pytest-target /Users/yangz/Python/validation/pytest-target、--no-install，全部 cache/basetemp/XML 在 /Users/yangz/Python。最近三任务相关基线为候选导入/身份反馈/多状态收集反馈工具及标签内容绑定，140 passed in 18.26s。
+- 新测试夹具先误用快照计算属性，修正后缺入口 RED 1 failed；首 GREEN 2 passed。扩展初次测试模块导入错误改用既有 runpy；再发现 6 项新断言错误（默认字段/空路由结果），修正后 ML 准备/新工具/原收集反馈/日常训练预览四文件 141 passed in 17.37s，含 51 新项。失败日志均保留，无生产门放宽。
+- 验证覆盖旧快照注入/未知字段、计划及重算hash篡改、更新后行数预算/停止条件/分组/输出漂移、全部路径先查、原收集文件与完成队列复核、JSON重放、源码stdio发现/恢复及旧评估复用。最终按外部 final-command.json 执行全部 ML tests 加 core 明确候选导入/预测评估/训练预览/排名/数据集/反馈/候选反馈/收集反馈/标签更新/VASP电化学及新准备工具文件，campaign 的 ml_proposal_queue_binding/ml_feedback_validation，VASP 的 collected_electrochemical_states：918 passed in 94.58s，无警告；XML 确认 51 新项，不累加重叠测试数。未运行整个 core/campaign 或真实服务测试。
+- 6 触及 Python 文件 Ruff check/format --check（--no-cache）、内存 compile、tools/verify_repo_contracts.py（[OK] repository contracts verified）及最终 git diff --check 通过。原 102 文件中 91 个字节未变，11 个为本项范围修改，8 份文档旧行按序保留；新增 4 文件，HEAD 未变、暂存区为空。原评估请求字段 AST 比较保持相同。
+- 102 文件基线备份、完整命令/日志/XML、导航/复用和保护收据在 /Users/yangz/Python/validation/chem-development-20261029/TASK-0369/。无模型执行、真实科学计算/runner/远端、安装同步、提交或生产晋升。
+
+## TEST-0969 / TASK-0368 / 2026-10-29
+
+- 本机 main-py312 通过现有 run_focused_tests.py、显式 --python、外部 --pytest-target/--no-install，缓存/basetemp/XML/记录均在仓库外。最近三任务 prediction_evaluation/candidate_predictions/candidate_feedback 加 collected_electrochemical_states 基线 282 passed in 11.52s。
+- 新完整链初次 fixture 把 model_dump 字典当模型访问（1 error），修正后缺入口 RED 1 failed in 1.89s；实现后 1 passed in 1.97s。ML 实际 CSV 标签内容专项 10 passed in 0.48s。扩展 107 passed/2 failed（新测试把 schema 错误当 domain blocked、工具发现 inputSchema 字段拼写），修正后含共享状态/冲突来源/路径 118 passed in 14.14s。所有错误保留外部日志，未放宽生产验证。
+- 完整合成链复用真实代码的标签/分组冻结、惰性模型/逐行评估、候选文件/排序归档/SQLite 提案队列，然后从两个合成 VASP 输出目录按原四产物清单重解析，重算标签并新增 CSV，再读回两任务完成证据。覆盖两日常模式、共享完成状态、多标签、错作用域/运行/引擎/原产物、目标自洽改写、回执/文件漂移、缺重复来源、无/改写 callback、所有路径/sidecar/文件链接先查、当前源码 stdio 恢复。
+- 最终全部 ML tests，加明确的 core 候选/评估/输入预览/排名/数据集/旧新反馈/标签物化/VASP 电化学工具与 campaign 提案/反馈、VASP 收集能量文件：867 passed in 82.08s，无警告，按 XML 复核含 69 新项（初次估算 71，收尾断言在写入前发现并修正）。7 触及 Python 文件 Ruff/format/内存 compile、verify_repo_contracts 和 git diff --check 通过；未运行完整 core/campaign、真实服务或科学执行。
+- 98 文件基线备份、完整命令/日志/XML、复用文档元数据、最终静态/保护与开发收据在 /Users/yangz/Python/validation/chem-development-20261029/TASK-0368/。无真实科学执行或生产晋升，无安装同步或提交。
+
+## TEST-0968 / TASK-0367 / 2026-10-29
+
+- 使用现有 run_focused_tests.py，显式本机 main-py312、仓库外 pytest-target、--no-install、仓库外缓存/basetemp/XML。最近三任务基线：electrochemical_group_members、prediction_evaluation、candidate_predictions 与两对应源码工具专项 242 passed in 10.55s。
+- 新完整合成链 RED：label_identity_spec 被旧请求拒绝（1 error）；实现后独立候选完整链 1 passed in 1.94s。扩展 190 passed / 1 failed（新 stdio 测试误读已解包返回），修正后同范围加工具发现 192 passed in 10.73s；均不隐去失败。触及静态首次新增导入/__all__排序两项已修正。
+- 合成链含实际电化学标签生成器/分组冻结/转存逐行预测评估/候选文件/排序归档/SQLite 队列完成与重读/完整标签增量验证；新源码进程和两日常模式稳定恢复；错角色、结构缺多重复、候选/评分/摘要/来源漂移、任务不完整与缺证据拒绝。模型为惰性字节，不执行真实模型或 runner。
+- 最终相关回归：全部 ML tests，加 core 的 candidate_predictions/prediction_evaluation/training_preview/ranking/dataset/feedback/candidate_feedback 明确工具文件与 campaign 的 ml_proposal_queue_binding/ml_feedback_validation；617 passed in 29.48s，无警告，含 65 新项。7 触及文件 Ruff/format/内存 compile、verify_repo_contracts 和 git diff --check 通过；没有运行整个 core/campaign 或真实服务测试。
+- 完整命令、日志、XML、96 文件基线备份、复用元数据和最终保护收据位于 /Users/yangz/Python/validation/chem-development-20261029/TASK-0367/。无真实科学或生产结论，无安装同步/提交。
+
+## TEST-0967 / TASK-0366 / 2026-10-29
+
+- 本机主环境 focused runner，显式 --python、外部 --pytest-target/--no-install/cache/唯一 basetemp，外部字节码缓存与禁写。最近三任务四文件基线为 ops test_remote_artifact_manifest、ML test_electrochemical_group_members/test_prediction_evaluation、core test_ml_prediction_evaluation_mcp：205 passed in 8.47s，无警告。
+- 缺候选导入接口 RED 1 failed in 0.41s；首 GREEN 58 passed in 0.50s；扩展两新专项含 API/工具路径/归档/队列/源码进程为 109 passed in 5.62s。初次 Ruff 提示新测试单行语句 E701，format 仅修本轮文件后检查通过；没有业务失败或放宽断言，不累加重叠测试数。
+- 最终完整命令在外部 final-command.json：全部 ML tests，加 core 的 test_ml_candidate_predictions_mcp/test_ml_prediction_evaluation_mcp/test_ml_training_preview_mcp/test_ml_ranking_mcp/test_ml_dataset_mcp，以及 campaign 的 test_ml_proposal_queue_binding/test_ml_feedback_validation；外部唯一 basetemp chem-0366-final-01、final-tests.log/final.xml：509 passed in 19.96s，含 114 新项，无警告。7 触及文件 Ruff/format --check/内存 compile、tools/verify_repo_contracts.py、git diff --check 均通过。
+- 覆盖同池所有预测与完整输入行匹配、结构/特征变更重哈希仍拒绝、模型/数据/配方/推理/选择/单位/评估错配、重复缺失额外候选、数值与预算、原文件漂移与回执重派生、JSON/新进程/SQLite 排名恢复与提案入队身份保留、无回执兼容、导入/排名/恢复在读取前拒绝项目外/相对/父路径/链接/缺文件，源码 stdio 工具发现和调用。
+- 本项实际基线为 92 dirty 文件，外部备份/日志在 /Users/yangz/Python/validation/chem-development-20261029/TASK-0366/。全部为合成文件/惰性字节/临时存储/当前源码进程，不执行训练/模型或真实计算，不安装同步或提交。
+
+## TEST-0966 / TASK-0365 / 2026-10-29
+
+- 使用本机主环境及 tools/run_focused_tests.py，显式 --python、仓库外 --pytest-target、--no-install；字节码/pytest 缓存/唯一 basetemp/日志均在 /Users/yangz/Python。最近三任务明确基线为 test_vasp_mlip_import_paths.py、test_remote_artifact_manifest.py、test_electrochemical_group_members.py：154 passed，92 条既有 ASE/NumPy 弃用警告。
+- 缺入口 RED 为 1 failed；首 GREEN 12 failed/36 passed，原因是回执在 Python 模式嵌套重建 JSON 列表触发既有不可变 tuple 规则，改为完整 JSON 验证后 48 passed。扩展 API/预览为 105 passed；MCP 首轮 71 passed/1 failed（新测试错误使用 start_mcp_server(cwd=...)，进程尚未启动），修正既有 helper 用法后源码 stdio 专项 1 passed。失败日志均保留，不累加重叠结果。
+- 最终执行 `final-command.json` 中完整命令：全部 ML tests，加 core 的 test_ml_prediction_evaluation_mcp.py/test_ml_training_preview_mcp.py/test_ml_ranking_mcp.py/test_ml_dataset_mcp.py，以及 campaign 的 test_ml_proposal_queue_binding.py/test_ml_feedback_validation.py；`--basetemp=/Users/yangz/Python/validation/chem-0365-final-01`，XML/日志在外部本项目录：395 passed in 18.44s，无警告，不累加先前重叠结果。7 个触及 Python 文件 Ruff/format --check/内存 compile、tools/verify_repo_contracts.py、diff check 全通过。
+- 覆盖逐行精确分区/来源、实际标签、模型字节/回执漂移、非 ASCII/数值 oracle、零值/溢出/预算、JSON/新进程/SQLite 恢复、原预览/排序兼容、项目外/相对/父路径/链接/缺文件在领域读取前拒绝；源码 stdio 发现只读 schema 并调用成功。新回执的读取只检查文件和声明一致性，不能证明原模型真实执行或独立科学评估。
+- 外部 88 文件基线备份和所有命令/日志在 /Users/yangz/Python/validation/chem-development-20261029/TASK-0365/。仅合成 fixture/惰性字节/临时本地存储与当前源码进程；没有模型加载、训练、科学计算、真实 runner/远端、安装同步或提交。
+
+## TEST-0965 / TASK-0364 / 2026-10-29
+
+- 当前主环境/源码，通过 focused runner 显式主解释器、外部 pytest-target/no-install/cache/唯一 basetemp，设置外部 PYTHONPYCACHEPREFIX 和 PYTHONDONTWRITEBYTECODE。最近三任务四个明确文件基线 **219 passed, 92 warnings in 48.75s**；新合法标签共享成员反例 **12 failed in 0.52s**（旧实现未拒绝），修复后首 GREEN **116 passed in 2.44s**。
+- 新专项覆盖任意训练/验证/测试方向及反向行序、部分成员重叠、合法 JSON 空白/成员换序、连接链跨区拒绝与同区共享、显式 identity fallback、reaction-only 不扩大语义、旧标量检查缺新版本拒绝；输入/评估预览拒绝旧泄漏源，合法分组可生成预览 JSON；无效标签增量不创建目标目录/改父文件，合法增量可准备/发布/恢复；普通非电化学 JSON 外观组继续标量比较。首 lint 导入排序及两个正则 raw 字符串已仅修任务文件，无业务断言削弱。
+- 最终 13 个明确文件 **350 passed in 16.34s**，JUnit 记录确认其中 **29 项新增成员隔离专项**。选择 ML 的 test_dataset_freeze/test_electrochemical_dataset/test_electrochemical_group_members/test_daily_training_preview/test_domain_chain_preview/test_dataset_update_recovery；core 的 test_ml_dataset_mcp/test_ml_training_preview_mcp/test_ml_ranking_mcp/test_ml_label_update_mcp/test_ml_feedback_mcp；campaign 的 test_ml_feedback_validation/test_ml_proposal_queue_binding。2 个触及 Python 文件 Ruff check/format --check/内存 compile、仓库契约（[OK] repository contracts verified）及 diff check 通过，只回填实测结果，未重复广泛验证。
+- 完整命令/日志/官方摘录/保护记录位于 `/Users/yangz/Python/validation/chem-development-20261029/TASK-0364/closeout-command.json`、`closeout-tests.log`、`closeout-tests.xml`、`static-checks.json` 与 `development-receipt.json`。86 个原 dirty 文件中 77 字节不变，8 说明/台账原行保留，1 生产文件保留原实现并定点修复；HEAD 不变/暂存区为空。不累加重叠测试数，不选择整包/真实服务或训练测试。
+- 只证明显式结构引用隔离的工程行为；不执行或拟合模型、不认定科学分区充分性/来源权威/生产资格，不安装同步 MCP 或触用户数据/远端，未提交。
+
+## TEST-0964 / TASK-0363 / 2026-10-29
+
+- 当前主环境/源码，经 focused runner 显式 --python、外部 --pytest-target/缓存/唯一 basetemp、--no-install，外部 PYTHONPYCACHEPREFIX 与 PYTHONDONTWRITEBYTECODE；无仓库 work/.chem-compute 缓存。最近三任务明确专项基线 **177 passed, 92 warnings in 49.37s**。原生命周期新增实际大小断言 RED **1 failed in 1.07s**（0 != 14）。
+- 首 GREEN 为同目录测试 helper import 导致 **1 collection error**，改 runpy；第二轮 **6 failed / 74 passed in 2.25s**，为超长 bytes 自动测试 ID 继承进子进程 PYTEST_CURRENT_TEST 后触发 Argument list too long，改短 ID，未削弱业务断言。第三轮 **87 passed in 2.19s**；补请求非法前置拒绝、固定命令传输引用检查及无缓冲有界读取后 **99 passed in 2.18s**。初 Ruff 的新测试单行分支 E701 仅对任务文件格式化修正；全部历史日志保留。
+- 99 项涵盖原 runner 生命周期与新增固定脚本：普通/空/binary/多块、空格/引号/前导减号/汉字/命令外观名，实际文件 bytes/mtime 不变；链接/目录/FIFO/缺文件/预算/非法名称，读取中 append/replace/truncate，无部分清单；严格版本/重复键/文件/额外缺失/类型/哈希/深层嵌套/旧文本；权限先于收集、timeout/nonzero、run/role/授权来源；四个合成 VASP 文件经新清单→假 runner bundle→原严格状态绑定/恢复。传输层 subprocess 被完全替换，不访问网络。
+- 最终 11 个明确文件回归 **348 passed in 46.04s**：ops 的 test_ssh_slurm_runner/test_remote_artifact_manifest/test_production_submission_staging，VASP 的 test_collected_electrochemical_states/test_output_energy_quantities/test_output_fixture_parse/test_electrochemical_labels，core 的 test_vasp_electrochemistry_mcp，ML 的 test_electrochemical_dataset/test_dataset_update_recovery，campaign 的 test_ml_feedback_validation。4 个触及 Python 文件 Ruff check/format --check/内存 compile、仓库契约（[OK] repository contracts verified）及 diff check 通过。只回填实测结果，未重复广泛验证。
+- 完整命令、日志、官方文档与原工作保护记录位于 `/Users/yangz/Python/validation/chem-development-20261029/TASK-0363/closeout-command.json`、`closeout-tests.log`、`static-checks.json` 和 `development-receipt.json`。选择器仅为明确合成/假执行器测试文件，未运行整包或服务集成，不累加重叠回归数。81 个原 dirty 文件保护核对：73 字节不变/7 台账原行保留/1 说明定点更新，无意外修改，HEAD/暂存区不变。
+- 仅工程验证；真实远端 python3/OS flags/有效授权链未验收，不认证科学收敛/来源/审核者或生产可用性。不运行科学计算/训练/模型/真实 runner/SSH/SLURM/远端写入，不安装同步或提交。
+
+## TEST-0963 / TASK-0362 / 2026-10-29
+
+- 原失败由 TEST-0962 首次最终回归及独立原用例复现确认。源码重读（外部 PYTHONPYCACHEPREFIX / PYTHONDONTWRITEBYTECODE）排除旧 Windows 字节码缓存影响，外部 runpy 诊断保存完整 project_root_not_configured 及显式项目后 local_output_exists 回执。新两日常模式 RED 2 failed，公开字段/路径语义修复后 42 新项与原 6 项共 **48 passed in 9.39s**。
+- 扩展检查 **70 passed / 1 failed in 10.56s**，实际发现声明结构内容哈希未复算而被接受；导入器复用规范构造函数校验，并保留有效哈希但物种漂移的领域反例。最终新 48 项与原 modeling/防覆盖/两个领域导入用例合计 **72 passed in 10.62s**。覆盖两个普通模式/重复调用原 bytes/mtime、直接 handler 和路由、项目缺失/repo/目录越界/相对 root/.. /链接/缺失/普通文件、全部两路径先查后读、相对文件名、固定只读例外不被注解滥用、正常 writer 完整暂存/已有文件防覆盖、原模型/原子数/物种/摘要哈希、源码 stdio 只读导入。
+- 最终同一 focused runner 使用 TASK-0361 的 13 个明确文件，加本项 `test_vasp_mlip_import_paths.py test_audit_writer_semantics.py`、`test_project_mcp_router.py::test_compute_router_assist_local_bundle_write_preserves_path_boundaries` 和 `test_local_modeling.py` 中两个 remote_mlip 导入节点，**421 passed, 102 warnings in 57.99s**；警告为既有 ASE/NumPy 与 spglib 弃用提示。7 触及 Python 文件 Ruff/format --check、内存 compile、仓库契约（`[OK] repository contracts verified`）及 diff check 通过。
+- 所有测试通过现有 focused runner，显式主环境、外部 target/cache/唯一 basetemp 和 no-install；最终命令使用外部 PYTHONPYCACHEPREFIX 加 PYTHONDONTWRITEBYTECODE，不消费仓库旧缓存或写入仓库缓存。未选择任何真实模型/训练/数据库服务或远端测试。证据、完整选择器和静态结果在 `/Users/yangz/Python/validation/chem-development-20261029/TASK-0362/closeout-command.json`、`closeout-tests.log`、`static-checks.json`，失败诊断沿用 TASK-0361 外部目录；不累加与 TEST-0962 重叠的通过数。
+
+## TEST-0962 / TASK-0361 / 2026-10-29
+
+- 主环境 focused runner，显式本机 python、外部 pytest-target/no-install/cache/唯一 basetemp。最近三任务标签更新 MCP、输出能量及收集状态专项基线 **149 passed in 2.97s**。缺入口 RED **1 failed**。首轮 **61 failed / 1 passed** 为测试 router loader 重载后类身份不同，改跨路由纯 JSON；第二轮 **9 failed / 53 passed** 为测试误期望 schema 拒绝为 blocked，按既有 failed/schema_validation_failed/handler_executed=false 契约修正。未削弱生产校验或更改通用路由。
+- 扩展 GREEN **68 passed in 27.90s**；随后 4 个通用路由 controlled 拒绝与强化源码 stdio 串联 **5 passed in 3.80s**，重叠不累加。覆盖完整发现/schema/只读注解、两个普通模式、全部来源先查后读、固定文件和目录链接/缺失/项目外/相对/..、显式项目/repo 拒绝、直接 controlled/嵌套 context、来源/数值/审核/种类/标签状态漂移、未知字段和异常读取状态、来源摘要不读 bytes 不审批。新源码进程依次消费自身返回的状态回执、恢复回执、第二状态和标签行，再经既有 ML 工具冻结合成 CSV。
+- 首次明确相关文件回归 **354 passed / 1 failed in 36.41s**；失败为既有 `test_assist_imports_project_confined_remote_mlip_relaxation`，单独及排除旧缓存后均再现，完整诊断证明项目缺失与结果路径误作新输出。由独立 TASK-0362 修复后，明确文件合并回归 **421 passed in 57.99s**，包含本项全部 72 新用例，完整命令/选择器见 TEST-0963 外部记录。7 文件 Ruff/format/内存编译、仓库契约/diff 通过；没有重复累加两项任务共享回归。
+- 本项基线/RED/GREEN/首次回归及诊断位于 `/Users/yangz/Python/validation/chem-development-20261029/TASK-0361/`，最终合并日志及静态在相邻 TASK-0362 目录。只有合成文件和外部临时本地存储；无实际科学计算、训练、runner、远端/共享服务、用户数据/.chem-compute、安装同步、提交或资格晋升。
+
+## TEST-0961 / TASK-0360 / 2026-10-29
+
+- 主环境 focused runner，显式本机 python、外部 pytest-target/no-install/cache/唯一 basetemp。最近三任务 `test_dataset_update_recovery.py test_ml_label_update_mcp.py test_output_energy_quantities.py test_output_fixture_parse.py` 基线 **113 passed in 3.82s**。缺公开连接 RED **1 failed**。首轮 **16 failed / 35 passed** 为合成 XML 缺现有解析门所需 forces；补齐 fixture 后 **51 passed**，未削弱生产解析门。最终新专项 **57 passed in 1.10s**，含独立源码进程 JSON 重放和文件漂移拒绝；补充既有增量准备/物化/恢复衔接专项 **1 passed in 0.47s**，与 57 项重叠不累加。
+- 覆盖明确三种能量且缺选定值不补、文件 hash/size/run/role/结构和审核内容摘要、同 ID 换 bytes 拒绝复用审核、parser 不收敛或自由能失配不可被 pass 审核覆盖、嵌套模型绕过、原文件/目录只读保留、重算 receipt hash 后伪造能量/解析/种类/来源/资格拒绝、精确状态覆盖/同能量种类要求；标签进入原 freeze/update 流程并保留父 bytes/mtime，重复物化不改 bytes/mtime。
+- 最终同一 focused runner 明确选择 VASP 的 `test_collected_electrochemical_states.py test_output_energy_quantities.py test_output_fixture_parse.py test_real_adsorption_outputs.py test_product_evidence.py test_electrochemical_labels.py`、ML 的 `test_electrochemical_dataset.py test_dataset_update_recovery.py`、core 的 `test_ml_label_update_mcp.py test_ml_feedback_mcp.py`、campaign 的 `test_ml_feedback_validation.py`，附 `-q --tb=short -o cache_dir=/Users/yangz/Python/cache/pytest --basetemp=/Users/yangz/Python/validation/chem-0360-closeout-01`：**277 passed in 6.33s**，含 57 新专项，不累加重叠测试数。3 Python 文件 Ruff check/format --check、内存 compile、`tools/verify_repo_contracts.py`（`[OK] repository contracts verified`）与 diff check 全通过；之后仅回填实测文档。
+- 所有命令/RED/GREEN/官方 atomate2 文档与已安装 MIT pymatgen/Pydantic 元数据在 `/Users/yangz/Python/validation/chem-development-20261029/TASK-0360/`。仅合成 files/CSV/临时本地数据和当前源码；没有真实计算/训练/收集服务/runner、远端/共享服务、用户数据/.chem-compute、安装同步/提交或资格晋升。
+
+## TEST-0960 / TASK-0359 / 2026-10-29
+
+- 主环境 focused runner，显式本机 python、外部 target/no-install/cache/basetemp；最近三任务 atomic publish/update recovery/label update MCP 及旧输出专项基线 **100 passed in 3.26s**。新测试首次为 GateStatus 导入错误（1 collection error），改为现有 contracts 导入后产品 RED **29 failed / 1 passed**，失败覆盖真实混比/种类丢失/旧步及非法数值；日志全部保留。
+- 首 GREEN 输出相关 **41 passed in 0.42s**，补充第二版 schema、无离子步和既有容差正反例后 **44 passed in 0.41s**，含 33 项新增测试。不同 fr/e0 正常；e0 恰与 TOTEN 相同但 fr 不同仍拒绝；缺值不回填、零值保留、最终离子步/嵌套电子步隔离、非有限/溢出/坏 token/重复/歧义拒绝，核心 parser receipt 和 JSON 往返有效。
+- 最终同一 focused runner 明确选择 VASP 的 `test_output_energy_quantities.py test_output_fixture_parse.py test_real_adsorption_outputs.py test_product_evidence.py test_electrochemical_labels.py`；ML 的 `test_electrochemical_dataset.py test_dataset_update_recovery.py`；core 的 `test_ml_label_update_mcp.py test_ml_feedback_mcp.py`；campaign 的 `test_ml_feedback_validation.py`，附 `-q -o cache_dir=/Users/yangz/Python/cache/pytest --basetemp=/Users/yangz/Python/validation/chem-0359-closeout-01`：**220 passed in 6.06s**。3 文件 Ruff check/format --check/内存 compile、XML fixture parse、仓库契约（`[OK] repository contracts verified`）与 diff check 通过。收尾后仅补记实测文档，不改源码或重复广泛验收。
+- 证据及全部 64 个 pre-existing dirty 文件备份在 `/Users/yangz/Python/validation/chem-development-20261029/TASK-0359/`。只有合成 OUTCAR/XML/POSCAR/CONTCAR 与本地临时存储；没有真实 runner/科学计算/训练/远端/共享服务操作、用户数据/.chem-compute 读写、安装同步或提交；测试数不累加。
+
+## TEST-0959 / TASK-0358 / 2026-10-29
+
+- 当前主环境 focused runner，显式本机 `--python`、仓库外 `--pytest-target`、`--no-install`、cache 与唯一 basetemp；最近三任务 feedback/atomic publish/update recovery 基线 **82 passed in 3.19s**。缺入口 RED **1 failed**（工具尚未注册）；首次新增专项 **43 passed in 2.18s**，补足显式项目/缺父文件/未知参数后 **52 passed in 2.35s**。格式检查发现 2 个新文件需格式化，已仅格式化本轮文件。
+- 覆盖只读准备零目录/文件写入、完整 JSON 和源码新进程首次物化、相同结果重复调用保持 bytes/mtime、父数据保留、请求/回执全部原始路径先查后读、多 source refs 同 CSV、显式 expected hash 先于领域读取、重算 hash 的来源/请求/回执/父文件漂移拒绝、部分/不同目标不覆盖、发布前/后错误的真实未知状态与同计划恢复、必填/未知字段和日常模式边界。协议进程的更新回执进入既有完成 SQLite 队列反馈，下一轮准备计划保留 run/候选/证据且不可派发。
+- 最终同一 focused runner 选择 `packages/chem_compute_ml/tests`；core 的 `test_atomic_file_publish.py test_audit_writer_semantics.py test_ml_dataset_mcp.py test_ml_training_preview_mcp.py test_ml_ranking_mcp.py test_ml_feedback_mcp.py test_ml_label_update_mcp.py`；campaign 的 `test_campaign_queue_orchestrator.py test_ml_proposal_queue_binding.py test_ml_feedback_validation.py`，附 `-q -o cache_dir=/Users/yangz/Python/cache/pytest --basetemp=/Users/yangz/Python/validation/chem-0358-closeout-01`：**406 passed in 10.89s**。3 触及 Python 文件 Ruff check/format --check、内存 compile、`tools/verify_repo_contracts.py`（`[OK] repository contracts verified`）及 diff check 全通过。收尾后仅填写文档实测结果，未修改源码，不重复广泛验证。
+- 外部证据和全 61 文件基线备份：`/Users/yangz/Python/validation/chem-development-20261029/TASK-0358/`。所有数据库均为合成临时 SQLite，不运行真实数据库集成/训练/计算、安装同步或提交推送，不触用户数据或根 .chem-compute；不累加重叠测试通过数。
+
+## TEST-0958 / TASK-0357 / 2026-10-29
+
+- 使用主环境 focused runner，显式 `--python /Users/yangz/Python/environments/main-py312/bin/python --pytest-target /Users/yangz/Python/validation/pytest-target --no-install`。最终选择 `packages/chem_compute_ml/tests`、core 的 `test_atomic_file_publish.py test_audit_writer_semantics.py test_ml_dataset_mcp.py test_ml_training_preview_mcp.py test_ml_ranking_mcp.py test_ml_feedback_mcp.py`、campaign 的 `test_campaign_queue_orchestrator.py test_ml_proposal_queue_binding.py test_ml_feedback_validation.py`，`-q -o cache_dir=/Users/yangz/Python/cache/pytest --basetemp=/Users/yangz/Python/validation/chem-0357-final-01`：**354 passed in 8.07s**，含 21 新恢复用例。不选择真实 PostgreSQL 集成或相邻 engine 套件，不累加重叠通过数。
+- 首 RED 为测试 helper import error；改用已有 fixture 的 runpy 后确认缺接口 RED；首 GREEN 为 pytest 保留 fixture 名 request，改名后专项 **54 passed / 5 预期 serializer warnings**；随后显式捕获恶意 model_copy 警告并补足新源码进程/路径测试，最终无未处理警告。3 触及文件 Ruff/format/内存 compile、仓库契约/diff 通过（一次 SIM117 测试上下文风格告警已修正）。
+- 覆盖准备不创建目录/文件、完整 JSON/hash 重派生、显式 expected hash 先于父数据读取、重算 hash 后的 request/receipt/row 漂移及 model_copy 拒绝、父文件初/二次读取漂移拒绝、坏/部分/链接/目录目标保留、发布前故障重试、发布后清理错误的同内容恢复且不改 mtime/不扫 orphan staging、相同计划并发幂等/不同内容并发不覆盖、新源码 Python 进程首次物化与重试一致。
+- 外部 59 文件基线备份与日志在 `/Users/yangz/Python/validation/chem-development-20261029/TASK-0357/`。所有写入为合成临时 CSV，无用户项目数据、真实训练/runner/科学计算/共享或远端写入；未安装同步/提交。单文件可见性不是跨 CSV/queue 或断电事务。
+
+## TEST-0957 / TASK-0356 / 2026-10-29
+
+- 主环境 focused runner，显式外部 pytest target/no-install/cache/temp；基线读取最近 queue/反馈/标签专项 **110 passed in 3.37s**。新接口缺失 RED 为 1 collection error；最终 `test_atomic_file_publish.py test_audit_writer_semantics.py test_electrochemical_dataset.py test_ml_feedback_mcp.py`（各自 core/ML 路径）**111 passed in 2.79s**，含 16 新发布用例，不累加重叠通过数。最终临时目录 `/Users/yangz/Python/validation/chem-0356-final-01`，日志/56 文件基线备份在 `/Users/yangz/Python/validation/chem-development-20261029/TASK-0356/`。
+- 验证 staging 写完并 sync 后 final 才出现；原文件/目录/正常和断链 symlink 不替换；fsync/link/unsupported/竞争/短写/write/flush 故障不发布部分 final；只清理本次 staging，保留无关文件；8 并发一完整赢家；清理失败保留主错误或完整已发布内容。2 文件 Ruff/format/内存 compile、仓库契约/diff 通过。
+- 仅本机仓库外合成字节/故障注入，无用户数据、真实 runner/训练/科学计算、共享/远端写入、安装同步或提交。文件系统支持边界与断电/staging 恢复限制不扩大。
+
+## TEST-0956 / TASK-0355 / 2026-10-29
+
+- 主环境运行 `tools/run_focused_tests.py --python /Users/yangz/Python/environments/main-py312/bin/python --pytest-target /Users/yangz/Python/validation/pytest-target --no-install`；最终显式选择 core 的 feedback/SQLite readonly/SQLite consumer/queue dispatcher/三个 ML MCP 专项，campaign 的 queue/proposal/feedback 三专项和全部 ML 测试；`-q -o cache_dir=/Users/yangz/Python/cache/pytest --basetemp=/Users/yangz/Python/validation/chem-0355-focused-final-01`：**350 passed in 7.57s**，含 45 项新增工具用例，不累加此前重叠通过数。
+- 缺工具 RED 为 1 failed；首次 GREEN 11 failed / 30 passed：一份 CSV 可以绑定多个 source refs，原入口错误按记录数判单文件，修为所有 source_path 去重；另修正 schema 错误 call_status 和嵌套模式/上下文断言。专项 **41 passed in 2.59s**，追加三项领域先于数据库读取和窄协议用例后完成最终验收。
+- 覆盖两日常模式无科研审批、同文件/队列重放一致、新源码 stdio 发现/调用、字段/嵌套上下文/自报 completion/校验器拒绝、两 CSV/队列的 outside/relative/parent/symlink/missing 路径及三种 sidecar symlink 先查后读、缺/坏队列、未完成/证据/候选/父来源/campaign/graph/hash/标签/双文件漂移拒绝、原文件字节/mtime/目录不变。core 窄读取协议保持完整队列的结构兼容。
+- 误选整个 campaign 包的一次扩展回归为 **12 failed / 723 passed in 8.06s**。12 项均为旧真实 PostgreSQL 测试，在 `localhost:5432` 报 connection refused，未建立数据库连接、未进入 schema/数据写入；没有启动服务或重试该集成范围。失败保留在 `closeout-tests.log`，不作为验收成功，也不修无关集成测试。最终改为显式本地文件选择，日志为 `closeout-focused.log`。
+- 6 个触及 Python 文件 Ruff check/format、内存 compile 与仓库契约通过，静态 import 排序已修正；diff 检查通过。证据/52 文件基线备份均在 `/Users/yangz/Python/validation/chem-development-20261029/TASK-0355/`。仅合成 CSV/SQLite 与当前源码 stdio，无训练/真实计算/runner/远端或用户数据变更，未提交。
+
+## TEST-0955 / TASK-0354 / 2026-10-29
+
+- 主环境执行既有 focused runner，显式 `--python /Users/yangz/Python/environments/main-py312/bin/python --pytest-target /Users/yangz/Python/validation/pytest-target --no-install`，选择 core 的 `test_sqlite_queue_readonly.py`、`test_sqlite_queue_consumer.py`、`test_queue_consumer_and_runner_dispatcher.py`，campaign 的 queue/proposal/feedback 三专项和 ML `test_electrochemical_dataset.py`；`-q -o cache_dir=/Users/yangz/Python/cache/pytest --basetemp=/Users/yangz/Python/validation/chem-0354-closeout-01`：**108 passed in 0.78s**。含 24 新用例，不与此前重叠结果累加。
+- 缺接口 RED 为 1 collection error；首次 GREEN 2 failed / 21 passed（fixture 未转 RUNNING、sqlite wrapper 的 uri 参数名冲突）；修正后 37 passed，补充文件消失竞态后完成最终验收。日志与 48 基线文件备份位于 `/Users/yangz/Python/validation/chem-development-20261029/TASK-0354/`。
+- 覆盖读取不初始化/不改变默认模式库字节/mtime/目录，既存完成/ready 记录、URI 与 SQL 字面值、缺库/消失不创建、1..1000 有界去重选择、缺任务、hash/schema/identity/terminal/JSON/contract 损坏拒绝、mode=ro 写语句被拒和 query_only/显式 BEGIN，以及 WAL 交错提交后同一观察快照。
+- 3 触及文件 Ruff check/format 与内存 compile、仓库契约通过；静态发现 export 排序/import/raw regex 问题已修正。任务上下文工具仅诊断旧 Windows 设计索引路径与现有图元信息，未刷新索引或安装同步。所有数据为仓库外合成 fixture，无真实 runner/训练/计算/远端或用户数据写入；未提交。
+
+## TEST-0954 / TASK-0353 / 2026-10-29
+
+- 主环境 `/Users/yangz/Python/environments/main-py312/bin/python tools/run_focused_tests.py --python /Users/yangz/Python/environments/main-py312/bin/python --pytest-target /Users/yangz/Python/validation/pytest-target --no-install`；最终选择 `packages/chem_compute_ml/tests packages/chem_compute_campaign/tests/test_ml_feedback_validation.py packages/chem_compute_campaign/tests/test_ml_proposal_queue_binding.py packages/chem_compute_campaign/tests/test_campaign_queue_orchestrator.py packages/chem_compute_core/tests/test_ml_dataset_mcp.py packages/chem_compute_core/tests/test_ml_training_preview_mcp.py packages/chem_compute_core/tests/test_ml_ranking_mcp.py -q -o cache_dir=/Users/yangz/Python/cache/pytest --basetemp=/Users/yangz/Python/validation/chem-0353-closeout-01`：**259 passed in 5.48s**，含 13 项新增验证，不与前序重叠结果累加。
+- 初始 RED **4 failed / 28 deselected**：修改回执并重算哈希，伪造 reaction identity、split count、父 source refs 丢失与 duplicate added label 均未被原实现拒绝。修复后首次 **1 failed / 31 passed** 为坏文件从 hash drift 改为 CSV header 错误，断言更新；补齐 callback/模型复制/双文件漂移后专项 **41 passed in 0.41s**。日志在 `/Users/yangz/Python/validation/chem-development-20261029/TASK-0353/{red,green-01,green-02,closeout-tests}.log`。
+- 覆盖 ML 回执 JSON/model/复制绕过重构、父/子文件重读、完整 label provenance/split/source/duplicate 与哈希一致、零额外写入；campaign 缺 callback 先拒绝、拒绝返回 None/改写/领域错误并保持原回执不变；既有 SQLite 反馈确定性、未完成/缺证据/候选/父来源错配和 queue lifecycle 回归通过。
+- 5 个触及 Python 文件 Ruff check/format --check、内存 compile、仓库契约与 diff check 通过；Ruff 曾发现新 export 排序问题，已修正。设计工具启动仅诊断旧索引/图元信息，不刷新/安装/同步。
+- 全部测试使用当前源码/合成 fixture/仓库外 CSV/SQLite；没有真实科学计算、训练、模型评估、runner、远端/共享写入、用户数据操作、科学/生产晋升或提交。本轮无新 MCP 入口；原协议测试为源码回归证据。
+
+## TEST-0953 / TASK-0352 / 2026-10-29
+
+- 主环境 `/Users/yangz/Python/environments/main-py312/bin/python tools/run_focused_tests.py --python /Users/yangz/Python/environments/main-py312/bin/python --pytest-target /Users/yangz/Python/validation/pytest-target --no-install`；最终选择 `packages/chem_compute_ml/tests packages/chem_compute_core/tests/test_ml_dataset_mcp.py packages/chem_compute_core/tests/test_ml_training_preview_mcp.py packages/chem_compute_core/tests/test_ml_ranking_mcp.py packages/chem_compute_campaign/tests/test_ml_proposal_queue_binding.py -q -o cache_dir=/Users/yangz/Python/cache/pytest --basetemp=/Users/yangz/Python/validation/chem-0352-closeout-01`：**233 passed in 6.36s**，含新工具 23 项、新 snapshot 4 项，不与前序结果累加。
+- 初始筛选 RED **7 failed / 46 deselected**（缺工具和 snapshot）；首次 GREEN **8 failed / 45 passed**，发现成功响应的 dataset_revalidated 重复关键字，修复默认字段合并；随后 **53 passed**。日志在 `/Users/yangz/Python/validation/chem-development-20261029/TASK-0352/{red,green-01,green-02,closeout-tests}.log`，排除项与失败不计通过。Ruff 发现 imported pytest fixture 的 F811，使用局部说明性忽略后通过。
+- 覆盖两种日常模式无科研审批、完整评估请求重派生排序、显式评分/并列、来源与完整哈希、JSON 重放、改 hash 后排名/来源/请求漂移拒绝、数据/分组/预算/模式/preview 注入拒绝、路径先查后读、指标不一致/布尔、候选重复/非法分数/负不确定性、缺 uncertainty 无提案、受控直接调用先拒绝；原 SQLite 重启/幂等/漂移与队列来源回归通过。
+- 隔离源码 stdio 完成发现、新排序及历史恢复；恢复时删除的仅为测试自建 CSV，原用户数据未操作。恢复明确 dataset_revalidated=false，不是数据新鲜度或模型真实性校验。
+- 5 个触及 Python 文件 Ruff check/format --check、内存 compile、仓库契约与 diff check 通过；缓存/临时目录/记录在仓库外。无安装/同步/真实训练/预测/评估/runner/远端/共享写入、科学资格/生产晋升或提交。
+
+## TEST-0952 / TASK-0351 / 2026-10-29
+
+- 主环境 `/Users/yangz/Python/environments/main-py312/bin/python tools/run_focused_tests.py --python /Users/yangz/Python/environments/main-py312/bin/python --pytest-target /Users/yangz/Python/validation/pytest-target --no-install`；最终选择 `packages/chem_compute_ml/tests packages/chem_compute_core/tests/test_ml_dataset_mcp.py packages/chem_compute_core/tests/test_ml_training_preview_mcp.py packages/chem_compute_campaign/tests/test_ml_proposal_queue_binding.py -q -o cache_dir=/Users/yangz/Python/cache/pytest --basetemp=/Users/yangz/Python/validation/chem-0351-closeout-01`：**206 passed in 3.12s**，包含最终 29 项新增专项，不与前序重叠结果累加。
+- RED **25 failed / 1 passed**，失败为尚缺工具；GREEN **26 passed**，补齐直接受控/文件读取拒绝后纳入最终回归。日志 `/Users/yangz/Python/validation/chem-development-20261029/TASK-0351/{red,green-01,closeout-tests}.log`。
+- 覆盖两种普通模式无科研审批、冻结→准备→指标 JSON 链接/哈希/重复调用、来源标记、零文件/训练进程、原始路径先于 CSV 读取（项目外/相对/父级/链接/缺失）、模式冲突/缺模式旧预览/嵌套 context/未知字段、内容/分组/特征漂移、预算和非法指标、受控直调先拒绝及读取权限错误。隔离当前源码 stdio 完成发现/准备/预览，未安装或同步 MCP。
+- 两个触及 Python 文件 Ruff check/format --check、内存 compile、仓库契约与 diff check 通过。设计索引仍指旧路径，代码图元数据匹配 HEAD；不刷新工具或全局配置。
+- 只证明工程准备与预览，不证明训练、模型评估执行、真实数据/权重/预测、科学资格或生产能力。无真实计算、runner、SSH/SLURM、远端/共享写入或提交。
+
+## TEST-0951 / TASK-0350 / 2026-10-29
+
+- 主环境 `/Users/yangz/Python/environments/main-py312/bin/python tools/run_focused_tests.py --python /Users/yangz/Python/environments/main-py312/bin/python --pytest-target /Users/yangz/Python/validation/pytest-target --no-install`，选择 `packages/chem_compute_ml/tests packages/chem_compute_core/tests/test_ml_dataset_mcp.py packages/chem_compute_campaign/tests/test_ml_proposal_queue_binding.py -q -o cache_dir=/Users/yangz/Python/cache/pytest --basetemp=/Users/yangz/Python/validation/chem-0350-closeout-02`：**177 passed in 2.43s**。
+- 新日常测试初始 RED **25 failed / 1 passed**；首轮 **2 failed / 58 passed** 为测试 GateStatus 大小写和测试 helper 导入问题；随后 **1 failed / 176 passed** 为 SQLite 构造参数应使用关键字，均已修正。实际日志在仓库外 `/Users/yangz/Python/validation/chem-development-20261029/TASK-0350/`，失败不计通过。
+- 覆盖两种日常模式无科研/结构对象、完整 JSON 恢复、受控默认/manifest 保留、改模式与 model_copy 拒绝、内容/分组/目标/特征/分区漂移、真实冻结行数预算、停止时间冲突、非法数值及排序 SQLite 新实例恢复。
+- 触及 3 个 Python 文件 Ruff check/format --check、内存 compile、仓库契约及 diff check 全通过。设计索引仍指旧 Windows 路径，图元数据匹配 HEAD，未安装/刷新索引工具；直接校验当前源码。
+- 只有合成指标、当前源码及仓库外临时 CSV/SQLite；没有真实训练/预测、runner、SSH/SLURM、远端/共享写入、授权或科学资格/生产晋升、安装同步或提交。
+
+## TEST-0950 / TASK-0349 / 2026-10-29
+
+- 使用主环境 `/Users/yangz/Python/environments/main-py312/bin/python tools/run_focused_tests.py --python /Users/yangz/Python/environments/main-py312/bin/python --pytest-target /Users/yangz/Python/validation/pytest-target --no-install`；缓存 `/Users/yangz/Python/cache/pytest`，所有 `--basetemp` 在仓库外本轮专属目录。
+- `packages/chem_compute_core/tests/test_ml_dataset_mcp.py`：RED **15 failed**（缺工具），GREEN **15 passed**；增加电化学导出合成来源/篡改用例后完整专项 **17 passed in 1.74s**。覆盖工具发现、嵌套 schema/未知字段、两种日常模式无科研审批、JSON tuple 恢复、确定性/重复调用、各组隔离、文件/分组/标签漂移、路径边界及零输出文件。
+- 隔离源码 compute stdio 完成 SDK 初始化、工具发现、通用路由冻结/复核；未安装/注册/同步 MCP，未调用安装副本。
+- ML 包、proposal queue、电化学标签和项目路由按名筛选相关回归 **210 passed, 140 deselected in 15.38s**。排除项不计通过；完整新专项另行执行补齐被关键词排除的普通模式测试。该结果不替代 TEST-0946–0949 的 191 项收尾验收。
+- 两个新增/修改 Python 文件 Ruff check、Ruff format --check、内存 compile 全部通过；`tools/verify_repo_contracts.py` 返回 `[OK] repository contracts verified`；diff check 通过。实际命令/选择器/输出保存在 `/Users/yangz/Python/validation/chem-development-20261029/mcp-dataset-{red,green-01,closeout-01,final}.log`。
+- 上限：当前源码、合成 CSV/标签、仓库外临时项目与协议进程；无科学计算、真实训练/预测/runner、SSH/SLURM、调度/远端/共享存储写入、授权消费或资格晋升。入口不写文件，根 `.chem-compute/` 未操作，未提交/推送。
+
+## TEST-0946–TEST-0949 / TASK-0345–TASK-0348 / 2026-10-29
+
+| Evidence | Task | 本轮事实 |
+|---|---|---|
+| TEST-0946 | TASK-0345 | 真实导出函数的合成行经 CSV 进入 freeze；来源/门禁/结构/方法/参考态/输入与标签哈希漂移拒绝；无策略、元数据特征和歧义 CSV 拒绝。初始 RED 为缺少消费策略接口，日志 label-red.log。 |
+| TEST-0947 | TASK-0346 | 独立结构/反应组跨分区、空组、文件改写、删组/改配方/改 split 拒绝；有效预览与快照 JSON 往返通过。初始 RED 9 failed/25 passed，日志 groups-red.log；随后聚焦 34 passed。 |
+| TEST-0948 | TASK-0347 | 自定义评分列、并列确定性、重复/非法值拒绝；SQLite 重启/幂等/同 ID 漂移/原文件移除后的归档读取；重新计算存储哈希后的派生内容损坏仍拒绝。初始 RED 8 failed，日志 ranking-red.log；第一次 GREEN 发现 tuple/list 归一化问题（1 failed/36 passed），修复后通过。 |
+| TEST-0949 | TASK-0348 | base→新标签→独占新 CSV→已完成队列→下一轮准备计划；旧快照保留、无效输入不写、禁止覆盖；证据/候选/原数据集错配、未完成、回执/文件损坏和覆盖不足拒绝；JSON 与 SQLite 新实例重建确定性计划通过。 |
+
+- 环境：`/Users/yangz/Python/environments/main-py312/bin/python`，Python 3.12.14；当前仓库源码，未安装/同步项目运行时或新依赖。
+- 接续基线：`tools/run_focused_tests.py --python /Users/yangz/Python/environments/main-py312/bin/python --pytest-target /Users/yangz/Python/validation/pytest-target --no-install` 对 TASK-0342/0343/0344 的三个专项执行，**25 passed**。
+- 收尾命令：同一 focused runner 对 `packages/chem_compute_ml/tests`、`packages/chem_compute_campaign/tests/test_ml_proposal_queue_binding.py`、`test_campaign_queue_orchestrator.py`、`test_restart_reconciliation.py`、`packages/chem_compute_core/tests/test_sqlite_queue_consumer.py`、`packages/chem_compute_vasp/tests/test_electrochemical_labels.py`、`test_local_modeling.py` 执行，附 `-q -o cache_dir=/Users/yangz/Python/cache/pytest --basetemp=/Users/yangz/Python/validation/chem-resume-20261029-closeout-01`：**191 passed, 89 warnings, exit_code=0**。提醒来自已有 ASE/NumPy 弃用、既有弹性拟合和 PyXtal/pkg_resources 路径；没有测试失败。
+- 原始日志和初始文件备份：`/Users/yangz/Python/validation/chem-development-20261029/`；`closeout-tests.log` 保留完整命令、源码导入路径及结果。pytest 缓存、临时 CSV/SQLite 和验证记录位于仓库外；后续验证禁用 Python 字节码写入。
+- 静态与契约验收：15 个触及 Python 文件 Ruff check、Ruff format --check 和内存 compile 全部通过；`tools/verify_repo_contracts.py` 返回 `[OK] repository contracts verified`；`git diff --check` 通过。未进行全库 pytest、运行时同步、hooks、真实计算、训练、runner/SSH/SLURM、远端/共享存储写入、授权消费、科学资格或 claim release。根 `.chem-compute/` 未操作。
+
+## TEST-0945 / TASK-0344 / 2026-10-28
+
+- RED/GREEN：ML bridge 原先只输出候选 proposal，没有 campaign queue 消费适配。新增严格结构化 adapter，将 candidate/rank/score/uncertainty/criterion/rationale/next-actions/evidence 映射进现有 queue task contract；非法 proposal、无 evidence、非有限 score、负 uncertainty 和 side-effect proposal 均被拒绝。
+- 可恢复性：稳定 task ID 重复绑定返回既有任务；相同 ID 的排序内容变化被拒绝；新建 SQLite queue 实例可读回同一 proposal task 和 evidence refs。适配器只入队，不调用 runner dispatcher。
+- 聚焦测试：`python tools/run_focused_tests.py --no-install --pytest-target /tmp/chem-ml-proposal-queue-pytest packages/chem_compute_campaign/tests/test_ml_proposal_queue_binding.py -q -p no:cacheprovider`：**8 passed**。
+- 相关回归：同一 runner 对 `test_ml_proposal_queue_binding.py`、`test_campaign_queue_orchestrator.py`、`test_restart_reconciliation.py`、`test_sqlite_queue_consumer.py` 执行：**41 passed**。
+- 静态验证：触及 Python 文件 Ruff check / Ruff format check、Python compileall、`tools/verify_repo_contracts.py`（`[OK] repository contracts verified`）和 `git diff --check` 通过。
+- 限制：仅证明当前源码、合成 proposal、InMemory 队列和临时 SQLite；不证明真实授权消费、runner dispatch、引擎输入物化、SSH/SLURM、真实计算、共享队列、模型训练、科学资格、claim release 或生产晋升；未触碰 `.chem-compute/`。
+
+## TEST-0944 / TASK-0343 / 2026-10-28
+
+- RED：旧 `row_identity_columns` 只能在一次冻结请求中触发泄漏检查，`SplitStrategySpec` 与 `DatasetSnapshot` 没有保留结构/反应分组配置，后续训练无法审计分组约束。
+- GREEN：新增 `group_columns`，要求 group 列存在且不得进入 feature；同一 group 跨 train/validation/test 时 fail-closed，snapshot 保留实际分组列和 `group_not_cross_split` 检查；旧 row identity 仍兼容。
+- 聚焦验证：`python tools/run_focused_tests.py packages/chem_compute_ml/tests/test_dataset_freeze.py -q`：**9 passed**。
+- 静态验证：触及 Python 文件 Ruff check、Ruff format check、Python compile、`uv run python tools/verify_repo_contracts.py`（`[OK] repository contracts verified`）和 `git diff --check` 通过。
+- 限制：只证明 CSV fixture 的分组配置与泄漏拒绝；不证明模型训练、分组交叉验证算法质量、数据科学代表性、真实计算、远端执行或生产资格。
+
+## TEST-0943 / TASK-0342 / 2026-10-28
+
+- RED：现有 VASP modeling 可生成结构/吸附候选和局部能量分析，但没有可配置 reaction edge、U/pH、校正项和参考态/门禁绑定的统一标签。
+- GREEN：`chem_compute_vasp.electrochemical_reaction_label.v1` 以合成状态输入生成确定性 `reaction_free_energy_ev`、校正分项、来源/门禁/参考态集合和 `as_dataset_row()`；状态身份、收敛、method profile、计量和参考态覆盖不匹配均 fail-closed。
+- 聚焦验证：`python tools/run_focused_tests.py packages/chem_compute_vasp/tests/test_electrochemical_labels.py -q`：**8 passed**；`python tools/run_focused_tests.py packages/chem_compute_vasp/tests/test_electrochemical_labels.py packages/chem_compute_vasp/tests/test_local_modeling.py -q`：**29 passed**（其中原 VASP local modeling **21 passed**）。
+- 静态验证：触及 Python 文件 Ruff check、Ruff format check、Python compile、`tools/verify_repo_contracts.py` 和 `git diff --check` 通过。
+- 限制：只证明本地合成状态到标签/数据行的派生；不证明计算输出真实收敛、参考态科学正确性、溶剂模型适用性、科学资格、ML 泛化、claim release、runner/队列/持久存储或生产晋升。无真实计算、远端写入、调度、MCP 安装/同步、授权消费或 `.chem-compute/` 操作。
+
 ## TEST-0942 / TASK-0341 / 2026-10-27
 
 - RED：`result_explanation` 只有摘要、用途和科学边界，投影、固定报告与浏览器没有共同的结构化资格依据；新增测试先复现缺失字段。

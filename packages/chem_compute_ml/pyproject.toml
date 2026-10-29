@@ -7,6 +7,10 @@ dependencies = [
   "chem-compute-core",
 ]
 
+[project.optional-dependencies]
+random-forest = ["scikit-learn>=1.9,<1.10"]
+random-forest-archive = ["scikit-learn>=1.9,<1.10", "skops>=0.16,<0.17"]
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"

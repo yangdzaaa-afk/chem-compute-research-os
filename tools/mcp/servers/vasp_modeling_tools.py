@@ -14,10 +14,20 @@ from pathlib import Path
 from typing import Any, TypeVar
 
 from chem_compute_core.contracts import MethodProfile, ScientificDecisionContext
+from chem_compute_core.execution_mode import (
+    ExecutionMode,
+    active_execution_mode,
+    configured_execution_mode,
+)
 from chem_compute_vasp.input_compile import (
+    VaspDailyInputRenderingReceipt,
+    VaspDailyInputRenderingRequest,
     VaspKpointsSpec,
     VaspPotcarPolicyManifest,
+    render_daily_vasp_input_bundle,
     render_vasp_input_bundle,
+    restore_daily_vasp_input_bundle,
+    vasp_daily_input_receipt_sha256,
 )
 from chem_compute_vasp.modeling import (
     AdsorbateModelingRequest,
@@ -62,6 +72,8 @@ from chem_compute_vasp.modeling import (
 )
 from chem_mcp_shared import JsonDict, ToolSpec
 from execution_authority import active_decision_authority_receipt, active_decision_context
+
+from servers.authorization import assert_no_reparse_path, resolve_project_root
 
 T = TypeVar("T")
 
@@ -317,25 +329,40 @@ def vasp_modeling_preoptimize_candidates(arguments: JsonDict) -> JsonDict:
 
 
 def _confined_local_file(arguments: JsonDict, key: str) -> Path:
+    project_value = arguments.get("project_root")
+    if "project_root" in arguments and (
+        not isinstance(project_value, str) or not project_value.strip()
+    ):
+        raise ValueError("project_root must be a nonempty absolute project path")
+    project = resolve_project_root(project_value)
     root_value = arguments.get("allowed_local_root")
     if not isinstance(root_value, str) or not root_value.strip():
         raise ValueError("allowed_local_root is required")
-    root = Path(root_value).expanduser().resolve(strict=True)
+    root = Path(root_value)
+    if not root.is_absolute() or ".." in root.parts or not root.is_relative_to(project):
+        raise ValueError("allowed_local_root must be an absolute child of the project")
+    assert_no_reparse_path(project, root)
     if not root.is_dir():
         raise ValueError("allowed_local_root must be a directory")
+    root = root.resolve(strict=True)
+    if not root.is_relative_to(project):
+        raise ValueError("allowed_local_root is outside project_root")
     value = arguments.get(key)
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"{key} is required")
-    path = Path(value).expanduser()
+    path = Path(value)
+    if ".." in path.parts:
+        raise ValueError(f"{key} must not contain parent traversal")
     if not path.is_absolute():
         path = root / path
-    resolved = path.resolve(strict=True)
-    try:
-        resolved.relative_to(root)
-    except ValueError as exc:
-        raise ValueError(f"{key} is outside allowed_local_root") from exc
-    if not resolved.is_file():
+    if not path.is_relative_to(root):
+        raise ValueError(f"{key} is outside allowed_local_root")
+    assert_no_reparse_path(project, path)
+    if not path.is_file():
         raise ValueError(f"{key} must be a regular file")
+    resolved = path.resolve(strict=True)
+    if not resolved.is_relative_to(root):
+        raise ValueError(f"{key} is outside allowed_local_root")
     return resolved
 
 
@@ -347,6 +374,9 @@ def vasp_modeling_import_remote_mlip_relaxation(arguments: JsonDict) -> JsonDict
     if input_path == output_path:
         raise ValueError("output_path must differ from input_path")
     source_structure = LocalStructureSnapshot.model_validate(arguments["source_structure"])
+    canonical_source = LocalStructureSnapshot.from_payload(**source_structure.payload())
+    if canonical_source.content_sha256 != source_structure.content_sha256:
+        raise ValueError("source_structure content_sha256 does not match its payload")
     record = build_remote_mlip_preoptimization_record(
         summary=arguments["summary"],
         candidate_id=str(arguments["candidate_id"]),
@@ -417,6 +447,88 @@ def vasp_modeling_reevaluation_render(arguments: JsonDict) -> JsonDict:
     }
 
 
+def _daily_render_schema(*, restore: bool) -> JsonDict:
+    model = VaspDailyInputRenderingReceipt if restore else VaspDailyInputRenderingRequest
+    schema = model.model_json_schema()
+    definitions = schema.pop("$defs", {})
+    for name in (
+        "CanonicalStructure",
+        "CoordinateSet",
+        "MethodProfile",
+        "VaspKpointsSpec",
+        "VaspPotcarPolicyManifest",
+    ):
+        definitions[name]["additionalProperties"] = False
+    if not restore:
+        schema["properties"].pop("execution_mode")
+        schema["required"].remove("execution_mode")
+    properties: JsonDict = {"receipt" if restore else "request": schema}
+    required = list(properties)
+    if restore:
+        properties["receipt_sha256"] = {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+        required.append("receipt_sha256")
+    return {
+        "type": "object",
+        "properties": properties,
+        "required": required,
+        "additionalProperties": False,
+        "$defs": definitions,
+    }
+
+
+def _daily_render(arguments: JsonDict, *, restore: bool) -> JsonDict:
+    mode = active_execution_mode() or configured_execution_mode()
+    if mode is ExecutionMode.CONTROLLED:
+        raise ValueError("daily VASP rendering requires assist or reproducible mode")
+    allowed = (
+        {"receipt", "receipt_sha256", "execution_mode"}
+        if restore
+        else {"request", "execution_mode"}
+    )
+    if set(arguments) - allowed:
+        raise ValueError("unsupported daily VASP rendering arguments")
+    if arguments.get("execution_mode", mode.value) != mode.value:
+        raise ValueError("daily VASP rendering mode must match active route")
+    if restore:
+        receipt = restore_daily_vasp_input_bundle(
+            arguments["receipt"], expected_sha256=arguments["receipt_sha256"]
+        )
+        if receipt.request.execution_mode != mode.value:
+            raise ValueError("saved rendering mode must match active route")
+    else:
+        payload = dict(arguments["request"])
+        if payload.get("execution_mode", mode.value) != mode.value:
+            raise ValueError("request mode must match active route")
+        payload["execution_mode"] = mode.value
+        request = VaspDailyInputRenderingRequest.model_validate_json(
+            json.dumps(payload, allow_nan=False)
+        )
+        receipt = render_daily_vasp_input_bundle(request)
+    return {
+        "status": "ok",
+        "operation": "vasp_input_restore_daily" if restore else "vasp_input_render_daily",
+        "execution_mode": mode.value,
+        "render_receipt": receipt.model_dump(mode="json"),
+        "receipt_sha256": vasp_daily_input_receipt_sha256(receipt),
+        "side_effects_executed": False,
+        "qualification_ceiling": "engineering_validation",
+        "warnings": [
+            "In-memory rendering only; no file materialization, POTCAR verification or execution.",
+            "Source references are caller declarations, not authenticated evidence.",
+            "Charge, spin and method metadata do not infer INCAR electronic-state settings.",
+            "Rendered inputs do not establish scientific validity or production qualification.",
+        ],
+    }
+
+
+def vasp_input_render_daily(arguments: JsonDict) -> JsonDict:
+    return _daily_render(arguments, restore=False)
+
+
+def vasp_input_restore_daily(arguments: JsonDict) -> JsonDict:
+    return _daily_render(arguments, restore=True)
+
+
 def _spec(
     name: str,
     description: str,
@@ -430,6 +542,34 @@ def _spec(
 
 def vasp_modeling_tools() -> list[ToolSpec]:
     return [
+        *[
+            ToolSpec(
+                name=name,
+                description=description,
+                input_schema=_daily_render_schema(restore=restore),
+                handler=handler,
+                annotations={
+                    "readOnlyHint": True,
+                    "destructiveHint": False,
+                    "idempotentHint": True,
+                    "openWorldHint": False,
+                },
+            )
+            for name, description, restore, handler in (
+                (
+                    "vasp_input_render_daily",
+                    "Render explicit canonical structure, constraints, method and VASP parameters in memory in assist/reproducible mode; no research package or writes.",
+                    False,
+                    vasp_input_render_daily,
+                ),
+                (
+                    "vasp_input_restore_daily",
+                    "Revalidate saved daily input content and lineage against a separately retained receipt digest; no file reads, writes or execution.",
+                    True,
+                    vasp_input_restore_daily,
+                ),
+            )
+        ],
         ToolSpec(
             name="vasp_modeling_profile",
             description="Report the local VASP modeling adapters and dependency availability.",
@@ -541,11 +681,14 @@ def vasp_modeling_tools() -> list[ToolSpec]:
             name="vasp_modeling_import_remote_mlip_relaxation",
             description=(
                 "Import a transferred cluster MLIP relaxation into a bounded VASP candidate record. "
-                "This reads local project-confined files only and never submits VASP."
+                "output_path is an existing input result, not a file to create. Reads both local "
+                "files only after project/root/no-link checks. Set project_root explicitly or "
+                "through the project process environment. Never submits or executes a model."
             ),
             input_schema={
                 "type": "object",
                 "properties": {
+                    "project_root": {"type": "string", "minLength": 1},
                     "candidate_id": {"type": "string", "minLength": 1},
                     "source_structure": {"type": "object"},
                     "summary": {"type": ["object", "string"]},
@@ -575,6 +718,12 @@ def vasp_modeling_tools() -> list[ToolSpec]:
                 "additionalProperties": False,
             },
             handler=vasp_modeling_import_remote_mlip_relaxation,
+            annotations={
+                "readOnlyHint": True,
+                "destructiveHint": False,
+                "idempotentHint": True,
+                "openWorldHint": False,
+            },
         ),
         _spec(
             "vasp_modeling_rank_candidates",

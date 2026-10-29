@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from typing import Any
+import math
+from typing import Any, Literal
 
 from chem_compute_core.contracts import (
     ClaimEligibility,
@@ -11,8 +12,15 @@ from chem_compute_core.contracts import (
     GateStatus,
     Severity,
 )
-from pydantic import BaseModel, Field, model_validator
+from chem_compute_core.durable_state import durable_state_payload_sha256
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from chem_compute_ml.candidate_predictions import (
+    MlCandidatePredictionBinding,
+    MlCandidatePredictionReceipt,
+    _candidate_binding,
+    validate_ml_candidate_prediction_receipt,
+)
 from chem_compute_ml.task_families import (
     MlForbiddenSideEffectError,
     MlQualificationBoundaryError,
@@ -108,6 +116,45 @@ class MlModelRegistryCandidate(BaseModel):
         return self
 
 
+class MlPredictionProvenance(BaseModel):
+    """Prediction context only; referenced model may still be an output preview."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    contract_version: Literal["chem_compute_ml.prediction_provenance.v1"] = (
+        "chem_compute_ml.prediction_provenance.v1"
+    )
+    dataset_ref: str = Field(min_length=1)
+    dataset_content_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    dataset_validation_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    feature_recipe_ref: str = Field(min_length=1)
+    split_strategy_ref: str = Field(min_length=1)
+    group_columns: tuple[str, ...] = ()
+    model_artifact_ref: str = Field(min_length=1)
+    model_family: str = Field(min_length=1)
+    model_output_contract_ref: str = Field(min_length=1)
+    training_profile_ref: str = Field(min_length=1)
+    training_preview_ref: str = Field(min_length=1)
+    training_determinism_key: str = Field(pattern=r"^[0-9a-f]{64}$")
+    training_evidence_ref: str = Field(min_length=1)
+    benchmark_id: str = Field(min_length=1)
+    benchmark_payload_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    candidate_pool_ref: str = Field(min_length=1)
+    source_refs: tuple[str, ...] = Field(min_length=1)
+    candidate_prediction_binding: MlCandidatePredictionBinding | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+
+    @model_validator(mode="after")
+    def validate_reference_lists(self) -> MlPredictionProvenance:
+        for name in ("source_refs", "group_columns"):
+            refs = getattr(self, name)
+            for ref in refs:
+                require_non_empty(ref, name)
+            if len(set(refs)) != len(refs):
+                raise ValueError(f"prediction provenance {name} must be unique")
+        return self
+
+
 class MlCampaignTaskProposal(BaseModel):
     proposal_id: str
     proposal_kind: str = "campaign_task_candidate"
@@ -121,6 +168,8 @@ class MlCampaignTaskProposal(BaseModel):
     evidence_refs: list[str] = Field(min_length=1)
     required_next_actions: list[str] = Field(default_factory=list)
     side_effect_performed: bool = False
+    prediction_provenance: MlPredictionProvenance | None = None
+    prediction_provenance_sha256: str | None = None
 
     @model_validator(mode="after")
     def enforce_proposal_boundary(self) -> MlCampaignTaskProposal:
@@ -138,6 +187,21 @@ class MlCampaignTaskProposal(BaseModel):
             raise MlForbiddenSideEffectError(
                 "ML campaign task proposals cannot perform side effects"
             )
+        if self.prediction_provenance is not None:
+            digest = durable_state_payload_sha256(
+                self.prediction_provenance.model_dump(mode="json")
+            )
+            if self.prediction_provenance_sha256 != digest:
+                raise ValueError("prediction provenance hash mismatch")
+            binding = self.prediction_provenance.candidate_prediction_binding
+            if binding is not None and (
+                binding.candidate.candidate_ref != self.candidate_ref
+                or binding.candidate.score != self.selection_score
+                or binding.candidate.uncertainty != self.uncertainty
+            ):
+                raise ValueError("candidate prediction proposal content mismatch")
+        elif self.prediction_provenance_sha256 is not None:
+            raise ValueError("prediction provenance content required")
         return self
 
 
@@ -147,11 +211,12 @@ class MlActiveLearningBridgeRequest(BaseModel):
     candidate_pool_ref: str
     benchmark_payload: dict[str, Any] = Field(min_length=1)
     acquisition_function: str
-    selection_criteria: tuple[MlActiveLearningSelectionCriterion, ...] = Field(
-        min_length=1
-    )
+    selection_criteria: tuple[MlActiveLearningSelectionCriterion, ...] = Field(min_length=1)
     top_k: int = Field(gt=0)
     source_refs: list[str] = Field(default_factory=list)
+    candidate_predictions: MlCandidatePredictionReceipt | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
     @model_validator(mode="after")
     def validate_request(self) -> MlActiveLearningBridgeRequest:
@@ -175,6 +240,20 @@ class MlActiveLearningBridgeRequest(BaseModel):
             raise MlQualificationBoundaryError(
                 "ML active learning bridge requires training metric evidence"
             )
+        if self.candidate_predictions is not None:
+            receipt = validate_ml_candidate_prediction_receipt(self.candidate_predictions)
+            if (
+                self.training_preview.prediction_evaluation != receipt.request.evaluation_receipt
+                or self.candidate_pool_ref != receipt.request.candidate_pool_ref
+                or self.benchmark_payload != receipt.benchmark_payload
+                or self.acquisition_function != receipt.request.acquisition_function
+                or len(self.selection_criteria) != 1
+                or self.selection_criteria[0].score_field != "score"
+                or self.selection_criteria[0].uncertainty_field != "uncertainty"
+            ):
+                raise ValueError(
+                    "candidate prediction receipt differs from ranking context or scores"
+                )
         return self
 
 
@@ -187,9 +266,7 @@ class MlActiveLearningBridge(BaseModel):
     acquisition_function: str
     model_registry_candidate: MlModelRegistryCandidate
     selection_criteria: tuple[MlActiveLearningSelectionCriterion, ...]
-    campaign_task_proposals: tuple[MlCampaignTaskProposal, ...] = Field(
-        default_factory=tuple
-    )
+    campaign_task_proposals: tuple[MlCampaignTaskProposal, ...] = Field(default_factory=tuple)
     ranked_candidate_refs: list[str]
     benchmark_metrics: dict[str, Any] = Field(default_factory=dict)
     external_evaluation_request_preview: dict[str, Any] = Field(default_factory=dict)
@@ -258,12 +335,16 @@ class MlActiveLearningBridge(BaseModel):
 def build_ml_active_learning_bridge(
     request: MlActiveLearningBridgeRequest,
 ) -> MlActiveLearningBridge:
-    ranked_records = _ranked_candidate_records(request.benchmark_payload, request.top_k)
-    ranked = [
-        str(item["candidate_ref"])
-        for item in ranked_records
-        if item.get("candidate_ref")
-    ]
+    # Reconstruct copied/nested models before deriving persistent proposals.
+    request = MlActiveLearningBridgeRequest.model_validate_json(request.model_dump_json())
+    if len(request.selection_criteria) != 1:
+        raise ValueError("candidate ranking requires exactly one explicit selection criterion")
+    criterion = request.selection_criteria[0]
+    _validate_candidates(request.benchmark_payload, criterion)
+    ranked_records = _ranked_candidate_records(
+        request.benchmark_payload, request.top_k, criterion.score_field
+    )
+    ranked = [str(item["candidate_ref"]) for item in ranked_records if item.get("candidate_ref")]
     gate = _bridge_quality_gate(request, ranked, ranked_records)
     evidence = _bridge_evidence_record(request, gate, ranked)
     model_registry_candidate = _model_registry_candidate(request)
@@ -273,7 +354,7 @@ def build_ml_active_learning_bridge(
         else tuple()
     )
     blockers = [] if gate.status == GateStatus.PASS else list(gate.blockers)
-    
+
     # Build structured external evaluation request if gate passes
     external_evaluation_request = None
     if gate.status == GateStatus.PASS:
@@ -290,7 +371,7 @@ def build_ml_active_learning_bridge(
             evaluation_protocol_ref="protocol.external_evaluation.v1",
             request_performed=False,
         )
-    
+
     return MlActiveLearningBridge(
         bridge_id=f"{request.request_id}.bridge",
         request_id=request.request_id,
@@ -323,7 +404,18 @@ def build_ml_active_learning_bridge(
         active_learning_rank_ready=gate.status == GateStatus.PASS,
         registry_candidate=gate.status == GateStatus.PASS,
         external_evaluation_request_preview_ready=gate.status == GateStatus.PASS,
-        source_refs=list(request.source_refs),
+        source_refs=list(
+            dict.fromkeys(
+                [
+                    *request.source_refs,
+                    *(
+                        request.candidate_predictions.source_refs
+                        if request.candidate_predictions
+                        else ()
+                    ),
+                ]
+            )
+        ),
     )
 
 
@@ -335,14 +427,44 @@ def _ranked_candidates(payload: dict[str, Any], top_k: int) -> list[str]:
     ]
 
 
-def _ranked_candidate_records(payload: dict[str, Any], top_k: int) -> list[dict[str, Any]]:
+def _ranked_candidate_records(
+    payload: dict[str, Any], top_k: int, score_field: str = "score"
+) -> list[dict[str, Any]]:
     candidates = list(payload.get("candidate_scores", []))
     ranked = sorted(
         candidates,
-        key=lambda item: float(item.get("score", 0.0)),
-        reverse=True,
+        key=lambda item: (-float(item[score_field]), str(item["candidate_ref"])),
     )
     return [dict(item) for item in ranked[:top_k] if item.get("candidate_ref")]
+
+
+def _validate_candidates(
+    payload: dict[str, Any], criterion: MlActiveLearningSelectionCriterion
+) -> None:
+    candidates = payload.get("candidate_scores", [])
+    if not isinstance(candidates, list):
+        raise ValueError("candidate_scores must be a list")
+    seen: set[str] = set()
+    for item in candidates:
+        if not isinstance(item, dict):
+            raise ValueError("candidate score must be an object")
+        candidate = item.get("candidate_ref")
+        if not isinstance(candidate, str) or not candidate.strip() or candidate in seen:
+            raise ValueError("candidate_ref must be non-empty and unique")
+        seen.add(candidate)
+        for field in (criterion.score_field, criterion.uncertainty_field):
+            # Missing uncertainty is an explainable blocked bridge, as before.
+            if field == criterion.uncertainty_field and field not in item:
+                continue
+            value = item.get(field)
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or not math.isfinite(value)
+            ):
+                raise ValueError(f"candidate {field} must be finite numeric data")
+            if field == criterion.uncertainty_field and value < 0:
+                raise ValueError("candidate uncertainty must be non-negative")
 
 
 def _bridge_quality_gate(
@@ -360,10 +482,7 @@ def _bridge_quality_gate(
     if not request.selection_criteria:
         blockers.append("selection_criteria_required")
     for criterion in request.selection_criteria:
-        if any(
-            criterion.uncertainty_field not in item
-            for item in ranked_candidate_records
-        ):
+        if any(criterion.uncertainty_field not in item for item in ranked_candidate_records):
             blockers.append("candidate_uncertainty_required")
             break
     status = GateStatus.PASS if not blockers else GateStatus.BLOCKED
@@ -399,13 +518,35 @@ def _bridge_evidence_record(
             DomainRef(
                 ref_id=request.training_preview.benchmark_summary_ref,
                 ref_type="artifact",
-            )
+            ),
+            *(
+                [
+                    DomainRef(
+                        ref_id=request.candidate_predictions.request.pool_artifact.artifact_id,
+                        ref_type="artifact",
+                    ),
+                    DomainRef(
+                        ref_id=request.candidate_predictions.request.prediction_artifact.artifact_id,
+                        ref_type="artifact",
+                    ),
+                ]
+                if request.candidate_predictions
+                else []
+            ),
         ],
         gate_refs=[DomainRef(ref_id=gate.gate_id, ref_type="gate_result")],
         gate_statuses=[gate.status],
         extraction_method="chem_compute_ml.build_ml_active_learning_bridge",
-        confidence="fixture_model_prediction",
-        summary="ML fixture ranking can support proposal review only.",
+        confidence=(
+            "imported_candidate_bytes_only"
+            if request.candidate_predictions
+            else "fixture_model_prediction"
+        ),
+        summary=(
+            "Imported candidate files support proposal review only; inference unverified."
+            if request.candidate_predictions
+            else "ML fixture ranking can support proposal review only."
+        ),
         limitations=[
             "model prediction is not an accepted scientific claim",
             "external evaluation has not been requested or collected",
@@ -443,11 +584,56 @@ def _campaign_task_proposals(
     evidence: EvidenceRecord,
 ) -> list[MlCampaignTaskProposal]:
     criterion = request.selection_criteria[0]
+    training = request.training_preview
+    provenance = MlPredictionProvenance(
+        dataset_ref=training.dataset_ref,
+        dataset_content_hash=training.dataset_content_hash,
+        dataset_validation_sha256=training.dataset_validation_sha256,
+        feature_recipe_ref=training.feature_recipe_ref,
+        split_strategy_ref=training.split_strategy_ref,
+        group_columns=training.group_columns,
+        model_artifact_ref=training.model_output_contract.model_artifact_ref,
+        model_family=training.model_family,
+        model_output_contract_ref=training.model_output_contract.contract_id,
+        training_profile_ref=training.training_profile_ref,
+        training_preview_ref=training.preview_id,
+        training_determinism_key=training.determinism_key,
+        training_evidence_ref=training.metric_evidence_record.evidence_id,
+        benchmark_id=str(request.benchmark_payload["benchmark_id"]),
+        benchmark_payload_sha256=durable_state_payload_sha256(request.benchmark_payload),
+        candidate_pool_ref=request.candidate_pool_ref,
+        source_refs=tuple(sorted(set(request.source_refs + training.source_refs))),
+    )
     proposals: list[MlCampaignTaskProposal] = []
+    imported_records = (
+        {item.candidate_ref: item for item in request.candidate_predictions.candidate_scores}
+        if request.candidate_predictions
+        else {}
+    )
     for rank, item in enumerate(ranked_candidate_records, start=1):
         candidate_ref = str(item["candidate_ref"])
         uncertainty = float(item[criterion.uncertainty_field])
         selection_score = float(item[criterion.score_field])
+        candidate_provenance = provenance
+        if request.candidate_predictions is not None:
+            candidate_provenance = MlPredictionProvenance.model_validate(
+                {
+                    **provenance.model_dump(),
+                    "source_refs": tuple(
+                        sorted(
+                            set(
+                                (
+                                    *provenance.source_refs,
+                                    *request.candidate_predictions.source_refs,
+                                )
+                            )
+                        )
+                    ),
+                    "candidate_prediction_binding": _candidate_binding(
+                        request.candidate_predictions, imported_records[candidate_ref]
+                    ),
+                }
+            )
         proposals.append(
             MlCampaignTaskProposal(
                 proposal_id=f"proposal.{request.request_id}.{rank}",
@@ -466,12 +652,25 @@ def _campaign_task_proposals(
                 evidence_refs=[
                     evidence.evidence_id,
                     request.training_preview.metric_evidence_record.evidence_id,
+                    *(
+                        [
+                            request.candidate_predictions.receipt_sha256,
+                            request.candidate_predictions.request.pool_artifact.artifact_id,
+                            request.candidate_predictions.request.prediction_artifact.artifact_id,
+                        ]
+                        if request.candidate_predictions
+                        else []
+                    ),
                 ],
                 required_next_actions=[
                     "create_campaign_task_after_review",
                     "bind_external_evaluation_authorization_before_resource_use",
                     "keep_model_registry_promotion_blocked",
                 ],
+                prediction_provenance=candidate_provenance,
+                prediction_provenance_sha256=durable_state_payload_sha256(
+                    candidate_provenance.model_dump(mode="json")
+                ),
             )
         )
     return proposals

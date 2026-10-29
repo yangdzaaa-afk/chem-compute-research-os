@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
@@ -28,7 +29,16 @@ from chem_compute_core.input_manifest import (
     issue_decision_bound_input_manifest,
 )
 from chem_compute_core.structure_validation import method_profile_sha256
-from pydantic import BaseModel, Field, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StrictFloat,
+    StrictInt,
+    StrictStr,
+    model_validator,
+)
 
 from chem_compute_vasp.task_families import (
     ForbiddenSideEffectError,
@@ -171,27 +181,7 @@ class VaspInputRenderingRequest(BaseModel):
         ):
             _require_non_empty(getattr(self, field_name), field_name)
         _require_non_empty_list(self.parameter_decision_set_refs, "parameter_decision_set_refs")
-        if self.method_profile.engine_family != EngineFamily.VASP:
-            raise ValueError("VASP input rendering requires a VASP method profile")
-        if self.canonical_structure.coordinate_ref.ref_id != self.coordinate_set.coordinate_set_id:
-            raise ValueError("canonical_structure.coordinate_ref must match coordinate_set")
-        if self.canonical_structure.element_symbols != self.coordinate_set.atom_labels:
-            raise ValueError("canonical_structure.element_symbols must match coordinate_set labels")
-        if self.canonical_structure.periodic_boundary_flags != (True, True, True):
-            raise ValueError("VASP input rendering requires fully periodic boundary flags")
-        if self.coordinate_mode != self.coordinate_set.coordinate_system.lower():
-            raise ValueError("coordinate_mode must match coordinate_set.coordinate_system")
-        expected_unit = "fractional" if self.coordinate_mode == "direct" else "angstrom"
-        if self.coordinate_set.unit.lower() != expected_unit:
-            raise ValueError(
-                f"{self.coordinate_mode} coordinates require coordinate_set.unit={expected_unit}"
-            )
-        if len(self.selective_dynamics_flags) != self.coordinate_set.atom_count:
-            raise ValueError("selective_dynamics_flags must match coordinate count")
-        _validate_lattice_vectors(self.lattice_vectors_angstrom)
-        element_order = _ordered_element_labels(self.coordinate_set.atom_labels)
-        if self.potcar_policy.element_order != element_order:
-            raise ValueError("potcar_policy.element_order must match grouped structure elements")
+        _validate_render_structure(self)
         if self.decision_context is None:
             raise ValueError("VASP input rendering requires resolved scientific decisions")
         if self.decision_context is not None:
@@ -246,6 +236,172 @@ class VaspInputRenderingRequest(BaseModel):
             self.kpoints = authoritative_kpoints
         _validate_incar_tags(self.incar_tags)
         return self
+
+
+class VaspDailyInputRenderingRequest(BaseModel):
+    """Explicit daily inputs; no scientific defaults or authority are inferred.
+
+    Source refs are caller declarations bound to this payload, not authenticated
+    evidence. Charge/spin metadata do not automatically set NELECT/ISPIN/MAGMOM.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
+
+    execution_mode: Literal["assist", "reproducible"]
+    render_id: str = Field(min_length=1)
+    source_refs: list[str] = Field(min_length=1)
+    canonical_structure: CanonicalStructure
+    coordinate_set: CoordinateSet
+    lattice_vectors_angstrom: list[tuple[StrictFloat, StrictFloat, StrictFloat]] = Field(
+        min_length=3, max_length=3
+    )
+    coordinate_mode: Literal["direct", "cartesian"]
+    selective_dynamics_flags: list[tuple[StrictBool, StrictBool, StrictBool]] = Field(min_length=1)
+    method_profile: MethodProfile
+    incar_tags: dict[str, StrictStr | StrictInt | StrictFloat | StrictBool] = Field(min_length=1)
+    kpoints: VaspKpointsSpec
+    potcar_policy: VaspPotcarPolicyManifest
+    potcar_content_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    potcar_byte_length: StrictInt = Field(gt=0)
+
+    @model_validator(mode="before")
+    @classmethod
+    def validate_nested_payloads(cls, value: object) -> object:
+        if not isinstance(value, Mapping):
+            return value
+        for key, model in (
+            ("canonical_structure", CanonicalStructure),
+            ("coordinate_set", CoordinateSet),
+            ("method_profile", MethodProfile),
+            ("kpoints", VaspKpointsSpec),
+            ("potcar_policy", VaspPotcarPolicyManifest),
+        ):
+            raw = value.get(key)
+            if isinstance(raw, Mapping) and set(raw) - model.model_fields.keys():
+                raise ValueError(f"{key} has unsupported fields")
+        kpoints = value.get("kpoints")
+        if isinstance(kpoints, Mapping):
+            mesh = kpoints.get("mesh", [])
+            shift = kpoints.get("shift", [])
+            if not isinstance(mesh, (list, tuple)) or any(type(v) is not int for v in mesh):
+                raise ValueError("kpoints.mesh requires explicit integers")
+            if not isinstance(shift, (list, tuple)) or any(
+                type(v) not in (float, int) for v in shift
+            ):
+                raise ValueError("kpoints.shift requires explicit numbers")
+        return value
+
+    @model_validator(mode="after")
+    def validate_daily_request(self) -> VaspDailyInputRenderingRequest:
+        _require_non_empty_list(self.source_refs, "source_refs")
+        for text in (self.render_id, *self.source_refs):
+            if not text.strip() or any(c in text for c in "\n\r\x00"):
+                raise ValueError("render_id and source_refs must be non-empty single lines")
+        _validate_render_structure(self)
+        if self.coordinate_set.source_ref.ref_id != self.canonical_structure.canonical_object_id:
+            raise ValueError("coordinate_set.source_ref must match canonical structure")
+        if self.canonical_structure.coordinate_units != self.coordinate_set.unit:
+            raise ValueError("canonical_structure.coordinate_units must match coordinate_set.unit")
+        if any(not math.isfinite(v) for row in self.coordinate_set.coordinates for v in row):
+            raise ValueError("coordinates must be finite")
+        if any(
+            re.fullmatch(r"[A-Z][a-z]?", label) is None for label in self.coordinate_set.atom_labels
+        ):
+            raise ValueError("daily POSCAR labels require explicit element symbols")
+        _validate_incar_tags(self.incar_tags)
+        if any(
+            isinstance(v, str) and (not v.strip() or any(c in v for c in "\n\r\x00;#!"))
+            for v in self.incar_tags.values()
+        ):
+            raise ValueError(
+                "daily INCAR string values must be single values without comments or separators"
+            )
+        if any(
+            re.fullmatch(r"sha256:[0-9a-f]{64}", v) is None
+            for v in self.potcar_policy.content_hashes
+        ):
+            raise ValueError("POTCAR component hashes must be complete sha256 references")
+        if not self.method_profile.profile_id.strip() or not self.method_profile.version.strip():
+            raise ValueError("method profile identity and version must be explicit")
+        return self
+
+
+class VaspDailyInputRenderingReceipt(BaseModel):
+    """Recoverable, internally consistent rendering, without execution permission."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    schema_version: Literal["chem.compute.vasp.daily-input-rendering.v1"] = (
+        "chem.compute.vasp.daily-input-rendering.v1"
+    )
+    request: VaspDailyInputRenderingRequest
+    request_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    rendered_files: list[VaspRenderedInputFile]
+    filesystem_materialized: Literal[False] = False
+    final_input_approved: Literal[False] = False
+    execution_permitted: Literal[False] = False
+    potcar_content_rendered: Literal[False] = False
+    qualification_ceiling: Literal["engineering_validation"] = "engineering_validation"
+
+    @model_validator(mode="after")
+    def validate_derivation(self) -> VaspDailyInputRenderingReceipt:
+        request = VaspDailyInputRenderingRequest.model_validate_json(
+            json.dumps(self.request.model_dump(mode="json"), allow_nan=False)
+        )
+        if self.request_sha256 != _daily_payload_sha256(request.model_dump(mode="json")):
+            raise ValueError("daily rendering request digest drift")
+        expected = [item.model_dump(mode="json") for item in _render_vasp_input_files(request)]
+        if [item.model_dump(mode="json") for item in self.rendered_files] != expected:
+            raise ValueError("daily rendered files differ from explicit request")
+        return self
+
+
+def render_daily_vasp_input_bundle(
+    request: VaspDailyInputRenderingRequest,
+) -> VaspDailyInputRenderingReceipt:
+    # Reparse nested models too: model_copy and later list mutation bypass validation.
+    request = VaspDailyInputRenderingRequest.model_validate_json(
+        json.dumps(request.model_dump(mode="json"), allow_nan=False)
+    )
+    return VaspDailyInputRenderingReceipt(
+        request=request,
+        request_sha256=_daily_payload_sha256(request.model_dump(mode="json")),
+        rendered_files=_render_vasp_input_files(request),
+    )
+
+
+def _daily_payload_sha256(payload: object) -> str:
+    return _content_sha256(
+        json.dumps(
+            payload, allow_nan=False, ensure_ascii=True, sort_keys=True, separators=(",", ":")
+        )
+    )
+
+
+def vasp_daily_input_receipt_sha256(receipt: VaspDailyInputRenderingReceipt) -> str:
+    checked = VaspDailyInputRenderingReceipt.model_validate_json(
+        json.dumps(receipt.model_dump(mode="json"), allow_nan=False)
+    )
+    return _daily_payload_sha256(checked.model_dump(mode="json"))
+
+
+def restore_daily_vasp_input_bundle(
+    receipt: VaspDailyInputRenderingReceipt | Mapping[str, object], *, expected_sha256: str
+) -> VaspDailyInputRenderingReceipt:
+    """Revalidate a saved receipt against a separately retained digest.
+
+    Digest equality proves content identity, not source authenticity or scientific
+    suitability. This function reads no paths and never materializes inputs.
+    """
+    payload = receipt.model_dump(mode="json") if isinstance(receipt, BaseModel) else dict(receipt)
+    checked = VaspDailyInputRenderingReceipt.model_validate_json(
+        json.dumps(payload, allow_nan=False)
+    )
+    if not re.fullmatch(r"[0-9a-f]{64}", expected_sha256) or (
+        _daily_payload_sha256(checked.model_dump(mode="json")) != expected_sha256
+    ):
+        raise ValueError("daily rendering receipt digest mismatch")
+    return checked
 
 
 class VaspInputRenderingReceipt(BaseModel):
@@ -354,36 +510,7 @@ class VaspInputRenderingReceipt(BaseModel):
 def render_vasp_input_bundle(
     request: VaspInputRenderingRequest,
 ) -> VaspInputRenderingReceipt:
-    element_order = _ordered_element_labels(request.coordinate_set.atom_labels)
-    element_counts = [
-        request.coordinate_set.atom_labels.count(element) for element in element_order
-    ]
-    rendered_files = [
-        _rendered_input_file(
-            relative_path="POSCAR",
-            role="structure_input",
-            content=_render_poscar(request, element_order, element_counts),
-        ),
-        _rendered_input_file(
-            relative_path="INCAR",
-            role="parameter_input",
-            content=_render_incar(request.incar_tags),
-        ),
-        _rendered_input_file(
-            relative_path="KPOINTS",
-            role="kpoint_input",
-            content=_render_kpoints(request),
-        ),
-        _rendered_input_file(
-            relative_path="POTCAR.manifest.json",
-            role="pseudopotential_manifest",
-            content=_render_potcar_manifest(
-                request.potcar_policy,
-                content_sha256=request.potcar_content_sha256,
-                byte_length=request.potcar_byte_length,
-            ),
-        ),
-    ]
+    rendered_files = _render_vasp_input_files(request)
     decision_bound_input_manifest = None
     if request.decision_context is not None:
         decision_bound_input_manifest = issue_decision_bound_input_manifest(
@@ -1336,6 +1463,35 @@ def _require_non_empty_list(values: list[str], field_name: str) -> None:
         raise ValueError(f"{field_name} must contain at least one non-empty ref")
 
 
+def _validate_render_structure(
+    request: VaspInputRenderingRequest | VaspDailyInputRenderingRequest,
+) -> None:
+    if request.method_profile.engine_family != EngineFamily.VASP:
+        raise ValueError("VASP input rendering requires a VASP method profile")
+    if (
+        request.canonical_structure.coordinate_ref.ref_id
+        != request.coordinate_set.coordinate_set_id
+    ):
+        raise ValueError("canonical_structure.coordinate_ref must match coordinate_set")
+    if request.canonical_structure.element_symbols != request.coordinate_set.atom_labels:
+        raise ValueError("canonical_structure.element_symbols must match coordinate_set labels")
+    if request.canonical_structure.periodic_boundary_flags != (True, True, True):
+        raise ValueError("VASP input rendering requires fully periodic boundary flags")
+    if request.coordinate_mode != request.coordinate_set.coordinate_system.lower():
+        raise ValueError("coordinate_mode must match coordinate_set.coordinate_system")
+    expected_unit = "fractional" if request.coordinate_mode == "direct" else "angstrom"
+    if request.coordinate_set.unit.lower() != expected_unit:
+        raise ValueError(
+            f"{request.coordinate_mode} coordinates require coordinate_set.unit={expected_unit}"
+        )
+    if len(request.selective_dynamics_flags) != request.coordinate_set.atom_count:
+        raise ValueError("selective_dynamics_flags must match coordinate count")
+    _validate_lattice_vectors(request.lattice_vectors_angstrom)
+    element_order = _ordered_element_labels(request.coordinate_set.atom_labels)
+    if request.potcar_policy.element_order != element_order:
+        raise ValueError("potcar_policy.element_order must match grouped structure elements")
+
+
 def _validate_lattice_vectors(vectors: list[tuple[float, float, float]]) -> None:
     if len(vectors) != 3 or any(len(vector) != 3 for vector in vectors):
         raise ValueError("lattice_vectors_angstrom must contain exactly three 3D vectors")
@@ -1435,8 +1591,43 @@ def _ordered_element_labels(atom_labels: list[str]) -> list[str]:
     return element_order
 
 
+def _render_vasp_input_files(
+    request: VaspInputRenderingRequest | VaspDailyInputRenderingRequest,
+) -> list[VaspRenderedInputFile]:
+    element_order = _ordered_element_labels(request.coordinate_set.atom_labels)
+    element_counts = [
+        request.coordinate_set.atom_labels.count(element) for element in element_order
+    ]
+    return [
+        _rendered_input_file(
+            relative_path="POSCAR",
+            role="structure_input",
+            content=_render_poscar(request, element_order, element_counts),
+        ),
+        _rendered_input_file(
+            relative_path="INCAR",
+            role="parameter_input",
+            content=_render_incar(request.incar_tags),
+        ),
+        _rendered_input_file(
+            relative_path="KPOINTS",
+            role="kpoint_input",
+            content=_render_kpoints(request),
+        ),
+        _rendered_input_file(
+            relative_path="POTCAR.manifest.json",
+            role="pseudopotential_manifest",
+            content=_render_potcar_manifest(
+                request.potcar_policy,
+                content_sha256=request.potcar_content_sha256,
+                byte_length=request.potcar_byte_length,
+            ),
+        ),
+    ]
+
+
 def _render_poscar(
-    request: VaspInputRenderingRequest,
+    request: VaspInputRenderingRequest | VaspDailyInputRenderingRequest,
     element_order: list[str],
     element_counts: list[int],
 ) -> str:
@@ -1466,7 +1657,9 @@ def _render_incar(tags: Mapping[str, str | int | float | bool]) -> str:
     return "\n".join(f"{name} = {_format_incar_value(tags[name])}" for name in sorted(tags))
 
 
-def _render_kpoints(request: VaspInputRenderingRequest) -> str:
+def _render_kpoints(
+    request: VaspInputRenderingRequest | VaspDailyInputRenderingRequest,
+) -> str:
     mode = "Gamma" if request.kpoints.mode == "gamma" else "Monkhorst-Pack"
     mesh = " ".join(str(value) for value in request.kpoints.mesh)
     shift = " ".join(_format_number(value) for value in request.kpoints.shift)

@@ -1,0 +1,32 @@
+profile_id: method.ml.random-forest-candidate-inference
+version: "1"
+engine_family: ml
+task_type: explicit_archived_model_candidate_regression
+intended_use: Explicit opt-in candidate inference for an independently authorized worker.
+owner: chem_compute_ml
+reviewer: Engineering validation only; no scientific qualification.
+software_versions:
+  - Original archive's exact scikit-learn 1.9 and skops 0.16 patch versions, enforced by restoration.
+parameters:
+  contract_version: chem_compute_ml.random_forest_candidate_inference.v1
+  model: Replay original handoff, then use the original restricted restoration on a fresh model object. Never accept an external mutable estimator.
+  features: Original frozen recipe order; no target/split in pool; finite numbers within float32 range. Ordinary public tree.predict handles float32 conversion; no imputation, normalization or transformation.
+  execution: Sequential calls to each original tree, one complete candidate matrix per call; no fit or forest.predict; immutable input matrix; any warning or failure aborts without retry or partial result.
+  prediction: statistics.fmean of original tree predictions in estimator order; single finite real scalar per candidate per tree. Summation rounding may differ from forest.predict.
+  units: Explicit target_unit and score_unit must agree; if original target_spec declares unit, it must agree too. No inferred unit, conversion or independent physical-unit attestation.
+  budgets: Explicit pool bytes, candidate count, feature-value count, tree-prediction-value count and output JSON bytes. Accepted sizes only; no hard process quota.
+  uncertainty_profile_ref: method.ml.random-forest-tree-dispersion.v1
+  selection_profile_ref: method.ml.random-forest-uncertainty-sampling.v1
+  output: Canonical original candidate_predictions.v1 JSON and hash-bound request/restoration/result receipt. Caller saves bytes through original authorized ArtifactStore; exact saved bytes checked before original importer/ranker.
+  recovery: Explicit read-only validation replays original sources, pool, row identity, method and hashes without importing model backends, restoring or predicting. No automatic retry on read.
+  provenance: Actual model identity, archive/validation/handoff/restoration, frozen dataset/groups/recipe, evaluation, candidate pool/full row hashes, units and explicit methods are retained; importer includes inference/restoration receipt hashes in source_refs.
+convergence:
+  required: Full original source/shape/version checks before restoration; numerical/budget checks before model load; source recheck before returning results.
+  failure: Reject changed sources, invalid input/output, overflow and saved-byte drift. Caller owns persistence and resource/execution authorization.
+citation_refs:
+  - https://scikit-learn.org/stable/modules/generated/sklearn.ensemble.RandomForestRegressor.html
+known_limitations:
+  - Tests use synthetic archives/CSV and fake loaders/trees; no real model loading, training or inference.
+  - Receipt integrity does not authenticate the executor or prove predictions are scientifically accurate. model_execution_verified remains false.
+  - No CLI/MCP/runner integration, new storage service, external registry or capability promotion. Original sources must remain available.
+  - Calling this function executes a model; ordinary receipt construction, inspection and import do not. An authorized worker must enforce isolation and hard resource limits.

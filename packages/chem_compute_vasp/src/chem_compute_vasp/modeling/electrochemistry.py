@@ -1,0 +1,298 @@
+"""Configuration-driven electrochemical reaction-energy labels.
+
+This module consumes already parsed and explicitly qualified state energies. It
+does not decide whether a calculation is scientifically converged; callers must
+bind the relevant gate and source references before requesting a label.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from chem_compute_vasp.modeling.common import ModelingRequestBase
+
+
+class ElectrochemicalCorrection(BaseModel):
+    """One explicitly named correction applied to a state or reaction edge."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    correction_kind: str = Field(min_length=1)
+    energy_ev: float
+    evidence_ref: str = Field(min_length=1)
+
+    @field_validator("energy_ev")
+    @classmethod
+    def require_finite_energy(cls, value: float) -> float:
+        if not math.isfinite(value):
+            raise ValueError("correction energy must be finite")
+        return value
+
+
+class QualifiedEnergyState(BaseModel):
+    """A parsed energy state with the identity and evidence needed for mixing."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    state_ref: str = Field(min_length=1)
+    total_energy_ev: float
+    structure_identity_ref: str = Field(min_length=1)
+    energy_source_ref: str = Field(min_length=1)
+    method_profile_ref: str = Field(min_length=1)
+    convergence_gate_ref: str = Field(min_length=1)
+    convergence_gate_status: Literal["pass", "fail", "blocked"]
+    structure_identity_gate_ref: str = Field(min_length=1)
+    structure_identity_gate_status: Literal["pass", "fail", "blocked"]
+    reference_state_refs: tuple[str, ...] = Field(min_length=1)
+    correction_terms: tuple[ElectrochemicalCorrection, ...] = ()
+
+    @field_validator("total_energy_ev")
+    @classmethod
+    def require_finite_total_energy(cls, value: float) -> float:
+        if not math.isfinite(value):
+            raise ValueError("state energy must be finite")
+        return value
+
+    @field_validator("reference_state_refs")
+    @classmethod
+    def require_unique_reference_states(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        if any(not item for item in value):
+            raise ValueError("reference_state_refs must contain non-empty refs")
+        if len(set(value)) != len(value):
+            raise ValueError("reference_state_refs must be unique")
+        return value
+
+
+class ElectrochemicalReactionRequest(ModelingRequestBase):
+    """Inputs for a configurable reaction-edge free-energy derivation.
+
+    ``protons_consumed`` and ``electrons_consumed`` are positive counts for
+    particles consumed by the reaction. Relative to explicit references, the
+    CHE corrections are ``-n_e delta_U`` and ``+n_H kT ln(10) delta_pH``.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    edge_ref: str = Field(min_length=1)
+    stoichiometry: dict[str, float] = Field(min_length=2)
+    states: tuple[QualifiedEnergyState, ...] = Field(min_length=2)
+    method_profile_ref: str = Field(min_length=1)
+    reference_state_refs: tuple[str, ...] = Field(min_length=1)
+    protons_consumed: float = Field(default=0.0, ge=0)
+    electrons_consumed: float = Field(default=0.0, ge=0)
+    potential_v: float = 0.0
+    potential_reference_v: float = 0.0
+    potential_reference_ref: str = Field(min_length=1)
+    ph: float = 0.0
+    ph_reference: float = 0.0
+    ph_reference_ref: str = Field(min_length=1)
+    temperature_k: float = Field(default=298.15, gt=0)
+    correction_terms: tuple[ElectrochemicalCorrection, ...] = ()
+
+    @field_validator("stoichiometry")
+    @classmethod
+    def validate_stoichiometry(cls, value: dict[str, float]) -> dict[str, float]:
+        if any(not key for key in value):
+            raise ValueError("stoichiometry state refs must be non-empty")
+        if any(not math.isfinite(coefficient) for coefficient in value.values()):
+            raise ValueError("stoichiometry coefficients must be finite")
+        if any(coefficient == 0 for coefficient in value.values()):
+            raise ValueError("stoichiometry coefficients must be non-zero")
+        if not any(coefficient > 0 for coefficient in value.values()):
+            raise ValueError("stoichiometry must contain a product coefficient")
+        if not any(coefficient < 0 for coefficient in value.values()):
+            raise ValueError("stoichiometry must contain a reactant coefficient")
+        return value
+
+    @field_validator(
+        "potential_v",
+        "potential_reference_v",
+        "ph",
+        "ph_reference",
+        "temperature_k",
+    )
+    @classmethod
+    def require_finite_conditions(cls, value: float) -> float:
+        if not math.isfinite(value):
+            raise ValueError("electrochemical conditions must be finite")
+        return value
+
+    @field_validator("reference_state_refs")
+    @classmethod
+    def require_unique_edge_references(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        if any(not item for item in value):
+            raise ValueError("reference_state_refs must contain non-empty refs")
+        if len(set(value)) != len(value):
+            raise ValueError("reference_state_refs must be unique")
+        return value
+
+    @model_validator(mode="after")
+    def validate_state_bindings(self) -> ElectrochemicalReactionRequest:
+        state_refs = [state.state_ref for state in self.states]
+        if len(set(state_refs)) != len(state_refs):
+            raise ValueError("reaction states must have unique state_ref values")
+        if set(self.stoichiometry) != set(state_refs):
+            raise ValueError("stoichiometry must bind exactly the supplied reaction states")
+        if any(state.method_profile_ref != self.method_profile_ref for state in self.states):
+            raise ValueError("all reaction states must use the declared method profile")
+        if any(
+            state.convergence_gate_status != "pass"
+            or state.structure_identity_gate_status != "pass"
+            for state in self.states
+        ):
+            raise ValueError(
+                "reaction labels require passing convergence and structure identity gates"
+            )
+        edge_refs = set(self.reference_state_refs)
+        if any(not set(state.reference_state_refs).issubset(edge_refs) for state in self.states):
+            raise ValueError("reaction edge reference_state_refs do not cover state references")
+        return self
+
+
+class ElectrochemicalReactionLabel(BaseModel):
+    """Deterministic, provenance-bound label suitable for a downstream dataset row."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    contract_version: Literal["chem_compute_vasp.electrochemical_reaction_label.v1"] = (
+        "chem_compute_vasp.electrochemical_reaction_label.v1"
+    )
+    edge_ref: str
+    method_profile_ref: str
+    state_refs: tuple[str, ...]
+    reference_state_refs: tuple[str, ...]
+    evidence_refs: tuple[str, ...]
+    stoichiometry: dict[str, float]
+    potential_v: float
+    potential_reference_v: float
+    potential_reference_ref: str
+    ph: float
+    ph_reference: float
+    ph_reference_ref: str
+    temperature_k: float
+    state_energy_sum_ev: float
+    state_correction_ev: float
+    edge_correction_ev: float
+    potential_correction_ev: float
+    ph_correction_ev: float
+    reaction_free_energy_ev: float
+    input_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    derivation_inputs: dict[str, object] = Field(default_factory=dict)
+    qualification_ceiling: str = "engineering_validation"
+    warnings: tuple[str, ...] = (
+        "electrochemical_label_requires_independent_convergence_and_reference_review",
+        "label_is_not_a_scientific_claim_or_model_validation",
+    )
+
+    def as_dataset_row(self) -> dict[str, object]:
+        """Return scalar features/target while retaining source identity fields."""
+        row = {
+            "dataset_row_contract_version": "chem_compute_vasp.electrochemical_dataset_row.v1",
+            "reaction_edge_ref": self.edge_ref,
+            "derivation_inputs": self.derivation_inputs,
+            "structure_identity_refs": sorted(
+                {
+                    state["structure_identity_ref"]
+                    for state in self.derivation_inputs.get("states", [])
+                }
+            ),
+            "method_profile_ref": self.method_profile_ref,
+            "state_refs": list(self.state_refs),
+            "reference_state_refs": list(self.reference_state_refs),
+            "evidence_refs": list(self.evidence_refs),
+            "stoichiometry": self.stoichiometry,
+            "potential_v": self.potential_v,
+            "potential_reference_v": self.potential_reference_v,
+            "potential_reference_ref": self.potential_reference_ref,
+            "ph": self.ph,
+            "ph_reference": self.ph_reference,
+            "ph_reference_ref": self.ph_reference_ref,
+            "temperature_k": self.temperature_k,
+            "reaction_free_energy_ev": self.reaction_free_energy_ev,
+            "input_sha256": self.input_sha256,
+            "qualification_ceiling": self.qualification_ceiling,
+        }
+        row["label_sha256"] = hashlib.sha256(
+            json.dumps(row, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
+        ).hexdigest()
+        return row
+
+
+def derive_electrochemical_reaction_label(
+    request: ElectrochemicalReactionRequest,
+) -> ElectrochemicalReactionLabel:
+    """Derive ``G`` for a reaction edge using explicit CHE and correction inputs."""
+
+    request.validate_decisions()
+    states = {state.state_ref: state for state in request.states}
+    state_energy_sum = sum(
+        request.stoichiometry[state_ref] * states[state_ref].total_energy_ev for state_ref in states
+    )
+    state_correction = sum(
+        request.stoichiometry[state_ref]
+        * sum(term.energy_ev for term in states[state_ref].correction_terms)
+        for state_ref in states
+    )
+    edge_correction = sum(term.energy_ev for term in request.correction_terms)
+    potential_correction = -request.electrons_consumed * (
+        request.potential_v - request.potential_reference_v
+    )
+    ph_correction = (
+        request.protons_consumed
+        * 8.617333262145e-5
+        * request.temperature_k
+        * math.log(10.0)
+        * (request.ph - request.ph_reference)
+    )
+    reaction_free_energy = (
+        state_energy_sum + state_correction + edge_correction + potential_correction + ph_correction
+    )
+    payload = request.model_dump(mode="json", exclude={"decision_context"})
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return ElectrochemicalReactionLabel(
+        edge_ref=request.edge_ref,
+        method_profile_ref=request.method_profile_ref,
+        state_refs=tuple(sorted(states)),
+        reference_state_refs=tuple(sorted(request.reference_state_refs)),
+        stoichiometry=request.stoichiometry,
+        potential_v=request.potential_v,
+        potential_reference_v=request.potential_reference_v,
+        potential_reference_ref=request.potential_reference_ref,
+        ph=request.ph,
+        ph_reference=request.ph_reference,
+        ph_reference_ref=request.ph_reference_ref,
+        temperature_k=request.temperature_k,
+        evidence_refs=tuple(
+            sorted(
+                {
+                    ref
+                    for state in request.states
+                    for ref in (
+                        state.energy_source_ref,
+                        state.convergence_gate_ref,
+                        state.convergence_gate_status,
+                        state.structure_identity_gate_ref,
+                        state.structure_identity_gate_status,
+                        state.structure_identity_ref,
+                        *state.reference_state_refs,
+                        *(term.evidence_ref for term in state.correction_terms),
+                    )
+                }
+                | {term.evidence_ref for term in request.correction_terms}
+                | {request.potential_reference_ref, request.ph_reference_ref}
+            )
+        ),
+        state_energy_sum_ev=state_energy_sum,
+        state_correction_ev=state_correction,
+        edge_correction_ev=edge_correction,
+        potential_correction_ev=potential_correction,
+        ph_correction_ev=ph_correction,
+        reaction_free_energy_ev=reaction_free_energy,
+        input_sha256=hashlib.sha256(encoded).hexdigest(),
+        derivation_inputs=payload,
+    )

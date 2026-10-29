@@ -25,6 +25,7 @@
 - CLI: Typer。
 - Schema/model: Pydantic v2。
 - 日常 MCP 调用不要求先部署数据库、对象存储、向量库或消息系统。大型科研平台的部署选项仍保留在相关架构文档中。
+- 本机开发环境和日常运行环境应放在源码仓库外；目录规划见 `docs/MCP_PORTABLE_INSTALL.md` 和 `docs/24_DEVELOPMENT_BOOTSTRAP.md`。
 
 ## Codex 启动方式
 
@@ -71,7 +72,7 @@ macOS 使用仓库外的 Python 环境时，可执行：
 ```bash
 export PATH="$(python3 -m site --user-base)/bin:$PATH"
 uv python install 3.12
-export UV_PROJECT_ENVIRONMENT="$HOME/.cache/chem-compute/venv"
+export UV_PROJECT_ENVIRONMENT="$HOME/Library/Application Support/ChemCompute/environments/dev-py312"
 uv sync --locked --all-packages --dev
 ```
 

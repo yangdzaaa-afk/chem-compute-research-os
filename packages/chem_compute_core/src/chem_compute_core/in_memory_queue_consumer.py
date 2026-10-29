@@ -9,10 +9,11 @@ from __future__ import annotations
 import threading
 from datetime import UTC, datetime
 
-from chem_compute_core.authorization import (
-    evaluate_authorization_ticket_for_side_effect,
+from chem_compute_core._queue_authorization import (
+    AuthorizationTicketResolver,
+    LocalOperationAuthorization,
 )
-from chem_compute_core.contracts import GateStatus, RunnerQueueState
+from chem_compute_core.contracts import RunnerQueueState
 from chem_compute_core.queue_consumer import (
     QUEUE_DISPATCH_CLAIM_CONTRACT_VERSION,
     QueueConsumerMetrics,
@@ -31,46 +32,36 @@ class InMemoryQueueConsumer(QueueConsumerPort):
     consumer functionality for testing and local development.
     """
 
-    def __init__(self, *, skip_authorization: bool = True) -> None:
+    def __init__(
+        self,
+        *,
+        skip_authorization: bool = True,
+        authorization_ticket_resolver: AuthorizationTicketResolver | None = None,
+        target_environment: str = "development",
+    ) -> None:
         """Initialize in-memory queue consumer.
 
         Args:
             skip_authorization: If True, skip authorization validation (default for testing)
+            authorization_ticket_resolver: Trusted application lookup, never task JSON.
+            target_environment: Trusted queue scope, matched to the resolved ticket.
         """
         self._tasks: dict[str, QueueTaskRecord] = {}
         self._lock = threading.RLock()
-        self._skip_authorization = skip_authorization
+        self._authorization = LocalOperationAuthorization(
+            skip_authorization=skip_authorization,
+            authorization_ticket_resolver=authorization_ticket_resolver,
+            target_environment=target_environment,
+        )
 
     def enqueue_task(self, spec: QueueTaskSpec) -> QueueTaskRecord:
         """Add a task to the queue.
 
         Validates authorization before enqueueing (unless skip_authorization is True).
         """
-        # Validate authorization ticket before enqueueing
-        # Note: In production, spec.authorization_ref (DomainRef) should be resolved
-        # to an actual AuthorizationTicketModel via a ticket store lookup.
-        # For testing, skip_authorization=True bypasses this check.
-        if not self._skip_authorization:
-            auth_evaluation = evaluate_authorization_ticket_for_side_effect(
-                ticket=None,  # TODO: Resolve spec.authorization_ref to AuthorizationTicketModel
-                action="queue.enqueue",
-                target_environment="development",
-                operator="campaign_queue_orchestrator",
-                purpose=f"Enqueue task {spec.task_id} for campaign {spec.campaign_id}",
-                authoritative_refs=[
-                    spec.campaign_id,
-                    spec.graph_id,
-                    spec.task_id,
-                    spec.authorization_ref.ref_id,
-                ],
-                runner_profile_ref=spec.runner_profile_ref,
-            )
-
-            if auth_evaluation.gate.status != GateStatus.PASS:
-                blockers = ", ".join(auth_evaluation.gate.blockers)
-                raise ValueError(f"Authorization denied for task {spec.task_id}: {blockers}")
-
+        spec = QueueTaskSpec.model_validate(spec.model_dump(mode="python"))
         with self._lock:
+            self._authorization.authorize(spec, action="queue.enqueue")
             if spec.task_id in self._tasks:
                 raise ValueError(f"Task {spec.task_id} already exists")
 
@@ -112,7 +103,7 @@ class InMemoryQueueConsumer(QueueConsumerPort):
                     for dep_id in task.spec.depends_on_task_ids
                 )
 
-                if deps_completed:
+                if deps_completed and self._authorization.can_dispatch(task.spec):
                     ready_tasks.append(task)
 
             # Sort by priority (critical first) then enqueued_at (FIFO)
@@ -153,6 +144,10 @@ class InMemoryQueueConsumer(QueueConsumerPort):
             if claim_id is not None and task.dispatch_claim_id != claim_id:
                 raise ValueError("dispatch_claim_conflict")
 
+            if runner_profile_ref != task.spec.runner_profile_ref:
+                raise ValueError("dispatch_runner_profile_mismatch")
+            self._authorization.authorize(task.spec, action="queue.dispatch")
+
             updated = QueueTaskRecord(
                 spec=task.spec,
                 state=QueueTaskState.DISPATCHED,
@@ -178,6 +173,7 @@ class InMemoryQueueConsumer(QueueConsumerPort):
                 raise ValueError(f"Task {task_id} not found")
             if task.state != QueueTaskState.READY or task.dispatch_claim_id is not None:
                 raise ValueError("dispatch_claim_conflict")
+            self._authorization.authorize(task.spec, action="queue.dispatch")
             now = datetime.now(UTC)
             updated = task.model_copy(
                 update={

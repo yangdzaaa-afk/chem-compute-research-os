@@ -1,3 +1,4 @@
+import json
 import subprocess
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -88,6 +89,7 @@ def _transport_profile(**updates: object) -> SshSlurmTransportProfile:
             "sacct",
             "tail",
             "sha256sum",
+            "python3",
             "scancel",
         ],
         "connect_timeout_seconds": 15,
@@ -126,6 +128,7 @@ def _authorization(
                 "sacct *",
                 "tail *",
                 "sha256sum *",
+                "python3 -c *",
                 "scancel *",
             ],
             resource_limits={
@@ -427,7 +430,21 @@ def test_ssh_slurm_runner_delegates_submit_poll_logs_collect_and_cancel(tmp_path
             RemoteCommandResult(return_code=0, stdout="Submitted batch job 123\n"),
             RemoteCommandResult(return_code=0, stdout="RUNNING\n"),
             RemoteCommandResult(return_code=0, stdout="scheduler log\n"),
-            RemoteCommandResult(return_code=0, stdout=f"{checksum}  slurm-123.out\n"),
+            RemoteCommandResult(
+                return_code=0,
+                stdout=json.dumps(
+                    {
+                        "schema_version": "chem.compute.remote-artifact-manifest.v1",
+                        "artifacts": [
+                            {
+                                "filename": "slurm-123.out",
+                                "sha256": checksum,
+                                "byte_size": len(b"scheduler log\n"),
+                            }
+                        ],
+                    }
+                ),
+            ),
             RemoteCommandResult(return_code=0),
         ]
     )
@@ -465,6 +482,7 @@ def test_ssh_slurm_runner_delegates_submit_poll_logs_collect_and_cancel(tmp_path
     assert collection.failure is None
     assert collection.authorization_receipt_ref is not None
     assert collection.artifact_bundle.artifacts[0].sha256 == checksum
+    assert collection.artifact_bundle.artifacts[0].byte_size == len(b"scheduler log\n")
     assert collection.artifact_bundle.artifacts[0].uri.endswith("/slurm-123.out")
 
     cancelled = runner.cancel(
@@ -481,7 +499,7 @@ def test_ssh_slurm_runner_delegates_submit_poll_logs_collect_and_cancel(tmp_path
         "sbatch",
         "squeue",
         "tail",
-        "sha256sum",
+        "python3",
         "scancel",
     ]
     assert {call[1] for call in executor.calls} == {"/home/gengzi/yzw/chem_compute_runner_tests"}
@@ -496,7 +514,21 @@ def test_ssh_slurm_runner_lifecycle_results_bind_event_artifact_and_evidence_ref
             RemoteCommandResult(return_code=0, stdout="Submitted batch job 123\n"),
             RemoteCommandResult(return_code=0, stdout="RUNNING\n"),
             RemoteCommandResult(return_code=0, stdout="scheduler log\n"),
-            RemoteCommandResult(return_code=0, stdout=f"{checksum}  slurm-123.out\n"),
+            RemoteCommandResult(
+                return_code=0,
+                stdout=json.dumps(
+                    {
+                        "schema_version": "chem.compute.remote-artifact-manifest.v1",
+                        "artifacts": [
+                            {
+                                "filename": "slurm-123.out",
+                                "sha256": checksum,
+                                "byte_size": len(b"scheduler log\n"),
+                            }
+                        ],
+                    }
+                ),
+            ),
             RemoteCommandResult(return_code=0),
         ]
     )

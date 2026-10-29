@@ -1,0 +1,37 @@
+profile_id: method.ml.random-forest-restoration
+version: "1"
+engine_family: ml
+task_type: restricted_archived_model_restoration
+intended_use: Explicitly restore a verified original random forest for a separately authorized execution worker.
+owner: chem_compute_ml
+reviewer: Engineering validation only; no model execution or scientific attestation.
+software_versions:
+  - Exact scikit-learn 1.9 patch version from the original archive; original constructor contract enforced.
+  - Exact skops 0.16 patch version from the original archive, also checked in schema.json.
+  - Existing random-forest-archive optional dependencies only; lazy imports.
+parameters:
+  contract_version: chem_compute_ml.random_forest_restoration.v1
+  input: Explicit restoration request ID and original random forest handoff receipt.
+  provenance: Replay original handoff, source/group validation and archive/model/prediction reads; reuse recovered bytes without another archive read.
+  trust_policy: Explicit skops_defaults_only; unknown type scan must be an empty list, then loads receives trusted=[]. No caller or file supplied custom type trust list.
+  container: Original serializer's ZIP_STORED encoding only; reject encryption, duplicate/missing schema, unsafe names, directories and inconsistent stored sizes. Never extract files.
+  budgets: Explicit member count, combined member bytes, schema bytes, schema value depth and value-node count; strict positive integers with bounded maxima.
+  schema: Unique JSON object keys, finite scalar values, original embedded serializer version; skops owns schema protocol and object reconstruction.
+  model: Exact supported RandomForestRegressor, all original explicit parameters, feature/output shape and unique fitted tree objects of exact supported types.
+  tree: Exact DecisionTreeRegressor and compiled Tree, original feature count, one output and positive node count.
+  warning_policy: Backend warnings during loads abort the operation; no silently accepted compatibility warning.
+  output: Live estimator plus hash-bound restoration request/receipt; no fit, predict, scoring, storage write, registry mutation or permission grant.
+  replay: Explicitly restore a fresh object and compare complete receipt. JSON construction and original archive/validation/handoff reads do not load a model.
+convergence:
+  required: Source and actual model identity checks precede container checks, backend import, type audit and explicit loads; then parameter/type/shape validation before returning an object.
+  failure: Propagate read/import/audit/load/type/shape/compatibility failures; no retry, pickle/joblib fallback, custom dynamic import or partial success.
+citation_refs:
+  - https://skops.readthedocs.io/en/v0.16.0/modules/classes.html
+  - https://scikit-learn.org/stable/model_persistence.html
+known_limitations:
+  - Only original trusted-source model archives are supported; default type trust is not a sandbox or proof that an arbitrary malicious model is safe.
+  - Domain restoration grants no execution authorization; an authorized worker must enforce the original project/resource scope and process isolation.
+  - Container/schema checks bound accepted sizes after parsing, not ZipFile/JSON/backend allocations or hard memory/CPU limits. Scoped warning handling is not thread isolation.
+  - Restored estimators remain mutable; subsequent consumers must revalidate before use. NumPy/SciPy ABI portability and arbitrary model formats are not promised.
+  - Type/parameter/shape and byte integrity do not authenticate training/inference, calibration, scientific fitness, external registration or production readiness.
+  - Tests use fake loaders/estimators and synthetic ZIP/CSV with temporary local storage; no real model was deserialized, trained or evaluated in this task.

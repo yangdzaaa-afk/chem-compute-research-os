@@ -15,6 +15,16 @@ def validate_training_manifest(path: Path) -> dict:
     if path.stat().st_size > 1_000_000:
         raise ValueError("training_manifest_size_limit")
     manifest = json.loads(path.read_text(encoding="utf-8"))
+    if isinstance(manifest, dict) and "contract_version" in manifest:
+        from chem_compute_ml.training_manifest import (
+            MlPreparedTrainingManifest,
+            load_ml_training_manifest,
+        )
+
+        load_ml_training_manifest(
+            MlPreparedTrainingManifest.model_validate_json(json.dumps(manifest, allow_nan=False))
+        )
+        return manifest
     if (
         not isinstance(manifest, dict)
         or any(

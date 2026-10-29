@@ -1,5 +1,445 @@
 # Task Registry
 
+## 2026-10-30 已完成任务合并提交收尾
+
+用户新增明确要求：该提交的提交，每项任务完成后工作区保持干净。此次收尾保护并提交原268项积累改动，覆盖TASK-0342至TASK-0411及仓库外环境布局说明；历史条目中的“未提交”保留为当时事实，由本收尾记录更新当前Git状态。TEST-1013 / INIT-0504记录合并验收；未创建或声称完成TASK-0412。整体目标仍active，独立证据根与候选工作器的读取范围衔接、调度/独立运行恢复、真实模型/科学/生产验收以及原全面审查仍开放。后续任务按验证、提交、干净检查收尾；不推送。
+
+## TASK-0411 日常工具发布训练归档并持久保存恢复检查点
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0411 | 接原训练归档发布API到日常MCP工具，项目/证据范围先验，原存储授权、独占尝试记录与逐份确认检查点，显式恢复及无写重验 | codex | completed | L2_capability_slice | readiness/TASK-0411.md；TEST-1012；收尾1911 passed，最终宽证据根/原路径政策追加89 passed及原项目根等价专项；04/06/08/14/15/17/23、core/ML包规则、ADR-0011/0012/0018；0408/0409/0410基线151 passed、入口RED、普通/电化学assist/reproducible发布→原交接/跨源码进程及stdio恢复，故障/授权/来源/路径/未决/并发验收；静态/契约/旧dirty保护；独立证据根到项目内候选工作器的范围衔接仍开放，无真实模型/runner/远端/安装同步/晋升/提交 |
+
+## TASK-0410 训练归档发布衔接验证评估与模型交接
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0410 | 复用原授权产物端口发布训练归档、独立模型和验证预测，调用原评估/交接；部分失败保留已确认回执，恢复先重读，结果可无模型库重验 | codex | completed | L2_capability_slice | readiness/TASK-0410.md；TEST-1011；1643 passed、0失败/错误/跳过/deselected，44项新增专项；04/06/08/11/12/14/15/23、ML包规则、ADR-0011/0012/0018；0407/0408/0409基线211 passed、缺入口RED，普通/电化学发布→原评估交接→假候选推理/排序及独立进程只读重验、部分/未决写入/授权/回执与来源漂移GREEN；静态/契约/旧dirty保护，无真实模型/runner/远端/晋升/提交 |
+
+## TASK-0409 候选推理连接显式工作器并保存可恢复排序输入
+
+| Task ID | Objective | Owner | Status | Level | Required reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0409 | 原候选推理经统一命令与原工作器授权调用，原产物存储只读端口限项目范围，保存推理回执和原候选预测文件以接原导入/排序及独立进程恢复 | codex | completed | L2_capability_slice | readiness/TASK-0409.md；TEST-1010；1631 passed、1项原研究证据前提skipped、0失败/错误/deselected，47项本次专项全绿；04/06/08/14/15/17/23、core/ML/ops/CLI包规则、ADR-0011/0012/0018；0406/0407/0408基线207 passed、入口RED、假模型命令→多产物→原导入排序/新进程只读恢复GREEN、授权/来源/预算/不重跑与静态/契约/旧dirty保护；无真实模型/runner/远端/晋升/提交，0373历史缺失仍开放 |
+
+## TASK-0408 显式训练工作器连接统一命令与可收集归档
+
+| Task ID | Objective | Owner | Status | Level | Required reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0408 | 统一命令经核心操作授权与外部执行记录调用ML插件工作负载，冻结清单接原训练/归档且输出可由原引擎重读，重复与失败不自动训练 | codex | completed | L2_capability_slice | readiness/TASK-0408.md；TEST-1009；收尾1613 passed、2项0373已知历史JSONL缺失failed、1项研究证据前提skipped、0 errors/deselected，31.521s；本次60项专项全绿；04/06/08/14/15/17/23、core/ML/CLI包规则、ADR-0011/0018；0405/0406/0407基线187 passed、缺入口RED、假模型命令→归档→原parse/analyze及新进程只读恢复、授权/来源/无覆盖/失败未决GREEN，静态/契约/旧dirty保护；仅当前进程工作器，无调度接线/硬资源隔离/真实模型或runner/远端/晋升/提交 |
+
+## TASK-0407 提交响应绑定原请求后才接纳运行句柄
+
+| Task ID | Objective | Owner | Status | Level | Required reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0407 | 原核心重验提交响应并绑定请求/任务/运行配置与可选规范执行链，原campaign适配器接纳前消费；拒绝错误句柄且不改写已有运行，保留提交不确定与队列占用 | codex | completed | L2_capability_slice | readiness/TASK-0407.md；TEST-1008；1439 passed，104项本次新专项，12项外部集成deselected，0失败/错误/跳过，67.09s；04/06/07/14/15/17/23、core/campaign包规则、ADR-0011/0018；0404/0405/0406基线158 passed、错误句柄RED、合成提交/后续生命周期/原队列重开及不确定边界GREEN、相关聚焦/静态/契约/旧dirty保护；无真实runner/远端/模型执行，不提交推送 |
+
+## TASK-0406 收集的随机森林归档接入原引擎分析
+
+| Task ID | Objective | Owner | Status | Level | Required reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0406 | 原ML引擎解析收集的训练归档，复用原归档来源/分组验证和误差算法，绑定运行/生产者/内容并输出验证集指标；保留原数值指标路径 | codex | completed | L2_capability_slice | readiness/TASK-0406.md；TEST-1007；1523 passed，43项本次新专项，0失败/错误/跳过/deselected，50.786s；04/06/08/14/15/17/23、ML包规则、ADR-0011/0012/0018；最近0403/0404/0405专项，原引擎归档拒绝RED、合成归档收集/解析/分析/独立进程重读与漂移拒绝、相关聚焦/静态/契约/旧dirty保护；不执行真实模型/runner，不提交推送 |
+
+## TASK-0405 本地产物特殊字符路径的编码与不可变恢复
+
+| Task ID | Objective | Owner | Status | Level | Required reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0405 | 修复原本地ArtifactStore未编码文件URI导致特殊字符路径不能被原核心/ML工具读回；新写入使用标准库编码，旧哈希绑定清单只读/幂等重试保持身份与字节，拒绝其他引用替换 | codex | completed | L2_capability_slice | readiness/TASK-0405.md；TEST-1006；580 passed，46项本次新专项，0失败/错误/跳过/deselected，34.228s；04/08/09/14/15/17/23、ops包规则、ADR-0011/0012/0018；Python3.12 pathlib.as_uri；最近0402/0403/0404专项基线；原存储特殊路径RED/GREEN、读回/重启/幂等/旧清单身份及攻击性替换、ML原工具消费；相关存储/ML聚焦、静态/契约/旧dirty保护；只用合成外部临时存储/假模型，无真实执行/远端/安装同步/提交 |
+
+## TASK-0404 原产物文件引用接入日常ML评估排序与队列
+
+| Task ID | Objective | Owner | Status | Level | Required reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0404 | 让既有ML工具接收原ArtifactStore返回的本地file URI，复用原解析器并在域读取前执行项目范围/符号链接检查；合成恢复模型结果经现有排序进入原可恢复队列 | codex | completed | L2_capability_slice | readiness/TASK-0404.md；TEST-1005；463 passed，69项本次新专项，0失败/错误/跳过/deselected，188.587s；04/06/08/14/15/17/23、core/ML包规则、ADR-0011/0012/0018；0401/0402/0403专项基线；原存储URI拒绝RED、原评估/排序/恢复/本地入队GREEN与恶意路径读取前拒绝；聚焦工具/域回归及静态/契约/旧dirty保护；仅假模型/合成外部临时存储队列，无真实执行、远端或产品授权扩张 |
+
+## TASK-0403 恢复模型生成可重读的候选预测并连接原排序
+
+| Task ID | Objective | Owner | Status | Level | Required reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0403 | 显式恢复原模型，按冻结配方投影候选特征，生成逐树均值/未校准总体标准差及探索分数；原产物保存后接原导入/排序，只读恢复不执行模型 | codex | completed | L2_capability_slice | readiness/TASK-0403.md；TEST-1004；1419 passed，82项本次新专项，0失败/错误/跳过/deselected，41.355s；04/06/08/11/12/15/17/23、ML包规则、ADR-0011/0012/0018；0400/0401/0402专项基线、缺入口RED、假树预测到原排序及恢复/失败验收；ML包及直接相关core/ops、静态/契约/旧dirty保护；无真实模型加载/训练/推理或执行入口接线 |
+
+## TASK-0402 原归档随机森林的受限模型恢复
+
+| Task ID | Objective | Owner | Status | Level | Required reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0402 | 在原归档/实际产物/评估交接重放后，按固定版本与默认信任类型恢复随机森林对象；拒绝自定义类型和异常容器，核对参数及拟合形状 | codex | completed | L2_capability_slice | readiness/TASK-0402.md；TEST-1003；1283 passed，98项新专项，0失败/错误/跳过/deselected，24.54s；04/06/08/15/17/23、ML包规则、ADR-0011/0012/0018；最近0399/0400/0401专项、缺入口RED、假加载器的实际对象恢复/失败/JSON进程恢复与攻击性容器/信任检查；ML包及原存储/相关工具回归、静态/格式/内存编译/契约/diff和224项旧dirty保护；不加载真实模型/训练/推理，不接执行入口或放宽原只读接口 |
+
+## TASK-0401 归档评估结果显式交接到模型记录与候选排序
+
+| Task ID | Objective | Owner | Status | Level | Required reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0401 | 保留原计划模型引用，显式绑定实际存储模型，重放归档评估并派生原模型记录包和可供现有候选排序消费的训练评估预览 | codex | completed | L2_capability_slice | readiness/TASK-0401.md；TEST-1002；1185 passed，72项新专项，0失败/错误/跳过/deselected，21.11s；04/06/08/15/23、ML包规则、ADR-0011/0012/0018；最近0398/0399/0400专项基线、结果交接RED/GREEN、候选导入与排序实接、JSON/独立进程恢复、身份与来源漂移拒绝、ML包及直接相关接口回归、静态/格式/内存编译/契约/diff与220项旧dirty保护；仅合成数据/假模型/外部临时存储，不执行真实模型或外部登记 |
+
+## TASK-0400 归档验证预测接入原逐行误差评估
+
+| Task ID | Objective | Owner | Status | Level | Required reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0400 | 核验归档及独立模型产物后生成原评估器可消费的验证预测，重读已保存预测并重算误差，支持请求/回执恢复 | codex | completed | L2_capability_slice | readiness/TASK-0400.md；TEST-1001；1113 passed，79项新专项，0失败/错误/跳过/deselected，18.55s；04/06/08/15/23、ML包规则、ADR-0011/0012/0018；最近三专项、原误差评估/产物读取/归档回归、独立进程重放及旧改动保护；仅合成数据/假模型/外部临时存储，不加载或执行真实模型 |
+
+## TASK-0399 训练结果通过原产物接口归档与只读恢复
+
+| Task ID | Objective | Owner | Status | Level | Required reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0399 | 将内存训练结果序列化为单个不可变归档，复用原产物写入授权和读回摘要校验，恢复清单/模型字节/行预测 | codex | completed | L2_capability_slice | readiness/TASK-0399.md；TEST-1000；1010 passed，108项新专项，0失败/错误/跳过/deselected，10.31s；04/06/08/14/15/23、ML包规则、ADR-0011/0012/0018；合成来源/假估计器和仓库外临时本地存储；不加载模型/真实训练推理或晋升 |
+
+
+## TASK-0398 冻结训练矩阵连接显式随机森林适配器
+
+| Task | 工作切片 | Owner | Status | Level | 读取/验收与边界 |
+|---|---|---|---|---|---|
+| TASK-0398 | 模型专用适配器重验训练清单，显式参数/版本/种子/并行预算后消费固定训练行，验证预测保留行身份 | codex | completed | L2_capability_slice | readiness/TASK-0398.md；TEST-0999；886 passed，102项新专项，0失败/跳过/deselected，9.90s；04/06/08/15/23、ML包规则、ADR-0011/0018；假估计器记录调用/失败恢复、ML包及清单工具专项、静态/契约/差异与旧改动保护；不调用真实模型/runner、不授予执行权或晋升 |
+
+
+## TASK-0397 冻结训练准备连接版本化清单与固定分区读取
+
+| Task ID | Objective | Owner | Status | Level | Required reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0397 | 从既有训练准备构造可重放输入清单，原ML引擎重验后接固定训练/验证矩阵，保留分组且排除测试分区 | codex | completed | L2_capability_slice | readiness/TASK-0397.md；TEST-0998；898 passed，59项本次新专项，0项deselected，0失败/跳过，pytest耗时66.87s；04/06/08/15/23、ML/core包规则、ADR-0011/0018；仅合成文件/假消费者，ML套件及相关输入/MCP测试、静态/契约/差异与旧改动保护；不训练、不授予执行权或晋升 |
+
+
+## TASK-0396 终态容量释放在查询与取消间只记一次
+
+| Task ID | Objective | Owner | Status | Level | Required reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0396 | 修复数据库派发器的未终态取消/重复取消/轮询终态容量记账，共用行锁事务且不回退既有终态 | codex | completed | L2_capability_slice | readiness/TASK-0396.md；TEST-0997 / INIT-0503；1156 passed，70项本次新专项，12项外部集成deselected，0失败/跳过，pytest耗时2.26s；仅合成状态/内存假事务数据库与源SQL验收，不连接或迁移真实数据库，无真实执行或晋升 |
+
+
+## TASK-0395 后续运行响应在写入与队列完成前绑定
+
+| Task ID | Objective | Owner | Status | Level | Required reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0395 | 后续查询/取消响应先重验再写入；收集请求/运行/产物来源绑定后才向队列返回完成证据 | codex | completed | L2_capability_slice | readiness/TASK-0395.md；TEST-0996 / INIT-0502；1088 passed，192项本次新专项，12项外部集成deselected，0失败/跳过，pytest耗时2.28s；合成生命周期响应/纯内存假数据库/外部SQLite；独立响应接纳边界，无真实执行或晋升 |
+
+
+## TASK-0394 派发区分提交不确定与首次状态暂不可知
+
+| Task ID | Objective | Owner | Status | Level | Required reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0394 | 提交后查询失败保留已知run；不确定提交保留队列占用，仅明确未提交拒绝可释放 | codex | completed | L2_capability_slice | readiness/TASK-0394.md；TEST-0995 / INIT-0501；894 passed，66项本次新专项，12项外部集成deselected，0失败/跳过，pytest耗时2.25s；当前源码/合成runner/纯内存假数据库/外部临时队列验收；独立提交语义边界，无真实执行/提交或晋升 |
+
+
+## TASK-0393 超时恢复核对运行身份并保留完成证据门
+
+| Task ID | Objective | Owner | Status | Level | Required reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0393 | 复用运行状态身份检查，超时恢复只确认失败/取消；完成交回原带计划证据门，并输出明确未决报告 | codex | completed | L2_capability_slice | readiness/TASK-0393.md；TEST-0994 / INIT-0500；794 passed，57项新专项/6项旧源码匹配非完成响应及队列对照（仅排除明确时间戳），12项外部集成deselected，0失败/跳过，pytest耗时2.05s；仅合成/假派发/外部临时队列；独立终态行为边界，无真实执行/提交或晋升 |
+
+
+## TASK-0392 队列派发回执及运行状态的身份核对
+
+| Task ID | Objective | Owner | Status | Level | Required reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0392 | 核对派发返回的任务/引擎/配置和轮询run身份；不确定返回保留claim，拒绝错运行释放依赖，支持原本地恢复 | codex | completed | L2_capability_slice | readiness/TASK-0392.md；TEST-0993 / INIT-0499；735 passed，54项新专项/4项旧源码响应和队列对照（仅排除明确时间戳），12项外部集成deselected，0失败/跳过，pytest耗时1.90s；仅合成返回/假运行器/外部临时队列；独立返回契约修复，无真实执行/提交或晋升 |
+
+
+## TASK-0391 本地严格派发器复用当前操作授权与资源检查
+
+| Task ID | Objective | Owner | Status | Level | Required reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0391 | 复用既有本地授权门，让严格内存派发器解析当前runner.dispatch票据，检查完整范围/预算并在假提交前重验 | codex | completed | L2_capability_slice | readiness/TASK-0391.md；TEST-0992 / INIT-0498；最终359 passed，49新项/8旧源码完整对照；静态/格式/编译、契约/文本/diff及旧改动保护通过；仅合成授权/假运行器工程，无真实执行/提交，整体开放 |
+
+
+## TASK-0390 新一轮候选与显式历史队列任务的身份重叠筛查
+
+| Task ID | Objective | Owner | Status | Level | Required reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0390 | 重验当前和历史排名及不可变队列规格，按完整声明身份和显式状态筛查保留提案，返回匹配证据且不修改队列 | codex | completed | L2_capability_slice | readiness/TASK-0390.md；TEST-0991 / INIT-0497；最终224 passed，44新项/3旧源码完整对照；静态/格式/编译、契约/文本/diff和旧改动保护通过；仅指定历史集只读工程筛查，无全队列或并发唯一/真实执行/提交，整体开放 |
+
+
+## TASK-0389 已入队候选逐状态进度与恢复动作的只读检查
+
+| Task ID | Objective | Owner | Status | Level | Required reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0389 | 固定入队请求重验原来源及整组规格，一次队列快照描述状态/依赖/失败和接续动作，不修改或派发任务 | codex | completed | L2_capability_slice | readiness/TASK-0389.md；TEST-0990 / INIT-0496；最终296 passed，42新项/3旧源码完整对照；触及静态/格式/编译、契约/文本/diff和旧改动保护通过；仅合成工程，无真实执行/提交，整体开放 |
+
+
+## TASK-0388 候选排序显式排除冻结数据集的已知标签键
+
+| Task ID | Objective | Owner | Status | Level | Required reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0388 | 显式精确组合键排除冻结已知标签，保留完整分数/匹配原行证据，原排名/恢复/队列仅接剩余候选 | codex | completed | L2_capability_slice | readiness/TASK-0388.md；TEST-0989 / INIT-0495；最终997 passed，49新项/4旧源码完整对照；触及静态/格式/编译、契约/文本/diff及旧改动保护通过；仅合成工程，无真实训练执行/提交，整体开放 |
+
+
+## TASK-0387 已固定下一轮准备连接转存预测评估与排序
+
+| Task ID | Objective | Owner | Status | Level | Required reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0387 | 重验固定下一轮准备，自动派生预测评估上下文并输出原排序可消费请求；拒绝错配与来源漂移，可重放 | codex | completed | L2_capability_slice | readiness/TASK-0387.md；TEST-0988 / INIT-0494；最终442 passed，55新项/4旧源码完整对照；触及静态/格式/编译、契约/文本/diff及旧改动保护通过；仅合成本地工程，无真实训练执行/提交，整体开放 |
+
+
+## TASK-0386 已完成收集来源直接驱动标签更新与下一轮计划
+
+| Task ID | Objective | Owner | Status | Level | Required reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0386 | 写入前重验收集回执/完成队列，自动派生标签更新计划；复用独占发布并在写后核验实际反馈，失败可重试 | codex | completed | L2_capability_slice | readiness/TASK-0386.md；TEST-0987 / INIT-0493；最终325 passed，40新项/3旧源码完整对照；触及静态/格式/编译、契约/文本/diff和旧改动保护通过；仅合成工程，无真实执行/提交，整体开放 |
+
+## TASK-0385 已发布状态连接完成任务的收集来源
+
+| Task ID | Objective | Owner | Status | Level | Required reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0385 | 只读恢复发布清单、重验来源及当前队列完成/产物范围，派生固定输入收集上下文并沿原解析/标签保留发布来源 | codex | completed | L2_capability_slice | readiness/TASK-0385.md；TEST-0986 / INIT-0492；最终1026 passed，60新项/6旧源码对照；静态/编译/契约/文本/diff和旧改动保护通过；仅合成工程，无执行/提交，整体开放 |
+
+## TASK-0384 已入队状态任务的固定输入本地发布
+
+| Task ID | Objective | Owner | Status | Level | Required reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0384 | 重验原计划和已入队整组规格，按选定状态固定回执复用日常发布，保存队列到输入对应并支持中断恢复 | codex | completed | L2_capability_slice | readiness/TASK-0384.md；TEST-0985 / INIT-0491；最终287 passed，含50新项，触及静态/编译、契约/文本/diff及旧改动保护通过；合成本地发布，无执行/提交，整体开放 |
+
+## TASK-0383 已固定逐状态计划的本地可恢复入队
+
+| Task ID | Objective | Owner | Status | Level | Required reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0383 | 重验固定计划并整组保存原core逐状态任务，显式总预算、仅入队内部许可/证据、冲突保护与部分完成恢复 | codex | completed | L2_capability_slice | readiness/TASK-0383.md；TEST-0984 / INIT-0490；最终535 passed，含40新项，触及静态/编译、契约/文本/diff及旧改动保护通过；仅工程本地入队，无真实执行/提交，整体开放 |
+
+## TASK-0382 逐状态计划输入与收集反馈的精确对应
+
+| Task ID | Objective | Owner | Status | Level | Required reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0382 | 完成逐状态任务固定输入与已重验收集来源精确对应，同反应拒绝混计划及弱反馈绕过，旧任务回执保持 | codex | completed | L2_capability_slice | readiness/TASK-0382.md；TEST-0983 / INIT-0489；最终736 passed/12外部后端集成deselected，35新项与3旧源码对照；触及静态/编译、契约/保护通过，包级既有静态问题保持；无真实执行/提交，整体开放 |
+
+## TASK-0381 已准备候选的逐状态队列任务编译
+
+| Task | Objective | Owner | Status | Level | Evidence |
+|---|---|---|---|---|---|
+| TASK-0381 | 重验排名/队列/全部准备输入，按显式状态身份和逐项及总预算生成稳定core队列任务规格，完整JSON重放拒绝漂移 | codex | completed | L2_capability_slice | readiness/TASK-0381.md；TEST-0982 / INIT-0488；最终727 passed/12外部集成deselected、85新项；触及静态/编译/契约及保护通过，包级既有静态问题保留；仅任务编译，无真实入队/派发/提交，整体开放 |
+
+## TASK-0380 收集能量显式绑定已准备输入
+
+| Task | Objective | Owner | Status | Level | Evidence |
+|---|---|---|---|---|---|
+| TASK-0380 | 收集请求可显式绑定固定日常输入回执，核对结构/方法/四输入实际字节并沿恢复、标签和反馈保留来源 | codex | completed | L2_capability_slice | readiness/TASK-0380.md；TEST-0981 / INIT-0487；最终相关478 passed，39新项/3原源码对照；7文件静态/编译、契约/文本/diff及旧修改保护；仅工程输入内容绑定，无真实执行/提交，整体开放 |
+
+## TASK-0379 日常显式输入回执的本地发布和恢复
+
+| Task | Objective | Owner | Status | Level | Evidence |
+|---|---|---|---|---|---|
+| TASK-0379 | 按固定日常回执原字节发布项目内输入，核对调用者本地赝势组件/组合摘要，同内容复用并支持中断重试 | codex | completed | L2_capability_slice | readiness/TASK-0379.md；TEST-0980 / INIT-0486；最终相关284 passed，新增74项；3文件静态/编译、契约/文本/diff和旧改动保护；仅合成本地物化工程验证，无派发/真实计算/提交，整体开放 |
+
+## TASK-0378 已入队排名候选的逐结构日常输入准备
+
+| Task | Objective | Owner | Status | Level | Evidence |
+|---|---|---|---|---|---|
+| TASK-0378 | 重验保存排名和当前队列，按显式身份列完整绑定各结构输入并复用日常渲染，产生可重放的内存准备结果 | codex | completed | L2_capability_slice | readiness/TASK-0378.md；TEST-0979 / INIT-0485；相关437 passed，新增40项；3文件静态/编译、契约/文本/diff及旧改动保护；仅显式结构映射工程验证，无物化/派发/提交，整体开放 |
+
+
+## TASK-0377 显式结构的日常内存输入渲染与恢复
+
+| Task | Objective | Owner | Status | Level | Evidence |
+|---|---|---|---|---|---|
+| TASK-0377 | 复用原VASP渲染规则，让显式结构/固定标志/方法/参数在日常模式生成可重验的内存输入；保留受控路径 | codex | completed | L2_capability_slice | readiness/TASK-0377.md；TEST-0978 / INIT-0484；相关306 passed，58新项/6原源码回执与schema对照；5文件静态/编译、契约/文本/diff与保护检查；纯工程验证，无提交，整体开放 |
+
+
+## TASK-0376 日常 VASP 输入的独占发布与中断恢复
+
+| Task | Scope | Owner | Status | Level | Notes |
+|---|---|---|---|---|---|
+| TASK-0376 | 复用现有输入编译，消除检查后截断的并发窗口，冲突先拒绝、完整同内容复用，部分发布后安全重试 | codex | completed | L2_capability_slice | readiness/TASK-0376.md；TEST-0977 / INIT-0483；相关353 passed，45新发布项/4旧源码字节及handoff对照；4文件静态/编译、契约/文本/diff通过；仅合成本地工程验证，无提交，整体开放 |
+
+## TASK-0375 收集结果的输入输出元素分组一致性
+
+| Task | Scope | Owner | Status | Level | Notes |
+|---|---|---|---|---|---|
+| TASK-0375 | 收集解析比较POSCAR/CONTCAR显式元素分组及每组数量，拒绝同原子数错误合金进入能量标签和下一轮反馈 | codex | completed | L2_capability_slice | readiness/TASK-0375.md；TEST-0976 / INIT-0482；最终相关352 passed，含新结构24项/反馈4项及旧源码对照3项；3文件静态/编译、契约/文本/diff通过；工程验证，无真实执行/科学参数变化/提交，整体开放 |
+
+## TASK-0374 日常候选排名接入本地队列与恢复证据
+
+| Task | Scope | Owner | Status | Level | Notes |
+|---|---|---|---|---|---|
+| TASK-0374 | 重验排名原请求/来源，按保存摘要选择一个候选写入项目本地SQLite队列；自动保存仅入队内部授权和恢复证据 | codex | completed | L2_capability_slice | readiness/TASK-0374.md；TEST-0975 / INIT-0481；最终直接相关446 passed，含新入口50项；4文件静态/内存编译、契约/diff通过；仅本地合成工程验收，无派发/科学晋升/提交，整体目标开放 |
+
+## TASK-0373 本地队列操作授权解析与派发前复核
+
+| Task ID | Scope | Owner | Status | Level | Evidence / acceptance |
+|---|---|---|---|---|---|
+| TASK-0373 | 两个本地队列复用既有操作授权，可信解析器绑定票据身份/范围/资源；领取和标记派发前重新复核，撤销不改变任务 | codex | completed | L2_capability_slice | readiness/TASK-0373.md；TEST-0974 / INIT-0480；直接相关370 passed，5文件静态/内存编译、契约/diff通过；扩展2项历史缺日志失败保留；仅合成工程验证，无真实派发、MCP写入口或提交 |
+
+## TASK-0372 冻结留出数据逐行区间覆盖率与恢复
+
+| Task ID | Scope | Owner | Status | Level | Evidence / acceptance |
+|---|---|---|---|---|---|
+| TASK-0372 | 显式区间规格绑定逐行预测，按冻结标签重算覆盖率/宽度并恢复，可接原校准/预览/排名 | codex | completed | L2_capability_slice | readiness/TASK-0372.md；TEST-0973 / INIT-0479；最终相关809 passed，区间77项；5文件静态/内存编译、契约/diff通过，v1原源码对照保持；仅工程验证，未提交 |
+
+## TASK-0371 外部校准证据的适用域与恢复检查
+
+| Task ID | Scope | Owner | Status | Level | Evidence / acceptance |
+|---|---|---|---|---|---|
+| TASK-0371 | 缺校准证据不得通过；显式分类概率误差/回归区间覆盖率、数据范围与容差，恢复重算 | codex | completed | L2_capability_slice | readiness/TASK-0371.md；TEST-0972 / INIT-0478；最终全部 ML tests 593 passed，含95新项；4文件静态/内存编译、契约/diff通过；仅工程证据，未提交 |
+
+## TASK-0370 外部泛化检查的指标方向与数值证据
+
+| Task ID | Scope | Owner | Status | Level | Evidence / acceptance |
+|---|---|---|---|---|---|
+| TASK-0370 | 显式指标方向计算相对退化；缺对照、非法/非有限/零基准与溢出不得通过，保留既有阈值 | codex | completed | L2_capability_slice | readiness/TASK-0370.md；TEST-0971 / INIT-0477；专项 90 passed，全部 ML tests 498 passed，含 67 新项；3 文件静态/内存编译、契约/diff 通过；仅工程验证，无真实训练或提交 |
+
+## TASK-0369 收集反馈计划消费更新快照与下一轮训练准备
+
+| Task ID | Scope | Owner | Status | Level | Evidence / acceptance |
+|---|---|---|---|---|---|
+| TASK-0369 | 重派生并验证已保存反馈计划，从更新快照准备下一轮输入及显式预算，不要求未产生指标 | codex | completed | L2_capability_slice | readiness/TASK-0369.md；TEST-0970 / INIT-0476；最终 918 passed，含 51 新项；6 文件静态/内存编译、契约/diff 通过；工程验证，整体目标开放，未提交 |
+
+## TASK-0368 多状态收集产物连接标签反馈
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0368 | 重验收集能量/标签与新增数据行，逐状态连接完成任务和原始产物，生成稳定下一轮计划 | codex | completed | L2_capability_slice | readiness/TASK-0368.md；TEST-0969 / INIT-0475；多状态原产物与重算标签反馈已验收；最终 867 passed，含 69 新项；7 文件静态/编译、契约/diff 通过；仅工程验证，未提交 |
+
+## TASK-0367 候选身份角色绑定接回电化学反馈
+
+| Task ID | Title | Owner | Status | Level | Notes |
+|---|---|---|---|---|---|
+| TASK-0367 | 导入时显式绑定反应/结构身份列，完成候选按角色精确接回已验证标签及下一轮计划 | codex | completed | L2_capability_slice | readiness/TASK-0367.md；TEST-0968 / INIT-0474；独立候选文件到队列完成与标签反馈已验收；最终 617 passed，含 65 新项；7 文件静态/编译、契约/diff 通过；仅工程验证，未提交 |
+
+
+## TASK-0366 已转存候选预测与候选池连接
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0366 | 从核验文件导入完整候选预测/评分/标准差，精确连接候选池与原评估模型，接入排序恢复和队列来源；新增读取全部先查项目范围 | codex | completed | L2_capability_slice | readiness/TASK-0366.md；TEST-0967 / INIT-0473；最终相关 509 passed in 19.96s，含 114 新项；7 文件静态/内存编译、契约/diff 通过；无模型执行或提交 |
+
+## TASK-0365 已转存逐行预测的只读评估与恢复
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0365 | 冻结留出行与预测精确连接、显式误差重算、数据/配方/模型/运行绑定，完整恢复接原预览/排序及项目范围只读工具 | codex | completed | L2_capability_slice | readiness/TASK-0365.md；TEST-0966 / INIT-0472；最终相关回归 395 passed in 18.44s，7 文件静态/内存编译、仓库契约/diff 通过；仅合成文件/源码进程，无模型执行、训练或提交 |
+
+## TASK-0364 电化学结构分组逐成员隔离
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0364 | 修复显式结构引用列表分组按整段 JSON 比较而漏检共享成员；复用已验证标签来源逐结构隔离，冻结/恢复/训练评估预览/增量共用校验，不自动选择分区或扩充 group_columns | codex | completed | L2_capability_slice | readiness/TASK-0364.md；TEST-0965 / INIT-0471；12 项 RED，最终明确文件 350 passed，含 29 新专项；2 文件静态/内存编译、契约/diff 通过；仅合成文件与工程预览，无训练/真实运行，未提交 |
+
+## TASK-0363 收集产物的真实哈希与大小清单
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0363 | 修复 SSH/Slurm 收集产物大小固定为零；一次有界读取生成版本化哈希/大小清单，严格解析并连接已有 VASP 标签绑定，命令授权与收集资源上限显式检查 | codex | completed | L2_capability_slice | readiness/TASK-0363.md；TEST-0964 / INIT-0470；专项 99 passed，最终明确文件回归 348 passed，4 文件静态/内存编译、仓库契约/diff 通过；仅合成文件/假执行器，新远端协议未实测，未提交 |
+
+## TASK-0362 已转存弛豫结果的只读路径语义修复
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0362 | 修复 VASP 已转存 MLIP 结果导入被 output_path 写入保护误拦；仅该已知读取入口保持原路径，读取前验证项目/目录/文件范围及无链接，写入防覆盖不变 | codex | completed | L2_capability_slice | readiness/TASK-0362.md；TEST-0963 / INIT-0469；421 passed，含 48 新专项和新源码协议；路径/结构摘要及既有写入防覆盖通过，7 文件静态/编译、契约/diff 通过；无真实模型执行、远端或提交 |
+
+## TASK-0361 日常收集结果复核与电化学标签入口
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0361 | 复用已验证的结果到标签领域接口，公开项目范围内来源摘要/状态绑定/回执恢复/标签派生；全部原始结果目录与固定文件先查后读 | codex | completed | L2_capability_slice | readiness/TASK-0361.md；TEST-0962 / INIT-0468；最终相关回归 421 passed，含 72 新专项及源码 stdio 标签→ML 冻结，初次相邻导入失败由 TASK-0362 修复；静态/编译/契约/diff 通过；不安装同步、真实运行或提交 |
+
+## TASK-0360 已收集文件到电化学标签状态的只读连接
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0360 | 复用产物清单与 v2 parser，从实际文件派生显式种类能量状态，核对 run/hash/size/结构/审核来源；完整回执重放后复用标签与数据冻结链 | codex | completed | L2_capability_slice | readiness/TASK-0360.md；TEST-0961 / INIT-0467；277 passed，含 57 新专项及新源码进程恢复、标签冻结/增量准备/恢复物化；触及静态/编译/契约/diff 通过；无真实执行或提交 |
+
+## TASK-0359 收集输出的能量种类与同类一致性校验
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0359 | 修复 VASP 输出把 TOTEN 与 XML e0 混比/回填；显式区分自由能、无熵能和零展宽外推能，只读最终离子步并同类校验；版本化解析结果 | codex | completed | L2_capability_slice | readiness/TASK-0359.md；TEST-0960 / INIT-0466；220 passed，含 33 新语义用例；静态/编译/XML/契约/diff 通过；无真实计算或提交 |
+
+## TASK-0358 日常标签更新准备与恢复物化入口
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0358 | 复用既有标签 prepare/materialize API，公开项目范围内的只读准备和显式计划哈希物化；完整 JSON 恢复、路径先查后读、故障重试与下一轮反馈连接 | codex | completed | L2_capability_slice | readiness/TASK-0358.md；TEST-0959 / INIT-0465；406 passed，含 52 新专项及源码 stdio；静态/内存编译/契约/diff 通过；未提交 |
+
+## TASK-0357 标签增量准备与可恢复完整物化
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0357 | ML 标签更新分为只读准备/显式哈希复核后完整发布，支持既有相同结果重试恢复，拒绝父数据或目标/派生漂移；原 append 不覆盖契约保留 | codex | completed | L2_capability_slice | readiness/TASK-0357.md；TEST-0958 / INIT-0464；354 passed，含 21 项新恢复用例/新源码进程；静态/编译/契约通过；未提交 |
+
+## TASK-0356 新标签文件完整写入后独占发布
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0356 | core 增加同目录完整暂存后独占发布 helper，为可恢复标签物化补上最终文件不部分可见的前提；已有目标不覆盖 | codex | completed | L2_capability_slice | readiness/TASK-0356.md；TEST-0957 / INIT-0463；111 passed，含 16 新故障/竞争/完整性用例；静态/内存编译/契约通过；未提交 |
+
+## TASK-0355 完成候选反馈的日常只读 MCP 入口
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0355 | 项目范围先查后读；复用完整标签回执验证和既存 SQLite 同事务任务事实，拒绝自报完成，返回下一轮准备计划/哈希 | codex | completed | L2_capability_slice | readiness/TASK-0355.md；TEST-0956 / INIT-0462；聚焦回归 350 passed，含 45 项新工具与源码 stdio；静态/编译/契约通过；误选 12 个数据库集成测试失败另记；未提交 |
+
+## TASK-0354 既存本地队列的有界只读事务快照
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0354 | 不初始化写入适配器地读取既存 SQLite 队列；显式有界任务集、单事务快照、复用原 schema/摘要/身份校验，缺库/缺任务/损坏拒绝 | codex | completed | L2_capability_slice | readiness/TASK-0354.md；TEST-0955 / INIT-0461；相关回归 108 passed，含 24 项新增只读/竞态/完整性用例；触及静态/编译/契约通过；未提交 |
+
+## TASK-0353 完成候选反馈重新核验实际标签内容
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0353 | 修复反馈仅比文件哈希而信任回执标签元信息；ML 复用完整重冻结验证，campaign 显式注入领域校验并拒绝缺失/漂移，保留完成队列与证据绑定 | codex | completed | L2_capability_slice | readiness/TASK-0353.md；TEST-0954 / INIT-0460；四个绕过反例已拒绝，ML/反馈/队列/日常入口 259 passed、触及静态/编译/契约通过；未提交 |
+
+## TASK-0352 日常候选排序与可重放 JSON 恢复
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0352 | 复用既有排序/归档，完整评估请求先复核数据再派生排序；公开只读排名与 JSON 恢复入口，重派生比较来源/提案/哈希，模式与实际路由一致 | codex | completed | L2_capability_slice | readiness/TASK-0352.md；TEST-0953 / INIT-0459；233 passed（含 23 项新工具、4 项新 snapshot 用例）、源码 stdio、触及静态/编译/契约通过；未提交 |
+
+## TASK-0351 日常 ML 只读输入与评估预览 MCP
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0351 | 复用既有输入/评估预览接入 ml-train；项目路径先于模型读取、模式与路由一致、JSON 恢复、预算/漂移拒绝；指标明确为调用方预览值 | codex | completed | L2_capability_slice | readiness/TASK-0351.md；TEST-0952 / INIT-0458；ML/数据入口/新入口/提案队列 206 passed，含 29 项新专项及源码 stdio；静态/编译/契约通过，未提交 |
+
+## TASK-0350 日常 ML 输入与训练评估预览
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0350 | 普通模式直接消费冻结数据与显式方法/特征/分区/预算，保留受控决策与 manifest 边界；拒绝数据/模式漂移、非法指标和超预算；只派生预览，不训练 | codex | completed | L2_capability_slice | readiness/TASK-0350.md；TEST-0951 / INIT-0457；全部 ML/相关 177 passed，3 文件静态/编译/仓库契约通过；未提交 |
+
+## TASK-0349 日常 MCP 数据集冻结与快照复核入口
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0349 | 将已实现的标签来源/分组校验接入 ml-data 只读 MCP：显式项目范围、完整 JSON 请求与快照恢复、文件漂移及路径拒绝；日常模式无科研审批，不训练或写文件 | codex | completed | L2_capability_slice | readiness/TASK-0349.md；TEST-0950 / INIT-0456；17 完整新专项、210 已选相关回归及静态/编译/契约通过；未同步 MCP、未提交 |
+
+## TASK-0348 完成候选的标签增量冻结与下一轮计划
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0348 | 旧快照不变地追加已校验标签至新数据集，完成队列候选与收集证据绑定新增标签，生成下一轮准备计划；不执行训练或计算 | codex | completed | L2_capability_slice | readiness/TASK-0348.md；临时文件/合成 queue 集成和拒绝边界；ML/反馈专项与静态/契约检查 |
+
+## TASK-0347 候选排序来源绑定与可恢复归档
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0347 | 排序消费显式评分列并校验候选，预测提案绑定数据/配方/模型预览/训练评估/来源；复用核心状态端口可恢复归档并让队列保留绑定 | codex | completed | L2_capability_slice | readiness/TASK-0347.md；排序正反例、SQLite 恢复/幂等/漂移/损坏与队列回归；工程预览，不训练 |
+
+## TASK-0346 训练评估预览消费冻结分组并复核数据身份
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0346 | 多个结构/反应组分别隔离；训练评估预览消费冻结 group_columns，重读 CSV 比对完整 snapshot 和 split spec，拒绝分组/内容漂移并保留确定性绑定 | codex | completed | L2_capability_slice | readiness/TASK-0346.md；多列泄漏、改写/复制绕过、JSON 恢复和有效预览专项；ML 包与契约/静态检查；不训练 |
+
+## TASK-0345 电化学标签来源校验接入数据集冻结
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0345 | 电化学标签行进入既有 CSV freeze 时核验状态/结构/来源/门禁、输入哈希和显式方法/参考策略；快照保留逐行溯源绑定；不导入其他 engine 或执行计算 | codex | completed | L2_capability_slice | readiness/TASK-0345.md；合成标签→CSV→snapshot 正反例；ML 包与电化学标签回归、静态/契约检查；无真实运行 |
+
+## TASK-0344 ML 候选提案接入可恢复 campaign 队列
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0344 | 在 campaign 所有权边界新增 proposal 到 durable queue 的通用适配：保留候选/评分/不确定性/选择依据/证据，稳定 task identity、幂等重复绑定并对身份漂移拒绝；不依赖 ML engine 包、不 dispatch runner | codex | completed | L2_capability_slice | readiness/TASK-0344.md; TEST-0945；proposal success/invalid/drift/idempotency/SQLite restart tests; 相关 queue 回归 41 passed；Ruff/format/compile、仓库契约和 diff check；无真实计算/远端写入 |
+
+## TASK-0343 ML 数据集显式结构/反应分组验证
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0343 | 将结构或 reaction group 作为 SplitStrategySpec 的显式配置，冻结到 DatasetSnapshot，并在数据列、特征、跨分区泄漏检查中 fail-closed；兼容旧 row_identity_columns | codex | completed | L2_capability_slice | readiness/TASK-0343.md; dataset freeze grouped success/leakage/feature-overlap tests；Ruff/format/compile、仓库契约和 diff check；无训练、真实计算、远端写入或授权消费 |
+
+## TASK-0342 VASP 电化学 reaction edge 通用热力学标签
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0342 | 在现有 VASP 建模边界增加配置驱动的 reaction edge 热力学标签派生：显式绑定状态能量、收敛/结构身份门禁、method profile、参考态、溶剂/热化学校正、质子/电子计量、U/pH 和输入哈希；保持 engineering_validation ceiling，不连接 runner 或真实计算 | codex | completed | L2_capability_slice | readiness/TASK-0342.md; TEST-0943 / INIT-0449; 新增专项 8 passed，VASP local modeling 回归 21 passed；Ruff/format/compile、仓库契约和 diff check；无真实计算、远端写入、授权消费或 claim release |
+
 ## TASK-0341 工作台科学资格依据结构化解释
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

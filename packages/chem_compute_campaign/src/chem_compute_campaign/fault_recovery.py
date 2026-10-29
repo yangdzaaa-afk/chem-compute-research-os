@@ -2,7 +2,7 @@
 
 This module provides fault recovery capabilities for the queue consumer and
 runner registry, including:
-- Stale task recovery (timeout detection and retry)
+- Stale task observation and confirmed failure/cancellation recovery
 - Stale runner detection and cleanup
 - Campaign execution checkpoints
 - State recovery from checkpoints
@@ -28,6 +28,9 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from chem_compute_campaign.campaign_queue_orchestrator import (
     CampaignQueueBinding,
+    CampaignTaskReconciliation,
+    _checked_runner_status,
+    _RunnerResponseBindingError,
 )
 from chem_compute_campaign.task_graph import (
     CampaignDagSchedule,
@@ -57,7 +60,7 @@ class FaultRecoveryManager:
     """Manages fault recovery for Campaign queue orchestration.
 
     This manager provides:
-    - Automatic stale task detection and recovery
+    - Stale task detection and confirmed failure/cancellation recovery
     - Stale runner detection and cleanup
     - Campaign execution checkpoints
     - Checkpoint-based recovery
@@ -104,56 +107,90 @@ class FaultRecoveryManager:
         self._stale_runner_threshold = stale_runner_threshold_seconds
         self._checkpoints: dict[str, CampaignCheckpoint] = {}
         self._total_recoveries = 0
+        self._last_task_reconciliations: tuple[CampaignTaskReconciliation, ...] = ()
+
+    @property
+    def last_task_reconciliations(self) -> tuple[CampaignTaskReconciliation, ...]:
+        """Reports from the most recent stale scan, not durable execution authority."""
+        return self._last_task_reconciliations
 
     def recover_stale_tasks(
         self,
         *,
         max_retries: int = 3,
     ) -> tuple[QueueTaskRecord, ...]:
-        """Recover tasks stuck in non-terminal states.
+        """Observe stale tasks without retrying or bypassing completion evidence.
 
-        Scans for tasks that have been in DISPATCHED or RUNNING state for
-        longer than the stale threshold and either retries them or marks
-        them as failed.
+        Confirmed failures and cancellations are recorded only for the exact
+        requested run. Completed runs require campaign/node evidence context
+        and must use ``CampaignQueueOrchestrator.reconcile_active_tasks``.
+        This scan leaves them active and reports that required continuation.
 
         Args:
-            max_retries: Maximum retries before marking as failed
+            max_retries: Non-negative policy bound; this method never retries.
 
         Returns:
-            Tuple of recovered task records
+            Confirmed failed/cancelled records. Per-task observations and
+            unresolved reasons are available in ``last_task_reconciliations``.
         """
         if max_retries < 0:
             raise ValueError("max_retries_must_be_nonnegative")
         recovered_tasks = []
+        reports: list[CampaignTaskReconciliation] = []
+        self._last_task_reconciliations = ()
         now = datetime.now(UTC)
         for task in self._queue.get_active_tasks(limit=1000):
-            if (
-                now - task.state_updated_at
-            ).total_seconds() < self._stale_task_threshold or not task.run_id:
+            if (now - task.state_updated_at).total_seconds() < self._stale_task_threshold:
                 continue
-            try:
-                status = self._dispatcher.get_runner_status(run_id=task.run_id)
-            except (ValueError, OSError):
-                # Unknown/orphaned execution requires operator reconciliation, never retry by age.
-                continue
-            if status.state == RunnerQueueState.FAILED:
-                recovered_tasks.append(
-                    self._queue.mark_failed(
-                        task_id=task.spec.task_id,
-                        failure_message="Confirmed runner failure; prepare recovery in a new directory",
-                        retryable=False,
-                    )
-                )
-            elif status.state == RunnerQueueState.CANCELLED:
-                recovered_tasks.append(self._queue.cancel_task(task.spec.task_id))
-            elif status.state == RunnerQueueState.COMPLETED:
+            updated = task
+            disposition = "observed_active"
+            blockers: tuple[str, ...] = ()
+            if not task.run_id:
+                disposition = "needs_attention"
+                blockers = ("runner_run_id_missing",)
+            else:
                 try:
-                    refs = self._dispatcher.collect_artifacts(run_id=task.run_id)
+                    status = _checked_runner_status(
+                        self._dispatcher.get_runner_status(run_id=task.run_id), run_id=task.run_id
+                    )
+                except _RunnerResponseBindingError as exc:
+                    disposition = "needs_attention"
+                    blockers = (str(exc),)
                 except (ValueError, OSError):
-                    continue
-                recovered_tasks.append(
-                    self._queue.mark_completed(task_id=task.spec.task_id, evidence_refs=refs)
+                    disposition = "needs_attention"
+                    blockers = ("runner_status_unavailable",)
+                else:
+                    if status.state == RunnerQueueState.FAILED:
+                        updated = self._queue.mark_failed(
+                            task_id=task.spec.task_id,
+                            failure_message="Confirmed runner failure; prepare recovery in a new directory",
+                            retryable=False,
+                        )
+                        recovered_tasks.append(updated)
+                        disposition = "reconciled_failed"
+                    elif status.state == RunnerQueueState.CANCELLED:
+                        updated = self._queue.cancel_task(task.spec.task_id)
+                        recovered_tasks.append(updated)
+                        disposition = "reconciled_cancelled"
+                    elif status.state == RunnerQueueState.COMPLETED:
+                        # Queue spec evidence_refs may describe input provenance,
+                        # not expected outputs. Only the scoped orchestrator has
+                        # the node context needed to accept collected evidence.
+                        disposition = "needs_attention"
+                        blockers = ("campaign_completion_context_required",)
+            reports.append(
+                CampaignTaskReconciliation(
+                    task_id=task.spec.task_id,
+                    campaign_id=task.spec.campaign_id,
+                    graph_id=task.spec.graph_id,
+                    before_state=task.state,
+                    after_state=updated.state,
+                    runner_state=updated.runner_state,
+                    disposition=disposition,
+                    blockers=blockers,
                 )
+            )
+        self._last_task_reconciliations = tuple(reports)
         self._total_recoveries += len(recovered_tasks)
         return tuple(recovered_tasks)
 

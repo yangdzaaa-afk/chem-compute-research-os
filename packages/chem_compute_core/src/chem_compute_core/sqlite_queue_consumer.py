@@ -11,15 +11,18 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import Iterator, Sequence
+from contextlib import closing, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
 from pydantic import ValidationError
 
-from chem_compute_core.authorization import evaluate_authorization_ticket_for_side_effect
-from chem_compute_core.contracts import GateStatus, RunnerQueueState
+from chem_compute_core._queue_authorization import (
+    AuthorizationTicketResolver,
+    LocalOperationAuthorization,
+)
+from chem_compute_core.contracts import RunnerQueueState
 from chem_compute_core.queue_consumer import (
     QUEUE_DISPATCH_CLAIM_CONTRACT_VERSION,
     QueueConsumerMetrics,
@@ -97,13 +100,25 @@ def _validate_record_shape(record: QueueTaskRecord) -> None:
 class SqliteQueueConsumer(QueueConsumerPort):
     """Thread-safe, restart-safe local queue consumer backed by SQLite."""
 
-    def __init__(self, *, database_path: str | Path, skip_authorization: bool = True) -> None:
+    def __init__(
+        self,
+        *,
+        database_path: str | Path,
+        skip_authorization: bool = True,
+        authorization_ticket_resolver: AuthorizationTicketResolver | None = None,
+        target_environment: str = "development",
+    ) -> None:
+        # Validate trusted application configuration before creating the database.
+        self._authorization = LocalOperationAuthorization(
+            skip_authorization=skip_authorization,
+            authorization_ticket_resolver=authorization_ticket_resolver,
+            target_environment=target_environment,
+        )
         path = Path(database_path).expanduser()
         if not str(path) or str(path) == ":memory:":
             raise ValueError("sqlite queue requires a file database")
         self.database_path = path.absolute()
         self.database_path.parent.mkdir(parents=True, exist_ok=True)
-        self._skip_authorization = skip_authorization
         self._initialize_schema()
 
     def _connect(self) -> sqlite3.Connection:
@@ -114,6 +129,8 @@ class SqliteQueueConsumer(QueueConsumerPort):
     def _initialize_schema(self) -> None:
         try:
             with self._connect() as connection:
+                # Keep tables and marker atomic for concurrent local readers.
+                connection.execute("BEGIN IMMEDIATE")
                 connection.execute(
                     "CREATE TABLE IF NOT EXISTS queue_meta "
                     "(key TEXT PRIMARY KEY, value TEXT NOT NULL)"
@@ -141,7 +158,8 @@ class SqliteQueueConsumer(QueueConsumerPort):
         except sqlite3.Error as exc:
             raise SqliteQueueIntegrityError("sqlite queue schema initialization failed") from exc
 
-    def _assert_schema(self, connection: sqlite3.Connection) -> None:
+    @staticmethod
+    def _assert_schema(connection: sqlite3.Connection) -> None:
         row = connection.execute(
             "SELECT value FROM queue_meta WHERE key = 'schema_version'"
         ).fetchone()
@@ -180,7 +198,8 @@ class SqliteQueueConsumer(QueueConsumerPort):
         finally:
             connection.close()
 
-    def _load_task(self, connection: sqlite3.Connection, task_id: str) -> QueueTaskRecord | None:
+    @staticmethod
+    def _load_task(connection: sqlite3.Connection, task_id: str) -> QueueTaskRecord | None:
         row = connection.execute(
             "SELECT task_id, schema_version, record_json, record_sha256 "
             "FROM queue_tasks WHERE task_id = ?",
@@ -204,29 +223,7 @@ class SqliteQueueConsumer(QueueConsumerPort):
             (SQLITE_QUEUE_SCHEMA_VERSION, serialized, digest, record.spec.task_id),
         )
 
-    @staticmethod
-    def _authorize(spec: QueueTaskSpec) -> None:
-        evaluation = evaluate_authorization_ticket_for_side_effect(
-            ticket=None,
-            action="queue.enqueue",
-            target_environment="development",
-            operator="campaign_queue_orchestrator",
-            purpose=f"Enqueue task {spec.task_id} for campaign {spec.campaign_id}",
-            authoritative_refs=[
-                spec.campaign_id,
-                spec.graph_id,
-                spec.task_id,
-                spec.authorization_ref.ref_id,
-            ],
-            runner_profile_ref=spec.runner_profile_ref,
-        )
-        if evaluation.gate.status != GateStatus.PASS:
-            blockers = ", ".join(evaluation.gate.blockers)
-            raise ValueError(f"Authorization denied for task {spec.task_id}: {blockers}")
-
     def enqueue_task(self, spec: QueueTaskSpec) -> QueueTaskRecord:
-        if not self._skip_authorization:
-            self._authorize(spec)
         checked_spec = QueueTaskSpec.model_validate(spec.model_dump(mode="python"))
         state = (
             QueueTaskState.READY if not checked_spec.depends_on_task_ids else QueueTaskState.PENDING
@@ -234,6 +231,7 @@ class SqliteQueueConsumer(QueueConsumerPort):
         record = QueueTaskRecord(spec=checked_spec, state=state, state_updated_at=datetime.now(UTC))
         try:
             with self._write_transaction() as connection:
+                self._authorization.authorize(checked_spec, action="queue.enqueue")
                 if self._load_task(connection, checked_spec.task_id) is not None:
                     raise ValueError(f"Task {checked_spec.task_id} already exists")
                 serialized, digest = _record_json(record)
@@ -273,6 +271,7 @@ class SqliteQueueConsumer(QueueConsumerPort):
                 for dep_id in record.spec.depends_on_task_ids
             )
             and record.dispatch_claim_id is None
+            and self._authorization.can_dispatch(record.spec)
         ]
         ready.sort(
             key=lambda record: (priority_order[record.spec.priority], record.spec.enqueued_at)
@@ -299,6 +298,9 @@ class SqliteQueueConsumer(QueueConsumerPort):
                 raise ValueError("dispatch_claim_conflict")
             if claim_id is not None and task.dispatch_claim_id != claim_id:
                 raise ValueError("dispatch_claim_conflict")
+            if runner_profile_ref != task.spec.runner_profile_ref:
+                raise ValueError("dispatch_runner_profile_mismatch")
+            self._authorization.authorize(task.spec, action="queue.dispatch")
             now = datetime.now(UTC)
             updated = task.model_copy(
                 update={
@@ -326,6 +328,7 @@ class SqliteQueueConsumer(QueueConsumerPort):
                 raise ValueError(f"Task {task_id} not found")
             if task.state != QueueTaskState.READY or task.dispatch_claim_id is not None:
                 raise ValueError("dispatch_claim_conflict")
+            self._authorization.authorize(task.spec, action="queue.dispatch")
             now = datetime.now(UTC)
             updated = task.model_copy(
                 update={
@@ -557,8 +560,55 @@ class SqliteQueueConsumer(QueueConsumerPort):
             )
 
 
+def read_sqlite_queue_tasks(
+    *, database_path: str | Path, task_ids: Sequence[str]
+) -> tuple[QueueTaskRecord, ...]:
+    """Read an explicit task set from an existing file in one read transaction.
+
+    This does not construct the writer, initialize schema, or modify queue data.
+    Missing tasks fail the whole read. Results follow the requested ID order and
+    retain the existing schema/digest/identity/state validation. The caller owns
+    project path admission; this library function imposes no project directory.
+
+    SQLite may coordinate WAL sidecar/shared-memory files even with mode=ro;
+    this is a read-only database connection, not an immutable filesystem view.
+    Never use immutable=1 here: the queue may have a concurrent writer.
+    """
+    if isinstance(task_ids, (str, bytes)) or not isinstance(task_ids, Sequence):
+        raise ValueError("task_ids must contain 1..1000 distinct nonempty strings")
+    # Copy before opening so mutation of a caller-owned list cannot change the
+    # selection during the transaction.
+    selected_ids = tuple(task_ids)
+    if (
+        not 1 <= len(selected_ids) <= 1000
+        or any(not isinstance(task_id, str) or not task_id.strip() for task_id in selected_ids)
+        or len(set(selected_ids)) != len(selected_ids)
+    ):
+        raise ValueError("task_ids must contain 1..1000 distinct nonempty strings")
+    path = Path(database_path).expanduser().absolute()
+    if not path.is_file():
+        raise ValueError("sqlite queue reader requires an existing database file")
+    try:
+        # as_uri escapes ?, # and % in filesystem names; mode=ro never creates a
+        # missing database even if it disappears after the existence check.
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=5.0)) as conn:
+            conn.execute("PRAGMA query_only = ON")
+            conn.execute("BEGIN")
+            SqliteQueueConsumer._assert_schema(conn)
+            records = []
+            for task_id in selected_ids:
+                record = SqliteQueueConsumer._load_task(conn, task_id)
+                if record is None:
+                    raise ValueError(f"Task {task_id} not found")
+                records.append(record)
+            return tuple(records)
+    except sqlite3.Error as exc:
+        raise SqliteQueueIntegrityError("sqlite queue read-only snapshot failed") from exc
+
+
 __all__ = [
     "SQLITE_QUEUE_SCHEMA_VERSION",
     "SqliteQueueConsumer",
     "SqliteQueueIntegrityError",
+    "read_sqlite_queue_tasks",
 ]

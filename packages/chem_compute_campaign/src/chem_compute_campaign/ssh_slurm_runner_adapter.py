@@ -32,6 +32,12 @@ from chem_compute_core.contracts import (
 from chem_compute_core.runner_dispatcher import (
     EngineRunnerPort,
     RunnerCapabilities,
+    RunnerResponseBindingError,
+    RunnerSubmissionRejectedError,
+    validate_runner_artifact_collection_result,
+    validate_runner_cancel_result,
+    validate_runner_queue_status,
+    validate_runner_submit_result,
 )
 
 
@@ -44,6 +50,7 @@ class _ActiveRun:
     run_handle: RunHandle
     collection_package: CollectionPackage
     last_status: RunnerQueueStatus
+    submit_request: RunnerSubmitRequest
 
 
 class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
@@ -102,80 +109,98 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
             run_id: Unique identifier for this execution
 
         Raises:
-            ValueError: If submission rejected or authorization missing
+            RunnerSubmissionRejectedError: Local preflight rejected before submit.
+            Exception: Underlying submission outcome may be uncertain.
         """
-        if runner_profile_ref not in self._supported_profiles:
-            raise ValueError(f"Profile '{runner_profile_ref}' not supported")
+        try:
+            if runner_profile_ref not in self._supported_profiles:
+                raise ValueError(f"Profile '{runner_profile_ref}' not supported")
 
-        if len(self._active_runs) >= self._max_concurrent:
-            raise ValueError("No available capacity")
+            if len(self._active_runs) >= self._max_concurrent:
+                raise ValueError("No available capacity")
 
-        authorization = self._resolve_authorization(task_payload, authorization_ref)
-        execution_package = self._payload_model(
-            task_payload,
-            "execution_package",
-            ExecutionPackage,
-        )
-        input_bundle = self._payload_model(
-            task_payload,
-            "input_bundle",
-            MaterializedInputBundle,
-        )
-        collection_package = self._payload_model(
-            task_payload,
-            "collection_package",
-            CollectionPackage,
-        )
-        if input_bundle.task_id != task_id:
-            raise ValueError("input_bundle.task_id must match task_id")
-        if execution_package.runner_profile_ref != runner_profile_ref:
-            raise ValueError("execution_package.runner_profile_ref must match runner_profile_ref")
-        if execution_package.authorization_ticket_ref.ref_id != authorization_ref.ref_id:
-            raise ValueError(
-                "execution_package.authorization_ticket_ref must match authorization_ref"
+            authorization = self._resolve_authorization(task_payload, authorization_ref)
+            execution_package = self._payload_model(
+                task_payload,
+                "execution_package",
+                ExecutionPackage,
+            )
+            input_bundle = self._payload_model(
+                task_payload,
+                "input_bundle",
+                MaterializedInputBundle,
+            )
+            collection_package = self._payload_model(
+                task_payload,
+                "collection_package",
+                CollectionPackage,
+            )
+            if input_bundle.task_id != task_id:
+                raise ValueError("input_bundle.task_id must match task_id")
+            if execution_package.runner_profile_ref != runner_profile_ref:
+                raise ValueError(
+                    "execution_package.runner_profile_ref must match runner_profile_ref"
+                )
+            if execution_package.authorization_ticket_ref.ref_id != authorization_ref.ref_id:
+                raise ValueError(
+                    "execution_package.authorization_ticket_ref must match authorization_ref"
+                )
+
+            remote_execution_binding = self._optional_payload_model(
+                task_payload,
+                "remote_execution_binding",
+                RemoteExecutionBindingV1,
             )
 
-        remote_execution_binding = self._optional_payload_model(
-            task_payload,
-            "remote_execution_binding",
-            RemoteExecutionBindingV1,
-        )
-
-        # Create RunnerSubmitRequest
-        submit_request = RunnerSubmitRequest(
-            request_id=f"submit_req.{task_id}",
-            runner_profile_id=runner_profile_ref,
-            execution_package=execution_package,
-            input_bundle=input_bundle,
-            authorization=authorization,
-            requested_at=task_payload.get("requested_at", datetime.now(UTC)),
-            remote_execution_binding=remote_execution_binding,
-            canonical_execution_context=self._optional_payload_model(
-                task_payload,
-                "canonical_execution_context",
-                self._canonical_execution_context_type(),
-            ),
-        )
+            # Create RunnerSubmitRequest
+            submit_request = RunnerSubmitRequest(
+                request_id=f"submit_req.{task_id}",
+                runner_profile_id=runner_profile_ref,
+                execution_package=execution_package,
+                input_bundle=input_bundle,
+                authorization=authorization,
+                requested_at=task_payload.get("requested_at", datetime.now(UTC)),
+                remote_execution_binding=remote_execution_binding,
+                canonical_execution_context=self._optional_payload_model(
+                    task_payload,
+                    "canonical_execution_context",
+                    self._canonical_execution_context_type(),
+                ),
+            )
+            # Keep an independent validated snapshot before the runner can
+            # mutate either this request or its nested authorization/inputs.
+            expected_request = RunnerSubmitRequest.model_validate(
+                submit_request.model_dump(mode="python", warnings=False)
+            )
+        except ValueError as exc:
+            # No underlying submission has been called in this preflight block.
+            raise RunnerSubmissionRejectedError(str(exc)) from None
 
         # Submit to underlying runner
-        result = self._runner.submit(submit_request)
-
-        if result.failure is not None:
-            raise ValueError(f"Submission rejected: {result.failure.failure_message}")
-
-        if result.run_handle is None:
-            raise ValueError("Submission returned no real run handle")
+        result = validate_runner_submit_result(
+            self._runner.submit(submit_request), request=expected_request
+        )
         run_id = result.run_handle.run_id
-        if result.queue_status.run_id != run_id:
-            raise ValueError("Submission returned inconsistent run identity")
+        existing = self._active_runs.get(run_id)
+        if existing is not None:
+            if (
+                existing.run_handle != result.run_handle
+                or existing.collection_package != collection_package
+                or existing.submit_request.model_dump(exclude={"requested_at"})
+                != expected_request.model_dump(exclude={"requested_at"})
+            ):
+                raise RunnerResponseBindingError("runner_submit_run_conflict")
+            # An identical idempotent reply cannot regress an observed state.
+            return run_id
 
         # Track the real handle and the declared collection plan for later calls.
         self._active_runs[run_id] = _ActiveRun(
             task_id=task_id,
-            authorization=authorization,
+            authorization=expected_request.authorization,
             run_handle=result.run_handle,
             collection_package=collection_package,
             last_status=result.queue_status,
+            submit_request=expected_request,
         )
 
         return run_id
@@ -203,8 +228,7 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
                 requested_at=datetime.now(UTC),
             )
         )
-        if status.run_id != run_id:
-            raise ValueError("Runner returned a status for a different run")
+        status = validate_runner_queue_status(status, run_id=run_id)
         record.last_status = status
         return status
 
@@ -233,8 +257,9 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
                 requested_at=datetime.now(UTC),
             )
         )
-        if result.queue_status.run_id != run_id:
-            raise ValueError("Runner returned a cancellation status for a different run")
+        result = validate_runner_cancel_result(
+            result, request_id=f"cancel_req.{run_id}", run_handle=record.run_handle
+        )
         record.last_status = result.queue_status
         return result.queue_status
 
@@ -268,12 +293,10 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
                 collection_package=collection_package,
             )
         )
-        if result.failure is not None:
-            raise ValueError(f"Artifact collection rejected: {result.failure.message}")
-        artifact_refs = tuple(artifact.artifact_id for artifact in result.artifact_bundle.artifacts)
-        if not artifact_refs:
-            raise ValueError("Artifact collection returned no real artifacts")
-        return artifact_refs
+        result = validate_runner_artifact_collection_result(
+            result, request_id=f"collect_req.{run_id}", run_id=run_id
+        )
+        return tuple(artifact.artifact_id for artifact in result.artifact_bundle.artifacts)
 
     def stream_logs(
         self,
@@ -328,7 +351,9 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
             )
         try:
             authorization = (
-                raw_authorization
+                ComputeAuthorization.model_validate(
+                    raw_authorization.model_dump(mode="python", warnings=False)
+                )
                 if isinstance(raw_authorization, ComputeAuthorization)
                 else ComputeAuthorization.model_validate(raw_authorization)
             )
@@ -346,7 +371,9 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
         if value is None:
             raise ValueError(f"task payload requires '{key}' for real runner dispatch")
         try:
-            return value if isinstance(value, model_type) else model_type.model_validate(value)
+            if isinstance(value, model_type):
+                value = value.model_dump(mode="python", warnings=False)
+            return model_type.model_validate(value)
         except (TypeError, ValueError) as exc:
             raise ValueError(f"task payload contains an invalid '{key}'") from exc
 
@@ -360,10 +387,7 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
         value = task_payload.get(key)
         if value is None:
             return None
-        try:
-            return value if isinstance(value, model_type) else model_type.model_validate(value)
-        except (TypeError, ValueError) as exc:
-            raise ValueError(f"task payload contains an invalid '{key}'") from exc
+        return cls._payload_model(task_payload, key, model_type)
 
     @staticmethod
     def _canonical_execution_context_type() -> Any:

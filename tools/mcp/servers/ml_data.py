@@ -6,7 +6,14 @@ import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 
+from chem_compute_core.durable_state import durable_state_payload_sha256
 from chem_compute_core.file_output import write_new_text
+from chem_compute_ml.dataset_ops import (
+    DatasetFreezeRequest,
+    DatasetSnapshot,
+    freeze_dataset_snapshot,
+    validate_frozen_dataset_snapshot,
+)
 from chem_mcp_shared import (
     B_DRIVE_MAIN_PYTHON,
     JsonDict,
@@ -15,12 +22,55 @@ from chem_mcp_shared import (
     object_schema,
     run_process,
 )
+from pydantic import BaseModel, ValidationError
+
+from servers.authorization import (
+    AuthorizationTicketRootPolicyError,
+    assert_no_reparse_path,
+    resolve_project_root,
+)
 
 MAIN_PYTHON = str(B_DRIVE_MAIN_PYTHON)
 
 
 def tools() -> list[ToolSpec]:
+    from servers.ml_collected_label_update import tools as collected_label_update_tools
+    from servers.ml_label_update import tools as label_update_tools
+
     return [
+        *label_update_tools(),
+        *collected_label_update_tools(),
+        ToolSpec(
+            name="ml_data_freeze_dataset",
+            description=(
+                "Validate a project-local CSV and return its frozen ML dataset snapshot, "
+                "including independent group leakage and electrochemical provenance checks. "
+                "Read-only; does not save the snapshot, train a model or qualify science."
+            ),
+            input_schema=_dataset_schema("request", DatasetFreezeRequest),
+            handler=ml_data_freeze_dataset,
+            annotations={
+                "readOnlyHint": True,
+                "destructiveHint": False,
+                "idempotentHint": True,
+                "openWorldHint": False,
+            },
+        ),
+        ToolSpec(
+            name="ml_data_validate_snapshot",
+            description=(
+                "Restore a frozen dataset snapshot from JSON, re-read its project-local CSV "
+                "and reject content, group or provenance drift. No writes or training."
+            ),
+            input_schema=_dataset_schema("snapshot", DatasetSnapshot),
+            handler=ml_data_validate_snapshot,
+            annotations={
+                "readOnlyHint": True,
+                "destructiveHint": False,
+                "idempotentHint": True,
+                "openWorldHint": False,
+            },
+        ),
         ToolSpec(
             name="ml_data_profile",
             description="Return audited ML data tooling availability.",
@@ -69,6 +119,116 @@ def tools() -> list[ToolSpec]:
             handler=ml_data_inspect_jsonl_dataset,
         ),
     ]
+
+
+def _dataset_schema(field: str, model: type[BaseModel]) -> JsonDict:
+    request_schema = model.model_json_schema()
+    definitions = request_schema.pop("$defs", {})
+    schema = object_schema(
+        {
+            "project_root": {"type": "string", "minLength": 1},
+            field: request_schema,
+        },
+        required=["project_root", field],
+    )
+    schema["$defs"] = definitions
+
+    def reject_unknown_fields(value: object) -> None:
+        if isinstance(value, dict):
+            if value.get("type") == "object" and "properties" in value:
+                value["additionalProperties"] = False
+            for child in value.values():
+                reject_unknown_fields(child)
+        elif isinstance(value, list):
+            for child in value:
+                reject_unknown_fields(child)
+
+    reject_unknown_fields(schema)
+    return schema
+
+
+def _dataset_result(operation: str, **values: object) -> JsonDict:
+    return {
+        "schema_version": "chem.compute.ml.dataset-operation.v1",
+        "operation": operation,
+        "status": "ok",
+        "side_effects_executed": False,
+        "side_effect_level": "P0",
+        "qualification_ceiling": "fixture_validated_only",
+        **values,
+    }
+
+
+def _check_dataset_paths(project: Path, paths: set[str]) -> None:
+    if len(paths) != 1:
+        raise ValueError("dataset snapshot must bind exactly one CSV source path")
+    for value in paths:
+        path = Path(value)
+        if not path.is_absolute() or ".." in path.parts or not path.is_relative_to(project):
+            raise AuthorizationTicketRootPolicyError("ml_dataset_source_path_invalid")
+        try:
+            assert_no_reparse_path(project, path)
+        except AuthorizationTicketRootPolicyError as exc:
+            raise AuthorizationTicketRootPolicyError("ml_dataset_source_path_invalid") from exc
+        if not path.is_file() or not path.resolve().is_relative_to(project):
+            raise AuthorizationTicketRootPolicyError("ml_dataset_source_path_invalid")
+
+
+def ml_data_freeze_dataset(arguments: JsonDict) -> JsonDict:
+    return _dataset_operation(arguments, operation="freeze")
+
+
+def ml_data_validate_snapshot(arguments: JsonDict) -> JsonDict:
+    return _dataset_operation(arguments, operation="validate_snapshot")
+
+
+def _dataset_operation(arguments: JsonDict, *, operation: str) -> JsonDict:
+    try:
+        project = resolve_project_root(arguments["project_root"])
+        if operation == "freeze":
+            request = DatasetFreezeRequest.model_validate_json(
+                json.dumps(arguments["request"], allow_nan=False)
+            )
+            _check_dataset_paths(project, {request.source_path})
+            snapshot = freeze_dataset_snapshot(request)
+        else:
+            snapshot = DatasetSnapshot.model_validate_json(
+                json.dumps(arguments["snapshot"], allow_nan=False)
+            )
+            _check_dataset_paths(project, {record.source_path for record in snapshot.source_hashes})
+            snapshot = validate_frozen_dataset_snapshot(snapshot)
+        payload = snapshot.model_dump(mode="json")
+        return _dataset_result(
+            operation,
+            snapshot=payload,
+            snapshot_sha256=durable_state_payload_sha256(payload),
+            split_spec=snapshot.split_spec,
+        )
+    except AuthorizationTicketRootPolicyError as exc:
+        return _dataset_result(operation, status="BLOCK", blockers=[exc.code])
+    except ValidationError as exc:
+        return _dataset_result(
+            operation,
+            status="BLOCK",
+            blockers=["ml_dataset_validation_failed"],
+            validation_errors=exc.errors(
+                include_input=False, include_context=False, include_url=False
+            ),
+        )
+    except (ValueError, TypeError) as exc:
+        return _dataset_result(
+            operation,
+            status="BLOCK",
+            blockers=["ml_dataset_validation_failed"],
+            message=str(exc)[:500],
+        )
+    except OSError as exc:
+        return _dataset_result(
+            operation,
+            status="BLOCK",
+            blockers=["ml_dataset_source_read_failed"],
+            exception_type=type(exc).__name__,
+        )
 
 
 def ml_data_profile(_arguments: JsonDict) -> JsonDict:

@@ -2,12 +2,21 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import io
 import json
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
 
+from chem_compute_ml.electrochemical_dataset import (
+    TARGET_COLUMN,
+    DatasetLabelProvenance,
+    ElectrochemicalDatasetPolicy,
+    validate_electrochemical_rows,
+)
 from chem_compute_ml.task_families import MlQualificationBoundaryError
+
+_STRUCTURE_MEMBER_CHECK_ID = "electrochemical_structure_members_not_cross_split.v1"
 
 
 class SourceHashRecord(BaseModel):
@@ -38,12 +47,13 @@ class SplitStrategySpec(BaseModel):
     split_column: str
     method_profile_ref: str
     source_refs: tuple[str, ...] = Field(min_length=1)
+    group_columns: tuple[str, ...] = Field(default_factory=tuple)
     seed: int | None = None
 
-    @field_validator("source_refs", mode="before")
+    @field_validator("source_refs", "group_columns", mode="before")
     @classmethod
-    def require_immutable_source_refs(cls, value: object) -> object:
-        return _require_immutable_tuple(value, "source_refs")
+    def require_immutable_tuples(cls, value: object, info: ValidationInfo) -> object:
+        return _require_immutable_tuple(value, "source_refs/group_columns", info)
 
     @model_validator(mode="after")
     def validate_strategy(self) -> SplitStrategySpec:
@@ -52,6 +62,9 @@ class SplitStrategySpec(BaseModel):
         _require_non_empty(self.split_column, "split_column")
         _require_non_empty(self.method_profile_ref, "method_profile_ref")
         _require_non_empty_tuple(self.source_refs, "source_refs")
+        _require_unique(self.group_columns, "group_columns")
+        if any(not column.strip() for column in self.group_columns):
+            raise ValueError("group_columns must contain non-empty column names")
         return self
 
 
@@ -67,8 +80,8 @@ class FeatureRecipeSpec(BaseModel):
 
     @field_validator("feature_columns", "source_refs", "excluded_columns", mode="before")
     @classmethod
-    def require_immutable_tuples(cls, value: object) -> object:
-        return _require_immutable_tuple(value, "feature_columns/source_refs")
+    def require_immutable_tuples(cls, value: object, info: ValidationInfo) -> object:
+        return _require_immutable_tuple(value, "feature_columns/source_refs", info)
 
     @model_validator(mode="after")
     def validate_recipe(self) -> FeatureRecipeSpec:
@@ -123,8 +136,8 @@ class ReproducibilityMetadata(BaseModel):
 
     @field_validator("source_hash_refs", mode="before")
     @classmethod
-    def require_immutable_source_hash_refs(cls, value: object) -> object:
-        return _require_immutable_tuple(value, "source_hash_refs")
+    def require_immutable_source_hash_refs(cls, value: object, info: ValidationInfo) -> object:
+        return _require_immutable_tuple(value, "source_hash_refs", info)
 
     @model_validator(mode="after")
     def validate_metadata(self) -> ReproducibilityMetadata:
@@ -146,11 +159,12 @@ class DatasetFreezeRequest(BaseModel):
     split_strategy: SplitStrategySpec
     feature_recipe: FeatureRecipeSpec
     row_identity_columns: tuple[str, ...] = Field(default_factory=tuple)
+    electrochemical_policy: ElectrochemicalDatasetPolicy | None = None
 
     @field_validator("source_refs", "row_identity_columns", mode="before")
     @classmethod
-    def require_immutable_tuples(cls, value: object) -> object:
-        return _require_immutable_tuple(value, "source_refs/row_identity_columns")
+    def require_immutable_tuples(cls, value: object, info: ValidationInfo) -> object:
+        return _require_immutable_tuple(value, "source_refs/row_identity_columns", info)
 
     @model_validator(mode="after")
     def validate_request(self) -> DatasetFreezeRequest:
@@ -170,6 +184,9 @@ class DatasetSnapshot(BaseModel):
     source_refs: tuple[str, ...] = Field(min_length=1)
     source_hashes: tuple[SourceHashRecord, ...] = Field(min_length=1)
     split_strategy: SplitStrategySpec
+    group_columns: tuple[str, ...] = Field(default_factory=tuple)
+    electrochemical_policy: ElectrochemicalDatasetPolicy | None = None
+    label_provenance: tuple[DatasetLabelProvenance, ...] = Field(default_factory=tuple)
     split_refs: tuple[SplitReference, ...] = Field(default_factory=tuple)
     feature_recipe: FeatureRecipeSpec
     leakage_checks: tuple[LeakageCheckRecord, ...] = Field(default_factory=tuple)
@@ -177,27 +194,67 @@ class DatasetSnapshot(BaseModel):
     qualification_ceiling: str = "fixture_validated_only"
     side_effect_level: str = "P0"
 
-    @field_validator("source_refs", "source_hashes", "split_refs", "leakage_checks", mode="before")
+    @field_validator(
+        "source_refs",
+        "source_hashes",
+        "split_refs",
+        "leakage_checks",
+        "group_columns",
+        "label_provenance",
+        mode="before",
+    )
     @classmethod
-    def require_immutable_tuples(cls, value: object) -> object:
-        return _require_immutable_tuple(value, "snapshot tuple fields")
+    def require_immutable_tuples(cls, value: object, info: ValidationInfo) -> object:
+        return _require_immutable_tuple(value, "snapshot tuple fields", info)
 
     @property
     def split_ref_map(self) -> dict[str, str]:
         return {record.split_name: record.split_ref for record in self.split_refs}
 
+    @property
+    def split_spec(self) -> dict[str, object]:
+        spec: dict[str, object] = {
+            "strategy": self.split_strategy.strategy,
+            "split_column": self.split_strategy.split_column,
+            "method_profile_ref": self.split_strategy.method_profile_ref,
+            "seed": self.split_strategy.seed,
+            "split_refs": self.split_ref_map,
+        }
+        if self.group_columns:
+            spec["group_columns"] = list(self.group_columns)
+        return spec
+
 
 def freeze_dataset_snapshot(request: DatasetFreezeRequest) -> DatasetSnapshot:
+    request = DatasetFreezeRequest.model_validate(request.model_dump())
     source_path = Path(request.source_path)
     if not source_path.is_file():
         raise ValueError("source_path must reference an existing dataset file")
 
-    content = source_path.read_bytes()
+    return _freeze_dataset_content(request, source_path.read_bytes())
+
+
+def _freeze_dataset_content(request: DatasetFreezeRequest, content: bytes) -> DatasetSnapshot:
+    """Shared validation path for existing CSVs and not-yet-written derivations."""
+    source_path = Path(request.source_path)
     content_hash = hashlib.sha256(content).hexdigest()
     rows, fieldnames = _read_csv_rows(content)
     _validate_supported_split_strategy(request.split_strategy)
     _validate_dataset_columns(request, fieldnames)
-    leakage_checks = _build_leakage_checks(request, rows)
+    label_provenance = ()
+    if request.feature_recipe.target_column == TARGET_COLUMN or request.electrochemical_policy:
+        if request.electrochemical_policy is None:
+            raise ValueError("electrochemical target requires an explicit electrochemical_policy")
+        if request.feature_recipe.target_column != TARGET_COLUMN:
+            raise ValueError("electrochemical policy requires reaction_free_energy_ev target")
+        label_provenance = validate_electrochemical_rows(
+            rows,
+            policy=request.electrochemical_policy,
+            source_refs=request.source_refs,
+            group_columns=_effective_group_columns(request),
+            feature_columns=request.feature_recipe.feature_columns,
+        )
+    leakage_checks = _build_leakage_checks(request, rows, label_provenance)
     split_refs = _build_split_refs(request, rows)
     source_hashes = tuple(
         SourceHashRecord(
@@ -214,6 +271,9 @@ def freeze_dataset_snapshot(request: DatasetFreezeRequest) -> DatasetSnapshot:
         source_refs=request.source_refs,
         source_hashes=source_hashes,
         split_strategy=request.split_strategy,
+        group_columns=_effective_group_columns(request),
+        electrochemical_policy=request.electrochemical_policy,
+        label_provenance=label_provenance,
         split_refs=split_refs,
         feature_recipe=request.feature_recipe,
         leakage_checks=leakage_checks,
@@ -233,7 +293,35 @@ def _require_non_empty(value: str, field_name: str) -> None:
         raise ValueError(f"{field_name} must be a non-empty string")
 
 
-def _require_immutable_tuple(value: object, field_name: str) -> object:
+def validate_frozen_dataset_snapshot(snapshot: DatasetSnapshot) -> DatasetSnapshot:
+    """Re-read and re-freeze the local source before downstream consumption.
+
+    No cached success flag substitutes for the bytes and complete snapshot.
+    Missing/moved files require an explicit new freeze, not a silent fallback.
+    """
+    snapshot = DatasetSnapshot.model_validate(snapshot.model_dump())
+    paths = {record.source_path for record in snapshot.source_hashes}
+    if len(paths) != 1:
+        raise ValueError("dataset snapshot must bind exactly one CSV source path")
+    current = freeze_dataset_snapshot(
+        DatasetFreezeRequest(
+            dataset_id=snapshot.dataset_id,
+            source_path=next(iter(paths)),
+            source_refs=snapshot.source_refs,
+            split_strategy=snapshot.split_strategy,
+            feature_recipe=snapshot.feature_recipe,
+            row_identity_columns=snapshot.group_columns,
+            electrochemical_policy=snapshot.electrochemical_policy,
+        )
+    )
+    if current != snapshot:
+        raise ValueError("dataset snapshot content, groups or provenance drift")
+    return current
+
+
+def _require_immutable_tuple(value: object, field_name: str, info: ValidationInfo) -> object:
+    if info.mode == "json" and isinstance(value, list):
+        return tuple(value)
     if isinstance(value, (list, dict, set)):
         raise ValueError(f"{field_name} must be an immutable tuple")
     return value
@@ -253,18 +341,21 @@ def _require_unique(values: tuple[str, ...], field_name: str) -> None:
 
 
 def _read_csv_rows(content: bytes) -> tuple[list[dict[str, str]], tuple[str, ...]]:
-    rows = list(csv.DictReader(content.decode("utf-8-sig").splitlines()))
-    fieldnames = tuple(rows[0].keys()) if rows else tuple()
-    if not fieldnames:
+    reader = csv.DictReader(io.StringIO(content.decode("utf-8-sig"), newline=""))
+    fieldnames = tuple(reader.fieldnames or ())
+    rows = list(reader)
+    if not fieldnames or not rows:
         raise ValueError("dataset must include a CSV header and at least one row")
+    if any(not name.strip() for name in fieldnames) or len(set(fieldnames)) != len(fieldnames):
+        raise ValueError("dataset CSV header must contain unique non-empty column names")
+    if any(None in row or any(value is None for value in row.values()) for row in rows):
+        raise ValueError("dataset CSV rows must match the header width")
     return rows, fieldnames
 
 
 def _validate_supported_split_strategy(strategy: SplitStrategySpec) -> None:
     if strategy.strategy != "fixed_column":
-        raise MlQualificationBoundaryError(
-            f"unsupported_split_strategy: {strategy.strategy}"
-        )
+        raise MlQualificationBoundaryError(f"unsupported_split_strategy: {strategy.strategy}")
 
 
 def _validate_dataset_columns(
@@ -275,9 +366,9 @@ def _validate_dataset_columns(
     target_column = request.feature_recipe.target_column
     feature_columns = set(request.feature_recipe.feature_columns)
     split_column = request.split_strategy.split_column
+    group_columns = set(_effective_group_columns(request))
     missing_columns = sorted(
-        {target_column, split_column, *feature_columns, *request.row_identity_columns}
-        - available
+        {target_column, split_column, *feature_columns, *group_columns} - available
     )
     if missing_columns:
         raise ValueError(f"dataset columns missing: {', '.join(missing_columns)}")
@@ -289,11 +380,14 @@ def _validate_dataset_columns(
         raise MlQualificationBoundaryError(
             f"split_column_leakage: {split_column} cannot be a feature"
         )
+    if group_columns & feature_columns:
+        raise MlQualificationBoundaryError("group_column_leakage: group columns cannot be features")
 
 
 def _build_leakage_checks(
     request: DatasetFreezeRequest,
     rows: list[dict[str, str]],
+    label_provenance: tuple[DatasetLabelProvenance, ...],
 ) -> tuple[LeakageCheckRecord, ...]:
     checks = [
         LeakageCheckRecord(
@@ -307,40 +401,64 @@ def _build_leakage_checks(
             message="split column is excluded from feature columns",
         ),
     ]
-    if request.row_identity_columns:
-        _reject_cross_split_identity_leakage(request, rows)
+    group_columns = _effective_group_columns(request)
+    if group_columns:
+        _reject_cross_split_group_leakage(request, rows, group_columns, label_provenance)
         checks.append(
             LeakageCheckRecord(
-                check_id="row_identity_not_cross_split",
+                check_id="group_not_cross_split",
                 status="pass",
-                message="row identity columns do not cross split partitions",
+                message="configured group columns do not cross split partitions",
             )
         )
+        if label_provenance and "structure_identity_refs" in group_columns:
+            checks.append(
+                LeakageCheckRecord(
+                    check_id=_STRUCTURE_MEMBER_CHECK_ID,
+                    status="pass",
+                    message="each declared electrochemical structure member stays in one partition",
+                )
+            )
     return tuple(checks)
 
 
-def _reject_cross_split_identity_leakage(
+def _effective_group_columns(request: DatasetFreezeRequest) -> tuple[str, ...]:
+    """Prefer explicit split groups while retaining the older identity API."""
+    return request.split_strategy.group_columns or request.row_identity_columns
+
+
+def _reject_cross_split_group_leakage(
     request: DatasetFreezeRequest,
     rows: list[dict[str, str]],
+    group_columns: tuple[str, ...],
+    label_provenance: tuple[DatasetLabelProvenance, ...],
 ) -> None:
-    identity_splits: dict[str, set[str]] = {}
-    for row in rows:
-        identity = "\x1f".join(
-            row[column].strip() for column in request.row_identity_columns
-        )
-        split_name = row[request.split_strategy.split_column].strip()
-        identity_splits.setdefault(identity, set()).add(split_name)
-    leaked = {
-        identity: sorted(splits)
-        for identity, splits in identity_splits.items()
-        if len(splits) > 1
-    }
-    if leaked:
-        first_identity = sorted(leaked)[0]
-        raise MlQualificationBoundaryError(
-            "split_leakage: row identity appears in multiple split partitions "
-            f"({first_identity}: {', '.join(leaked[first_identity])})"
-        )
+    for column in group_columns:
+        group_splits: dict[str, set[str]] = {}
+        for index, row in enumerate(rows):
+            # This domain list has already been checked against the label's
+            # states and hashes. Shared members must stay together even when
+            # complete lists differ. Other columns retain scalar semantics.
+            groups = (
+                label_provenance[index].structure_identity_refs
+                if label_provenance and column == "structure_identity_refs"
+                else (row[column],)
+            )
+            split_name = row[request.split_strategy.split_column].strip()
+            for raw_group in groups:
+                group = raw_group.strip()
+                if not group:
+                    raise ValueError("group column values must be non-empty")
+                group_splits.setdefault(group, set()).add(split_name)
+        leaked = {
+            group: sorted(splits) for group, splits in group_splits.items() if len(splits) > 1
+        }
+        if leaked:
+            first_group = sorted(leaked)[0]
+            raise MlQualificationBoundaryError(
+                "split_leakage: group appears in multiple split partitions "
+                f"({column}={first_group!r}: {', '.join(leaked[first_group])})"
+            )
 
 
 def _build_split_refs(
@@ -365,7 +483,5 @@ def _build_split_refs(
 
 
 def _stable_hash(payload: object) -> str:
-    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode(
-        "utf-8"
-    )
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()

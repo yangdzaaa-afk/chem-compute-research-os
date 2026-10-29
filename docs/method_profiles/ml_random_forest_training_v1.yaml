@@ -1,0 +1,37 @@
+profile_id: method.ml.random-forest-training
+version: "1"
+engine_family: ml
+task_type: single_target_regression
+intended_use: Explicit opt-in random forest domain adapter for an already authorized worker.
+owner: chem_compute_ml
+reviewer: No scientific model selection or qualification is implied.
+software_versions:
+  - scikit-learn 1.9.x; caller must supply the exact installed patch version
+  - chem-compute-ml current-source; record tested HEAD and dirty hashes
+parameters:
+  contract_version: chem_compute_ml.random_forest_training.v1
+  selection: Explicit caller choice only; no automatic model selection.
+  constructor: All 18 RandomForestRegressor constructor parameters must be supplied; no defaults inserted.
+  supported_subset: Integer sample-count minima; squared_error, absolute_error or friedman_mse; no OOB scoring, warm start, verbosity or monotonic constraints.
+  random_state: Exact equality to the frozen training resource profile random_seed.
+  n_jobs: Positive explicit integer no greater than the frozen CPU budget; never -1 or None.
+  features: Frozen recipe order; finite float64 values passed to the official backend which converts features to float32; values outside finite float32 range rejected before construction.
+  target: Single numeric frozen target; no normalization, imputation or target transform.
+  weights: Uniform; fit receives sample_weight=null explicitly.
+  partitions: Fit only frozen train; predict only frozen validation; no re-split or test values exposed.
+  validation_output: Finite one-dimensional predictions joined to original validation row hashes in frozen row order.
+  uncertainty: None; no per-tree dispersion or calibrated interval is inferred.
+convergence:
+  required: Original source, complete preparation, group separation, numeric/data budgets, digest and explicit parameter checks before backend import/construction.
+  stop_conditions: Only walltime_limit declaration supported; hard walltime and memory must be enforced by the calling original runner, not this in-process function.
+  failure: Propagate constructor, fit or predict failure; no automatic retry, partial success or model registration.
+  recovery: Request JSON replay requires original sources; fitted model has no persistence/checkpoint recovery in this profile.
+citation_refs:
+  - https://scikit-learn.org/stable/modules/generated/sklearn.ensemble.RandomForestRegressor.html
+  - https://doi.org/10.1023/A:1010933404324
+known_limitations:
+  - Domain adapter is not an execution entrypoint or authorization. No CLI/MCP/runner command is added.
+  - Returns an in-memory estimator only; no artifact, unsafe model deserialization or execution attestation is invented.
+  - Parameter limits are not operating-system quotas. No memory or walltime guarantee is provided by this function.
+  - The backend's float32 conversion can round values; a fixed seed alone does not promise reproducibility across hardware or software versions.
+  - Current validation uses recording fake estimators and synthetic data only; actual fitting, scientific suitability and production qualification remain unverified.

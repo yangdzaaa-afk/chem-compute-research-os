@@ -12,6 +12,7 @@ from chem_compute_core.contracts import (
     RunHandle,
 )
 from chem_compute_ml.external_evaluation import (
+    ExternalCalibrationEvidence,
     ExternalEvaluationDatasetRecord,
     ExternalEvaluationFailureCaseRecord,
     ExternalEvaluationMetricRecord,
@@ -24,6 +25,20 @@ from chem_compute_ml.external_evaluation import (
     build_generalization_gate,
     parse_external_evaluation_package,
 )
+
+
+def _classification_calibration(error):
+    return ExternalCalibrationEvidence(
+        kind="classification_ece",
+        dataset_id="ext_test_001",
+        split_name="external_test",
+        sample_count=100,
+        method_profile_ref="method.synthetic-ece.v1",
+        protocol_ref="protocol.synthetic-bins.v1",
+        artifact_ref="artifact.synthetic-ece",
+        source_refs=("source.synthetic-ece",),
+        expected_calibration_error=error,
+    )
 
 
 def test_external_evaluation_dataset_record_requires_source_ref():
@@ -221,7 +236,10 @@ def test_generalization_gate_pass():
             metric_name="accuracy",
             split_name="external_test",
             observed_value=0.85,
-            baseline_comparison={"internal_validation_value": 0.87},
+            baseline_comparison={
+                "internal_validation_value": 0.87,
+                "direction": "higher_is_better",
+            },
             evaluation_protocol_ref="protocol.001",
             source_refs=["source.001"],
         )
@@ -238,7 +256,10 @@ def test_generalization_gate_blocked_poor_generalization():
             metric_name="accuracy",
             split_name="external_test",
             observed_value=0.60,
-            baseline_comparison={"internal_validation_value": 0.85},
+            baseline_comparison={
+                "internal_validation_value": 0.85,
+                "direction": "higher_is_better",
+            },
             evaluation_protocol_ref="protocol.001",
             source_refs=["source.001"],
         )
@@ -257,6 +278,8 @@ def test_calibration_gate_pass():
             split_name="external_test",
             observed_value=0.85,
             uncertainty_quantification={"expected_calibration_error": 0.05},
+            prediction_kind="classification_probability",
+            calibration_evidence=_classification_calibration(0.05),
             evaluation_protocol_ref="protocol.001",
             source_refs=["source.001"],
         )
@@ -274,6 +297,8 @@ def test_calibration_gate_blocked_poor_calibration():
             split_name="external_test",
             observed_value=0.85,
             uncertainty_quantification={"expected_calibration_error": 0.15},
+            prediction_kind="classification_probability",
+            calibration_evidence=_classification_calibration(0.15),
             evaluation_protocol_ref="protocol.001",
             source_refs=["source.001"],
         )
@@ -375,8 +400,10 @@ def test_external_evaluation_package_qualified_all_gates_pass():
         metric_name="accuracy",
         split_name="external_test",
         observed_value=0.85,
-        baseline_comparison={"internal_validation_value": 0.87},
+        baseline_comparison={"internal_validation_value": 0.87, "direction": "higher_is_better"},
         uncertainty_quantification={"expected_calibration_error": 0.05},
+        prediction_kind="classification_probability",
+        calibration_evidence=_classification_calibration(0.05),
         evaluation_protocol_ref="protocol.001",
         source_refs=["source.001"],
     )

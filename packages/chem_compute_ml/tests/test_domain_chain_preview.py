@@ -70,6 +70,270 @@ def _dataset_snapshot() -> ml.DatasetSnapshot:
     )
 
 
+def _grouped_input(tmp_path: Path) -> ml.MlInputObjectPreview:
+    path = tmp_path / "grouped.csv"
+    path.write_bytes(DATASET_FIXTURE_PATH.read_bytes())
+    old = _dataset_snapshot()
+    snapshot = ml.freeze_dataset_snapshot(
+        ml.DatasetFreezeRequest(
+            dataset_id=old.dataset_id,
+            source_path=str(path),
+            source_refs=old.source_refs,
+            feature_recipe=old.feature_recipe,
+            split_strategy=old.split_strategy.model_copy(update={"group_columns": ("sample_id",)}),
+        )
+    )
+    return _decision_bound_input_preview(dataset_snapshot=snapshot)
+
+
+def test_training_preview_consumes_groups_and_content_binding(tmp_path: Path) -> None:
+    input_preview = _grouped_input(tmp_path)
+    preview = _training_preview(input_preview)
+    assert preview.group_columns == ("sample_id",)
+    assert preview.dataset_content_hash == input_preview.dataset_snapshot.content_hash
+    assert preview.feature_recipe_ref == input_preview.dataset_snapshot.feature_recipe.recipe_id
+    assert preview.split_strategy_ref == input_preview.dataset_snapshot.split_strategy.strategy_id
+    assert len(preview.dataset_validation_sha256) == 64
+    assert preview.training_run_permitted is False
+    assert preview.determinism_key == _training_preview(input_preview).determinism_key
+
+
+@pytest.mark.parametrize("drift", ["file", "groups", "split", "recipe"])
+def test_training_preview_rejects_post_freeze_drift(tmp_path: Path, drift: str) -> None:
+    input_preview = _grouped_input(tmp_path)
+    snapshot = input_preview.dataset_snapshot
+    if drift == "file":
+        path = Path(snapshot.source_hashes[0].source_path)
+        path.write_text(path.read_text().replace("sample-003", "sample-001"))
+    elif drift == "groups":
+        input_preview = input_preview.model_copy(
+            update={"dataset_snapshot": snapshot.model_copy(update={"group_columns": ()})}
+        )
+    elif drift == "split":
+        spec = dict(input_preview.split_spec)
+        spec.pop("group_columns")
+        input_preview = input_preview.model_copy(update={"split_spec": spec})
+    else:
+        input_preview = input_preview.model_copy(
+            update={
+                "dataset_snapshot": snapshot.model_copy(
+                    update={
+                        "feature_recipe": snapshot.feature_recipe.model_copy(
+                            update={"recipe_id": "recipe.other"}
+                        )
+                    }
+                )
+            }
+        )
+    with pytest.raises(ValueError, match=r"split_leakage|snapshot|split_spec"):
+        _training_preview(input_preview)
+
+
+def _bridge_request(**updates: Any) -> ml.MlActiveLearningBridgeRequest:
+    values = dict(
+        request_id="ml-active.bound.fixture",
+        training_preview=_training_preview(),
+        candidate_pool_ref="pool.fixture",
+        benchmark_payload=_benchmark_payload(),
+        acquisition_function="expected_improvement",
+        selection_criteria=_selection_criteria(),
+        top_k=2,
+        source_refs=["source.fixture.predictions"],
+    )
+    values.update(updates)
+    return ml.MlActiveLearningBridgeRequest(**values)
+
+
+def test_ranking_uses_configured_score_column_and_preserves_lineage() -> None:
+    payload = _benchmark_payload()
+    for index, item in enumerate(payload["candidate_scores"]):
+        item["acquisition_score"] = float(index)
+    criterion = _selection_criteria()[0].model_copy(update={"score_field": "acquisition_score"})
+    request = _bridge_request(benchmark_payload=payload, selection_criteria=(criterion,))
+    bridge = ml.build_ml_active_learning_bridge(request)
+    assert bridge.ranked_candidate_refs == ["candidate.cat-003", "candidate.cat-002"]
+    provenance = bridge.campaign_task_proposals[0].prediction_provenance
+    assert provenance.dataset_ref == request.training_preview.dataset_ref
+    assert provenance.dataset_content_hash == request.training_preview.dataset_content_hash
+    assert provenance.feature_recipe_ref == request.training_preview.feature_recipe_ref
+    assert (
+        provenance.model_artifact_ref
+        == request.training_preview.model_output_contract.model_artifact_ref
+    )
+    assert provenance.training_determinism_key == request.training_preview.determinism_key
+    assert len(provenance.benchmark_payload_sha256) == 64
+    assert "source.fixture.predictions" in provenance.source_refs
+
+
+def test_ranking_ties_are_stable_across_candidate_input_order() -> None:
+    payload = _benchmark_payload()
+    for item in payload["candidate_scores"]:
+        item["score"] = 0.5
+    first = ml.build_ml_active_learning_bridge(_bridge_request(benchmark_payload=payload))
+    payload["candidate_scores"].reverse()
+    second = ml.build_ml_active_learning_bridge(_bridge_request(benchmark_payload=payload))
+    assert (
+        first.ranked_candidate_refs
+        == second.ranked_candidate_refs
+        == ["candidate.cat-001", "candidate.cat-002"]
+    )
+
+
+def test_ranking_snapshot_reuses_archive_payload_and_json_round_trip() -> None:
+    request = _bridge_request()
+    snapshot = ml.build_ml_ranking_snapshot(request)
+    assert set(snapshot.model_dump(mode="json")) == {"request", "bridge"}
+    assert snapshot.bridge == ml.build_ml_active_learning_bridge(request)
+    assert ml.MlRankingSnapshot.model_validate_json(snapshot.model_dump_json()) == snapshot
+
+
+@pytest.mark.parametrize("corruption", ["rank", "provenance", "request"])
+def test_ranking_snapshot_rederives_and_rejects_payload_drift(corruption: str) -> None:
+    snapshot = ml.build_ml_ranking_snapshot(_bridge_request()).model_dump(mode="json")
+    if corruption == "rank":
+        snapshot["bridge"]["ranked_candidate_refs"].reverse()
+    elif corruption == "provenance":
+        snapshot["bridge"]["source_refs"] = ["source.wrong"]
+    else:
+        snapshot["request"]["candidate_pool_ref"] = "pool.wrong"
+    with pytest.raises(ValueError, match="derived content drift"):
+        ml.MlRankingSnapshot.model_validate_json(json.dumps(snapshot))
+
+
+def test_ranking_archive_read_does_not_require_the_old_dataset_path(tmp_path: Path) -> None:
+    from datetime import UTC, datetime
+
+    from chem_compute_ops.sqlite_durable_state_store import SqliteDurableStateStore
+
+    preview = _grouped_input(tmp_path)
+    request = _bridge_request(training_preview=_training_preview(preview))
+    path = tmp_path / "recover.sqlite"
+    saved = ml.persist_ml_active_learning_bridge(
+        request,
+        state_store=SqliteDurableStateStore(database_path=path),
+        recorded_at=datetime.now(UTC),
+    )
+    Path(preview.dataset_snapshot.source_hashes[0].source_path).unlink()
+    assert (
+        ml.read_ml_active_learning_bridge(
+            request.request_id, state_store=SqliteDurableStateStore(database_path=path)
+        )
+        == saved
+    )
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("score", float("nan")),
+        ("score", float("inf")),
+        ("uncertainty", -1.0),
+        ("uncertainty", float("nan")),
+        ("candidate_ref", "candidate.cat-002"),
+    ],
+)
+def test_ranking_rejects_ambiguous_or_invalid_candidate_values(field: str, value: Any) -> None:
+    payload = _benchmark_payload()
+    payload["candidate_scores"][0][field] = value
+    with pytest.raises(ValueError, match="candidate"):
+        ml.build_ml_active_learning_bridge(_bridge_request(benchmark_payload=payload))
+
+
+def test_ranking_archive_recovers_without_refitting_and_preserves_queue_binding(
+    tmp_path: Path,
+) -> None:
+    from datetime import UTC, datetime
+
+    from chem_compute_ops.sqlite_durable_state_store import SqliteDurableStateStore
+
+    from chem_compute_campaign import bind_ml_campaign_proposal_to_queue
+    from chem_compute_core import SqliteQueueConsumer
+
+    path = tmp_path / "rankings.sqlite"
+    request = _bridge_request()
+    bridge = ml.persist_ml_active_learning_bridge(
+        request,
+        state_store=SqliteDurableStateStore(database_path=path),
+        recorded_at=datetime.now(UTC),
+    )
+    restarted = SqliteDurableStateStore(database_path=path)
+    restored = ml.read_ml_active_learning_bridge(request.request_id, state_store=restarted)
+    assert restored == bridge
+    assert (
+        ml.persist_ml_active_learning_bridge(
+            request,
+            state_store=restarted,
+            recorded_at=datetime.now(UTC),
+        )
+        == bridge
+    )
+    proposal = restored.campaign_task_proposals[0]
+    queued = bind_ml_campaign_proposal_to_queue(
+        proposal=proposal,
+        campaign_id="campaign.fixture",
+        graph_id="graph.fixture",
+        queue_consumer=SqliteQueueConsumer(
+            database_path=tmp_path / "queue.sqlite", skip_authorization=True
+        ),
+        authorization_ref=DomainRef(ref_type="authorization", ref_id="auth.fixture"),
+        decision_package_ref=DomainRef(ref_type="research_decision", ref_id="decision.fixture"),
+        engine_family="vasp",
+        runner_profile_ref="runner.fixture",
+    )
+    assert queued.spec.task_payload[
+        "prediction_provenance"
+    ] == proposal.prediction_provenance.model_dump(mode="json")
+    assert (
+        queued.spec.task_payload["prediction_provenance_sha256"]
+        == proposal.prediction_provenance_sha256
+    )
+    assert (
+        SqliteQueueConsumer(database_path=tmp_path / "queue.sqlite", skip_authorization=True)
+        .get_task(queued.spec.task_id)
+        .spec
+        == queued.spec
+    )
+    assert restored.registry_promotion_permitted is False
+
+
+@pytest.mark.parametrize("corruption", ["hash", "schema", "derived"])
+def test_ranking_archive_rejects_same_id_drift_and_corruption(
+    tmp_path: Path, corruption: str
+) -> None:
+    import sqlite3
+    from datetime import UTC, datetime
+
+    from chem_compute_core.durable_state import durable_state_payload_sha256
+    from chem_compute_ops.sqlite_durable_state_store import SqliteDurableStateStore
+
+    path = tmp_path / "rankings.sqlite"
+    store = SqliteDurableStateStore(database_path=path)
+    request = _bridge_request()
+    ml.persist_ml_active_learning_bridge(request, state_store=store, recorded_at=datetime.now(UTC))
+    with pytest.raises(ValueError, match="drift"):
+        ml.persist_ml_active_learning_bridge(
+            request.model_copy(update={"top_k": 1}),
+            state_store=store,
+            recorded_at=datetime.now(UTC),
+        )
+    with sqlite3.connect(path) as connection:
+        if corruption == "hash":
+            connection.execute("update durable_state_records set payload_json = '{}' ")
+        elif corruption == "schema":
+            connection.execute("update durable_state_records set schema_ref = 'schema.wrong' ")
+        else:
+            content = json.loads(
+                connection.execute("select payload_json from durable_state_records").fetchone()[0]
+            )
+            content["bridge"]["ranked_candidate_refs"] = ["candidate.wrong"]
+            connection.execute(
+                "update durable_state_records set payload_json = ?, payload_sha256 = ?",
+                (json.dumps(content), durable_state_payload_sha256(content)),
+            )
+    with pytest.raises(ValueError, match=r"hash|integrity|schema|drift"):
+        ml.read_ml_active_learning_bridge(request.request_id, state_store=store)
+
+
 def _input_preview() -> ml.MlInputObjectPreview:
     return _decision_bound_input_preview(request_id="ml-input.screen.fixture")
 
@@ -82,8 +346,9 @@ def _decision_bound_input_preview(
     modeling_data_model: dict[str, object] | None = None,
     method_profile_ref: str = "ml.fixture.active-learning.v1@1.0.0",
     parameter_value_overrides: dict[str, object] | None = None,
+    dataset_snapshot: ml.DatasetSnapshot | None = None,
 ) -> ml.MlInputObjectPreview:
-    dataset_snapshot = _dataset_snapshot()
+    dataset_snapshot = dataset_snapshot or _dataset_snapshot()
     target_spec = {
         "column": "target",
         "unit": "eV",
@@ -97,6 +362,8 @@ def _decision_bound_input_preview(
         "seed": dataset_snapshot.split_strategy.seed,
         "split_refs": dataset_snapshot.split_ref_map,
     }
+    if dataset_snapshot.group_columns:
+        split_spec["group_columns"] = list(dataset_snapshot.group_columns)
     parameter_values: dict[str, object] = {
         "parameter.ml.dataset": {
             "dataset_ref": dataset_snapshot.dataset_id,
@@ -301,11 +568,14 @@ def _final_input_approval(
     return core.evaluate_final_input_approval(request)
 
 
-def _training_preview() -> ml.MlTrainingEvaluationPreview:
+def _training_preview(
+    input_preview: ml.MlInputObjectPreview | None = None,
+    **training_updates: Any,
+) -> ml.MlTrainingEvaluationPreview:
     return ml.compile_ml_training_evaluation_preview(
         ml.MlTrainingEvaluationPreviewRequest(
             request_id="ml-train.screen.fixture",
-            input_preview=_input_preview(),
+            input_preview=input_preview or _input_preview(),
             model_family="random_forest_baseline",
             training_profile_ref="training-profile.ml.fixture",
             metrics=["mae_ev", "r2"],
@@ -354,7 +624,15 @@ def _training_preview() -> ml.MlTrainingEvaluationPreview:
                 serialization_format="json",
             ),
             source_refs=["DESIGN-DOC-0076", "PLAN-B011"],
-        )
+        ).model_copy(update=training_updates)
+    )
+
+
+def test_training_key_binds_model_family_and_training_profile() -> None:
+    original = _training_preview().determinism_key
+    assert _training_preview(model_family="another_model_family").determinism_key != original
+    assert (
+        _training_preview(training_profile_ref="training.profile.other").determinism_key != original
     )
 
 

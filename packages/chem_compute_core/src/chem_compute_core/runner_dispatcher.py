@@ -7,13 +7,181 @@ appropriate runners based on engine family and runner profile.
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Any, Protocol, runtime_checkable
+from typing import Any, Protocol, TypeVar, runtime_checkable
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from chem_compute_core.contracts import DomainRef, RunnerQueueState, RunnerQueueStatus
+from chem_compute_core.contracts import (
+    DomainRef,
+    RunHandle,
+    RunnerArtifactCollectionResult,
+    RunnerCancelResult,
+    RunnerQueueState,
+    RunnerQueueStatus,
+    RunnerSubmitRequest,
+    RunnerSubmitResult,
+)
 
 RUNNER_DISPATCHER_CONTRACT_VERSION = "chem_compute_core.runner_dispatcher.v1"
+
+
+class RunnerSubmissionRejectedError(ValueError):
+    """The runner guarantees that no task was submitted.
+
+    Only raise this before crossing a submission side-effect boundary. Ordinary
+    exceptions, including ValueError, do not prove that nothing was submitted.
+    """
+
+
+class RunnerResponseBindingError(ValueError):
+    """A response cannot be bound to the requested execution."""
+
+
+_RunnerResponse = TypeVar("_RunnerResponse", bound=BaseModel)
+
+
+def _checked_runner_response(
+    response: object, response_type: type[_RunnerResponse], *, blocker: str
+) -> _RunnerResponse:
+    if not isinstance(response, response_type):
+        raise RunnerResponseBindingError(blocker)
+    try:
+        return response_type.model_validate(response.model_dump(mode="python", warnings=False))
+    except (TypeError, ValueError):
+        raise RunnerResponseBindingError(blocker) from None
+
+
+def validate_runner_queue_status(status: object, *, run_id: str) -> RunnerQueueStatus:
+    """Reconstruct an untrusted status and check its declared execution identity."""
+    checked = _checked_runner_response(status, RunnerQueueStatus, blocker="runner_status_invalid")
+    if checked.run_id != run_id:
+        raise RunnerResponseBindingError("runner_status_identity_mismatch")
+    return checked
+
+
+def validate_runner_submit_result(
+    result: object, *, request: RunnerSubmitRequest
+) -> RunnerSubmitResult:
+    """Bind a successful reply to a pre-submit snapshot of the original request.
+
+    The caller must capture the request before calling the runner: the runner
+    may mutate its input. Rejection here cannot prove that no submission occurred.
+    Ordinary submissions need no controlled research context; when supplied,
+    that context must survive unchanged through both reply and handle.
+    """
+    expected = _checked_runner_response(
+        request, RunnerSubmitRequest, blocker="runner_submit_request_invalid"
+    )
+    checked = _checked_runner_response(result, RunnerSubmitResult, blocker="runner_submit_invalid")
+    if checked.request_id != expected.request_id:
+        raise RunnerResponseBindingError("runner_submit_identity_mismatch")
+    if checked.failure is not None or checked.queue_status.failure is not None:
+        raise RunnerResponseBindingError("runner_submit_failed")
+    handle = checked.run_handle
+    if handle is None or not handle.run_id.strip():
+        raise RunnerResponseBindingError("runner_submit_missing_handle")
+    if (
+        handle.task_id != expected.input_bundle.task_id
+        or handle.runner_profile_id != expected.runner_profile_id
+        or handle.remote_execution_binding != expected.remote_execution_binding
+    ):
+        raise RunnerResponseBindingError("runner_submit_identity_mismatch")
+
+    context = expected.canonical_execution_context
+    expected_context = None
+    expected_chain = None
+    if context is not None:
+        # Preserve the contract's run/run_handle reference aliases.
+        reply_context = checked.canonical_execution_context
+        if reply_context is None:
+            raise RunnerResponseBindingError("runner_submit_identity_mismatch")
+        expected_context = context.with_run(reply_context.run_ref)
+        expected_chain = context.bind_run(reply_context.run_ref)
+    if (
+        checked.canonical_execution_context != expected_context
+        or handle.canonical_execution_context != expected_context
+        or checked.canonical_execution_chain != expected_chain
+        or handle.canonical_execution_chain != expected_chain
+    ):
+        raise RunnerResponseBindingError("runner_submit_identity_mismatch")
+    return checked
+
+
+def validate_runner_cancel_result(
+    result: object, *, request_id: str, run_handle: RunHandle
+) -> RunnerCancelResult:
+    """Bind a cancellation reply to the request and complete original handle."""
+    checked = _checked_runner_response(result, RunnerCancelResult, blocker="runner_cancel_invalid")
+    if checked.request_id != request_id or checked.run_handle != run_handle:
+        raise RunnerResponseBindingError("runner_cancel_identity_mismatch")
+    if checked.failure is not None or checked.queue_status.failure is not None:
+        raise RunnerResponseBindingError("runner_cancel_failed")
+    return checked
+
+
+def validate_runner_artifact_collection_result(
+    result: object, *, request_id: str, run_id: str
+) -> RunnerArtifactCollectionResult:
+    """Bind successful queue-completion evidence; never attest artifact bytes.
+
+    Failure diagnostics remain available through the underlying rich RunnerPort
+    result. This check governs evidence returned for campaign completion.
+    """
+    checked = _checked_runner_response(
+        result, RunnerArtifactCollectionResult, blocker="runner_collection_invalid"
+    )
+    if checked.request_id != request_id or checked.artifact_bundle.run_id != run_id:
+        raise RunnerResponseBindingError("runner_collection_identity_mismatch")
+    if checked.failure is not None or checked.queue_status.failure is not None:
+        raise RunnerResponseBindingError("runner_collection_failed")
+    if checked.queue_status.state != RunnerQueueState.COMPLETED:
+        raise RunnerResponseBindingError("runner_collection_not_completed")
+    if not checked.artifact_bundle.artifacts:
+        raise RunnerResponseBindingError("runner_collection_empty")
+    for artifact in checked.artifact_bundle.artifacts:
+        if artifact.producing_run_id != run_id:
+            raise RunnerResponseBindingError("runner_collection_identity_mismatch")
+        if not artifact.artifact_id.strip():
+            raise RunnerResponseBindingError("runner_collection_invalid")
+    return checked
+
+
+def _checked_submission_run_id(run_id: object) -> str:
+    if not isinstance(run_id, str) or not run_id.strip():
+        raise ValueError("submission_run_id_invalid")
+    return run_id
+
+
+def _initial_runner_observation(
+    runner: EngineRunnerPort, run_id: str
+) -> tuple[RunnerQueueState, dict[str, Any]]:
+    """A status outage after acceptance cannot turn a submission into rejection."""
+    try:
+        raw_status = runner.get_status(run_id)
+    except Exception:
+        blocker = "runner_status_unavailable"
+    else:
+        try:
+            status = validate_runner_queue_status(raw_status, run_id=run_id)
+        except RunnerResponseBindingError as exc:
+            blocker = str(exc)
+        else:
+            return status.state, {}
+    return RunnerQueueState.SUBMITTED, {
+        "initial_status_verified": False,
+        "initial_status_blocker": blocker,
+    }
+
+
+def _submission_uncertain(request: RunnerDispatchRequest) -> RunnerDispatchFailure:
+    return RunnerDispatchFailure(
+        task_id=request.task_id,
+        engine_family=request.engine_family,
+        runner_profile_ref=request.runner_profile_ref,
+        failure_kind="submission_uncertain",
+        failure_message="Submission outcome is uncertain; reconcile before retrying.",
+        retryable=False,
+    )
 
 
 class _FrozenModel(BaseModel):
@@ -50,7 +218,11 @@ class RunnerDispatchReceipt(_FrozenModel):
 
 
 class RunnerDispatchFailure(_FrozenModel):
-    """Failure from unsuccessful task dispatch."""
+    """Dispatch failure, which may include an uncertain external submission.
+
+    submission_uncertain must retain any queue claim even if retryable is true
+    in an untrusted response. It never proves that no external execution exists.
+    """
 
     contract_version: str = RUNNER_DISPATCHER_CONTRACT_VERSION
     task_id: str
@@ -201,7 +373,8 @@ class EngineRunnerPort(Protocol):
             run_id: Unique identifier for this execution
 
         Raises:
-            ValueError: If submission rejected
+            RunnerSubmissionRejectedError: Guaranteed rejection before submission.
+            Exception: Outcome is uncertain; callers must not automatically retry.
         """
         ...
 

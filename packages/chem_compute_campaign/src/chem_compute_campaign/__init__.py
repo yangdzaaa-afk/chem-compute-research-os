@@ -23,10 +23,12 @@ from chem_compute_campaign.campaign_plan import (
 )
 from chem_compute_campaign.campaign_queue_orchestrator import (
     CAMPAIGN_QUEUE_ORCHESTRATOR_VERSION,
+    ML_PROPOSAL_QUEUE_BINDING_VERSION,
     CampaignExecutionStatus,
     CampaignQueueBinding,
     CampaignQueueOrchestrator,
     CampaignTaskReconciliation,
+    bind_ml_campaign_proposal_to_queue,
     bind_repair_branch_to_queue,
 )
 from chem_compute_campaign.claim_review import build_claim_review_cli_payload
@@ -46,6 +48,13 @@ from chem_compute_campaign.mission_service import (
     MissionSeedRequest,
     build_mission_draft,
     build_mission_seed,
+)
+from chem_compute_campaign.ml_feedback import MlCampaignNextRoundPlan, plan_ml_campaign_next_round
+from chem_compute_campaign.ml_state_plan import (
+    MlCandidateStateAssignment,
+    MlCandidateStatePlan,
+    MlStateResources,
+    compile_ml_candidate_state_plan,
 )
 from chem_compute_campaign.models import CampaignModel
 from chem_compute_campaign.multi_engine_dry_run import (
@@ -125,6 +134,7 @@ from chem_compute_campaign.vasp_preview_bridge import (
 
 __all__ = [
     "CAMPAIGN_QUEUE_ORCHESTRATOR_VERSION",
+    "ML_PROPOSAL_QUEUE_BINDING_VERSION",
     "RESEARCH_DECISION_TASK_GRAPH_CONTRACT_VERSION",
     "RESEARCH_INPUT_PROVENANCE_CONTRACT_VERSION",
     "SCIENTIFIC_DECISION_CONTRACT_VERSION",
@@ -164,6 +174,10 @@ __all__ = [
     "MissionDraftRequest",
     "MissionSeedReceipt",
     "MissionSeedRequest",
+    "MlCampaignNextRoundPlan",
+    "MlCandidateStateAssignment",
+    "MlCandidateStatePlan",
+    "MlStateResources",
     "ModelingDecisionModel",
     "ParameterDecisionSetModel",
     "ResearchClarificationAnswer",
@@ -188,6 +202,7 @@ __all__ = [
     "__version__",
     "audit_campaign_orchestration_gaps",
     "audit_research_decision_contracts",
+    "bind_ml_campaign_proposal_to_queue",
     "bind_repair_branch_to_queue",
     "bind_research_decision_evidence",
     "build_autonomous_research_plan",
@@ -203,6 +218,7 @@ __all__ = [
     "build_research_question_from_mission",
     "build_vasp_structure_review_task_context_from_task_center_readiness",
     "compile_campaign_spec_from_research_decision",
+    "compile_ml_candidate_state_plan",
     "compile_research_decision_package",
     "compile_research_decision_task_graph",
     "compile_task_graph_from_research_decision",
@@ -217,6 +233,7 @@ __all__ = [
     "orchestrate_campaign_dry_run",
     "orchestrate_campaign_repair_branch",
     "orchestrate_multi_engine_campaign_dry_run",
+    "plan_ml_campaign_next_round",
     "replan_autonomous_research",
     "route_specs_for_question",
     "schedule_multi_engine_campaign_dag",

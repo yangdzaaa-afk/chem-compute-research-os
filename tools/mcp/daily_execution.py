@@ -153,11 +153,7 @@ def local_output_block(tool: str, arguments: JsonDict) -> JsonDict | None:
     paths: list[Path] = []
     if tool == "vasp_input_bundle_compile" and arguments.get("write") is True:
         workdir = Path(str(arguments["workdir"]))
-        paths = [workdir / name for name in ("INCAR", "KPOINTS", "runbook.md")]
-        for field, name in (("poscar_path", "POSCAR"), ("potcar_path", "POTCAR")):
-            source = Path(str(arguments.get(field) or workdir / name))
-            if source.resolve() != (workdir / name).resolve():
-                paths.append(workdir / name)
+        paths = [workdir / name for name in ("INCAR", "KPOINTS", "runbook.md", "POSCAR", "POTCAR")]
     elif arguments.get("output_path"):
         paths = [Path(str(arguments["output_path"]))]
     if not paths:
@@ -170,6 +166,15 @@ def local_output_block(tool: str, arguments: JsonDict) -> JsonDict | None:
         resolved = path.resolve()
         if not resolved.is_relative_to(project):
             return {"status": "BLOCK", "blockers": ["local_output_outside_project"]}
+        if tool == "vasp_input_bundle_compile":
+            # Content-aware conflict checks and exclusive publication belong to
+            # this fixed writer. It may reuse complete identical files on retry.
+            # Check the lexical path too: resolve() alone hides in-project links.
+            try:
+                assert_no_reparse_path(project, path.absolute())
+            except (AuthorizationTicketRootPolicyError, ValueError):
+                return {"status": "BLOCK", "blockers": ["local_output_path_invalid"]}
+            continue
         if path.exists() or path.is_symlink():
             return {
                 "status": "BLOCK",

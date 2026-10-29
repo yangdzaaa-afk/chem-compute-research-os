@@ -115,6 +115,26 @@ Each `ResearchDecisionTaskEdgeModel` records the producer, consumer, artifact-or
 
 The typed graph may expose a read-only `graph_id` semantic property to generic TaskCenter readers, but the public compiler must not convert it into a metadata-losing core `WorkflowGraph`. A valid graph is still only a planning contract: `final_input_compilation_approved` and `execution_approved` remain false, and no runner, remote write, claim release, or capability promotion is implied.
 
+## Submission response acceptance
+
+The campaign runner adapter captures a validated, independent request snapshot
+before calling `RunnerPort.submit`. Core `validate_runner_submit_result` then
+reconstructs the typed reply and binds its request ID, handle task/profile and
+remote execution binding to that snapshot before the adapter saves a handle.
+Failure replies and malformed or foreign identities cannot enter later control
+or collection calls. A supplied canonical execution context and submission-stage
+chain must be preserved in both envelope and handle; daily submissions without
+controlled research context remain supported.
+
+An existing run ID cannot overwrite a different handle, request, authorization
+or collection plan. An identical reply preserves the existing observation;
+the generated request timestamp alone is excluded from this identity comparison.
+The adapter does not make submission idempotent at the backend or persist its
+in-memory handles. Any error after the underlying submit call remains an
+uncertain submission, retaining the queue claim until reconciliation. This
+binding checks declarations, not actual execution, runner trust or scientific
+qualification. TASK-0407 and TEST-1008 record synthetic engineering acceptance.
+
 ## Execution Checklist
 
 - [x] Require an evidence-bound and digest-validated `ResearchDecisionPackageModel`.

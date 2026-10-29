@@ -1,5 +1,435 @@
 # OSS Reuse Ledger
 
+## OSS-0411 / TASK-0411 / 2026-10-30
+
+- 检索词：site.docs.python.org os.link FileExistsError mkdir exist_ok false；读取官方https://docs.python.org/3.12/library/os.html，返回3.12.16文档，确认目录已存在的FileExistsError与hard-link语义。首次未指定版本返回3.15缓存页，不使用其新增参数；最终引用片段在外部TASK-0411/research.json，非实时发布证明。复核当前core独占publish_new_bytes、原ArtifactStore/本地适配器和0410领域发布、已有JSON Schema/项目路径门。
+- 选原端口及标准库接线，Pydantic/jsonschema沿现有MIT许可，Python标准库沿PSF许可；不复制上游实现、不新增依赖/锁/vendor、不读取legacy。MLflow/DVC/新工作流框架会引入第二存储/实验权威，不能替代原对象授权及精确hash/manifest读回；本任务不需要。领域仅增加可选确认回调，工具记录原回执，不另造存储、CAS、授权或事务系统。
+- TEST-1012只证明普通/电化学假模型归档可经当前源码工具发布、故障检查点续接与无模型库重验；原科学默认/受限模型信任不变，未验证真实模型、硬资源隔离、发行者/执行者或生产资格，不晋升。
+
+## OSS-0410 / TASK-0410 / 2026-10-30
+
+- 检索词：scikit-learn model persistence skops same environment MLflow log_model artifacts resume；现有归档/验证/交接与core ObjectStoreWriteRequest、原本地不可变存储。Firecrawl检索并读取官方https://scikit-learn.org/stable/model_persistence.html（返回1.9.1文档，缓存页非实时发布证明）；要求同包同版本且加载需信任边界。仅发布不透明原skops字节，原受限加载器不变；原始检索/引用保存在外部research-raw.json。
+- 选择原归档写入器、ArtifactStore、原预测导出/评估/交接加一层ML领域组合；Pydantic 2.13.4（MIT）、标准库与现有scikit-learn 1.9.1（BSD-3-Clause）/skops 0.16.0沿用，不新增依赖/锁文件/vendor或复制上游实现。MLflow模型跟踪/登记作为概念比较（搜索返回官方仓库文档），引入另一存储/实验权威不能替代本项目既有授权、hash-pinned读取和不可变回执；DVC与工作流框架同样非此接线缺口所需，不引入。未读取/比较旧仓库代码。
+- 复用原端口完成三份本地payload写/读与原误差/模型交接，显式检查点恢复原回执；未实现新CAS、授权、队列、事务、训练或算法默认。TEST-1011与外部receipt.json记录1643 passed、44项新增及4文件静态/编译/契约/保护事实；合成来源/票据/假模型，不证明真实模型加载/训练、科学/生产资格或发行者认证，不晋升。
+
+## OSS-0409 / TASK-0409 / 2026-10-30
+
+- 检索词：site.scikit-learn.org stable model_persistence skops predict trusted types；原infer_ml_random_forest_candidates/受限恢复、候选导入排序、core工作器与ops本地产物存储。通过read-docs技能检索并读取https://scikit-learn.org/stable/model_persistence.html，返回1.9.1缓存页面，说明环境版本一致性和skops默认/用户信任类型边界；完整检索/原文在外部research-raw.json，不声称live fetch。复用0402/0403已登记的skops0.16.0接口及许可资料。
+- 选择原领域恢复/逐树预测/统计/导入排序，原core授权/插件/独占发布和原ops存储，通过应用端口注入和只读范围委托接线；多产物仅为保留原导入格式和完整回执所必需，不另建CAS/存储/实验跟踪。MLflow/ONNX服务/新主动学习框架会扩大既有模型和依赖边界，不能替代当前项目授权与来源绑定，未采用；未读取legacy或复制第三方代码。
+- 沿用scikit-learn BSD-3-Clause、skops MIT、Pydantic/Typer MIT与标准库现有许可，版本/元数据记录于外部收据。无新依赖、锁修改、vendor、安装或同步；科学方法及默认信任名单保持。TEST-1010使用假模型和合成临时文件，不证明真实模型兼容性、可信执行者、资源隔离、科学资格或生产晋升。
+
+## OSS-0408 / TASK-0408 / 2026-10-30
+
+- 检索原PluginRegistry/统一CLI/ML fit与归档和收集解析、core原票据评估及独占文件发布。read-docs技能读取https://typer.tiangolo.com/tutorial/testing/，官方CliRunner.invoke支持当前同进程命令验收，无真实模型或子进程worker；原文保留research-raw.json。首次保存资料误把shell引号用于Python字面量导致SyntaxError，未生成内容，随后改用文件补丁保存完整原始返回。
+- 选择原Typer/PluginRegistry、core AuthorizationTicketModel/evaluate_authorization_ticket_for_side_effect/publish_new_bytes与ML冻结训练/归档实现，新增项目专用显式工作负载接线；无新的授权、runner、存储、CAS、队列或模型算法。Typer/Pydantic MIT沿既有依赖，标准库沿解释器；不增加依赖/锁/vendor/legacy读取。MLflow/DVC重复实验/存储权威，jobflow不解决当前命令到域适配器断点，通用训练框架会扩大模型/科学默认，均未引入。
+- 不将独占本地输出当远端ArtifactStore写入，不把请求预算当硬隔离。仅假模型/序列化与合成项目/票据，TEST-1009和外部receipt.json记录精确验收结果；实际模型/调度接线、资源隔离、科学/生产资格保持开放，不晋升。
+
+## OSS-0407 / TASK-0407 / 2026-10-30
+
+- 检索词：Pydantic model_validate existing instance revalidation model_copy deep nested models；原RunnerSubmitRequest/Result、core响应绑定门与campaign适配器/原队列。read-docs技能成功读取https://docs.pydantic.dev/latest/concepts/models/，官方说明模型实例默认假定有效，model_copy默认浅复制；原返回留在外部research-raw.json。
+- 选择原Pydantic model_dump(mode=python)→model_validate重构与core共用响应绑定、原adapter/派发/队列；仅增加本项目原请求与响应身份比较，不重造runner、授权、存储或工作流。jobflow等工作流框架不能证明回执属于原请求且会扩大依赖；deepcopy只复制对象而不重验字段，不能替代边界门。Pydantic MIT沿用，无依赖/锁/vendor/legacy读取。
+- TEST-1008及外部receipt.json记录精确命令/版本/结果；仅假运行器/合成回复/外部SQLite，普通日常模式不要求研究上下文，原不确定提交边界保持。声明匹配不认证底层执行者或实际执行，未晋升。
+
+## OSS-0406 / TASK-0406 / 2026-10-30
+
+- 检索词：Python3.12 json.loads object_pairs_hook duplicate keys nonfinite strict canonical archive；当前core.verify_artifact_file、原归档_decode/训练矩阵和逐行预测评估。read-docs技能成功读取https://docs.python.org/3.12/library/json.html（返回3.12.16）；官方说明默认接受重复键/NaN和建议限制输入大小，故复用原严格解码而非默认loads替代验证。原文和摘要见外部research-raw.json/reuse-reference.json；首次连接缺objective失败，补齐后成功。
+- 选择原core产物/引擎契约、域严格归档校验、冻结来源与原误差算术；仅抽取共享函数，不另写第二套评估方法。scikit-learn指标入口会增加模型库导入且不能替代项目行/来源绑定；MLflow/DVC等会重复存储/跟踪权威，不能修补原引擎读取断点，均未引入。未读取legacy或复制第三方代码。
+- Python标准库许可随现有解释器、Pydantic MIT沿用；无依赖/锁/vendor变化，不需要新增依赖登记。TEST-1007；1523 passed，43项本次新专项，0失败/错误/跳过/deselected，50.786s，原算法AST对照及原评估输出一致；仅当前源码/假模型/外部临时存储工程验收，不晋升。
+
+## OSS-0405 / TASK-0405 / 2026-10-29
+
+- 检索词：Python3.12 pathlib PurePath.as_uri absolute file URI percent escaping；原core.local_reference_path与LocalArtifactStore元数据/幂等恢复。通过read-docs技能成功读取https://docs.python.org/3.12/library/pathlib.html（返回3.12.16），其as_uri说明绝对路径要求及POSIX/Windows格式；原文/哈希见外部research-raw.json/reuse-reference.json。首次连接调用缺objective参数失败，补齐后成功，未把失败当资料证据。
+- 选择标准库Path.as_uri生成新引用，原core解码/ops对象定位及ArtifactStore合同继续复用；不另写quote/unquote或存储系统。对旧清单仅精确历史形式兼容，不作URL规范化猜测或旧数据重写。额外URI库、fsspec、云存储框架或MLflow不解决本地不可变身份断点且会增加解析/存储权威，未采用；未读取legacy代码。
+- Python标准库许可随现有解释器，原Pydantic MIT保持，无依赖/锁/vendor变更。TEST-1006；580 passed，46项本次新专项，0失败/错误/跳过/deselected，34.228s；原哈希、元数据、授权和无覆盖门保持，工程可用性不代表科学资格或生产晋升。
+
+## OSS-0404 / TASK-0404 / 2026-10-29
+
+- 检索词：Python3.12 urllib.parse urlparse security validation query fragment unquote；原core.local_reference_path、项目路径门与LocalArtifactStore URI。已通过文档技能读取Python3.12官方页面https://docs.python.org/3.12/library/urllib.parse.html；返回版本3.12.16，原文/哈希在外部research-raw.json/reuse-reference.json。官方说明URL解析不做安全验证，百分号解码需unquote，故不能仅靠urlparse完成项目范围检查。
+- 选择原core解析器取得与领域内容读取相同的路径；标准库urlparse仅检查file URI查询/片段，原项目范围/父段/symlink门继续生效。拒绝控制字符和空查询/片段标记，避免隐式删改引用身份。沿用原ArtifactStore、ML导入/排序及队列，未新建解码/存储/队列实现；普通绝对路径合同保持。
+- Python标准库许可随现有解释器；原Pydantic MIT不变。额外URI/文件系统框架不解决原范围一致性断点且会引入第二套解析语义；无新依赖、锁变更、vendor或legacy读取。TEST-1005；463 passed，69项本次新专项，0失败/错误/跳过/deselected，188.587s；仅合成工程验收，不扩大真实执行或科学资格结论。特殊字符存储URI生成兼容性未在本任务改动；当前源码两个原函数以AST提取执行、仓库外含%/#/?合成文件的直接复现见next-gap-uri-encoding.json，未调用完整store或改已有身份。
+
+## OSS-0403 / TASK-0403 / 2026-10-29
+
+- 检索词：RandomForestRegressor estimators_ predict mean float32；random forest per-tree population standard deviation uncertainty sampling；statistics fmean pstdev；原候选池/JSON上下文/ArtifactStore/排名。复用本会话已抓取的官方scikit-learn1.9.1页面（https://scikit-learn.org/stable/modules/generated/sklearn.ensemble.RandomForestRegressor.html）；来源为缓存命中，非承诺实时抓取，完整返回及哈希在外部research-raw.json/reuse-reference.json。
+- 选择原官方tree.predict执行树、标准库statistics.fmean/pstdev明确总体统计（ddof=0），用原受限恢复/core存储/候选导入排序绑定工程上下文；不另写树算法或校准算法。scikit-learn1.9.1 BSD-3-Clause、skops0.16.0 MIT、Pydantic2.13.4 MIT沿用已声明可选依赖，Python标准库许可随解释器；无新依赖、vendor或锁变化。
+- modAL/BoTorch/Optuna作为较广主动学习/优化框架不解决原归档与候选合同断点，当前显式探索分数就是标准总体标准差，无需额外框架/高斯或优化假设；MLflow/DVC会重复核心产物/登记权威。legacy与新归档合同无关且未读取。仅chem_compute_ml领域适配，无新执行/服务权威。
+- TEST-1004；1419 passed，82项本次新专项，0失败/错误/跳过/deselected，41.355s；只用合成来源/假加载器/假树，树间离散度未校准且不代表置信区间；未真实训练/推理、科学资格或晋升。已声明的方法配置与原训练默认隔离，未静默改变原方法。
+
+## OSS-0402 / TASK-0402 / 2026-10-29
+
+- 检索词：skops0.16.0 loads get_untrusted_types trusted default type list；sklearn random forest secure persistence exact model parameters fitted tree identity；zipfile stored archive file size budget duplicate names schema.json。本轮读取https://skops.readthedocs.io/en/v0.16.0/modules/classes.html，复核本机skops0.16.0的API/实现和既有官方持久化材料；原文、源哈希及元数据在外部research-raw.json/reuse-reference.json，未加载模型。
+- 选择已有skops.io.get_untrusted_types/loads和原sklearn类型/参数适配器、原归档/交接/core产物接口；标准库zipfile/json只做领域输入预算和容器预检，不复制对象反序列化。skops0.16.0 MIT、scikit-learn1.9.1 BSD-3-Clause、Pydantic MIT；沿用已声明random-forest-archive可选依赖，不新增库/服务/vendor，不改锁文件。pickle/joblib不提供本次默认类型审查边界；MLflow/DVC会重复现有存储/权威，legacy与新合同无关且未读取。
+- 默认信任外的任何类型均拒绝，不自动信任扫描输出、不接受自定义名单；完整性与类型检查不构成任意恶意模型安全保证，原来源信任和worker隔离仍必要。TEST-1003为假加载器/合成容器及外部临时存储验收；不作真实加载、科学资格或生产晋升结论。
+- 收尾实测：1283 passed，98项本次新专项，0失败/错误/跳过/deselected，24.54s；直接相关静态、格式、内存编译、契约、文本和diff检查通过，旧内容保护及精确命令见外部receipt。
+
+
+## OSS-0401 / TASK-0401 / 2026-10-29
+
+- 检索词：archived evaluation actual model artifact planned output contract handoff；model registry training configuration dataset metric provenance；MLflow DVC sklearn skops model persistence identity。检索当前源码和本机元数据，复读0399留存官方原文（https://scikit-learn.org/stable/model_persistence.html、https://skops.readthedocs.io/en/stable/persistence.html），未冒称本轮联网抓取；来源与哈希见外部reuse-reference.json。
+- 选择原归档/验证器、训练preview与ModelRegistryPackage工厂、core产物接口和候选导入/排序；Pydantic2.13.4（MIT）及Python标准库，仅新增项目特有计划到实际模型映射。MLflow/DVC不解决当前合同断点且会重复存储/实验权威；不另起登记服务、指标算法或推理框架，不加载模型；legacy不相关且未读取。归属chem_compute_ml，无新依赖、vendor或许可证传播影响，pyproject/uv.lock保持原样。
+- TEST-1002：合成来源、假模型及外部临时存储，验证实际进入原候选排序和JSON/进程恢复。工程记录不认证执行、外部登记、校准、科学或生产资格；不晋升。最终统计见外部receipt.json。
+- 收尾实测：1185 passed，72项本次新专项，0失败/错误/跳过/deselected，21.11s；直接相关静态、格式、内存编译、仓库契约、文本和diff检查通过，保护结果见外部收据。
+
+
+## OSS-0400 / TASK-0400 / 2026-10-29
+
+- 搜索archived random forest validation predictions、row_predictions.v1、ArtifactStore model receipt、dataset/feature recipe/row hash context和MLflow/DVC模型持久化；查当前归档/清单/原逐行评估/模型登记包/core产物及本地适配器。复用0399已读取的官方scikit-learn/skops持久化资料，本次无新网页抓取；官方资料路径/摘要、当前源码摘要、Pydantic2.13.4 MIT及标准库位置见reuse-reference.json。
+- 选择原ArtifactStore/read合同、原归档恢复、原预测格式和原逐行评估器；Pydantic/标准JSON生成项目专用上下文，hashlib绑定可恢复回执。scikit-learn.metrics无需替代已存在的原评估算法或增加重库导入；MLflow/DVC不解决实际产物身份与原预测格式绑定，也不能取代核心存储/来源权威。不自建存储/注册/算法/执行器，无新依赖、vendor或legacy读取。
+- TEST-1001；1113 passed，79项新专项，0失败/错误/跳过/deselected，18.55s。假模型/合成来源及外部临时本地产物，工程验证导出和误差重放；不加载或执行模型、不校准不确定度、不认证执行记录或科学资格，不晋升。
+
+
+## OSS-0399 / TASK-0399 / 2026-10-29
+
+- 搜索skops dumps compression/compresslevel、scikit-learn model persistence/trust；通过既有文档检索技能读取官方skops API/persistence及scikit-learn持久化指南，原检索结果和官方原文保留research-raw.json。本机元数据、dumps签名、MIT许可原文和合成标量API核对见reuse-reference.json；许可来自skops0.16.0 dist-info/licenses/LICENSE，非BSD。
+- 选择官方skops.io.dumps（compression=0、compresslevel=None）懒加载序列化，加标准JSON/base64单归档及core原ArtifactStore/授权/不可变写入；不自建存储、注册、CAS或序列化算法。pickle/joblib带可执行加载信任边界，ONNX改变Python对象且需转换链，MLflow不能替代核心存储/来源权威，均未引入。不vendor、无legacy读取或生产依赖。
+- ML包增加random-forest-archive可选extra（scikit-learn>=1.9,<1.10和skops>=0.16,<0.17），保留原训练extra；外部离线解析后仅本包和新增skops0.16.0记录合入，所有原传递依赖块保留，无安装/同步。只读恢复不导入模型库、不加载模型、不解压、不读取归档信任名单；skops并非绝对安全保证，后续加载需独立审查。
+- TEST-1000；1010 passed，108项新专项，0失败/错误/跳过/deselected，10.31s；假模型路径和合成临时存储工程验收，不证明真实模型序列化/加载/科学可用性，不晋升。
+
+
+## OSS-0398 / TASK-0398 / 2026-10-29
+
+- 使用文档检索技能搜索RandomForestRegressor 1.9 fit/predict、n_jobs/random_state/float32并读取官方1.9.1页面，核对本机1.9.1签名、Requires-Python和BSD-3-Clause许可；检索/文档来源与版本/许可见外部reuse-reference.json。首个scrape调用缺objective遭schema拒绝，补全参数后成功；未使用旧论坛/issue作为API权威。
+- 选择官方scikit-learn森林算法、原冻结/训练清单/分区读取和原评估器，Pydantic/标准库封装显式模型参数和有限行预测。自行实现森林/拆分/指标会重复成熟算法；MLflow/Optuna等跟踪调参系统不解决此处fit消费断点，且会扩大依赖/核心权威。不读取legacy，不vendor或复制第三方源码。
+- ML包新增懒加载random-forest可选extra（scikit-learn>=1.9,<1.10），调用方绑定精确版本；锁文件由uv解析，只合入本包/scikit-learn1.9.1/threadpoolctl3.7.0记录，保留所有其他原package块；后者及joblib BSD-3-Clause，NumPy/SciPy沿既有依赖。无安装、环境同步或全局改变，依赖准入登记已补。
+- TEST-0999；886 passed，102项新专项，0失败/跳过/deselected，9.90s；仅假估计器和合成来源工程验收。未验证官方真实拟合行为、科学适用性、模型持久化或资源硬限制，不晋升。
+
+
+## OSS-0397 / TASK-0397 / 2026-10-29
+
+- 检索fixed frozen dataset groups numeric training matrix manifest、Pydantic model_validate/model_validator strict frozen、scikit-learn GroupKFold/predefined split/pandas read_csv；核对当前冻结/逐成员分组/CSV解析、训练准备、引擎文件入口及已安装官方标准库文档和包元数据，外部reuse-reference.json记录版本/许可/引用；本次无新网页抓取。
+- 选择原抽象+Pydantic/标准库有限float转换；pandas不提供此处欠缺的来源绑定，随机/重新分组拆分会改变已冻结分区，scikit-learn不在本项加载或拟合。无新依赖、拷贝/vendor、legacy读取/生产导入或存储框架。
+- TEST-0998；898 passed，59项本次新专项，0项deselected，0失败/跳过，pytest耗时66.87s；仅输入工程路径，不是训练或科学晋升。
+
+
+## OSS-0396 / TASK-0396 / 2026-10-29
+
+- 搜索原PostgresqlRunnerRegistry表/事务/完成时间/取消和轮询容量路径；复核已安装psycopg2-binary版本/许可及connection.commit/rollback、cursor.execute官方本机文档，见外部reuse-reference.json；参考https://www.psycopg.org/docs/connection.html及PostgreSQL显式锁文档，无新网页抓取。
+- 选择现有驱动、既有FOR UPDATE模式和completed_at列，在原core适配器内合并事务；未另造锁/服务/存储或引入框架。jobflow等工作流框架不能替代当前run行/runner容量事务；科学库不负责该边界。无新依赖、vendor-copy或legacy读取，无schema变更/迁移。
+- TEST-0997；1156 passed，70项本次新专项，12项外部集成deselected，0失败/跳过，pytest耗时2.26s。假SQL事务/本地锁工程验收，非真实DB锁/隔离/生产晋升。
+
+
+## OSS-0395 / TASK-0395 / 2026-10-29
+
+- 搜索原core生命周期写入、共用状态检查、RunnerCancelResult/RunnerArtifactCollectionResult与产物producing_run_id和campaign完成门；复核本机Pydantic官方model_validate文档及pydantic/jobflow版本和许可，详见外部reuse-reference.json，官方参考https://docs.pydantic.dev/latest/concepts/models/；无新网页抓取。
+- 选择现有响应模型重构、core统一绑定和原queue恢复报告，补项目请求/完整handle/产物生成运行比较。jobflow等工作流框架不能证明一次响应属于本次请求，引入会扩大依赖/复制核心权威；科学库不负责该边界。无新依赖、vendor-copy或legacy读取；所有权仍core/campaign。
+- TEST-0996；1088 passed，192项本次新专项，12项外部集成deselected，0失败/跳过，pytest耗时2.28s；仅合成/假连接工程，不晋升。
+
+
+## OSS-0394 / TASK-0394 / 2026-10-29
+
+- 搜索原EngineRunnerPort、两派发器submit/get_status异常块、队列claim和SSH适配器预检/底层submit边界；参考本机Pydantic官方model_validate文档及已装pydantic/jobflow版本和许可，搜索词和元数据见外部reuse-reference.json。官方参考https://docs.pydantic.dev/latest/concepts/models/；无新网页抓取。
+- 选择复用原Pydantic响应重验，移动原campaign状态检查至core共用，沿既有队列claim保留不确定结果；仅补明确拒绝异常和项目提交语义。jobflow等编排框架不能证明本次外部提交是否发生，引入会扩大依赖/复制核心权威；科学库不负责此边界。无新增依赖、vendor-copy或legacy读取，所有权仍core/campaign。
+- TEST-0995；894 passed，66项本次新专项，12项外部集成deselected，0失败/跳过，pytest耗时2.25s；仅合成工程，不晋升。
+
+
+## OSS-0393 / TASK-0393 / 2026-10-29
+
+- 搜索当前FaultRecoveryManager恢复/mark_completed、CampaignQueueOrchestrator预期输出门、CampaignTaskReconciliation和0392状态绑定；复核本机官方Pydantic model_validate文档及pydantic/jobflow版本/许可，详见外部reuse-reference.json。官方参考https://docs.pydantic.dev/latest/concepts/models/，无新网页抓取。
+- 选择原状态模型重构、原campaign私有身份检查、原报告和带计划恢复入口；不另造证据预期/恢复权威。jobflow等编排框架不能替代具体任务的输出契约，引入会扩大架构和依赖；科学库不负责此运行状态边界。无新依赖、vendor-copy或legacy读取。
+- 验收TEST-0994；794 passed，57项新专项/6项旧源码匹配非完成响应及队列对照（仅排除明确时间戳），12项外部集成deselected，0失败/跳过，pytest耗时2.05s；仅合成工程，未晋升。
+
+
+## OSS-0392 / TASK-0392 / 2026-10-29
+
+- 搜索当前RunnerDispatchReceipt/Failure任务/引擎/配置、RunnerQueueStatus.run_id及claim/reconcile；读取本机Pydantic官方model_validate文档和已装pydantic/jobflow版本与许可，外部reuse-reference.json保存证据。参考https://docs.pydantic.dev/latest/concepts/models/；无新网页抓取。
+- 选择原core响应模型、持久占用和恢复路径，现有Pydantic重构后作项目身份比较。jobflow等编排框架不能替代此边界检查，引入会扩大依赖/复制核心权威；科学库不负责运行回执绑定。无依赖新增、vendor-copy或legacy读取。
+- 验收：TEST-0993；735 passed，54项新专项/4项旧源码响应和队列对照（仅排除明确时间戳），12项外部集成deselected，0失败/跳过，pytest耗时1.90s；仅合成工程，无科学/生产晋升。
+
+
+## OSS-0391 / TASK-0391 / 2026-10-29
+
+- 检索InMemoryRunnerDispatcher strict ticket None trusted resolver runner.dispatch、QueueAuthorization resource aliases copied model revalidation、Pydantic model_validate/model_copy trusted callback；读取当前core本地队列私有检查、内存派发器、PostgreSQL解析器及Pydantic本机官方方法文档，复核Pydantic/jsonschema/jobflow版本/许可。来源URL/本机原文和比较保存在外部TASK-0391/reuse-reference.json；无新网页抓取/legacy读取。
+- 选择泛化已有core本地操作门供队列与派发请求共用，保留原授权评估/预算归一/冲突与复制模型重验。另用jobflow/store/policy平台会重复core权威；已有PostgreSQL解析依赖数据库且对象/预算防护较弱，不移植。无新依赖/锁文件/存储/授权发行/runner或第三方复制NOTICE；Python PSF、已有Pydantic/jsonschema MIT，jobflow modified BSD仅比较。
+- 独立runner.dispatch范围，不继承queue.enqueue/queue.dispatch为执行许可；两次检查仍非跨源原子或授权发行者认证。仅假运行器工程candidate，真实后端与科学资格不验证；验收见TEST-0992及外部TASK-0391收据。
+
+
+## OSS-0390 / TASK-0390 / 2026-10-29
+
+- 检索candidate prediction identity_refs queued pending task exact identity overlap、jobflow store task state versus existing Chem SQLite read transaction、Python tuple-key dictionary membership；读取当前排名恢复/提案绑定/队列读取和本机Python官方dict/sqlite3文档，复核Pydantic/jsonschema/jobflow metadata。来源URL、本机原文/版本/许可及选择保存在外部TASK-0390/reuse-reference.json；没有新网页抓取或legacy读取。
+- 选择原固定排名恢复、campaign绑定、core显式任务集单事务只读读取，标准库tuple/dict作精确全部身份键比较。jobflow store/lifecycle不能替代本项目来源与规格门，另接会重复core权威；不新增依赖、队列/存储/工作流框架、第三方复制或NOTICE。Python PSF，Pydantic/jsonschema MIT；jobflow modified BSD仅比较。
+- 新入口只筛查明确历史任务集，显式选择排除状态，不自动改变原入队/排名合同；不声称科学等价、全队列完整或并发唯一。仅工程candidate，验收见TEST-0991及外部TASK-0390收据。
+
+
+## OSS-0389 / TASK-0389 / 2026-10-29
+
+- 检索read_sqlite_queue_tasks、QueueTaskRecord/is_retryable、固定计划恢复及SQLite只读事务快照，比较jobflow任务store/status与当前core队列。读取当前core实现、本机Python官方sqlite3.connect文档及Pydantic/jsonschema/jobflow metadata；官网URL及本机文档/版本许可保存在外部TASK-0389/reuse-reference.json，无新网页抓取。
+- 选择原core单事务显式任务集只读读取、原状态/重试属性、原固定计划/排名/输入重验；新增应用层只读进度投影，不另造队列、存储或重试框架。另接jobflow store会重复权威且不能核对本项目固定输入，拒绝新依赖。Python PSF、Pydantic/jsonschema MIT，jobflow modified BSD仅比较，无vendor/NOTICE/legacy读取或科学默认。
+- 新入口只描述当前队列状态及动作，不把状态完成当科学通过，不自动重试/执行或验证执行发行者；工程candidate，验收见TEST-0990及外部TASK-0389收据。
+
+
+## OSS-0388 / TASK-0388 / 2026-10-29
+
+- 检索 `candidate_predictions benchmark_payload known frozen label exact CSV key exclusion`、`pandas DataFrame.merge indicator validate left join missing key warning`、`Python dictionary tuple-key membership existing csv parser`。读取本机pandas官方DataFrame.merge文档（来源URL在外部记录）及pandas/scikit-learn/Pydantic/jsonschema版本与许可；原文/选择存外部TASK-0388/pandas-merge-doc.txt及reuse-reference.json，无网页新抓取或训练。
+- 选择原完整冻结/逐行预测和候选导入、bounded CSV解析，标准库tuple/dict作精确键索引。pandas merge提供成熟连接，但引入NA/类型转换语义和不必要生产依赖路径；scikit-learn/工作流记录平台不负责本项目冻结身份/候选排除，不另接模型/队列/存储。Python PSF、已有Pydantic/jsonschema MIT；pandas/scikit-learn BSD-3-Clause仅行为比较，无新依赖/锁文件/vendor-copy/NOTICE/legacy。
+- 策略显式选择并版本化，不改变未选择策略的v1 JSON/摘要/评分。精确CSV文本匹配不认证结构/数值/单位等价；键列选择及科学适用性不推定，恢复须重新验证原来源。工程candidate，验收见TEST-0989及外部TASK-0388收据。
+
+
+## OSS-0387 / TASK-0387 / 2026-10-29
+
+- 检索 `ml_train_prepare_collected_next_round MlTrainingPreparationRequest evaluate_ml_prediction_artifact training_profile_ref model_output_contract` 及 `MLflow jobflow prepared training lineage validation imported predictions`；复核原下一轮准备、逐行冻结留出误差/区间、评估预览与排名接线。复用0369已保存官方Pydantic/MLflow和OSS比较参考，当前Python包版本/许可与指针记录外部TASK-0387/reuse-reference.json；没有新抓网页或实际执行模型。
+- 选择现有准备重放、原预测评估与训练预览，新增窄只读应用连接，自动派生数据集/profile/metrics并核对模型身份。scikit-learn已有误差算法原实现已验证，无需替换；MLflow/jobflow/AiiDA记录或任务平台不替代当前项目收集来源和分组门，会重复core状态。无新依赖/锁文件/自建解析指标存储/第三方复制NOTICE/legacy。已有Pydantic/jsonschema MIT、Python PSF；MLflow Apache-2.0、scikit-learn BSD-3-Clause、jobflow modified BSD仅参考，不执行。
+- 验收覆盖固定准备→导入预测/实际指标→原排名及恢复、错配/漂移/路径、完整旧JSON对照；只工程candidate，训练推理/发行者/科学资格与跨源原子性未证明。
+
+
+## OSS-0386 / TASK-0386 / 2026-10-29
+
+- 检索 `prepare_ml_dataset_update materialize_ml_dataset_update collected_reaction_validator publish_new_bytes plan_ml_campaign_next_round` 及 `jobflow atomate2 task provenance output validation resume`；复核原更新计划从父CSV内存派生、原独占发布/恢复、收集源重解析和完成队列门。复用0385保存的官方Python/SQLite/Pydantic及jobflow/atomate2参考/许可和本机包元数据，外部TASK-0386/prior-reuse-reference.json保留指针；本项不采用新版本API或依赖、不新抓网页、不执行科学软件。
+- 选择已有ML更新和core独占发布、原VASP重解析/标签、原campaign来源反馈组合；窄应用接线从可信重派生标签生成更新计划，写前验证完成任务，写后复用实际反馈。抽取原收集行/证据投影避免重复；jobflow/atomate2/AiiDA任务生命周期不能替代项目队列/标签/数据分组及来源门。无新依赖/存储/runner、第三方代码复制/NOTICE或legacy。Python标准库PSF、已有Pydantic/jsonschema MIT；jobflow modified BSD、atomate2 BSD-3-Clause-LBNL仅行为参考。
+- 验收覆盖来源→准备→实际发布→原反馈/下一轮准备、写前漂移拒绝与写后失败恢复、完整旧行为对照；仅工程candidate，源发行者/实际执行和科学资格未认证，跨源非原子。
+
+## OSS-0385 / TASK-0385 / 2026-10-29
+
+- 检索 `prepared_candidate_state candidate-state-inputs input_binding VaspCollectedEnergySource read_sqlite_queue_tasks` 和 `jobflow atomate2 provenance VASP task document input output binding`；比较原发布恢复的未派发限制、原收集/审查上下文及排名源重验。复用0381/0384已保存官方参考/许可和本机包元数据，外部TASK-0385/prior-reuse-reference.json保留指针；本项未新抓网页、未执行外部科学程序。
+- 选择原core只读队列、原排名恢复、VASP日常回执/原能量解析和显式审查绑定，新增窄应用连接及可选发布证据；不重建解析器、队列、存储或runner。jobflow/atomate2/AiiDA的生命周期和任务文档不能替代本项目固定队列与原产物/审查身份门；pymatgen/ASE已有渲染/解析不需替换。无新依赖、第三方代码复制/NOTICE、legacy。Python标准库PSF、已有Pydantic/jsonschema MIT；jobflow modified BSD、atomate2 BSD-3-Clause-LBNL仅行为参考。
+- 验收要求真实读回合成已发布输入与完成观察，并消费原解析/标签/反馈；未选发布来源时原完整JSON/摘要保持。只工程candidate，不认证发行者/实际执行、参考态或科学/生产资格；跨来源不提供原子快照。
+
+## OSS-0384 / TASK-0384 / 2026-10-29
+
+- 检索 `prepared_input publish vasp_input_publish_daily state task QueueTaskSpec` 和 `jobflow atomate2 VASP write_input provenance exclusive publication resume`；复核原日常发布/只读队列/固定状态计划与0383规格变换。复用0379/0381/0383已保存官方行为和许可参考、本机包元数据，外部TASK-0384/prior-reuse-reference.json保留指针；本项没有新抓网页或真实外部运行。
+- 选择原core只读队列/独占文件发布、原日常VASP发布及固定状态规格变换，新增窄的应用组合与队列到输入对应清单。jobflow/atomate2/AiiDA不能替代本项目身份和操作范围门，引入其生命周期或VASP makers会重复core及施加额外默认；pymatgen/ASE已有渲染器无须替换。不新增依赖/队列/存储/runner、无vendor-copy/legacy。Python标准库PSF、既有Pydantic/jsonschema MIT，jobflow modified BSD、atomate2 BSD-3-Clause-LBNL只作行为参考。
+- 验收将覆盖固定来源、错配/队列漂移、局部发布/重试/新源码恢复与禁止执行。单文件独占组合不提供多文件或跨源事务、来源/POTCAR资格/实际执行认证；只作合成工程candidate。
+
+## OSS-0383 / TASK-0383 / 2026-10-29
+
+- 检索 `ml_train_enqueue_candidate QueueTaskSpec enqueue_task _existing_record _publish` 和 `sqlite transaction idempotent multi-task partial recovery jobflow provenance`；复核原core单事务插入/唯一键/只读恢复、授权和独占发布。复用TASK-0374/0381已保存的官方jobflow/atomate2/SQLite/Pydantic参考与许可、当前本机元数据，指针在外部reuse-reference.json；未新抓网页或冒充外部运行。
+- 选择原core严格SQLite/授权门、应用_queue_path/_existing_record/_publish及完整状态计划重派生，新增窄的可恢复整组组合，不新增事务/调度器或状态库。AiiDA/jobflow/atomate2引入会重复core生命周期，既有科学Python结构工具不能替代计划身份/操作范围门；不采用新依赖、锁文件、第三方代码复制、NOTICE或legacy。Python标准库PSF，已有Pydantic/jsonschema MIT，jobflow modified BSD、atomate2 BSD-3-Clause-LBNL仅行为参考。
+- 原core每项事务保持，明确部分完成/竞态边界；授权仅本地入队且外部证据先行，不继承父为执行权。TEST-0984仅当前源码/合成存储工程验收，无执行或科学晋升。
+
+## OSS-0382 / TASK-0382 / 2026-10-29
+
+- 检索 `collected_label_evidence input_binding prepared_input prediction_provenance`、`Pydantic Field exclude model_validate_json trusted projection` 和 `jobflow references original inputs provenance`；复查TASK-0381已读取官方jobflow教程及jobflow/atomate2 LICENSE、TASK-0369 Pydantic官方模型文档与本机元数据，外部reuse-reference.json保留原参考指针及当前版本。未新抓网页，不把旧参考冒充当前外部运行。
+- 选择core原稳定摘要/QueueTaskReaderPort/单事务SQLite观察、campaign原反馈和可信应用领域投影；Pydantic严格内部字段并排除其旧序列化，不复制引擎解析/工作流/存储。AiiDA/jobflow/atomate2等不能替代现有精确任务输入比对，会重复core状态体系；科学Python算法也不是本项职责。Pydantic/jsonschema MIT、jobflow modified BSD、atomate2 BSD-3-Clause-LBNL只比较，无新依赖/锁文件/第三方复制/NOTICE或legacy读取。
+- 相同输入/来源只证工程一致性，不认证执行或发行者。旧完整JSON/摘要与任务前源码对照；验收TEST-0983。
+
+## OSS-0381 / TASK-0381 / 2026-10-29
+
+- 检索 `jobflow Flow jobs dependencies atomate2 VASP workflow license`、当前 `QueueTaskSpec CampaignDagNodeSpec input preparation state tasks`。Firecrawl连接器返回HTTP传输错误，未取得搜索结果；随后直接读取官方jobflow教程和jobflow/atomate2仓库LICENSE，原文/结果与本机包元数据保存在仓库外TASK-0381目录。官方说明可由Jobs组合Flow，已有原队列/任务规格足以表达本项，无需另接一套运行状态。
+- 选择原core QueueTaskSpec/摘要、原campaign候选标签身份验证及原应用准备重验；Pydantic严格任务资源/状态声明，不复制引擎渲染或调度器。jobflow0.4.0 modified BSD、atomate2 0.1.6 BSD-3-Clause-LBNL已装元数据和官方许可证均已核对，仅行为比较；ASE LGPL-2.1-or-later/pymatgen MIT的结构/输入功能非本项任务编译职责。已有Pydantic/jsonschema MIT；无新增依赖、vendor/NOTICE或legacy读取。
+- 逐状态完整预算必须在显式总预算内，父仅入队授权不复制成执行权限；JSON重放重验原来源和队列，不认证科学/执行/发行者，不引入研究治理前置；工程验收TEST-0982。
+
+## OSS-0380 / TASK-0380 / 2026-10-29
+
+- 检索 `VaspCollectedEnergySource ArtifactBundle bind_vasp_collected_energy_state restore_daily_vasp_input_bundle file_artifact_ids`、`Pydantic model_serializer wrap omit optional None fields`；复用原收集解析/审核摘要和日常回执恢复、core产物与项目路径检查，已保存TASK-0369 Pydantic官方文档和TASK-0375 VASP官方格式参考。本机版本/许可与已有参考指针保存在外部TASK-0380/reuse-reference.json，无新网页抓取冒充本机实测。
+- 选择在现有VASP收集合同新增显式可选输入绑定，无绑定时JSON/摘要省略新字段保持原行为；输入字节用标准库有界SHA256核对。pymatgen/ASE解析不会证明原准备内容相同，AiiDA等不替代现有artifact/队列体系，不新增依赖、vendor或legacy代码。已有Pydantic/jsonschema/pymatgen MIT、ASE LGPL-2.1-or-later仅参考元数据，Python PSF。
+- 补收集输入→能量→标签→反馈来源门；不认证实际执行、许可/发行权威或科学适用性，仍工程验证；TEST-0981收尾。
+
+## OSS-0379 / TASK-0379 / 2026-10-29
+
+- 检索 `VaspDailyInputRenderingReceipt restore_daily_vasp_input_bundle _publish_vasp_compiled_inputs publish_new_bytes POTCAR ordered component content hashes` 及 `Python exclusive file publication os.link atomicwrites pymatgen Potcar ASE VASP`。复查TASK-0376已保存的官方Python os.link/fsync和atomicwrites文档/搜索，不冒充本轮新网页抓取；本机Pydantic/jsonschema/pymatgen/ASE版本与许可及原参考摘要见外部TASK-0379/reuse-reference.json。
+- 选择原日常回执恢复、原VASP发布helper和core独占发布原语；标准库有界二进制读取/SHA256核对组件及组合内容，逐字节发布原渲染结果。不用pymatgen/ASE重渲染以免重设显式参数；atomicwrites会复制已有core能力，不新增依赖、vendor或legacy代码。许可：Python PSF；已有Pydantic/jsonschema/pymatgen MIT、ASE LGPL-2.1-or-later仅比较元数据，无源码复制。
+- 只做本地工程发布，摘要不认证赝势许可/真实性或方法/几何科学适用性；非跨文件/断电事务，无runner/远端/科学或生产晋升。新增冲突/来源/路径/中断/并发/新源码进程恢复专项，收尾TEST-0980。
+
+## OSS-0378 / TASK-0378 / 2026-10-29
+
+- 检索 `MlRankingSnapshot ml_train_validate_ranking candidate_prediction_binding label_identity_spec read_sqlite_queue_tasks bind_ml_campaign_proposal_to_queue` 与 `VaspDailyInputRenderingRequest render_daily_vasp_input_bundle fixed digest replay`；复用已读官方POSCAR（TASK-0375）及Pydantic模型恢复文档（TASK-0369），本机版本/许可及选择在外部TASK-0378/reuse-reference.json，无新网页抓取冒充实测。
+- 选择现有应用适配器、campaign提案绑定在内存重建spec、core只读队列与VASP原渲染器；标准库JSON/SHA256和已装Pydantic2.13.4、jsonschema4.26.0（均MIT）用于原契约复验。比较AiiDA/jobflow/MLflow及pymatgen/ASE写入器，均不替代这里已有的身份和来源连接，避免新增工作流/存储/参数平台。无新依赖、上游代码复制或legacy读取。
+- 仅工程内容一致性与应用连接，不认证调用者几何/来源/方法，不提供物化、执行权限、科学或生产资格；TEST-0979。
+
+## OSS-0377 / TASK-0377 / 2026-10-29
+
+- 检索当前 `VaspInputRenderingRequest render_vasp_input_bundle _render_poscar snapshot_to_vasp_structure_inputs` 与 `Pydantic model_validate_json model_copy JSON hash restore execution_mode`；复用已读官方POSCAR格式（TASK-0375/web-reference.json）及Pydantic模型验证文档（TASK-0369/reuse-reference.json），未将网页版本当本机执行事实。当前包版本/许可及选择在外部TASK-0377/reuse-reference.json。
+- 选择当前VASP结构检查/确定性四文件渲染与core公共结构/模式，Pydantic和标准库JSON/SHA256承担重验；不新增存储/运行器/授权系统。比较已装pymatgen2026.5.4（MIT）/ASE3.29.0（LGPL-2.1-or-later），无需替换原渲染器或引入隐式参数/重排；Pydantic2.13.4（MIT）、标准库PSF，无新依赖、未复制上游代码、未读legacy。
+- 严格JSON恢复与固定摘要只证明内容一致，无来源认证/科学资格。验收见TEST-0978；无真实模型/训练/科学执行/远端或生产晋升。
+
+## OSS-0376 / TASK-0376 / 2026-10-29
+
+- 检索当前 `vasp_input_bundle_compile local_output_block publish_new_bytes` 和 `Python atomicwrites overwrite False link unlink atomic file no overwrite`。Firecrawl搜索01a186be-31ae-751b-95c5-d86a3c85212a，成功读取官方Python3.12 os.link文档和atomicwrites1.4.0文档，后者明确POSIX无覆盖link/unlink、单文件及落盘局限，并载MIT许可。原文/元数据保存在外部TASK-0376/reuse-reference.json；初次调用缺objective的参数错误保留，不当成功抓取；搜索反馈超时不重试。
+- 选择复用core.publish_new_bytes（标准库PSF）与现有领域渲染/校验，薄接冲突比较和恢复；atomicwrites/MIT行为参考，不采用其依赖或复制代码。pymatgen/ASE科学I/O不解决本项独占发布，改用其writer会扩大参数/格式差异；不新增通用文件平台、依赖/锁文件/NOTICE，不读取legacy。
+- 该行为只保证单文件完整独占可见、同字节复用和当前请求检查，不声称多文件/断电事务、来源认证或任意外部程序篡改隔离。验收见TEST-0977，无真实模型/训练/计算/runner/远端、科学或生产晋升。
+
+## OSS-0375 / TASK-0375 / 2026-10-29
+
+- 检索官方 `POSCAR CONTCAR species order ions per species same format` 和当前 `_parse_contcar_text bind_vasp_collected_energy_state`。Firecrawl搜索ID 01a186b1-3aa3-7415-9ebf-91b06ff28f1c；官方 https://vasp.at/wiki/POSCAR 读取HTTP200、scrapeId 01a186b1-82b2-73ff-a15d-a72a7ad9dfa2、页面oldid37632，全文/元数据在外部TASK-0375/web-reference.json。官方说明共享格式、每组计数/顺序、名称两字符截断，并明确真实元素由POTCAR而非标签决定；只作格式行为参考，不复制文本或源代码入生产模块。
+- 比较已安装pymatgen2026.5.4（MIT）Poscar.from_str及ASE3.29.0（LGPL-2.1-or-later）读取器的官方API文档字符串/元数据，见reuse-reference.json。pymatgen可在缺名称时分配替代元素，ASE通用读取可依赖外部元素来源；本项只核对原缓冲区的显式分组，不允许回填猜测。选择复用已有轻量扫描器与core原门的窄比较，不令基础输出解析依赖可选modeling重包，不复制LGPL实现、不加依赖/锁文件/NOTICE，不读legacy。
+- VASP技能只读检索作格式/证据边界参考；自动路由附带的溶剂内容不用于本项规则，不作版本/build行为或参数建议。合成异元素/顺序/计数反例、正常弛豫、旧回执重验与收集反馈验收见TEST-0976。尚不能认证POTCAR、同元素原子映射或科学资格，无真实计算或生产晋升。
+
+## OSS-0374 / TASK-0374 / 2026-10-29
+
+- 检索当前 `ml_train rank_candidates bind_ml_campaign_proposal_to_queue local queue evidence publish_new_bytes` 与 `Pydantic model_validate model_copy explicit local operation authorization`；复用 TASK-0369 已读官方 Pydantic 参考及 TASK-0373 当前源码/API 记录。参考与本机版本/许可在外部 TASK-0374/reuse-reference.json；本机 Pydantic 2.13.4、jsonschema 4.26.0 均 MIT，标准库 PSF。未重新抓取网页，不将参考版本当实测替代。
+- 选择既有排名全量重验、campaign 提案绑定、core 严格本地队列/操作授权评估、现有外部项目证据路径和原子独占文件发布。AiiDA/jobflow 工作流平台及 MLflow/DVC 跟踪不能替代这个窄本地桥，采用将重复队列/授权/存储基础设施；不新增依赖、授权数据库、持久 schema、第三方代码或 NOTICE，不读 legacy。
+- 工具内部许可只覆盖明确本地调用的 queue.enqueue，不授予任何派发权限。恢复/并发/来源漂移及不覆盖验收见 TEST-0975；文件与队列无跨资源事务，未认证票据发行权威、实际模型/引擎执行、科学或生产资格。
+
+## OSS-0373 / TASK-0373 / 2026-10-29
+
+- 检索 `authorization_ticket_resolver evaluate_authorization_ticket_for_side_effect queue enqueue dispatch resource_hints` 与 `Pydantic model_validate revalidate_instances model_copy`，复核现有 runner 可信解析器和本地队列；复用 TASK-0369 已读取的官方 Pydantic models 文档及本机 2.13.4 官方 API 文档字符串/元数据，MIT 宽松许可，标准库沿用 PSF。参考和检索记录在外部 TASK-0373/reuse-reference.json；未重新抓取网页或声称 latest 文档等于本机实测。
+- 选择 core 原操作授权门、已有票据模型和应用注入回调，提取仅供两个本地队列共用的窄检查。AiiDA/jobflow 工作流和科学 Python 算法不能代替项目已有的 action/environment/runner/resource 约束，采用会重复队列或授权基础设施；无需新增依赖、锁文件、第三方代码复制或 NOTICE。未读取或复用 legacy。
+- 合成有效票据、缺失/错身份/范围/过期/资源非法、撤销后不改状态、重启/并发及候选提案连接验收见 TEST-0974。回调是可信应用配置，非请求开关；不认证票据发行、跨资源事务或最终外部命令权限，不执行真实 runner，不作科学或生产晋升。
+
+## OSS-0372 / TASK-0372 / 2026-10-29
+
+- 检索当前 `prediction_evaluation interval_spec frozen row hash`、`ExternalCalibrationEvidence regression_interval_coverage` 与既有preview/ranking恢复；复用TASK-0371已读取的官方MAPIE v1.2.1 `regression_coverage_score` 文档（HTTP200，scrapeId 01a18674-76f5-7369-97c4-f898d1e4a593）及BSD3许可证据，定义为真实标签落在区间的比例。本项未新抓网页或运行MAPIE；原文/许可/元数据指针记录在外部TASK-0372/reuse-reference.json。
+- 选择原完整冻结/行连接、core文件hash验证、已有Pydantic严格模型与标准库窄聚合。MAPIE校准拟合器、sklearn estimator和MLflow/DVC跟踪不能代替本项目冻结来源/全行匹配/完整恢复，且本项不构造区间或执行模型，因此不新增依赖。保留原单目标MAE/RMSE，不复制代码、不读取legacy、不变锁文件/安装/NOTICE。
+- 本机沿用Pydantic2.13.4/MIT、标准库PSF；MAPIE未安装，官方BSD3参考不作为本机运行资格。新方法规则显式记录边际覆盖与宽度，无合金科学默认。验收与失败保留见TEST-0973；区间来源/方法执行、单位、独立性、条件覆盖率、统计充分性和候选校准仍不在结论中。
+
+## OSS-0371 / TASK-0371 / 2026-10-29
+
+- 检索 `scikit-learn probability calibration classification reliability calibration_curve`、`MAPIE regression_coverage_score prediction intervals` 和本仓库校准/候选不确定性接口。官方 sklearn 1.9.1概率校准页面读取HTTP200（scrapeId 01a18673-fff5-7539-933e-1cce78e529d4，缓存2026-10-28），确认分类概率和独立留出要求；MAPIE v1.2.1覆盖率API页面HTTP200（01a18674-76f5-7369-97c4-f898d1e4a593），定义为真实标签落入预测区间的比例。仅读文档，不执行示例、不声称安装或验证MAPIE运行。
+- 选官方行为参考加已有core GateResult/Quantity、Pydantic严格字段与原证据包；新增窄的适用域/计数/显式限值检查。sklearn/Mapie的校准拟合器不能代替外部摘要与本地数据身份/重放绑定，MLflow/DVC追踪不能代替该检查，故不新增算法或存储依赖；不复制第三方源码，不读取legacy。
+- 本机scikit-learn1.9.1/BSD-3-Clause、Pydantic2.13.4/MIT为宽松许可；MAPIE未安装，其官方仓库LICENSE页面HTTP200（01a1867b-c9eb-769d-aa8e-706bf06a0eb0）核对BSD3条款，未将master许可当作v1.2.1运行资格。文档/元数据/许可原文保存在外部TASK-0371。没有依赖采用、安装、锁文件或NOTICE变更。
+- 工程验收见TEST-0972；统计摘要不证明逐行区间/ECE分箱、独立来源、统计充分性或体系方法资格。原分类阈值保留，回归名义水平和容差显式给出，不采用自动合金科学默认。
+
+## OSS-0370 / TASK-0370 / 2026-10-29
+
+- 检索 `build_generalization_gate baseline_comparison metric direction`、`scikit-learn model evaluation greater_is_better loss minimization`，检查原 ML 证据包和 core GateResult/Quantity。Firecrawl 读取官方 model_evaluation.html 因 HTTP transport 失败，没有成功网页证据；随后只读本机官方 make_scorer/mean_absolute_error API 文档字符串，确认损失最小化/评分最大化的方向区别，未执行 scorer、指标或模型。本机 scikit-learn 1.9.1，BSD-3-Clause（宽松许可），元数据及文档保存在外部 TASK-0370/reuse-reference.json。
+- 选择官方方向语义作行为参考，原 core 度量/门禁和 Pydantic 包承担来源与重验，新增窄的项目相对退化政策。sklearn scorer 不能替代项目所需的双数据域对照、缺证据/零基准政策和恢复门；MLflow/DVC 等实验追踪也不能替代，故不引入执行/存储平台。无依赖采用、安装/锁文件变更、第三方代码复制或 legacy 读取。
+- 责任在 ML 外部泛化比较与恢复，既有阈值显式版本化而未进行科学校准。工程验收见 TEST-0971；传入方向/值/来源仍需真实独立证据，不把标量一致性解释为已认证泛化或生产能力。
+
+## OSS-0369 / TASK-0369 / 2026-10-29
+
+- 先检索 `MlCampaignNextRoundPlan required_next_actions consumer updated_snapshot`、`ML training preparation resource budget stop conditions` 和现有输入/反馈/预算抽象；确认缺少计划消费入口，既有评估请求强制观测指标。官方 Pydantic models 文档经 Firecrawl 读取 HTTP 200（scrapeId 01a1865c-5518-72ed-aa7b-5823c5dadd90，缓存于 2026-10-28），核对 JSON 验证和复制对象的信任边界；未将 latest 文档当作本机版本实测。
+- 选择原收集反馈/只读队列适配器、完整冻结与输入预览，加原训练公共校验；Pydantic/JSON Schema/标准库hash负责新边界，不建立另一套预算门。MLflow/DVC 跟踪器、AiiDA 工作流不替代项目精确计划/快照连接，加入会重复既有存储/调度；准备不执行评分/训练，不引入 sklearn/BoTorch 算法。
+- 本机 Pydantic 2.13.4/MIT、jsonschema 4.26.0/MIT 和 MCP 1.28.0/MIT 元数据及官方摘录在外部 TASK-0369/reuse-reference.json；标准库沿用 PSF。无依赖新增、安装、锁文件、第三方复制或 legacy 读取；源代码以当前仓库为准，导航索引未刷新。
+
+## OSS-0368 / TASK-0368 / 2026-10-29
+
+- 检索词 `Chem Compute collected_energy energy_source_ref produced_evidence_refs dataset_update label_sha256`、`Pydantic model_validate_json extra forbid trusted adapter projection`。查阅当前 VASP 完整回执/公式、ML CSV/增量和 core 队列，以及 ADR-0011 已评估的 AiiDA/jobflow 来源概念；本轮补读已安装 Pydantic 2.13.4 官方 API 文档字符串和元数据（MIT，宽松许可），记录外部 TASK-0368/reuse-reference.json，不声称新抓取网页。
+- 选择既有领域接口、core 单事务只读队列/摘要与 Pydantic 行为参考，加应用层窄组合。AiiDA/jobflow/MLflow 工作流或来源平台不解决本项标签hash/逐状态队列连接，采用会重复现有存储/队列，故不引入。生产引擎无交叉导入，无依赖采用、代码复制、legacy 读取或新科学算法。
+- 新 ML 标签内容比较器和 campaign 可信投影只连接已声明来源；实际解析和热力学公式沿用原 VASP 实现。错作用域/产物/重算标签/路径和恢复验收见 TEST-0969。队列只保留引用、文件/审核发行者未认证，科学资格与真实执行仍不在结论内。
+
+## OSS-0367 / TASK-0367 / 2026-10-29
+
+- 检索词：`Pydantic model_validator strict extra forbid versioned schema`、`Chem Compute candidate_prediction_binding label structure_identity_refs`。复用 TASK-0366 已读官方/当前库行为及 core 队列/稳定摘要；本轮补读本机 Pydantic 2.13.4 官方 API 文档字符串、Field.exclude_if 和包元数据（MIT，宽松许可），外部记录为 TASK-0367/reuse-reference.json，不声称另抓网页。
+- 选择既有 Pydantic/标准库的行为参考和 core/ML 当前实现，加窄的项目身份角色契约；campaign 按结构消费，不依赖 ML 引擎。AiiDA/jobflow 的工作流与 MLflow 跟踪框架不能解决本项明确列角色/精确身份比较且重复原存储/队列，不采用。无需新算法、依赖或供应商代码，无 legacy 读取/复制。
+- 责任在 ML 候选导入与 campaign 标签反馈；不改变评分/物理/分区默认。角色/数值/来源漂移、文件与队列恢复、日常源码工具验收见 TEST-0968。身份相等和文件hash不认证实际结构、发行者或科学资格。
+
+## OSS-0366 / TASK-0366 / 2026-10-29
+
+- 检索 `candidate_pool prediction_artifact inference_profile uncertainty_profile` 及现有 active_learning、ranking_archive、core 产物/队列，确认只有内联候选数据绑定，没有候选文件→原始输入逐行匹配。沿用 TASK-0365 已读取的 core 文件校验/有界读取/严格 JSON、CSV 行哈希和官方 Python/Pydantic 行为；本轮补读本机官方 BaseModel.model_validate_json 文档和包元数据，记录于外部 TASK-0366/reuse-reference.json，不声称另行抓取网页。
+- 选择既有 core 产物、原 CSV 解析/哈希、Pydantic 严格行模型、现有排序/归档/队列组合；Python 标准库沿用 PSF，Pydantic 沿用既有 MIT 依赖。DVC/MLflow 的数据/实验跟踪不能替代 Chem Compute 精确候选行匹配，会重复已有存储/来源所有权；本任务不执行预测或 acquisition 算法，故不采用 sklearn/BoTorch 等训练/评分框架，不声称验证其统计语义。
+- 无新依赖/安装/锁文件、第三方复制或 legacy 读取。新增验证覆盖全池行匹配、身份/特征/模型/profile/单位漂移、有限值/预算、完整 JSON/新进程、原排序与 SQLite 队列、工具所有源路径前置检查。外部供给者、实际推理/评分执行、模型特征变换与标准差校准仍未认证。
+
+## OSS-0365 / TASK-0365 / 2026-10-29
+
+- 检索当前冻结/逐行标签哈希、core ArtifactReceipt/文件验证、local_output 自报指标、评估预览和排名归档；检索词 `scikit-learn mean_absolute_error root_mean_squared_error single output unweighted`、`Chem Compute frozen row SHA256 prediction provenance`。Firecrawl 官方文档读取遇 connector transport HTTP 失败，未产生搜索 UUID；回退直接只读获取官方 [MAE 文档](https://scikit-learn.org/stable/modules/generated/sklearn.metrics.mean_absolute_error.html) 和 [BSD-3-Clause 许可证](https://github.com/scikit-learn/scikit-learn/blob/main/COPYING)。RMSE 网页两次 SSL EOF 均保留失败，转读本机已安装 1.9.1 的官方 API 文档字符串。引用摘录、包元数据和失败说明在外部 TASK-0365 证据目录，不声称失败的网页已读成功。
+- 选择复用 core 产物/路径、完整快照重验、标准库 math 两种单目标无权重公式，scikit-learn 仅作行为参考与合成数值 oracle（BSD-3-Clause、无训练）。现有 ML 包只依赖 core；该有界误差计算无需引入 estimator/训练框架或 sklearn 生产依赖。MLflow/DVC 解决跟踪/版本问题而不能替代 Chem Compute 原始行/分组/证据绑定，保留原共享存储和归档，不新增独立跟踪器。
+- 无新依赖、安装、源码复制或 legacy 读取。验证重算数值、全行身份、分区/上下文/文件漂移、有限值与溢出、预算、完整 JSON/新进程恢复及项目路径前置检查；剩余风险是供给者真实性、模型实际推理、训练隔离/泛化/校准和真实后端均未认证。
+
+## OSS-0364 / TASK-0364 / 2026-10-29
+
+- 检索当前 group_columns 比较、DatasetLabelProvenance、完整重冻结及增量/预览复用路径；检索词 `scikit-learn grouped cross-validation non-overlapping groups multiple memberships`、`Chem Compute DatasetLabelProvenance structure_identity_refs group_columns`。通过 Firecrawl 读取官方 scikit-learn 1.9.1 稳定版 cross_validation.html 分组章节（HTTP 200；scrapeId 01a18615-b99a-7358-a10d-918880aba4cf），已读每样本组数组/整组留出和 train_test_split 不支持组的行为；首次缺 objective 参数被 schema 拒绝，补参数后成功。本机包元数据同为 1.9.1 / BSD-3-Clause，摘录和来源记录在外部 TASK-0364/reuse-reference.json。
+- 选择复用现有已验证来源和窄成员→分区映射：GroupKFold 等 splitter 以每样本一个组标签生成分区，不能直接审核一个样本包含多个结构成员的固定分区；本任务不替调用方生成 split。无需图框架、聚类或 estimator；逐成员冲突检查已约束共享成员形成的连接链，不增加训练/分区执行依赖。
+- 官方库仅作行为参考，无复制源码或新增依赖，沿用标准库/Pydantic/现有模型。无 legacy 读取/依赖或科学默认调整；修复只兑现显式选择结构分组的要求，新检查版本进入快照，不把旧标量检查静默当作新证据。
+
+## OSS-0363 / TASK-0363 / 2026-10-29
+
+- 先检索当前 runner、授权/传输、core CollectionPackage/ArtifactBundle 和暂存 checksum 抽象；仅补当前收集缺失的实际大小，不新增执行/传输/存储框架。文档检索尝试 `Python os.open O_NOFOLLOW fstat file race hashlib chunked read`，Firecrawl connector transport HTTP 请求失败且未返回 search UUID；回退只读直接获取 Python 3.12 官方 os/hashlib 文档（HTTP 200），实际阅读 O_NOFOLLOW/fstat/纳秒文件时间及 hash.update 分块语义。未声称 Firecrawl 检索成功；官方 HTML、摘录/哈希和失败说明在外部 TASK-0363/reuse-reference.json。
+- 选择现有 core/ops 合同加 Python os/stat/hashlib/json：同一 fd 无缓冲读取、前后身份核对及严格版本 JSON。仅组合官方 API，无第三方源码复制；改为 stat+sha256sum 两次独立观察不能提供相同读取的大小/哈希。另引 SSH/工作流库不解决该窄缺口且增加依赖/所有权成本，保留现有 OpenSSH transport 和授权范围。
+- 标准库沿用 PSF 许可，参考 https://docs.python.org/3.12/library/os.html 和 https://docs.python.org/3.12/library/hashlib.html；无新依赖/安装/锁文件或 legacy 读取。远端 Python/OS 能力未实测，缺失时失败而非绕开权限或退回伪大小。
+
+## OSS-0362 / TASK-0362 / 2026-10-29
+
+- 检索当前 local_output_block/call_with_output_guard、既有导入器/ASE read 和规范结构构造，搜索词 `Path.resolve is_relative_to is_symlink project confined read existing output_path`、`ASE io read extxyz structure snapshot`。读取已安装官方标准库 pathlib/ASE API 文档字符串和 ASE/MCP/Pydantic 版本/许可元数据，参考官方 `https://docs.python.org/3.12/library/pathlib.html`、`https://ase-lib.org/ase/io/io.html` 的既有行为；本次未另行抓取网页，不把链接本身当新文档读取证据。
+- 选择复用现有项目路径策略/无 reparse 检查、标准库和原 ASE/结构回读/身份校验，新增仅固定工具的输入路径语义与声明哈希复核。此为已知 guard 误分类修复；另引文件策略库或新通用框架不能替代 Chem Compute 的项目边界，无需新科学解析/模型包。
+- 标准库沿用 PSF 许可；已安装 ASE 既有 LGPL 依赖及现有 MCP/Pydantic 元数据记录于外部 reuse-reference.json。无新依赖/安装/锁文件/第三方源码复制或 legacy；不改变引擎/核心所有权或科学默认。
+
+## OSS-0361 / TASK-0361 / 2026-10-29
+
+- 沿用 OSS-0358 官方 MCP 工具注解规范及本机已安装 SDK ToolAnnotations 模型；本轮读取 SDK schema 与已安装 MCP/Pydantic/jsonschema 元数据，记录在外部 `TASK-0361/reuse-reference.json`。注解是调用提示，不替代授权、路径准入或科学审核。
+- 选择现有 ToolSpec/通用路由、Pydantic 模型 schema、Draft202012Validator、resolve_project_root/assert_no_reparse_path 和 TASK-0360 领域 API。直接 handler 与通用路由共用发布 schema；不增加通用校验框架、解析器、能量公式、存储或审批系统。
+- 无新依赖/安装/锁文件改动，无第三方源码复制或 legacy 读取；既有 MIT/BSD 等依赖许可按外部元数据记录沿用。验收仅为当前源码协议进程、合成项目和只读一致性，不证明真实来源/审核权威或科学资格。
+
+## OSS-0360 / TASK-0360 / 2026-10-29
+
+- 搜索词：`pymatgen Vasprun final_energy efermi e_0_energy e_fr_energy task document provenance atomate2`。官方搜索指向 pymatgen 和 atomate2；已读取 `https://materialsproject.github.io/atomate2/user/codes/vasp.html`（HTTP 200），确认方法/赝势差异会使总能量不可直接比较、外部执行配置与其工作流绑定。文档不是本项目 method profile/授权/来源证明。
+- 选择复用当前 v2 parser、core ArtifactBundle/ArtifactReceipt/GateResult/ParsedResult/ParserReceipt 和既有标签/ML freeze/update。新代码仅负责预期收集清单与实际 bytes、显式 energy kind、外部审核内容摘要以及回执重放连接；不重复 parser、CAS、provenance、validator 服务、存储或工作流引擎。
+- 本机核对 pymatgen 2026.5.4 / MIT、Pydantic 2.13.4 / MIT 元数据，沿用 OSS-0359 的独立能量语义参考。未采用 Vasprun.final_energy 作自由能/未经审查的外推修正，未采用 atomate2 执行架构；不复制第三方源码、不新增依赖/安装/锁文件/NOTICE 或 legacy 读取。标准库使用沿用 PSF 许可。
+- 证据与元数据位于外部 TASK-0360 目录。测试使用合成文件及新源码子进程，只证明一致性/恢复连接；不认证真实收集来源或审核者、执行方法、参考态和科学/生产资格。
+
+## OSS-0359 / TASK-0359 / 2026-10-29
+
+- 检索词：`site.vasp.at/wiki TOTEN energy(sigma->0) free energy smearing e_0_energy`；Firecrawl 读取官方 `https://vasp.at/wiki/Smearing_technique`（HTTP 200），确认有限展宽自由能、无熵能和 sigma→0 外推能的区别；未采纳页面中的参数推荐或科学阈值。官方原文存外部 TASK-0359 证据，搜索反馈成功。
+- 检查已安装 pymatgen 2026.5.4（MIT）的 `io/vasp/outputs.py`：Outcar 独立 final_fr_energy/final_energy_wo_entrp/final_energy，以及 Vasprun.final_energy 的特定 XML bugfix。它是成熟生产解析器，但完整替换本仓库现有解析/证据边界超出本次明确缺陷；尤其不能用 final_energy 充当自由能。选择在已有 parser 内修复字段语义/最终直接能量块及同类比较，pymatgen 仅行为参考，没有复制代码。ASE 3.29.0 仅核对发行许可 LGPL-2.1-or-later，未读取或复制其实现。
+- 复用标准库 ElementTree、既有 parser/gate/receipt/provenance/hash；不添加第二个解析/证据系统、依赖、安装、vendor-copy 或 legacy。新字段/schema 显式 v2，保留 OUTCAR 自由能取值和已有同类容差。33 项新增语义用例，完整工程验收见 TEST-0960；真实产物权威和科学能量选择仍开放。
+
+## OSS-0358 / TASK-0358 / 2026-10-29
+
+- 检索词：`site.modelcontextprotocol.io ToolAnnotations readOnlyHint idempotentHint destructiveHint`。Firecrawl 搜索官方说明并读取 `https://modelcontextprotocol.io/specification/2025-11-25/schema#toolannotations`（HTTP 200、缓存 2026-10-28），确认只读/追加/幂等语义以及 annotations 仅为提示。初次搜索缺必填 objective 未执行，补齐后成功；反馈已提交。原文摘录在外部 TASK-0358 证据目录。
+- 选择当前已安装官方 MCP SDK 1.28.0（MIT）、Pydantic 2.13.4（MIT），本机发行元数据核对；复用既有通用路由/schema/项目路径、ML prepare/materialize 和 core 完整发布。新代码仅项目/JSON/模式适配，不重建 CSV、来源/分组校验、队列或文件发布。
+- DVC/MLflow 与额外工作流/文件事务框架不能替代已有计划与反馈绑定，本切片不采用。不读取或复制 legacy、第三方实现源码，不新增依赖/安装/锁文件/许可证义务。52 项合成专项验证含协议进程贯通；完整收尾见 TEST-0959，原始结果权威与真实训练/科学资格仍开放。
+
+## OSS-0357 / TASK-0357 / 2026-10-29
+
+- 核对词：`replayable dataset update prepare materialize hash rederive idempotent file publication`。复用当前 CSV renderer/freeze、增量 receipt、标签/分组/来源验证、Pydantic JSON/hash、TASK-0356 刚验证的 core publish_new_bytes；沿用先前官方 Python/Pydantic 行为，没有新第三方 API 假设。
+- 选择窄的版本化 request/plan 和完整重派生验证；DVC/MLflow/AiiDA/SQLAlchemy 不替代标签回执与本地 bytes 身份绑定，无需添加依赖或第二套存储/事务。Pydantic MIT/标准库 PSF 沿用，无 vendor-copy/NOTICE/lock/legacy 变化。
+- TEST-0958 的 354 项相关回归含 21 新准备/恢复/故障/并发/新进程用例。仍只本机工程准备文件，不是 artifact authority、实际计算来源认证或科学/生产晋升；MCP 的新写入边界后续独立接入。
+
+## OSS-0356 / TASK-0356 / 2026-10-29
+
+- 核对词：`Python os.link tempfile fsync atomic publication no overwrite`。直接官方 Python 3.12 os 文档确认 hard link 的 Unix/Windows 支持；atomicwrites 文档抓取 403，tempfile 文档与上游源码读取遇 TLS EOF，记录限制。PyPI metadata 确认 atomicwrites 1.4.1 / MIT / 官方仓库，但未成功读取本次上游实现，不声称已审计其代码；不复制或安装。记录见外部 `TASK-0356/official-sources.txt` 与 `atomicwrites-metadata.json`。
+- 选择标准库同目录 staging/fsync/link，core 只新增窄 helper；未采纳 atomicwrites 依赖，因为无需跨平台完整事务库即可满足本机 no-overwrite 发布，且新增依赖不改善既有 ML 领域回执验证。Python 标准库沿用 PSF 许可，无 vendor-copy/NOTICE/锁文件/legacy 变化。
+- TEST-0957 的 111 相关回归含 16 新用例，只证明本机合成文件单文件完整可见与不覆盖，不保证所有文件系统/hard link 支持、跨文件或断电事务；不支持时失败而不降级。
+
+## OSS-0355 / TASK-0355 / 2026-10-29
+
+- 核对词：`read-only completed queue feedback dataset receipt revalidation MCP JSON schema protocol`。复用当前 ToolSpec/router、ml-data 公开嵌套 schema/项目路径检查、ML receipt 重冻结、campaign 反馈与 core SQLite 同事务 reader；延用 OSS-0354 刚核对的官方 sqlite3/URI/隔离/WAL 行为和原 Pydantic/MCP SDK JSON 契约，无新增第三方 API 假设。
+- 选择已有 MIT Pydantic/官方 MCP SDK、Python 标准库与 Chem Compute 领域实现，通过工具适配和核心窄读取协议接通；不引入 AiiDA/MLflow/SQLAlchemy 等额外工作流或存储，不重写标签/CSV/queue，不读取 legacy。无依赖/锁文件/vendor-copy/NOTICE 变化。
+- TEST-0956 的最终 350 项本地回归含 45 项新增工具用例及源码 stdio。先前误选真实数据库测试的 12 个连接拒绝失败另记，不声称后端已验收；工具仅证明现有数据/任务事实与下一轮准备计划的工程绑定。
+
+## OSS-0354 / TASK-0354 / 2026-10-29
+
+- 检索词：`Python 3.12 sqlite3 connect URI mode=ro SQLite URI read only WAL readers read transactions snapshot`。Firecrawl 官方文档检索与抓取均遇连接错误，直接读取官方 [Python sqlite3](https://docs.python.org/3.12/library/sqlite3.html)、[SQLite URI](https://www.sqlite.org/uri.html)、[隔离](https://www.sqlite.org/isolation.html)、[WAL](https://www.sqlite.org/wal.html) 成功，确认只读 URI、immutable 不适用于变化文件及 BEGIN 快照语义。
+- 选择现有 core SQLite adapter/schema/decoder，加标准库 sqlite3 的 mode=ro/query_only/BEGIN；Python 标准库沿用 PSF 许可、SQLite public domain，不复制上游实现、不新增依赖或 NOTICE。SQLAlchemy/AiiDA/MLflow 等额外持久化框架不能改善现有单文件队列的窄读取需求，拒绝增加第二套 queue/ORM/存储；不涉及 legacy。
+- TEST-0955 的 108 项相关回归含 24 项新只读/完整性/并发用例。WAL 共享内存协调属于官方只读连接边界；不使用 immutable、不宣称任意 SQLite 模式下文件系统零变更；共享生产协调未晋升。
+
+## OSS-0353 / TASK-0353 / 2026-10-29
+
+- 核对词：`frozen dataset provenance revalidation receipt model_copy`、`Callable domain validation injection campaign boundary`。比较已有 validate_frozen_dataset_snapshot、回执 Pydantic validator、campaign observation_sink 的 Callable 注入和核心队列/hash；沿用已核实官方 Pydantic JSON/tuple 与本机 MIT 许可证证据，没有新增第三方 API 假设。
+- 选择已有 ML 全量重冻结/CSV/来源/分组验证；campaign 只声明函数依赖与结果一致性，不重建 CSV parser、标签/参考校验或存储。DVC/MLflow/工作流服务不能替代这个回执与实际行绑定，无需引入新框架或依赖。
+- 无 legacy 检查/复用、vendor-copy、锁文件或 NOTICE 变更；TEST-0954 的 259 项回归包括四个真实工程绕过的失败→拒绝验证。原始计算产物权威与科学资格仍未建立。
+
+## OSS-0352 / TASK-0352 / 2026-10-29
+
+- 核对词：`Pydantic JSON tuple model validators snapshot replay`、`MLflow dataset model lineage ranking archive`。复查原 bridge/归档、core hash/state port、既有日常 schema/路径/模式 adapter；沿用 TASK-0349 官方 Pydantic JSON 文档和 TASK-0345–0348 的许可证/lineage 比较证据，无新增文档依赖或 API 假设。
+- 选择既有 Pydantic 2.13.4（MIT）、MCP/JSON Schema、core 哈希与原 request/bridge 归档内容；将既有校验公开并接入同一工具路由。不新建存储、tracker、队列、评分实现或引入 MLflow/DVC/BoTorch 依赖；这些不能替代本仓库评估/提案来源一致性。
+- 无 legacy 检查、vendor-copy、依赖/锁文件/NOTICE 变化；TEST-0953 的 233 项验证含 27 项新增用例和源码新进程恢复。预测/模型权重真实性、校准与科学/生产资格仍待验证。
+
+## OSS-0351 / TASK-0351 / 2026-10-29
+
+- 核对词：`Pydantic JSON arrays tuple schema validation`、`MCP ToolSpec readOnlyHint execution mode project path scope`。复查现有 ml-data schema/路径 helper、通用路由、core 模式/hash 与 ML 编译 API；沿用 TASK-0349 已读取的官方 JSON 文档和许可证证据，不重复网络检索。
+- 选择已有 Pydantic 2.13.4（MIT）、官方 MCP SDK、既有 JSON Schema validator 和本仓库路径检查；新代码只适配公开参数和只读调用。训练/追踪框架、DVC/MLflow 服务不能替代项目特定模式/范围/来源绑定，本次不新增此类依赖或第二套预览/存储/授权框架。
+- 无 vendor-copy、依赖/锁文件或许可证义务变化，无 legacy 检查/复用。TEST-0952 的 206 项验证包括 29 项新工具专项与源码 stdio；原始产物权威、训练执行和科学资格仍开放。
+
+## OSS-0350 / TASK-0350 / 2026-10-29
+
+- 检查词：`Pydantic 2 after model_validator revalidate_instances model_copy`、`execution mode dataset training preview budget validation`。比较 core ExecutionMode、原 ML 输入/训练/manifest、Pydantic JSON 模式与已有重新构建边界；官方 JSON 文档证据沿用 TASK-0349。补查官方 validators 页未返回有效片段，如实保留，不声称该页面证明了实现。
+- 选择已有 Pydantic 2.13.4（MIT）、core 模式和原编译函数；不引入训练框架、追踪数据库、另一套校验器、依赖或 legacy。模型复制后重新解析由聚焦回归直接验证，不依赖未核实的文档片段。
+- TEST-0951：177 passed，静态/编译/契约通过；成熟度与科学资格不提升，未调用真实模型或训练器。
+
+## OSS-0349 / TASK-0349 / 2026-10-29
+
+- 检查目标：`Pydantic model_validate_json arrays tuple JSON mode`、`MCP ToolSpec JSON schema readOnlyHint`；对比现有 ml-data、通用路由、Pydantic schema adapter、冻结模型及项目路径检查。Firecrawl 读取官方 `https://docs.pydantic.dev/latest/concepts/json/`，确认 JSON arrays 可表示 tuple，Python 模式严格边界仍可保留。
+- 选择已有 Pydantic 2.13.4（MIT）、官方 MCP SDK、Draft 2020-12 validator 和核心 hash/路径检查。冻结/分组/来源规则仍由 ML 包实现，工具只适配 JSON/范围。不新增 DVC/MLflow 服务、RPC/存储框架或依赖，不复制第三方源码，不读取 legacy。
+- TEST-0950：17 完整新专项、210 已选相关回归、静态/编译/契约通过。只证明源码工程能力，不证明已安装客户端可见性、真实训练或科学资格。
+
+## OSS-0345–OSS-0348 / TASK-0345–TASK-0348 / 2026-10-29
+
+- 检索词：`scikit-learn GroupKFold non overlapping groups Pydantic revalidate instances data validation`、`MLflow Tracking dataset model lineage log_input`；比较现有 CSV 冻结/输入预览/训练预览/ML bridge、核心 `DurableStateStorePort`、`QueueConsumerPort`、SQLite 适配器与独占文件写入。
+- 已读取官方来源：`https://scikit-learn.org/stable/modules/generated/sklearn.model_selection.GroupKFold.html`，确认同组不跨训练/测试分区；采用行为参考，不替代调用方显式 fixed split。Firecrawl 的 MLflow 补充检索发生 HTTP 连接错误，未把失败当成已核实的官方 API 证据；搜索反馈接口返回不可重试 400，未继续重复调用。
+- 本机发行元数据核对：Pydantic 2.13.4（MIT）、scikit-learn 1.9.1（BSD-3-Clause）、MLflow 3.17.2（Apache-2.0）。不复制第三方代码，不新增依赖、服务、模型下载、NOTICE 或锁文件变化。
+- TASK-0345/0346 选择已有 Pydantic、CSV 和标准库哈希，补充项目特定来源/参考策略及分组消费；不引入第二套数据版本或分区服务。TASK-0347/0348 选择核心状态/队列端口与已有 SQLite、独占写入原语；MLflow/DVC 等不能替代本仓库数据/提案/完成证据的绑定，不新增 tracker 或工作流框架。
+- 没有检查、移植或依赖 legacy 代码。验收为 TEST-0946–0949 的本地源码与合成 fixture，真实数据/权重、科学基准与共享后端仍开放。
+
+## OSS-0344 / TASK-0344 / 2026-10-28
+
+- 开源复用检查：核对 `docs/23_OPEN_SOURCE_REUSE_POLICY.md`、现有 `QueueTaskSpec` / `QueueConsumerPort` / `InMemoryQueueConsumer` / `SqliteQueueConsumer`，并复查已有 ML active-learning proposal 合约及 workflow-engine reuse decisions（AiiDA、FireWorks、Temporal、Prefect）。
+- 选择：使用 campaign 所有权内的 Pydantic structural adapter 和既有 queue port；问题是 Chem Compute proposal 字段到本仓库任务 contract 的映射，未发现适合替代该 contract 的独立库。标准队列、SQLite 完整性、重启恢复和调度行为全部复用现有实现。
+- 拒绝新增工作流/队列框架、Redis 锁、MLflow/modAL/BoTorch 依赖：这些不能替代现有任务与证据权威，并会扩大持久化/部署范围；本切片不复制上游代码，不复用 legacy，不新增依赖或许可证义务。
+- 验证：TEST-0945 的 proposal 成功/无效/身份漂移/幂等/SQLite restart 测试和 campaign queue regressions；余下风险为真实 runner admission/dispatch、实际授权校验、输入物化和科学资格仍未验证。
+
+## OSS-0343 / TASK-0343 / 2026-10-28
+
+- 开源复用检查：检索 `scikit-learn GroupKFold leakage prevention`, `grouped train validation split`, `dataset group identity provenance`，并对比现有 `DatasetFreezeRequest.row_identity_columns`、`SplitStrategySpec`、`DatasetSnapshot` 和 leakage checks。
+- 选择复用当前 Pydantic/CSV/hash 数据冻结契约，在项目自己的 split strategy 中增加显式 `group_columns`；参考 scikit-learn GroupKFold 的“同一 group 不跨 partition”语义，但不引入 scikit-learn 或第二套切分器，因为本切片消费 caller 已提供的 fixed split 列，只负责 fail-closed 审查和 provenance。
+- 未采用 DVC/LakeFS/MLflow 或新的数据版本服务；它们不能替代当前本地 fixture 冻结边界，且会扩大存储和部署范围。无 legacy 代码、vendor-copy、依赖或许可证变化。
+- 验证：TEST-0944 的 9 项数据冻结测试、Ruff/format/compile、仓库契约和 diff check。剩余风险为真实数据规模、分组策略代表性和模型级 GroupKFold 实现仍需独立任务。
+## OSS-0342 / TASK-0342 / 2026-10-28
+
+- 开源复用检查：检索 `computational hydrogen electrode potential pH correction delta G`, `electrochemical reaction free energy label schema`, `pymatgen electrochemical thermodynamics`，并对比当前 `DefectFormationEnergyResult`、VASP modeling request/hash 约定和 `chem_compute_ml` 的 dataset snapshot/feature recipe。
+- 选择复用当前 Pydantic 2（MIT）冻结模型、标准库 `math`/`json`/`hashlib` 和已有 VASP modeling 边界；reaction-edge 标签是 Chem Compute 的来源/门禁/参考态绑定契约，不引入第二套热力学或工作流框架。公开检索结果核对了 `Delta G_U=-n_e U` 与 `Delta G_pH=+n_H kBT ln(10) pH` 的常见写法，代码改为相对显式参考电位/pH，避免隐藏标尺。
+- 未采用 ASE/pymatgen/atomate2 作为运行时依赖：本切片不生成结构、不解析 VASP 文件、不需要外部热力学数据库；这些项目仅作为行为/边界参考。未检查或复用 legacy 代码，无 vendor-copy、许可证/NOTICE 或锁文件变化。
+- 参考来源：Firecrawl 检索结果 `https://chemistry-europe.onlinelibrary.wiley.com/doi/10.1002/cctc.202200134`、`https://onlinelibrary.wiley.com/doi/pdf/10.1002/smll.202500078`；结果为摘要片段，未将其当作项目科学资格证据。owner 为 `chem_compute_vasp`。
+- 验证：TEST-0943 的 8 项标签测试、VASP local modeling 21 项回归、Ruff/format/compile、仓库契约和 diff check。剩余风险为真实 parsed outputs、校正方法和跨结构/反应网络科学基准仍需独立任务。
+
 ## OSS-0341 / TASK-0341 / 2026-10-27
 
 - 开源复用检查：对比当前 `WorkbenchResultExplanation`、`WorkbenchResultNote`、`GateResult`、evidence reference 模型以及固定报告/浏览器 payload。现有 Pydantic projection 和诊断/引用契约已经能承载只读依据摘要，不需要引入 JSON Schema runtime、工作流状态库或新的资格引擎。

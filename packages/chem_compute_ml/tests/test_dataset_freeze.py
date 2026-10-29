@@ -38,6 +38,17 @@ def _split_strategy() -> SplitStrategySpec:
     )
 
 
+def _grouped_split_strategy() -> SplitStrategySpec:
+    return SplitStrategySpec(
+        strategy_id="split.ml.fixture.grouped.v1",
+        strategy="fixed_column",
+        split_column="split",
+        method_profile_ref="method.ml.split.grouped.fixture.v1",
+        source_refs=("source.ml.fixture",),
+        group_columns=("reaction_group",),
+    )
+
+
 def _feature_recipe(
     feature_columns: tuple[str, ...] = ("feature",),
 ) -> FeatureRecipeSpec:
@@ -140,9 +151,7 @@ def test_dataset_freeze_rejects_target_and_split_leakage() -> None:
 def test_dataset_freeze_rejects_entity_leakage_across_splits(tmp_path: Path) -> None:
     leaking_dataset = tmp_path / "leaking_dataset.csv"
     leaking_dataset.write_text(
-        "structure_id,feature,target,split\n"
-        "mol-1,0.1,1.0,train\n"
-        "mol-1,0.2,1.2,test\n",
+        "structure_id,feature,target,split\nmol-1,0.1,1.0,train\nmol-1,0.2,1.2,test\n",
         encoding="utf-8",
     )
 
@@ -152,6 +161,94 @@ def test_dataset_freeze_rejects_entity_leakage_across_splits(tmp_path: Path) -> 
                 source_path=leaking_dataset,
                 row_identity_columns=("structure_id",),
             )
+        )
+
+
+@pytest.mark.parametrize(
+    "second", ["structure-a,reaction-b", "structure-b,reaction-a", ",reaction-b"]
+)
+def test_each_explicit_group_is_independently_isolated(tmp_path: Path, second: str) -> None:
+    path = tmp_path / "groups.csv"
+    path.write_text(
+        "structure_id,reaction_group,feature,target,split\n"
+        f"structure-a,reaction-a,0.1,1.0,train\n{second},0.2,1.2,test\n",
+        encoding="utf-8",
+    )
+    strategy = _grouped_split_strategy().model_copy(
+        update={"group_columns": ("structure_id", "reaction_group")}
+    )
+    with pytest.raises(ValueError, match=r"split_leakage|non-empty"):
+        freeze_dataset_snapshot(_freeze_request(source_path=path, split_strategy=strategy))
+
+
+def test_snapshot_round_trips_json_without_allowing_mutable_python_inputs() -> None:
+    snapshot = freeze_dataset_snapshot(_freeze_request())
+    assert DatasetSnapshot.model_validate_json(snapshot.model_dump_json()) == snapshot
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "feature,target,split,target\n0.1,1.0,train,2.0\n",
+        "feature,target,split\n0.1,1.0\n",
+        "feature,target,split\n0.1,1.0,train,extra\n",
+    ],
+)
+def test_dataset_freeze_rejects_ambiguous_csv_rows(tmp_path: Path, content: str) -> None:
+    source = tmp_path / "invalid.csv"
+    source.write_text(content, encoding="utf-8")
+    with pytest.raises(ValueError, match="CSV"):
+        freeze_dataset_snapshot(_freeze_request(source_path=source))
+
+
+def test_dataset_freeze_persists_explicit_group_validation(tmp_path: Path) -> None:
+    grouped_dataset = tmp_path / "grouped_dataset.csv"
+    grouped_dataset.write_text(
+        "reaction_group,feature,target,split\nedge-a,0.1,1.0,train\nedge-b,0.2,1.2,test\n",
+        encoding="utf-8",
+    )
+
+    snapshot = freeze_dataset_snapshot(
+        _freeze_request(source_path=grouped_dataset, split_strategy=_grouped_split_strategy())
+    )
+
+    assert snapshot.group_columns == ("reaction_group",)
+    assert snapshot.split_strategy.group_columns == ("reaction_group",)
+    assert any(check.check_id == "group_not_cross_split" for check in snapshot.leakage_checks)
+
+
+def test_dataset_freeze_rejects_group_leakage_and_group_feature_overlap(tmp_path: Path) -> None:
+    leaking_dataset = tmp_path / "grouped_leaking_dataset.csv"
+    leaking_dataset.write_text(
+        "reaction_group,feature,target,split\nedge-a,0.1,1.0,train\nedge-a,0.2,1.2,test\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(MlQualificationBoundaryError, match="group appears"):
+        freeze_dataset_snapshot(
+            _freeze_request(source_path=leaking_dataset, split_strategy=_grouped_split_strategy())
+        )
+
+    with pytest.raises(MlQualificationBoundaryError, match="group_column_leakage"):
+        freeze_dataset_snapshot(
+            _freeze_request(
+                source_path=leaking_dataset,
+                split_strategy=_grouped_split_strategy(),
+                feature_recipe=_feature_recipe(("feature", "reaction_group")),
+            )
+        )
+
+
+def test_dataset_freeze_rejects_empty_group_values(tmp_path: Path) -> None:
+    missing_group = tmp_path / "missing_group.csv"
+    missing_group.write_text(
+        "reaction_group,feature,target,split\n,0.1,1.0,train\nedge-b,0.2,1.2,test\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="group column values"):
+        freeze_dataset_snapshot(
+            _freeze_request(source_path=missing_group, split_strategy=_grouped_split_strategy())
         )
 
 

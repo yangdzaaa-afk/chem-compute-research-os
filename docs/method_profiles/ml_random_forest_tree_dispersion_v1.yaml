@@ -1,0 +1,17 @@
+profile_id: method.ml.random-forest-tree-dispersion
+version: "1"
+engine_family: ml
+task_type: uncalibrated_tree_population_dispersion
+intended_use: Explicit exploration heuristic for original random-forest scalar candidate predictions.
+owner: chem_compute_ml
+parameters:
+  uncertainty_kind: standard_deviation
+  definition: statistics.pstdev of the predictions of all original trees for one candidate; population denominator n (ddof=0), in original tree order.
+  unit: Explicit target unit; no scaling or conversion.
+  finite: Reject nonfinite, boolean, non-real or nonscalar tree outputs and nonfinite aggregate results.
+  degenerate: A single tree or identical tree predictions yield zero dispersion; this is not a statement that prediction error is zero.
+known_limitations:
+  - Tree correlation and data/model bias are not estimated. No calibration, interval, coverage probability or out-of-distribution guarantee.
+  - uncertainty_calibrated remains false. Synthetic fake-tree engineering validation only.
+citation_refs:
+  - https://docs.python.org/3.12/library/statistics.html#statistics.pstdev

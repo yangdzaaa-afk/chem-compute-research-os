@@ -1,0 +1,37 @@
+profile_id: method.ml.random-forest-archive
+version: "1"
+engine_family: ml
+task_type: training_output_archive
+intended_use: Explicit serialization of a trusted in-memory result and read-only archive recovery.
+owner: chem_compute_ml
+reviewer: Engineering boundary only; not model execution or scientific qualification.
+software_versions:
+  - skops 0.16.x; exact serialization patch version supplied by caller
+  - scikit-learn 1.9.x; exact training patch version preserved and checked before serialization
+parameters:
+  contract_version: chem_compute_ml.random_forest_archive.v1
+  output_format: Caller must already declare skops in the original model output contract.
+  model: Exact supported RandomForestRegressor type with original explicit parameters and fitted shape.
+  serialization: skops.io.dumps with compression=0 and compresslevel=null; no loading or trust discovery.
+  envelope: Canonical ASCII JSON with strict base64 model bytes, model digest, full original request, declared run identities and row-bound validation predictions.
+  storage: One immutable object through the existing authorized ArtifactStore write request; role ml_training_archive.
+  identity: Archive preserves the planned model reference; it is not a registered model artifact.
+  budgets: Explicit positive model/archive byte budgets, at most 32000000/64000000 bytes respectively.
+  recovery: Original read request binds profile, namespace, key, content and manifest hashes; original dataset sources must remain available.
+convergence:
+  required: Revalidate original source/group/partition/budget/parameter gates and training result before serialization; revalidate sources and envelope on recovery.
+  failure: Propagate errors without automatic retry, overwrite, delete, re-fit or inference. A failed write acknowledgement may follow a successful underlying write.
+  retry: Only an explicit caller retry with the prior manifest hash follows the original immutable store protocol.
+citation_refs:
+  - https://skops.readthedocs.io/en/stable/modules/classes.html
+  - https://skops.readthedocs.io/en/stable/persistence.html
+  - https://scikit-learn.org/stable/model_persistence.html
+known_limitations:
+  - Serialization operates on a trusted live object; parameter/shape checks do not attest actual fitting or model authenticity.
+  - Declared training/validation/evaluation references are bindings, not verified execution records or registry admission.
+  - Reading returns opaque bytes and validated sources only; no skops.loads, executable estimator, trust list or decompression.
+  - skops is not an absolute safety guarantee. Future model loading requires an independent trust and execution boundary.
+  - Caller read budget is checked after the port returns bytes and before JSON parsing; underlying I/O allocation and serializer memory are not hard limited here.
+  - No dataset CSV is packaged and no cross-source atomic snapshot is promised.
+  - No new CLI/MCP/worker command, model registration, metric calculation, candidate inference or uncertainty calibration.
+  - Current model-path validation uses synthetic data, fake estimators and fake serialization; no real training or model inference.

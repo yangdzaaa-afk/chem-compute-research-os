@@ -7,13 +7,22 @@ repair branch orchestration, and the durable queue consumer + runner dispatcher.
 from __future__ import annotations
 
 import hashlib
+import math
 import re
+import sys
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict, Field
+from chem_compute_core.durable_state import durable_state_payload_sha256
+from chem_compute_core.runner_dispatcher import (
+    RunnerResponseBindingError as _RunnerResponseBindingError,
+)
+from chem_compute_core.runner_dispatcher import (
+    validate_runner_queue_status as _checked_runner_status,
+)
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from chem_compute_campaign.task_graph import (
     CampaignDagNodeResult,
@@ -25,6 +34,7 @@ from chem_compute_campaign.task_graph import (
     schedule_multi_engine_campaign_dag,
 )
 from chem_compute_core import (
+    RUNNER_DISPATCHER_CONTRACT_VERSION,
     DomainRef,
     QueueConsumerPort,
     QueueTaskPriority,
@@ -40,10 +50,63 @@ from chem_compute_core import (
 
 CAMPAIGN_QUEUE_ORCHESTRATOR_VERSION = "chem_compute_campaign.queue_orchestrator.v1"
 CAMPAIGN_QUEUE_OBSERVATION_VERSION = "chem_compute.campaign_queue_observation.v1"
+ML_PROPOSAL_QUEUE_BINDING_VERSION = "chem_compute_campaign.ml_proposal_queue_binding.v1"
+
+
+def _checked_dispatch_response(
+    result: object, task: QueueTaskRecord
+) -> RunnerDispatchReceipt | RunnerDispatchFailure:
+    if isinstance(result, RunnerDispatchReceipt):
+        response_type = RunnerDispatchReceipt
+    elif isinstance(result, RunnerDispatchFailure):
+        response_type = RunnerDispatchFailure
+    else:
+        raise _RunnerResponseBindingError("dispatch_result_invalid")
+    try:
+        checked = response_type.model_validate(result.model_dump(mode="python", warnings=False))
+    except (ValidationError, TypeError, ValueError):
+        raise _RunnerResponseBindingError("dispatch_result_invalid") from None
+    if checked.contract_version != RUNNER_DISPATCHER_CONTRACT_VERSION:
+        raise _RunnerResponseBindingError("dispatch_result_invalid")
+    if any(
+        getattr(checked, field) != getattr(task.spec, field)
+        for field in ("task_id", "engine_family", "runner_profile_ref")
+    ):
+        raise _RunnerResponseBindingError("dispatch_identity_mismatch")
+    return checked
 
 
 class _FrozenModel(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class _MlCampaignTaskProposal(_FrozenModel):
+    proposal_id: str = Field(min_length=1)
+    proposal_kind: str = "campaign_task_candidate"
+    campaign_task_ref: str = Field(min_length=1)
+    candidate_ref: str = Field(min_length=1)
+    rank: int = Field(gt=0)
+    selection_score: float = Field(allow_inf_nan=False)
+    uncertainty: float = Field(ge=0, allow_inf_nan=False)
+    selection_criterion_ref: str = Field(min_length=1)
+    selection_rationale: str = Field(min_length=1)
+    evidence_refs: tuple[str, ...] = Field(min_length=1)
+    required_next_actions: tuple[str, ...] = ()
+    side_effect_performed: bool = False
+    prediction_provenance: dict[str, Any] | None = None
+    prediction_provenance_sha256: str | None = None
+
+    @field_validator("evidence_refs", "required_next_actions", mode="before")
+    @classmethod
+    def coerce_refs(cls, value: object) -> object:
+        return tuple(value) if isinstance(value, list) else value
+
+    @field_validator("evidence_refs")
+    @classmethod
+    def require_non_empty_evidence(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        if any(not ref.strip() for ref in value):
+            raise ValueError("evidence_refs must contain non-empty references")
+        return value
 
 
 class CampaignQueueBinding(_FrozenModel):
@@ -86,6 +149,188 @@ class CampaignTaskReconciliation(_FrozenModel):
     evidence_refs: tuple[str, ...] = Field(default_factory=tuple)
     blockers: tuple[str, ...] = Field(default_factory=tuple)
     observed_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+def bind_ml_campaign_proposal_to_queue(
+    *,
+    proposal: Mapping[str, Any] | BaseModel,
+    campaign_id: str,
+    graph_id: str,
+    queue_consumer: QueueConsumerPort,
+    authorization_ref: DomainRef,
+    decision_package_ref: DomainRef,
+    engine_family: str,
+    runner_profile_ref: str,
+    priority: QueueTaskPriority = QueueTaskPriority.NORMAL,
+    depends_on_task_ids: tuple[str, ...] = (),
+    resource_hints: Mapping[str, Any] | None = None,
+) -> QueueTaskRecord:
+    """Bind one ML ranking proposal to the durable campaign queue.
+
+    The adapter consumes a structural proposal contract rather than importing
+    the ML package, so campaign orchestration remains the owner of the
+    cross-engine queue boundary. Rebinding the same proposal is idempotent;
+    changing its task identity or payload fails closed.
+    """
+
+    payload_data = (
+        proposal.model_dump(mode="python") if isinstance(proposal, BaseModel) else dict(proposal)
+    )
+    checked = _MlCampaignTaskProposal.model_validate(payload_data)
+    if checked.proposal_kind != "campaign_task_candidate":
+        raise ValueError("ML proposal kind is not queue-bindable")
+    if checked.side_effect_performed:
+        raise ValueError("ML proposal with a performed side effect cannot be rebound")
+    if checked.prediction_provenance is not None:
+        _validate_ml_prediction_provenance(checked.prediction_provenance)
+        if (
+            checked.prediction_provenance.get("contract_version")
+            != "chem_compute_ml.prediction_provenance.v1"
+            or checked.prediction_provenance_sha256
+            != durable_state_payload_sha256(checked.prediction_provenance)
+        ):
+            raise ValueError("ML prediction provenance contract or hash mismatch")
+        if "candidate_prediction_binding" in checked.prediction_provenance:
+            _validate_ml_candidate_prediction_summary(
+                payload_data, checked.prediction_provenance["candidate_prediction_binding"]
+            )
+    elif checked.prediction_provenance_sha256 is not None:
+        raise ValueError("ML prediction provenance content required")
+    evidence_refs = checked.evidence_refs
+    proposal_id = checked.proposal_id
+    candidate_ref = checked.candidate_ref
+    campaign_task_ref = checked.campaign_task_ref
+    task_id = f"{campaign_id}.ml-proposal.{proposal_id}"
+    task_payload = {
+        "proposal_contract_version": ML_PROPOSAL_QUEUE_BINDING_VERSION,
+        "proposal_id": proposal_id,
+        "campaign_task_ref": campaign_task_ref,
+        "candidate_ref": candidate_ref,
+        "rank": checked.rank,
+        "selection_score": checked.selection_score,
+        "uncertainty": checked.uncertainty,
+        "selection_criterion_ref": checked.selection_criterion_ref,
+        "selection_rationale": checked.selection_rationale,
+        "required_next_actions": list(checked.required_next_actions),
+    }
+    if resource_hints:
+        task_payload["resource_hints"] = dict(resource_hints)
+    if checked.prediction_provenance is not None:
+        task_payload["prediction_provenance"] = checked.model_dump(mode="json")[
+            "prediction_provenance"
+        ]
+        task_payload["prediction_provenance_sha256"] = checked.prediction_provenance_sha256
+    spec = QueueTaskSpec(
+        task_id=task_id,
+        campaign_id=campaign_id,
+        graph_id=graph_id,
+        node_id=f"ml-proposal.{proposal_id}",
+        engine_family=engine_family,
+        runner_profile_ref=runner_profile_ref,
+        priority=priority,
+        task_payload=task_payload,
+        authorization_ref=authorization_ref,
+        decision_package_ref=decision_package_ref,
+        evidence_refs=evidence_refs,
+        depends_on_task_ids=tuple(depends_on_task_ids),
+        resource_hints=dict(resource_hints or {}),
+    )
+    existing = queue_consumer.get_task(task_id)
+    if existing is not None:
+        if existing.spec.model_dump(exclude={"enqueued_at"}) != spec.model_dump(
+            exclude={"enqueued_at"}
+        ):
+            raise ValueError("ML proposal task identity or payload drift")
+        return existing
+    try:
+        return queue_consumer.enqueue_task(spec)
+    except ValueError:
+        existing = queue_consumer.get_task(task_id)
+        if existing is None or existing.spec.model_dump(exclude={"enqueued_at"}) != spec.model_dump(
+            exclude={"enqueued_at"}
+        ):
+            raise
+        return existing
+
+
+def _validate_ml_prediction_provenance(payload: Mapping[str, Any]) -> None:
+    """Consume the versioned ML structural contract without importing an engine."""
+    references = (
+        "model_family",
+        "model_output_contract_ref",
+        "training_profile_ref",
+        "dataset_ref",
+        "feature_recipe_ref",
+        "split_strategy_ref",
+        "model_artifact_ref",
+        "training_preview_ref",
+        "training_evidence_ref",
+        "benchmark_id",
+        "candidate_pool_ref",
+    )
+    hashes = (
+        "dataset_content_hash",
+        "dataset_validation_sha256",
+        "training_determinism_key",
+        "benchmark_payload_sha256",
+    )
+    if payload.get("contract_version") != "chem_compute_ml.prediction_provenance.v1":
+        raise ValueError("ML prediction provenance contract mismatch")
+    for name in references:
+        if not isinstance(payload.get(name), str) or not payload[name].strip():
+            raise ValueError(f"ML prediction provenance requires {name}")
+    for name in hashes:
+        if (
+            not isinstance(payload.get(name), str)
+            or re.fullmatch(r"[0-9a-f]{64}", payload[name]) is None
+        ):
+            raise ValueError(f"ML prediction provenance requires valid {name}")
+    for name in ("source_refs", "group_columns"):
+        values = payload.get(name)
+        if not isinstance(values, (list, tuple)) or any(
+            not isinstance(v, str) or not v.strip() for v in values
+        ):
+            raise ValueError(f"ML prediction provenance requires valid {name}")
+        if name == "source_refs" and not values:
+            raise ValueError("ML prediction provenance requires non-empty source_refs")
+
+
+def _validate_ml_candidate_prediction_summary(
+    task_payload: Mapping[str, Any], binding: object
+) -> dict[str, Any]:
+    """Compare a proposal's declared summary at both queue and feedback boundaries.
+
+    This consumes the existing structural contract. It neither imports an engine
+    nor authenticates prediction files, inference or the supplied digest values.
+    """
+    if not isinstance(binding, dict) or binding.get("contract_version") != (
+        "chem_compute_ml.candidate_prediction_binding.v1"
+    ):
+        raise ValueError("candidate prediction binding contract mismatch")
+    record = binding.get("candidate")
+    if not isinstance(record, dict) or record.get("candidate_ref") != task_payload.get(
+        "candidate_ref"
+    ):
+        raise ValueError("candidate prediction identity mismatch")
+    for task_field, record_field in (("selection_score", "score"), ("uncertainty", "uncertainty")):
+        values = (task_payload.get(task_field), record.get(record_field))
+        if (
+            any(
+                isinstance(v, bool)
+                or not isinstance(v, (int, float))
+                or abs(v) > sys.float_info.max
+                or not math.isfinite(v)
+                for v in values
+            )
+            or values[0] != values[1]
+        ):
+            raise ValueError("candidate prediction score/uncertainty mismatch")
+    if record["uncertainty"] < 0:
+        raise ValueError("candidate prediction uncertainty must be nonnegative")
+    for digest in (binding.get("receipt_sha256"), record.get("candidate_row_sha256")):
+        if not isinstance(digest, str) or re.fullmatch(r"[0-9a-f]{64}", digest) is None:
+            raise ValueError("candidate prediction receipt/row digest invalid")
+    return record
 
 
 class CampaignQueueOrchestrator:
@@ -274,6 +519,27 @@ class CampaignQueueOrchestrator:
 
             # Dispatch to runner
             result = self._dispatcher.dispatch_task(request)
+            try:
+                result = _checked_dispatch_response(result, task)
+            except _RunnerResponseBindingError as exc:
+                # A wrong or malformed response cannot prove whether our task
+                # was submitted. Keep the durable claim to prevent a second
+                # submission, and never bind the returned run to this task.
+                results.append(
+                    RunnerDispatchFailure(
+                        task_id=task.spec.task_id,
+                        engine_family=task.spec.engine_family,
+                        runner_profile_ref=task.spec.runner_profile_ref,
+                        failure_kind=str(exc),
+                        failure_message=(
+                            "Dispatcher response could not be bound to this task; "
+                            "submission outcome is unknown. Dispatch claim retained; "
+                            "reconcile before retrying."
+                        ),
+                        retryable=False,
+                    )
+                )
+                continue
             results.append(result)
 
             # Update queue based on dispatch result
@@ -285,6 +551,10 @@ class CampaignQueueOrchestrator:
                     claim_id=claim_id,
                 )
             elif isinstance(result, RunnerDispatchFailure):
+                if result.failure_kind == "submission_uncertain":
+                    # No receipt can safely bind a run, and a failed transaction
+                    # cannot undo external submission. Keep the original claim.
+                    continue
                 self._queue.release_dispatch_claim(
                     task_id=task.spec.task_id,
                     claim_id=claim_id,
@@ -366,7 +636,9 @@ class CampaignQueueOrchestrator:
     ) -> QueueTaskRecord:
         if task.run_id is None:
             raise ValueError(f"Dispatched task has no run_id: {task.spec.task_id}")
-        status = self._dispatcher.get_runner_status(run_id=task.run_id)
+        status = _checked_runner_status(
+            self._dispatcher.get_runner_status(run_id=task.run_id), run_id=task.run_id
+        )
         if status.state == RunnerQueueState.COMPLETED:
             # Never send COMPLETED through update_runner_state: that releases
             # dependents before their parent's evidence has been collected.
@@ -521,6 +793,20 @@ class CampaignQueueOrchestrator:
                 continue
             try:
                 updated = self._poll_task(task, node)
+            except _RunnerResponseBindingError as exc:
+                reports.append(
+                    CampaignTaskReconciliation(
+                        task_id=task.spec.task_id,
+                        campaign_id=task.spec.campaign_id,
+                        graph_id=task.spec.graph_id,
+                        before_state=before,
+                        after_state=before,
+                        runner_state=task.runner_state,
+                        disposition="needs_attention",
+                        blockers=(str(exc),),
+                    )
+                )
+                continue
             except (ValueError, OSError):
                 reports.append(
                     CampaignTaskReconciliation(

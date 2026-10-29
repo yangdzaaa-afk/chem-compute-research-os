@@ -14,6 +14,7 @@ from types import ModuleType
 from typing import Literal, Protocol
 
 from chem_compute_core.contracts import ArtifactReceipt
+from chem_compute_core.file_output import publish_new_bytes
 from chem_compute_core.monitor_snapshot import MonitorLogObservation, MonitorSnapshotReceipt
 from chem_compute_core.text_hygiene import write_text_lf
 from chem_compute_core.transport_observation import (
@@ -87,9 +88,12 @@ from chem_compute_core import DomainRef
 from servers import vasp_remote_audit
 from servers.authorization import (
     AuthorizationTicketRootPolicyError,
+    assert_no_reparse_path,
     resolve_bound_ticket,
     validate_authorization_ticket_scope,
 )
+from servers.vasp_daily_publication import tools as vasp_daily_publication_tools
+from servers.vasp_electrochemistry_tools import tools as vasp_electrochemistry_tools
 from servers.vasp_modeling_tools import vasp_modeling_tools
 from servers.vasp_remote_audit import remote_path_name, safe_snapshot_dir_name
 
@@ -262,6 +266,8 @@ def vasp_neb_parser_schema_properties() -> JsonDict:
 
 def tools() -> list[ToolSpec]:
     return [
+        *vasp_daily_publication_tools(),
+        *vasp_electrochemistry_tools(),
         *vasp_modeling_tools(),
         ToolSpec(
             name="vasp_profile",
@@ -755,7 +761,13 @@ def tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="vasp_input_bundle_compile",
-            description="Compile or preview a VASP input bundle for a task family: INCAR, KPOINTS, POSCAR, POTCAR, runbook, and checks.",
+            description=(
+                "Compile or preview a VASP input bundle for a task family: INCAR, KPOINTS, "
+                "POSCAR, POTCAR, runbook, and checks. Writes publish complete new files "
+                "exclusively, reuse identical bytes on retry, and reject conflicting files. "
+                "An interrupted write may leave complete files; retry the same request. "
+                "This is not a multi-file transaction or execution approval."
+            ),
             input_schema=object_schema(
                 {
                     "workdir": {"type": "string"},
@@ -1774,7 +1786,9 @@ def vasp_recommendation_evidence_refs(family: str, system_type: str) -> list[Jso
 
 
 def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
-    workdir = Path(str(arguments["workdir"])).resolve()
+    # Keep the lexical path until link checks; resolve() would hide aliases.
+    workdir_path = Path(str(arguments["workdir"])).absolute()
+    workdir = workdir_path.resolve()
     family = normalize_task_family(str(arguments["task_family"]))
     if family not in VASP_TASK_FAMILY_MATRIX:
         raise ValueError(f"unsupported VASP task family: {family}")
@@ -1818,20 +1832,46 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
     }
     copied_files = []
     write = bool(arguments.get("write"))
+    publication = None
     if write:
-        workdir.mkdir(parents=True, exist_ok=True)
-        for name, content in files.items():
-            write_text_lf(workdir / name, content)
-        for source_path, name in [(poscar_path, "POSCAR"), (potcar_path, "POTCAR")]:
-            if source_path.exists():
-                target_path = workdir / name
-                if source_path.resolve() != target_path.resolve():
-                    target_path.write_bytes(source_path.read_bytes())
-                copied_files.append(name)
+        try:
+            assert_no_reparse_path(Path(workdir_path.anchor), workdir_path)
+            # Preserve the previous write_text_lf byte policy for generated text.
+            planned = {}
+            for name, content in files.items():
+                normalized = content.replace("\r\n", "\n").replace("\r", "\n")
+                if not normalized.endswith("\n"):
+                    normalized += "\n"
+                planned[name] = normalized.encode("utf-8")
+            for field, name in (("poscar_path", "POSCAR"), ("potcar_path", "POTCAR")):
+                source_path = Path(str(arguments.get(field) or workdir / name)).absolute()
+                assert_no_reparse_path(Path(source_path.anchor), source_path)
+                if arguments.get(field) and not source_path.exists():
+                    raise FileNotFoundError(f"VASP input source missing: {name}")
+                if source_path.exists():
+                    if not source_path.is_file():
+                        raise ValueError(f"VASP input source is not a regular file: {name}")
+                    # Publish and compare the same snapshot, not a later second read.
+                    planned[name] = source_path.read_bytes()
+                    copied_files.append(name)
+            publication = _publish_vasp_compiled_inputs(workdir, planned)
+        except FileExistsError:
+            return {
+                "status": "BLOCK",
+                "blockers": ["local_output_exists"],
+                "message": "输入文件内容冲突, 已有文件已保留。请使用新目录或原请求重试。",
+            }
+        except AuthorizationTicketRootPolicyError as exc:
+            return {"status": "BLOCK", "blockers": [exc.code]}
     input_summary = vasp_validate_input_set({"workdir": str(workdir)}) if workdir.exists() else None
+    # Once written, the destination bytes are the input authority for this check.
+    checked_poscar = workdir / "POSCAR" if write else poscar_path
+    checked_potcar = workdir / "POTCAR" if write else potcar_path
     potcar_summary = (
-        vasp_potcar_verify_order({"poscar_path": str(poscar_path), "potcar_path": str(potcar_path)})
-        if poscar_path.exists() and potcar_path.exists()
+        vasp_potcar_verify_order(
+            {"poscar_path": str(checked_poscar), "potcar_path": str(checked_potcar)}
+        )
+        if checked_poscar.exists() and checked_potcar.exists()
         else None
     )
     submit_handoff = build_vasp_input_bundle_submit_handoff(
@@ -1851,7 +1891,8 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
             name: {
                 "path": str(workdir / name),
                 "would_write": not write,
-                "written": write,
+                "written": write and name in publication["written_files"],
+                **({"reused": name in publication["reused_files"]} if write else {}),
                 "content": content,
             }
             for name, content in files.items()
@@ -1862,7 +1903,44 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
         "potcar_order": potcar_summary,
         "input_summary": input_summary,
         "submit_handoff": submit_handoff,
+        **({"publication": publication} if write else {}),
     }
+
+
+def _vasp_compiled_input_exists(path: Path, raw: bytes) -> bool:
+    assert_no_reparse_path(Path(path.anchor), path)
+    if not path.exists():
+        return False
+    if not path.is_file() or path.read_bytes() != raw:
+        # Never include the bytes of licensed potentials in an error or receipt.
+        raise FileExistsError(f"VASP input destination conflict: {path.name}")
+    return True
+
+
+def _publish_vasp_compiled_inputs(workdir: Path, planned: dict[str, bytes]) -> JsonDict:
+    # Reject all known conflicts before publishing the first file. The exclusive
+    # core primitive closes the later leaf-name race without truncating its winner.
+    for name, raw in planned.items():
+        _vasp_compiled_input_exists(workdir / name, raw)
+    written, reused = [], []
+    for name, raw in planned.items():
+        path = workdir / name
+        if _vasp_compiled_input_exists(path, raw):
+            reused.append(name)
+            continue
+        try:
+            publish_new_bytes(path, raw)
+        except FileExistsError:
+            if not _vasp_compiled_input_exists(path, raw):
+                raise
+            reused.append(name)
+        else:
+            written.append(name)
+    # No successful handoff if a file was removed or changed during publication.
+    for name, raw in planned.items():
+        if not _vasp_compiled_input_exists(workdir / name, raw):
+            raise FileExistsError(f"VASP input destination disappeared: {name}")
+    return {"written_files": written, "reused_files": reused, "multi_file_atomic": False}
 
 
 def vasp_materialize_input_bundle(arguments: JsonDict) -> JsonDict:

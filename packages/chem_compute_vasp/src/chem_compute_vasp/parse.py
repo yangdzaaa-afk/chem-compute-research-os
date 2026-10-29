@@ -33,12 +33,12 @@ from chem_compute_vasp.force_metrics import parse_force_metrics
 
 _NUMBER_PATTERN = r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][-+]?\d+)?"
 _FLOAT_PATTERN = re.compile(_NUMBER_PATTERN)
-_TOTEN_PATTERN = re.compile(rf"free\s+energy\s+TOTEN\s*=\s*({_NUMBER_PATTERN})", re.I)
+_TOTEN_PATTERN = re.compile(r"free\s+energy\s+TOTEN\s*=\s*(\S+)", re.I)
 _SHA256_PATTERN = r"^[0-9a-fA-F]{64}$"
-_VASP_OUTPUT_FIXTURE_PARSER_ID = "vasp.output.fixture_replay.v1"
-_VASP_OUTPUT_FIXTURE_SCHEMA_VERSION = "vasp.output.fixture_replay.v1"
-_VASP_OUTPUT_REAL_PARSER_ID = "vasp.output.real_directory.v1"
-_VASP_OUTPUT_REAL_SCHEMA_VERSION = "vasp.output.real_directory.v1"
+_VASP_OUTPUT_FIXTURE_PARSER_ID = "vasp.output.fixture_replay.v2"
+_VASP_OUTPUT_FIXTURE_SCHEMA_VERSION = "vasp.output.fixture_replay.v2"
+_VASP_OUTPUT_REAL_PARSER_ID = "vasp.output.real_directory.v2"
+_VASP_OUTPUT_REAL_SCHEMA_VERSION = "vasp.output.real_directory.v2"
 
 
 class VaspOutputFixtureBundleRequest(BaseModel):
@@ -212,13 +212,7 @@ def parse_vasp_output_fixture_bundle(
             "outcar_summary": outcar,
             "vasprun_summary": vasprun,
             "contcar_summary": contcar,
-            "energy_summary": {
-                "outcar_toten_ev": outcar["total_energy_ev"],
-                "vasprun_e0_energy_ev": vasprun["total_energy_ev"],
-                "selected_total_energy_ev": outcar["total_energy_ev"]
-                if outcar["total_energy_ev"] is not None
-                else vasprun["total_energy_ev"],
-            },
+            "energy_summary": _energy_summary(outcar, vasprun),
             "force_summary": {
                 "outcar_max_force_ev_per_ang": outcar["max_force_ev_per_ang"],
                 "vasprun_max_force_ev_per_ang": vasprun["max_force_ev_per_ang"],
@@ -363,18 +357,11 @@ def parse_vasp_real_output_directory(
     contcar = _parse_contcar_text(payloads.get("CONTCAR", b"").decode("utf-8", errors="replace"))
     outcar_blockers = _parser_blockers(outcar=outcar, vasprun=vasprun, contcar=contcar)
     blockers.extend(outcar_blockers)
-    if (
-        outcar["total_energy_ev"] is not None
-        and vasprun["total_energy_ev"] is not None
-        and not math.isclose(
-            float(outcar["total_energy_ev"]),
-            float(vasprun["total_energy_ev"]),
-            rel_tol=0.0,
-            abs_tol=1.0e-4,
+    blockers.extend(
+        _structure_identity_blockers(
+            payloads.get("POSCAR", b"").decode("utf-8", errors="replace"), contcar
         )
-    ):
-        blockers.append("outcar_vasprun_energy_mismatch")
-
+    )
     structure_hashes = {
         "poscar_sha256": _artifact_sha256(artifacts, "POSCAR"),
         "contcar_sha256": _artifact_sha256(artifacts, "CONTCAR"),
@@ -462,13 +449,7 @@ def parse_vasp_real_output_directory(
             "structure_hashes": structure_hashes,
             "expected_contcar_sha256": request.expected_contcar_sha256,
             "expected_poscar_sha256": request.expected_poscar_sha256,
-            "energy_summary": {
-                "outcar_toten_ev": outcar["total_energy_ev"],
-                "vasprun_e0_energy_ev": vasprun["total_energy_ev"],
-                "selected_total_energy_ev": outcar["total_energy_ev"]
-                if outcar["total_energy_ev"] is not None
-                else vasprun["total_energy_ev"],
-            },
+            "energy_summary": _energy_summary(outcar, vasprun),
             "force_summary": {
                 "outcar_max_force_ev_per_ang": outcar["max_force_ev_per_ang"],
                 "vasprun_max_force_ev_per_ang": vasprun["max_force_ev_per_ang"],
@@ -567,6 +548,9 @@ def _parse_outcar_text(text: str) -> dict[str, object]:
     lower = text.lower()
     forces = parse_force_metrics(text)
     total_energy_matches = _TOTEN_PATTERN.findall(text)
+    total_energy, energy_error = (
+        _finite_energy(total_energy_matches[-1]) if total_energy_matches else (None, None)
+    )
     version_line = next(
         (line.strip() for line in text.splitlines() if "vasp." in line.lower()),
         None,
@@ -579,52 +563,102 @@ def _parse_outcar_text(text: str) -> dict[str, object]:
         "reached_required_accuracy": "reached required accuracy" in lower,
         "nelm_reached": "nelm reached" in lower,
         "version_line": version_line,
-        "total_energy_ev": float(total_energy_matches[-1]) if total_energy_matches else None,
+        "total_energy_ev": total_energy,
+        "energy_value_error": energy_error,
         **forces,
     }
 
 
 def _parse_vasprun_text(text: str) -> dict[str, object]:
+    energy_fields = {
+        "e_fr_energy": "free_energy_ev",
+        "e_0_energy": "energy_sigma0_ev",
+        "e_wo_entrp": "energy_without_entropy_ev",
+    }
+    empty_energy = {field: None for field in energy_fields.values()}
     try:
         root = ElementTree.fromstring(text)
     except ElementTree.ParseError as error:
         return {
             "xml_valid": False,
             "xml_error": str(error),
-            "total_energy_ev": None,
+            **empty_energy,
+            "final_energy_block_count": 0,
+            "energy_value_errors": [],
             "max_force_ev_per_ang": None,
             "force_row_count": 0,
         }
     calculations = root.findall(".//calculation")
-    calculation = calculations[-1] if calculations else root
-    energy_values: dict[str, float] = {}
-    for node in calculation.findall(".//energy/i"):
-        name = node.attrib.get("name")
-        if name and node.text:
-            try:
-                energy_values[name] = float(node.text.strip())
-            except ValueError:
+    calculation = calculations[-1] if calculations else None
+    # Ionic-step quantities are direct children. Descendant searches can
+    # accidentally replace them with an electronic scstep's values.
+    energy_blocks = [] if calculation is None else calculation.findall("energy")
+    energy_values = dict(empty_energy)
+    energy_errors = []
+    seen = set()
+    if len(energy_blocks) == 1:
+        for node in energy_blocks[0].findall("i"):
+            name = node.attrib.get("name")
+            if name not in energy_fields:
                 continue
+            if name in seen:
+                energy_errors.append(f"duplicate_{name}")
+                energy_values[energy_fields[name]] = None
+                continue
+            seen.add(name)
+            value, error = _finite_energy((node.text or "").strip())
+            energy_values[energy_fields[name]] = value
+            if error is not None:
+                energy_errors.append(f"{error}_{name}")
     forces: list[float] = []
-    for force_array in calculation.findall(".//varray[@name='forces']"):
+    force_arrays = [] if calculation is None else calculation.findall(".//varray[@name='forces']")
+    for force_array in force_arrays:
         for vector in force_array.findall("v"):
             values = [float(value) for value in _FLOAT_PATTERN.findall(vector.text or "")]
             if len(values) == 3:
                 forces.append(math.sqrt(sum(value**2 for value in values)))
-    total_energy = energy_values.get("e_0_energy")
-    if total_energy is None:
-        total_energy = energy_values.get("e_fr_energy")
     return {
         "xml_valid": True,
         "xml_error": None,
-        "total_energy_ev": total_energy,
+        **energy_values,
+        "final_energy_block_count": len(energy_blocks),
+        "energy_value_errors": list(dict.fromkeys(energy_errors)),
         "max_force_ev_per_ang": max(forces) if forces else None,
         "force_row_count": len(forces),
     }
 
 
+def _finite_energy(token: str) -> tuple[float | None, str | None]:
+    try:
+        value = float(token)
+    except ValueError:
+        return None, "invalid"
+    return (value, None) if math.isfinite(value) else (None, "nonfinite")
+
+
+def _energy_summary(outcar: dict[str, object], vasprun: dict[str, object]) -> dict[str, object]:
+    free_energy = outcar["total_energy_ev"]
+    source = "OUTCAR.TOTEN"
+    if free_energy is None:
+        free_energy = vasprun["free_energy_ev"]
+        source = "vasprun.xml.e_fr_energy"
+    return {
+        "schema_version": "chem_compute_vasp.energy_summary.v2",
+        "outcar_toten_ev": outcar["total_energy_ev"],
+        "vasprun_free_energy_ev": vasprun["free_energy_ev"],
+        "vasprun_e0_energy_ev": vasprun["energy_sigma0_ev"],
+        "vasprun_energy_without_entropy_ev": vasprun["energy_without_entropy_ev"],
+        "selected_total_energy_ev": free_energy,
+        "selected_energy_kind": "free_energy" if free_energy is not None else None,
+        "selected_energy_source": source if free_energy is not None else None,
+    }
+
+
 def _parse_contcar_text(text: str) -> dict[str, object]:
-    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    raw_lines = text.splitlines()
+    # The comment is positional and may be empty. Do not shift the header.
+    lines = [raw_lines[0].strip()] if raw_lines else []
+    lines.extend(line.strip() for line in raw_lines[1:] if line.strip())
     try:
         scale = float(lines[1])
         lattice = [
@@ -634,6 +668,8 @@ def _parse_contcar_text(text: str) -> dict[str, object]:
         counts = [int(value) for value in lines[6].split()]
         if len(species) != len(counts):
             raise ValueError("species/counts mismatch")
+        if not counts or any(count < 0 for count in counts) or sum(counts) <= 0:
+            raise ValueError("ion counts must be nonnegative with a positive total")
         cursor = 7
         selective_dynamics = lines[cursor].lower().startswith("selective")
         if selective_dynamics:
@@ -671,6 +707,28 @@ def _parse_contcar_text(text: str) -> dict[str, object]:
     }
 
 
+def _structure_identity_blockers(poscar_text: str, contcar: dict[str, object]) -> list[str]:
+    """Compare declared ordered groups from the same buffers as file hashes.
+
+    POSCAR/CONTCAR labels are comments, not POTCAR identity evidence. VASP
+    truncates names to two characters; do not reject a normal output solely
+    because a longer input label was truncated. Keep group counts distinct,
+    even for equal names, since they may refer to different POTCAR entries.
+    Coordinates and cell may change during relaxation and are not compared.
+    """
+    poscar = _parse_contcar_text(poscar_text)
+    if not poscar["valid"]:
+        return ["poscar_structure_incomplete"]
+    if not contcar["valid"]:
+        return []  # The existing structure parser reports this failure.
+    blockers = []
+    if [name[:2] for name in poscar["species"]] != [name[:2] for name in contcar["species"]]:
+        blockers.append("poscar_contcar_species_mismatch")
+    if poscar["counts"] != contcar["counts"]:
+        blockers.append("poscar_contcar_species_counts_mismatch")
+    return blockers
+
+
 def _parser_blockers(
     *,
     outcar: dict[str, object],
@@ -686,16 +744,32 @@ def _parser_blockers(
         blockers.append("outcar_nelm_reached")
     if outcar["total_energy_ev"] is None:
         blockers.append("outcar_energy_missing")
+    if outcar["energy_value_error"] is not None:
+        blockers.append(f"outcar_energy_{outcar['energy_value_error']}")
     if outcar["max_force_ev_per_ang"] is None:
         blockers.append("outcar_force_missing")
     if not vasprun["xml_valid"]:
         blockers.append("vasprun_xml_malformed")
-    elif vasprun["total_energy_ev"] is None:
-        blockers.append("vasprun_energy_missing")
+    elif vasprun["free_energy_ev"] is None:
+        blockers.append("vasprun_free_energy_missing")
     elif vasprun["max_force_ev_per_ang"] is None:
         blockers.append("vasprun_force_missing")
     if not contcar["valid"]:
         blockers.append("contcar_structure_incomplete")
+    if vasprun["final_energy_block_count"] > 1:
+        blockers.append("vasprun_final_energy_ambiguous")
+    blockers.extend(f"vasprun_{error}" for error in vasprun["energy_value_errors"])
+    if (
+        outcar["total_energy_ev"] is not None
+        and vasprun["free_energy_ev"] is not None
+        and not math.isclose(
+            float(outcar["total_energy_ev"]),
+            float(vasprun["free_energy_ev"]),
+            rel_tol=0.0,
+            abs_tol=1.0e-4,
+        )
+    ):
+        blockers.append("outcar_vasprun_free_energy_mismatch")
     return blockers
 
 

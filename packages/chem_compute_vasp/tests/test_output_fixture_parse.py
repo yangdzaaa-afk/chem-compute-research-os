@@ -55,6 +55,9 @@ def test_vasp_output_fixture_parser_binds_energy_force_convergence_and_evidence(
     data = package.parsed_result.data
 
     assert package.parser_quality_gate.status == GateStatus.PASS
+    assert package.parsed_result.parser_id == "vasp.output.fixture_replay.v2"
+    assert data["schema_version"] == "vasp.output.fixture_replay.v2"
+    assert data["energy_summary"]["selected_energy_kind"] == "free_energy"
     assert data["energy_summary"]["selected_total_energy_ev"] == pytest.approx(-12.3456)
     assert data["force_summary"]["selected_max_force_ev_per_ang"] == pytest.approx(0.0374165739)
     assert data["convergence_summary"] == {
@@ -123,7 +126,10 @@ def test_vasp_output_fixture_parser_preserves_zero_e0_energy() -> None:
     package = parse_vasp_output_fixture_bundle(request)
 
     assert package.parser_quality_gate.status == GateStatus.PASS
-    assert package.parsed_result.data["vasprun_summary"]["total_energy_ev"] == 0.0
+    assert package.parsed_result.data["vasprun_summary"]["energy_sigma0_ev"] == 0.0
+    assert package.parsed_result.data["energy_summary"]["vasprun_e0_energy_ev"] == 0.0
+    assert package.parsed_result.data["energy_summary"]["vasprun_free_energy_ev"] == -12.3456
+    assert package.parsed_result.data["energy_summary"]["selected_total_energy_ev"] == -12.3456
 
 
 def test_vasp_output_fixture_parser_inherits_run_handle_context() -> None:

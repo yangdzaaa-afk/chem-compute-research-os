@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+from collections.abc import Callable
 from hashlib import sha256
 from pathlib import Path, PurePosixPath
 
@@ -123,9 +124,7 @@ class LocalArtifactStoreAdapter:
             denied_prefixes=request.namespace_policy.denied_prefixes,
         )
         if not object_path.is_file() or not manifest_path.is_file():
-            raise ArtifactStoreNotFoundError(
-                f"artifact object is missing: {request.object_key}"
-            )
+            raise ArtifactStoreNotFoundError(f"artifact object is missing: {request.object_key}")
 
         content = object_path.read_bytes()
         actual_content_sha256 = sha256(content).hexdigest()
@@ -173,21 +172,17 @@ class LocalArtifactStoreAdapter:
         content_sha256: str,
         allowed_prefixes: tuple[str, ...],
         denied_prefixes: tuple[str, ...],
+        path_validator: Callable[[Path], object] | None = None,
     ) -> tuple[Path, Path]:
-        if (
-            object_key.startswith("/")
-            or "\\" in object_key
-            or _has_unsafe_path_parts(object_key)
-        ):
+        if object_key.startswith("/") or "\\" in object_key or _has_unsafe_path_parts(object_key):
             raise ArtifactStoreIntegrityError("unsafe artifact object key")
         if not any(object_key.startswith(prefix) for prefix in allowed_prefixes):
             raise ArtifactStoreIntegrityError("artifact object key prefix is not allowed")
         if any(object_key.startswith(prefix) for prefix in denied_prefixes):
             raise ArtifactStoreIntegrityError("artifact object key prefix is denied")
 
-        base_path = Path(self.profile.base_uri.removeprefix("file://")).resolve(
-            strict=False
-        )
+        declared_base = Path(self.profile.base_uri.removeprefix("file://"))
+        base_path = declared_base.resolve(strict=False)
         relative_path = (
             Path(namespace_id)
             / "sha256"
@@ -195,6 +190,14 @@ class LocalArtifactStoreAdapter:
             / content_sha256
             / Path(*PurePosixPath(object_key).parts)
         )
+        if path_validator is not None:
+            declared_object = declared_base / relative_path
+            for path in (
+                declared_base,
+                declared_object,
+                declared_object.with_name(f"{declared_object.name}.metadata.json"),
+            ):
+                path_validator(path)
         object_path = (base_path / relative_path).resolve(strict=False)
         try:
             object_path.relative_to(base_path)
@@ -248,7 +251,6 @@ def _load_existing_metadata_for_write(
         "profile_id": request.profile.profile_id,
         "namespace_id": request.namespace_policy.namespace_id,
         "object_key": request.object_key,
-        "object_uri": _file_uri(object_path),
         "content_sha256": content_sha256,
         "byte_size": len(request.content),
         "media_type": request.media_type,
@@ -262,7 +264,6 @@ def _load_existing_metadata_for_write(
         "profile_id": metadata.profile_id,
         "namespace_id": metadata.namespace_id,
         "object_key": metadata.object_key,
-        "object_uri": metadata.object_uri,
         "content_sha256": metadata.content_sha256,
         "byte_size": metadata.byte_size,
         "media_type": metadata.media_type,
@@ -271,7 +272,7 @@ def _load_existing_metadata_for_write(
         "producing_run_id": metadata.producing_run_id,
         "idempotency_key": metadata.idempotency_key,
     }
-    if actual != expected:
+    if actual != expected or not _metadata_uri_matches(metadata.object_uri, object_path):
         raise ArtifactStoreIntegrityError("immutable manifest mismatch")
     return metadata
 
@@ -356,7 +357,6 @@ def _validate_metadata(
         "profile_id": request.profile.profile_id,
         "namespace_id": request.namespace_policy.namespace_id,
         "object_key": request.object_key,
-        "object_uri": _file_uri(object_path),
         "content_sha256": request.expected_sha256,
         "byte_size": content_size,
     }
@@ -365,11 +365,10 @@ def _validate_metadata(
         "profile_id": metadata.profile_id,
         "namespace_id": metadata.namespace_id,
         "object_key": metadata.object_key,
-        "object_uri": metadata.object_uri,
         "content_sha256": metadata.content_sha256,
         "byte_size": metadata.byte_size,
     }
-    if actual != expected:
+    if actual != expected or not _metadata_uri_matches(metadata.object_uri, object_path):
         raise ArtifactStoreIntegrityError("artifact metadata does not match object")
 
 
@@ -387,7 +386,14 @@ def _artifact_receipt(metadata: ObjectStoreArtifactMetadata) -> ArtifactReceipt:
 
 
 def _file_uri(path: Path) -> str:
-    return f"file://{path}"
+    return path.as_uri()
+
+
+def _metadata_uri_matches(reference: str, path: Path) -> bool:
+    # Historical v1 manifests stored the literal path after file://. Only the
+    # exact original spelling for this hash-bound object may survive recovery;
+    # never decode another URI, rewrite the manifest, or change its identity.
+    return reference in {_file_uri(path), f"file://{path}"}
 
 
 def _has_unsafe_path_parts(path: str) -> bool:

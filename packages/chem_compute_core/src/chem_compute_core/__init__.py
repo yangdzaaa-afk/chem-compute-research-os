@@ -425,6 +425,7 @@ from chem_compute_core.queue_consumer import (
     QueueConsumerMetrics,
     QueueConsumerPort,
     QueueTaskPriority,
+    QueueTaskReaderPort,
     QueueTaskRecord,
     QueueTaskSpec,
     QueueTaskState,
@@ -465,6 +466,7 @@ from chem_compute_core.sqlite_queue_consumer import (
     SQLITE_QUEUE_SCHEMA_VERSION,
     SqliteQueueConsumer,
     SqliteQueueIntegrityError,
+    read_sqlite_queue_tasks,
 )
 from chem_compute_core.state_center import (
     ParticipantStatus,
@@ -876,6 +878,7 @@ __all__ = [
     "QueueConsumerMetrics",
     "QueueConsumerPort",
     "QueueTaskPriority",
+    "QueueTaskReaderPort",
     "QueueTaskRecord",
     "QueueTaskSpec",
     "QueueTaskState",
@@ -1141,6 +1144,7 @@ __all__ = [
     "provenance_graph_object_key",
     "provenance_graph_sha256",
     "query_evidence_lineage",
+    "read_sqlite_queue_tasks",
     "rebuild_campaign_ledger_projection",
     "reconstruct_result_package",
     "record_approval_decision",

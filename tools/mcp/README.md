@@ -1,5 +1,308 @@
 # Chem Compute MCP Servers
 
+## 已有训练归档发布、逐对象恢复与只读重验 / TASK-0411
+
+日常模式 `assist` / `reproducible` 新增 `ml_train_publish_training_archive`。外层提供 `project_root`、`archive_path`、`archive_sha256`、新的 `operation_dir` 和 `request`。内层是原 `MlRandomForestPublicationRequest` 的 JSON，必须省略 `archive_write_request.content`；工具从指定文件读取固定摘要的确切归档字节。原准备模式必须与当前模式一致，不加载模型、训练或推理。发布顺序仍为原归档、独立模型、验证预测、原误差评估及模型交接；原 `object_store.write` 票据和命名空间不扩大，日常使用无需研究决策包。
+
+发布必须配置已存在的仓库外 `CHEM_COMPUTE_EVIDENCE_ROOT`。存储根及尝试目录位于该根内，二者不得相互包含；尝试目录的父目录须已存在，叶目录必须不存在。归档可在项目或证据根内，原 CSV 必须在项目内。源码/安装根、相对路径、父路径、各级符号链接及越界对象/元数据路径均拒绝；这是路径检查，不是操作系统沙箱或跨源原子快照。沿用原存储根格式，不迁移或重新解释既有存储布局。
+
+工具独占尝试目录后，依次保存 `started.json`、每份对象写前的 `write-intent-N.json`、原回复 `write-response-N.json`、原读回确认后的 `checkpoint-N.json`，最后保存 `publication.json`。返回最终文件路径/文件摘要、领域回执摘要、实际模型和数据身份、原指标及记录清单。所有记录复用原独占文件发布，单份上限 128 MB；记录和元数据开销不属于原三份 payload 预算，不提供总磁盘/内存/时间硬隔离，也不是跨对象事务或断电持久性保证。
+
+恢复必须显式提供 `resume_from: {"path": "原检查点绝对路径", "sha256": "原文件SHA-256"}` 并使用新尝试目录。检查点绑定原项目、归档路径/内容和完整发布请求；原确认前缀逐项重读后才继续剩余对象。未完成恢复仍需原请求中票据有效；本入口不自动替换或续期票据。完整三份检查点可在原票据过期后只读重放对象，但仍创建新尝试记录。写后丢回复、读回失败或检查点发布/清理异常保留已确认进度、最后回复、写意图和未确认记录路径/摘要；不自动接纳未决对象、覆盖或删除。若原检查点落后于实际写成对象，原存储会拒绝无已知清单摘要的重复写，须先对账。
+
+只读工具 `ml_train_validate_training_publication` 提供 `project_root`、`receipt_path`、`receipt_sha256`；项目外的回执/对象另需显式 `evidence_root` 或环境中的证据根。该入口重新读取原来源/产物，重建原评估及交接，不创建目录/记录、不检查当前写许可、不加载模型库；原来源仍须保留。文件摘要与领域 `receipt_sha256` 是不同承诺，分别核对，不混用。
+
+仅为合成来源和假模型上的工程验收。独立证据根已支持发布/重验，但既有候选工作器仍要求存储位于项目范围，二者后续范围接线尚未闭合。队列调度、独立运行生命周期、硬资源隔离、可信执行/发行者认证、真实模型兼容性及科学/生产资格继续开放；不授予运行权或晋升。
+
+## 冻结训练准备连接本地训练清单 / TASK-0397
+
+日常只读入口`ml-train.ml_train_prepare_training_manifest`消费已核验的`training_preparation`、显式`parameters`、`value_encoding: finite_float64`和`data_limits`（`max_dataset_bytes`、`max_rows`、`max_cells`），返回可保存的`manifest`、`manifest_sha256`、分区摘要与`replay_request`。项目路径先检查，重放重读来源并用`expected_manifest_sha256`拒绝漂移。无需科研决策包，但准备模式须与当前日常模式一致。
+
+领域读取器`load_ml_training_manifest`保留冻结特征和行顺序，生成有限数值训练/验证矩阵、原行号/行哈希/结构反应分组；测试和其他分区只返回计数，避免进入训练读取结果。已有ML引擎输入检查可验证此版本清单，再沿原路径独占物化。原无版本轻量清单保持支持，显式未知版本拒绝。
+
+这是输入工程接线。清单原CSV及标签来源必须保留；通用物化只复制清单，不打包CSV或支持远端训练。接口不写文件、不加载模型/训练/推理/派发，不解释或证明模型专用参数、实际资源/停止条件、执行真实性或科学资格。下一轮准备返回的完整训练准备对象可直接用于此入口。
+
+
+## 下一轮候选先检查指定历史任务的身份重叠 / TASK-0390
+
+新增只读ml_train_check_queued_candidates。外层提供project_root、request和该内层对象的request_sha256。request提供当前snapshot/snapshot_sha256、项目内queue_database_path、campaign_id/graph_id/engine_family、明确的queued_rankings历史集，以及match_policy。每个历史项保存原入队返回task的spec对象完整SHA-256（包含enqueued_at）、task_id和原排名snapshot/snapshot_sha256；最多64个唯一任务。
+
+策略明确method_profile_ref="method.ml.queued-identity-check.v1"、identity_columns、excluded_states及source_refs。例如identity_columns=["structure_ref","reaction_ref"]仅适用于这就是原导入完整身份列的情形；若方法、电位或pH区分科学候选，应从原导入就把它们纳入身份，不由筛查补猜。筛查要求当前及历史的全部声明列一致，以目标单位和完整文本键匹配；不按候选ref或池ref推定同一性。可明确排除pending/ready/blocked/dispatched/running，也可按用户意图选择其他状态，没有隐含失败重试或已完成科学通过判断。
+
+工具先准入全部来源路径，重验原排名和提案规格，单次读取指定历史任务集，返回原始retained_proposals、excluded_proposal_ids和逐项匹配任务/状态/来源证据。保留原名次/top_k，不自动补位；全部排除时仍是成功检查，但保留提案为空。保存replay_request可在新源码进程重验，正常任务进度不要求重排原来源。
+
+这是有明确范围的只读建议检查：queue_scope_complete/enqueue_permitted/execution_permitted恒false，不扫描全队列、不预约、不改变原排名/入队政策或保证并发唯一。后续仍由原独立入队操作处理选择和授权。来源须保留，文件和队列非跨源原子，WAL只读连接可协调sidecar；文本身份一致不认证科学等价、来源发行者或真实模型/计算。无安装同步/训练/推理/派发或科学/生产晋升。
+
+
+## 中断后只读检查候选的整组状态 / TASK-0389
+
+新增ml_train_inspect_vasp_states。提供唯一project_root，将原ml_train_enqueue_vasp_states返回的完整replay_request去掉其project_root作为admission_request，再提供该内层对象的admission_request_sha256。工具重验原排名/模型/数据和固定输入、核对当前整组规格，并在一次队列读取中检查任务及直接依赖；来源必须保留，不重新入队或重做准入。
+
+返回逐状态原记录、当前计数、运行声明、失败原因、依赖状态及下一动作：运行中提示监测原run，失败提示先检查原失败与独立授权再考虑重试，依赖未完成或失败时明确指出，完成时提示收集并审查输出。retryable_by_queue_policy只反映原队列规则，retry_permitted始终false；检查成功与任务成功分别表达，不会因status=ok而把失败任务当作完成。
+
+保存replay_request可在新源码进程继续观察；正常进度使观察摘要变化，但原入队operation_id保持。缺失任务/依赖、规格/来源漂移或损坏数据库会拒绝，且不修复或覆盖。检查不验证输入已发布、实时runner、真实执行或科学资格，也不重试/领取/派发或授予执行权。SQLite只读连接可能协调WAL sidecar；文件与队列不构成跨源原子快照。完整组入队前的中断继续使用原入队重放路径。
+
+
+## 候选导入可显式排除已有标签 / TASK-0388
+
+原ml_train_import_candidate_predictions的request可增加known_label_exclusion，明确method_profile_ref="method.ml.known-label-exclusion.v1"、strategy="exact_csv_key"、column_pairs（数据集列→候选池列）、max_match_references和source_refs。例如结构/反应/条件分别映射为 {"structure_group":"structure_ref","reaction_group":"reaction_ref","feature":"feature"}；所有列共同组成精确文本键。请把需要区别的电位/pH等条件纳入键，不由工具推定科学等价；"1"与"1.0"不合并。
+
+工具先验证完整冻结数据、模型/评估和整池预测，再比对所有冻结分区；返回v2回执保留整池candidate_scores和每项exclusions的候选/原数据行摘要及键值，benchmark_payload仅包含剩余候选。直接沿原排名/恢复/入队接口消费该回执及其benchmark；全部已知时原排名阻止提案，不回退到已知样本。匹配引用预算超额拒绝；恢复必须保留原来源文件并重新验证。
+
+未选择时保持原v1 JSON/摘要，预测输入文件仍为原v1。导入及排名本身只读，不训练/加载模型/推理，不认证校准或科学/生产资格；本地队列仍仅由原入队操作创建待办，不授予领取/派发权限。文本等值和键选择不证明几何、数值或单位等价。
+
+
+## 已固定下一轮准备直接约束转存预测评估 / TASK-0387
+
+ml-train新增 `ml_train_evaluate_collected_next_round`：提供唯一project_root，把原下一轮准备的replay_request去掉其project_root作为preparation_request，保留必需的expected_preparation_sha256。prediction_spec提供原转存预测评估的显式模型/预测artifact、训练/评估run、评估profile、来源和读取预算，省去dataset_snapshot、training_profile_ref和metric_names；这些必须由原准备重验后派生。只允许validation，模型artifact_id必须符合准备约定；不接手工误差、替换输入或跳过标志。
+
+入口先准入全部路径，重验原收集输出/队列/更新CSV及分组/预算，再用原评估器核对模型和完整预测文件并重算误差/可选区间，使用原训练评估预览。返回receipt可供原候选预测导入，evaluation_request可直接交原候选排序；保存replay_request后可在新源码进程重验完整来源恢复。来源refs保留准备身份，完整准备与回执同返。
+
+这段操作只读，不加载模型，不训练或推理，不修改队列或授予执行许可。prediction_metrics_recomputed为误差重算，model_execution_verified/uncertainty_calibrated仍false；准备只声明模型输出身份，文件摘要不证明实际训练或发行者。原来源须保留，跨源观察不是原子事务，无科学/生产晋升。原通用入口保持。
+
+
+## 已完成收集直接更新数据集并验证下一轮 / TASK-0386
+
+原ml-data服务新增 `ml_data_prepare_collected_label_update` 与 `ml_data_materialize_collected_label_update`。准备请求提供显式项目、原冻结base_snapshot、新dataset_id/destination、queue_database_path与round/campaign/graph、完整collected_reactions，以及两个精确按反应request_id配置的映射：reaction_task_bindings选择参与该反应的完成任务，label_splits明确新标签分区。无需手工复制标签行或计算标签摘要。
+
+准备阶段先准入全部路径，重新解析原收集回执并派生标签，使用原ML实现准备CSV/冻结/分组更新，再由原campaign门验证完成任务、run、产物、候选身份和固定输入；返回标明尚未物化的完整准备和摘要，不创建目标CSV。保存返回的replay_request，直接交发布入口：它重验全部来源与完整准备后复用原独占发布，再走原收集反馈检查实际CSV和下一轮计划。返回的feedback_request、plan/plan_sha256可直接交现有下一轮准备入口。
+
+相同请求可复用完整文件或从发布中断恢复，不覆盖同路径不同内容。发布后队列或来源变化可能留下已验证CSV但反馈失败，dataset_materialized=true与feedback_verified=false明确保留这段事实；未知写入状态为null，错误带副作用可能性和重放请求。此流程非跨源事务，不删除现场或修改队列；显式收敛/结构审查仍必需，不生成自动通过，不执行训练、runner、远端或科学/生产晋升。原通用标签更新和反馈入口保持。
+
+
+## 已发布状态连接完成结果的收集准备 / TASK-0385
+
+新增只读日常入口 `ml-train.ml_train_prepare_published_state_collection`。提供项目内 `candidate-state-inputs.json` 的路径和实际摘要、显式收集来源 `source`、四输入产物ID映射 `input_file_artifact_ids`；不要手填input_binding，工具仅从原固定队列回执派生。原完整历史入队承诺和整组当前规格、原排名/数据/模型文件、显式准备及已发布输入/有序POTCAR来源和两个清单均重新核对。所选任务必须已完成，run与七产物覆盖一致；父任务后续进度不会改写历史承诺。
+
+返回可直接交原VASP收集流程的source、审查上下文与固定source摘要的replay_request。仍需调用方显式提供收敛和结构审查，随后由原bind_state读取实际输出；本入口不生成通过审查、不解析能量、不修复或补写文件/队列。发布证据加入原输入绑定，必须被审查引用，沿能量回执、标签/冻结数据集和下一轮反馈保留；未选新增证据时旧完整JSON/摘要保持。
+
+所有路径限定本地显式项目，清单最大32MiB；源文件/清单/队列规格或完成事实变化即拒绝。此连接只做工程完整性核对，非来源/队列/审查发行者认证、实际执行/赝势资格或科学/生产资格；跨源观察非原子，保留原来源以恢复。不授予执行权、不领取派发，不执行模型/训练/runner/远端。
+
+
+## 已入队状态任务的固定输入发布 / TASK-0384
+
+新增日常入口 `ml-train.ml_train_publish_vasp_state`。请求提供 `project_root`、`admission_request`（原 `ml_train_enqueue_vasp_states` 完整重放请求，省略内层project_root）、选定 `task_id`、其完整spec摘要 `task_spec_sha256`、显式项目子目录 `workdir` 和有序 `potcar_component_paths`。不接受另传输入回执或跳过来源核对；会重建原计划、核对整组实际入队规格，并仅发布选定未派发状态任务内固定的输入。原入队许可不扩大为执行权，本入口不改变队列。
+
+复用 `vasp_input_publish_daily` 的原字节、来源/目标路径与赝势组件/组合摘要检查和独占发布，另保存 `candidate-state-inputs.json`，绑定完整队列规格、原入队重放来源和日常发布请求。已知对应清单冲突在输入写入前拒绝，同目录不能混用另一状态；相同文件复用，冲突永不覆盖。返回 `binding_sha256` 与固定摘要的 `replay_request`；保留原来源可在新源码进程恢复部分发布。对应清单保存后再次读回所有实际文件和队列，全部核对通过才报告 `queue_binding_verified=true`。
+
+多文件和跨来源观察不具备事务性；错误可留下部分或全部文件，结果保留write_attempted/side_effects_may_have_occurred和重放请求，不能把文件存在视作完整成功。任务已领取、派发、终止或来源变化会拒绝并保留现场。仅本地日常输入发布，无队列状态修改、执行授权/runner、模型训练、真实计算或科学/生产资格；controlled前置拒绝。下一步仍需独立执行授权与运行器连接。
+
+## 固定逐状态计划保存到本地队列 / TASK-0383
+
+新增日常入口 `ml-train.ml_train_enqueue_vasp_states`。请求提供唯一外层 `project_root`，以及 `plan_request`：直接使用 `ml_train_plan_vasp_states` 返回的完整 `replay_request`，省略其中project_root。必须保留expected_plan、expected_plan_sha256、原准备固定摘要、显式状态分配及整组预算；工具会重读全部原排名/数据/输入/父队列并重建完整计划。目标是原准备中已明确的同一项目队列，不能注入单独task specs、票据或跳过授权。
+
+状态任务保持原core规格、完整输入/候选来源、稳定ID、原前置依赖及预算；本次仅将authorization_ref替换为自动生成的本地queue.enqueue-only许可，追加operation_id追溯，原完整计划保存于intent。授权绑定显式整组budget及totals，原core还会逐项检查；父引用和新许可均不授权领取/派发或执行。必须配置仓库外 `CHEM_COMPUTE_EVIDENCE_ROOT`，原项目证据分区内先保存不可覆盖intent及每次授权记录，再修改队列。
+
+全组已知任务冲突在写入前拒绝；逐项写入使用原SQLite事务及唯一键，同请求竞争可重读复用。失败可能留下部分任务和证据：结果保留persistence_attempted、queue_write_attempted、side_effects_may_have_occurred、observed_task_ids和replay_request，admission_complete仍为false。保留原请求和来源后重试会只补缺项，不重置既存任务进度或覆盖冲突；新源码进程同样可以恢复。只有完整组读回且每份spec相等才返回admission_complete=true、完整tasks/tasks_sha256及outcome记录。
+
+这不是整组或跨来源事务；原来源变化、既存spec冲突或证据路径冲突后停止并保留现场。无文件物化、queue领取、模型/训练/运行器/远端、科学或生产资格。controlled在请求处理前拒绝，原单候选入队入口不变。下一步仍需把已入队状态的固定输入连接到发布与独立执行授权。
+
+## 逐状态固定输入回接完成结果 / TASK-0382
+
+`ml-train.ml_train_plan_collected_next_round` 现在识别逐状态计划生成的任务：每份收集来源必须带原 `input_binding`，已重验完整回执摘要须精确等于任务payload固定的 `prepared_input.receipt_sha256`，后者完整内容自身摘要也须相等。原七产物task/run/范围覆盖校验仍执行；state_ref、structure_identity_ref和父/state派生task ID须相符，准备来源/证据须完整。
+
+同一反应的全部状态必须属于同一个候选准备计划，保留一致的父任务、准备摘要及候选/提案/分数/不确定性/完整预测来源；不把旧未准备任务混入，不允许同一准备结构再造多个状态。原无收集入口 `ml_train_plan_next_round` 不接受新逐状态任务。移除task_kind但保留专属字段、派生ID或计划证据也会拒绝，避免意外回退旧路径。
+
+新返回计划的result_bindings增加 `prepared_state_task_bindings`，记录逐状态对应输入和已观察任务规格摘要；原 `ml_train_prepare_collected_next_round` 会重新核对全部来源和队列，并精确比较保存计划，修改对应证据后重算计划摘要不能绕过。旧四/七文件任务及原通用反馈结果JSON/摘要保持。
+
+只读工程反馈不会入队、领取、派发、训练或执行VASP；相同内容不认证实际执行使用、计划/队列/审核发行者、方法/参考态或科学资格。真实逐状态入队授权/运行器连接、跨源原子快照和科学/生产闭环仍开放。
+
+## 已准备候选的逐状态任务计划 / TASK-0381
+
+日常只读入口 `ml-train.ml_train_plan_vasp_states` 接收唯一外层 `project_root`；内层 `preparation_request` 使用 `ml_train_prepare_vasp_candidate` 返回的完整 `replay_request`，省略其中project_root，必须保留固定expected_preparation_sha256。入口重新核对排名原文件、当前父任务和全部逐结构输入，再由campaign生成原core队列任务规格。
+
+`state_assignments` 以显式state_ref为键，每项包含 `structure_identity_ref` 和 `resource_hints`；必须恰好覆盖准备中的每个结构一次，不从名称推断反应角色或自动合并等价结构。目前每结构仅一个显式状态。每状态资源和独立显式 `resource_budget` 均要求max_cpus/max_nodes/max_gpus/max_walltime_minutes/max_storage_gb。总预算按字段对所有状态合计，上限不是给每状态重复使用；CPU/node/GPU合计采用保守并发资源范围，walltime合计覆盖顺序运行，不表示调度器已强制限制资源或并发。
+
+返回 `plan`、`plan_sha256` 和完整 `replay_request`。计划中task_specs沿用QueueTaskSpec，保留候选/模型/数据来源、每状态完整prepared_input和摘要及父前置依赖，不要求候选提案先完成；task ID由父任务和显式state_ref稳定派生，计划ID另绑定固定准备和完整分配/预算。保存JSON及独立摘要后，直接重放会重新读取原来源、精确比较完整expected_plan及expected_plan_sha256；篡改后只重算哈希也不能替代重派生。编译完成不自动保存计划。
+
+这是任务编译，不会新增/领取队列任务、物化文件、派发、运行模型或训练。原父许可引用仅用于追溯，尤其原候选仅入队许可不等于子状态执行许可；后续入队/派发仍须独立解析操作授权，处理既存身份冲突及时间。生成规格到真实派发、计划输入与收集来源的任务级连接、真实科学及生产资格仍待完成；无跨源原子快照。controlled拒绝此日常入口，原准备/受控工具保持。
+
+## 收集能量核对已准备输入 / TASK-0380
+
+原电化学收集请求可显式添加 `input_binding`（版本 `chem_compute_vasp.collected_input_binding.v1`），包含 `receipt`、独立保留的 `receipt_sha256` 和 `file_artifact_ids`。回执直接来自日常输入准备/发布，输入映射恰好为POSCAR/INCAR/KPOINTS/POTCAR；POSCAR必须沿用原四文件收集映射中的同一artifact ID，其余三项需加入原artifact_bundle，全部声明为同run的rendered_input并带真实收集摘要和大小。来源结构ID、方法profile ID、原子数须匹配保存回执，profile完整版本仍保存在回执中。
+
+source_context在不读取文件字节的前提下校验完整内容上下文，原审核须引用新的context、全部七产物和 `vasp.daily-input-receipt.<receipt_sha256>`；此工具不自动签发通过审核。bind/restore/derive_label会重新推导固定日常回执，比较输入artifact描述与准备内容，并重验收集文件：POSCAR使用原解析同次缓冲区摘要，其余三项有界读取（每项最多128 MiB），不暴露POTCAR字节。所有新增本地路径沿原project边界在领域读取前检查。
+
+原收集反馈/下一轮准备自然重验该绑定，并要求各完成任务覆盖全部七个原产物；旧四文件来源不自动获得输入认证。未选择input_binding时原JSON/审核摘要/回执保持。各文件分次读回，不提供跨文件原子快照。该检查证明收集字节与准备内容一致，不能证明VASP实际使用了这些文件，不认证来源/许可/参考态或科学适用性；无执行、写入、派发或资格晋升。
+
+## 日常回执发布到本地输入 / TASK-0379
+
+原VASP服务新增 `vasp_input_publish_daily`。输入为显式 `project_root`、项目子目录 `workdir`、日常 `receipt` 与独立保留的 `receipt_sha256`、按原policy顺序排列的 `potcar_component_paths`；可直接使用候选准备输出中某一结构的 `render_receipt`/`receipt_sha256`，将前者作为 `receipt`。路径必须为项目内绝对路径，拒绝父级段/链接/源缺失，源和全部输出路径在读取赝势字节前检查。
+
+工具重新推导固定回执、检查当前模式，将原POSCAR/INCAR/KPOINTS/POTCAR.manifest.json字节直接发布，不重新调用任务族默认参数。赝势各组件摘要、有序组合摘要和总字节数必须与回执相符，最大128 MiB，响应/清单不包含赝势字节。清单 `daily-input-publication.json` 保存完整日常回执、源路径、五输入的摘要/大小与范围；先独占发布清单，再发布输入，同内容复用，已知冲突先拒绝。返回 `manifest_sha256` 和 `replay_request`，重放会复核原来源及固定清单摘要，可恢复完整或部分发布；也可从保存清单取同名请求字段，并使用独立保留的清单摘要重放。
+
+本入口仅assist/reproducible，本地显式准备调用不要求研究决策包；controlled拒绝。写尝试后的失败可能留下文件，结果保留 `write_attempted`/`side_effects_may_have_occurred`，不宣称回滚；原来源应保留，未知临时文件不删除。它不领取/修改候选队列、不授予执行权限，不认证赝势许可/来源真实性/方法或几何科学适用性，不提供多文件/断电事务、恶意并发路径隔离或远端/真实计算。逐状态执行子任务及派发连接仍开放。
+
+## 已入队排名候选的逐结构输入准备（TASK-0378）
+
+`ml-train.ml_train_prepare_vasp_candidate` 把已保存候选排名与现有本地队列连接到日常内存渲染。请求提供 `project_root`、`queue_database_path`、`task_id`、当前完整队列记录的 `task_sha256`、已保存排名的 `snapshot` / `snapshot_sha256`，以及 `structure_requests`。后者按候选显式身份角色中的每个结构ID映射一份日常渲染请求，必须恰好覆盖全部结构；每份省略 `execution_mode`，其余字段与 `vasp_input_render_daily` 相同，所有几何/方法/参数/固定标志都显式提供。不能用候选编号代替结构身份，不从引用猜几何或电子态。
+
+入口先检查项目内队列及sidecar路径，复用原排名恢复器检查全部CSV/模型/预测路径并重验原文件，再读取一次当前队列记录。记录须匹配固定摘要、未派发/运行/完成且未被领取；复用campaign提案绑定在内存重建预期spec，与实际队列比较。仅接受已有预测文件导入且声明标签身份角色的排名，不接受仅供给分数的预览绕过结构绑定。
+
+返回 `preparation`、`preparation_sha256` 和可原样重放的 `replay_request`。准备结果包括反应/候选/提案、完整预测来源，以及各结构的原日常渲染回执/摘要；每份自动追加队列任务、候选、排名及队列固定摘要等来源引用。重放请求包含 `expected_preparation_sha256`，每次恢复均重查原文件和当前队列，结构、方法、来源或队列变化后不能复用旧准备摘要。
+
+这是assist/reproducible的只读工程准备：无输入文件物化、队列写入/领取、模型加载/训练、runner或远端执行。WAL读取可能协调sidecar；不改变队列记录。结构和方法仍由调用者声明，身份/摘要不认证来源真实性、几何等价或科学适用性，不晋升不确定性校准/科学或生产资格。当前一个候选队列任务下的多状态输入尚未展开为逐状态执行子任务，文件物化及派发连接仍开放。
+
+## 显式结构的日常内存渲染与恢复（TASK-0377）
+
+`vasp.vasp_input_render_daily` 在 `assist` / `reproducible` 接收 `arguments.request`，由路由注入模式；内层请求省略 `execution_mode`。必须显式提供 `render_id`、`source_refs`、`canonical_structure`、`coordinate_set`、三行 `lattice_vectors_angstrom`、`coordinate_mode`、逐原子 `selective_dynamics_flags`、`method_profile`、非空 `incar_tags`、`kpoints`、`potcar_policy`、完整 `potcar_content_sha256` 和 `potcar_byte_length`。结构/坐标ID、标签/数量、周期性、单位、元素分组/赝势顺序必须一致；拒绝非法数值、缺字段及INCAR换行/分隔符注入。不自动重排原子、变更固定标志或推断科学参数；电荷/自旋/方法摘要仅作追溯，INCAR的实际电子态设置仍由调用者明确提供。
+
+返回 `render_receipt` 和 `receipt_sha256`。回执保存完整显式请求、请求摘要及原生成规则的 POSCAR、INCAR、KPOINTS、POTCAR.manifest.json；不包含POTCAR字节或受控决策manifest。调用者可在其已授权存储中保留回执，并将摘要独立固定。`vasp.vasp_input_restore_daily` 接收 `arguments.receipt` / `arguments.receipt_sha256`，重新验证请求、重渲染文件和比对摘要；恢复必须沿原日常模式，不能以重读复标另一个模式。只改文件及自身哈希、重复/缺文件、来源/参数漂移或一致性替换成另一份回执，均无法通过原固定摘要。
+
+两个入口均只在内存工作，无项目路径、文件读写、执行许可、批准或科学资格；controlled拒绝此入口，继续使用原受控渲染。来源引用和摘要只约束调用者提供内容，不认证来源真实性、方法适用性或实际赝势。当前尚未自动解析队列候选引用到几何，也未连接此回执到输入物化/队列派发；原日常文件工具的安全重试路径独立保留。
+
+## 日常 VASP 输入的安全重试（TASK-0376）
+
+原工具 `vasp.vasp_input_bundle_compile` 在 `write=true` 时保留项目范围检查，并先比较全部计划输入。已有普通文件只有字节完全相同时才复用；内容冲突或链接/目录会拒绝，已有文件不截断。首次生成仍用原任务族/参数，新增文件由core独占发布。预览保持只读。
+
+响应 `publication` 列出本次 `written_files` 和 `reused_files`，`multi_file_atomic=false`；原 `files[*].written` 区分真正新建，`reused` 标记复用。重试须保留原请求和来源，明确源丢失或变化不静默使用旧目标；写后核验发布目录的结构/势文件，POTCAR内容不进入新响应。中断可能留下完整输入，用同请求可继续；工具不删除已有结果或陌生暂存文件。
+
+此处只有单文件完整可见保证，无多文件/断电事务或任意外部修改隔离；发布后执行仍须原输入/授权检查。准备成功不授予计算执行、最终输入批准或科学资格，不自动消费/派发候选队列。
+
+## 将已验证反馈计划用于下一轮输入（TASK-0369）
+
+只读入口 `ml-train.ml_train_prepare_collected_next_round` 接收：
+
+- 唯一外层 `project_root`；`feedback_request` 为 TASK-0368 的完整参数，省略其 `project_root`。
+- 保存的 `plan` 和 `plan_sha256`，必须与重新核验收集文件、标签和队列后派生的计划精确一致。
+- 原 ML 输入准备规格 `input_request`，省略 `dataset_snapshot` 和 `decision_context`；入口自动绑定计划的更新快照。可省略模式以继承当前日常路由，显式模式必须相同。
+- `training_spec` 包含 request_id/model_family/training_profile_ref/metrics、显式 resource_profile/stop_conditions/model_output_contract，以及可选 metric_directions/benchmark_metric_targets/source_refs；不接收 input_preview、metric_results 或 prediction_evaluation。
+
+入口复用冻结数据/分组/特征/目标及原训练预算、停止条件和输出契约检查。
+预算按更新后的 train/validation 行数检查，旧预算可能不足。返回
+`training_preparation`，包含自动生成的完整 `input_preview`；两者的 `source_refs`
+均保留已核验计划编号。准备阶段不生成观测指标或评价证据。
+
+`preparation_sha256` 绑定完整计划、当次队列观察和准备内容。保存返回的
+`replay_request`，可在后续源码进程调用同一工具：它会重新读取原文件/队列，并核对
+附带的 `expected_preparation_sha256`，拒绝来源、预算或配置漂移。调用方负责保存
+JSON；入口不写文件。准备对象可在产生实际指标后进入原评估请求，仍需独立核验
+实际预测/评估来源。已有独立输入及旧反馈接口不变。
+
+本项只准备输入，不执行训练、推理、派发或科学资格判定，不提供跨资源原子快照，
+也不认证来源发行者。当前源码验收不表示已安装 MCP 副本已更新。
+
+## 从多状态收集文件准备下一轮（TASK-0368）
+
+使用 `ml-train.ml_train_plan_collected_next_round`，提供原反馈参数以及
+`collected_reactions` 数组。每项包含完整反应 `request` 和各状态完整
+`energy_receipts`。`label_task_bindings` 仍连接候选任务与新增标签输入摘要；
+该候选任务必须是该反应的状态来源之一。其他状态可来自同 campaign/graph
+中已完成的 VASP 任务，多个新增标签可以复用同一个完成状态。
+
+入口先检查所有项目内 CSV、队列/辅助文件和每个状态的四份原文件路径，
+再重解析来源、重算标签并比较新增 CSV 的完整标签摘要。随后在一次既有队列观察中，
+逐状态核对任务完成、运行编号和 OUTCAR/vasprun.xml/CONTCAR/POSCAR 的原产物引用。
+派生能量编号无需伪装成队列已收集的原产物；缺原产物、错任务/运行或自洽改写目标
+都会拒绝。最多 1000 个去重任务，收集与审核上下文仍必须显式提供。
+
+返回计划附逐状态来源记录和稳定摘要，只列出下一轮准备动作。原
+`ml_train_plan_next_round` 保留原接口。此入口不写标签、不训练或派发，不认证
+收集/审核发行者，也不提供跨资源原子快照、跨 campaign 参考状态或科学资格。
+原文件和完整请求/回执需保留，才能在后续源码进程重新验证和恢复。
+
+## 候选结果接回电化学标签（TASK-0367）
+
+独立候选编号要进入 `ml_train_plan_next_round`，需在候选导入请求及预测
+JSON 中预先包含相同的 `label_identity_spec`，并将这些列列入 `identity_columns`：
+
+```json
+{
+  "contract_version": "chem_compute_ml.candidate_label_identity.v1",
+  "reaction_column": "reaction_ref",
+  "structure_columns": ["reactant_structure_ref", "product_structure_ref"]
+}
+```
+
+每列是一个标量身份；结构列声明标签所含的完整结构集合。导入不猜列名或别名，
+规格随完整回执、排序来源及既有队列恢复。完成反馈会重验数据与标签，再核对任务、
+反应和完整结构集合及原分数/标准差；缺映射的导入绑定即使候选编号碰巧同名也拒绝。
+通用候选导入可省略映射，但不能进入这个新反馈路径；旧无导入绑定反馈继续原规则。
+
+成功计划附 `candidate_label_identity` 匹配记录，并继续只返回下一轮准备动作。
+反馈读取保存的队列绑定，不重新读取历史候选文件；文件恢复核验仍由原导入/排名
+恢复负责。这些检查不认证模型、收集发行者、结构等价或科学资格，也不启动训练或派发。
+
+## 原产物的本地文件引用 / TASK-0404
+
+现有逐行评估、候选导入、排序与排名恢复工具，现在接受项目内普通绝对路径，
+以及原产物存储返回的本地 `file:` URI。附带这些引用的原入队、轮次评估和队列
+检查仍复用同一检查路径；这不增加模型加载或执行权限。工具使用核心解析器取得
+与领域读取完全相同的路径，再检查项目范围、父段、文件存在及各级符号链接，
+通过后才构造会读文件的领域请求。原引用和产物摘要保持，不作字符串重写。
+
+本地 URI 允许空主机或 `localhost`，支持百分号编码和空格；拒绝远程主机、
+凭据、端口、查询、片段、控制字符、跨项目路径及符号链接。CSV 的
+`source_path` 仍必须是项目内普通绝对路径。文件名中的 `%`、`#`、`?` 等需
+正确编码；TASK-0405已修复原本地存储的新产物/清单引用生成，使用标准库编码。
+旧清单保持原对象引用和摘要，原存储按预期哈希可重读/幂等重试；未自动迁移其
+可能有歧义的旧引用，也不承诺这些旧引用可直接交给通用URI消费者。
+重读仍需保留原来源文件；路径检查不提供并发文件替换防护或跨源原子快照。
+
+验收只使用假模型、合成文件、仓库外临时原存储和本地 SQLite。新源码进程能
+恢复排名；入队仅获得原 `queue.enqueue` 权限，不派发 runner，不认证训练、
+预测、不确定性校准或科学资格。工程证据见 `TEST-1005` 和任务外部收据。
+
+## Transferred candidate prediction import (TASK-0366)
+
+`ml-train.ml_train_import_candidate_predictions` accepts `project_root` and a
+full `MlCandidatePredictionRequest`. It rechecks the original validation
+evaluation/model and imports an entire unlabeled candidate CSV pool together with
+its transferred prediction/score/standard-deviation JSON. Every prediction must
+match the candidate's complete original CSV-row hash. Explicit identity columns,
+feature recipe, profiles, units, file hashes and budgets bind the import.
+
+The tool returns `receipt` and a derived `benchmark_payload`. Supply these as
+`candidate_predictions` and `benchmark_payload` in the existing ranking request,
+alongside the corresponding `evaluation_request`. Ranking refuses substituted
+scores. Its saved snapshot rechecks all attached files on recovery; queue proposals
+retain each candidate's input identity and source binding through the existing
+campaign interface. Every new/embedded source path is checked before domain reads.
+The source tool uses `prediction_origin=imported_prediction_file`; inference,
+acquisition computation, units and uncertainty calibration remain unverified.
+No model is loaded and no installed MCP copy is changed.
+
+## Transferred prediction evaluation (TASK-0365)
+
+`ml-train.ml_train_evaluate_predictions` is a read-only daily tool accepting
+`project_root` and a full `MlPredictionEvaluationRequest`. Its frozen CSV
+`source_path` must be a plain absolute project-local file path. Both artifact
+`uri` values also accept project-local file URIs under the TASK-0404 checks above.
+It rechecks the snapshot/groups and opaque model/prediction hashes, joins every
+selected validation/test row by its full canonical CSV-row SHA-256, then computes
+explicit single-target unweighted `mae`/`rmse`. It never loads a model or runs
+training/inference. The JSON contract, budgets and producer limitations are
+documented in `docs/execution/INTERFACE_REGISTRY.md` under TASK-0365.
+
+The returned `receipt` can be saved by the caller. A validation receipt may be
+attached as `prediction_evaluation` to the existing evaluation-preview request;
+its `metric_results` must match exactly. Preview/ranking/recovery then recheck all
+attached sources after project path admission. The result marks
+`metric_origin=recomputed_supplied_predictions`; no model execution or scientific
+qualification is implied. Without an attached receipt, existing caller-supplied
+preview metrics and historical ranking replay keep their original behavior.
+No installed MCP copy is updated by this source change.
+
+### 显式逐行预测区间（TASK-0372）
+
+同一只读入口可显式提供 `interval_spec`，包含 `nominal_coverage`（严格在0与1之间）、
+`max_absolute_coverage_error`（0到1）、`method_profile_ref`、
+`uncertainty_profile_ref`、`target_unit` 和非空、不重复的 `source_refs`。
+预测文件此时必须声明 `chem_compute_ml.row_predictions.v2`，携带完全相同的
+`interval_spec`，并为原每行预测增加有限数值 `lower_bound`、`upper_bound`。
+上下界必须有序；不要求点预测位于区间内。未选择时原v1文件与回执形状、哈希不变。
+
+入口沿用完整冻结分区、分组、行哈希、文件哈希与资源上限检查；真实标签只读取冻结
+CSV，不接受文件自报标签。闭区间包含真实标签的行数除以完整留出行数，得到边际
+覆盖率，同时报告平均/最大区间宽度；绝对覆盖误差按显式容差比较，不隐藏容差。
+回执版本为 `chem_compute_ml.prediction_evaluation.v2`，新增 `interval_coverage`；
+响应另给 `interval_calibration_evidence`，可供已有回归校准证据接口消费。
+恢复、预览和排序继续重读原文件、重算全部内容，拒绝漂移；test分区不能替换
+validation预览。方法规则见 `docs/method_profiles/ml_holdout_interval_coverage_v1.yaml`。
+
+这些统计只核对供给区间与冻结标签，不执行校准拟合或模型，不认证单位、生产者、
+方法执行、条件覆盖率或统计充分性。候选不确定性仍未校准，不触发训练或下一轮派发。
+
 ## Design
 
 Project-owned MCP servers live under `tools/mcp/` so they can be versioned with the repository and copied into each user's Codex MCP directory during setup. The stdio protocol layer uses the official Python `mcp` SDK; Chem Compute code owns only the tool business handlers, wrappers, and installer.
@@ -28,6 +331,302 @@ Implemented servers:
 - `chem-method-advisor-mcp`: Gaussian method/route/basis/resource evidence advisor; it does not own final MethodDecision.
 
 These MCP servers are developer tools. They do not own product state, evidence promotion, authorization, or scientific conclusions.
+
+## 日常 VASP 收集结果复核与电化学标签
+
+通过 `chem_compute_list_tools` 指定 `server="vasp"`，发现四个
+`vasp_electrochemistry_*` 工具及其完整嵌套 schema；通过
+`chem_compute_call_tool` 指定同一 server、tool 和 arguments 调用。
+四项只支持 `assist` / `reproducible`，均须显式绝对 `project_root`，
+不要求科研决策包；`controlled` 和标签请求中的非空 `decision_context` 拒绝。
+
+| 工具 | arguments 中除 project_root 外的字段 | 返回与用途 |
+|---|---|---|
+| `vasp_electrochemistry_source_context` | `source: VaspCollectedEnergySource` | 完整声明来源和 `review_context_ref`；只查路径、文件存在及声明合同，不读文件字节、不生成通过审核 |
+| `vasp_electrochemistry_bind_state` | `request: VaspCollectedEnergyRequest` | 重解析并返回完整 `receipt` 与 `receipt_sha256` |
+| `vasp_electrochemistry_restore_state` | `receipt: VaspCollectedEnergyReceipt` | 重读原文件并重派生全部回执，拒绝来源和派生内容漂移 |
+| `vasp_electrochemistry_derive_label` | `request: ElectrochemicalReactionRequest`、`energy_receipts` | 逐回执重验，要求精确状态覆盖、同一能量种类，返回 `label`、`dataset_row` 与 `energy_binding_refs` |
+
+来源声明须提供 task/run/state、原产物清单、四个固定文件到产物 ID 的映射、
+原子数、明确能量种类、结构/方法/参考态及校正。两个独立的收敛/结构审核须
+通过、无 blocker，且引用完整来源内容摘要；取得摘要本身不表示已通过审核。
+自由能、零展宽外推能、无熵能分开选择，不在缺值时互补。
+
+全部嵌套来源目录及 `OUTCAR`、`vasprun.xml`、`CONTCAR`、`POSCAR`
+在任何领域读取前统一检查。目录和文件须现存、位于显式外部项目内，无 `..`、
+符号链接或 reparse 路径；URI 仅作为来源记录，不会据此抓取远端内容。
+保存完整回执 JSON 可在新源码进程恢复，但原文件必须仍可访问；工具不保存
+回执或搬运文件，也不宣称路径检查可以对抗恶意并发目录替换。
+
+响应版本为 `chem.compute.vasp.electrochemistry-operation.v1`，只读级别
+`P0`，固定不训练、不派发。`readback_attempted` 表示进入领域调用；进入后
+失败的 `readback_performed=null` 保留可能部分读取的未知状态，成功为 true，
+调用前拒绝或来源摘要工具为 false。
+
+标签行可交给下节既有 ML 冻结接口；标签增量使用已有准备/显式计划哈希物化
+接口，再由完成队列反馈生成下一轮准备计划。这里不写数据集、不自动入队或
+执行下一轮。调用方清单/审核者权威、实际执行方法、参考态和校正的科学资格
+仍未认证。TASK-0363 在当前源码的 SSH/Slurm runner 中补齐了实际大小清单，
+可保持严格大小校验；以下协议只完成本地合成验收，真实远端兼容仍未验证。
+验收仅使用当前源码协议进程和合成文件；已安装 MCP 未同步。
+
+收集使用固定的 Python 标准库脚本，命令首项为 `python3`，文件名和总字节
+预算以独立参数传入；传输配置须允许该命令，有效计算授权也须覆盖完整命令。
+旧配置仍可构造并用于其他已授权操作，但仅有 `sha256sum` 权限时收集会拒绝，
+不会自动扩权或修改票据。远端须具备 Python 3 和脚本使用的 POSIX 文件接口；
+缺失或不支持时会明确失败。本改动不更改提交前暂存校验的 `sha256sum` 协议。
+
+新清单版本为 `chem.compute.remote-artifact-manifest.v1`，每项包含
+`filename`、`sha256`、`byte_size`，必须精确覆盖声明文件。每个普通文件从
+同一文件描述符无缓冲分块读取，同时计算哈希和实际大小；读取前后核对文件
+身份、大小和修改元信息。拒绝链接、目录、FIFO、变化及累计超预算；预算使用
+已有 `CollectionPackage.max_transfer_bytes`，为发现增长最多额外读取一个字节。
+全部成功后才返回清单，清单非法或缺项不返回部分产物。空日志可真实为零，
+VASP 标签所需四文件继续按原规则要求非空。保留原产物 ID、角色和 run 来源；
+此处只读清单，不传输文件、不新增存储写入、不证明来源或审核者权威，也不
+提供多文件原子快照或防御恶意并发目录替换的保证。
+
+## 已转存 MLIP 弛豫结果的日常只读导入
+
+既有 `vasp_modeling_import_remote_mlip_relaxation` 的 `output_path`
+表示已经转存到本地的结果输入文件。路由保留这个路径，不要求它尚不存在，
+也不把它改为输出暂存路径；这项固定工具规则不依赖调用方字段或只读注解，
+其他写入工具继续执行防覆盖和完整暂存发布保护。
+
+请求可显式提供 `project_root`，也可使用本项目进程的
+`CHEM_COMPUTE_PROJECT_ROOT`。`allowed_local_root` 须为项目内现存绝对目录，
+`input_path` / `output_path` 均须为该目录内现存普通文件，允许相对此目录的
+文件名；目录和路径不得含 `..`、符号链接或 reparse。两个路径在任何结构
+读取前全部检查，且输入和结果路径须不同。声明结构的内容哈希会用已有规范
+构造函数复算核对，随后沿用原结构/模型/原子数与文件回读校验。
+
+该入口只导入合成验收或另行已转存的文件，不连接摘要中的远端路径，不调用
+模型、运行器或 VASP，也不写入或保存结果文件。原文件字节及修改时间保留。
+普通模式无需科研决策包，controlled 保留既有权限要求；模型摘要、权重来源
+和科学收敛仍为外部声明，结果上限为工程验证，不等于真实训练或科学资格。
+
+## 日常 ML 数据集冻结与复核
+
+通过 `chem_compute_list_tools` 指定 `server="ml-data"`，可发现
+`ml_data_freeze_dataset` 和 `ml_data_validate_snapshot` 的完整请求契约。
+两者读取显式项目中的本地 CSV，普通 `assist` / `reproducible` 模式
+不要求科研决策包，不执行训练，也不写文件。
+
+通过 `chem_compute_call_tool` 指定相同 server 和相应 tool。冻结的
+`arguments` 包含绝对 `project_root` 及 `request: DatasetFreezeRequest`：
+提供 `dataset_id`、绝对 `source_path`、`source_refs`、显式 `split_strategy`
+和 `feature_recipe`；结构/反应分组放在 `split_strategy.group_columns`，
+每列分别禁止跨训练/验证/测试分区。电化学目标还须提供显式
+`electrochemical_policy` 和版本化标签导出列，沿用状态/结构/参考态/来源/
+证据与内容哈希校验。
+
+电化学数据若需按各个结构隔离，应显式设置
+`group_columns=["reaction_edge_ref", "structure_identity_refs"]`。
+结构引用列使用已通过标签来源校验的每个成员分组；两条反应只要共享任意
+结构，就必须留在同一分区。列表顺序、JSON 空白或其他成员不同不能绕过。
+同一分区内允许多条反应共享结构；不会自动重分区、增加分组列或推断相似
+结构。只选反应列表示仅按反应隔离，不能据此宣称结构隔离。
+
+选用上述结构列的新快照还记录版本化检查
+`electrochemical_structure_members_not_cross_split.v1`。以前按整段文本检查的
+快照须显式重新冻结；复核不静默升级旧记录，训练评估预览和标签增量沿用
+同一重验路径。普通非电化学数据的同名列继续按显式标量 ID 解释，不自动
+解析任意 JSON 形状。检查只覆盖调用方提供的结构引用，无法识别用不同 ID
+表示的同一结构或未声明的结构族。
+
+成功返回 `snapshot`、完整快照的 `snapshot_sha256` 和实际 `split_spec`。
+调用方可保存返回 JSON；复核时传入原项目范围和 `snapshot`，工具重读
+CSV 并比较完整快照，拒绝内容、分组或来源漂移。原 CSV 必须仍存在；
+文件搬迁需要显式重新冻结。源文件必须在项目内，使用绝对路径，不含
+`..` 或符号链接。工具返回结构化拒绝，不自动修复数据或保存快照，
+不认证原始计算文件真实性或授予科学资格。
+
+源码路由和隔离 stdio 已验收；未同步已安装 MCP。队列反馈入口见下文。
+
+## 日常标签更新准备与恢复写入
+
+同一 `ml-data` server 新增 `ml_data_prepare_label_update` 和
+`ml_data_materialize_label_update`，只支持 assist/reproducible。
+通过通用发现/调用获取完整嵌套 schema，无需科研审批。
+
+准备参数为绝对 `project_root` 与 `request: MlDatasetUpdateRequest`：
+包含完整 `base_snapshot`、经版本化导出得到的 `new_rows`、新 `dataset_id`、
+项目内绝对 `destination` 和新增 `source_refs`。工具先检查全部路径，再复核
+父 CSV、标签来源/参考态/分组，返回完整 `plan` 与 `plan_sha256`。准备不创建
+目录或文件；调用方自行保存完整 JSON 和哈希。一个快照的多个 source ref
+可以指向同一份 CSV。
+
+物化必须传入相同 `project_root`、保存的完整 `plan` 和明确的
+`expected_plan_sha256`。先检查请求和回执中的所有路径、核验计划哈希，再从
+父 CSV 重派生全部内容和预期回执。目标及其父路径拒绝符号链接/reparse、
+相对路径、`..`、项目外路径或目录目标。不存在目标通过 core 完整暂存/独占
+发布产生 CSV（可能创建父目录）；已有普通文件只有逐字节相同且完整回执
+复核通过时才可恢复，不改写。不同内容、部分文件或身份漂移拒绝，不覆盖、
+删除或扫描未知文件。文件系统须支持同目录硬链接，无复制/覆盖降级。
+
+响应为 `chem.compute.ml.label-update-operation.v1`。准备返回计划；成功物化
+返回 `dataset_update`（可直接供下一节反馈工具消费）、原 `plan_sha256` 和
+`publication_status="complete_content_verified"`。`materialization_attempted`
+表示已进入领域物化调用，不能据此判断本次是否新建了文件。因此调用前的拒绝
+或只读准备报告 `side_effects_executed=false`，进入物化后该值为 `null`，
+`side_effect_level="P1_local_write"`；不推测新建/复用次数。
+
+物化错误返回结构化拒绝与 `publication_status="not_verified"`，文件可能已完整
+发布。用原计划/哈希重试会重新核验，不能先删除目标。单文件完整可见性不等于
+跨 CSV/队列事务或断电持久性；路径检查也不宣称对抗恶意并发目录替换。
+工具固定不训练、不收集、不派发下一轮、不认证原始计算产物或科学资格。
+源码新进程已验收，已安装副本未同步。
+
+## 日常 ML 输入与评估预览
+
+通过 `chem_compute_list_tools` 指定 `server="ml-train"`，可发现
+`ml_train_prepare_inputs` 与 `ml_train_evaluation_preview`。经通用
+`chem_compute_call_tool` 调用，参数都为绝对 `project_root` 和完整
+`request` JSON，公开 schema 提供各层字段定义；固定只读，不保存预览。
+
+输入准备消费上一步的 `snapshot`，并提供任务类型、显式方法配置引用及
+SHA-256、目标/特征/分区、benchmark 引用和来源。新请求省略
+`execution_mode` 时沿用路由的 assist/reproducible；显式模式须与路由一致。
+无需科研决策包或单一结构对象，嵌套 `decision_context` 拒绝。
+
+评估预览消费原样返回的 `preview` 作为 `request.input_preview`，同时
+提供模型类型、训练配置、指标、预算、停止条件与输出契约。它重读原 CSV，
+复核冻结内容/分组/配方并检查实际分区行数和预算；路径范围检查发生在
+模型解析读取文件前。预览必须保留原模式，缺模式的旧对象按 controlled
+解释，不自动降级。两项新入口仅支持日常模式，受控域 API 保留原有边界。
+
+响应为 `chem.compute.ml.preview-operation.v1`，返回 `preview` 与其完整
+`preview_sha256`；评估响应标记 `metric_origin="caller_supplied_preview"`。
+这些指标由调用者提供，工具没有拟合、预测或执行模型评估；训练和评估执行
+标志固定为 false，资格上限仍为 fixture_validated_only。它可用于准备和
+恢复下一步的 JSON 输入，不证明已产生模型权重、科学结果或生产可用能力。
+
+## 日常候选排序与历史 JSON 恢复
+
+同一 `ml-train` server 提供 `ml_train_rank_candidates`。参数为绝对
+`project_root`、完整 `evaluation_request` 和排序 `request`。前者使用上节
+评估请求的同一格式，工具先检查路径、重读冻结数据并核对分组与预算，再
+派生评估预览；后者复用 `MlActiveLearningBridgeRequest` 的候选池、评分、
+选择准则、top_k 和来源字段，但不接受自行传入 `training_preview`。
+候选 benchmark 的 metrics 必须与派生评估指标一致，布尔值拒绝。
+
+排序按显式评分字段和既有并列规则生成候选提案，保留数据集内容/完整快照、
+特征配方、模型预览、训练配置/评估身份、来源及不确定性。响应使用
+`chem.compute.ml.ranking-operation.v1`，返回 `snapshot` 和完整
+`snapshot_sha256`；snapshot 复用既有归档的 request/bridge 内容。
+`prediction_origin="caller_supplied_preview"` 明确评分和不确定性来自调用者，
+工具不执行训练、预测、采集函数计算、文件保存或任务入队。
+
+`ml_train_validate_ranking` 接收相同项目范围、原 `snapshot` 与
+`snapshot_sha256`，先校验哈希，再从保存请求重算完整排序并比较提案/来源。
+附带逐行预测评估或候选导入回执时，恢复会先检查包括本地文件 URI 在内的
+全部项目引用，再重读原 CSV、模型和预测文件；原文件移除后恢复失败。
+未附带这些回执的历史调用者预览保留原离线重放行为，返回
+`dataset_revalidated=false`。两种路径都不认证模型执行或评分真实性。
+
+## 收集能量的结构文件一致性（TASK-0375）
+
+已有VASP能量绑定/恢复/派生标签入口，以及ML收集反馈和下一轮准备入口，
+现在都会沿原重解析路径核对输入POSCAR与输出CONTCAR的显式标签组顺序和
+各组原子数。总原子数相同但元素标签、分组顺序或组内数量不同会被阻止；
+文件哈希一致或外部审核为PASS也不能绕过文件内部矛盾。
+
+保持原能量接口和v2回执格式。合法原文件的完整回执与摘要保持不变；
+过去基于矛盾结构生成的回执会在恢复时拒绝。原先仅按总数检查通过，
+不代表现在重新核验也应通过。错误原因会出现在原解析门的blockers中。
+
+比较按官方的两字符标签截断规则进行；保留重复名称的独立组，允许零原子组，
+要求所有计数非负且总数为正。坐标、晶格和坐标模式可以在正常弛豫后变化，
+不以相等作为条件。仍只支持现有显式名称格式，不从缺失名称猜测元素。
+文件标签只是声明，实际元素由POTCAR决定；这项检查不验证赝势、同元素原子
+映射、键合、物理合理性或科学收敛，也不执行计算或授予科学资格。
+
+## 日常候选本地入队与中断恢复（TASK-0374）
+
+同一 `ml-train` server 新增 `ml_train_enqueue_candidate`，经通用
+`chem_compute_call_tool` 在 assist/reproducible 模式明确调用。它完整重验
+原排名请求与当前文件，按保存摘要精确选择一个候选，写入项目本地 SQLite
+队列。原只读排序及历史恢复接口保持原语义。
+
+| 字段 | 内容 |
+|---|---|
+| `project_root` | 既存计算项目的绝对目录，必须在源码仓库外 |
+| `ranking_request` | 原排名工具的完整 `request` 和 `evaluation_request`，不再嵌套 `project_root` |
+| `snapshot_sha256` | 原排名响应的完整快照摘要，重算结果必须一致 |
+| `proposal_id` | 排名提案中明确选择的一个编号 |
+| `queue_database_path` | 项目内绝对 `.sqlite`、`.sqlite3` 或 `.db` 路径，可创建新库或复用已验证队列 |
+| `campaign_id`、`graph_id` | 明确的 campaign 与 graph 身份 |
+| `engine_family` | `vasp`、`gaussian`、`md` 或 `ml`，只绑定待处理任务 |
+| `runner_profile_ref` | 预定执行配置引用，本次不执行或认证该配置 |
+| `resource_hints` | 显式正整数 `max_cpus`、`max_walltime_minutes`；可选非负整数 `max_nodes`、`max_gpus` 和有限非负数 `max_storage_gb` |
+
+运行进程必须设置 `CHEM_COMPUTE_EVIDENCE_ROOT`，指向源码仓库外既存目录；
+工具沿用已有按项目划分的证据路径。请求不接受票据、跳过授权开关或研究决策包。
+明确的本地工具调用自动产生仅含 `queue.enqueue` 的短期内部许可，使用严格
+队列授权检查；它不包含 `queue.dispatch` 或 `runner.dispatch`。持久写入队列前，
+先以不覆盖方式保存完整操作意图、票据、既有授权评估和实现源码摘要；成功后
+保存任务读回结果及其摘要。队列通用 `decision_package_ref` 的引用类型使用
+`operation_request` 指向操作意图，不把它解释为科研决策。
+
+入口在写入前检查数据库及 journal/WAL/SHM 路径，拒绝越界、链接、无效或
+不相关的既存 SQLite；数据库缺失时也拒绝遗留辅助文件。完整文件来源、模型、
+预测、候选身份和排名摘要漂移均拒绝。同候选已入队时，任务身份、预算、
+执行配置和原请求必须一致；冲突记录或证据不覆盖。首次建库的表和版本标记
+在同一事务发布，并发读取仅做短时有限重试。
+
+响应使用 `chem.compute.ml.queue-admission.v1`，返回稳定 `operation_id`、
+完整 `replay_request`、任务及摘要、证据路径和 `queue_record_verified`。
+保存响应中的 `replay_request`，在相同项目/文件/模式下原样重放可恢复同一任务；
+返回前中断时也可重试原请求。每次重放重新检查来源并保存本次评估，不重置任务状态。
+文件证据与队列不是跨资源事务；写入尝试后失败可能留下完整证据或已入队任务，
+响应会保留尝试标志，并以 `side_effects_executed=null` 表示不能断言没有写入。
+检查已有结果并重试，不能据失败响应删除数据库或证据。
+
+入队只是可恢复的本地准备，不代表已有最终引擎输入、持续执行许可或科学资格。
+响应固定 `runner_dispatch_permitted=false`，不运行训练、推理、采集函数或真实
+runner，不认证候选不确定性校准、模型执行、票据发行权威或生产可用性。
+后续执行仍需独立有效操作授权和执行器检查；本项只验收当前源码及合成数据。
+
+## 完成候选反馈与下一轮准备
+
+同一 `ml-train` server 提供只读的 `ml_train_plan_next_round`。通过通用
+`chem_compute_call_tool` 在 assist/reproducible 模式调用，`arguments` 必须
+包含以下字段：
+
+| 字段 | 内容 |
+|---|---|
+| `project_root` | 既存计算项目的绝对目录，不是源仓库 |
+| `queue_database_path` | 项目内既存本地 SQLite 队列绝对路径 |
+| `round_id`、`campaign_id`、`graph_id` | 明确的轮次与原队列 campaign/graph 身份 |
+| `dataset_update` | 已物化增量数据集的完整 `MlDatasetUpdateReceipt` JSON |
+| `label_task_bindings` | 已有任务编号到新增标签 `input_sha256` 的映射，1..1000 项 |
+
+入口先检查父、子快照绑定的全部 CSV 路径和队列库/辅助文件路径，拒绝项目外、
+相对路径、`..`、符号链接与缺失文件，再重新冻结两份 CSV 并比对完整回执。
+多个 source ref 可以指向同一 CSV；每个快照只允许一个实际 CSV 路径。
+从既有数据库的同一只读事务读取任务，复核实际完成状态、run、候选结构/反应、
+收集证据及父数据集/分组/配方来源；请求不能提供队列记录或领域校验器。
+日常模式不要求科研审批，受控流程不在此入口降级。
+
+响应为 `chem.compute.ml.feedback-operation.v1`，包含 `plan`、完整
+`plan_sha256`、队列记录/观察集合哈希与 `dataset_revalidated=true`。相同文件和
+队列事实可在新源码进程重新构建相同结果；当前文件或队列身份漂移会重新检查。
+计划保留数据更新/快照哈希、task/run/candidate/label/evidence 来源和下一步准备动作。
+它不追加 CSV、保存计划、拟合/评估模型或派发下一轮，也不认证原始产物或授予科学资格。
+SQLite 使用 mode=ro/query_only，不初始化数据库；WAL 模式仍可能协调本地辅助文件，
+不能把它解释为活动文件系统完全不可变。只验证了源码/合成 fixture 与 stdio，未同步安装副本。
+新排序成功时则为 true。两入口要求预览模式与当前日常路由一致，不降级
+受控对象。缺不确定性的排序会返回带 blockers 的可重放记录，不生成提案。
+
+JSON 重放与 SQLite 归档使用相同内容校验，不引入第二套存储。所有结果
+仍为工程预览，不证明模型权重、校准、科学资格或生产成熟度。
+
+完成候选反馈的领域接口要求可信应用适配器显式传入
+`dataset_update_validator=validate_ml_dataset_update_receipt`。该 ML 校验器
+重读父、子 CSV 并比较完整快照与标签来源；只比文件/回执哈希不足以生成
+下一轮计划。campaign 继续依据实际 queue completion、run、候选和已收集
+证据生成准备计划；缺校验器或校验器改写回执会拒绝。该 Python 依赖不能
+由 JSON 参数指定，反馈 MCP 入口仍待接入；没有自动训练或派发下一轮。
 
 ## Research entry and continuation
 

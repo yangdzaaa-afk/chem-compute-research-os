@@ -1,0 +1,36 @@
+profile_id: method.ml.random-forest-validation
+version: "1"
+engine_family: ml
+task_type: archived_validation_error_replay
+intended_use: Export archived validation predictions and recompute errors using the original local artifact evaluator.
+owner: chem_compute_ml
+reviewer: Engineering validation only; artifact integrity does not attest model execution.
+software_versions:
+  - chem-compute-ml current-source; tested HEAD and dirty hashes must be recorded
+  - No skops or scikit-learn import required for export or evaluation
+parameters:
+  contract_version: chem_compute_ml.random_forest_validation.v1
+  archive: Original hash-bound read request; original training sources and explicit limits remain required.
+  model: Separate model artifact whose opaque bytes match the archive exactly; application/x-skops, original producer and training run.
+  prediction_format: Original chem_compute_ml.row_predictions.v1 canonical ASCII JSON.
+  model_identity: Actual stored model artifact ID in exported predictions; original planned reference preserved unchanged in the archive.
+  partitions: Complete frozen validation partition only; no test evaluation, resplit or reordering.
+  metrics: Explicit mae or rmse sequence must match original training preparation exactly; no alias or silent metric selection.
+  scoring: Reuse original evaluate_ml_prediction_artifact; single-target unweighted errors, no new metric algorithm.
+  persistence: Callers use the original authorized ArtifactStore to save model and prediction bytes separately; this bridge performs reads only.
+  evaluation_backend: Original local artifact evaluator; one exact store profile across all read requests.
+convergence:
+  required: Revalidate archive sources/group/partition, independent model bytes and receipt binding, exact persisted prediction bytes, then original evaluator source/artifact readback and error recomputation.
+  recovery: Persist original request and receipt JSON; replay all reads and original scoring before accepting the recovered receipt.
+  failure: No automatic retry, write, overwrite, deletion or invented partial success.
+citation_refs:
+  - https://scikit-learn.org/stable/model_persistence.html
+  - https://skops.readthedocs.io/en/stable/persistence.html
+known_limitations:
+  - No model is deserialized, trained or executed. Predictions are recovered from the archive, not produced by fresh inference.
+  - Artifact/run identities are binding declarations, not authenticated execution records or a scientific claim.
+  - No external model registry, candidate inference, serving or uncertainty calibration is added.
+  - Local output persistence uses separate original writes; no multi-object transaction or automatic rollback is implied.
+  - Caller budgets bound accepted bytes and original evaluator reads; archive source reads use the archive's original declared data limits. Port I/O allocation and process memory are not hard bounded by this adapter.
+  - Original CSV and local model/prediction files must remain available; no cross-source atomic snapshot is promised.
+  - Tests use fake estimators, fake serialization, synthetic data and temporary local storage only; no real model or scientific qualification.

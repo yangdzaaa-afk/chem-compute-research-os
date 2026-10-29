@@ -177,7 +177,8 @@ def test_local_structure_candidates_allow_assist_without_decision_context() -> N
     assert payload["candidates"][0]["decision_context"] is None
 
 
-def test_assist_imports_project_confined_remote_mlip_relaxation(tmp_path) -> None:
+def test_assist_imports_project_confined_remote_mlip_relaxation(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("CHEM_COMPUTE_PROJECT_ROOT", str(tmp_path))
     _vasp_module()
     import chem_mcp_server
     from ase.io import write

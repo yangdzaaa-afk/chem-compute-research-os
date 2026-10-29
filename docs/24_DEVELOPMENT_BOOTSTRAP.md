@@ -20,6 +20,17 @@ Use small commits with ledger updates. Do not rewrite shared history unless expl
 
 The project uses uv workspaces and a committed `uv.lock`.
 
+开发者同时是本机用户时，开发环境仍放在源码仓库之外，避免把虚拟环境、缓存或运行状态提交进仓库。当前 macOS 用户的推荐路径是：
+
+- 开发环境：`$HOME/Library/Application Support/ChemCompute/environments/dev-py312/`
+- 程序运行环境：`$HOME/Library/Application Support/ChemCompute/environments/runtime-py312/`
+- 已安装程序发行副本：`$HOME/Library/Application Support/ChemCompute/releases/<version-or-commit>/`
+- 版本管理入口：`$HOME/Library/Application Support/ChemCompute/manager/`
+- 研究项目：`$HOME/Documents/ChemCompute/projects/<project-name>/`
+- 真实执行证据：`$HOME/Documents/ChemCompute/evidence/<project-name>/`
+
+开发环境可以随源码变化；运行环境绑定一个已验证的安装副本。二者不要共用同一个虚拟环境。可选科学能力再使用独立的 `$HOME/Library/Application Support/ChemCompute/environments/<capability>-py312/`，尤其是互斥的 VASP `modeling` 和 `ml-relax` extras。
+
 ```powershell
 uv sync --all-packages --dev
 uv run python tools/verify_repo_contracts.py
@@ -35,7 +46,7 @@ uv run mypy
 ```bash
 export PATH="$(python3 -m site --user-base)/bin:$PATH"
 uv python install 3.12
-export UV_PROJECT_ENVIRONMENT="$HOME/.cache/chem-compute/venv"
+export UV_PROJECT_ENVIRONMENT="$HOME/Library/Application Support/ChemCompute/environments/dev-py312"
 uv sync --locked --all-packages --dev
 uv run python tools/start_task_context.py \
   --design-root /Volumes/SSD/System/Desktop/ChemCompute_终态设计文档树

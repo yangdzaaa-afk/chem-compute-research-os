@@ -120,7 +120,16 @@ class QueueConsumerMetrics(_FrozenModel):
 
 
 @runtime_checkable
-class QueueConsumerPort(Protocol):
+class QueueTaskReaderPort(Protocol):
+    """Read existing task observations without requiring queue mutation methods."""
+
+    def get_task(self, task_id: str) -> QueueTaskRecord | None:
+        """Get an observed task by ID, or None if it was not observed."""
+        ...
+
+
+@runtime_checkable
+class QueueConsumerPort(QueueTaskReaderPort, Protocol):
     """Protocol for consuming tasks from a durable queue.
 
     Implementations must be thread-safe if accessed concurrently.
@@ -268,17 +277,6 @@ class QueueConsumerPort(Protocol):
 
     def get_active_tasks(self, *, limit: int = 1000) -> tuple[QueueTaskRecord, ...]:
         """Return oldest dispatched/running records for bounded reconciliation."""
-        ...
-
-    def get_task(self, task_id: str) -> QueueTaskRecord | None:
-        """Get task record by ID.
-
-        Args:
-            task_id: Task identifier
-
-        Returns:
-            Task record or None if not found
-        """
         ...
 
     def get_metrics(self) -> QueueConsumerMetrics:

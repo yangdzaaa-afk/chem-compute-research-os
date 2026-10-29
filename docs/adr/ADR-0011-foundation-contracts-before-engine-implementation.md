@@ -42,3 +42,28 @@ This foundation is intentionally not a full workflow engine, artifact store, dat
 - Import-boundary rules are enforced by repository verification before implementation work can merge.
 - Future ADRs may approve direct dependencies or adapters for AiiDA, atomate2/jobflow/custodian, pymatgen, ASE, cclib, MDAnalysis, MDTraj, OpenMM, or related projects.
 - The first production vertical slice should implement one narrow workflow through these contracts instead of expanding architecture documents further.
+
+## Runner submission clarification / TASK-0394 / 2026-10-29
+
+The existing core dispatcher contract owns explicit pre-submission rejection,
+uncertain submission and status-response binding. Campaign reuses that status
+validation rather than owning a duplicate validator. A valid run identifier
+survives an unavailable initial observation; the receipt declares SUBMITTED
+with unverified-observation metadata. Ordinary exceptions and post-submission
+transaction failures cannot prove that no execution exists. Only
+RunnerSubmissionRejectedError guarantees rejection before the submission
+side-effect boundary. Campaign retains the existing queue claim for
+submission_uncertain regardless of its retryable flag. This introduces no new
+runner, storage authority, automatic reconciliation or scientific qualification.
+
+## Lifecycle response clarification / TASK-0395 / 2026-10-29
+
+Core owns reconstruction and request/run binding for subsequent runner status,
+cancellation and queue-completion artifact replies. Dispatchers validate status
+before returning or updating persistent state; the campaign adapter validates
+rich cancellation and collection envelopes before consuming them. A successful
+queue collection must bind its request, bundle/status run and every artifact's
+producing run, declare COMPLETED and contain no failure or empty references.
+Failure-diagnostic collection remains on the underlying rich RunnerPort. These
+checks authenticate no file bytes or issuer, and introduce no new runner/store,
+scientific defaults, retry policy or load-accounting mechanism.

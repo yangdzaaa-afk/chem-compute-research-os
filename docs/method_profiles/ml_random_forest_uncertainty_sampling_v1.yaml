@@ -1,0 +1,14 @@
+profile_id: method.ml.random-forest-uncertainty-sampling
+version: "1"
+engine_family: ml
+task_type: explicit_candidate_exploration_score
+intended_use: Rank candidates for further evaluation using an explicit uncalibrated tree-dispersion heuristic.
+owner: chem_compute_ml
+parameters:
+  acquisition_function: uncertainty_sampling
+  score: Equal to method.ml.random-forest-tree-dispersion.v1 population standard deviation, with score_unit equal to target_unit.
+  direction: Descending for exploration; the original ranking request must explicitly choose its selection criterion and top_k.
+  exclusion: Optional original exact known-label key policy; complete prediction file is retained and original importer excludes matching candidates before ranking.
+known_limitations:
+  - No expected improvement, optimality or exploitation claim; no calibrated uncertainty or automatic scientific method choice.
+  - Rank ties use the existing ranker policy. No candidate execution, queue dispatch, authorization or production promotion is granted.

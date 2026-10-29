@@ -1,5 +1,24 @@
 # External Dependency Registry
 
+## TASK-0399 / 训练输出归档的可选序列化依赖 / 2026-10-29
+
+| Package | Owner | Purpose / admission | License / source | Boundary |
+|---|---|---|---|---|
+| skops >=0.16,<0.17 | chem_compute_ml | 懒加载random-forest-archive可选依赖，仅官方io.dumps | MIT；本机0.16.0 dist-info/licenses/LICENSE原文及官方API，https://skops.readthedocs.io/en/stable/modules/classes.html | 锁定0.16.0；精确patch显式绑定；无模型加载/信任名单发现，无安装/同步 |
+
+复用原scikit-learn1.9.x及既有NumPy/packaging/prettytable/SciPy依赖记录。外部离线解析，仅ML本包和skops新块合入，全部其他package块含多版本科学依赖逐字节保留，仓库离线lock --check通过。原文/许可/签名/依赖/合成标量API核对见外部reuse-reference.json；不是已验证真实模型持久化或安全加载。
+
+
+## TASK-0398 / 显式随机森林领域适配器可选依赖 / 2026-10-29
+
+| Package | Owner | Purpose / admission | License / source | Boundary |
+|---|---|---|---|---|
+| scikit-learn >=1.9,<1.10 | chem_compute_ml | random-forest optional extra; official RandomForestRegressor behind lazy domain adapter | BSD-3-Clause; official 1.9.1 API and installed metadata, https://scikit-learn.org/stable/modules/generated/sklearn.ensemble.RandomForestRegressor.html | locked1.9.1; exact runtime patch bound by request, no install/fit or new runner/store; only fake estimator validated |
+| threadpoolctl 3.7.0 | chem_compute_ml transitive backend runtime | official scikit-learn dependency; no project thread/global configuration code | BSD-3-Clause; installed metadata/PyPI lock hashes | new lock record only; existing joblib/NumPy/SciPy records preserved byte-for-byte; no installation or resource guarantee |
+
+Selected library algorithms are not vendored. All constructor values remain explicit; no change to unselected training workflows. Hard resources, actual training, serialized models and execution authorization remain outside this domain adapter. All unrelated dependency package blocks are retained from the prior lock; offline uv lock --check passes.
+
+
 ## TASK-0314 / 固定离线三维查看器 / 2026-10-27
 
 | Package | Owner | Purpose / admission | License / source | Boundary |

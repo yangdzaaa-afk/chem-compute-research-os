@@ -1508,15 +1508,21 @@ def invoke_mcp_tool(
             handler_arguments = dict(arguments)
             if internal_execution_scope_active():
                 handler_arguments.pop("execution_mode", None)
+            # This fixed adapter consumes an already transferred result. Its
+            # output_path is an input and its handler checks project confinement
+            # before reading either file. MCP annotations are not an exemption.
+            reads_existing_output = canonical_tool == "vasp_modeling_import_remote_mlip_relaxation"
             output_block = (
                 local_output_block(canonical_tool, handler_arguments)
-                if execution_mode is not ExecutionMode.CONTROLLED
+                if execution_mode is not ExecutionMode.CONTROLLED and not reads_existing_output
                 else None
             )
             try:
                 payload = (
                     output_block
                     if output_block is not None
+                    else tool.handler(handler_arguments)
+                    if reads_existing_output
                     else call_with_output_guard(tool.handler, handler_arguments)
                 )
             except FileExistsError:

@@ -18,7 +18,8 @@ INTERNAL_REVIEW ceiling. External release requires independent experimental vali
 
 from __future__ import annotations
 
-from typing import Any
+import math
+from typing import Any, Literal
 
 from chem_compute_core.contracts import (
     ArtifactReceipt,
@@ -35,17 +36,102 @@ from chem_compute_core.contracts import (
     ProvenanceEvent,
     ProvenanceEventKind,
     QualificationResult,
+    Quantity,
+    QuantityKind,
     RunHandle,
     Severity,
     resolve_parser_execution_context,
 )
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from chem_compute_ml.task_families import (
     MlForbiddenSideEffectError,
     MlQualificationBoundaryError,
     require_non_empty,
 )
+
+_GENERALIZATION_GATE_ID = "ml.external_evaluation.generalization.v2"
+_GENERALIZATION_PROFILE_REF = "method.ml.external-generalization.v2"
+_CALIBRATION_GATE_ID = "ml.external_evaluation.calibration.v2"
+_CALIBRATION_PROFILE_REF = "method.ml.external-calibration.v2"
+
+
+class ExternalCalibrationEvidence(BaseModel):
+    """Declared external summaries, not proof of a calibration fit or coverage.
+
+    Classification ECE requires a source-bound binning/method protocol. Regression
+    coverage uses supplied counts at one explicit nominal level and tolerance;
+    it says nothing about interval width, conditional coverage or sampling error.
+    """
+
+    model_config = ConfigDict(extra="forbid", revalidate_instances="always")
+
+    contract_version: Literal["chem_compute_ml.external_calibration.v1"] = (
+        "chem_compute_ml.external_calibration.v1"
+    )
+    kind: Literal["classification_ece", "regression_interval_coverage"]
+    dataset_id: str = Field(min_length=1)
+    split_name: str = Field(min_length=1)
+    sample_count: int = Field(strict=True, ge=1, le=2**53 - 1)
+    method_profile_ref: str = Field(min_length=1)
+    protocol_ref: str = Field(min_length=1)
+    artifact_ref: str = Field(min_length=1)
+    source_refs: tuple[str, ...] = Field(min_length=1)
+    expected_calibration_error: float | None = None
+    nominal_coverage: float | None = None
+    covered_count: int | None = Field(default=None, strict=True, ge=0, le=2**53 - 1)
+    max_absolute_coverage_error: float | None = None
+
+    @field_validator(
+        "expected_calibration_error",
+        "nominal_coverage",
+        "max_absolute_coverage_error",
+        mode="before",
+    )
+    @classmethod
+    def require_fraction(cls, value: object) -> object:
+        if value is not None and (not _finite_scalar(value) or not 0 <= value <= 1):
+            raise ValueError("calibration fractions must be finite numeric values in [0, 1]")
+        return value
+
+    @model_validator(mode="after")
+    def require_applicable_summary(self) -> ExternalCalibrationEvidence:
+        refs = (
+            self.dataset_id,
+            self.split_name,
+            self.method_profile_ref,
+            self.protocol_ref,
+            self.artifact_ref,
+            *self.source_refs,
+        )
+        if any(not value.strip() or value != value.strip() for value in refs):
+            raise ValueError(
+                "calibration references must be nonblank without surrounding whitespace"
+            )
+        if len(set(self.source_refs)) != len(self.source_refs):
+            raise ValueError("calibration source_refs must be distinct")
+        if self.kind == "classification_ece":
+            if self.expected_calibration_error is None or any(
+                value is not None
+                for value in (
+                    self.nominal_coverage,
+                    self.covered_count,
+                    self.max_absolute_coverage_error,
+                )
+            ):
+                raise ValueError("classification_ece requires only its explicit ECE summary")
+        elif (
+            self.expected_calibration_error is not None
+            or self.nominal_coverage is None
+            or not 0 < self.nominal_coverage < 1
+            or self.covered_count is None
+            or self.covered_count > self.sample_count
+            or self.max_absolute_coverage_error is None
+        ):
+            raise ValueError(
+                "regression coverage requires nominal level, valid counts and tolerance"
+            )
+        return self
 
 
 class ExternalEvaluationDatasetRecord(BaseModel):
@@ -119,8 +205,17 @@ class ExternalEvaluationMetricRecord(BaseModel):
     statistical_test_refs: tuple[str, ...] = Field(default_factory=tuple)
     baseline_comparison: dict[str, Any] | None = None
     uncertainty_quantification: dict[str, float] = Field(default_factory=dict)
+    prediction_kind: Literal["classification_probability", "regression"] | None = None
+    calibration_evidence: ExternalCalibrationEvidence | None = None
     evaluation_protocol_ref: str
     source_refs: tuple[str, ...] = Field(min_length=1)
+
+    @field_validator("observed_value", mode="before")
+    @classmethod
+    def require_finite_observation(cls, value: object) -> object:
+        if not _finite_scalar(value):
+            raise ValueError("external observed_value requires a finite numeric value")
+        return value
 
     @field_validator("statistical_test_refs", "source_refs", mode="before")
     @classmethod
@@ -290,6 +385,67 @@ class ExternalEvaluationPackage(BaseModel):
         if self.registry_promotion_permitted:
             raise MlForbiddenSideEffectError("External evaluation cannot permit registry promotion")
 
+        gate = self.generalization_gate
+        threshold = gate.metrics.get("max_performance_drop")
+        if (
+            gate.gate_id != _GENERALIZATION_GATE_ID
+            or threshold is None
+            or threshold.kind != QuantityKind.DIMENSIONLESS
+            or threshold.unit != "1"
+        ):
+            raise ValueError(
+                "rebuild legacy generalization evidence with explicit direction and v2 profile"
+            )
+        current = build_generalization_gate(
+            list(self.evaluation_metrics), max_performance_drop=threshold.value
+        )
+        if gate != current:
+            raise ValueError("external generalization gate derived content drift")
+        calibration = self.calibration_gate
+        calibration_limit = calibration.metrics.get("max_calibration_error")
+        if (
+            calibration.gate_id != _CALIBRATION_GATE_ID
+            or calibration_limit is None
+            or calibration_limit.kind != QuantityKind.DIMENSIONLESS
+            or calibration_limit.unit != "1"
+        ):
+            raise ValueError(
+                "rebuild legacy calibration evidence with explicit applicability and v2 profile"
+            )
+        expected_calibration = build_calibration_gate(
+            list(self.evaluation_metrics), max_calibration_error=calibration_limit.value
+        )
+        if calibration != expected_calibration:
+            raise ValueError("external calibration gate derived content drift")
+        datasets = {dataset.dataset_id: dataset for dataset in self.evaluation_datasets}
+        if len(datasets) != len(self.evaluation_datasets):
+            raise ValueError("external calibration dataset identities must be distinct")
+        for metric in self.evaluation_metrics:
+            supplied = metric.calibration_evidence
+            if supplied is None:
+                continue
+            evidence = ExternalCalibrationEvidence.model_validate(supplied)
+            dataset = datasets.get(evidence.dataset_id)
+            if (
+                dataset is None
+                or evidence.split_name != metric.split_name
+                or evidence.split_name != dataset.split_name
+                or evidence.sample_count != dataset.row_count
+            ):
+                raise ValueError(
+                    "external calibration dataset, split or full sample count mismatch"
+                )
+        gates = (
+            self.dataset_provenance_gate,
+            self.distribution_shift_gate,
+            self.contamination_check_gate,
+            gate,
+            self.calibration_gate,
+        )
+        if self.external_evaluation_qualified != all(g.status == GateStatus.PASS for g in gates):
+            raise ValueError("external evaluation qualification does not match gate statuses")
+        if self.blockers != tuple(blocker for g in gates for blocker in g.blockers):
+            raise ValueError("external evaluation blockers do not match gate evidence")
         return self
 
 
@@ -317,6 +473,12 @@ def parse_external_evaluation_package(
     The evaluation package is already structured evidence; this adapter does not
     claim to run a model or independently validate scientific behavior.
     """
+    # Check native count/fraction types before JSON serialization can normalize
+    # a copied boolean integer to 0/1. The full JSON replay below stays in place.
+    for metric in evaluation.evaluation_metrics:
+        if metric.calibration_evidence is not None:
+            ExternalCalibrationEvidence.model_validate(metric.calibration_evidence)
+    evaluation = ExternalEvaluationPackage.model_validate_json(evaluation.model_dump_json())
     canonical_execution_context = resolve_parser_execution_context(
         task_id=task_id,
         run_handle=run_handle,
@@ -553,57 +715,107 @@ def build_contamination_check_gate(
     )
 
 
+def _finite_scalar(value: object) -> bool:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
 def build_generalization_gate(
     evaluation_metrics: list[ExternalEvaluationMetricRecord],
     max_performance_drop: float = 0.15,
 ) -> GateResult:
-    """Build generalization validation gate.
+    """Compare supplied observations with an explicitly directed baseline.
 
-    Compares internal validation and external evaluation metrics.
+    Profile method.ml.external-generalization.v2 preserves the historical
+    threshold and warning fraction; these are not calibrated for any system.
+    A zero baseline cannot define relative degradation and requires a separate
+    absolute-error policy. Missing evidence never implies acceptable transfer.
     """
+    if not _finite_scalar(max_performance_drop) or max_performance_drop < 0:
+        raise ValueError("max_performance_drop must be a finite nonnegative number")
     blockers: list[str] = []
     warnings: list[str] = []
-
+    observations = {
+        "max_performance_drop": Quantity(
+            kind=QuantityKind.DIMENSIONLESS, value=max_performance_drop, unit="1"
+        ),
+        "warning_fraction": Quantity(kind=QuantityKind.DIMENSIONLESS, value=0.7, unit="1"),
+    }
+    if not evaluation_metrics:
+        blockers.append("generalization_evaluation_metrics_missing")
+    metric_ids = set()
     for metric in evaluation_metrics:
+        prefix = f"metric_{metric.metric_name}"
+        if metric.metric_id in metric_ids:
+            blockers.append(f"{prefix}_duplicate_metric_identity")
+            continue
+        metric_ids.add(metric.metric_id)
         baseline = metric.baseline_comparison
-        if baseline:
-            internal_value = baseline.get("internal_validation_value")
-            if internal_value is not None:
-                performance_drop = internal_value - metric.observed_value
-                relative_drop = performance_drop / internal_value if internal_value != 0 else 0
+        if not isinstance(baseline, dict) or "internal_validation_value" not in baseline:
+            blockers.append(f"{prefix}_missing_baseline")
+            continue
+        direction = baseline.get("direction")
+        if direction not in ("higher_is_better", "lower_is_better"):
+            blockers.append(f"{prefix}_explicit_metric_direction_required")
+            continue
+        internal = baseline["internal_validation_value"]
+        external = metric.observed_value
+        if not _finite_scalar(internal) or not _finite_scalar(external):
+            blockers.append(f"{prefix}_finite_numeric_comparison_required")
+            continue
+        if internal == 0:
+            blockers.append(f"{prefix}_zero_baseline_relative_drop_undefined")
+            continue
+        internal, external = float(internal), float(external)
+        degradation = (
+            internal - external if direction == "higher_is_better" else external - internal
+        )
+        relative_drop = degradation / abs(internal)
+        if not math.isfinite(relative_drop):
+            blockers.append(f"{prefix}_nonfinite_relative_drop")
+            continue
+        observations[f"relative_drop.{metric.metric_id}"] = Quantity(
+            kind=QuantityKind.DIMENSIONLESS, value=relative_drop, unit="1"
+        )
+        if relative_drop > max_performance_drop:
+            blockers.append(f"{prefix}_generalization_gap_exceeds_threshold")
+        elif relative_drop > max_performance_drop * 0.7:
+            warnings.append(f"{prefix}_generalization_gap_approaching_threshold")
 
-                if relative_drop > max_performance_drop:
-                    blockers.append(
-                        f"metric_{metric.metric_name}_generalization_gap_exceeds_threshold"
-                    )
-                elif relative_drop > max_performance_drop * 0.7:
-                    warnings.append(
-                        f"metric_{metric.metric_name}_generalization_gap_approaching_threshold"
-                    )
-
-    if blockers:
-        status = GateStatus.BLOCKED
-    elif warnings:
-        status = GateStatus.WARN
-    else:
-        status = GateStatus.PASS
-
+    status = GateStatus.BLOCKED if blockers else GateStatus.WARN if warnings else GateStatus.PASS
     return GateResult(
-        gate_id="ml.external_evaluation.generalization",
+        gate_id=_GENERALIZATION_GATE_ID,
         status=status,
         severity=Severity.HIGH if status == GateStatus.BLOCKED else Severity.MEDIUM,
         message=(
-            "Model generalizes well to external evaluation data."
+            "Supplied comparisons satisfy the declared relative-degradation check."
             if status == GateStatus.PASS
-            else "Model shows poor generalization to external data."
+            else "External generalization comparisons are incomplete, invalid or exceed the limit."
+            if status == GateStatus.BLOCKED
+            else "Supplied comparisons approach the declared relative-degradation limit."
         ),
-        evidence_refs=[metric.evaluation_protocol_ref for metric in evaluation_metrics],
+        evidence_refs=list(
+            dict.fromkeys(
+                [
+                    _GENERALIZATION_PROFILE_REF,
+                    *[metric.evaluation_protocol_ref for metric in evaluation_metrics],
+                    *[ref for metric in evaluation_metrics for ref in metric.source_refs],
+                ]
+            )
+        ),
         blockers=blockers,
         recommendations=(
             []
             if status == GateStatus.PASS
-            else ["review model capacity and training data diversity"]
+            else [
+                "supply complete directed comparisons and review the flagged generalization limits"
+            ]
         ),
+        metrics=observations,
     )
 
 
@@ -611,34 +823,105 @@ def build_calibration_gate(
     evaluation_metrics: list[ExternalEvaluationMetricRecord],
     max_calibration_error: float = 0.1,
 ) -> GateResult:
-    """Build calibration validation gate.
+    """Check explicitly applicable, source-bound calibration summaries.
 
-    Checks model calibration metrics.
+    The historical ECE limit applies only to declared classification probabilities.
+    Regression coverage always requires its own declared nominal level and limit.
+    No model, calibrator, sample independence or interval file is verified here.
     """
+    if not _finite_scalar(max_calibration_error) or not 0 <= max_calibration_error <= 1:
+        raise ValueError("max_calibration_error must be a finite numeric value in [0, 1]")
     blockers: list[str] = []
-
+    observations = {
+        "max_calibration_error": Quantity(
+            kind=QuantityKind.DIMENSIONLESS, value=max_calibration_error, unit="1"
+        )
+    }
+    evidence_refs = [_CALIBRATION_PROFILE_REF]
+    metric_ids: set[str] = set()
+    if not evaluation_metrics:
+        blockers.append("calibration_evaluation_metrics_missing")
     for metric in evaluation_metrics:
-        ece = metric.uncertainty_quantification.get("expected_calibration_error")
-        if ece is not None and ece > max_calibration_error:
-            blockers.append(f"metric_{metric.metric_name}_calibration_error_exceeds_threshold")
+        prefix = f"metric_{metric.metric_name}"
+        evidence_refs.extend([metric.evaluation_protocol_ref, *metric.source_refs])
+        if metric.metric_id in metric_ids:
+            blockers.append(f"{prefix}_duplicate_metric_identity")
+            continue
+        metric_ids.add(metric.metric_id)
+        supplied = metric.calibration_evidence
+        if supplied is None:
+            blockers.append(f"{prefix}_explicit_calibration_evidence_required")
+            continue
+        try:
+            evidence = ExternalCalibrationEvidence.model_validate(supplied)
+        except (AttributeError, ValueError):
+            blockers.append(f"{prefix}_invalid_calibration_evidence")
+            continue
+        evidence_refs.extend(
+            [
+                evidence.dataset_id,
+                evidence.method_profile_ref,
+                evidence.protocol_ref,
+                evidence.artifact_ref,
+                *evidence.source_refs,
+            ]
+        )
+        expected_kind = (
+            "classification_probability" if evidence.kind == "classification_ece" else "regression"
+        )
+        if metric.prediction_kind != expected_kind or evidence.split_name != metric.split_name:
+            blockers.append(f"{prefix}_calibration_applicability_or_split_mismatch")
+            continue
+        legacy_ece = metric.uncertainty_quantification.get("expected_calibration_error")
+        if "expected_calibration_error" in metric.uncertainty_quantification and (
+            not _finite_scalar(legacy_ece)
+            or evidence.kind != "classification_ece"
+            or legacy_ece != evidence.expected_calibration_error
+        ):
+            blockers.append(f"{prefix}_conflicting_legacy_calibration_summary")
+            continue
+        if evidence.kind == "classification_ece":
+            error = evidence.expected_calibration_error
+            limit = max_calibration_error
+        else:
+            coverage = evidence.covered_count / evidence.sample_count
+            error = abs(coverage - evidence.nominal_coverage)
+            limit = evidence.max_absolute_coverage_error
+            observations[f"empirical_coverage.{metric.metric_id}"] = Quantity(
+                kind=QuantityKind.DIMENSIONLESS, value=coverage, unit="1"
+            )
+            observations[f"nominal_coverage.{metric.metric_id}"] = Quantity(
+                kind=QuantityKind.DIMENSIONLESS, value=evidence.nominal_coverage, unit="1"
+            )
+        for name, value in (
+            ("calibration_error", error),
+            ("calibration_limit", limit),
+            ("sample_count", evidence.sample_count),
+        ):
+            observations[f"{name}.{metric.metric_id}"] = Quantity(
+                kind=QuantityKind.DIMENSIONLESS, value=value, unit="1"
+            )
+        if error > limit:
+            blockers.append(f"{prefix}_calibration_error_exceeds_threshold")
 
     status = GateStatus.PASS if not blockers else GateStatus.BLOCKED
     return GateResult(
-        gate_id="ml.external_evaluation.calibration",
+        gate_id=_CALIBRATION_GATE_ID,
         status=status,
         severity=Severity.HIGH if status == GateStatus.BLOCKED else Severity.INFO,
         message=(
-            "Model predictions are well calibrated."
+            "Supplied calibration summaries satisfy their declared comparison limits."
             if status == GateStatus.PASS
-            else "Model predictions show poor calibration."
+            else "Calibration evidence is missing, invalid, inapplicable or exceeds a declared limit."
         ),
-        evidence_refs=[metric.evaluation_protocol_ref for metric in evaluation_metrics],
+        evidence_refs=list(dict.fromkeys(evidence_refs)),
         blockers=blockers,
         recommendations=(
             []
             if status == GateStatus.PASS
-            else ["apply temperature scaling or isotonic regression for calibration"]
+            else ["supply independent held-out evidence with the applicable calibration protocol"]
         ),
+        metrics=observations,
     )
 
 
@@ -697,7 +980,7 @@ def build_external_evaluation_package(
     ]
 
     if not external_evaluation_qualified:
-        limitations.append("外部评估验证门禁未通过，不能用于注册晋升")
+        limitations.append("外部评估验证门禁未通过，不能用于注册晋升")  # noqa: RUF001
 
     if rejection_records:
         limitations.append(
