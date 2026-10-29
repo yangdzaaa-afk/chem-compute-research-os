@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0431 原队列来源绑定独立当前派发权限
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0431 | 显式绑定完整原队列规格与独立当前操作票据，接原queue/dispatcher/具体物化器及adapter持久恢复，保持入队权限和来源不变 | codex | completed | L2_capability_slice | readiness/TASK-0431.md；04/07/08/14/15/16/23、core/campaign规则、ADR-0007/0018；最近0428-0430专项155 passed；TEST-1033最终11模块571 passed/0失败错误跳过（XML 99.417s），53新增，8文件静态/格式/内存编译及契约通过；原工具固定状态队列经不同ID当前权限到假runner/重启/七文件收集，来源类型/操作/预算/过期/绑定漂移拒绝；独立授权边界不混批，无权限发行/真实执行/远端/安装/子agent，外置精确19文件/提交清洁收据，本地提交干净不推送，不晋升 |
+
 ## TASK-0430 已发布固定VASP状态的具体物化实现
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

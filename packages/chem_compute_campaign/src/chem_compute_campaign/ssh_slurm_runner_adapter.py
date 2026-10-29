@@ -32,6 +32,7 @@ from chem_compute_core.contracts import (
     RunnerSubmitResult,
 )
 from chem_compute_core.durable_state import DurableStateStorePort, durable_state_payload_sha256
+from chem_compute_core.queue_operation_authority import QueueTaskAuthorizationBinding
 from chem_compute_core.runner_dispatcher import (
     EngineRunnerPort,
     RunnerCapabilities,
@@ -71,6 +72,7 @@ class _ActiveRun:
     submit_request: RunnerSubmitRequest
     dispatch_request: RunnerDispatchRequest | None = None
     materialized_dispatch_sha256: str | None = None
+    authorization_binding: QueueTaskAuthorizationBinding | None = None
 
 
 class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
@@ -215,12 +217,17 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
         collection_package: CollectionPackage,
         dispatch_request: RunnerDispatchRequest | None,
         materialized_dispatch_sha256: str | None = None,
+        authorization_binding: QueueTaskAuthorizationBinding | None = None,
     ) -> str:
         submit_request = expected_request.model_copy(deep=True)
         task_id = expected_request.input_bundle.task_id
         if self._journal is not None:
             replay = self._reserve_submission(
-                expected_request, collection_package, dispatch_request, materialized_dispatch_sha256
+                expected_request,
+                collection_package,
+                dispatch_request,
+                materialized_dispatch_sha256,
+                authorization_binding,
             )
             if replay is not None:
                 return replay
@@ -237,6 +244,7 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
                 result,
                 dispatch_request,
                 materialized_dispatch_sha256,
+                authorization_binding,
             )
         existing = self._active_runs.get(run_id)
         if existing is not None:
@@ -245,6 +253,7 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
                 or existing.collection_package != collection_package
                 or existing.dispatch_request != dispatch_request
                 or existing.materialized_dispatch_sha256 != materialized_dispatch_sha256
+                or existing.authorization_binding != authorization_binding
                 or existing.submit_request.model_dump(exclude={"requested_at"})
                 != expected_request.model_dump(exclude={"requested_at"})
             ):
@@ -262,6 +271,7 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
             submit_request=expected_request,
             dispatch_request=dispatch_request,
             materialized_dispatch_sha256=materialized_dispatch_sha256,
+            authorization_binding=authorization_binding,
         )
 
         return run_id
@@ -310,10 +320,17 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
                     collection_package=resolved.collection_package,
                     dispatch_request=checked,
                     materialized_dispatch_sha256=digest,
+                    authorization_binding=resolved.authorization_binding,
                 )
             except (ValueError, TypeError) as exc:
                 raise RunnerSubmissionRejectedError("invalid dispatch materialization") from exc
-            return self._submit_context(entry.request, entry.collection_package, checked, digest)
+            return self._submit_context(
+                entry.request,
+                entry.collection_package,
+                checked,
+                digest,
+                entry.authorization_binding,
+            )
         return self.submit_task(
             task_id=checked.task_id,
             runner_profile_ref=checked.runner_profile_ref,
@@ -648,6 +665,7 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
                     or existing.collection_package != entry.collection_package
                     or existing.dispatch_request != entry.dispatch_request
                     or existing.materialized_dispatch_sha256 != entry.materialized_dispatch_sha256
+                    or existing.authorization_binding != entry.authorization_binding
                 ):
                     raise ValueError("runner adapter cached context conflict")
                 restored[handle.run_id] = existing
@@ -665,6 +683,11 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
                         else None
                     ),
                     materialized_dispatch_sha256=entry.materialized_dispatch_sha256,
+                    authorization_binding=(
+                        entry.authorization_binding.model_copy(deep=True)
+                        if entry.authorization_binding is not None
+                        else None
+                    ),
                 )
         if set(self._active_runs) - set(restored):
             raise ValueError("runner adapter accepted context disappeared")
@@ -677,6 +700,7 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
         collection: CollectionPackage,
         dispatch_request: RunnerDispatchRequest | None = None,
         materialized_dispatch_sha256: str | None = None,
+        authorization_binding: QueueTaskAuthorizationBinding | None = None,
     ) -> str | None:
         assert self._journal is not None
         self._check_current_authorization(request.authorization, request, "run.submit")
@@ -690,6 +714,7 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
                     != request.model_dump(exclude={"requested_at"})
                     or existing.collection_package != collection
                     or existing.materialized_dispatch_sha256 != materialized_dispatch_sha256
+                    or existing.authorization_binding != authorization_binding
                     or (
                         existing.dispatch_request.model_dump(exclude={"requested_at"})
                         if existing.dispatch_request is not None
@@ -716,6 +741,7 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
                     collection_package=collection,
                     dispatch_request=dispatch_request,
                     materialized_dispatch_sha256=materialized_dispatch_sha256,
+                    authorization_binding=authorization_binding,
                 ),
             }
             if self._journal.write(
@@ -734,6 +760,7 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
         result: RunnerSubmitResult,
         dispatch_request: RunnerDispatchRequest | None = None,
         materialized_dispatch_sha256: str | None = None,
+        authorization_binding: QueueTaskAuthorizationBinding | None = None,
     ) -> None:
         assert self._journal is not None
         task_id = request.input_bundle.task_id
@@ -746,6 +773,7 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
                 or entry.collection_package != collection
                 or entry.dispatch_request != dispatch_request
                 or entry.materialized_dispatch_sha256 != materialized_dispatch_sha256
+                or entry.authorization_binding != authorization_binding
             ):
                 raise RuntimeError(
                     "runner adapter original intent missing or changed; do not resubmit"

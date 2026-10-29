@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+## OSS-0431 / TASK-0431 / 2026-10-30
+
+- 检索词：AuthorizationTicketResolver/LocalOperationAuthorization、issue_project_operation_ticket/validate_project_lease_scope、build_compute_authorization_from_ticket、RunnerDispatchMaterialization/AdapterRunEntry。原项目lease的internal票据ID与原enqueue-only来源不同，不能改宽历史权限或静默放松身份；选择core显式完整来源绑定，复用原权限评估、原票据投影、原适配器CAS及收集链，应用仍负责验证真实当前项目权限。
+- 复用TASK-0424/reuse-sources.json的官方Python3.12 sqlite3资料（PSF）及已安装Pydantic2.13.4（MIT）元数据和0430复用比较；既有jobflow/AiiDA/Nextflow概念不能替代本项目逐操作许可和不变来源，ASE/pymatgen不涉及新的科学算法。无新依赖/锁/vendor，不读legacy、不复制第三方代码。新增绑定/source漂移/权限反例及原固定队列到具体物化/重启收集验收。
+- 该模型是受信任resolver输出及历史上下文，不认证发行者、不从任务或历史签发权限。运行、远端暂存、科学/生产资格与项目lease入口组合仍需独立证据。
+
 ## OSS-0430 / TASK-0430 / 2026-10-30
 
 - 检索词：`prepared_candidate_state _binding _revalidate_inputs restore_daily_vasp_input_bundle SubmissionInputManifest RunnerDispatchMaterializerPort`；现有发布恢复已重验完整ranking/结构与来源，选择抽取共用只读恢复/文件核对，使用原daily renderer、core运行/暂存清单合同和原adapter/CAS/收集链。应用组合放tools/mcp，不让生产包依赖tools，不增加平行执行或授权系统。

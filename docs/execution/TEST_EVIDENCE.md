@@ -1,5 +1,12 @@
 # Test Evidence
 
+## TEST-1033 / TASK-0431 / 2026-10-30
+
+- 最终11模块571 passed/0失败错误跳过（XML 99.417s），53新增；8文件Ruff/格式/内存编译和仓库契约通过。外置精确19文件源码/暂存/提交与清洁核对见receipt.json。
+- 主解释器/Users/yangz/Python/environments/main-py312/bin/python经原tools/run_focused_tests.py，显式--python、仓库外--pytest-target /Users/yangz/Python/validation/pytest-target及--no-install；最终11份直接专项和全部命令/log/XML/cache/tmp/静态/收据在/Users/yangz/Python/validation/chem-development-20261029/TASK-0431。最近0428-0430专项基线155 passed。模型缺失RED1项；类型身份RED2项（true与1曾被Python相等判断混淆）后改规范JSON摘要，直接授权35 passed。
+- 新增直接绑定/源与投影/完整摘要/claim、原操作/环境/profile/expiry/预算、字典与enqueue拒绝、两队列逐操作撤销及dispatcher回调后重验。原工具固定状态在assist/reproducible经不同ID当前权限、具体物化器和原adapter到假runner/重启/七文件收集，原spec不变；覆盖未绑定/权限不足、物化独立门、持久绑定篡改、接受与未知中断恢复及新源码进程只读历史。
+- 中间fixture误选父任务、误判未决claim返回、Ruff导入/格式问题及类型身份问题如实保留日志；旧收尾因新类型反例而中断，最终仅以acceptance-final.xml为完整验收。无安装同步/全仓测试/真实backend或TASK-0373缺日志测试；工程候选不证明真实运行、科学资格、发行者认证、远端事实或生产晋升。
+
 ## TEST-1032 / TASK-0430 / 2026-10-30
 
 - 最终9份直接专项444 passed/0失败错误跳过（XML 346.617s），65新增及2个强化原链联调用例；4文件Ruff/格式/内存编译和仓库契约通过。

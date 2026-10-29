@@ -16,9 +16,12 @@ from chem_compute_core.authorization import (
 )
 from chem_compute_core.contracts import DomainRef, GateStatus
 from chem_compute_core.queue_consumer import QueueTaskSpec
+from chem_compute_core.queue_operation_authority import QueueTaskAuthorizationBinding
 from chem_compute_core.runner_dispatcher import RunnerDispatchRequest
 
-AuthorizationTicketResolver = Callable[[DomainRef], AuthorizationTicketModel | None]
+AuthorizationTicketResolver = Callable[
+    [DomainRef], AuthorizationTicketModel | QueueTaskAuthorizationBinding | None
+]
 
 # Existing runner budget names, plus the explicit hints used by campaign callers.
 # Other hints are metadata, not an inferred or authorized resource budget.
@@ -91,10 +94,20 @@ class LocalOperationAuthorization:
             if ref.ref_type != "authorization" or not ref.ref_id.strip():
                 raise ValueError("authorization_reference_invalid")
             ticket = None
+            bound = False
             if self._resolver is not None:
                 try:
                     resolved = self._resolver(ref.model_copy(deep=True))
                     if resolved is not None:
+                        if isinstance(resolved, QueueTaskAuthorizationBinding):
+                            if action not in {"queue.dispatch", "runner.dispatch"}:
+                                raise ValueError("bound_authority_dispatch_only")
+                            resolved = QueueTaskAuthorizationBinding.model_validate_json(
+                                resolved.model_dump_json()
+                            )
+                            resolved.verify_source(checked)
+                            resolved = resolved.ticket
+                            bound = True
                         if not isinstance(resolved, AuthorizationTicketModel):
                             raise ValueError("authorization_ticket_model_required")
                         # model_validate(instance) alone can trust a model_copy.
@@ -103,7 +116,7 @@ class LocalOperationAuthorization:
                         )
                 except Exception as exc:
                     raise ValueError("authorization_ticket_resolution_failed") from exc
-            if ticket is not None and ticket.authorization_ticket_id != ref.ref_id:
+            if ticket is not None and not bound and ticket.authorization_ticket_id != ref.ref_id:
                 raise ValueError("authorization_ticket_identity_mismatch")
             requested = {}
             for name, budget_name in _RESOURCE_NAMES.items():

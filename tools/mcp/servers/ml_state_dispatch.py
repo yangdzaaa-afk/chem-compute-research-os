@@ -19,6 +19,8 @@ from pathlib import Path
 from typing import Literal
 
 from chem_compute_campaign.ml_state_plan import MlStateResources
+from chem_compute_core._queue_authorization import LocalOperationAuthorization
+from chem_compute_core.authorization import build_compute_authorization_from_ticket
 from chem_compute_core.contracts import (
     ArtifactRole,
     CollectionPackage,
@@ -36,6 +38,7 @@ from chem_compute_core.execution_mode import (
     active_execution_mode,
     execution_mode_scope,
 )
+from chem_compute_core.queue_operation_authority import QueueTaskAuthorizationBinding
 from chem_compute_core.runner_dispatcher import RunnerSubmissionRejectedError
 from chem_compute_core.submission_gate import SubmissionInputManifest
 from pydantic import BaseModel, ConfigDict, Field
@@ -111,13 +114,22 @@ def _observe_claim(context, request):
 
 
 class PublishedVaspStateMaterializer:
-    """Bind current explicit runtime configuration to an unchanged queued source."""
+    """Bind current explicit runtime configuration to an unchanged queued source.
+
+    The trusted resolver may return an explicit QueueTaskAuthorizationBinding
+    for distinct current authority; its ticket must authorize runner.dispatch
+    in this configured remote target. ComputeAuthorization is projected by the
+    existing core helper, then independently checked for actual run.submit.
+    A plain ComputeAuthorization retains the original exact reference rule.
+    """
 
     def __init__(
         self,
         *,
         configurations: Mapping[str, PublishedVaspStateRunConfiguration],
-        authorization_resolver: Callable[[DomainRef], ComputeAuthorization],
+        authorization_resolver: Callable[
+            [DomainRef], ComputeAuthorization | QueueTaskAuthorizationBinding
+        ],
     ):
         if not configurations or not callable(authorization_resolver):
             raise ValueError("explicit configurations and current authorization resolver required")
@@ -178,7 +190,6 @@ class PublishedVaspStateMaterializer:
         binding, manifest = config.remote_execution_binding, config.staged_manifest
         if (
             binding.runner_profile_ref != request.runner_profile_ref
-            or binding.authorization_ref != request.authorization_ref.ref_id
             or binding.namespace != manifest.namespace
             or binding.staged_manifest_sha256 != manifest.content_sha256
             or {f.label: f.sha256 for f in manifest.files} != {n: d for n, (d, _) in files.items()}
@@ -209,11 +220,29 @@ class PublishedVaspStateMaterializer:
             script.name,
         ]
         authority = self._authorization_resolver(request.authorization_ref.model_copy(deep=True))
+        authority_binding = None
+        expected_authority_id = request.authorization_ref.ref_id
+        if isinstance(authority, QueueTaskAuthorizationBinding):
+            authority_binding = QueueTaskAuthorizationBinding.model_validate_json(
+                authority.model_dump_json()
+            )
+            LocalOperationAuthorization(
+                skip_authorization=False,
+                authorization_ticket_resolver=lambda ref: authority_binding,
+                target_environment="cluster:" + binding.transport_target,
+            ).authorize(request, action="runner.dispatch")
+            authority = build_compute_authorization_from_ticket(
+                authority_binding.ticket,
+                operator="campaign_queue_orchestrator",
+                purpose="Submit published fixed VASP state " + request.task_id,
+            )
+            expected_authority_id = authority_binding.ticket.authorization_ticket_id
         if not isinstance(authority, ComputeAuthorization):
             raise ValueError("current compute authorization type invalid")
         authority = ComputeAuthorization.model_validate_json(authority.model_dump_json())
         if (
-            authority.authorization_id != request.authorization_ref.ref_id
+            authority.authorization_id != expected_authority_id
+            or binding.authorization_ref != expected_authority_id
             or authority.authorization_ticket_ref != authority.authorization_id
             or authority.expires_at <= datetime.now(UTC)
             or request.runner_profile_ref not in authority.allowed_runner_profiles
@@ -267,6 +296,7 @@ class PublishedVaspStateMaterializer:
         )
         return RunnerDispatchMaterialization(
             dispatch_request_sha256=digest,
+            authorization_binding=authority_binding,
             submit_request=RunnerSubmitRequest(
                 request_id="submit_req." + request.task_id,
                 execution_package=package,

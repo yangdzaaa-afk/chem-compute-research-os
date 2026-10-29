@@ -48,6 +48,28 @@ A node may be retried only if:
 - artifact writes are idempotent or versioned
 - compute authorization still permits retry
 
+## Current dispatch authority for an unchanged queue source
+
+The queue's original authorization reference can be an enqueue-only provenance
+reference. It does not grant execution permission. A trusted application
+resolver may explicitly return `QueueTaskAuthorizationBinding` with complete
+original task specs and an independent current operation ticket. Queue dispatch
+compares the whole spec; runner dispatch additionally requires the original
+claim, full queue-spec digest and all projected source fields. Every consumer
+still evaluates the ticket's action, configured environment, profile, expiry
+and budgets. Bindings cannot authorize enqueue or be loaded from task JSON.
+
+The published fixed-state materializer may consume this explicit binding,
+project its current ticket through the existing core compute-authorization
+helper and independently check the real submit configuration. The original
+queue spec and dispatch request stay unchanged. The materialization and adapter
+journal preserve the binding with the full runnable context. Historical reads
+check integrity and identity, without treating the saved ticket as current
+permission. Current dispatch and lifecycle resolvers remain necessary for new
+operations; unknown submissions never retry. Plain tickets/compute authority
+retain the original same-ID rule. This contract does not issue project leases,
+authenticate an issuer, stage remote inputs or enable an execution endpoint.
+
 ## Daily project-tool branch failures
 
 Daily autonomous tool plans retain successful-data edges in `depends_on`.

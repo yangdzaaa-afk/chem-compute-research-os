@@ -38,6 +38,18 @@ A compute authorization must declare:
 - stop conditions
 - audit destination
 
+Queued task admission and execution can use different current tickets.
+`QueueTaskAuthorizationBinding` explicitly links complete unchanged queue specs
+to a current operation ticket supplied by the trusted application resolver.
+It never broadens the original enqueue ticket or derives authority from saved
+history. Queue and dispatcher independently enforce their configured operation
+scope. Published-state materialization uses the existing ticket-to-compute
+projection and verifies the actual remote binding, commands, plugins, expiry
+and budgets; the original adapter retains the complete source/authority link.
+Persisted links are historical evidence only. Project-scope validation/issuance
+remains the existing application authorization responsibility; this binding is
+not an authority issuer or an enabled execution tool.
+
 ## Required gates before product execution
 
 - schema gate

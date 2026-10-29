@@ -1,5 +1,12 @@
 # Interface Registry
 
+## 原队列来源与独立当前权限的显式绑定 / TASK-0431
+
+- 公共模块chem_compute_core.queue_operation_authority提供QueueTaskAuthorizationBinding，版本chem_compute_core.queue_task_authorization_binding.v1，字段task_specs（非空、有限、任务ID唯一的完整原QueueTaskSpec）和ticket（当次受信任resolver返回的AuthorizationTicketModel）。原authorization_ticket_resolver增加此可选返回类型，只有queue.dispatch/runner.dispatch接纳；原直接票据仍严格同ID，不支持从任务JSON/dict读取权限，也不接纳绑定用于enqueue。
+- 队列按规范JSON摘要检查整份spec；dispatcher还检查非空原claim、整份queue_task_spec_sha256和所有投影字段的规范JSON摘要，保留布尔/数值等类型差异，然后仍走当前action/显式target_environment/profile/expiry/预算门。来源ref保持，绑定不签发、续期或扩大权限；原project lease验证与发行仍独立。
+- PublishedVaspStateMaterializer的既有authorization_resolver可返回该显式绑定：在配置的cluster目标执行runner.dispatch门，经原build_compute_authorization_from_ticket投影ComputeAuthorization，再校验原run.submit/插件/命令/停止条件/完整预算和独立远端绑定。普通ComputeAuthorization返回保留同ID规则。
+- RunnerDispatchMaterialization及AdapterRunEntry增加可选authorization_binding，None兼容原记录；完整绑定随原intent/accepted上下文持久，回读验证原来源及精确票据投影，旧严格读者须更新。接受/未决恢复不重物化、不重提交；历史绑定不代替当前dispatcher/queue/lifecycle解析。无新MCP执行工具、发行器、存储或迁移，候选工程验收不晋升。
+
 ## 固定VASP状态的应用物化配置 / TASK-0430
 
 - 应用创建PublishedVaspStateMaterializer(configurations={task_id: PublishedVaspStateRunConfiguration(...)}, authorization_resolver=...)并注入原durable adapter。配置固定当前project_root、publication_binding_path/sha256、execution_mode、可选artifact_read_root、publication子目录固定脚本路径/sha256、partition、staged_manifest、remote_execution_binding及max_transfer_bytes；配置和回调结果均重构深拷贝，不能从任务payload加载代码。

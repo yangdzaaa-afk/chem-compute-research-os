@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
+from chem_compute_core.authorization import build_compute_authorization_from_ticket
 from chem_compute_core.contracts import CollectionPackage, RunnerSubmitRequest, RunnerSubmitResult
 from chem_compute_core.durable_state import (
     DurableStateKey,
@@ -13,6 +14,7 @@ from chem_compute_core.durable_state import (
     DurableStateWriteRequest,
     DurableStateWriteStatus,
 )
+from chem_compute_core.queue_operation_authority import QueueTaskAuthorizationBinding
 from chem_compute_core.runner_dispatcher import (
     RunnerDispatchRequest,
     _checked_recovery_dispatch_request,
@@ -32,6 +34,7 @@ class AdapterRunEntry(BaseModel):
     result: RunnerSubmitResult | None = None
     dispatch_request: RunnerDispatchRequest | None = None
     materialized_dispatch_sha256: str | None = Field(default=None, pattern="^[0-9a-f]{64}$")
+    authorization_binding: QueueTaskAuthorizationBinding | None = None
 
     @model_validator(mode="after")
     def validate_context(self) -> AdapterRunEntry:
@@ -47,12 +50,25 @@ class AdapterRunEntry(BaseModel):
             validate_runner_submit_result(self.result, request=request)
         if self.dispatch_request is not None:
             dispatch = _checked_recovery_dispatch_request(self.dispatch_request)
+            expected_authority_id = dispatch.authorization_ref.ref_id
+            if self.authorization_binding is not None:
+                if self.materialized_dispatch_sha256 is None:
+                    raise ValueError("bound authority requires explicit materialization")
+                self.authorization_binding.verify_source(dispatch)
+                projected = build_compute_authorization_from_ticket(
+                    self.authorization_binding.ticket, operator=auth.operator, purpose=auth.purpose
+                )
+                if projected != auth:
+                    raise ValueError("runner adapter bound compute authorization mismatch")
+                expected_authority_id = self.authorization_binding.ticket.authorization_ticket_id
             if (
                 dispatch.task_id != request.input_bundle.task_id
                 or dispatch.runner_profile_ref != request.runner_profile_id
-                or dispatch.authorization_ref.ref_id != auth.authorization_id
+                or expected_authority_id != auth.authorization_id
             ):
                 raise ValueError("runner adapter dispatch context binding mismatch")
+        elif self.authorization_binding is not None:
+            raise ValueError("bound authority requires original dispatch source")
         if self.materialized_dispatch_sha256 is not None and (
             self.dispatch_request is None
             or self.materialized_dispatch_sha256

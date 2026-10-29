@@ -23,6 +23,7 @@ from chem_compute_core.contracts import (
     RunnerSubmitResult,
 )
 from chem_compute_core.durable_state import durable_state_payload_sha256
+from chem_compute_core.queue_operation_authority import QueueTaskAuthorizationBinding
 
 RUNNER_DISPATCHER_CONTRACT_VERSION = "chem_compute_core.runner_dispatcher.v1"
 
@@ -398,13 +399,19 @@ def runner_dispatch_request_sha256(request: RunnerDispatchRequest) -> str:
 
 
 class RunnerDispatchMaterialization(BaseModel):
-    """Trusted application output; does not itself grant execution authority."""
+    """Trusted application output; does not itself grant execution authority.
+
+    authorization_binding explicitly preserves a distinct current ticket and
+    the exact unchanged queue source. None retains the original same-ID rule.
+    Persisting this snapshot never substitutes for a live operation resolver.
+    """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     dispatch_request_sha256: str = Field(pattern="^[0-9a-f]{64}$")
     submit_request: RunnerSubmitRequest
     collection_package: CollectionPackage
+    authorization_binding: QueueTaskAuthorizationBinding | None = None
 
 
 @runtime_checkable

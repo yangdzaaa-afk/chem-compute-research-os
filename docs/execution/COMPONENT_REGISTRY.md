@@ -1,5 +1,10 @@
 # Component Registry
 
+## 原队列来源绑定独立当前操作权限 / TASK-0431
+
+- core新显式绑定模型复用原AuthorizationTicketModel/权限评估；原内存/SQLite队列和dispatcher的受信任解析器接受精确来源绑定的当前票据。tools/mcp具体发布物化复用原票据投影与远端配置门，campaign原adapter/journal保存和恢复完整绑定，不新增权限发行、队列、执行或存储系统。
+- 原任务/来源与enqueue-only权限保持；不同ID当前权限只有显式绑定后才可推进。当前源码、合成输入/票据、假runner及仓库外SQLite验收；项目lease实际发行组合、MCP执行入口、远端事实/真实运行和生产晋升仍开放。
+
 ## 已发布固定VASP状态的具体物化 / TASK-0430
 
 - tools/mcp/servers/ml_state_dispatch.py提供应用显式配置的PublishedVaspStateMaterializer，复用ml_state_collection共用发布恢复和原科学来源重建。原claim/完整状态组、发布文件/固定脚本、暂存清单/绑定、当前权限/预算校验后输出原RunnerDispatchMaterialization；原adapter负责提交前持久化与重启，不新建队列/执行/状态存储。
