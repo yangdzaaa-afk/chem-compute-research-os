@@ -178,12 +178,13 @@ def test_equivalent_scope_keeps_binding_and_other_valid_scope_cannot_adopt(
 
 
 def _forbid_plan_and_publish(monkeypatch):
+    from servers import ml_state_collection
     from servers import ml_state_publication as module
 
     def fail(*a, **kw):
         pytest.fail("domain/queue/publication entered before path admission")
 
-    monkeypatch.setattr(module, "ml_train_plan_vasp_states", fail)
+    monkeypatch.setattr(ml_state_collection, "_revalidate_inputs", fail)
     monkeypatch.setattr(module, "vasp_input_publish_daily", fail)
 
 

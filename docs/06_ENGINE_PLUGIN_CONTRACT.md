@@ -1,5 +1,29 @@
 # 06 Engine Plugin Contract
 
+## Committed state publication across parent progress / TASK-0422
+
+`ml_train_publish_vasp_state` recovers the original committed plan, preparation
+and exact admitted group using the same historical input recovery as inspection
+and collection. It verifies the plan's full canonical content/hash, rederives
+all original ranking/source/structure inputs and preparation hash, then compares
+every persisted state spec under the original admission operation. The initial
+planner and enqueue contracts are unchanged; publication does not replay them
+against a later parent record. Parent and sibling progress can therefore coexist
+with first publication or partial recovery. The selected task must still be
+undispatched at each operation boundary; changed group specs remain conflicts.
+
+Project-local and explicitly external sources, all ranking/queue paths and
+exact group/selected-task checks run before inputs, before saving the binding
+and before success. Source or selected-task drift stops with the actual file
+prefix retained; repair may reuse the pinned request without overwriting files.
+Original manifest/binding bytes, identities, null normalization and replay
+format are preserved. Existing collection and independent review keep the same
+publication evidence. No queue mutation, model/runner execution or automatic
+review occurs. These checks do not make source/queue/file observations atomic,
+authenticate historical content or prove actual parent execution. Synthetic
+recovery is engineering evidence only; durable dispatch/lifecycle, hard resource
+isolation and scientific/production qualification remain separate work.
+
 ## Explicit external scope for fixed next-round evaluation / TASK-0421
 
 `ml_train_evaluate_collected_next_round` accepts optional top-level
@@ -64,15 +88,16 @@ Equivalent directory spellings reuse the same binding. Missing/null omits
 the field and preserves the original project-only contents and identity;
 a different valid directory cannot adopt an existing committed task group.
 
-All paths are admitted before the original fixed-plan/domain replay: external
+All paths are admitted before historical fixed-input/domain recovery: external
 scope applies only to historical model/prediction files; CSV/pool, queue and
 sidecars, ordered POTCAR sources and output workdir remain project-local.
-The original planner revalidates full ranking/source, structure, role, input,
-budget and queue commitments. Every admitted state spec is still compared
+Under TASK-0422 original input recovery revalidates full ranking/source,
+structure, role and preparation commitments without replaying initial planning.
+The original admission/plan pins budgets and every admitted state spec is compared
 exactly; only a selected undispatched task may publish its own prepared inputs.
 No caller can inject a replacement receipt or use a saved task as permission.
 
-For explicit external scope, the full pinned plan and sources are revalidated
+For project-local and explicit external scope, committed inputs and sources are revalidated
 again before the daily publisher call, after that publisher and before the
 task binding is saved, and before success is reported. A detected change
 stops the operation without deleting or overwriting existing files. The saved

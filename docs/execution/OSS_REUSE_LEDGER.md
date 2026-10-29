@@ -1,5 +1,15 @@
 # OSS Reuse Ledger
 
+## OSS-0422 / TASK-0422 / 2026-10-30
+
+| Task ID | Selection | Impact |
+|---|---|---|
+| TASK-0422 | 原固定输入恢复、core只读SQLite与独占发布；已入队组恢复不重跑首次规划 | 无新依赖/锁/vendor/legacy |
+
+- 检索ml_state_publication的planner/整组观察/各写边界、ml_state_collection._revalidate_inputs、ml_state_inspection的历史计划内容承诺与精确规格恢复、campaign原首次状态编译器。复核本会话官方Python3.12 pathlib资料https://docs.python.org/3.12/library/pathlib.html，外部TASK-0422/official-pathlib.json沿用已有摘录，不声称新联网资料。
+- 选择现有core范围门/SQLite只读/独占发布和ML完整来源/输入重建，复用现有jsonschema/Pydantic（MIT）和pathlib/hashlib/SQLite（PSF标准库）。jobflow/AiiDA/MLflow不能替代原任务规格/操作绑定与文件恢复，ASE/pymatgen无新科学算法需求；不另造状态机、队列或规划器，无新依赖、锁/vendor、第三方复制或legacy读取。
+- 首次规划/入队合同保持；发布恢复核对已承诺计划/原准备摘要和整组持久规格，接受父任务/兄弟进展，选中任务必须未派发。项目内及外部来源在三个写边界均重验，局部文件保留后显式恢复。仅合成工程验收不晋升。
+
 ## OSS-0421 / TASK-0421 / 2026-10-30
 
 | Task ID | Selection | Impact |

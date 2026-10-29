@@ -1,5 +1,12 @@
 # Test Evidence
 
+## TEST-1024 / TASK-0422 / 2026-10-30
+
+- 主解释器/Users/yangz/Python/environments/main-py312/bin/python经原tools/run_focused_tests.py，显式--python、仓库外--pytest-target /Users/yangz/Python/validation/pytest-target及--no-install；命令/环境/日志/XML/cache/tmp/静态/源码及暂存提交收据在/Users/yangz/Python/validation/chem-development-20261029/TASK-0422。acceptance-command.json精确选择新父进展发布、原状态发布/外部发布、原/外部收集、原日常发布、core只读SQLite及原状态检查八份专项，排除integration/real_compute；无全仓/安装器/相邻引擎或0373缺日志测试。
+- TEST-1024：最近0419/0420/0421专项135 passed（184.39s，生产修改前完成），两次RED各1预期失败，修正局部导入循环及新增测试的部分失败结果断言后短验2 passed；最终391 passed/0失败错误跳过（XML 402.468s），46新增及普通/电化学×两日常模式四组合全绿。3文件Ruff/格式/内存编译与仓库契约通过，最终源码摘要/文本/diff/精确14文件/暂存/提交blob及干净核对见外部TASK-0422/receipt.json。 原代码RED先由探针证明重入首次规划，再在原handler直接复现父running使发布blocked。过程green有1 setup error，green-2为44 passed/1 failed，均保留；调用时导入消除循环依赖，部分失败结果按原合同只核对固定摘要及恢复规格，完整结果另核对原绑定，不给失败结果增加binding。
+- 四组合覆盖父running首次发布、completed同一绑定恢复及原完成收集/独立审查的发布引用；项目内两模式绑定保持。父/兄弟三个写边界进展可接受，选中状态进展保留0/6/7文件且继续拒绝；项目内模型/预测三边界字节漂移保留前缀、修复恢复。七文件每份写前/后共十四种中断后父进展仍精确恢复，完整/部分新源码进程禁模型库/可变队列/计划/入队/runner；计划/准备/分配/预算/持久组/模型/候选池/环境八种漂移拒绝且无写。原外部来源/路径/null兼容及收集/标签/冻结专项通过。
+- 仅假模型、合成POTCAR/收集输出与审查、仓库外临时SQLite/本地文件工程证据，仍为候选能力（candidate / engineering_validation_only），不晋升。历史内容承诺不认证发行者或真实父运行，来源/队列/文件观察非原子，路径门非OS沙箱，选中状态检查与写入非跨系统事务。状态组入队恢复仍重跑首次规划，父进展后的完整/部分入队恢复需另项验收；独立持久生命周期、调度/RunnerPort/硬隔离、真实模型和科学/生产资格及原全面审查继续开放；TASK-0373两份历史执行JSONL仍缺失，不补造。无真实模型加载/训练/推理、计算/runner/SSH/调度/远端/服务、安装同步/全局/hooks或用户数据/根.chem-compute改动；整体goal active，本地提交不推送。
+
 ## TEST-1023 / TASK-0421 / 2026-10-30
 
 - 主解释器/Users/yangz/Python/environments/main-py312/bin/python经原tools/run_focused_tests.py，显式--python、仓库外--pytest-target /Users/yangz/Python/validation/pytest-target及--no-install；命令/环境/日志/XML/cache/tmp/静态与文件/提交收据在/Users/yangz/Python/validation/chem-development-20261029/TASK-0421。acceptance-command.json精确选择新/原下一轮评估、原下一轮准备/收集反馈/日常外部产物及ML预测评估/候选预测/显式组成员8份直接专项，排除integration/real_compute，无全仓/安装器/相邻引擎/0373缺日志测试。
