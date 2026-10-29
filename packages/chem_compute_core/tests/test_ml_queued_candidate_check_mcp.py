@@ -79,6 +79,21 @@ def _facts(root):
     return {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in root.rglob("*") if p.is_file()}
 
 
+def test_null_scope_preserves_original_project_only_observation(tmp_path, queued_case):
+    request, _ = queued_case
+    original = check(tmp_path, request)
+    assert original["result_status"] == "ok", original
+    null_scope = _call(
+        tmp_path,
+        "ml_train_check_queued_candidates",
+        {"request": request, "request_sha256": sha(request), "artifact_read_root": None},
+    )
+    assert null_scope["result_status"] == "ok", null_scope
+    assert null_scope["result"] == original["result"]
+    assert "artifact_read_root" not in original["result"]["observation"]
+    assert "artifact_read_root" not in original["result"]["replay_request"]
+
+
 def test_reproducer_different_round_ids_can_queue_the_same_candidate(tmp_path, queued_case):
     request, ranking = queued_case
     current = {"snapshot": request["snapshot"], "snapshot_sha256": request["snapshot_sha256"]}

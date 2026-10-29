@@ -1,5 +1,31 @@
 # 06 Engine Plugin Contract
 
+## External ranking history inspection / TASK-0415
+
+`ml_train_check_queued_candidates` opts into the existing optional top-level
+`artifact_read_root`. One explicit directory applies to historical model and
+prediction artifacts in the current and all supplied historical rankings;
+CSV sources, candidate pools and the queue database remain project-local.
+The original core scope gate, full ranking replay, immutable task-spec hashes,
+campaign proposal reconstruction and exact identity/state policy still apply.
+All ranking paths are admitted before any ranking is restored or the explicit
+task set is read through the original read-only SQLite snapshot.
+
+The normalized admitted directory is returned in the observation and its hash
+and in `replay_request`. The original request/ranking hashes remain unchanged;
+the observation hash additionally binds an explicit read scope. Missing/null
+omits the field and preserves original project-only results. Replay must
+explicitly redeclare the scope under the current evidence-root policy; saved
+snapshots, queue records and environment variables do not grant it. Original
+ranking restoration revalidates the scope and artifact/source content again.
+
+This is advisory history inspection, without queue mutation, reservation,
+exhaustive duplicate prevention, reranking, model execution or scientific
+equivalence. File and queue observations remain non-atomic; WAL readers may
+coordinate sidecars as documented by the existing queue contract. Later input
+preparation and feedback tools do not inherit this read scope. Validation uses
+synthetic evidence and provides no scientific or production promotion.
+
 ## External ML ranking admission to the original queue / TASK-0414
 
 `ml_train_enqueue_candidate` opts its nested `ranking_request` into the same

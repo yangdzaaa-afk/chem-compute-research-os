@@ -1,5 +1,10 @@
 # Interface Registry
 
+## 外部排名历史候选检查 / TASK-0415
+
+- 原`ml_train_check_queued_candidates`顶层可选`artifact_read_root`复用原core门，一次声明覆盖当前/全部历史排名的模型及预测；source/pool/queue仍限项目，全部路径先验后恢复及读队列。原request/snapshot/spec摘要、完整身份/状态策略与campaign提案重构保持。
+- 显式范围规范化后进入观察结果及其摘要、原replay_request；缺省/null省略保持旧返回。恢复需再次声明并满足当前范围和内容验证，不从快照/任务推导权限。只读建议不授予入队/领取/派发、全队列重复防护或科学等价，未扩后续准备/反馈合同。TEST-1017仅合成工程验证，不晋升。
+
 ## 外部排名进入原队列准入 / TASK-0414
 
 - 原`ml_train_enqueue_candidate.ranking_request`选择性接入`artifact_read_root`；范围及来源经原日常排名重验，显式目录规范化后绑定原操作/意图/授权引用，缺省/null省略保留旧身份。CSV/pool/queue仍项目内，共享默认schema与后续其他入口不扩展。

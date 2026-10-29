@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0415 外部排名进入原历史候选重叠检查
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0415 | 原只读历史候选检查显式读取外部模型/预测，全部路径先验后恢复排名与原队列快照，声明绑定回执并可显式恢复 | codex | completed | L2_capability_slice | readiness/TASK-0415.md；04/06/07/08/15/17/23、core/campaign/ML包规则、ADR-0011/0012/0018；TEST-1017：最近三项98 passed；收尾623 passed，参数标记修正后四组合另4 passed，均0失败/错误/跳过；4文件静态/格式/编译及契约通过。合成工程验证，不晋升；后续准备/收集/下一轮评估范围与全面目标继续开放；本地提交干净，不推送 |
+
 ## TASK-0414 外部候选排名接入原可恢复队列
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

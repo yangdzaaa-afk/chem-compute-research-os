@@ -29,7 +29,7 @@ from servers.ml_queue_admission import _queue_path
 
 
 def _schema() -> JsonDict:
-    from servers.ml_train import _ranking_schema
+    from servers.ml_train import _artifact_scope_schema, _ranking_schema
 
     ranking = _ranking_schema(restore=True)
     definitions = ranking.pop("$defs")
@@ -82,22 +82,24 @@ def _schema() -> JsonDict:
         "queued_rankings": {"type": "array", "items": history, "minItems": 1, "maxItems": 64},
         "match_policy": policy,
     }
-    return {
-        "type": "object",
-        "properties": {
-            "project_root": text,
-            "request": {
-                "type": "object",
-                "properties": properties,
-                "required": list(properties),
-                "additionalProperties": False,
+    return _artifact_scope_schema(
+        {
+            "type": "object",
+            "properties": {
+                "project_root": text,
+                "request": {
+                    "type": "object",
+                    "properties": properties,
+                    "required": list(properties),
+                    "additionalProperties": False,
+                },
+                "request_sha256": digest,
             },
-            "request_sha256": digest,
-        },
-        "required": ["project_root", "request", "request_sha256"],
-        "additionalProperties": False,
-        "$defs": definitions,
-    }
+            "required": ["project_root", "request", "request_sha256"],
+            "additionalProperties": False,
+            "$defs": definitions,
+        }
+    )
 
 
 def tools() -> list[ToolSpec]:
@@ -117,6 +119,10 @@ def tools() -> list[ToolSpec]:
                 "enforcement, enqueue, retry, dispatch or scientific equivalence. Original sources "
                 "must remain; file/queue observations are not atomic. WAL readers may coordinate "
                 "sidecars. Daily modes only, no model loading, training or inference."
+                " Optional artifact_read_root explicitly admits historical model/prediction "
+                "files for all supplied rankings within the current evidence root; CSV, pool "
+                "and queue remain project-local. Redeclare on replay; the admitted scope binds "
+                "the observation digest, never permission inferred from a snapshot or task."
             ),
             input_schema=_schema(),
             handler=ml_train_check_queued_candidates,
@@ -130,7 +136,7 @@ def tools() -> list[ToolSpec]:
     ]
 
 
-def _admit_ranking_paths(project, item):
+def _admit_ranking_paths(project, item, *, artifact_read_root=None):
     from servers.ml_train import (
         _check_candidate_prediction_paths,
         _check_prediction_evaluation_paths,
@@ -145,13 +151,17 @@ def _admit_ranking_paths(project, item):
     evaluation = raw["request"]["training_preview"].get("prediction_evaluation")
     if evaluation is None:
         raise ValueError("queue identity checks require a source-bound evaluation")
-    _check_prediction_evaluation_paths(project, evaluation["request"])
+    _check_prediction_evaluation_paths(
+        project, evaluation["request"], artifact_read_root=artifact_read_root
+    )
     # This checks pool, prediction, evaluation, model and frozen dataset paths.
     # Admit every history item before restoring any ranking or reading the queue.
-    _check_candidate_prediction_paths(project, predictions["request"])
+    _check_candidate_prediction_paths(
+        project, predictions["request"], artifact_read_root=artifact_read_root
+    )
 
 
-def _restore(project, item, columns):
+def _restore(project, item, columns, *, artifact_read_root=None):
     from servers.ml_train import ml_train_validate_ranking
 
     restored = ml_train_validate_ranking(
@@ -159,6 +169,11 @@ def _restore(project, item, columns):
             "project_root": str(project),
             "snapshot": item["snapshot"],
             "snapshot_sha256": item["snapshot_sha256"],
+            **(
+                {}
+                if artifact_read_root is None
+                else {"artifact_read_root": str(artifact_read_root)}
+            ),
         }
     )
     if restored["status"] != "ok":
@@ -239,6 +254,8 @@ def ml_train_check_queued_candidates(arguments: JsonDict) -> JsonDict:
     if mode not in {ExecutionMode.ASSIST, ExecutionMode.REPRODUCIBLE}:
         return result(blockers=["ml_queued_candidate_check_daily_mode_required"])
     try:
+        from servers.ml_train import _artifact_read_scope, _artifact_scope_result
+
         payload = json.loads(json.dumps(arguments, allow_nan=False))
         if not Draft202012Validator(_schema()).is_valid(payload):
             raise ValueError("queued candidate check request schema is invalid")
@@ -250,6 +267,10 @@ def ml_train_check_queued_candidates(arguments: JsonDict) -> JsonDict:
             assert_no_reparse_path(Path(lexical.anchor), lexical)
         project = resolve_project_root(payload["project_root"])
         payload["project_root"] = str(project)
+        scope = _artifact_read_scope(payload)
+        scope_result = _artifact_scope_result(scope)
+        payload.pop("artifact_read_root", None)
+        payload.update(scope_result)
         database = _queue_path(project, request["queue_database_path"])
         policy = request["match_policy"]
         columns = policy["identity_columns"]
@@ -261,9 +282,9 @@ def ml_train_check_queued_candidates(arguments: JsonDict) -> JsonDict:
         if len(set(task_ids)) != len(task_ids):
             raise ValueError("historical queued task IDs must be unique")
         for item in [request, *history]:
-            _admit_ranking_paths(project, item)
-        current = _restore(project, request, columns)
-        snapshots = [_restore(project, h, columns) for h in history]
+            _admit_ranking_paths(project, item, artifact_read_root=scope)
+        current = _restore(project, request, columns, artifact_read_root=scope)
+        snapshots = [_restore(project, h, columns, artifact_read_root=scope) for h in history]
         # One core transaction observes this explicit task set. No missing task
         # is interpreted as absent work, and no mutable consumer is opened.
         attempted = True
@@ -307,6 +328,7 @@ def ml_train_check_queued_candidates(arguments: JsonDict) -> JsonDict:
             (excluded if excluded_ids else retained).append(proposal)
         observation = {
             "request_sha256": payload["request_sha256"],
+            **scope_result,
             "queued_observations": observations,
             "proposal_matches": matches,
             "retained_proposals": retained,
@@ -314,6 +336,7 @@ def ml_train_check_queued_candidates(arguments: JsonDict) -> JsonDict:
         }
         return result(
             status="ok",
+            **scope_result,
             blockers=[],
             queue_records_verified=True,
             observation=observation,

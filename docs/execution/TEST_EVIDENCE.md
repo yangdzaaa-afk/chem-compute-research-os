@@ -1,5 +1,12 @@
 # Test Evidence
 
+## TEST-1017 / TASK-0415 / 2026-10-30
+
+- 本机main-py312经原tools/run_focused_tests.py，显式--python、仓库外--pytest-target和--no-install；缓存/tmp/精确命令/日志/XML及收据在/Users/yangz/Python/validation/chem-development-20261029/TASK-0415。acceptance-command.json选择外部历史/原历史检查、外部队列/原准入、外部只读/排名/URI、已知标签排除/下一轮评估/VASP准备、只读SQLite、原router/daily_execution和campaign提案绑定直接专项；排除integration/real_compute，无全仓/无关引擎、安装器或0373缺日志测试。
+- baseline误写test_ml_worker_artifact_scope.py文件名，0测试、exit4；baseline-2修正路径并选原候选CLI外部范围，98 passed（XML50.248s）。red1 failed（2.024s）复现原schema拒绝；green48 passed（39.156s）。扩展时四组合参数标记误移到_check辅助函数，focused71 passed（63.729s）及已启动的acceptance只运行默认连接组合；修回测试函数后final-matrix4 passed（5.416s），明确覆盖普通/电化学×assist/reproducible，生产代码未变，宽回归未重启。过程日志保留，不把默认组合计为四项覆盖。
+- acceptance最终623 passed、0失败/错误/跳过，XML250.790s（终端250.80s）；27项新外部历史默认节点及1项原项目null兼容节点通过，四组合以final-matrix补验为准。覆盖原CLI假模型→排名→队列→重叠排除、新源码进程无模型库/产物write/可变队列恢复；原状态进展显式重放、混合项目内当前排名/外部历史、规范目录绑定观察摘要与恢复、无声明/null及非法范围、当前/历史源池/URI越界先于领域读取拒绝、内容/环境范围漂移先于队列读取拒绝、重算历史spec摘要仍被提案重构拒绝。文件字节/mtime与原队列保持。
+- 参数标记修正后4个Python文件Ruff check/format --check、内存compile及tools/verify_repo_contracts.py通过；核定文件集合、文本/diff、暂存/提交blob摘要及提交后干净检查写入receipt。仅合成fixture/假模型及外部临时本地存储，无真实模型/计算/runner/远端/服务、安装同步/全局/hooks或用户数据/根.chem-compute改动，无科学/生产晋升；整体目标继续，本地提交不推送。
+
 ## TEST-1016 / TASK-0414 / 2026-10-30
 
 - 本机main-py312经原tools/run_focused_tests.py，显式--python、仓库外--pytest-target和--no-install；缓存/tmp/精确命令/原日志/XML及收据在/Users/yangz/Python/validation/chem-development-20261029/TASK-0414。acceptance-command.json选择队列新范围/原准入、只读外部产物/URI/排名/历史检查/VASP准备/下一轮评估、core原SQLite读写与campaign提案绑定/队列编排/重启协调直接相关专项；排除integration/real_compute，无全仓/无关引擎/真实服务或缺失0373日志测试。

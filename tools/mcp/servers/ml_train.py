@@ -238,8 +238,8 @@ def _preview_schema(*, evaluation: bool) -> JsonDict:
 
 
 def _artifact_scope_schema(schema: JsonDict) -> JsonDict:
-    # Only the five read-only tool registrations opt in. Shared ranking schemas
-    # embedded in queue/preparation contracts retain their original scope.
+    # Registrations opt in individually; the shared ranking schema remains
+    # unchanged for downstream callers that have not admitted this read scope.
     schema["properties"]["artifact_read_root"] = {
         "type": ["string", "null"],
         "minLength": 1,
