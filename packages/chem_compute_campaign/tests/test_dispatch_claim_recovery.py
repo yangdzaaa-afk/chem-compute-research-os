@@ -555,6 +555,10 @@ def test_competing_terminal_readback_still_checks_saved_evidence(tmp_path, mode,
 
 
 def test_fresh_source_process_recovers_queue_and_all_runner_layers_without_resubmission(tmp_path):
+    _source_process_recovers_claim(tmp_path)
+
+
+def _source_process_recovers_claim(tmp_path, *, dispatch_store=None):
     from .test_runner_adapter_restart import (
         RecordingRemoteExecutor,
         RemoteCommandResult,
@@ -596,7 +600,10 @@ def test_fresh_source_process_recovers_queue_and_all_runner_layers_without_resub
         ]
     )
     dispatcher = _dispatcher(
-        tmp_path, _remote_adapter(tmp_path, executor, auth), lambda ref: ticket
+        tmp_path,
+        _remote_adapter(tmp_path, executor, auth),
+        lambda ref: ticket,
+        store=dispatch_store,
     )
 
     def interrupted(**kwargs):
@@ -608,15 +615,22 @@ def test_fresh_source_process_recovers_queue_and_all_runner_layers_without_resub
             queue_consumer=queue, runner_dispatcher=dispatcher
         ).dispatch_ready_tasks(campaign_id="campaign")
     except OSError:
-        pass
+        assert dispatch_store is None
     else:
-        pytest.fail(f"Synthetic dispatch did not reach the crash point: {response!r}")
-    run_id = _saved_dispatch(tmp_path).payload["entries"]["task-001"]["outcome"]["run_id"]
+        assert dispatch_store is not None, response
+        assert len(response) == 1 and response[0].failure_kind == "submission_uncertain"
+    accepted = SqliteDurableStateStore(database_path=tmp_path / "adapter.sqlite3").read(
+        DurableStateKey(scope="campaign.runner_adapter", entity_id="test.adapter")
+    )
+    run_id = accepted.payload["entries"]["task-001"]["result"]["run_handle"]["run_id"]
+    if dispatch_store is not None:
+        assert _saved_dispatch(tmp_path).payload["entries"]["task-001"]["outcome"] is None
     assert sum(call[2][0] == "sbatch" for call in executor.calls) == 1
     (tmp_path / "current-auth.json").write_text(auth.model_dump_json())
     (tmp_path / "queue-ticket.json").write_text(
         ticket.model_copy(update={"allowed_actions": ["queue.dispatch"]}).model_dump_json()
     )
+    (tmp_path / "dispatch-ticket.json").write_text(ticket.model_dump_json())
     child = tmp_path / "restart-claim.py"
     child.write_text("""import json,sys,subprocess
 from pathlib import Path
@@ -634,6 +648,7 @@ root=Path(sys.argv[1]);run_id=sys.argv[2]
 auth=ComputeAuthorization.model_validate_json((root/"current-auth.json").read_text())
 auth.authorization_id=auth.authorization_ticket_ref="ticket.current"
 ticket=AuthorizationTicketModel.model_validate_json((root/"queue-ticket.json").read_text())
+dispatch_ticket=AuthorizationTicketModel.model_validate_json((root/"dispatch-ticket.json").read_text())
 store=SqliteDurableStateStore(database_path=root/"bottom.sqlite3")
 saved=store.read(DurableStateKey(scope="ops.ssh_slurm_runs.test.bottom",entity_id=run_id))
 class Fake:
@@ -650,7 +665,8 @@ executor=Fake()
 bottom=SshSlurmRunner(transport_profile=executor.transport_profile,executor=executor,state_store=store,state_namespace="test.bottom")
 adapter=create_ssh_slurm_engine_runner(ssh_slurm_runner=bottom,engine_family="vasp",supported_profiles=(executor.transport_profile.profile_id,),state_store=SqliteDurableStateStore(database_path=root/"adapter.sqlite3"),state_namespace="test.adapter",lifecycle_authorization_resolver=lambda handle,action:auth)
 adapter.submit_task=forbidden;bottom.submit=forbidden
-dispatcher=InMemoryRunnerDispatcher(skip_authorization=False,authorization_ticket_resolver=forbidden,state_store=SqliteDurableStateStore(database_path=root/"dispatch.sqlite3"),state_namespace="test.claim.recovery")
+resolver=(lambda ref:dispatch_ticket) if sys.argv[3]=="repair" else forbidden
+dispatcher=InMemoryRunnerDispatcher(skip_authorization=False,authorization_ticket_resolver=resolver,state_store=SqliteDurableStateStore(database_path=root/"dispatch.sqlite3"),state_namespace="test.claim.recovery")
 dispatcher.register_runner("vasp",adapter);dispatcher.dispatch_task=forbidden
 queue=SqliteQueueConsumer(database_path=root/"queue.sqlite3",skip_authorization=False,authorization_ticket_resolver=lambda ref:ticket)
 nodes=tuple(CampaignDagNodeSpec(node_id=name,engine_family="vasp",owner_package="chem_compute_vasp",node_type="compute_task",task_ref_id="task."+name,task_ref_type="local_test_task",depends_on=() if name=="A" else ("A",)) for name in ("A","B"))
@@ -665,7 +681,7 @@ assert orchestrator.reconcile_active_tasks(campaign_id="campaign",graph_id="grap
 print(json.dumps({"disposition":report.disposition,"refs":report.evidence_refs,"child":queue.get_task("campaign.B").state.value}))
 """)
     result = subprocess.run(
-        [sys.executable, str(child), str(tmp_path), run_id],
+        [sys.executable, str(child), str(tmp_path), run_id, "repair" if dispatch_store else "read"],
         env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"),
         capture_output=True,
         text=True,

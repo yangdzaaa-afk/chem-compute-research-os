@@ -1,5 +1,11 @@
 # Component Registry
 
+## 已保存适配器接受事实的跨层修复 / TASK-0428
+
+- campaign既有SshSlurmEngineRunnerAdapter复用原物化预检和完整journal，先保存完整原派发上下文，再可独立只读核实历史接受事实；core既有InMemoryRunnerDispatcher新增显式本地reconcile能力，在当前权限/原意图/来源/注册重验后复用原CAS及独立读回。campaign原claim恢复先只读再可选修复，仍走队列原事务、fresh查询与完整收集门；不增加执行/存储/队列/授权发行系统。
+- TEST-1030：1204最终/61新增，两队列权限独立及四层独立新源码进程；无原完整上下文或接受结果仍未决。仅合成工程候选，不作科学/生产晋升。
+
+
 ## 已接受派发结果恢复到原队列 / TASK-0427
 
 - core既有InMemoryRunnerDispatcher通过原持久journal提供独立只读结果查找；原内存/SQLite队列复用锁/写事务实现完整原记录比较及当前queue.dispatch授权后原子绑定。campaign显式reconcile连接两种可选能力，复用原新鲜poll、响应绑定和完整收集门；不新增队列、存储、授权发行器或执行系统。

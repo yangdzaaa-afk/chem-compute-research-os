@@ -45,6 +45,7 @@ from chem_compute_core import (
     RunnerDispatcherPort,
     RunnerDispatchFailure,
     RunnerDispatchReceipt,
+    RunnerDispatchReconciliationPort,
     RunnerDispatchRecoveryPort,
     RunnerDispatchRequest,
     RunnerQueueState,
@@ -901,6 +902,8 @@ class CampaignQueueOrchestrator:
             raise ValueError("dispatch claim missing")
         request = _claimed_dispatch_request(task, task.dispatch_claim_id)
         raw = self._dispatcher.recover_dispatch(request)
+        if raw is None and isinstance(self._dispatcher, RunnerDispatchReconciliationPort):
+            raw = self._dispatcher.reconcile_dispatch(request)
         if raw is None:
             return None
         result = _checked_dispatch_response(raw, task)

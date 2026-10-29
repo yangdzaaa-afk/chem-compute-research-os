@@ -1,5 +1,14 @@
 # Test Evidence
 
+## TEST-1030 / TASK-0428 / 2026-10-30
+
+- 主解释器/Users/yangz/Python/environments/main-py312/bin/python经原tools/run_focused_tests.py，显式--python、仓库外--pytest-target /Users/yangz/Python/validation/pytest-target及--no-install；acceptance-command.json记录29份直接专项，排除integration/real_compute。外部日志/XML/cache/tmp/静态/提交收据位于/Users/yangz/Python/validation/chem-development-20261029/TASK-0428。未跑全仓/整个包pytest、相邻引擎/安装器/真实backend或0373缺日志测试。
+- TEST-1030：生产修改前最近0425/0426/0427专项213 passed；适配器接受而dispatcher最终写前中断1项预期RED。最终29份直接专项1204 passed/0失败错误跳过（XML 7.100s），其中61新增；四层独立新源码进程、两队列/并发和中断均覆盖。8文件Ruff/格式/内存编译、仓库契约及精确18文件源码/暂存/提交blob与干净核对见外部TASK-0428/receipt.json。
+- 新增覆盖完整上下文先保存、十类原派发身份/来源漂移、旧/未决/缺失/损坏接受来源、六类当前派发权限拒绝、回调I/O漂移、只读无CAS/runner/生命周期授权调用、异常回执、CAS竞争/写前后中断/四类异常ack读回、运行碰撞、缺reader、四层新源码进程；另覆盖两队列权限独立及恢复后收集、六类显式参数不匹配提交前拒绝。
+- 中间GREEN因合成RecordingRunner缺收集前额外fresh COMPLETED而停下，仅补fixture；额外参数绑定测试首次导入未从所属模块导出，修正测试导入；导入及__all__排序由变更文件Ruff修正，未放宽生产门。启动上下文只读识别旧Windows设计根缺失/代码图过期，无安装或刷新。
+- 仅当前源码、合成fixture、假executor和仓库外临时SQLite工程验收，候选能力（candidate / engineering_validation_only）不晋升。旧记录缺完整原派发上下文、适配器也pending/缺结果或未知远端事实保持未决；MCP实际执行入口接线、服务后端、共享运营耐久性、发行者认证/整库回滚、真实运行/科学资格/生产晋升及全面目标仍开放。TASK-0373两份历史执行JSONL仍缺失，不补造。无真实计算/训练/SSH/调度/传输/服务、安装/MCP同步、全局/hooks或用户数据/根.chem-compute变更；本地提交不推送，整体goal active。
+
+
 ## TEST-1029 / TASK-0427 / 2026-10-30
 
 - 主解释器/Users/yangz/Python/environments/main-py312/bin/python经原tools/run_focused_tests.py，显式--python、仓库外--pytest-target /Users/yangz/Python/validation/pytest-target及--no-install；acceptance-command.json精确记录28份直接core/campaign/上下层专项，排除integration/real_compute。日志/XML/cache/tmp/静态和提交收据在/Users/yangz/Python/validation/chem-development-20261029/TASK-0427；未运行全仓/整个包pytest、相邻引擎/安装器/真实backend和0373缺日志测试，不扩大结论。

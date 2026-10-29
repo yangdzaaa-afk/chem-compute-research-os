@@ -18,6 +18,7 @@ from chem_compute_core._runner_dispatch_state import RunnerDispatchJournal
 from chem_compute_core.contracts import RunnerQueueState, RunnerQueueStatus
 from chem_compute_core.durable_state import DurableStateStorePort
 from chem_compute_core.runner_dispatcher import (
+    EngineDispatchRecoveryPort,
     EngineRunnerPort,
     RunnerCapabilities,
     RunnerDispatcherPort,
@@ -25,6 +26,7 @@ from chem_compute_core.runner_dispatcher import (
     RunnerDispatchReceipt,
     RunnerDispatchRequest,
     RunnerSubmissionRejectedError,
+    _checked_recovery_dispatch_request,
     _checked_submission_run_id,
     _initial_runner_observation,
     _submission_uncertain,
@@ -241,12 +243,19 @@ class InMemoryRunnerDispatcher(RunnerDispatcherPort):
 
             # Submit task to runner
             try:
-                run_id = runner.submit_task(
-                    task_id=request.task_id,
-                    runner_profile_ref=request.runner_profile_ref,
-                    task_payload=request.task_payload,
-                    authorization_ref=request.authorization_ref,
-                    resource_hints=request.resource_hints,
+                run_id = (
+                    runner.submit_dispatch(request)
+                    if self._journal is not None
+                    and request.dispatch_claim_id is not None
+                    and request.queue_task_spec_sha256 is not None
+                    and isinstance(runner, EngineDispatchRecoveryPort)
+                    else runner.submit_task(
+                        task_id=request.task_id,
+                        runner_profile_ref=request.runner_profile_ref,
+                        task_payload=request.task_payload,
+                        authorization_ref=request.authorization_ref,
+                        resource_hints=request.resource_hints,
+                    )
                 )
 
             except RunnerSubmissionRejectedError:
@@ -425,18 +434,67 @@ class InMemoryRunnerDispatcher(RunnerDispatcherPort):
         Queue mutation still requires its current queue.dispatch authorization;
         later runner actions independently require current lifecycle authority.
         """
-        checked = RunnerDispatchRequest.model_validate_json(request.model_dump_json())
-        if (
-            checked.dispatch_claim_id is None
-            or not checked.dispatch_claim_id.strip()
-            or checked.queue_task_spec_sha256 is None
-        ):
-            raise ValueError("dispatch recovery requires original claim and queue spec identity")
+        checked = _checked_recovery_dispatch_request(request)
         if self._journal is None:
             return None
         with self._lock:
             entry = self._journal.existing(checked)
             return entry.outcome.model_copy(deep=True) if entry and entry.outcome else None
+
+    def reconcile_dispatch(
+        self, request: RunnerDispatchRequest
+    ) -> RunnerDispatchReceipt | RunnerDispatchFailure | None:
+        """Repair only a reserved original intent from an exact saved acceptance."""
+        checked = _checked_recovery_dispatch_request(request)
+        if self._journal is None:
+            return None
+        with self._lock:
+            self._authorization.authorize(checked, action="runner.dispatch")
+            entry = self._journal.existing(checked)
+            if entry is None:
+                return None
+            if entry.outcome is not None:
+                return entry.outcome.model_copy(deep=True)
+            runner = self._runners.get(checked.engine_family)
+            if not isinstance(runner, EngineDispatchRecoveryPort):
+                return None
+            raw = runner.recover_accepted_submission(checked.model_copy(deep=True))
+            if raw is None:
+                return None
+            if not isinstance(raw, RunnerDispatchReceipt):
+                raise ValueError("reconciled acceptance invalid")
+            receipt = RunnerDispatchReceipt.model_validate_json(raw.model_dump_json())
+            if receipt.contract_version != checked.contract_version or any(
+                getattr(receipt, key) != getattr(checked, key)
+                for key in (
+                    "task_id",
+                    "engine_family",
+                    "runner_profile_ref",
+                    "dispatch_claim_id",
+                    "queue_task_spec_sha256",
+                )
+            ):
+                raise ValueError("reconciled acceptance binding mismatch")
+            _checked_submission_run_id(receipt.run_id)
+            # Reader and authorization callbacks may involve I/O. Revalidate
+            # both current authority and the complete original intent first.
+            self._authorization.authorize(checked, action="runner.dispatch")
+            confirmed = runner.recover_accepted_submission(checked.model_copy(deep=True))
+            if confirmed != receipt:
+                raise ValueError("reconciled acceptance changed during resolution")
+            current = self._journal.existing(checked)
+            if current is None or current.request != entry.request:
+                raise ValueError("reconciled original intent changed")
+            if self._runners.get(checked.engine_family) is not runner:
+                raise ValueError("reconciled runner registration changed")
+            try:
+                self._journal.complete(entry.request, receipt)
+                saved = self._journal.existing(checked)
+            except Exception as exc:
+                raise ValueError("reconciled acceptance write unconfirmed") from exc
+            if saved is None or saved.outcome != receipt:
+                raise ValueError("reconciled acceptance readback mismatch")
+            return receipt.model_copy(deep=True)
 
     def _durable_replay(
         self, request: RunnerDispatchRequest

@@ -1,5 +1,15 @@
 # OSS Reuse Ledger
 
+## OSS-0428 / TASK-0428 / 2026-10-30
+
+| Task ID | Selection | Impact |
+|---|---|---|
+| TASK-0428 | 原适配器物化请求/收集journal及core持久派发CAS，以已保存接受事实修复原意图 | 无新依赖/锁/vendor/legacy |
+
+- 检索`RunnerAdapterJournal _persist_submission RunnerDispatchJournal recover_dispatch reconcile_active_tasks`及MCP实际调用点；现有只读查找仅能消费dispatcher最终回执，不能核实adapter已接受而dispatcher未写的中断。选择独立可选读取能力和显式本地修复，保留只读查找不写的合同，不通过submit_task重试探测。
+- 复用TASK-0424官方Python3.12 sqlite3事务/PSF及既有Pydantic MIT证据，使用原CAS前缀/完整物化输入/响应门。既有jobflow/AiiDA/Nextflow概念不能提供本项目的原意图及逐操作许可，不引入平行工作流。无科学算法，不需ASE/pymatgen；未读取旧代码或复制第三方实现。
+- 当前runner.dispatch许可仅用于本地路由修复，不发起新运行；适配器结果缺失/未知或身份漂移保持未决，真实远端核实和应用执行入口仍独立。仅候选工程验收不晋升。
+
 ## OSS-0427 / TASK-0427 / 2026-10-30
 
 | Task ID | Selection | Impact |

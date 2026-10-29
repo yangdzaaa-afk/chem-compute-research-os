@@ -31,12 +31,15 @@ from chem_compute_core.contracts import (
     RunnerSubmitRequest,
     RunnerSubmitResult,
 )
-from chem_compute_core.durable_state import DurableStateStorePort
+from chem_compute_core.durable_state import DurableStateStorePort, durable_state_payload_sha256
 from chem_compute_core.runner_dispatcher import (
     EngineRunnerPort,
     RunnerCapabilities,
+    RunnerDispatchReceipt,
+    RunnerDispatchRequest,
     RunnerResponseBindingError,
     RunnerSubmissionRejectedError,
+    _checked_recovery_dispatch_request,
     validate_runner_artifact_collection_result,
     validate_runner_cancel_result,
     validate_runner_queue_status,
@@ -44,6 +47,7 @@ from chem_compute_core.runner_dispatcher import (
 )
 
 from chem_compute_campaign._runner_adapter_state import (
+    RUNNER_ADAPTER_STATE_VERSION,
     AdapterRunEntry,
     AdapterSnapshot,
     RunnerAdapterJournal,
@@ -62,6 +66,7 @@ class _ActiveRun:
     collection_package: CollectionPackage
     last_status: RunnerQueueStatus
     submit_request: RunnerSubmitRequest
+    dispatch_request: RunnerDispatchRequest | None = None
 
 
 class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
@@ -144,6 +149,7 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
         task_payload: dict[str, Any],
         authorization_ref: DomainRef,
         resource_hints: dict[str, Any],
+        dispatch_request: RunnerDispatchRequest | None = None,
     ) -> str:
         """Submit a task for execution.
 
@@ -162,71 +168,34 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
             Exception: Underlying submission outcome may be uncertain.
         """
         try:
-            if runner_profile_ref not in self._supported_profiles:
-                raise ValueError(f"Profile '{runner_profile_ref}' not supported")
-
             if self._journal is None and len(self._active_runs) >= self._max_concurrent:
                 raise ValueError("No available capacity")
-
-            authorization = self._resolve_authorization(task_payload, authorization_ref)
-            execution_package = self._payload_model(
-                task_payload,
-                "execution_package",
-                ExecutionPackage,
+            expected_request, collection_package = self._submission_context(
+                task_id=task_id,
+                runner_profile_ref=runner_profile_ref,
+                task_payload=task_payload,
+                authorization_ref=authorization_ref,
             )
-            input_bundle = self._payload_model(
-                task_payload,
-                "input_bundle",
-                MaterializedInputBundle,
-            )
-            collection_package = self._payload_model(
-                task_payload,
-                "collection_package",
-                CollectionPackage,
-            )
-            if input_bundle.task_id != task_id:
-                raise ValueError("input_bundle.task_id must match task_id")
-            if execution_package.runner_profile_ref != runner_profile_ref:
-                raise ValueError(
-                    "execution_package.runner_profile_ref must match runner_profile_ref"
-                )
-            if execution_package.authorization_ticket_ref.ref_id != authorization_ref.ref_id:
-                raise ValueError(
-                    "execution_package.authorization_ticket_ref must match authorization_ref"
-                )
-
-            remote_execution_binding = self._optional_payload_model(
-                task_payload,
-                "remote_execution_binding",
-                RemoteExecutionBindingV1,
-            )
-
-            # Create RunnerSubmitRequest
-            submit_request = RunnerSubmitRequest(
-                request_id=f"submit_req.{task_id}",
-                runner_profile_id=runner_profile_ref,
-                execution_package=execution_package,
-                input_bundle=input_bundle,
-                authorization=authorization,
-                requested_at=task_payload.get("requested_at", datetime.now(UTC)),
-                remote_execution_binding=remote_execution_binding,
-                canonical_execution_context=self._optional_payload_model(
-                    task_payload,
-                    "canonical_execution_context",
-                    self._canonical_execution_context_type(),
-                ),
-            )
-            # Keep an independent validated snapshot before the runner can
-            # mutate either this request or its nested authorization/inputs.
-            expected_request = RunnerSubmitRequest.model_validate(
-                submit_request.model_dump(mode="python", warnings=False)
-            )
+            submit_request = expected_request.model_copy(deep=True)
+            if dispatch_request is not None:
+                dispatch_request = _checked_recovery_dispatch_request(dispatch_request)
+                if (
+                    dispatch_request.engine_family != self._engine_family
+                    or dispatch_request.task_id != task_id
+                    or dispatch_request.runner_profile_ref != runner_profile_ref
+                    or dispatch_request.authorization_ref != authorization_ref
+                    or dispatch_request.task_payload != task_payload
+                    or dispatch_request.resource_hints != resource_hints
+                ):
+                    raise ValueError("dispatch context does not match submitted arguments")
         except ValueError as exc:
             # No underlying submission has been called in this preflight block.
             raise RunnerSubmissionRejectedError(str(exc)) from None
 
         if self._journal is not None:
-            replay = self._reserve_submission(expected_request, collection_package)
+            replay = self._reserve_submission(
+                expected_request, collection_package, dispatch_request
+            )
             if replay is not None:
                 return replay
 
@@ -236,12 +205,13 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
         )
         run_id = result.run_handle.run_id
         if self._journal is not None:
-            self._persist_submission(expected_request, collection_package, result)
+            self._persist_submission(expected_request, collection_package, result, dispatch_request)
         existing = self._active_runs.get(run_id)
         if existing is not None:
             if (
                 existing.run_handle != result.run_handle
                 or existing.collection_package != collection_package
+                or existing.dispatch_request != dispatch_request
                 or existing.submit_request.model_dump(exclude={"requested_at"})
                 != expected_request.model_dump(exclude={"requested_at"})
             ):
@@ -257,9 +227,134 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
             collection_package=collection_package,
             last_status=result.queue_status,
             submit_request=expected_request,
+            dispatch_request=dispatch_request,
         )
 
         return run_id
+
+    def submit_dispatch(self, request: RunnerDispatchRequest) -> str:
+        """Save the complete original claim context with the ordinary adapter intent."""
+        checked = _checked_recovery_dispatch_request(request)
+        return self.submit_task(
+            task_id=checked.task_id,
+            runner_profile_ref=checked.runner_profile_ref,
+            task_payload=checked.task_payload,
+            authorization_ref=checked.authorization_ref,
+            resource_hints=checked.resource_hints,
+            dispatch_request=checked,
+        )
+
+    def recover_accepted_submission(
+        self, request: RunnerDispatchRequest
+    ) -> RunnerDispatchReceipt | None:
+        """Read a saved exact claim and materialized context; no runner or authority calls."""
+        checked = _checked_recovery_dispatch_request(request)
+        if checked.engine_family != self._engine_family:
+            raise ValueError("recovery engine mismatch")
+        if self._journal is None:
+            return None
+        _, snapshot = self._refresh_runs()
+        entry = snapshot.entries.get(checked.task_id)
+        if entry is None or entry.result is None or entry.dispatch_request is None:
+            return None
+        if entry.dispatch_request.model_dump(exclude={"requested_at"}) != checked.model_dump(
+            exclude={"requested_at"}
+        ):
+            raise ValueError("accepted dispatch context conflict")
+        expected, collection = self._submission_context(
+            task_id=checked.task_id,
+            runner_profile_ref=checked.runner_profile_ref,
+            task_payload=checked.task_payload,
+            authorization_ref=checked.authorization_ref,
+        )
+        if (
+            expected.model_dump(exclude={"requested_at"})
+            != entry.request.model_dump(exclude={"requested_at"})
+            or collection != entry.collection_package
+        ):
+            raise ValueError("accepted materialized or collection context conflict")
+        result = validate_runner_submit_result(entry.result, request=entry.request)
+        return RunnerDispatchReceipt(
+            task_id=checked.task_id,
+            run_id=result.run_handle.run_id,
+            engine_family=checked.engine_family,
+            runner_profile_ref=checked.runner_profile_ref,
+            initial_state=result.queue_status.state,
+            dispatched_at=result.queue_status.observed_at,
+            dispatch_claim_id=checked.dispatch_claim_id,
+            queue_task_spec_sha256=checked.queue_task_spec_sha256,
+            runner_metadata={
+                "acceptance_source": RUNNER_ADAPTER_STATE_VERSION,
+                "acceptance_sha256": durable_state_payload_sha256(result.model_dump(mode="json")),
+                "initial_status_verified": False,
+                "acceptance_observation": "historical",
+            },
+        )
+
+    def _submission_context(
+        self,
+        *,
+        task_id: str,
+        runner_profile_ref: str,
+        task_payload: dict[str, Any],
+        authorization_ref: DomainRef,
+    ) -> tuple[RunnerSubmitRequest, CollectionPackage]:
+        """Reconstruct the original materialized context without checking new authority."""
+        if runner_profile_ref not in self._supported_profiles:
+            raise ValueError(f"Profile '{runner_profile_ref}' not supported")
+
+        authorization = self._resolve_authorization(task_payload, authorization_ref)
+        execution_package = self._payload_model(
+            task_payload,
+            "execution_package",
+            ExecutionPackage,
+        )
+        input_bundle = self._payload_model(
+            task_payload,
+            "input_bundle",
+            MaterializedInputBundle,
+        )
+        collection_package = self._payload_model(
+            task_payload,
+            "collection_package",
+            CollectionPackage,
+        )
+        if input_bundle.task_id != task_id:
+            raise ValueError("input_bundle.task_id must match task_id")
+        if execution_package.runner_profile_ref != runner_profile_ref:
+            raise ValueError("execution_package.runner_profile_ref must match runner_profile_ref")
+        if execution_package.authorization_ticket_ref.ref_id != authorization_ref.ref_id:
+            raise ValueError(
+                "execution_package.authorization_ticket_ref must match authorization_ref"
+            )
+
+        remote_execution_binding = self._optional_payload_model(
+            task_payload,
+            "remote_execution_binding",
+            RemoteExecutionBindingV1,
+        )
+
+        # Create RunnerSubmitRequest
+        submit_request = RunnerSubmitRequest(
+            request_id=f"submit_req.{task_id}",
+            runner_profile_id=runner_profile_ref,
+            execution_package=execution_package,
+            input_bundle=input_bundle,
+            authorization=authorization,
+            requested_at=task_payload.get("requested_at", datetime.now(UTC)),
+            remote_execution_binding=remote_execution_binding,
+            canonical_execution_context=self._optional_payload_model(
+                task_payload,
+                "canonical_execution_context",
+                self._canonical_execution_context_type(),
+            ),
+        )
+        # Keep an independent validated snapshot before the runner can
+        # mutate either this request or its nested authorization/inputs.
+        expected_request = RunnerSubmitRequest.model_validate(
+            submit_request.model_dump(mode="python", warnings=False)
+        )
+        return expected_request, collection_package
 
     def get_status(self, run_id: str) -> RunnerQueueStatus:
         """Get execution status.
@@ -471,6 +566,7 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
                     existing.run_handle != handle
                     or existing.submit_request != entry.request
                     or existing.collection_package != entry.collection_package
+                    or existing.dispatch_request != entry.dispatch_request
                 ):
                     raise ValueError("runner adapter cached context conflict")
                 restored[handle.run_id] = existing
@@ -482,6 +578,11 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
                     collection_package=entry.collection_package.model_copy(deep=True),
                     last_status=entry.result.queue_status.model_copy(deep=True),
                     submit_request=entry.request.model_copy(deep=True),
+                    dispatch_request=(
+                        entry.dispatch_request.model_copy(deep=True)
+                        if entry.dispatch_request is not None
+                        else None
+                    ),
                 )
         if set(self._active_runs) - set(restored):
             raise ValueError("runner adapter accepted context disappeared")
@@ -489,7 +590,10 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
         return revision, snapshot
 
     def _reserve_submission(
-        self, request: RunnerSubmitRequest, collection: CollectionPackage
+        self,
+        request: RunnerSubmitRequest,
+        collection: CollectionPackage,
+        dispatch_request: RunnerDispatchRequest | None = None,
     ) -> str | None:
         assert self._journal is not None
         self._check_current_authorization(request.authorization, request, "run.submit")
@@ -502,6 +606,16 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
                     existing.request.model_dump(exclude={"requested_at"})
                     != request.model_dump(exclude={"requested_at"})
                     or existing.collection_package != collection
+                    or (
+                        existing.dispatch_request.model_dump(exclude={"requested_at"})
+                        if existing.dispatch_request is not None
+                        else None
+                    )
+                    != (
+                        dispatch_request.model_dump(exclude={"requested_at"})
+                        if dispatch_request is not None
+                        else None
+                    )
                 ):
                     raise ValueError("runner adapter submission context conflict")
                 if existing.result is None:
@@ -513,7 +627,11 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
                 raise RunnerSubmissionRejectedError("No available capacity")
             entries = {
                 **snapshot.entries,
-                task_id: AdapterRunEntry(request=request, collection_package=collection),
+                task_id: AdapterRunEntry(
+                    request=request,
+                    collection_package=collection,
+                    dispatch_request=dispatch_request,
+                ),
             }
             if self._journal.write(
                 revision,
@@ -529,13 +647,19 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
         request: RunnerSubmitRequest,
         collection: CollectionPackage,
         result: RunnerSubmitResult,
+        dispatch_request: RunnerDispatchRequest | None = None,
     ) -> None:
         assert self._journal is not None
         task_id = request.input_bundle.task_id
         for _ in range(4):
             revision, snapshot = self._journal.read()
             entry = snapshot.entries.get(task_id)
-            if entry is None or entry.request != request or entry.collection_package != collection:
+            if (
+                entry is None
+                or entry.request != request
+                or entry.collection_package != collection
+                or entry.dispatch_request != dispatch_request
+            ):
                 raise RuntimeError(
                     "runner adapter original intent missing or changed; do not resubmit"
                 )

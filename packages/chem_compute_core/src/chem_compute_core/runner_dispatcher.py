@@ -362,6 +362,48 @@ class RunnerDispatchRecoveryPort(Protocol):
         ...
 
 
+def _checked_recovery_dispatch_request(request: RunnerDispatchRequest) -> RunnerDispatchRequest:
+    checked = RunnerDispatchRequest.model_validate_json(request.model_dump_json())
+    if (
+        checked.contract_version != RUNNER_DISPATCHER_CONTRACT_VERSION
+        or checked.dispatch_claim_id is None
+        or not checked.dispatch_claim_id.strip()
+        or checked.queue_task_spec_sha256 is None
+    ):
+        raise ValueError("dispatch recovery requires original claim and queue spec identity")
+    return checked
+
+
+@runtime_checkable
+class EngineDispatchRecoveryPort(Protocol):
+    """Optional capture and read-only lookup of a full original dispatch context."""
+
+    def submit_dispatch(self, request: RunnerDispatchRequest) -> str:
+        """Persist the full original context before delegating ordinary submit."""
+        ...
+
+    def recover_accepted_submission(
+        self, request: RunnerDispatchRequest
+    ) -> RunnerDispatchReceipt | None:
+        """Read only an accepted exact original dispatch; never submit, poll or write."""
+        ...
+
+
+@runtime_checkable
+class RunnerDispatchReconciliationPort(Protocol):
+    """Optional explicit local repair using saved engine acceptance and current authority."""
+
+    def reconcile_dispatch(
+        self, request: RunnerDispatchRequest
+    ) -> RunnerDispatchReceipt | RunnerDispatchFailure | None:
+        """Complete an existing original intent; never create intent or submit.
+
+        Unlike read-only recover_dispatch, this may write local durable state
+        and requires current runner.dispatch authority. Unknown results stay pending.
+        """
+        ...
+
+
 @runtime_checkable
 class EngineRunnerPort(Protocol):
     """Protocol that engine-specific runners must implement.

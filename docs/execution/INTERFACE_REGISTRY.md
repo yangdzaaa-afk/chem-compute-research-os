@@ -1,5 +1,12 @@
 # Interface Registry
 
+## 原派发上下文保存与显式接受回执修复 / TASK-0428
+
+- 新可选EngineDispatchRecoveryPort.submit_dispatch/recover_accepted_submission成对提供完整原派发先保存及只读接受事实核实；新可选RunnerDispatchReconciliationPort.reconcile_dispatch仅在当前runner.dispatch许可下修复现有原意图，可能写本地journal；原RunnerDispatchRecoveryPort.recover_dispatch仍严格只读，旧必选端口不变。
+- AdapterRunEntry增加可选dispatch_request缺省None；新读者可读旧记录，旧无完整上下文不自动补造身份；严格旧读者需更新。完整原派发仅忽略顶层requested_at，独立核对物化请求/收集计划。历史回执包含来源版本/接受结果摘要及initial_status_verified=False、acceptance_observation=historical；不是fresh状态或新权限。
+- 调度器修复重验原意图、当前许可、来源和注册，CAS写后独立读回；campaign后续原子绑定仍需queue.dispatch，生命周期仍独立授权，保留fresh状态/完整收集与依赖门。TEST-1030仅候选工程验收，无数据库迁移/运行时同步/MCP执行入口接线或晋升结论。
+
+
 ## 已接受派发结果的只读恢复和原子队列绑定 / TASK-0427
 
 - RunnerDispatchRequest/RunnerDispatchReceipt增加可选dispatch_claim_id与queue_task_spec_sha256；campaign普通派发保存实际占用及完整QueueTaskSpec JSON摘要。新代码可读缺省None旧记录，旧无身份不能自动回接；严格旧读者需更新后消费新字段，无安装副本兼容或同步结论。

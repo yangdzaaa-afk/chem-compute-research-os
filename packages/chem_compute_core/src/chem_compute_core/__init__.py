@@ -456,11 +456,13 @@ from chem_compute_core.repair_contracts import (
 )
 from chem_compute_core.runner_dispatcher import (
     RUNNER_DISPATCHER_CONTRACT_VERSION,
+    EngineDispatchRecoveryPort,
     EngineRunnerPort,
     RunnerCapabilities,
     RunnerDispatcherPort,
     RunnerDispatchFailure,
     RunnerDispatchReceipt,
+    RunnerDispatchReconciliationPort,
     RunnerDispatchRecoveryPort,
     RunnerDispatchRequest,
 )
@@ -722,6 +724,7 @@ __all__ = [
     "DurableStateWriteReceipt",
     "DurableStateWriteRequest",
     "DurableStateWriteStatus",
+    "EngineDispatchRecoveryPort",
     "EngineRunnerPort",
     "EvidenceInvalidError",
     "EvidenceLineageQueryResult",
@@ -923,6 +926,7 @@ __all__ = [
     "RunnerCapabilities",
     "RunnerDispatchFailure",
     "RunnerDispatchReceipt",
+    "RunnerDispatchReconciliationPort",
     "RunnerDispatchRecoveryPort",
     "RunnerDispatchRequest",
     "RunnerDispatcherPort",

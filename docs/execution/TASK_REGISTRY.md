@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0428 从适配器已保存接受结果修复未决派发路由
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0428 | 适配器独立只读核实完整已接受提交/收集上下文；调度器在原完整意图和当前授权下显式修复本地路由，再接原claim恢复，不重新提交 | codex | completed | L2_capability_slice | readiness/TASK-0428.md；04/07/08/14/15/16/23、core/campaign规则、ADR-0007/0018；最近0425/0426/0427专项，跨层最终写前中断RED、权限/身份/来源/收集计划冲突、CAS及写中断、新进程恢复和原直接回归，TEST-1030：1204最终/61新增，8文件静态/格式/内存编译及契约，外部精确18文件/提交干净收据；仅合成工程验收不晋升，本地提交后干净，不推送 |
+
 ## TASK-0427 已接受派发结果接回未决队列占用
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

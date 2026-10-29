@@ -255,6 +255,59 @@ result, legacy attempts without claim identity, shared operational durability,
 issuer authentication, whole-store rollback, scientific qualification and
 production promotion remain outside this acceptance.
 
+### Repairing a pending dispatch from saved adapter acceptance
+
+The optional `EngineDispatchRecoveryPort` pairs `submit_dispatch` with the
+read-only `recover_accepted_submission`. For a durable claim-bound dispatch,
+the local dispatcher uses this optional submission path to save the complete
+original dispatch request in the adapter intent before the underlying submit.
+The adapter compares the claim, complete queue-specification digest, campaign,
+engine, profile, resolved authorization, resource hints and all source/evidence
+context. It also reconstructs and compares the original materialized submission
+and complete collection plan. Only the top-level dispatch `requested_at` is
+ignored for matching; identities from different attempts cannot be adopted just
+because their materialized input matches. Original required runner interfaces
+retain their signatures, and callers without the optional capability keep the
+original submission path.
+
+If adapter acceptance was saved but the dispatcher's final write was
+interrupted, `recover_accepted_submission` can return that exact historical
+acceptance without submit, poll, current lifecycle-authority resolution or
+durable-state writes. Its source version and accepted-result digest identify
+the local evidence; `acceptance_observation="historical"` and
+`initial_status_verified=False` explicitly distinguish it from a fresh status.
+This evidence grants no new authority and does not authenticate an issuer or
+protect against whole-store rollback.
+
+The separate optional `RunnerDispatchReconciliationPort.reconcile_dispatch`
+may repair only an existing complete original dispatch intent under current
+`runner.dispatch` authority. It checks the current trusted runner registration,
+validates the accepted receipt, rechecks authority, acceptance and original
+intent after resolution, and uses the original compare-and-set journal with
+independent readback. Conflicts, damaged sources, missing context and
+unconfirmed writes cannot report successful repair. It never creates a missing
+intent or calls dispatch/submit to discover what happened. The existing
+`recover_dispatch` remains strictly read-only.
+
+Explicit campaign reconciliation first uses the read-only lookup, then this
+optional repair when no final result exists. Queue binding still independently
+requires current `queue.dispatch` authority and the complete original claim
+snapshot. A permitted dispatcher repair may persist while queue binding is
+denied; later reconciliation can resume from that saved result after queue
+authority is restored. Subsequent status and collection operations retain their
+own current lifecycle authority, fresh observations, complete evidence and
+dependency-release gates.
+
+TASK-0428 and TEST-1030 cover synthetic local engineering validation, including
+an independent new source process rebuilding the queue and all three runner
+layers after the dispatcher's final-write interruption. Adapter records add an
+optional `dispatch_request`; new readers accept its absence, but old records
+without full context cannot repair a pending dispatcher. Strict older readers
+need updating before consuming this optional field. If the adapter also lacks
+confirmed acceptance, the result remains unresolved. Actual MCP execution-entry
+wiring, unknown remote-result reconciliation, shared operational durability,
+true runs, scientific qualification and production promotion remain open.
+
 ## Execution Checklist
 
 - [x] Require an evidence-bound and digest-validated `ResearchDecisionPackageModel`.

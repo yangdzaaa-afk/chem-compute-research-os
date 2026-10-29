@@ -13,7 +13,11 @@ from chem_compute_core.durable_state import (
     DurableStateWriteRequest,
     DurableStateWriteStatus,
 )
-from chem_compute_core.runner_dispatcher import validate_runner_submit_result
+from chem_compute_core.runner_dispatcher import (
+    RunnerDispatchRequest,
+    _checked_recovery_dispatch_request,
+    validate_runner_submit_result,
+)
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 RUNNER_ADAPTER_STATE_VERSION = "chem_compute_campaign.runner_adapter_state.v1"
@@ -25,6 +29,7 @@ class AdapterRunEntry(BaseModel):
     request: RunnerSubmitRequest
     collection_package: CollectionPackage
     result: RunnerSubmitResult | None = None
+    dispatch_request: RunnerDispatchRequest | None = None
 
     @model_validator(mode="after")
     def validate_context(self) -> AdapterRunEntry:
@@ -38,6 +43,14 @@ class AdapterRunEntry(BaseModel):
             raise ValueError("runner adapter stored request binding mismatch")
         if self.result is not None:
             validate_runner_submit_result(self.result, request=request)
+        if self.dispatch_request is not None:
+            dispatch = _checked_recovery_dispatch_request(self.dispatch_request)
+            if (
+                dispatch.task_id != request.input_bundle.task_id
+                or dispatch.runner_profile_ref != request.runner_profile_id
+                or dispatch.authorization_ref.ref_id != auth.authorization_id
+            ):
+                raise ValueError("runner adapter dispatch context binding mismatch")
         return self
 
 
@@ -56,6 +69,10 @@ class AdapterSnapshot(BaseModel):
             if (
                 task_id != entry.request.input_bundle.task_id
                 or entry.request.runner_profile_id not in self.supported_profiles
+                or (
+                    entry.dispatch_request is not None
+                    and entry.dispatch_request.engine_family != self.engine_family
+                )
             ):
                 raise ValueError("runner adapter task or profile mismatch")
             if entry.result is not None:
@@ -147,6 +164,7 @@ class RunnerAdapterJournal:
                 restored is None
                 or restored.request != original.request
                 or restored.collection_package != original.collection_package
+                or restored.dispatch_request != original.dispatch_request
                 or (original.result is not None and restored.result != original.result)
             ):
                 raise RuntimeError("runner adapter state prefix mismatch; do not resubmit")
