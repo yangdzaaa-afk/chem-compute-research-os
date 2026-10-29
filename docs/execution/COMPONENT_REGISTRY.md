@@ -1,5 +1,10 @@
 # Component Registry
 
+## 底层运行器持久上下文 / TASK-0424
+
+- `chem_compute_ops.ssh_slurm_runner.SshSlurmRunner`复用core持久状态端口保存完整提交意图、精确transport、原提交回执与接受结果；原SQLite实现负责事务/hash/history，不另造存储、队列或授权系统。显式store/namespace选择持久模式，缺省仍进程内；底层四操作可从完整原handle恢复，缓存不能绕过存储重验。
+- 新调用仍需当前逐操作授权；未决意图/写失败不自动重发。TEST-1026仅合成工程验收，上层adapter上下文、队列未决claim接管与真实运行/共享运营不在本项完成范围。
+
 ## 原持久意图接状态组进展恢复 / TASK-0423
 
 - 原状态入队复用精确规范意图/完整输入重建、core严格队列与当次enqueue-only授权；有原意图才可绕过首次父观察重规划，缺原意图仍首次准入。父/已存在状态进展保持，0/部分/完整组显式恢复，不新增队列/状态机/存储。

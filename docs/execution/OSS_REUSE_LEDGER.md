@@ -1,5 +1,15 @@
 # OSS Reuse Ledger
 
+## OSS-0424 / TASK-0424 / 2026-10-30
+
+| Task ID | Selection | Impact |
+|---|---|---|
+| TASK-0424 | 原core DurableStateStorePort、CAS/hash与ops SQLite保存底层运行器的完整提交上下文；原授权/RunnerPort响应绑定复用 | 无新依赖/锁/vendor/legacy |
+
+- 检索词：`DurableStateStorePort compare_and_set submission_saga recover run_handle`；复核现有SQLite事务/历史/完整性、submission_saga与recovery_reconstruction、VASP持久提交及ML archive模式，原SSH/SLURM底层/adapter及授权回执。已有AiiDA/jobflow/Nextflow复用比较不替代当前core端口和逐操作授权，不引入第二套工作流或数据库。
+- 官方Python3.12 sqlite3事务资料 https://docs.python.org/3.12/library/sqlite3.html 与本地标准库/既有Pydantic（MIT）元数据为行为/许可参考；具体工程实现优先已有CAS及原精确目标/工作目录绑定。ASE/pymatgen不涉及新科学算法，旧仓库未读取。无依赖采用、第三方复制或科学默认变更。
+- 完整原请求/transport/接受结果与原提交回执通过共享状态端口保存，未决意图不自动重发；历史内容不授予当前操作权限。新进程假传输与临时SQLite验收，真实运行/上层接管/共享运营及科学生产边界另项。
+
 ## OSS-0423 / TASK-0423 / 2026-10-30
 
 | Task ID | Selection | Impact |

@@ -1,5 +1,10 @@
 # Interface Registry
 
+## 底层运行器的可选持久恢复 / TASK-0424
+
+- 原`RunnerPort`及transport v1 schema不改；`SshSlurmRunner`构造器新增成对可选`state_store`/`state_namespace`，缺省进程内行为保持。私有记录`chem_compute_ops.ssh_slurm_run_state.v1`保存原完整请求/transport/提交回执及接受结果，CAS独占意图和最终读回；精确已接受请求可重读，未决意图不能自动重发。
+- 任何持久模式生命周期操作以当前完整handle定位原记录，复用原响应/执行链/目录绑定校验及当次授权，采用当前主机时间。原提交回执恢复不授予新操作权限，独立当前操作授权允许原提交票据到期后的观察。状态须fresh poll；返回原提交回放不表示当前状态。TEST-1026仅候选工程验证，IF-0118历史内部晋升范围不扩大，上层adapter/队列接管与部署另项。
+
 ## 状态组入队支持原意图进展恢复 / TASK-0423
 
 - ml_train_enqueue_vasp_states请求、操作/规范意图/授权/结果记录及null规范化格式保持；精确原持久意图允许父/已存在状态进展后重验原来源并补缺项，无意图仍走原首次规划。每次仍生成仅允许enqueue的当次授权，原预算和严格队列不放宽。

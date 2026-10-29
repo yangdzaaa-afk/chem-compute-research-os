@@ -39,6 +39,15 @@ from chem_compute_core.contracts import (
     RunnerSubmitResult,
     Severity,
 )
+from chem_compute_core.durable_state import (
+    DurableStateKey,
+    DurableStateRecord,
+    DurableStateStorePort,
+    DurableStateWriteReceipt,
+    DurableStateWriteRequest,
+    DurableStateWriteStatus,
+)
+from chem_compute_core.runner_dispatcher import validate_runner_submit_result
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from chem_compute_ops.remote_artifact_manifest import (
@@ -48,6 +57,7 @@ from chem_compute_ops.remote_artifact_manifest import (
 )
 
 SSH_SLURM_TRANSPORT_PROFILE_VERSION = "chem_compute_ops.ssh_slurm_transport_profile.v1"
+SSH_SLURM_RUN_STATE_VERSION = "chem_compute_ops.ssh_slurm_run_state.v1"
 _REQUIRED_LIFECYCLE_COMMANDS = frozenset(
     {"sbatch", "squeue", "sacct", "tail", "sha256sum", "scancel"}
 )
@@ -222,15 +232,43 @@ class _AuthorizationDecision:
     failure: RunnerFailure | None
 
 
+class _StoredSubmission(BaseModel):
+    """Runner context only; a historical ticket never authorizes a new action."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    transport_profile: SshSlurmTransportProfile
+    request: RunnerSubmitRequest
+    authorization_receipt: AuthorizationEvidenceReceiptModel
+    result: RunnerSubmitResult | None = None
+
+
 class SshSlurmRunner(RunnerPort):
-    """Authorized RunnerPort bound to one deployment transport profile."""
+    """Authorized RunnerPort bound to one deployment transport profile.
+
+    ``state_store`` and ``state_namespace`` opt into durable submission intent
+    and handle recovery. The caller owns the store's project/evidence scope.
+    Unresolved intents require reconciliation; they are never auto-submitted.
+    Recovery needs the complete original handle and current action authority.
+    Without the pair, the existing process-local behavior is retained.
+    """
 
     def __init__(
         self,
         *,
         transport_profile: SshSlurmTransportProfile,
         executor: RemoteCommandExecutor | None = None,
+        state_store: DurableStateStorePort | None = None,
+        state_namespace: str | None = None,
     ) -> None:
+        if (state_store is None) != (state_namespace is None):
+            raise ValueError("durable runner requires both state_store and state_namespace")
+        if state_store is not None and not isinstance(state_store, DurableStateStorePort):
+            raise ValueError("durable runner requires a DurableStateStorePort")
+        if state_namespace is not None:
+            DurableStateKey(scope=state_namespace, entity_id="namespace-check")
+        self._state_store = state_store
+        self._state_namespace = state_namespace
         profile = SshSlurmTransportProfile.model_validate(
             transport_profile.model_dump(mode="python")
         )
@@ -262,6 +300,7 @@ class SshSlurmRunner(RunnerPort):
         return self._authorization_receipts.refs()
 
     def submit(self, request: RunnerSubmitRequest) -> RunnerSubmitResult:
+        request = RunnerSubmitRequest.model_validate_json(request.model_dump_json())
         remote_workdir, binding_blockers = _request_remote_workdir(
             request,
             transport_profile=self.transport_profile,
@@ -300,6 +339,27 @@ class SshSlurmRunner(RunnerPort):
             )
         if remote_workdir is None:
             raise ValueError("remote execution binding admitted without a workdir")
+
+        intent = None
+        intent_revision = 0
+        if self._state_store is not None:
+            previous = self._read_submission(run_id)
+            if previous is not None:
+                _, stored = previous
+                if stored.request.model_dump(exclude={"requested_at"}) != request.model_dump(
+                    exclude={"requested_at"}
+                ):
+                    raise ValueError("durable runner submission identity conflict")
+                if stored.result is None:
+                    raise RuntimeError("durable runner submission unresolved; do not resubmit")
+                self._restore_submission(run_id, stored)
+                return stored.result.model_copy(deep=True)
+            intent = _StoredSubmission(
+                transport_profile=self.transport_profile,
+                request=request,
+                authorization_receipt=self.get_authorization_receipt(decision.receipt_ref),
+            )
+            intent_revision = self._write_submission(run_id, intent, expected_revision=0)
 
         result = self.executor.run(
             target=self.target,
@@ -366,12 +426,7 @@ class SshSlurmRunner(RunnerPort):
                 else None
             ),
         )
-        self._runs[run_id] = _RemoteRunRecord(
-            handle=handle,
-            state=RunnerQueueState.SUBMITTED,
-            remote_workdir=remote_workdir,
-        )
-        return RunnerSubmitResult(
+        submitted = RunnerSubmitResult(
             request_id=request.request_id,
             run_handle=handle,
             queue_status=_queue_status(
@@ -383,6 +438,16 @@ class SshSlurmRunner(RunnerPort):
             canonical_execution_context=handle.canonical_execution_context,
             canonical_execution_chain=handle.canonical_execution_chain,
         )
+        if intent is not None:
+            accepted = intent.model_copy(update={"result": submitted})
+            validate_runner_submit_result(submitted, request=intent.request)
+            self._write_submission(run_id, accepted, expected_revision=intent_revision)
+        self._runs[run_id] = _RemoteRunRecord(
+            handle=handle.model_copy(deep=True),
+            state=RunnerQueueState.SUBMITTED,
+            remote_workdir=remote_workdir,
+        )
+        return submitted
 
     def poll(self, request: RunnerPollRequest) -> RunnerQueueStatus:
         record = self._require_record(request.run_handle)
@@ -756,6 +821,10 @@ class SshSlurmRunner(RunnerPort):
         now: datetime | None = None,
         additional_blockers: list[str] | None = None,
     ) -> _AuthorizationDecision:
+        # Durable continuation checks the current host clock, never an old
+        # request timestamp supplied by a caller or restored from the archive.
+        if self._state_store is not None:
+            now = datetime.now(UTC)
         gate = self._authorization_gate(
             authorization=authorization,
             action=action,
@@ -833,11 +902,136 @@ class SshSlurmRunner(RunnerPort):
         return _authorization_gate_result(authorization, blockers=blockers)
 
     def _require_record(self, handle: RunHandle) -> _RemoteRunRecord:
-        record = self._runs.get(handle.run_id)
         checked_handle = RunHandle.model_validate(handle.model_dump(mode="python"))
+        if self._state_store is not None:
+            stored = self._read_submission(checked_handle.run_id)
+            if stored is None or stored[1].result is None:
+                raise ValueError("durable runner accepted submission not found")
+            if stored[1].result.run_handle != checked_handle:
+                raise ValueError("durable runner handle mismatch")
+            self._restore_submission(checked_handle.run_id, stored[1])
+        record = self._runs.get(checked_handle.run_id)
         if record is None or record.handle != checked_handle:
             raise ValueError("SSH/Slurm runner does not recognize this run handle.")
         return record
+
+    def _state_key(self, run_id: str) -> DurableStateKey:
+        return DurableStateKey(
+            scope=f"ops.ssh_slurm_runs.{self._state_namespace}", entity_id=run_id
+        )
+
+    def _read_submission(self, run_id: str) -> tuple[int, _StoredSubmission] | None:
+        assert self._state_store is not None
+        key = self._state_key(run_id)
+        raw = self._state_store.read(key)
+        if raw is None:
+            return None
+        record = DurableStateRecord.model_validate_json(raw.model_dump_json())
+        if record.key != key or record.schema_ref != SSH_SLURM_RUN_STATE_VERSION:
+            raise ValueError("durable runner record identity or schema mismatch")
+        stored = _StoredSubmission.model_validate(record.payload)
+        if record.revision != (1 if stored.result is None else 2):
+            raise ValueError("durable runner submission revision mismatch")
+        request = stored.request
+        binding = request.remote_execution_binding
+        workdir, blockers = _request_remote_workdir(
+            request, transport_profile=self.transport_profile
+        )
+        if (
+            stored.transport_profile != self.transport_profile
+            or blockers
+            or workdir is None
+            or binding is None
+            or request.runner_profile_id != self.profile_id
+            or run_id != _run_id(request.input_bundle.task_id, self.profile_id, binding.binding_id)
+        ):
+            raise ValueError("durable runner transport or request binding mismatch")
+        gate = self._authorization_gate(
+            authorization=request.authorization,
+            action="run.submit",
+            command=request.input_bundle.command_preview,
+            requested_profile_id=request.runner_profile_id,
+            now=stored.authorization_receipt.created_at,
+        )
+        expected_receipt = build_compute_authorization_evidence_receipt(
+            request.authorization,
+            gate=gate,
+            action="run.submit",
+            target_environment=f"cluster:{self.target}",
+            authoritative_refs=[
+                request.execution_package.execution_package_id,
+                request.input_bundle.task_id,
+                binding.binding_id,
+            ],
+            runner_profile_ref=request.runner_profile_id,
+            command=" ".join(request.input_bundle.command_preview),
+            now=stored.authorization_receipt.created_at,
+        )
+        if gate.status != GateStatus.PASS or stored.authorization_receipt != expected_receipt:
+            raise ValueError("durable runner submission authorization receipt mismatch")
+        if stored.result is not None:
+            result = validate_runner_submit_result(stored.result, request=request)
+            if (
+                result.authorization_receipt_ref != expected_receipt.ref()
+                or result.queue_status.authorization_receipt_ref != expected_receipt.ref()
+                or result.queue_status.state != RunnerQueueState.SUBMITTED
+                or result.run_handle is None
+                or not re.fullmatch(r"[0-9]+", result.run_handle.external_id or "")
+                or result.run_handle.run_id != run_id
+            ):
+                raise ValueError("durable runner accepted result binding mismatch")
+        return record.revision, stored
+
+    def _write_submission(
+        self, run_id: str, stored: _StoredSubmission, *, expected_revision: int
+    ) -> int:
+        assert self._state_store is not None
+        key = self._state_key(run_id)
+        payload = stored.model_dump(mode="json")
+        raw = self._state_store.compare_and_set(
+            DurableStateWriteRequest(
+                key=key,
+                schema_ref=SSH_SLURM_RUN_STATE_VERSION,
+                expected_revision=expected_revision,
+                payload=payload,
+                recorded_at=datetime.now(UTC),
+            )
+        )
+        receipt = DurableStateWriteReceipt.model_validate_json(raw.model_dump_json())
+        allowed = (
+            {DurableStateWriteStatus.CREATED}
+            if expected_revision == 0
+            else {DurableStateWriteStatus.UPDATED, DurableStateWriteStatus.IDEMPOTENT_REPLAY}
+        )
+        if (
+            receipt.status not in allowed
+            or receipt.record is None
+            or receipt.record.key != key
+            or receipt.record.schema_ref != SSH_SLURM_RUN_STATE_VERSION
+            or receipt.record.payload != payload
+        ):
+            raise RuntimeError("durable runner write conflict; do not resubmit")
+        readback = self._read_submission(run_id)
+        if readback is None or readback[0] != receipt.current_revision or readback[1] != stored:
+            raise RuntimeError("durable runner write readback mismatch; do not resubmit")
+        return readback[0]
+
+    def _restore_submission(self, run_id: str, stored: _StoredSubmission) -> None:
+        assert stored.result is not None and stored.result.run_handle is not None
+        handle = stored.result.run_handle
+        existing = self._runs.get(run_id)
+        if existing is not None and existing.handle != handle:
+            raise ValueError("durable runner cached handle conflict")
+        if existing is None:
+            assert stored.request.remote_execution_binding is not None
+            self._runs[run_id] = _RemoteRunRecord(
+                handle=handle.model_copy(deep=True),
+                state=RunnerQueueState.SUBMITTED,
+                remote_workdir=PurePosixPath(
+                    stored.request.remote_execution_binding.remote_workdir
+                ),
+            )
+        self._authorization_receipts.record(stored.authorization_receipt)
 
 
 _TERMINAL_STATES = {

@@ -1,5 +1,13 @@
 # Test Evidence
 
+## TEST-1026 / TASK-0424 / 2026-10-30
+
+- 主解释器/Users/yangz/Python/environments/main-py312/bin/python经原tools/run_focused_tests.py，显式--python、仓库外--pytest-target /Users/yangz/Python/validation/pytest-target、--no-install。命令/环境/日志/XML/cache/tmp/官方资料/静态与源码/暂存/提交收据均在/Users/yangz/Python/validation/chem-development-20261029/TASK-0424。acceptance-command.json精确选择11份直接相关专项，排除integration/real_compute，无全仓/安装器/相邻引擎或0373缺日志测试。
+- TEST-1026：最近0421/0422/0423专项141 passed（160.09s，生产修改前）；原新实例缺handle的RED为1预期失败；首绿23、扩展64/73/77 passed；最终385 passed/0失败错误跳过（XML 3.034s），77新增。2文件Ruff/格式/内存编译及仓库契约通过，源码/文本/diff/精确12文件/暂存/提交blob与干净核对见外部TASK-0424/receipt.json。 扩展过程中修正三处测试契约误用：日志stream必填、日志拒绝抛ValueError、无效remote binding在更早验证拒绝；未放宽生产门。一次apply_patch上下文因Ruff已移除未用import而不匹配，整块未应用，读回后精确重施。官方Python3.12 sqlite3资料下载保存；一次只读start context复核旧Windows设计根/旧图，无刷新/安装。
+- 77新增覆盖四生命周期/独立当前票据、20种操作权限拒绝/旧时间不能复活过期票据，原提交票据到期后新有效观察许可，完整handle/transport/namespace/请求冲突，记录hash/schema/key/receipt/result/job/revision损坏时缓存和新实例均拒绝。四种写前后中断、八种意图/接受回执或读回异常、四种未知传输结果保留意图、两实例竞争只有一个submit。新源码子进程禁真实进程和submit恢复poll；controlled完整执行链保持，缺存储/旧票据/非法配置拒绝，精确历史回放不回退当前观察。
+- 仅当前源码/合成fixture/假RemoteCommandExecutor和仓库外临时SQLite工程验证，候选能力（candidate / engineering_validation_only）不晋升。记录hash/交叉绑定不证明发行者或抵抗完整数据库重写/回滚，远端接受与最终本地写非跨系统事务；丢失接受结果仍须人工核实，不自动重发。上层adapter内存上下文、队列未决claim接管、历史逐操作回执归档、共享运营/独立身份/硬隔离、真实模型/计算/科学与生产资格及原全面审查继续开放。TASK-0373两份历史执行JSONL仍缺失，不补造。无真实SSH/调度/计算/模型/训练/远端/服务、安装或MCP同步、全局/hooks、用户数据/根.chem-compute改动；整体goal active，本地提交不推送。
+
+
 ## TEST-1025 / TASK-0423 / 2026-10-30
 
 - 主解释器/Users/yangz/Python/environments/main-py312/bin/python经原tools/run_focused_tests.py，显式--python、仓库外--pytest-target /Users/yangz/Python/validation/pytest-target和--no-install；命令/日志/XML/cache/tmp/静态与源码/暂存/提交收据在/Users/yangz/Python/validation/chem-development-20261029/TASK-0423。acceptance-command.json精确选择新进展恢复、原/外部状态入队、原父进展输入发布、core只读SQLite/严格队列授权、项目证据路径七份专项及原授权缺省目录/项目隔离两个节点，排除integration/real_compute；无全仓/安装器/相邻引擎或0373缺日志测试。

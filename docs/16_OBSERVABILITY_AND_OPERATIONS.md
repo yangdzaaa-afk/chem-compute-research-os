@@ -68,6 +68,49 @@ owned cancellation. It does not promote persistent run state, restart takeover,
 input or artifact byte transfer, recovery dispatch, other clusters, engine
 science, claim release, or production readiness.
 
+### Optional local run recovery / TASK-0424
+
+`SshSlurmRunner` accepts the optional pair `state_store: DurableStateStorePort`
+and `state_namespace: str`. The caller selects a trusted store in its explicit
+project/evidence scope; the runner creates no database or default directory.
+Omitting the pair retains process-local behavior. The private stored payload is
+versioned as `chem_compute_ops.ssh_slurm_run_state.v1` in scope
+`ops.ssh_slurm_runs.<state_namespace>`, keyed by the deterministic run ID.
+
+Before transport, a create-only CAS records the full original submit request,
+exact transport profile and original submission authorization receipt. Only the
+creator may submit. A successful reply is validated and saved as the second,
+final revision, then read back before success is returned. Exact replay of an
+accepted request (ignoring only `requested_at`) returns its historical reply
+without another submission. A pending intent, timeout, malformed reply, write
+conflict or interruption remains unresolved and cannot trigger an automatic
+resubmit. No-store mode gains no backend idempotency guarantee.
+
+Each lifecycle action rereads and validates the record, payload hash, schema,
+revision, complete caller handle, original request/result/canonical execution
+bindings, numeric scheduler ID, current transport and bounded remote workdir.
+Missing or conflicting persistent state cannot be bypassed by a cached handle.
+The original submit receipt becomes available through the existing journal
+after handle resolution; historical per-action receipts are not an archive.
+Recovery begins with the original submitted state: callers must freshly poll
+before treating a job as terminal or collecting completion evidence.
+
+Every new action still supplies its current `ComputeAuthorization` and passes
+the existing action/profile/target/command/resource gates. Durable mode uses the
+current host clock, so a historical request timestamp cannot revive an expired
+ticket. The old submit gate is reconstructed only at its original receipt time;
+it grants no present action permission. Independently supplied current action
+authority may outlive the original submission authority.
+
+Local SQLite/fake-transport acceptance is candidate engineering evidence only.
+The selected store is trusted: hashes detect inconsistency, not issuer identity
+or a fully rewritten/rolled-back database. A remote acceptance lost before the
+final local write remains a manual reconciliation case. Upper campaign adapter
+context, unresolved queue-claim takeover, deployment/independent identities,
+shared operational durability, historical receipt archival, scientific
+qualification and production promotion are separate boundaries. No real SSH,
+scheduler action, compute, installed runtime or user data was exercised here.
+
 ## Incident recording
 
 Operational incidents must be recorded in `docs/execution/RISK_REGISTER.md` or a future incident ledger with:

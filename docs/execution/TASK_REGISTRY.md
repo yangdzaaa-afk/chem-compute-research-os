@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0424 底层运行器的持久运行恢复
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0424 | 复用core持久状态端口，底层SSH/SLURM运行器显式选择命名空间后保存提交意图及完整接受结果，新实例严格恢复原handle/目标/工作目录并保留逐操作当前授权；不确定提交不自动重试 | codex | completed | L2_capability_slice | readiness/TASK-0424.md；04/07/08/14/16/23、ops规则及ADR-0007/0018；最近0421/0422/0423专项141 passed，假传输与仓库外SQLite的重启/四生命周期/意图竞争/中断/来源绑定/授权拒绝；TEST-1026：385最终/77新增，2文件静态/格式/内存编译与契约通过，精确12文件/提交干净收据外置。上层adapter仍独立缺口，仅工程验收，不晋升，本地提交后干净，不推送 |
+
 ## TASK-0423 父任务进展后的状态组入队恢复
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |
