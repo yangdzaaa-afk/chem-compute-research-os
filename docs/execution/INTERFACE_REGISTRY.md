@@ -1,5 +1,10 @@
 # Interface Registry
 
+## 日常只读ML外部产物范围 / TASK-0413
+
+- `ml_train_evaluate_predictions`、`ml_train_import_candidate_predictions`、`ml_train_evaluation_preview`、`ml_train_rank_candidates`、`ml_train_validate_ranking`的顶层可选`artifact_read_root`复用core显式证据目录门；缺省/null保持原项目限制和返回形状，声明仅允许原历史模型/预测uri。CSV/pool仍项目内，原来源/哈希/分组及路由保持，结果回显目录；恢复须重新声明，不从快照推导许可。
+- 原领域排名/评估合同与摘要不变，无新存储/授权端口、不加载模型/写文件。共享排名schema及有副作用入口不扩展；路径预检非沙箱/原子快照。TEST-1015仅工程验证，未晋升。
+
 ## 工作器显式只读产物目录 / TASK-0412
 
 - 原WorkerExecutionRequest新增可选artifact_read_root（绝对本机目录）；缺省/None继续使用原v1规范摘要，声明时进入完整摘要和原run.execute精确command授权。worker inspect展示声明且不执行路径或来源预检；原模型/预算/其他引擎合同不变。

@@ -1,5 +1,35 @@
 # 06 Engine Plugin Contract
 
+## Daily read-only ML artifact scope / TASK-0413
+
+The five daily tools for prediction evaluation, candidate import, evaluation
+preview, ranking and ranking replay accept optional top-level `artifact_read_root`.
+It must be an existing absolute native directory within the current explicit
+`CHEM_COMPUTE_EVIDENCE_ROOT`, without traversal, symlink ancestors or overlap
+with the source checkout/current core package tree or their ancestors. They reuse the core worker path
+gates. The environment alone grants no scope. Missing/null retains the original
+project-only behavior and result shape. Successful scoped responses (and ranking
+responses after scope admission) report the normalized declaration.
+
+This scope admits historical model and prediction artifact URIs only. Original
+CSV `source_path` and candidate `pool_artifact` remain project-local. Exact
+artifact URIs, hashes, source/structure/reaction groups, method/reference
+evidence, model and training/evaluation lineage continue through the original
+domain validators. No model is loaded or executed and no file/store is written.
+The declared directory may be the common evidence parent of the publication
+store and worker output; unlike worker store configuration, this API does not
+select a store profile or require its base directory to equal the scope.
+
+Ranking snapshots and their SHA-256 remain the original domain contract: they
+bind exact file references, not read permission. Replay requires an explicit
+directory declaration again and current evidence-root/path checks before domain
+construction; it never inherits permission from a saved snapshot. The envelope
+reports the scope so the caller can save the full invocation. Scope is checked
+again for each external artifact. These prechecks are not an OS sandbox or an
+atomic filesystem snapshot. The shared schemas embedded in queue, preparation
+and other mutating workflows retain their original project-only contract;
+external ranking-to-queue admission remains separately gated.
+
 ## Request-bound external artifact reads / TASK-0412
 
 The existing `chem_compute_core.engine_worker.v1` envelope adds optional

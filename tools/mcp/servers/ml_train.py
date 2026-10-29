@@ -7,6 +7,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from chem_compute_core.durable_state import durable_state_payload_sha256
+from chem_compute_core.engine_worker import worker_artifact_read_root, worker_local_input
 from chem_compute_core.execution_mode import (
     ExecutionMode,
     active_execution_mode,
@@ -75,14 +76,18 @@ def tools() -> list[ToolSpec]:
                 "Import transferred prediction/score/standard-deviation rows for an entire "
                 "candidate CSV pool. Bind exact input rows and the evaluated model, without "
                 "loading a model or verifying calibration. All source uri values must be "
-                "absolute project-local file paths or local file URIs. For later electrochemical feedback, bind "
+                "absolute project-local file paths or local file URIs, except historical model/"
+                "prediction artifacts admitted by explicit artifact_read_root. Pools remain project-local. "
+                "For later electrochemical feedback, bind "
                 "label_identity_spec in both request and prediction file with explicit reaction "
                 "and complete structure columns. Return receipt and derived benchmark_payload."
                 " Optional known_label_exclusion uses explicit frozen-to-pool column_pairs, "
                 "exact_csv_key strategy, versioned method_profile_ref, max_match_references "
                 "and source_refs to exclude known labels before ranking; full pool remains verified."
             ),
-            input_schema=_dataset_schema("request", MlCandidatePredictionRequest),
+            input_schema=_artifact_scope_schema(
+                _dataset_schema("request", MlCandidatePredictionRequest)
+            ),
             handler=ml_train_import_candidate_predictions,
             annotations=_preview_annotations(),
         ),
@@ -92,13 +97,16 @@ def tools() -> list[ToolSpec]:
                 "Recompute explicit holdout MAE/RMSE from transferred predictions and frozen CSV. "
                 "Verify opaque model bytes and declared provenance without loading a model or "
                 "training/inference. CSV source_path values must be absolute project paths; "
-                "artifact uri values also accept project-local file URIs. "
+                "artifact uri values also accept local file URIs and an explicit artifact_read_root "
+                "within the current evidence root. Dataset sources remain project-local. "
                 "Return a replayable receipt; file consistency does not authenticate execution."
                 " Optional interval_spec selects v2 interval rows and recomputes full holdout "
                 "coverage/widths under explicit nominal level, tolerance, method and unit. "
                 "Returned calibration evidence binds these counts, without certifying uncertainty."
             ),
-            input_schema=_dataset_schema("request", MlPredictionEvaluationRequest),
+            input_schema=_artifact_scope_schema(
+                _dataset_schema("request", MlPredictionEvaluationRequest)
+            ),
             handler=ml_train_evaluate_predictions,
             annotations=_preview_annotations(),
         ),
@@ -108,9 +116,10 @@ def tools() -> list[ToolSpec]:
                 "Revalidate a full daily evaluation_request and rank caller-supplied candidate "
                 "scores using the established ML proposal contract. Return a replayable JSON "
                 "snapshot without training, inference, saving or queueing tasks. "
-                "request contains bridge parameters without training_preview; it is derived here."
+                "request contains bridge parameters without training_preview; it is derived here. "
+                "Explicit artifact_read_root admits historical model/prediction files, never sources/pools."
             ),
-            input_schema=_ranking_schema(restore=False),
+            input_schema=_artifact_scope_schema(_ranking_schema(restore=False)),
             handler=ml_train_rank_candidates,
             annotations=_preview_annotations(),
         ),
@@ -119,10 +128,11 @@ def tools() -> list[ToolSpec]:
             description=(
                 "Restore a daily ranking JSON snapshot, verify its SHA-256 and rederive "
                 "the full bridge/proposals. Attached prediction evaluations also reverify "
-                "project-local sources; previews without them retain historical replay. "
+                "project-local sources; external artifacts require artifact_read_root redeclared on replay. "
+                "Previews without evaluations retain historical replay. "
                 "Neither path authenticates model execution or scientific validity."
             ),
-            input_schema=_ranking_schema(restore=True),
+            input_schema=_artifact_scope_schema(_ranking_schema(restore=True)),
             handler=ml_train_validate_ranking,
             annotations=_preview_annotations(),
         ),
@@ -143,7 +153,8 @@ def tools() -> list[ToolSpec]:
                 "Recheck daily ML inputs and package preview metrics, optionally recomputed "
                 "from a complete prediction_evaluation receipt, "
                 "with frozen data, group and budget bindings. Does not train, evaluate a model "
-                "or write results. The input preview mode must match the active daily route."
+                "or write results. The input preview mode must match the active daily route. "
+                "Explicit artifact_read_root admits historical model/prediction files, never dataset sources."
             ),
             input_schema=_preview_schema(evaluation=True),
             handler=ml_train_evaluation_preview,
@@ -223,7 +234,38 @@ def _preview_schema(*, evaluation: bool) -> JsonDict:
             "enum": [ExecutionMode.ASSIST.value, ExecutionMode.REPRODUCIBLE.value],
             "description": "Omitted mode inherits the active daily route.",
         }
+    return _artifact_scope_schema(schema) if evaluation else schema
+
+
+def _artifact_scope_schema(schema: JsonDict) -> JsonDict:
+    # Only the five read-only tool registrations opt in. Shared ranking schemas
+    # embedded in queue/preparation contracts retain their original scope.
+    schema["properties"]["artifact_read_root"] = {
+        "type": ["string", "null"],
+        "minLength": 1,
+        "description": (
+            "Optional explicit absolute artifact directory within CHEM_COMPUTE_EVIDENCE_ROOT; "
+            "no symlinks, traversal or source-tree overlap. Historical model/prediction uri "
+            "reads only; source_path and candidate pools remain project-local. Redeclare on replay."
+        ),
+    }
     return schema
+
+
+def _artifact_read_scope(arguments: JsonDict) -> Path | None:
+    value = arguments.get("artifact_read_root")
+    if value is None:
+        return None
+    try:
+        if not isinstance(value, str) or any(ord(c) < 32 or ord(c) == 127 for c in value):
+            raise ValueError("invalid artifact directory")
+        return worker_artifact_read_root(Path(value))
+    except (ValueError, OSError) as exc:
+        raise AuthorizationTicketRootPolicyError("ml_artifact_read_scope_invalid") from exc
+
+
+def _artifact_scope_result(scope: Path | None) -> JsonDict:
+    return {} if scope is None else {"artifact_read_root": str(scope)}
 
 
 def _ranking_schema(*, restore: bool) -> JsonDict:
@@ -259,7 +301,11 @@ def _preview_result(operation: str, mode: ExecutionMode, **values: object) -> Js
 
 
 def _scoped_preview_request(
-    arguments: JsonDict, mode: ExecutionMode, *, evaluation: bool
+    arguments: JsonDict,
+    mode: ExecutionMode,
+    *,
+    evaluation: bool,
+    artifact_read_root: Path | None = None,
 ) -> JsonDict:
     project = resolve_project_root(arguments["project_root"])
     raw = arguments["request"]
@@ -292,11 +338,17 @@ def _scoped_preview_request(
     # either model, including the nested input preview in an evaluation request.
     _check_dataset_paths(project, paths)
     if evaluation and payload.get("prediction_evaluation") is not None:
-        _check_prediction_evaluation_paths(project, payload["prediction_evaluation"]["request"])
+        _check_prediction_evaluation_paths(
+            project,
+            payload["prediction_evaluation"]["request"],
+            artifact_read_root=artifact_read_root,
+        )
     return payload
 
 
-def _check_prediction_evaluation_paths(project: Path, raw: JsonDict) -> None:
+def _check_prediction_evaluation_paths(
+    project: Path, raw: JsonDict, *, artifact_read_root: Path | None = None
+) -> None:
     if not isinstance(raw, dict):
         raise ValueError("prediction evaluation request must be an object")
     snapshot = raw.get("dataset_snapshot")
@@ -315,10 +367,12 @@ def _check_prediction_evaluation_paths(project: Path, raw: JsonDict) -> None:
         uri = artifact.get("uri") if isinstance(artifact, dict) else None
         if not isinstance(uri, str) or not uri:
             raise ValueError("prediction evaluation artifact uri required")
-        _check_artifact_path(project, uri)
+        _check_artifact_path(project, uri, artifact_read_root=artifact_read_root)
 
 
-def _check_artifact_path(project: Path, reference: str) -> None:
+def _check_artifact_path(
+    project: Path, reference: str, *, artifact_read_root: Path | None = None
+) -> None:
     """Scope the exact path the domain reads, including original store file URIs.
 
     Core's resolver only inspects file metadata here. No artifact content or
@@ -337,7 +391,14 @@ def _check_artifact_path(project: Path, reference: str) -> None:
         path = local_reference_path(reference)
         if any(ord(char) < 32 or ord(char) == 127 for char in str(path)):
             raise ValueError("artifact path contains control characters")
-        _check_dataset_paths(project, {str(path)})
+        if artifact_read_root is None or path.is_relative_to(project):
+            _check_dataset_paths(project, {str(path)})
+        else:
+            path = worker_local_input(
+                reference, project_root=project, artifact_read_root=artifact_read_root
+            )
+            if not path.is_file():
+                raise ValueError("artifact must be a file")
     except (ValueError, OSError) as exc:
         raise AuthorizationTicketRootPolicyError("ml_dataset_source_path_invalid") from exc
 
@@ -351,8 +412,9 @@ def ml_train_evaluate_predictions(arguments: JsonDict) -> JsonDict:
         )
     try:
         project = resolve_project_root(arguments["project_root"])
+        scope = _artifact_read_scope(arguments)
         raw = arguments["request"]
-        _check_prediction_evaluation_paths(project, raw)
+        _check_prediction_evaluation_paths(project, raw, artifact_read_root=scope)
         receipt = evaluate_ml_prediction_artifact(
             MlPredictionEvaluationRequest.model_validate_json(json.dumps(raw, allow_nan=False))
         )
@@ -363,6 +425,7 @@ def ml_train_evaluate_predictions(arguments: JsonDict) -> JsonDict:
             metric_origin=receipt.metric_origin,
             model_execution_verified=False,
             dataset_revalidated=True,
+            **_artifact_scope_result(scope),
             **(
                 {
                     "interval_calibration_evidence": build_ml_interval_calibration_evidence(
@@ -393,7 +456,9 @@ def ml_train_evaluate_predictions(arguments: JsonDict) -> JsonDict:
         )
 
 
-def _check_candidate_prediction_paths(project: Path, raw: JsonDict) -> None:
+def _check_candidate_prediction_paths(
+    project: Path, raw: JsonDict, *, artifact_read_root: Path | None = None
+) -> None:
     if not isinstance(raw, dict):
         raise ValueError("candidate prediction request must be an object")
     for name in ("pool_artifact", "prediction_artifact"):
@@ -401,11 +466,15 @@ def _check_candidate_prediction_paths(project: Path, raw: JsonDict) -> None:
         uri = artifact.get("uri") if isinstance(artifact, dict) else None
         if not isinstance(uri, str) or not uri:
             raise ValueError("candidate prediction artifact uri required")
-        _check_artifact_path(project, uri)
+        _check_artifact_path(
+            project, uri, artifact_read_root=artifact_read_root if name != "pool_artifact" else None
+        )
     evaluation = raw.get("evaluation_receipt")
     if not isinstance(evaluation, dict):
         raise ValueError("candidate prediction evaluation receipt required")
-    _check_prediction_evaluation_paths(project, evaluation["request"])
+    _check_prediction_evaluation_paths(
+        project, evaluation["request"], artifact_read_root=artifact_read_root
+    )
 
 
 def ml_train_import_candidate_predictions(arguments: JsonDict) -> JsonDict:
@@ -417,8 +486,9 @@ def ml_train_import_candidate_predictions(arguments: JsonDict) -> JsonDict:
         )
     try:
         project = resolve_project_root(arguments["project_root"])
+        scope = _artifact_read_scope(arguments)
         raw = arguments["request"]
-        _check_candidate_prediction_paths(project, raw)
+        _check_candidate_prediction_paths(project, raw, artifact_read_root=scope)
         receipt = import_ml_candidate_predictions(
             MlCandidatePredictionRequest.model_validate_json(json.dumps(raw, allow_nan=False))
         )
@@ -432,6 +502,7 @@ def ml_train_import_candidate_predictions(arguments: JsonDict) -> JsonDict:
             uncertainty_calibrated=False,
             candidate_inputs_revalidated=True,
             dataset_revalidated=True,
+            **_artifact_scope_result(scope),
         )
     except AuthorizationTicketRootPolicyError as exc:
         return _preview_result(operation, mode, status="BLOCK", blockers=[exc.code])
@@ -472,6 +543,7 @@ def ml_train_validate_ranking(arguments: JsonDict) -> JsonDict:
 def _ranking_operation(arguments: JsonDict, *, restore: bool) -> JsonDict:
     mode = active_execution_mode() or configured_execution_mode()
     operation = "validate_ranking" if restore else "rank_candidates"
+    scope = None
 
     def result(**values: object) -> JsonDict:
         details = {
@@ -479,6 +551,7 @@ def _ranking_operation(arguments: JsonDict, *, restore: bool) -> JsonDict:
             "prediction_origin": "caller_supplied_preview",
             "metric_origin": "caller_supplied_preview",
             "dataset_revalidated": False,
+            **_artifact_scope_result(scope),
             **values,
         }
         return _preview_result(
@@ -490,6 +563,7 @@ def _ranking_operation(arguments: JsonDict, *, restore: bool) -> JsonDict:
     if mode is ExecutionMode.CONTROLLED:
         return result(status="BLOCK", blockers=["ml_preview_daily_mode_required"])
     try:
+        scope = _artifact_read_scope(arguments)
         if restore:
             project = resolve_project_root(arguments["project_root"])
             raw = arguments["snapshot"]
@@ -500,10 +574,14 @@ def _ranking_operation(arguments: JsonDict, *, restore: bool) -> JsonDict:
                 raise ValueError("ranking training preview must be an object")
             evaluation = training_payload.get("prediction_evaluation")
             if evaluation is not None:
-                _check_prediction_evaluation_paths(project, evaluation["request"])
+                _check_prediction_evaluation_paths(
+                    project, evaluation["request"], artifact_read_root=scope
+                )
             candidates = raw["request"].get("candidate_predictions")
             if candidates is not None:
-                _check_candidate_prediction_paths(project, candidates["request"])
+                _check_candidate_prediction_paths(
+                    project, candidates["request"], artifact_read_root=scope
+                )
             snapshot = MlRankingSnapshot.model_validate_json(json.dumps(raw, allow_nan=False))
         else:
             payload = _scoped_preview_request(
@@ -513,6 +591,7 @@ def _ranking_operation(arguments: JsonDict, *, restore: bool) -> JsonDict:
                 },
                 mode,
                 evaluation=True,
+                artifact_read_root=scope,
             )
             ranking = arguments["request"]
             if not isinstance(ranking, dict) or "training_preview" in ranking:
@@ -520,7 +599,7 @@ def _ranking_operation(arguments: JsonDict, *, restore: bool) -> JsonDict:
             if ranking.get("candidate_predictions") is not None:
                 project = resolve_project_root(arguments["project_root"])
                 _check_candidate_prediction_paths(
-                    project, ranking["candidate_predictions"]["request"]
+                    project, ranking["candidate_predictions"]["request"], artifact_read_root=scope
                 )
             training = compile_ml_training_evaluation_preview(
                 MlTrainingEvaluationPreviewRequest.model_validate_json(
@@ -605,7 +684,10 @@ def _preview_operation(arguments: JsonDict, *, evaluation: bool) -> JsonDict:
             operation, mode, status="BLOCK", blockers=["ml_preview_daily_mode_required"]
         )
     try:
-        payload = _scoped_preview_request(arguments, mode, evaluation=evaluation)
+        scope = _artifact_read_scope(arguments) if evaluation else None
+        payload = _scoped_preview_request(
+            arguments, mode, evaluation=evaluation, artifact_read_root=scope
+        )
         encoded = json.dumps(payload, allow_nan=False)
         if evaluation:
             preview = compile_ml_training_evaluation_preview(
@@ -623,6 +705,7 @@ def _preview_operation(arguments: JsonDict, *, evaluation: bool) -> JsonDict:
             blockers=list(preview.blockers),
             preview=result,
             preview_sha256=durable_state_payload_sha256(result),
+            **_artifact_scope_result(scope),
             **(
                 {
                     "metric_origin": (

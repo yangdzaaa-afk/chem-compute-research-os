@@ -1,5 +1,12 @@
 # Test Evidence
 
+## TEST-1015 / TASK-0413 / 2026-10-30
+
+- 本机main-py312运行原tools/run_focused_tests.py，显式--python、仓库外--pytest-target和--no-install，cache/tmp/命令/日志/XML及收据均在/Users/yangz/Python/validation/chem-development-20261029/TASK-0413；acceptance-2-command.json为最终命令。选择ML全包及受影响评估/候选/排名/URI/预览、原队列准入/历史检查/下一轮评估/VASP准备与router/daily_execution；排除integration/real_compute，未选无关引擎、安装器或0373缺失历史真实日志测试。
+- 最近三项baseline132 passed+baseline-publication48 passed；入口red1 failed。补范围合同后普通/电化学两模式4项先绿，辅助新进程测试因未提供测试模块路径失败，修正后连接通过；动态加载模块使测试拦截未生效，改拦实际共享核心入口后focused-3共34 passed。追加来源绑定测试的空列表在schema先拒绝，改用合法但未绑定来源验证领域拒绝；首次acceptance选择器文件名错误，0测试运行，acceptance-2修正后完成，所有日志原文保留。
+- 最终1997 passed、0失败/错误/跳过，终端251.12s；40项本次新增全部通过。覆盖五入口、缺声明/环境不扩权、null兼容、普通/电化学与两日常模式、新源码进程禁止sklearn/skops与store write恢复/字节mtime保持、非法范围/父遍历/symlink/源码和宽根/URI越界/source与pool限项目、环境漂移、文件损坏以及模型/配方/分组/来源/快照摘要漂移。共享schema不扩展副作用入口。
+- 两个Python文件Ruff check/format --check和内存compile、tools/verify_repo_contracts.py通过；最终文本/diff/暂存文件集合及提交blob摘要、提交后干净检查记录于receipt.json。仅合成fixture/假模型和临时本地存储，不加载真实模型/训练/推理/runner/远端/服务、不安装同步或修改用户数据/根.chem-compute；无科学/生产晋升，整体目标继续，本地提交不推送。
+
 ## TEST-1014 / TASK-0412 / 2026-10-30
 
 - 当前main-py312经tools/run_focused_tests.py，显式--python、仓库外--pytest-target及--no-install；缓存/tmp/精确命令/日志/XML/研究/收据在/Users/yangz/Python/validation/chem-development-20261029/TASK-0412。acceptance-command.json选择ML/CLI全包、core原工作器/多产物/新scope/日常发布接候选/对象存储与训练清单/发布/评估/候选/排序工具、原router/daily_execution，ops原本地存储/URI及只读端口；排除integration/real_compute，未选全core/无关安装器或真实服务。

@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+## OSS-0413 / TASK-0413 / 2026-10-30
+
+- 检索当前ml_train路径门/公开schema及调用者、原core.worker_artifact_read_root/worker_local_input、领域评估/导入/排名与URI回归；复核本会话0412已通过read-docs读取的Python3.12官方pathlib证据，检索词is_relative_to、resolve(strict=True)、is_symlink，原页面https://docs.python.org/3.12/library/pathlib.html；版本3.12.16，摘录复制到外部TASK-0413/official-pathlib.json供追溯，非本项新联网或实时版本证明。
+- 选择原核心路径门、现有Pydantic/jsonschema及领域来源校验，标准库pathlib沿PSF许可、schema库沿现有MIT许可；五入口增加显式只读目录，不另建权限/存储/模型跟踪。官方词法包含不处理..，原拒绝遍历/symlink及严格解析必须保留。fsspec不能替代项目权限和原哈希，MLflow/DVC/AiiDA/jobflow扩大存储/编排权威而不解决当前路径接线，均不引入。
+- 不新增依赖/锁/vendor，不复制第三方实现或读取legacy；无模型算法/科学默认变化。仅合成假模型与原存储/当前源码工程验证；路径预检非OS沙箱/原子快照，执行认证/科学/生产资格保持开放。
+
 ## OSS-0412 / TASK-0412 / 2026-10-30
 
 - Search: 当前core worker_local_input/worker_local_directory/完整请求摘要与原操作授权、ops只读ArtifactStore及ML交接/候选路径；官方Python3.12 pathlib文档is_relative_to、resolve(strict=True)、is_symlink（https://docs.python.org/3.12/library/pathlib.html）。记录在外部TASK-0412/research.json。

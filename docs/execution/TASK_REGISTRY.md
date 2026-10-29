@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0413 日常只读评估与排名接收外部工作器产物
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0413 | 五个日常只读入口显式声明外部产物目录，保留原数据/候选池项目范围，支持原模型/预测来源校验与排名恢复 | codex | completed | L2_capability_slice | readiness/TASK-0413.md；TEST-1015 / INIT-0506；1997 passed、0失败/错误/跳过，40项新增全绿；04/06/08/15/17/23、core/ML包规则及ADR-0011/0012/0018；最近三项180 passed、原候选CLI→日常评估/导入/排名→新进程恢复与无声明/越界/漂移拒绝；不扩展有副作用入口、不改科学默认；验收后本地提交并确认干净，不推送 |
+
 ## TASK-0412 显式只读产物范围连接独立证据存储与候选工作器
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |
