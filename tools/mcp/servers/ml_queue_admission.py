@@ -42,9 +42,9 @@ from servers.authorization import (
 
 
 def _schema() -> JsonDict:
-    from servers.ml_train import _ranking_schema
+    from servers.ml_train import _artifact_scope_schema, _ranking_schema
 
-    ranking = _ranking_schema(restore=False)
+    ranking = _artifact_scope_schema(_ranking_schema(restore=False))
     definitions = ranking.pop("$defs")
     ranking["properties"].pop("project_root")
     ranking["required"].remove("project_root")
@@ -100,6 +100,10 @@ def tools() -> list[ToolSpec]:
                 "does not require research decisions or a remote project lease. Does not grant "
                 "queue.dispatch/runner.dispatch, train, infer or qualify science. Daily modes only. "
                 "Errors after a write attempt may leave complete artifacts; retry the same request."
+                " Optional ranking_request.artifact_read_root explicitly admits historical "
+                "model/prediction files within the current evidence root; CSV, pool and queue "
+                "remain project-local. The declaration binds operation/intent; external rankings "
+                "are revalidated again after authorization evidence and before queue writes."
             ),
             input_schema=_schema(),
             handler=ml_train_enqueue_candidate,
@@ -254,6 +258,12 @@ def ml_train_enqueue_candidate(arguments: JsonDict) -> JsonDict:
             return result(status="BLOCK", blockers=ranked["blockers"])
         if ranked["snapshot_sha256"] != payload["snapshot_sha256"]:
             raise ValueError("saved ranking hash differs from revalidated ranking")
+        # Null is the original project-only contract and must not change an
+        # existing operation identity. Explicit roots bind their admitted form.
+        if payload["ranking_request"].get("artifact_read_root") is None:
+            payload["ranking_request"].pop("artifact_read_root", None)
+        else:
+            payload["ranking_request"]["artifact_read_root"] = ranked["artifact_read_root"]
         proposals = [
             p
             for p in ranked["snapshot"]["bridge"]["campaign_task_proposals"]
@@ -344,6 +354,17 @@ def ml_train_enqueue_candidate(arguments: JsonDict) -> JsonDict:
         )
         _queue_path(project, str(database))
         _existing_record(database, expected)
+        if payload["ranking_request"].get("artifact_read_root") is not None:
+            # This is a second trust boundary: durable intent/authorization may
+            # have taken time or failed previously. Never enqueue a stale external
+            # ranking solely because its first read preceded evidence publication.
+            current = ml_train_rank_candidates(
+                {"project_root": str(project), **payload["ranking_request"]}
+            )
+            if current["status"] != "ok":
+                return result(status="BLOCK", blockers=current["blockers"])
+            if current["snapshot_sha256"] != payload["snapshot_sha256"]:
+                raise ValueError("external ranking changed before queue write")
         queue_write_attempted = True
         queue = SqliteQueueConsumer(database_path=database, **options)
         task = _bind(payload, proposal, queue, operation_id)

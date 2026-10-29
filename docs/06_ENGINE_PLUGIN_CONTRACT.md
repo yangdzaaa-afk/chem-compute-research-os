@@ -1,5 +1,38 @@
 # 06 Engine Plugin Contract
 
+## External ML ranking admission to the original queue / TASK-0414
+
+`ml_train_enqueue_candidate` opts its nested `ranking_request` into the same
+optional `artifact_read_root` contract as daily ranking. The shared default
+ranking schema and other downstream tools are unchanged. Only historical
+model/prediction URIs gain the explicit read scope; CSV sources, candidate pools
+and the queue database remain project-local. The original source/hash/group and
+model/training/evaluation provenance validators still run without loading models.
+
+After successful ranking, the declaration is normalized to the admitted native
+directory before deriving the existing operation ID. Missing/null is omitted,
+preserving original project-only identities. The full replay request, including
+an explicit scope, is bound by the original intent hash and authorization refs.
+The existing task points to that operation through its authorization/operation
+refs; no queue schema, store or authorization system is added. A changed valid
+scope for an already-bound proposal conflicts with its original task identity;
+the adapter does not silently adopt or overwrite the task under a new scope.
+
+For explicitly scoped requests, the adapter revalidates the complete ranking
+after durable intent/authorization publication and immediately before the queue
+write attempt. Scope, source/content or ranking-hash drift leaves the existing
+records, reports no queue write attempt and creates no queue task on that path.
+Explicit retry uses the original replay request and revalidates sources again;
+interruptions after queue commit recover the original task through existing
+readback and identity checks. Existing enqueue-only authority never grants
+claim/dispatch, model execution or remote effects. Revalidation is not an OS
+sandbox, a cross-file atomic snapshot or a transaction with the evidence files.
+
+This closes external ranking-to-local-queue admission only. Historical overlap
+inspection, VASP preparation and later feedback have their own read contracts;
+their external evidence scope is not implicitly expanded. Scientific and
+production promotion remain separate from synthetic engineering validation.
+
 ## Daily read-only ML artifact scope / TASK-0413
 
 The five daily tools for prediction evaluation, candidate import, evaluation

@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0414 外部候选排名接入原可恢复队列
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0414 | 原队列准入显式消费外部排名产物范围，绑定原操作/授权意图，入队前重验外部来源，保留原单任务幂等和中断恢复 | codex | completed | L2_capability_slice | readiness/TASK-0414.md；04/06/07/08/14/15/17/23、core/campaign包规则、ADR-0011/0012/0018；TEST-1016：最近三项140 passed；收尾416 passed，28项新增全绿、0失败/错误/跳过；4文件静态/格式/编译及契约通过。仅合成工程验证，不晋升；后续检查/准备范围、调度/硬隔离与全面目标继续开放。本地提交并确认干净，不推送 |
+
 ## TASK-0413 日常只读评估与排名接收外部工作器产物
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

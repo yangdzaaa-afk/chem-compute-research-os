@@ -1,5 +1,10 @@
 # Interface Registry
 
+## 外部排名进入原队列准入 / TASK-0414
+
+- 原`ml_train_enqueue_candidate.ranking_request`选择性接入`artifact_read_root`；范围及来源经原日常排名重验，显式目录规范化后绑定原操作/意图/授权引用，缺省/null省略保留旧身份。CSV/pool/queue仍项目内，共享默认schema与后续其他入口不扩展。
+- 显式范围在授权记录后、入队前重验完整排名与摘要；漂移保留记录、不标队列写入。同一提案变更有效声明被原任务身份拒绝，提交后中断按原请求恢复同一任务。原queue.enqueue之外不授予claim/dispatch/模型执行；无新队列/存储/权限合同，路径重验非原子快照。TEST-1016仅工程验证，不晋升。
+
 ## 日常只读ML外部产物范围 / TASK-0413
 
 - `ml_train_evaluate_predictions`、`ml_train_import_candidate_predictions`、`ml_train_evaluation_preview`、`ml_train_rank_candidates`、`ml_train_validate_ranking`的顶层可选`artifact_read_root`复用core显式证据目录门；缺省/null保持原项目限制和返回形状，声明仅允许原历史模型/预测uri。CSV/pool仍项目内，原来源/哈希/分组及路由保持，结果回显目录；恢复须重新声明，不从快照推导许可。

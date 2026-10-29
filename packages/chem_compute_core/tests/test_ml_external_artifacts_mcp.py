@@ -421,7 +421,7 @@ def test_scope_environment_drift_is_rechecked_at_external_uri(daily_case, monkey
     assert response["result"]["blockers"] == ["ml_dataset_source_path_invalid"]
 
 
-def test_scope_schema_is_opt_in_and_does_not_expand_mutating_tools():
+def test_scope_schema_is_opt_in_without_expanding_shared_defaults():
     load_chem_mcp_server()
     from servers import ml_train
 
@@ -440,12 +440,6 @@ def test_scope_schema_is_opt_in_and_does_not_expand_mutating_tools():
         assert tool.annotations["readOnlyHint"] is True
     assert "artifact_read_root" not in ml_train._ranking_schema(restore=False)["properties"]
     assert "artifact_read_root" not in tools["ml_train_prepare_inputs"].input_schema["properties"]
-    assert (
-        "artifact_read_root"
-        not in tools["ml_train_enqueue_candidate"].input_schema["properties"]["ranking_request"][
-            "properties"
-        ]
-    )
 
 
 @pytest.mark.parametrize("kind", ["snapshot-hash", "model-ref", "recipe", "groups", "source-refs"])

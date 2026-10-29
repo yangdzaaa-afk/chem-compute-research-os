@@ -378,6 +378,18 @@ def test_discovery_publishes_strict_local_write_contract():
     assert "skip_authorization" not in spec.input_schema["properties"]
 
 
+def test_null_scope_retains_original_project_only_operation_identity(tmp_path, admission_arguments):
+    first = _call(tmp_path, "ml_train_enqueue_candidate", admission_arguments)
+    assert first["result_status"] == "ok", first
+    null_scope = copy.deepcopy(admission_arguments)
+    null_scope["ranking_request"]["artifact_read_root"] = None
+    restored = _call(tmp_path, "ml_train_enqueue_candidate", null_scope)
+    assert restored["result_status"] == "ok", restored
+    assert restored["result"]["operation_id"] == first["result"]["operation_id"]
+    assert restored["result"]["task"] == first["result"]["task"]
+    assert "artifact_read_root" not in restored["result"]["replay_request"]["ranking_request"]
+
+
 @pytest.mark.parametrize("suffix", ["-journal", "-wal", "-shm"])
 def test_orphan_sqlite_sidecars_are_preserved(tmp_path, admission_arguments, suffix):
     sidecar = Path(admission_arguments["queue_database_path"] + suffix)

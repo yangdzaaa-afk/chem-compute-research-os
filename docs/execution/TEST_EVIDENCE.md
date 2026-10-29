@@ -1,5 +1,12 @@
 # Test Evidence
 
+## TEST-1016 / TASK-0414 / 2026-10-30
+
+- 本机main-py312经原tools/run_focused_tests.py，显式--python、仓库外--pytest-target和--no-install；缓存/tmp/精确命令/原日志/XML及收据在/Users/yangz/Python/validation/chem-development-20261029/TASK-0414。acceptance-command.json选择队列新范围/原准入、只读外部产物/URI/排名/历史检查/VASP准备/下一轮评估、core原SQLite读写与campaign提案绑定/队列编排/重启协调直接相关专项；排除integration/real_compute，无全仓/无关引擎/真实服务或缺失0373日志测试。
+- 最近0411/0412/0413专项baseline140 passed（XML58.728s）；入口red1 failed（1.506s），green5 passed（5.170s）。扩展focused15 passed/1 failed因测试缺SqliteQueueConsumer导入，补回后focused-2共78 passed（43.071s）；测试lambda赋值lint已修，未放宽生产门。所有失败日志保留，非最终成功证据。
+- 最终acceptance416 passed、0失败/错误/跳过，XML187.445s（终端187.45s）；新增27项外部队列测试及1项原队列null兼容测试全绿。普通/电化学assist/reproducible原候选CLI假模型→排名→原SQLite与新源码进程恢复，原来源/授权/操作身份绑定、字节/mtime保持、无模型库/产物写入/runner、并发重放同一任务；缺声明/坏范围/源池与队列越界、内容/摘要漂移拒绝；授权后范围/模型/预测/环境漂移保留记录不入队，三类写后中断恢复，另一有效声明冲突且原记录不变，入队票据不能claim。
+- 4个Python文件Ruff check/format --check、内存compile及tools/verify_repo_contracts.py通过；文本/diff、核定文件集合及提交blob摘要、提交后干净状态在receipt.json。仅当前源码/合成fixture/假模型和外部临时本地存储，不证明真实运行、科学或生产资格；未安装同步/改全局/hooks或用户数据/根.chem-compute，按用户授权本地提交不推送，整体目标继续。
+
 ## TEST-1015 / TASK-0413 / 2026-10-30
 
 - 本机main-py312运行原tools/run_focused_tests.py，显式--python、仓库外--pytest-target和--no-install，cache/tmp/命令/日志/XML及收据均在/Users/yangz/Python/validation/chem-development-20261029/TASK-0413；acceptance-2-command.json为最终命令。选择ML全包及受影响评估/候选/排名/URI/预览、原队列准入/历史检查/下一轮评估/VASP准备与router/daily_execution；排除integration/real_compute，未选无关引擎、安装器或0373缺失历史真实日志测试。

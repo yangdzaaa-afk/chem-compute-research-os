@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+## OSS-0414 / TASK-0414 / 2026-10-30
+
+- 检索原queue-admission._schema/_bind/_existing_record、原ML排名范围和core路径门/原授权意图、SQLite与campaign提案绑定；JSON Schema properties/required/additionalProperties沿当前jsonschema实现，pathlib is_relative_to/resolve/is_symlink复核本会话官方Python3.12文档https://docs.python.org/3.12/library/pathlib.html及外部TASK-0414/official-pathlib.json。沿用原官方证据，未另称实时联网或新版本验证。
+- 选择原JSON Schema/jsonschema/Pydantic（现有MIT）、Python标准库pathlib/SQLite接口（PSF发行）及原本地队列/授权/独占发布；只接原入口和两次信任边界，不新建存储、事务、权限或队列。fsspec不处理项目权限/来源，MLflow/DVC/jobflow等不替代原queue.enqueue与幂等身份，扩大依赖不合本项。无新依赖/锁/vendor或legacy读取/代码复制。
+- 声明与原意图一起绑定，null保持原身份；持久授权后重验为进入队列写入的新边界，不把字节相同重放当科学或生产资格。工程测试只用合成外部产物和临时SQLite，不证明硬隔离、原子快照、真实模型或运行权。
+
 ## OSS-0413 / TASK-0413 / 2026-10-30
 
 - 检索当前ml_train路径门/公开schema及调用者、原core.worker_artifact_read_root/worker_local_input、领域评估/导入/排名与URI回归；复核本会话0412已通过read-docs读取的Python3.12官方pathlib证据，检索词is_relative_to、resolve(strict=True)、is_symlink，原页面https://docs.python.org/3.12/library/pathlib.html；版本3.12.16，摘录复制到外部TASK-0413/official-pathlib.json供追溯，非本项新联网或实时版本证明。
