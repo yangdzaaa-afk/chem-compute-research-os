@@ -1,5 +1,15 @@
 # OSS Reuse Ledger
 
+## OSS-0423 / TASK-0423 / 2026-10-30
+
+| Task ID | Selection | Impact |
+|---|---|---|
+| TASK-0423 | 原授权上下文增加内部只读路径探查；原持久意图/完整输入恢复/core严格队列和当次授权复用 | 无新依赖/锁/vendor/legacy |
+
+- 检索ml_state_admission的首次planner/_current/_admitted_specs/意图/授权/逐任务插入，authorization.configured_authorization_context的目录创建与范围规则，ml_state_collection._revalidate_inputs和0422原输入恢复、core严格enqueue-only授权与事务。复核本会话官方Python3.12 pathlib资料https://docs.python.org/3.12/library/pathlib.html，外部TASK-0423/official-pathlib.json沿用已有摘录，不声称新联网资料。
+- 选择原core授权/范围/SQLite队列与ML完整来源重建，给原授权上下文增加仅内部调用可选的无目录创建模式，避免复制项目证据根推导；缺省创建规则不改。现有jsonschema/Pydantic（MIT）、pathlib/hashlib/SQLite（PSF）复用，jobflow/AiiDA/MLflow无法替代已有固定规格/意图绑定/本地操作授权，ASE/pymatgen无新科学算法需求。不另造队列/授权系统/状态机，无新依赖/锁/vendor或legacy读取。
+- 恢复必须核对原规范完整意图字节、计划/请求/规格和全部来源；首次无意图仍重跑原规划；每次真实入队仍自动记录当次enqueue-only授权，历史意图不授予执行权限。0/部分/完整中断和父/兄弟进展独立验收，仅合成工程证据不晋升。
+
 ## OSS-0422 / TASK-0422 / 2026-10-30
 
 | Task ID | Selection | Impact |

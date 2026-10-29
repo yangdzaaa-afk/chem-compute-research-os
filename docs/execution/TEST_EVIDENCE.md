@@ -1,5 +1,12 @@
 # Test Evidence
 
+## TEST-1025 / TASK-0423 / 2026-10-30
+
+- 主解释器/Users/yangz/Python/environments/main-py312/bin/python经原tools/run_focused_tests.py，显式--python、仓库外--pytest-target /Users/yangz/Python/validation/pytest-target和--no-install；命令/日志/XML/cache/tmp/静态与源码/暂存/提交收据在/Users/yangz/Python/validation/chem-development-20261029/TASK-0423。acceptance-command.json精确选择新进展恢复、原/外部状态入队、原父进展输入发布、core只读SQLite/严格队列授权、项目证据路径七份专项及原授权缺省目录/项目隔离两个节点，排除integration/real_compute；无全仓/安装器/相邻引擎或0373缺日志测试。
+- TEST-1025：最近0420/0421/0422专项134 passed（178.05s，生产修改前完成），两次RED各1预期失败（重规划探针和原handler父running直接拒绝），首绿50 passed、扩展127 passed；最终360 passed/0失败错误跳过（XML 204.111s），55新增与普通/电化学×两日常模式四组合通过。3文件Ruff/格式/内存编译及契约通过，最终源码摘要/文本/diff/精确14文件/暂存/提交blob与干净核对见外部TASK-0423/receipt.json。 首次RED由探针定位重跑planner，第二次在原handler直接得到父running后的blocked；不放宽首次父资格、原预算或core授权。原空范围/规范等价与请求身份、缺省目录创建/项目隔离和源代码MCP授权子进程验收。
+- 55新增包括外部普通/电化学两模式四组合与项目内两模式，父running/completed及已存在状态进展、九种意图后/授权前后/两次队列写前后/结果前后中断；五种坏或丢失意图、四种请求/来源改变拒绝。项目内模型/预测三边界漂移保留0/1/2任务，原意图三边界、结果写后来源/意图、当前根及组spec变化拒绝，修复后精确恢复；零/部分/完整源码新进程禁模型库/首次规划/runner及并发恢复。内部只读上下文三种范围不建目录且与缺省创建路径一致，五种缺失/非法/软链接边界拒绝。
+- 仅假模型、合成输入与仓库外临时SQLite/证据工程验收，候选能力（candidate / engineering_validation_only）不晋升。意图/队列内容不是发行者或实际执行认证；来源/证据/队列观察非原子，逐任务事务非组事务，路径检查非OS沙箱。独立持久生命周期/派发/RunnerPort/硬隔离、真实模型/科学/生产资格和原全面审查继续开放；TASK-0373两份历史执行JSONL仍缺失，不补造。无真实模型加载/训练/推理、计算/runner/SSH/调度/远端/服务、安装同步/全局/hooks、用户数据或根.chem-compute改动；整体goal active，本地提交不推送。
+
 ## TEST-1024 / TASK-0422 / 2026-10-30
 
 - 主解释器/Users/yangz/Python/environments/main-py312/bin/python经原tools/run_focused_tests.py，显式--python、仓库外--pytest-target /Users/yangz/Python/validation/pytest-target及--no-install；命令/环境/日志/XML/cache/tmp/静态/源码及暂存提交收据在/Users/yangz/Python/validation/chem-development-20261029/TASK-0422。acceptance-command.json精确选择新父进展发布、原状态发布/外部发布、原/外部收集、原日常发布、core只读SQLite及原状态检查八份专项，排除integration/real_compute；无全仓/安装器/相邻引擎或0373缺日志测试。

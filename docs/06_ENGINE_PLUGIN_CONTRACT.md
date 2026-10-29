@@ -1,5 +1,31 @@
 # 06 Engine Plugin Contract
 
+## Committed state admission after parent progress / TASK-0423
+
+`ml_train_enqueue_vasp_states` resolves the original project-scoped intent path
+without creating directories. The internal `configured_authorization_context`
+option `create_directories=False` returns validated paths, allowing missing
+scoped children; the configured evidence base must exist. It grants no authority,
+is not exposed in JSON schemas and leaves default directory creation unchanged.
+
+An existing intent must match the complete original canonical bytes: normalized
+request, plan hash, original operation and all admitted specs. Recovery then
+rederives the full original ranking/source/structure preparation. Parent and
+existing-state progress do not rerun initial planning or reset task state.
+Without an intent, the original first-time planner and parent checks still apply.
+Changed requests cannot adopt another intent. Intent content is a recovery
+commitment, not issuer authentication or execution permission.
+
+Every call still records fresh aggregate-budget enqueue-only authorization and
+uses the strict core queue. Revalidate current evidence context, intent, all local
+or explicitly external input sources, ranking/queue paths and the entire group
+after authorization, before missing insertions, before readback and after outcome
+publication. Drift retains actual evidence/task prefixes; explicit repair and
+replay resumes without overwriting tasks or evidence. Original operation/intent/
+authorization/outcome formats, null scope normalization and exact specs remain.
+Individual queue transactions do not make the group or observations atomic.
+Synthetic validation does not qualify real dispatch, models, science or production.
+
 ## Committed state publication across parent progress / TASK-0422
 
 `ml_train_publish_vasp_state` recovers the original committed plan, preparation
@@ -152,12 +178,12 @@ those original validators before it participates in the existing operation ID,
 immutable intent, enqueue-only authorization and replay request. Missing/null
 omits the declaration and preserves the project-only operation identity.
 
-The complete pinned plan is rederived from current external model/prediction
-files, original project CSV/pool and queue observations before persistence.
-After the immutable authorization record is published, the same original plan
-validators recheck scope, content, task identity, explicit structure inputs and
-budget before opening the queue writer. Later missing state insertions repeat
-this check after observing a prior state. A changed source stops admission;
+First admission rederives the complete pinned plan from current sources and
+parent observation. TASK-0423 restores an exact durable intent without replaying
+that initial parent check, then rederives all original inputs/preparation.
+After authorization, before missing insertions and before success, current scope,
+intent, sources and exact group specs are rechecked. The original committed plan
+and current authorization retain aggregate/individual budget checks. A changed source stops admission;
 already written evidence and any exact task prefix remain available for an
 explicit retry after the source is repaired. Saved hashes and existing tasks
 cannot grant read scope or bypass current provenance validation.

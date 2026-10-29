@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0423 父任务进展后的状态组入队恢复
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0423 | 原持久入队意图核对后恢复固定状态组，允许父任务和已存在状态进展，补入缺失任务；无原意图仍走首次规划，原来源/整组规格/预算与当次enqueue-only授权重验，原操作及记录格式保持 | codex | completed | L2_capability_slice | readiness/TASK-0423.md；04/06/07/08/14/15/17/23、core/campaign/ML/VASP规则与ADR-0011/0012/0018，复用本会话已读；最近0420/0421/0422专项；原handler父进展RED，项目内两模式/外部普通电化学四组合，0/部分/完整入队与证据中断、新源码进程和并发；无意图/冲突/范围/来源/计划/组规格漂移拒绝，写边界进展/漂移及只读授权路径不建目录；静态/契约和直接专项，TEST-1025：134基线/50首绿/127扩展/最终360 passed，55新增及四组合通过，3文件静态/格式/内存编译与契约、源码/提交干净核对见外部receipt；仅合成工程验收不晋升，整体目标继续，本地提交干净，不推送 |
+
 ## TASK-0422 已入队状态在父任务进展后发布与恢复
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

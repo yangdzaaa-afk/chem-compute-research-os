@@ -1129,7 +1129,14 @@ def validate_ticket_root_binding(
     return stored_root
 
 
-def configured_authorization_context(arguments: JsonDict | None = None) -> JsonDict:
+def configured_authorization_context(
+    arguments: JsonDict | None = None, *, create_directories: bool = True
+) -> JsonDict:
+    """Resolve scoped paths; internal read-only probes may skip directory creation.
+
+    Missing scoped children in that mode are paths only, never an authority.
+    The configured evidence base must still exist and satisfy the same policy.
+    """
     arguments = arguments or {}
     request_context = any(
         optional_string(arguments.get(name)) for name in authorization_context_schema()
@@ -1168,19 +1175,22 @@ def configured_authorization_context(arguments: JsonDict | None = None) -> JsonD
         scoped_evidence = evidence_root / "projects" / project_id
         assert_no_reparse_path(evidence_root, scoped_evidence)
         evidence_root = scoped_evidence
-        try:
-            evidence_root.mkdir(parents=True, exist_ok=True)
-        except OSError as error:
-            raise AuthorizationTicketRootPolicyError(
-                "evidence_root_unavailable", details={"os_error": type(error).__name__}
-            ) from error
+        if create_directories:
+            try:
+                evidence_root.mkdir(parents=True, exist_ok=True)
+            except OSError as error:
+                raise AuthorizationTicketRootPolicyError(
+                    "evidence_root_unavailable", details={"os_error": type(error).__name__}
+                ) from error
     root = Path(configured_root) if configured_root else evidence_root / "authorization_tickets"
     if not root.is_absolute() or ".." in root.parts:
         raise AuthorizationTicketRootPolicyError("authorization_ticket_root_invalid")
+    if not create_directories:
+        assert_no_reparse_path(evidence_root, root)
     resolved = root.resolve()
     if not resolved.is_relative_to(evidence_root):
         raise AuthorizationTicketRootPolicyError("authorization_ticket_root_outside_evidence_root")
-    if not resolved.exists() and (not configured_root or request_context):
+    if create_directories and not resolved.exists() and (not configured_root or request_context):
         try:
             resolved.mkdir(parents=True, exist_ok=True)
         except OSError as error:
@@ -1188,7 +1198,9 @@ def configured_authorization_context(arguments: JsonDict | None = None) -> JsonD
                 "authorization_ticket_root_unavailable",
                 details={"os_error": type(error).__name__},
             ) from error
-    if not resolved.exists() or not resolved.is_dir():
+    if (create_directories and not resolved.exists()) or (
+        resolved.exists() and not resolved.is_dir()
+    ):
         raise AuthorizationTicketRootPolicyError("authorization_ticket_root_missing")
     if path_is_reparse_point(resolved):
         raise AuthorizationTicketRootPolicyError("authorization_ticket_root_reparse_forbidden")

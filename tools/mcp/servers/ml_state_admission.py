@@ -28,7 +28,7 @@ from chem_compute_core.execution_mode import (
 from chem_mcp_shared import JsonDict, ToolSpec
 from jsonschema import Draft202012Validator
 
-from chem_compute_campaign import compile_ml_candidate_state_plan
+from chem_compute_campaign import MlCandidateStatePlan, compile_ml_candidate_state_plan
 from chem_compute_core import (
     DomainRef,
     InMemoryQueueConsumer,
@@ -82,8 +82,13 @@ def tools() -> list[ToolSpec]:
                 "Daily modes only. A failed write attempt may leave tasks/evidence; reuse replay_request."
                 " Optional plan_request.preparation_request.artifact_read_root admits external "
                 "model/prediction reads only. Its normalized value binds operation/intent/authority; "
-                "external sources are revalidated after authority recording and before missing "
-                "state insertions. CSV/pool/queue remain project-local; later tools do not opt in."
+                "sources are revalidated after authority recording and before missing "
+                "state insertions. CSV/pool/queue and shared schema defaults remain project-local."
+                " Exact durable intent permits recovery after parent/existing-state progress; "
+                "without that intent first-time planning is still required. Read-only context "
+                "lookup creates no directories and grants no authority. Recheck intent, current "
+                "context, all sources and group specs at queue and success boundaries; retain "
+                "current enqueue-only authorization and existing task progress."
             ),
             input_schema=_schema(artifact_scope=True),
             handler=ml_train_enqueue_vasp_states,
@@ -120,6 +125,8 @@ def _admitted_specs(plan: JsonDict, operation_id: str) -> tuple[QueueTaskSpec, .
 
 
 def _implementation_sha256() -> str:
+    from servers.ml_state_collection import _revalidate_inputs
+
     return sha(
         {
             name: hashlib.sha256(Path(inspect.getfile(value)).read_bytes()).hexdigest()
@@ -130,12 +137,18 @@ def _implementation_sha256() -> str:
                 "queue_helpers": _existing_record,
                 "queue": SqliteQueueConsumer,
                 "authorization": evaluate_authorization_ticket_for_side_effect,
+                "authorization_context": configured_authorization_context,
+                "source_recovery": _revalidate_inputs,
             }.items()
         }
     )
 
 
 def ml_train_enqueue_vasp_states(arguments: JsonDict) -> JsonDict:
+    from servers.ml_queued_candidate_check import _admit_ranking_paths
+    from servers.ml_state_collection import _revalidate_inputs
+    from servers.ml_train import _artifact_read_scope, _artifact_scope_result
+
     mode = active_execution_mode() or configured_execution_mode()
     persistence_attempted = False
     queue_write_attempted = False
@@ -172,37 +185,65 @@ def ml_train_enqueue_vasp_states(arguments: JsonDict) -> JsonDict:
             raise ValueError("state queue admission request schema is invalid")
         project = resolve_project_root(payload["project_root"])
         payload["project_root"] = str(project)
-        planned = ml_train_plan_vasp_states(
-            {"project_root": str(project), **payload["plan_request"]}
-        )
-        if planned["status"] != "ok":
-            return result(status="BLOCK", blockers=planned["blockers"])
-        plan = planned["plan"]
-        preparation = payload["plan_request"]["preparation_request"]
-        if preparation.get("artifact_read_root") is None:
-            preparation.pop("artifact_read_root", None)
-        else:
-            preparation["artifact_read_root"] = planned["artifact_read_root"]
-
-        def revalidate_external_plan() -> None:
-            if preparation.get("artifact_read_root") is None:
-                return
-            # A persisted authority or an already inserted prefix cannot admit
-            # stale external sources. Reuse the original pinned plan validators.
-            current = ml_train_plan_vasp_states(
-                {"project_root": str(project), **payload["plan_request"]}
-            )
-            if current["status"] != "ok":
-                raise ValueError(
-                    "external state plan revalidation failed: " + str(current["blockers"])
-                )
-            if current["plan_sha256"] != planned["plan_sha256"] or current["plan"] != plan:
-                raise ValueError("external state plan changed before queue write")
-
-        database = _queue_path(
-            project, payload["plan_request"]["preparation_request"]["queue_database_path"]
-        )
+        request = payload["plan_request"]
+        preparation = request["preparation_request"]
+        scope = _artifact_read_scope(preparation)
+        preparation.pop("artifact_read_root", None)
+        preparation.update(_artifact_scope_result(scope))
+        database = _queue_path(project, preparation["queue_database_path"])
+        _admit_ranking_paths(project, preparation, artifact_read_root=scope)
+        plan = MlCandidateStatePlan.model_validate_json(
+            json.dumps(request["expected_plan"])
+        ).model_dump(mode="json")
+        plan_sha256 = sha(plan)
+        if plan != request["expected_plan"] or plan_sha256 != request["expected_plan_sha256"]:
+            raise ValueError("historical plan content commitment mismatch")
         operation_id = "state-queue.operation." + sha(payload)
+        specs = _admitted_specs(plan, operation_id)
+        intent = {
+            "schema_version": "chem.compute.ml.state-queue-intent.v1",
+            "operation_id": operation_id,
+            "replay_request": payload,
+            "plan_sha256": plan_sha256,
+            "admitted_task_specs": [s.model_dump(mode="json") for s in specs],
+        }
+        intent_raw = (
+            json.dumps(intent, sort_keys=True, separators=(",", ":"), allow_nan=False) + "\n"
+        ).encode()
+        context = configured_authorization_context(
+            {"project_root": str(project)}, create_directories=False
+        )
+        evidence = Path(context["evidence_root"])
+        directory = evidence / "state-queue-operations" / operation_id
+        intent_path = directory / "intent.json"
+
+        def revalidate_intent():
+            current = configured_authorization_context(
+                {"project_root": str(project)}, create_directories=False
+            )
+            if current != context:
+                raise ValueError("state admission evidence context changed")
+            assert_no_reparse_path(evidence, intent_path)
+            if not intent_path.is_file() or intent_path.stat().st_size != len(intent_raw):
+                raise ValueError("original state admission intent content conflict or missing")
+            with intent_path.open("rb") as handle:
+                if handle.read(len(intent_raw) + 1) != intent_raw:
+                    raise ValueError("original state admission intent content conflict or missing")
+
+        assert_no_reparse_path(evidence, intent_path)
+        fixed_preparation = {"project_root": str(project), **preparation}
+        if intent_path.exists():
+            # Only an exact durable intent can bypass first-time parent checks.
+            # Current call authorization still controls every missing insertion.
+            revalidate_intent()
+            _revalidate_inputs(project, fixed_preparation, plan, mode, artifact_scope=True)
+        else:
+            planned = ml_train_plan_vasp_states({"project_root": str(project), **request})
+            if planned["status"] != "ok":
+                return result(status="BLOCK", blockers=planned["blockers"])
+            if planned["plan"] != plan or planned["plan_sha256"] != plan_sha256:
+                raise ValueError("initial state plan differs from pinned commitment")
+
         progress.update(operation_id=operation_id, replay_request=payload)
         now = datetime.now(UTC)
         ticket = AuthorizationTicketModel(
@@ -228,18 +269,20 @@ def ml_train_enqueue_vasp_states(arguments: JsonDict) -> JsonDict:
         preview = InMemoryQueueConsumer(**options)
         # The original plan retains parent provenance, while these fixed specs
         # use this operation's independent enqueue-only authority.
-        expected = [preview.enqueue_task(spec) for spec in _admitted_specs(plan, operation_id)]
+        expected = [preview.enqueue_task(spec) for spec in specs]
+
+        def revalidate_committed_plan():
+            revalidate_intent()
+            _queue_path(project, str(database))
+            _admit_ranking_paths(project, fixed_preparation, artifact_read_root=scope)
+            _revalidate_inputs(project, fixed_preparation, plan, mode, artifact_scope=True)
+            for item in expected:
+                _current(database, item)
+
         # Check the whole group before the first persistent write. A later race
         # can still cause a partial result, so every insertion checks again.
         for item in expected:
             _current(database, item)
-        intent = {
-            "schema_version": "chem.compute.ml.state-queue-intent.v1",
-            "operation_id": operation_id,
-            "replay_request": payload,
-            "plan_sha256": planned["plan_sha256"],
-            "admitted_task_specs": [r.spec.model_dump(mode="json") for r in expected],
-        }
         evaluation = evaluate_authorization_ticket_for_side_effect(
             ticket,
             action="queue.enqueue",
@@ -254,11 +297,10 @@ def ml_train_enqueue_vasp_states(arguments: JsonDict) -> JsonDict:
             raise ValueError("local state enqueue authorization denied")
         code_sha256 = _implementation_sha256()
         persistence_attempted = True
-        context = configured_authorization_context({"project_root": str(project)})
-        evidence = Path(context["evidence_root"])
-        directory = evidence / "state-queue-operations" / operation_id
+        writable_context = configured_authorization_context({"project_root": str(project)})
+        if writable_context != context:
+            raise ValueError("state admission evidence context changed before persistence")
         attempt = uuid4().hex
-        intent_path = directory / "intent.json"
         auth_path = directory / (attempt + ".authorized.json")
         outcome_path = directory / (attempt + ".outcome.json")
         for path in (intent_path, auth_path, outcome_path):
@@ -279,8 +321,7 @@ def ml_train_enqueue_vasp_states(arguments: JsonDict) -> JsonDict:
             authorization_record_path=str(auth_path),
             authorization_record_sha256=sha(authorization),
         )
-        _queue_path(project, str(database))
-        revalidate_external_plan()
+        revalidate_committed_plan()
         # Recheck the entire group after recording authority, before inserting
         # the first task, so newly visible known conflicts do not add a prefix.
         for item in expected:
@@ -290,8 +331,7 @@ def ml_train_enqueue_vasp_states(arguments: JsonDict) -> JsonDict:
         for item in expected:
             _queue_path(project, str(database))
             if _current(database, item) is None:
-                if observed_ids:
-                    revalidate_external_plan()
+                revalidate_committed_plan()
                 try:
                     queue.enqueue_task(item.spec)
                 except ValueError as exc:
@@ -300,6 +340,7 @@ def ml_train_enqueue_vasp_states(arguments: JsonDict) -> JsonDict:
                     if _current(database, item) is None:
                         raise
             observed_ids.append(item.spec.task_id)
+        revalidate_committed_plan()
         records = read_sqlite_queue_tasks(database_path=database, task_ids=observed_ids)
         if [r.spec for r in records] != [r.spec for r in expected]:
             raise ValueError("state group queue readback mismatch")
@@ -313,13 +354,14 @@ def ml_train_enqueue_vasp_states(arguments: JsonDict) -> JsonDict:
             "recorded_at": datetime.now(UTC).isoformat(),
         }
         _publish(evidence, outcome_path, outcome)
+        revalidate_committed_plan()
         return result(
             side_effects_executed=True,
             admission_complete=True,
             queue_records_verified=True,
             tasks=exported,
             tasks_sha256=sha(exported),
-            plan_sha256=planned["plan_sha256"],
+            plan_sha256=plan_sha256,
             outcome_record_path=str(outcome_path),
             outcome_record_sha256=sha(outcome),
             candidate_inputs_revalidated=True,
