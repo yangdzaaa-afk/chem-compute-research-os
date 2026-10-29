@@ -1,5 +1,12 @@
 # Interface Registry
 
+## 固定VASP状态的应用物化配置 / TASK-0430
+
+- 应用创建PublishedVaspStateMaterializer(configurations={task_id: PublishedVaspStateRunConfiguration(...)}, authorization_resolver=...)并注入原durable adapter。配置固定当前project_root、publication_binding_path/sha256、execution_mode、可选artifact_read_root、publication子目录固定脚本路径/sha256、partition、staged_manifest、remote_execution_binding及max_transfer_bytes；配置和回调结果均重构深拷贝，不能从任务payload加载代码。
+- materialize_dispatch要求当前READY原claim和精确完整spec/全部派发字段，复核全部组规格和来源/文件；外部目录必须当次显式声明且匹配历史承诺。显式模式传至内部复核，当前模式冲突拒绝。脚本和已发布七文件须与core暂存清单精确一致，结构/脚本hash、profile/namespace/权限/manifest绑定保持；不允许restart扩展。
+- 当前回调解析ComputeAuthorization，匹配原引用、有效期、引擎和runner插件、run.submit/目标/命令/停止条件及完整预算；回调后重复来源/文件/claim与路径门。按原资源生成sbatch命令和原运行请求，收集计划必须包括POSCAR/INCAR/KPOINTS/POTCAR/OUTCAR/vasprun.xml/CONTCAR，保持敏感扫描及有限传输预算。提交/收集仍有原独立授权门。
+- 应用提供的脚本为受信任执行配置，方法/软件/环境与实际backend须独立验证；本地核对非远端观察或发行者认证，不保证跨文件/队列原子快照。没有新MCP工具/授权发行/持久格式，重启复用原冻结上下文；TEST-1032工程候选不晋升。
+
 ## 固定来源的可选显式派发物化合同 / TASK-0429
 
 - 新可选RunnerDispatchMaterializerPort.materialize_dispatch输出RunnerDispatchMaterialization(dispatch_request_sha256,submit_request,collection_package)；runner_dispatch_request_sha256绑定完整原claim请求，仅忽略顶层requested_at。adapter/factory新增可选dispatch_materializer，必须配持久上下文及可调用显式端口；不从payload载入代码。原必选端口保持。

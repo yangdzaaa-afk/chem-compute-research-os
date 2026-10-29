@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from dataclasses import dataclass
 from pathlib import Path
 
 from chem_compute_core.durable_state import durable_state_payload_sha256 as sha
@@ -26,8 +27,12 @@ from chem_mcp_shared import JsonDict, ToolSpec
 from jsonschema import Draft202012Validator
 
 from chem_compute_campaign import MlCandidateStatePlan
-from chem_compute_core import QueueTaskState, read_sqlite_queue_tasks
-from chem_compute_vasp import VaspDailyInputRenderingRequest, render_daily_vasp_input_bundle
+from chem_compute_core import QueueTaskSpec, QueueTaskState, read_sqlite_queue_tasks
+from chem_compute_vasp import (
+    VaspDailyInputRenderingRequest,
+    render_daily_vasp_input_bundle,
+    restore_daily_vasp_input_bundle,
+)
 from servers.authorization import (
     AuthorizationTicketRootPolicyError,
     assert_no_reparse_path,
@@ -241,6 +246,150 @@ def _revalidate_inputs(project, request, plan, mode, *, artifact_scope=False):
             raise ValueError("committed state input differs from rederived preparation")
 
 
+@dataclass(frozen=True)
+class _PublishedStateInputs:
+    project: Path
+    scope_result: JsonDict
+    database: Path
+    preparation: JsonDict
+    plan: JsonDict
+    expected: tuple[QueueTaskSpec, ...]
+    selected: QueueTaskSpec
+    workdir: Path
+    sources: tuple[Path, ...]
+    raw: bytes
+
+
+def _restore_published_state_inputs(payload, task_id):
+    """Admit current paths/scope and reconstruct a pinned publication, read-only.
+
+    Mutable task progress is intentionally checked by the operation's caller.
+    Historical manifests never grant current read or execution scope.
+    """
+    from servers.ml_queued_candidate_check import _admit_ranking_paths
+    from servers.ml_train import _artifact_read_scope, _artifact_scope_result
+
+    lexical = Path(payload["project_root"])
+    if lexical.is_absolute():
+        assert_no_reparse_path(Path(lexical.anchor), lexical)
+    project = resolve_project_root(payload["project_root"])
+    payload["project_root"] = str(project)
+    scope = _artifact_read_scope(payload)
+    scope_result = _artifact_scope_result(scope)
+    payload.pop("artifact_read_root", None)
+    payload.update(scope_result)
+    path = _project_path(project, payload["publication_binding_path"])
+    if path.name != BINDING_NAME or not path.is_file() or path.stat().st_size > MAX_BINDING_BYTES:
+        raise ValueError("publication binding must be a bounded existing standard manifest")
+    with path.open("rb") as handle:
+        raw = handle.read(MAX_BINDING_BYTES + 1)
+    if (
+        len(raw) > MAX_BINDING_BYTES
+        or hashlib.sha256(raw).hexdigest() != payload["publication_binding_sha256"]
+    ):
+        raise ValueError("publication binding digest mismatch")
+    binding = json.loads(raw)
+    if _bytes(binding) != raw:
+        raise ValueError("publication binding must preserve canonical saved bytes")
+    admission = binding["admission_request"]
+    if not Draft202012Validator(admission_schema(artifact_scope=True)).is_valid(
+        admission
+    ) or admission["project_root"] != str(project):
+        raise ValueError("saved admission request schema or project mismatch")
+    plan_request = admission["plan_request"]
+    preparation = {"project_root": str(project), **plan_request["preparation_request"]}
+    # Historical bytes commit scope; only this caller's current declaration
+    # admits it. Never infer external permission from a saved manifest.
+    if preparation.get("artifact_read_root") != scope_result.get("artifact_read_root"):
+        raise ValueError("caller artifact scope differs from saved preparation")
+    database = _queue_path(project, preparation["queue_database_path"])
+    _admit_ranking_paths(project, preparation, artifact_read_root=scope)
+    historical_publication = binding["publication_request"]
+    historical_workdir = _project_path(project, historical_publication["workdir"])
+    for value in historical_publication["potcar_component_paths"]:
+        _project_path(project, value)
+    for name in ("POSCAR", "INCAR", "KPOINTS", "POTCAR", "POTCAR.manifest.json", MANIFEST_NAME):
+        _project_path(project, str(historical_workdir / name))
+    plan = MlCandidateStatePlan.model_validate_json(
+        json.dumps(plan_request["expected_plan"])
+    ).model_dump(mode="json")
+    if plan != plan_request["expected_plan"] or sha(plan) != plan_request["expected_plan_sha256"]:
+        raise ValueError("historical plan content commitment mismatch")
+    operation = "state-queue.operation." + sha(admission)
+    expected = _admitted_specs(plan, operation)
+    selected = next((s for s in expected if s.task_id == task_id), None)
+    if selected is None:
+        raise ValueError("collected task is absent from committed plan")
+    prepared = selected.task_payload["prepared_input"]
+    publication = binding["publication_request"]
+    workdir = _project_path(project, publication["workdir"])
+    if path != workdir / BINDING_NAME or workdir == project:
+        raise ValueError("publication binding workdir mismatch")
+    sources = [_project_path(project, p) for p in publication["potcar_component_paths"]]
+    for name in ("POSCAR", "INCAR", "KPOINTS", "POTCAR", "POTCAR.manifest.json", MANIFEST_NAME):
+        _project_path(project, str(workdir / name))
+    expected_publication = {
+        "project_root": str(project),
+        "workdir": str(workdir),
+        "receipt": prepared["render_receipt"],
+        "receipt_sha256": prepared["receipt_sha256"],
+        "potcar_component_paths": [str(p) for p in sources],
+    }
+    if binding != _binding(
+        operation,
+        sha(plan),
+        database,
+        selected.model_dump(mode="json"),
+        admission,
+        expected_publication,
+    ):
+        raise ValueError("publication binding differs from committed queue/input content")
+    return _PublishedStateInputs(
+        project,
+        scope_result,
+        database,
+        preparation,
+        plan,
+        tuple(expected),
+        selected,
+        workdir,
+        tuple(sources),
+        raw,
+    )
+
+
+def _verify_published_state_inputs(context, mode):
+    """Revalidate original scientific sources, then all exact published bytes."""
+    project, preparation, plan = context.project, context.preparation, context.plan
+    workdir, sources, raw = context.workdir, context.sources, context.raw
+    _revalidate_inputs(project, preparation, plan, mode, artifact_scope=True)
+    receipt = restore_daily_vasp_input_bundle(
+        context.selected.task_payload["prepared_input"]["render_receipt"],
+        expected_sha256=context.selected.task_payload["prepared_input"]["receipt_sha256"],
+    )
+    planned = {f.relative_path: f.content.encode() for f in receipt.rendered_files}
+    planned["POTCAR"] = _potcar_snapshot(sources, receipt.request)
+    manifest_raw = _bytes(
+        _manifest(
+            project,
+            workdir,
+            mode,
+            receipt,
+            context.selected.task_payload["prepared_input"]["receipt_sha256"],
+            sources,
+            planned,
+        )
+    )
+    planned[MANIFEST_NAME] = manifest_raw
+    planned[BINDING_NAME] = raw
+    for name, content in planned.items():
+        _verify_file(project, workdir / name, hashlib.sha256(content).hexdigest(), len(content))
+    return {
+        name: (hashlib.sha256(content).hexdigest(), len(content))
+        for name, content in planned.items()
+    }
+
+
 def ml_train_prepare_published_state_collection(arguments: JsonDict) -> JsonDict:
     mode = active_execution_mode() or configured_execution_mode()
 
@@ -264,9 +413,6 @@ def ml_train_prepare_published_state_collection(arguments: JsonDict) -> JsonDict
     if mode not in {ExecutionMode.ASSIST, ExecutionMode.REPRODUCIBLE}:
         return result(blockers=["ml_state_collection_daily_mode_required"])
     try:
-        from servers.ml_queued_candidate_check import _admit_ranking_paths
-        from servers.ml_train import _artifact_read_scope, _artifact_scope_result
-
         payload = json.loads(json.dumps(arguments, allow_nan=False))
         if not Draft202012Validator(_schema()).is_valid(payload):
             raise ValueError("published state collection request schema is invalid")
@@ -274,86 +420,11 @@ def ml_train_prepare_published_state_collection(arguments: JsonDict) -> JsonDict
         if lexical.is_absolute():
             assert_no_reparse_path(Path(lexical.anchor), lexical)
         project = resolve_project_root(payload["project_root"])
-        payload["project_root"] = str(project)
-        scope = _artifact_read_scope(payload)
-        scope_result = _artifact_scope_result(scope)
-        payload.pop("artifact_read_root", None)
-        payload.update(scope_result)
-        path = _project_path(project, payload["publication_binding_path"])
-        if (
-            path.name != BINDING_NAME
-            or not path.is_file()
-            or path.stat().st_size > MAX_BINDING_BYTES
-        ):
-            raise ValueError("publication binding must be a bounded existing standard manifest")
-        # Admit collection paths before reading the saved binding or ranking.
         _check_source_paths(project, {**payload["source"], "input_binding": True})
-        with path.open("rb") as handle:
-            raw = handle.read(MAX_BINDING_BYTES + 1)
-        if (
-            len(raw) > MAX_BINDING_BYTES
-            or hashlib.sha256(raw).hexdigest() != payload["publication_binding_sha256"]
-        ):
-            raise ValueError("publication binding digest mismatch")
-        binding = json.loads(raw)
-        if _bytes(binding) != raw:
-            raise ValueError("publication binding must preserve canonical saved bytes")
-        admission = binding["admission_request"]
-        if not Draft202012Validator(admission_schema(artifact_scope=True)).is_valid(
-            admission
-        ) or admission["project_root"] != str(project):
-            raise ValueError("saved admission request schema or project mismatch")
-        plan_request = admission["plan_request"]
-        preparation = {"project_root": str(project), **plan_request["preparation_request"]}
-        # Historical bytes commit scope; only this caller's current declaration
-        # admits it. Never infer external permission from a saved manifest.
-        if preparation.get("artifact_read_root") != scope_result.get("artifact_read_root"):
-            raise ValueError("caller artifact scope differs from saved preparation")
-        database = _queue_path(project, preparation["queue_database_path"])
-        _admit_ranking_paths(project, preparation, artifact_read_root=scope)
-        historical_publication = binding["publication_request"]
-        historical_workdir = _project_path(project, historical_publication["workdir"])
-        for value in historical_publication["potcar_component_paths"]:
-            _project_path(project, value)
-        for name in ("POSCAR", "INCAR", "KPOINTS", "POTCAR", "POTCAR.manifest.json", MANIFEST_NAME):
-            _project_path(project, str(historical_workdir / name))
-        plan = MlCandidateStatePlan.model_validate_json(
-            json.dumps(plan_request["expected_plan"])
-        ).model_dump(mode="json")
-        if (
-            plan != plan_request["expected_plan"]
-            or sha(plan) != plan_request["expected_plan_sha256"]
-        ):
-            raise ValueError("historical plan content commitment mismatch")
-        operation = "state-queue.operation." + sha(admission)
-        expected = _admitted_specs(plan, operation)
-        selected = next((s for s in expected if s.task_id == payload["source"]["task_id"]), None)
-        if selected is None:
-            raise ValueError("collected task is absent from committed plan")
-        prepared = selected.task_payload["prepared_input"]
-        publication = binding["publication_request"]
-        workdir = _project_path(project, publication["workdir"])
-        if path != workdir / BINDING_NAME or workdir == project:
-            raise ValueError("publication binding workdir mismatch")
-        sources = [_project_path(project, p) for p in publication["potcar_component_paths"]]
-        for name in ("POSCAR", "INCAR", "KPOINTS", "POTCAR", "POTCAR.manifest.json", MANIFEST_NAME):
-            _project_path(project, str(workdir / name))
-        expected_publication = {
-            "project_root": str(project),
-            "workdir": str(workdir),
-            "receipt": prepared["render_receipt"],
-            "receipt_sha256": prepared["receipt_sha256"],
-            "potcar_component_paths": [str(p) for p in sources],
-        }
-        if binding != _binding(
-            operation,
-            sha(plan),
-            database,
-            selected.model_dump(mode="json"),
-            admission,
-            expected_publication,
-        ):
-            raise ValueError("publication binding differs from committed queue/input content")
+        context = _restore_published_state_inputs(payload, payload["source"]["task_id"])
+        project, scope_result = context.project, context.scope_result
+        database, expected = context.database, context.expected
+        prepared = context.selected.task_payload["prepared_input"]
         input_binding = VaspCollectedInputBinding.model_validate_json(
             json.dumps(
                 {
@@ -371,19 +442,7 @@ def ml_train_prepare_published_state_collection(arguments: JsonDict) -> JsonDict
             )
         )
         _observe(project, database, expected, source)
-        _revalidate_inputs(project, preparation, plan, mode, artifact_scope=True)
-        receipt = input_binding.receipt
-        planned = {f.relative_path: f.content.encode() for f in receipt.rendered_files}
-        planned["POTCAR"] = _potcar_snapshot(sources, receipt.request)
-        manifest_raw = _bytes(
-            _manifest(
-                project, workdir, mode, receipt, input_binding.receipt_sha256, sources, planned
-            )
-        )
-        planned[MANIFEST_NAME] = manifest_raw
-        planned[BINDING_NAME] = raw
-        for name, content in planned.items():
-            _verify_file(project, workdir / name, hashlib.sha256(content).hexdigest(), len(content))
+        _verify_published_state_inputs(context, mode)
         # Collected inputs may be copied into a separate collection directory.
         for name, (digest, size) in input_binding.expected_files().items():
             _verify_file(project, Path(source.output_directory) / name, digest, size)

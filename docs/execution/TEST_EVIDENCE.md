@@ -1,5 +1,13 @@
 # Test Evidence
 
+## TEST-1032 / TASK-0430 / 2026-10-30
+
+- 最终9份直接专项444 passed/0失败错误跳过（XML 346.617s），65新增及2个强化原链联调用例；4文件Ruff/格式/内存编译和仓库契约通过。
+
+- 主解释器/Users/yangz/Python/environments/main-py312/bin/python经原tools/run_focused_tests.py，显式--python、仓库外--pytest-target /Users/yangz/Python/validation/pytest-target及--no-install；精确选择器和日志/XML/cache/tmp/静态/收据在/Users/yangz/Python/validation/chem-development-20261029/TASK-0430。最近0427/0428/0429专项基线178 passed；具体实现缺失RED已复现。
+- 验收覆盖两日常模式固定状态经实际物化器到原adapter派发/重建/七文件收集；普通/电化学×两模式外部目录，完整来源/claim/状态组/发布字节/脚本/暂存绑定/当前授权预算拒绝、回调漂移、无写和新源码进程；已有SSH runner只注入假executor，不连接远端。共享收集/发布相关回归及静态/契约见最终收据。
+- 中间失败如实保留：导入/合成验证器与清单fixture错误，直接调用未传模式，原runner拒绝缺停止条件，以及sbatch parsable输出与原解析不兼容；修正源码或fixture后再验收，未放宽生产门。未运行全仓/整个包pytest、真实backend或0373缺日志测试；不证明真实运行、科学资格或生产晋升。
+
 ## TEST-1031 / TASK-0429 / 2026-10-30
 
 - 主解释器/Users/yangz/Python/environments/main-py312/bin/python经原tools/run_focused_tests.py，显式--python、仓库外--pytest-target /Users/yangz/Python/validation/pytest-target及--no-install。acceptance-command.json固定31份直接专项，排除integration/real_compute；日志/XML/cache/tmp/静态/收据位于/Users/yangz/Python/validation/chem-development-20261029/TASK-0429。未跑全仓/整个包pytest、相邻引擎/安装器/真实backend和0373缺日志测试。

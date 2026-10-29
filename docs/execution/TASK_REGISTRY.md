@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0430 已发布固定VASP状态的具体物化实现
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0430 | 复用发布恢复检查，将原claim、候选来源、固定输入及显式已暂存运行配置物化到原adapter；完整收集计划及重启恢复 | codex | completed | L2_capability_slice | readiness/TASK-0430.md；复用04/07/08/14/15/16/23和ADR-0007/0018、相关包规则；最近0427-0429专项178 passed；TEST-1032：最终9份直接专项444 passed/0失败错误跳过（XML 346.617s），65新增及2个强化原链联调用例；4文件Ruff/格式/内存编译和仓库契约通过。外置精确14文件收据、直接本地提交后干净，不推送；无真实执行/远端/安装/子agent，不晋升 |
+
 ## TASK-0429 固定队列任务接原适配器的显式物化派发
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

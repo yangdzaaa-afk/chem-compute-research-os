@@ -387,3 +387,40 @@ other independent scientific goals and mixed engines are not silently dropped.
 One persisted analysis identity binds the observed outputs and options. Missing
 observations and scientific review stay visible; completion of the read does
 not establish convergence or scientific qualification.
+
+### Concrete application materialization of published fixed VASP states
+
+TASK-0430 implements `PublishedVaspStateMaterializer` in the application layer
+(`tools/mcp/servers/ml_state_dispatch.py`). Configure it explicitly on the
+existing durable adapter with a task-to-configuration mapping and a current
+authorization resolver. Each configuration pins the project, publication path
+and digest, daily execution mode, optional current artifact read scope, trusted
+submission script and digest, partition, independently supplied staged manifest
+and remote execution binding, and finite collection budget. Queue payloads
+select no code and provide no execution authority.
+
+The materializer reuses the collection operation's historical publication
+reconstruction and original ranking/structure input validation. It verifies the
+whole admitted group, the selected READY claim and complete dispatch source, all
+seven published files and the pinned script, exact staged file hashes and
+structure/script/profile/namespace/authority bindings. The current resolver's
+authority must cover the original reference, action, target, command, plugins,
+expiry, stop conditions and resource caps. Sources, paths, files and the claim
+are checked again after the callback. These are repeated observations, not an
+atomic cross-file/queue snapshot or issuer authentication.
+
+The resulting request uses the original task/graph/node and explicit remote
+workdir, never an inferred local-to-remote path. The command declares the task's
+resource caps. Its collection plan requires POSCAR, INCAR, KPOINTS, POTCAR,
+OUTCAR, vasprun.xml and CONTCAR with sensitive scanning and a bounded transfer.
+The existing adapter journals the complete result before submission; accepted
+and pending recovery still never rematerializes. Daily use does not acquire
+controlled research approval requirements through this path.
+
+TEST-1032 uses current source, synthetic staging identities and fake executors.
+This closes the example-only provider gap in TASK-0429, not the MCP execution
+entry or independent staging/remote-input verification gap. The application
+script remains trusted executable configuration; actual backend compatibility,
+software/environment/method checks, hard resource isolation, true computation,
+scientific qualification and production promotion remain open. No new MCP tool,
+persistent format, remote mutation or authority issuer is introduced.

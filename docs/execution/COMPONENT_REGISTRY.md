@@ -1,5 +1,10 @@
 # Component Registry
 
+## 已发布固定VASP状态的具体物化 / TASK-0430
+
+- tools/mcp/servers/ml_state_dispatch.py提供应用显式配置的PublishedVaspStateMaterializer，复用ml_state_collection共用发布恢复和原科学来源重建。原claim/完整状态组、发布文件/固定脚本、暂存清单/绑定、当前权限/预算校验后输出原RunnerDispatchMaterialization；原adapter负责提交前持久化与重启，不新建队列/执行/状态存储。
+- 实现可在两日常模式及显式外部模型目录下组合到原运行链；非MCP执行工具，不安装或注册运行对象。TEST-1032仅合成工程候选，不晋升；远端暂存/独立验证/实际入口及运营仍开放。
+
 ## 应用物化端口接原持久适配器 / TASK-0429
 
 - core提供RunnerDispatchMaterializerPort/RunnerDispatchMaterialization和完整原请求摘要；campaign原SshSlurmEngineRunnerAdapter/factory显式注入，复用原AdapterRunEntry/Journal与提交/收集行为。完整来源和物化上下文同intent保存，accepted/pending及新实例恢复不调用物化器，原队列与调度器规格不改变；无新执行、存储、队列或授权系统。

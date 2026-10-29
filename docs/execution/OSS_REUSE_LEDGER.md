@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+## OSS-0430 / TASK-0430 / 2026-10-30
+
+- 检索词：`prepared_candidate_state _binding _revalidate_inputs restore_daily_vasp_input_bundle SubmissionInputManifest RunnerDispatchMaterializerPort`；现有发布恢复已重验完整ranking/结构与来源，选择抽取共用只读恢复/文件核对，使用原daily renderer、core运行/暂存清单合同和原adapter/CAS/收集链。应用组合放tools/mcp，不让生产包依赖tools，不增加平行执行或授权系统。
+- 复用已保存的官方Python3.12 sqlite3资料/PSF与Pydantic MIT许可证据（外部TASK-0424/reuse-sources.json、official-sqlite3.html），此次未新联网。此前jobflow/AiiDA/Nextflow比较不能替代本项目原claim、当前范围/权限和发布承诺；ASE/pymatgen无需重复渲染科学输入。无新依赖/锁/vendor，未读取legacy或复制第三方代码。
+- 运行脚本、暂存清单和远端绑定由受信任应用显式提供；本实现只读核对，不生成远端已暂存事实、不授予执行权。实际backend及科学资格不由hash或假executor证明。
+
 ## OSS-0429 / TASK-0429 / 2026-10-30
 
 - 检索RunnerDispatchRequest/EngineDispatchRecoveryPort/AdapterRunEntry/_submission_context、ml_state_plan prepared_input、MCP ml_state_admission/publication与daily_vasp_submit。固定队列任务已有明确输入和来源，原adapter只读嵌入完整执行包；选择应用显式受信任物化端口，直接复用原适配器journal和提交/生命周期/收集门，不改原队列规格或平行执行系统。
