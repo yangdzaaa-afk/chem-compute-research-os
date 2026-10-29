@@ -1,5 +1,36 @@
 # 06 Engine Plugin Contract
 
+## Explicit external scope for completed-state collection / TASK-0420
+
+`ml_train_prepare_published_state_collection` accepts the original optional
+top-level `artifact_read_root` as the current caller's read declaration.
+The core gate validates it before binding bytes are read; missing/null removes
+the field and preserves the complete original project-only result. The saved
+preparation directory must equal the canonical current declaration. A manifest
+cannot grant scope, and another valid directory cannot adopt that commitment.
+Equivalent directory spellings produce the same result and replay request.
+
+After admitting the project-local binding and raw collected-source paths,
+the tool verifies canonical manifest bytes/hash and the saved admission.
+Ranking paths, queue/sidecars and publication workdir/POTCAR/input paths are
+admitted before fixed-plan domain restoration or queue content reads. External
+scope applies only to historical model/prediction files. Full source/input
+reconstruction explicitly opts in, retaining the original preparation hash.
+Original exact group specs, completed run/artifact coverage, both publication
+manifests, ordered potentials and collected input copies remain required.
+Parent progress does not replay planning, admission or publication.
+
+The returned source keeps the original publication reference, source digest
+and independent-review context; its binding digest already commits historical
+scope. The canonical caller declaration is returned and saved for explicit
+replay under current policy. Collection does not create review gates, repair
+files, write a queue or run a model/runner. Independent reviewed state binding,
+reaction labels and grouped dataset freezing retain their existing contracts.
+Synthetic two-state tests carry publication evidence through those operations;
+they do not authenticate an issuer/execution or establish scientific validity.
+Observations remain non-atomic. Next-round model evaluation scope and independent
+lifecycle/dispatch qualification remain separate open work.
+
 ## External fixed state input publication / TASK-0419
 
 `ml_train_publish_vasp_state` explicitly accepts the original optional
@@ -28,8 +59,8 @@ publication; original conflicts, task-progress checks and readback still apply.
 These are operation boundaries, not an atomic multi-file/source/queue or
 power-loss transaction. A failure may leave zero, partial or complete files.
 
-Only the publication registration opts in; the shared admission schema and
-collection caller keep their default until separately integrated. No queue
+The shared admission schema keeps its default; collection explicitly opts in
+under TASK-0420 with a separate current caller declaration. No queue
 mutation/claim/dispatch, model execution, final input approval or scientific
 qualification is granted. Synthetic potential bytes and fake models establish
 engineering recovery only, without source authentication or production promotion.
@@ -60,8 +91,8 @@ authorization issuance, retry or runner is involved. Queue declarations do not
 prove live execution or scientific results; source files and queue observations
 are not an atomic shared snapshot and SQLite may coordinate WAL sidecars.
 The shared recovery helper rejects external scope unless the caller opts in;
-collection retains its original default boundary pending separate acceptance.
-Publication opts in separately under TASK-0419. Synthetic fixtures establish engineering behavior only,
+collection and publication opt in separately under TASK-0420 and TASK-0419.
+Synthetic fixtures establish engineering behavior only,
 without scientific or production promotion.
 
 ## External state plans in the existing local queue / TASK-0417

@@ -1,5 +1,12 @@
 # Test Evidence
 
+## TEST-1022 / TASK-0420 / 2026-10-30
+
+- 主解释器/Users/yangz/Python/environments/main-py312/bin/python经原tools/run_focused_tests.py，显式--python、仓库外--pytest-target /Users/yangz/Python/validation/pytest-target和--no-install。精确命令/日志/XML/cache/tmp、静态与来源/文件/暂存/提交收据在/Users/yangz/Python/validation/chem-development-20261029/TASK-0420。acceptance-command.json选择新/原收集、外部发布/检查及原检查、原收集输入绑定/已准备状态反馈、core只读SQLite和ML电化学数据/冻结/显式组成员11份直接专项，排除integration/real_compute，无全仓/安装器/相邻引擎/0373缺日志测试。
+- baseline110 passed（生产修改前完成）；red1 failed预期复现旧公共schema拒绝当前范围；green81 passed（21初始新节点含两组四组合和原60收集），扩展前已收集；expanded48 passed。各阶段精确XML时间保留receipt，原始日志不重建。顶层import排序及未用_records导入已局部修正，事实见process-notes.json，未放宽生产门。
+- TEST-1022：最终380 passed/0失败错误跳过（XML 349.540s）；48新增逐节点，两组普通/电化学×assist/reproducible四组合均实际通过。2文件静态/格式/内存编译及契约、最终源码摘要/文本/diff/13文件/暂存/提交blob及提交后干净核对见外部TASK-0420/receipt.json。 原CLI假模型→外部状态发布/完成→原只读收集/独立review/bind；双状态标签→CSV→冻结保留两发布引用及reaction_edge_ref/structure_identity_refs分组。八种缺失/非法范围、三个重算清单摘要的历史目录变更、九类排名/queue/sidecar/POTCAR/workdir/收集路径先于领域/队列内容拒绝；六种来源/环境重放漂移及八种输入/潜势/清单/收集副本/队列spec/run/产物覆盖漂移拒绝。父进展仍恢复，发布证据缺审查及OUTCAR漂移由原review/bind拒绝；新源码进程禁模型库/存储写/可变队列/计划/入队/发布/runner恢复相同结果，文件字节mtime保持，null旧完整结果相同。
+- 仅假模型/合成POTCAR与输出/临时SQLite及合成独立审查门工程证据，不晋升；队列声明/审查引用不认证真实执行或科学资格，文件/队列非原子快照，无真实模型/计算/runner/远端/服务、安装同步/全局/hooks或用户数据/根.chem-compute改动。本地提交不推送。下一轮评估外部范围、发布父任务限制/生命周期、调度/硬隔离/真实模型与科学生产资格、0373两份历史JSONL及原全面目标仍开放，整体goal active。
+
 ## TEST-1021 / TASK-0419 / 2026-10-30
 
 - 主解释器/Users/yangz/Python/environments/main-py312/bin/python经原tools/run_focused_tests.py，显式--python、仓库外--pytest-target /Users/yangz/Python/validation/pytest-target和--no-install；精确命令/日志/XML/cache/tmp、静态/来源摘要及文件/暂存/提交收据在/Users/yangz/Python/validation/chem-development-20261029/TASK-0419。acceptance-command.json为新外部发布、原发布、原每日VASP发布、原收集、外部入队/检查/准备及core只读SQLite八份直接专项，排除integration/real_compute，无全仓/安装器/相邻引擎/0373缺日志测试。

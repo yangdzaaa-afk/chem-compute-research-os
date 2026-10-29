@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+## OSS-0420 / TASK-0420 / 2026-10-30
+
+- 检索ml_state_collection公共schema/保存admission门/完整输入重建与原发布文件/收集源验证，ML显式范围/历史排名路径先验、原review/bind_state/双状态反应标签与分组冻结专项；复核本会话官方Python3.12 pathlib证据https://docs.python.org/3.12/library/pathlib.html（resolve/is_relative_to/is_symlink），外部TASK-0420/official-pathlib.json沿用原摘录，非新联网或实时版本。
+- 选择原core范围门/只读SQLite、原ML全来源恢复/路径先验、VASP收集/独立审查/标签及现有分组冻结；jsonschema/Pydantic（MIT）、pathlib/hashlib/csv/SQLite（PSF标准库）适配复用。jobflow/AiiDA/MLflow不替代既有来源/审查/标签和队列语义，ASE/pymatgen无新几何或科学算法需要。无新依赖/锁/vendor、第三方复制或legacy读取。
+- 当前调用者必须显式声明范围，保存清单仅作内容承诺；本项接原只读收集及直接下游标签/冻结合成验收，不创建执行/审查或科学权限，不晋升；下一轮评估读取合同独立推进。
+
 ## OSS-0419 / TASK-0419 / 2026-10-30
 
 - 检索原ml_state_publication的_schema/原固定plan/_observe/_binding、vasp_daily_publication的路径/POTCAR快照/原独占发布，0417规范操作身份、0418全路径先验和收集默认；复核本会话官方Python3.12 pathlib资料https://docs.python.org/3.12/library/pathlib.html（resolve/is_relative_to/is_symlink），原证据沿用外部TASK-0419/official-pathlib.json，非新联网或实时版本。

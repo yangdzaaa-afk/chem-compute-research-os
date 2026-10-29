@@ -50,32 +50,36 @@ def _bytes(value):
 
 
 def _schema() -> JsonDict:
+    from servers.ml_train import _artifact_scope_schema
+
     source = VaspCollectedEnergySource.model_json_schema()
     definitions = source.pop("$defs")
     source["properties"].pop("input_binding")
     digest = {"type": "string", "pattern": "^[0-9a-f]{64}$"}
-    return {
-        "type": "object",
-        "properties": {
-            "project_root": {"type": "string", "minLength": 1},
-            "publication_binding_path": {"type": "string", "minLength": 1},
-            "publication_binding_sha256": dict(digest),
-            "source": source,
-            "input_file_artifact_ids": VaspCollectedInputBinding.model_json_schema()["properties"][
-                "file_artifact_ids"
+    return _artifact_scope_schema(
+        {
+            "type": "object",
+            "properties": {
+                "project_root": {"type": "string", "minLength": 1},
+                "publication_binding_path": {"type": "string", "minLength": 1},
+                "publication_binding_sha256": dict(digest),
+                "source": source,
+                "input_file_artifact_ids": VaspCollectedInputBinding.model_json_schema()[
+                    "properties"
+                ]["file_artifact_ids"],
+                "expected_source_sha256": dict(digest),
+            },
+            "required": [
+                "project_root",
+                "publication_binding_path",
+                "publication_binding_sha256",
+                "source",
+                "input_file_artifact_ids",
             ],
-            "expected_source_sha256": dict(digest),
-        },
-        "required": [
-            "project_root",
-            "publication_binding_path",
-            "publication_binding_sha256",
-            "source",
-            "input_file_artifact_ids",
-        ],
-        "additionalProperties": False,
-        "$defs": definitions,
-    }
+            "additionalProperties": False,
+            "$defs": definitions,
+        }
+    )
 
 
 def tools() -> list[ToolSpec]:
@@ -93,6 +97,10 @@ def tools() -> list[ToolSpec]:
                 "Read-only: never repairs files, mutates queue, approves reviews or runs science. "
                 "Historical commitments are content integrity, not issuer/execution authentication; "
                 "sources must remain available and observations are not atomic. Daily modes only."
+                " Optional artifact_read_root is a current caller declaration for historical "
+                "model/prediction reads. It must match the saved canonical preparation scope; "
+                "a manifest never grants read scope. CSV/pool/queue/publication/collected files "
+                "remain project-local. Redeclare scope on replay; independent review is required."
             ),
             input_schema=_schema(),
             handler=ml_train_prepare_published_state_collection,
@@ -256,6 +264,9 @@ def ml_train_prepare_published_state_collection(arguments: JsonDict) -> JsonDict
     if mode not in {ExecutionMode.ASSIST, ExecutionMode.REPRODUCIBLE}:
         return result(blockers=["ml_state_collection_daily_mode_required"])
     try:
+        from servers.ml_queued_candidate_check import _admit_ranking_paths
+        from servers.ml_train import _artifact_read_scope, _artifact_scope_result
+
         payload = json.loads(json.dumps(arguments, allow_nan=False))
         if not Draft202012Validator(_schema()).is_valid(payload):
             raise ValueError("published state collection request schema is invalid")
@@ -264,6 +275,10 @@ def ml_train_prepare_published_state_collection(arguments: JsonDict) -> JsonDict
             assert_no_reparse_path(Path(lexical.anchor), lexical)
         project = resolve_project_root(payload["project_root"])
         payload["project_root"] = str(project)
+        scope = _artifact_read_scope(payload)
+        scope_result = _artifact_scope_result(scope)
+        payload.pop("artifact_read_root", None)
+        payload.update(scope_result)
         path = _project_path(project, payload["publication_binding_path"])
         if (
             path.name != BINDING_NAME
@@ -284,13 +299,24 @@ def ml_train_prepare_published_state_collection(arguments: JsonDict) -> JsonDict
         if _bytes(binding) != raw:
             raise ValueError("publication binding must preserve canonical saved bytes")
         admission = binding["admission_request"]
-        if not Draft202012Validator(admission_schema()).is_valid(admission) or admission[
-            "project_root"
-        ] != str(project):
+        if not Draft202012Validator(admission_schema(artifact_scope=True)).is_valid(
+            admission
+        ) or admission["project_root"] != str(project):
             raise ValueError("saved admission request schema or project mismatch")
         plan_request = admission["plan_request"]
         preparation = {"project_root": str(project), **plan_request["preparation_request"]}
+        # Historical bytes commit scope; only this caller's current declaration
+        # admits it. Never infer external permission from a saved manifest.
+        if preparation.get("artifact_read_root") != scope_result.get("artifact_read_root"):
+            raise ValueError("caller artifact scope differs from saved preparation")
         database = _queue_path(project, preparation["queue_database_path"])
+        _admit_ranking_paths(project, preparation, artifact_read_root=scope)
+        historical_publication = binding["publication_request"]
+        historical_workdir = _project_path(project, historical_publication["workdir"])
+        for value in historical_publication["potcar_component_paths"]:
+            _project_path(project, value)
+        for name in ("POSCAR", "INCAR", "KPOINTS", "POTCAR", "POTCAR.manifest.json", MANIFEST_NAME):
+            _project_path(project, str(historical_workdir / name))
         plan = MlCandidateStatePlan.model_validate_json(
             json.dumps(plan_request["expected_plan"])
         ).model_dump(mode="json")
@@ -345,7 +371,7 @@ def ml_train_prepare_published_state_collection(arguments: JsonDict) -> JsonDict
             )
         )
         _observe(project, database, expected, source)
-        _revalidate_inputs(project, preparation, plan, mode)
+        _revalidate_inputs(project, preparation, plan, mode, artifact_scope=True)
         receipt = input_binding.receipt
         planned = {f.relative_path: f.content.encode() for f in receipt.rendered_files}
         planned["POTCAR"] = _potcar_snapshot(sources, receipt.request)
@@ -369,6 +395,7 @@ def ml_train_prepare_published_state_collection(arguments: JsonDict) -> JsonDict
             raise ValueError("collection source differs from pinned replay")
         return result(
             status="ok",
+            **scope_result,
             source=value,
             source_sha256=digest,
             review_context_ref=vasp_collected_energy_review_ref(source),

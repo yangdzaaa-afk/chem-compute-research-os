@@ -1,5 +1,10 @@
 # Interface Registry
 
+## 外部已发布状态只读收集 / TASK-0420
+
+- ml_train_prepare_published_state_collection新增可选顶层artifact_read_root，当前调用者规范范围必须与保存preparation声明相等；清单不授予范围，缺省/null保持旧完整结果，等价目录同结果，另一有效目录拒绝。返回规范目录并保存replay_request，原source/source_sha256及发布引用/独立审查上下文保持。
+- 显式范围先于清单字节读取；缺声明外部历史、排名/queue/sidecar/发布workdir/POTCAR/收集路径先于领域/队列内容恢复拒绝。共用输入重建显式opt-in，完整来源/固定准备、精确已完成组/run/七产物、发布及收集文件核对不变；不重计划/入队/发布或创建review，原审查/标签/分组冻结直接验收，TEST-1022仅工程证据，下一轮范围开放。
+
 ## 外部状态任务输入发布 / TASK-0419
 
 - ml_train_publish_vasp_state选择接纳admission_request.plan_request.preparation_request.artifact_read_root；规范目录进入原操作、绑定清单与固定replay_request，成功返回规范目录。等价拼写同一身份、缺省/null旧内容保持，另一有效目录不能接受旧固定组。
