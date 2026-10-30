@@ -1,5 +1,11 @@
 # Interface Registry
 
+## 原字节归档与检查点恢复 / TASK-0447
+
+- 运维模块chem_compute_ops.ssh_slurm_artifact_archive新增SshSlurmArtifactArchiveDestination/Request/Checkpoint/Read/Error及archive_ssh_slurm_artifact、read_ssh_slurm_artifact_archive，检查点版本chem_compute_ops.ssh_slurm_artifact_archive.v1。复用原runner和ArtifactStore，不增加必选core端口或MCP工具。
+- 明确原collection_request/filename/max_bytes和destination（原profile/policy、object_key、ticket、actor/purpose/idempotency、可选原authorization_command/retention）。原payload写明示key，来源描述写key.archive.json；保留原role/hash/size/全部清单和实际读取/写入权限证据，明确原artifact到归档artifact映射。
+- 必需同步on_checkpoint回调先保存写意图、后保存确认前缀；错误保留最新checkpoint/最后返回回执，pending为未知，resume不自动重发。已有原始对象可只读恢复；完整恢复无transport/写入/历史续权，store仍执行自身当前读权限。原始对象确认后以当前权限继续描述写入，另存当次destination；不修改原历史。调用者须持久保管最新检查点，不能识别回滚/整库改写/新发行者；无本地物化/工具下载/真实运行或科学生产晋升。
+
 ## 原终态清单绑定的单文件字节读取 / TASK-0445
 
 - 原SshSlurmRunner新增read_artifact_bytes(request, *, filename, max_bytes)及ops导出的SshSlurmArtifactBytes/SshSlurmArtifactReadError。原RunnerPort必选端口及collection模型/schema不变。要求原持久成功终态清单及完整原请求/句柄/计划，严格caller字节上限；选择原产物，当前run.collect和独立字节命令/profile/target/存储预算门通过后读取，授权后及读后重验原历史。

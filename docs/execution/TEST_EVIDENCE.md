@@ -1,5 +1,12 @@
 # Test Evidence
 
+## TEST-1049 / TASK-0447 / 2026-10-30
+
+- 运维非真实服务包及3份直接存储/恢复专项1031 passed、3集成项排除；最终异常准入证据补充后新归档61 passed；2文件Ruff/格式/内存编译与仓库契约通过。main-py312经tools/run_focused_tests.py显式本机--python、外部--pytest-target、--no-install与-m "not integration and not real_compute"；两份真实PostgreSQL/Redis模块显式--ignore，排除项不算通过。final-command.json/final.xml保存包级命令/结果（1031，XML 105.157s）；最后仅补异常拒绝证据与公共读接口类型，receipt-final.xml 61专项通过（XML 2.351s），无重复全包。static.json记录检查；精确文件提交清洁收据/Users/yangz/Python/validation/chem-development-20261029/TASK-0447/receipt.json。
+- baseline.xml 124通过/1真实服务项排除；red.xml缺模块2失败；first-green.xml原自动hash命令未获现fixture票据许可2失败，复用原可选authorization_command后second-green.xml因来源描述超过fixture 4KiB预算2失败；fixture明确64KiB后corrected-green.xml 2通过。expanded.xml 45通过，recovery-expanded.xml 153通过。初Ruff 3/后追加测试import排序提示修正，故意伪造enum/整数布尔读写回执引发的3条Pydantic警告原样保留；没有放宽原权限/预算。
+- 61新case验证原实际bytes与完整清单/实际读取和写入准入记录入归档、原artifact映射；空内容、权限/action/target/profile/command/budget/namespace、原manifest-only读取拒绝、部分确认/新当前权限/过期拒绝、未知写入不重发/回调未知；JSON类型/回执/角色/清单/对象内容漂移拒绝。回调隔离；使用现SqliteDurableStateStore保存4个外部检查点，新源码进程仅原store和runner历史读取，无transport与源库/归档文件字节变化。
+- 仅假executor/外部本地对象和SQLite，无真实服务/SSH/Slurm/远端传输或科学运行，不验证现场S3/发行者/整库重写/检查点回滚/跨系统原子性。S3读仍需原store当前读权限；本轮只限定通用端口与本地归档工程，不接本地物化或MCP下载/科学生产。
+
 ## TEST-1048 / TASK-0446 / 2026-10-30
 
 - 199 passed，1真实服务项排除；7新增空产物检查；4文件Ruff/格式/内存编译和仓库契约通过。主环境经tools/run_focused_tests.py显式--python、仓库外--pytest-target、--no-install和-m "not integration and not real_compute"，精确命令/环境与log/XML/cache/tmp均见外部TASK-0446，收据/Users/yangz/Python/validation/chem-development-20261029/TASK-0446/receipt.json。仅工程验证，不证明真实后端、下载归档组合或科学生产。

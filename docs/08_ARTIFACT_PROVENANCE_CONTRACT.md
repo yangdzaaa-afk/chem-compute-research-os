@@ -49,6 +49,51 @@ acceptance does not qualify a live service or scientific result.
 
 ## ArtifactStore v1 design
 
+### Original SSH/Slurm byte archival / TASK-0447
+
+The optional ops composition `archive_ssh_slurm_artifact` connects the original
+saved terminal collection and `SshSlurmRunner.read_artifact_bytes` to the existing
+`ArtifactStore`. It writes the exact payload at an explicitly supplied object key
+and a canonical source descriptor at `<object_key>.archive.json`. It preserves
+the original artifact, filename, role, hash, size, full collection, original read
+request and historical read authorization; the descriptor also binds the raw
+store receipt and the wrapper's actual write-admission receipt. The original
+artifact and content-addressed archive artifact remain distinct mapped identities.
+No placeholder encoding, new store, runner, queue or engine dependency is added.
+
+`SshSlurmArtifactArchiveDestination` scopes both objects to the existing profile,
+namespace policy, ticket, actor, purpose, idempotency key, optional authorization
+command and retention deadline. Each new write passes current admission and the
+store's own admission. The optional command is passed unchanged, never inferred
+as a permission. The raw object uses the original role/media type; its producer
+ref is the collection request ID and its run ref is the original producing run.
+The descriptor uses the versioned archive media type and `artifact_archive` role.
+Both writes and their readbacks retain original store hashes/version/retention
+rules. This operation does not issue tickets or enlarge existing permissions.
+
+The required synchronous `on_checkpoint` callback must persist every latest
+detached `SshSlurmArtifactArchiveCheckpoint` in the caller's trusted scope before
+returning. A pending intent is emitted before each write; confirmed progress is
+emitted only after exact readback and original-history revalidation. Serialization
+keeps binary payloads in the ArtifactStore, with JSON-only evidence in checkpoints.
+Exceptions retain the latest checkpoint and any returned last write receipt.
+Pending writes are unknown, including a lost callback confirmation, and resume
+never automatically reissues them. Caller checkpoint rollback/loss cannot be
+detected here; use the current checkpoint rather than an older saved prefix.
+
+`read_ssh_slurm_artifact_archive` verifies and reads a confirmed raw prefix or
+complete archive without transport, writes, or renewing historical write authority.
+The supplied store still enforces its own current read authority (including S3
+read tickets). A complete resume is read-only. A confirmed raw prefix may finish
+the descriptor with current write permission; the new destination authority is
+retained separately while immutable original source/raw history stays intact.
+Changing original collection/plan, destination scope, content or evidence fails.
+The caller owns store/history read scope. Hashes do not authenticate a new issuer
+or a fully rewritten trusted database/checkpoint. Cross-system atomicity, unknown
+write reconciliation, local no-overwrite materialization and MCP download wiring
+remain separate boundaries. Synthetic/local acceptance is engineering evidence,
+not live backend, science or production qualification.
+
 `chem_compute_core.ArtifactStore` is the only artifact persistence port. Its current contract version is `chem_compute_core.artifact_store.v1`; engines and campaign code must call this port rather than write artifact payloads directly.
 
 The v1 port provides:

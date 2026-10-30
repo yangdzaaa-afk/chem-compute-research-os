@@ -1,5 +1,10 @@
 # OSS Reuse Ledger
 
+## OSS-0447 / TASK-0447 / 2026-10-30
+
+- 检索SshSlurmRunner read_artifact_bytes/ArtifactStore/ObjectStoreWriteRequest、现random_forest_publication completed_writes/on_checkpoint/unknown attempted_write、Local/S3 immutable retry manifest/version、hashlib/json/Pydantic及DVC/MLflow artifact provenance。选择原runner/ArtifactStore与标准库，参考原多对象发布的调用者保管确认前缀模式，实现ops独有组合，不从engine导入/复制实现、不另建存储/队列。
+- DVC/MLflow新增对象/追踪存储不能代替原完整清单和逐操作权限；直接对象SDK绕过core端口；ASE/pymatgen无新科学解析需要。官方本机hashlib源摘要/PSF许可及Pydantic/boto3/botocore已装版本/许可见外部TASK-0447/reuse-sources.json；无新联网检索/依赖/锁/vendor/NOTICE或legacy。61新工程case/外部SQLite+新源码进程恢复，不证明真实S3/远端/科学或生产。
+
 ## OSS-0446 / TASK-0446 / 2026-10-30
 
 - 检索ArtifactStore/ObjectStoreWriteRequest content min_length zero byte、LocalArtifactStoreAdapter immutable retry empty content、S3ArtifactStoreAdapter Body ContentLength/checksum retained versions、Pydantic Field bytes required/hashlib sha256 empty。选择原共享请求和现本地/S3适配器，仅纠正请求准入；无新存储、包裹编码、框架、依赖、vendor或legacy。ASE/pymatgen不处理共享字节合同。

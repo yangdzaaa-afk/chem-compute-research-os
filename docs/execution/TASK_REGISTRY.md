@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0447 原产物字节归档与检查点恢复
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0447 | 原字节读取→原ArtifactStore原始内容和来源描述归档；当前逐对象权限、写前意图/已确认前缀检查点与只读恢复，未知写入不自动重发 | codex | completed | L2_capability_slice | readiness/TASK-0447.md；复用ARCHITECTURE_MAP/03/02/04/08/14/15/16/23、ops/core规则及ADR-0007/0018，原0443-0446和现多对象发布检查点模式；最近三任务专项，缺归档RED，二进制/空内容/来源回执/权限/部分完成/未知写入/检查点与对象漂移/新进程只读恢复，ops非服务包及直接存储恢复回归、静态/契约；独立归档公共操作，不混本地物化或MCP权限扩展，禁止子agent，本地提交干净不推送；TEST-1049：运维非真实服务包及3份直接存储/恢复专项1031 passed、3集成项排除；最终异常准入证据补充后新归档61 passed；2文件Ruff/格式/内存编译与仓库契约通过；124基线/45及153扩展/61新增，原RED及中间失败保留，精确提交清洁收据外置，仅读新进程/当前续写与未知不重发验证，不晋升 |
+
 ## TASK-0446 合法空产物接入共享归档
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

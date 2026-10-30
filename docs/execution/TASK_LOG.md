@@ -1,5 +1,12 @@
 # Task Log
 
+## TASK-0447 / 原产物字节归档与检查点恢复 / 2026-10-30
+
+- 将原完整终态清单/独立当前字节读取接原ArtifactStore：原始binary原样写明示key，规范来源描述写key.archive.json；原role/hash/size/run及完整请求/清单/实际读取授权、原始对象回执和本层准入记录保持，原artifact与归档CAS artifact映射明确。每次写有当前object_store.write门与原store自有门，可选原command原样传递不推断许可；不新增存储/队列/必选core端口/MCP或issuer。
+- 复用现多对象发布的调用者保管检查点模式，必需同步回调在写前保存pending意图，在完整readback及原历史重验后保存确认前缀；错误保留最新checkpoint/最后回执和拒绝准入证据。完整恢复与确认原始对象前缀只读，无远端读/对象重写/历史续权；确认raw后用当前权限接描述写并另存当次destination，不改原来源。未知写和检查点确认丢失不自动重发，部分raw可读但complete=false；调用者须保存最新检查点，回滚/丢失/整库重写和跨系统原子性不由此保证。
+- TEST-1049：运维非真实服务包及3份直接存储/恢复专项1031 passed、3集成项排除；最终异常准入证据补充后新归档61 passed；2文件Ruff/格式/内存编译与仓库契约通过；最近0444-0446基线124通过/1真实服务项排除，缺模块RED 2失败；首实现2个原command受限失败，随后2个描述超原4KiB夹具预算失败，改为复用可选明确command（非自动digest许可）及fixture显式64KiB预算后2通过；45扩展、153原读取/收集恢复通过。61新case覆盖空/binary、实际描述内容、权限/预算/范围/类型反例、前缀/未知写、回调隔离/失败、来源/对象漂移、完整重复/过期仅读、当前独立续写和外部SQLite第4检查点新源码进程恢复；仅读前后源库/对象字节一致。3条故意伪类型序列化警告保留。
+- OSS-0447选择原runner/ArtifactStore/Pydantic/stdlib及现内部检查点模式；比较DVC/MLflow/直接对象SDK/科学包，未加依赖/复制engine或外部实现/读取legacy，元数据及源摘要外置。docs/08与接口登记明确合同；精确提交清洁收据/Users/yangz/Python/validation/chem-development-20261029/TASK-0447/receipt.json。无服务/真实SSH/SLURM/runner/计算训练/远端/安装/MCP同步/全局/hooks/子agent/用户数据/根.chem-compute或推送。工程候选不晋升；下一项安全本地物化接原能量入口，再接显式工具/授权组合。当前真实后端、未知接受/写对账、共享运营、科学生产、原全面审查及缺失历史继续，goal active。
+
 ## TASK-0446 / 合法空产物接入共享归档 / 2026-10-30
 
 - 共享写请求移除内容至少一字节限制，content仍必填，空内容保持原SHA-256/byte_size=0/角色/producer/run和所有当前权限、namespace、预算、不可覆盖/保留门；原本地和S3适配器无需实现改动。08合同登记v1加性准入修正，不改schema/版本/科学默认。复用原ArtifactStore、Pydantic与hashlib/boto3，不加替代编码/store/依赖/legacy；OSS-0446。
