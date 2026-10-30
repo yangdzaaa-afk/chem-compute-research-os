@@ -1,5 +1,13 @@
 # Interface Registry
 
+## 原清单单产物字节的日常工具 / TASK-0449
+
+- 源码工具新增`ml_train_read_vasp_state_artifact`，响应版本`chem.compute.ml.state-artifact-bytes.v1`；原inspection字段加不含ticket_paths的FixedStateRuntime/expected_runtime_sha256、expected_collection_sha256、task_id、原七文件之一filename、严格整数max_bytes（0..8MiB）和project_lease_path。仅assist/reproducible，拒绝调用者执行程序/替代清单或回执。
+- 复用原inspection/准备输入与发布恢复/持久queue、adapter、dispatcher和bottom记录，限原已完成状态及首次完整清单，摘要与queue证据须匹配。数据库须现有当前schema、明示外部evidence范围且无链接，不隐式创建/升级缺失历史；当前应用transport profile固定目标及程序。前后重验全部来源。
+- 原issuer自动派生/复用单文件精确run.collect内部票据；原ProjectLeaseFixedStateLifecycleAuthorizationResolver增加显式for_artifact_bytes(handle, filename=..., artifact=...)，复用提取的原接受来源检查。当前parent/发行身份/filename/hash/size/role/run/profile/target/workdir/预算和精确命令保持，空文件可用零payload预算；默认观察及manifest权限不变，两票据互不代用。
+- 原runner有界读取后工具再核对bytes/hash/size、完整原artifact、collection摘要和实际授权回执；返回content_base64/original_artifact/collection_result_sha256/authorization_ticket_path/authorization_receipt及replay_request。超时/退出异常的远端stdout/stderr不经错误消息返回，实际回执可用时保留；既有非法响应ValueError缺回执时保持null，不补造。未知失败不重试，传输后来源/权限漂移不放行内容。
+- runtime_store_open_attempted/internal_ticket_issue_attempted/artifact_read_attempted及side_effects_executed如实区分未尝试/成功/失败未知；内部ticket可能本地写，故readOnlyHint/idempotentHint均false。无queue更新、提交、poll、新清单、归档、物化、训练或资格晋升；独立写权限和后续组合未完成，不承诺跨系统事务或硬内存隔离。无core必选端口/schema/科学默认或新依赖变化。
+
 ## 原归档无覆盖本地物化与仅读恢复 / TASK-0448
 
 - 运维模块`chem_compute_ops.artifact_local_materialization`新增请求/回执`ArtifactMaterializationRequest`/`ArtifactMaterializationReceipt`、异常`ArtifactMaterializationError`，入口`materialize_archived_artifact`/`read_materialized_artifact`及精确权限范围构造器`artifact_materialization_command`。版本`chem_compute_ops.artifact_local_materialization.v1`，独立本地权限配置`ops.artifact_materialization.v1`；不增加core必选端口或MCP工具。

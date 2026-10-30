@@ -1,5 +1,14 @@
 # Test Evidence
 
+## TEST-1051 / TASK-0449 / 2026-10-30
+
+- 最终403 passed、0失败错误跳过（XML 389.709s），59新增。main-py312经tools/run_focused_tests.py显式本机--python、仓库外--pytest-target、--no-install和-m "not integration and not real_compute"；精确11选择器见外部TASK-0449/final-command.json：新工具/原项目生命周期权限与提交来源授权/原结果对账、四项路由schema与拒绝语义、ops原bytes/归档/安全物化。未选择真实服务/完整core/安装器，不宣称其通过；本轮未修改core生产源。
+- 最终final.log同样保留原归档伪造enum/布尔类型反例的3条Pydantic序列化警告；未隐藏或改写既有反例。
+- 59新增覆盖assist/reproducible文本/空/binary、全部原七文件及角色/ID、严格请求与8MiB逻辑上限/预算、原来源/清单摘要/namespace/store缺失与链接、当前parent失效/撤销/缩权/profile/命令/精确文件范围；manifest与bytes票据双向拒绝，原manifest票据不改，自动票据重复复用不改文件。空文件当前零payload预算通过。传输超时/退出/非法响应、实际回执错配和来源/权限/输出漂移不返回内容、不自动重试。
+- 新源码子进程通过原router和假executor恢复原completed/完整collection，恰好一次字节读取，无submit/observe/新manifest；原三层SQLite字节不变。成功重复与两日常模式同样断言库字节保持。失败尝试如实标记；既有解析ValueError没有ref时回执为null，不补造证据。仅工具边界屏蔽底层传输异常内的原始stdout/stderr，原runner异常合同不变。
+- 最近0446-0448 baseline.xml 159通过，保留原伪类型测试3条Pydantic警告；red.xml缺工具1失败。initial-green.xml原3新case+53生命周期为56通过；expanded.xml 40通过/6失败，四个router空结果断言、一个仍指向同项目的反例和一个子进程测试辅助导入路径；仅修fixture/断言后repaired.xml 46通过。additions.xml 15通过；error-payload-red.xml 1失败真实复现错误消息放行未验证远端输出；修工具边界后error-payload-green.xml stdout/stderr两项通过。全部中间证据保留，最终源码以final.xml为准。
+- 四文件Ruff/格式/内存编译、仓库契约和diff/text检查见static.json及精确提交清洁收据/Users/yangz/Python/validation/chem-development-20261029/TASK-0449/receipt.json；所有log/XML/cache/tmp/合成SQLite/权限文件及官方本机源许可摘要外置。无真实计算训练/runner/SSH/SLURM/远端/服务、安装/MCP同步/全局/hooks/子agent/用户数据/根.chem-compute/推送；仅候选工程验证，未验收归档/物化工具组合、真实后端或科学生产。
+
 ## TEST-1050 / TASK-0448 / 2026-10-30
 
 - 最终命令见外部TASK-0448/final-command.json：main-py312经tools/run_focused_tests.py显式本机--python、外部--pytest-target、--no-install；运维包+core原发布/固定目录/对象存储及VASP准备输入/原角色直接测试，排除integration/real_compute并忽略两真实PostgreSQL/Redis模块。final.xml为1079 passed、0失败错误跳过、XML 26.380s；3集成项排除不算通过。原归档伪造枚举/布尔测试的3条Pydantic序列化警告保留。

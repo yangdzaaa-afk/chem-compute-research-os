@@ -45,6 +45,7 @@ from servers.ml_queued_candidate_check import tools as queued_candidate_check_to
 from servers.ml_round_evaluation import tools as round_evaluation_tools
 from servers.ml_round_preparation import tools as round_preparation_tools
 from servers.ml_state_admission import tools as state_admission_tools
+from servers.ml_state_artifact_read import tools as state_artifact_read_tools
 from servers.ml_state_collection import tools as state_collection_tools
 from servers.ml_state_inspection import tools as state_inspection_tools
 from servers.ml_state_publication import tools as state_publication_tools
@@ -74,6 +75,7 @@ def tools() -> list[ToolSpec]:
         *queued_candidate_check_tools(),
         *state_publication_tools(),
         *state_reconciliation_tools(),
+        *state_artifact_read_tools(),
         *state_recovery_tools(),
         *state_submission_tools(),
         ToolSpec(

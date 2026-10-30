@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+## OSS-0449 / TASK-0449 / 2026-10-30
+
+- 检索原ToolSpec/router、project lease issuer/current-parent projection、fixed-state lifecycle、原accepted journals/read_artifact_collection/read_artifact_bytes；关键词`existing fixed-state project lease lifecycle byte read exact command`、`Python glob.escape literal fnmatch command authorization`、`MCP base64 binary response explicit byte budget`和`Paramiko SFTP OpenSSH fixed program original hash manifest`。
+- 选择现源码工具注册/原issuer、共享来源检查与原runner读取，仅新增应用组合和显式精确权限分支；复用PSF标准库base64/hashlib/glob/fnmatch及已装Pydantic2.13.4、jsonschema4.26.0、MCP1.28.0（后三者MIT）。外部TASK-0449/reuse-sources.json保存官方本机源摘要、许可、版本及官方项目链接；无新联网检索或第三方源码复制。
+- Paramiko/SFTP会重复现有固定程序/执行器并扩依赖与传输面；fsspec/DVC存储不能代替原ArtifactStore或本项内存读取；ASE/pymatgen无新增科学解析需要。legacy未读取/复制，无新依赖/锁/vendor/NOTICE或科学默认变化。原归档/物化保持独立写权限，工程验收不替代真实后端或科学生产资格。
+
 ## OSS-0448 / TASK-0448 / 2026-10-30
 
 - 检索范围：现core文件发布/本地文件读取、ops原归档/授权与已有七文件能量fixture；本机官方CPython的`os.open/stat/fstat/link/unlink/fsync`文档字符串和os/pathlib/stat/secrets源文件；关键词`descriptor-relative exclusive file publication`、`dir_fd O_NOFOLLOW O_DIRECTORY fstat link unlink`、`existing file_output publish_new_bytes`、`fsspec PyFilesystem DVC local file publication`。

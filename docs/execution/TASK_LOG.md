@@ -1,5 +1,13 @@
 # Task Log
 
+## TASK-0449 / 原清单单产物字节接入日常项目工具 / 2026-10-30
+
+- 闭合原ops有读取/归档/物化但Codex无原字节工具的缺口：新日常源码工具限原completed任务、首次完整collection及明示当前project/lease/外部runtime与摘要；复用原inspection/输入发布/queue/adapter/dispatcher/bottom来源，原issuer自动精确单文件ticket，原resolver提取共享接受检查并增加显式bytes分支，默认observe/manifest权限保持。读前后重验当前授权/来源，返回原artifact/collection和实际回执，保持原角色与ID。
+- 本项单独公共读取及精确授权边界，不混归档/物化写权限。仅内存base64，严格0..8MiB逻辑响应预算，合法空文件可用零payload存储；缺历史/store/错误范围不补造/重收manifest/隐式修复，当前应用profile决定程序。内部ticket可能外部本地写，准确报告尝试与未知副作用，不广告只读/幂等。额外RED确认底层异常含未验证stdout/stderr；工具边界屏蔽内容且保留实际授权，原runner合同不变。
+- TEST-1051：最终403 passed（XML 389.709s），59新case；159近三项基线、缺入口RED、56初验、46修正与15追加、错误消息RED及2项GREEN均外置；六个测试夹具/断言失败不抹去。覆盖原七文件/二进制/空/两日常模式、当前权限/预算/精确ticket、来源及输出漂移、错误/新源码进程恢复；原三库字节不变，原生命周期/项目权限/对账/路由和bytes/归档/物化直接回归通过。四文件静态/编译及仓库契约通过；不宣称全core、真实服务或安装器通过。
+- OSS-0449选择现ToolSpec/router、project issuer/共享来源检查/原reader与已装stdlib/Pydantic/jsonschema/MCP；比较Paramiko/SFTP、fsspec/DVC及ASE/pymatgen，无新依赖/复制legacy/科学默认。14/接口登记同步；精确提交清洁收据外置TASK-0449/receipt.json。无真实运行/服务/远端/安装/MCP同步/全局/hooks/子agent/用户项目数据/根.chem-compute/推送，保持candidate/engineering_validation_only，整体goal active。
+- 下一缺口是把原归档/安全物化接入显式日常工具及独立当前项目写权限，再验证队列完成→标签更新/下一轮组合。内存读取不完成持久结果落地，不承诺跨系统事务/硬内存隔离/发行者认证；未知接受/写入对账、真实后端、共享运营、科学生产及原全面审查继续，缺失历史不补造。
+
 ## TASK-0448 / 归档产物无覆盖本地物化与能量接续 / 2026-10-30
 
 - 闭合原归档仅有bytes而本地能量入口需七文件的缺口：复用原完整归档读取/ArtifactStore/逐操作授权，新增独立本地物化权限和版本化回执；保留原清单、原artifact和CAS副本映射。核心共享发布工具新增固定目录句柄分支，逐层nofollow/相对fd读写、完整暂存/刷盘/硬链接独占发布、写后原hash/size/目录及文件身份核验；已有名字即使相同也不采纳，不扫描未知暂存或删最终产物。

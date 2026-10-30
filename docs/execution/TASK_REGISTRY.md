@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0449 原清单单产物字节接入日常项目工具
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0449 | 完成固定状态的原清单单产物字节接入源码工具；复用当前项目lease自动精确票据和原runner读取，重验原完整来源/运行/命令/文件范围及预算，不自动授予归档或落盘权 | codex | completed | L2_capability_slice | readiness/TASK-0449.md；ARCHITECTURE_MAP/03/02/04/08/14/15/16/17/23、core/ops规则与ADR-0007/0018，0445-0448及原fixed-state lifecycle/reconciliation/issuer；最近0446-0448专项，缺工具RED，assist/reproducible假传输原空/binary/权限/范围/预算/漂移/失败/重启和源码工具调用；原权限/对账与直接字节/归档回归，Ruff/格式/内存编译与仓库契约。本项独立新公共字节读取权限合同，不混后续归档/本地物化工具权限；无真实运行/安装/同步/子agent，外部证据，本地提交干净不推送；TEST-1051：最终403 passed，59新增，四文件静态/编译及仓库契约通过；159基线/入口及错误输出RED/fixture中间失败保留，原七文件及新源码进程恢复/三库不变通过，精确提交清洁收据外置；仅工程候选，归档/物化工具组合仍开放 |
+
 ## TASK-0448 归档产物无覆盖本地物化与能量接续
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

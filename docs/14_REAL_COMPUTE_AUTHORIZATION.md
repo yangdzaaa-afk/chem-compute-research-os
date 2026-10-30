@@ -1,5 +1,42 @@
 # 14 Real Compute Authorization
 
+## Current project tool for one original artifact / TASK-0449
+
+The source-backed daily tool `ml_train_read_vasp_state_artifact` composes the
+existing byte reader and project operation issuer. It requires the original
+state inspection request, explicit external runtime and its digest, the first
+persisted complete collection digest, completed task ID, original filename,
+strict `max_bytes` (0..8 MiB) and current `project_lease_path`. It restores and
+revalidates original publication/input/queue/adapter/dispatcher/run/collection
+identity. The application's current transport profile chooses executables;
+request data cannot supply one. Missing history or changed sources block the
+read without fetching a replacement manifest or repairing state stores.
+
+The existing issuer automatically derives or reuses a separate exact single-file
+`run.collect` ticket in the current project's external authority root. The
+explicit resolver method `for_artifact_bytes` checks the current parent, exact
+filename/hash/size command, artifact scope, profile, target, workdir and byte
+storage limit. Default observation/manifest projections retain their existing
+commands. Manifest and byte tickets cannot substitute for each other. Empty
+files may fit a zero payload storage budget; authorization remains required.
+
+The tool returns verified base64, the unchanged original artifact/collection
+identity and actual authorization receipt. Sources and current authority are
+checked again before returning content. Failed transport output is withheld,
+including stdout/stderr embedded in runner exceptions. Timeout/exit failures
+retain the actual decision receipt when supplied by the reader; malformed
+response errors do not fabricate one. Attempt flags distinguish no operation
+from possible local ticket/store work or a failed transport attempt. No failed
+read retries automatically. Ticket issuance is a possible local write, so the
+tool does not advertise read-only or idempotent behavior.
+
+This is an `assist`/`reproducible` memory-read operation. It does not update the
+queue, submit/observe jobs, archive bytes, materialize local files, train, or
+qualify science. Archive and local write authority remain independent. Source,
+authority and remote reads are not one transaction; the logical response limit
+is not hard process-memory isolation. Synthetic source-router/fake-executor
+validation is not live backend or production qualification.
+
 ## Explicit current permission for collected byte reads / TASK-0445
 
 The optional ops `read_artifact_bytes` method uses the existing `run.collect`
@@ -13,8 +50,9 @@ storage cap. Reads use the original staging/lifecycle storage conversion
 including the exact byte boundary; no different unit is introduced for reads.
 A saved collection receipt grants no present permission. Tickets restricted to
 the original manifest command remain insufficient, including
-those from the existing fixed-state project lifecycle resolver. No issuer,
-action enum, implicit ticket expansion or MCP transfer entrypoint is added.
+the default manifest projection of the fixed-state project lifecycle resolver.
+TASK-0445 added no issuer, action enum, implicit ticket expansion or MCP transfer
+entrypoint; TASK-0449 supplies the explicit independently checked tool above.
 
 The method revalidates the saved submission/terminal collection before and
 after reading, returns verified memory bytes and the current action receipt ref,

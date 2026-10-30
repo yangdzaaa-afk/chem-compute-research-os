@@ -1,5 +1,11 @@
 # Capability Registry
 
+## 原清单单产物可由日常工具读取 / TASK-0449
+
+- TEST-1051：最终403 passed，59新增；原项目权限/生命周期/对账/路由与bytes/归档/物化直接回归，四文件静态/编译及仓库契约通过。仅candidate / engineering_validation_only，不晋升、不宣称全core或真实后端通过；精确收据TASK-0449/receipt.json。
+- 工程可用边界从ops原有byte reader延伸到Codex可调用的日常源码工具：原completed任务及完整首次collection恢复，当前project lease自动精确单文件权限，原角色/ID/输入发布/运行来源与当前权限前后核对；七文件/空/binary/预算/漂移/重启已验收。manifest-only权限仍拒绝字节读取；内部ticket可能本地写，未知失败不返回内容/不重试，错误消息亦不释放原始远端输出。
+- 本项返回内存，不闭合归档/物化工具和独立写权限组合；队列完成后的标签更新/下一轮完整接续、未知接受/写入对账、共享运营/真实backend/科学生产及原全面审查继续。无跨系统事务或硬内存隔离保证，原缺历史失败保留，整体goal active。
+
 ## 原归档安全落盘可接本地能量绑定 / TASK-0448
 
 - TEST-1050：最终运维非真实服务包及原发布/存储/能量直接回归1079 passed，3集成项排除/两真实服务模块忽略，89新增；4文件静态/格式/内存编译和仓库契约通过。保持candidate / engineering_validation_only，不晋升，不宣称全core通过；前轮缺历史的失败仍开放。

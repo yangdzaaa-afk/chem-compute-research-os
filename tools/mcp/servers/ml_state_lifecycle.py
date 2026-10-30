@@ -16,9 +16,10 @@ from chem_compute_core.authorization import (
     AuthorizationTicketModel,
     build_compute_authorization_from_ticket,
 )
-from chem_compute_core.contracts import ComputeAuthorization, RunHandle
+from chem_compute_core.contracts import ArtifactReceipt, ComputeAuthorization, RunHandle
 from chem_compute_core.durable_state import durable_state_payload_sha256 as sha
 from chem_compute_core.queue_consumer import QueueTaskSpec
+from chem_compute_ops.remote_artifact_bytes import artifact_bytes_command
 from chem_compute_ops.remote_artifact_manifest import artifact_manifest_command
 from chem_compute_ops.ssh_slurm_runner import slurm_observation_commands
 
@@ -30,6 +31,43 @@ from servers.ml_state_dispatch import (
 )
 
 _OPERATIONS = {"run.observe": "observe", "run.collect": "collect"}
+
+
+def _accepted_source(handle, *, spec, config, reader, project_root):
+    raw = reader(handle.model_copy(deep=True))
+    if not isinstance(raw, AdapterRunEntry):
+        raise ValueError("accepted adapter context model required")
+    entry = AdapterRunEntry.model_validate_json(raw.model_dump_json())
+    if (
+        spec is None
+        or config is None
+        or spec.engine_family != "vasp"
+        or entry.result is None
+        or entry.result.run_handle is None
+        or entry.materialized_dispatch_sha256 is None
+        or entry.authorization_binding is None
+        or entry.dispatch_request is None
+        or sha(entry.result.run_handle.model_dump(mode="json"))
+        != sha(handle.model_dump(mode="json"))
+        or not re.fullmatch(r"[1-9][0-9]*", handle.external_id or "")
+        or handle.runner_profile_id != spec.runner_profile_ref
+        or entry.request.remote_execution_binding is None
+        or handle.remote_execution_binding is None
+        or sha(entry.request.remote_execution_binding.model_dump(mode="json"))
+        != sha(config.remote_execution_binding.model_dump(mode="json"))
+        or sha(handle.remote_execution_binding.model_dump(mode="json"))
+        != sha(config.remote_execution_binding.model_dump(mode="json"))
+        or auth.resolve_project_root(config.project_root) != auth.resolve_project_root(project_root)
+        or sha(entry.collection_package.model_dump(mode="json"))
+        != sha(
+            fixed_vasp_collection_package(entry.dispatch_request, config).model_dump(mode="json")
+        )
+        or entry.request.canonical_execution_context is not None
+    ):
+        raise ValueError("accepted fixed-state source, handle or collection plan mismatch")
+    entry.authorization_binding.verify_source(spec)
+    entry.authorization_binding.verify_source(entry.dispatch_request)
+    return entry
 
 
 class ProjectLeaseFixedStateLifecycleAuthorizationResolver:
@@ -87,47 +125,32 @@ class ProjectLeaseFixedStateLifecycleAuthorizationResolver:
         self._reader = accepted_context_reader
 
     def _read_source(self, handle):
-        raw = self._reader(handle.model_copy(deep=True))
-        if not isinstance(raw, AdapterRunEntry):
-            raise ValueError("accepted adapter context model required")
-        entry = AdapterRunEntry.model_validate_json(raw.model_dump_json())
-        spec = self._specs.get(handle.task_id)
-        config = self._configs.get(handle.task_id)
-        if (
-            spec is None
-            or config is None
-            or spec.engine_family != "vasp"
-            or entry.result is None
-            or entry.result.run_handle is None
-            or entry.materialized_dispatch_sha256 is None
-            or entry.authorization_binding is None
-            or entry.dispatch_request is None
-            or sha(entry.result.run_handle.model_dump(mode="json"))
-            != sha(handle.model_dump(mode="json"))
-            or not re.fullmatch(r"[1-9][0-9]*", handle.external_id or "")
-            or handle.runner_profile_id != spec.runner_profile_ref
-            or entry.request.remote_execution_binding is None
-            or handle.remote_execution_binding is None
-            or sha(entry.request.remote_execution_binding.model_dump(mode="json"))
-            != sha(config.remote_execution_binding.model_dump(mode="json"))
-            or sha(handle.remote_execution_binding.model_dump(mode="json"))
-            != sha(config.remote_execution_binding.model_dump(mode="json"))
-            or auth.resolve_project_root(config.project_root)
-            != auth.resolve_project_root(self._context["project_root"])
-            or sha(entry.collection_package.model_dump(mode="json"))
-            != sha(
-                fixed_vasp_collection_package(entry.dispatch_request, config).model_dump(
-                    mode="json"
-                )
-            )
-            or entry.request.canonical_execution_context is not None
-        ):
-            raise ValueError("accepted fixed-state source, handle or collection plan mismatch")
-        entry.authorization_binding.verify_source(spec)
-        entry.authorization_binding.verify_source(entry.dispatch_request)
-        return entry
+        return _accepted_source(
+            handle,
+            spec=self._specs.get(handle.task_id),
+            config=self._configs.get(handle.task_id),
+            reader=self._reader,
+            project_root=self._context["project_root"],
+        )
 
     def __call__(self, handle: RunHandle, action: str) -> ComputeAuthorization:
+        return self._resolve(handle, action)
+
+    def for_artifact_bytes(
+        self, handle: RunHandle, *, filename: str, artifact: ArtifactReceipt
+    ) -> ComputeAuthorization:
+        """Narrow current authority to an explicit original byte-read command.
+
+        The trusted application selects artifact from its original saved collection.
+        The runner independently verifies that collection and requires this exact
+        hash/size command before any transport. Manifest tickets cannot satisfy it.
+        """
+        checked = ArtifactReceipt.model_validate_json(artifact.model_dump_json())
+        if sha(checked.model_dump(mode="json")) != sha(artifact.model_dump(mode="json")):
+            raise ValueError("byte-read artifact JSON identity changed")
+        return self._resolve(handle, "run.collect", byte_artifact=(filename, checked))
+
+    def _resolve(self, handle, action, *, byte_artifact=None):
         if action not in self._paths:
             raise ValueError("current lifecycle action not configured")
         handle = RunHandle.model_validate_json(handle.model_dump_json())
@@ -163,10 +186,21 @@ class ProjectLeaseFixedStateLifecycleAuthorizationResolver:
             if action == "run.observe":
                 commands = [" ".join(c) for c in slurm_observation_commands(handle)]
             else:
-                if (
-                    entry.collection_package.max_transfer_bytes
-                    > scope["resource_limits"]["max_storage_gb"] * 1024**3
-                ):
+                if byte_artifact is None:
+                    size = entry.collection_package.max_transfer_bytes
+                else:
+                    filename, artifact = byte_artifact
+                    if (
+                        filename not in _COLLECT_FILES
+                        or filename not in entry.collection_package.expected_required_files
+                        or artifact.producing_run_id != handle.run_id
+                        or artifact.role != entry.collection_package.artifact_role_plan[filename]
+                        or artifact.byte_size > entry.collection_package.max_transfer_bytes
+                    ):
+                        raise ValueError("original byte-read artifact scope mismatch")
+                    files = [filename]
+                    size = artifact.byte_size
+                if size > scope["resource_limits"]["max_storage_gb"] * 1024**3:
                     raise ValueError("collection exceeds current project storage limit")
                 allowed_files = lease.get("expected_artifacts")
                 if (
@@ -179,6 +213,10 @@ class ProjectLeaseFixedStateLifecycleAuthorizationResolver:
                     " ".join(
                         artifact_manifest_command(
                             files, entry.collection_package.max_transfer_bytes
+                        )
+                        if byte_artifact is None
+                        else artifact_bytes_command(
+                            filename, expected_sha256=artifact.sha256, byte_size=artifact.byte_size
                         )
                     )
                 ]
