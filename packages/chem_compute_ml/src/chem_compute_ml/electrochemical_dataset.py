@@ -1,7 +1,10 @@
-"""Validate the structural export contract without importing the producing engine.
+"""Validate the electrochemical dataset export contract.
 
-This checks provenance consistency, not electrochemical formulae, convergence
-thresholds, reference calibration, or authenticity of the referenced artifacts.
+The validator keeps the ML package independent of the producing VASP package,
+but it still replays the small, versioned reaction-label arithmetic at the data
+boundary.  This catches a self-consistent row whose target was replaced and
+whose row digest was recomputed.  It does not authenticate referenced artifacts,
+re-evaluate convergence, or qualify a scientific method or reference.
 """
 
 from __future__ import annotations
@@ -14,6 +17,8 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 TARGET_COLUMN = "reaction_free_energy_ev"
+_BOLTZMANN_EV_PER_K = 8.617333262145e-5
+_LN_10 = 2.302585092994046
 METADATA_COLUMNS = frozenset(
     {
         "dataset_row_contract_version",
@@ -117,6 +122,90 @@ def _json(row: dict[str, str], name: str) -> Any:
         raise ValueError(f"electrochemical {name} requires valid JSON") from exc
 
 
+def _finite_number(value: Any, name: str) -> float:
+    if isinstance(value, bool):
+        raise ValueError(f"electrochemical {name} requires a finite numeric value")
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError(f"electrochemical {name} requires a finite numeric value") from exc
+    if not math.isfinite(number):
+        raise ValueError(f"electrochemical {name} must be finite")
+    return number
+
+
+def _rederive_reaction_free_energy(
+    inputs: dict[str, Any],
+    *,
+    state_refs: tuple[str, ...],
+    stoichiometry: dict[str, Any],
+) -> float:
+    """Replay the v1 label arithmetic from the serialized derivation inputs.
+
+    This is a schema-level consistency check, rather than a second scientific
+    implementation: the policy, gate, source, and reference checks remain the
+    authority for what may enter the dataset.  Keep the operation order aligned
+    with ``ElectrochemicalReactionLabel`` so valid exported rows round-trip
+    without a producer import.
+    """
+    if set(stoichiometry) != set(state_refs):
+        raise ValueError("electrochemical stoichiometry state binding mismatch")
+    coefficients: dict[str, float] = {}
+    for state_ref in state_refs:
+        coefficient = _finite_number(stoichiometry[state_ref], "stoichiometry coefficient")
+        if coefficient == 0:
+            raise ValueError("electrochemical stoichiometry coefficients must be non-zero")
+        coefficients[state_ref] = coefficient
+    if not any(value > 0 for value in coefficients.values()) or not any(
+        value < 0 for value in coefficients.values()
+    ):
+        raise ValueError("electrochemical stoichiometry requires reactants and products")
+
+    states = inputs.get("states")
+    if not isinstance(states, list) or any(not isinstance(state, dict) for state in states):
+        raise ValueError("electrochemical state provenance requires state objects")
+    if tuple(state.get("state_ref") for state in states) != state_refs:
+        raise ValueError("electrochemical state order differs from derivation inputs")
+
+    state_energy_sum = 0.0
+    state_correction = 0.0
+    for state_ref, state in zip(state_refs, states, strict=True):
+        total_energy = _finite_number(state.get("total_energy_ev"), "state total_energy_ev")
+        terms = state.get("correction_terms", [])
+        if not isinstance(terms, list) or any(not isinstance(term, dict) for term in terms):
+            raise ValueError("electrochemical state correction_terms must be a list of objects")
+        correction_total = sum(
+            _finite_number(term.get("energy_ev"), "state correction energy_ev") for term in terms
+        )
+        state_energy_sum += coefficients[state_ref] * total_energy
+        state_correction += coefficients[state_ref] * correction_total
+
+    edge_terms = inputs.get("correction_terms", [])
+    if not isinstance(edge_terms, list) or any(not isinstance(term, dict) for term in edge_terms):
+        raise ValueError("electrochemical correction_terms must be a list of objects")
+    edge_correction = sum(
+        _finite_number(term.get("energy_ev"), "edge correction energy_ev") for term in edge_terms
+    )
+    protons = _finite_number(inputs.get("protons_consumed"), "protons_consumed")
+    electrons = _finite_number(inputs.get("electrons_consumed"), "electrons_consumed")
+    if protons < 0 or electrons < 0:
+        raise ValueError("electrochemical particle counts must be non-negative")
+    potential = _finite_number(inputs.get("potential_v"), "potential_v")
+    potential_reference = _finite_number(
+        inputs.get("potential_reference_v"), "potential_reference_v"
+    )
+    ph = _finite_number(inputs.get("ph"), "ph")
+    ph_reference = _finite_number(inputs.get("ph_reference"), "ph_reference")
+    temperature = _finite_number(inputs.get("temperature_k"), "temperature_k")
+    if temperature <= 0:
+        raise ValueError("electrochemical temperature_k must be positive")
+    potential_correction = -electrons * (potential - potential_reference)
+    ph_correction = protons * _BOLTZMANN_EV_PER_K * temperature * _LN_10 * (ph - ph_reference)
+    return (
+        state_energy_sum + state_correction + edge_correction + potential_correction + ph_correction
+    )
+
+
 def validate_electrochemical_rows(
     rows: list[dict[str, str]],
     *,
@@ -163,6 +252,7 @@ def _validate_row(
         inputs.get("reference_state_refs"), "reference_state_refs"
     ):
         raise ValueError("electrochemical reference_state_refs mismatch")
+    numeric_values: dict[str, float] = {}
     for name in NUMERIC_COLUMNS:
         try:
             value = float(row[name])
@@ -170,6 +260,7 @@ def _validate_row(
             raise ValueError(f"electrochemical {name} requires a finite numeric value") from exc
         if not math.isfinite(value):
             raise ValueError(f"electrochemical {name} must be finite")
+        numeric_values[name] = value
         if name != TARGET_COLUMN and value != inputs.get(name):
             raise ValueError(f"electrochemical {name} differs from derivation inputs")
     evidence = set(_refs(_json(row, "evidence_refs"), "evidence_refs"))
@@ -184,12 +275,17 @@ def _validate_row(
     if state_refs != _refs(_json(row, "state_refs"), "state_refs"):
         raise ValueError("electrochemical state_refs mismatch")
     stoichiometry = _json(row, "stoichiometry")
-    if (
-        not isinstance(stoichiometry, dict)
-        or stoichiometry != inputs.get("stoichiometry")
-        or set(stoichiometry) != set(state_refs)
-    ):
+    if not isinstance(stoichiometry, dict) or stoichiometry != inputs.get("stoichiometry"):
         raise ValueError("electrochemical stoichiometry state binding mismatch")
+    expected_target = _rederive_reaction_free_energy(
+        inputs,
+        state_refs=tuple(state.get("state_ref") for state in states),
+        stoichiometry=stoichiometry,
+    )
+    if not math.isclose(
+        numeric_values[TARGET_COLUMN], expected_target, rel_tol=1e-12, abs_tol=1e-12
+    ):
+        raise ValueError("electrochemical reaction_free_energy_ev differs from derivation inputs")
     structures: set[str] = set()
     sources: set[str] = set()
     required_evidence = {policy.potential_reference_ref, policy.ph_reference_ref, *references}

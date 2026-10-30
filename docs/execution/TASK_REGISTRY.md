@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0462 电化学标签目标值与推导输入一致性冻结校验
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0462 | 在 ML 数据集冻结边界重新播放版本化电化学 reaction label 算术，校验 `reaction_free_energy_ev` 与 `derivation_inputs` 一致，阻止仅重算 `label_sha256` 的目标替换进入训练数据；保持现有来源、参考态、结构/反应身份、分组、更新和历史兼容合同 | codex | completed | L2_capability_slice | readiness/TASK-0462.md；电化学冻结 38 passed，冻结/分组/标签更新恢复行为 116 passed，最近三个任务专项 36 passed；完整链原跑 443 passed/1 旧断言失败，更新到前置拒绝合同后两个目标替换入口测试 2 passed；Ruff/format/compile、仓库契约和 diff check；无训练/计算/runner/远端写入/晋升，提交后工作区清洁 |
+
 ## TASK-0461 候选预测模型与特征内容摘要贯通可恢复溯源
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

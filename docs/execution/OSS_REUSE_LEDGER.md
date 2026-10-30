@@ -1,5 +1,14 @@
 # OSS Reuse Ledger
 
+## OSS-0462 / TASK-0462 / 2026-10-30
+
+- 功能：在 ML 电化学数据集冻结边界重新播放生产端已版本化的 reaction label 算术，拒绝摘要自洽但 `reaction_free_energy_ev` 被替换的标签。
+- 检索并复核：当前 VASP `ElectrochemicalReactionLabel`/`derive_electrochemical_reaction_label` 的状态能量、状态/边校正、电位和 pH 运算；ML `electrochemical_dataset` 的 CSV/JSON/Pydantic 来源合同；以及 `Pydantic model_validator`、JSON Schema cross-field validation、scikit-learn group split、DVC/AiiDA/MLflow provenance 的职责边界。
+- 选择：复用当前生产端公式顺序作为无包反向依赖的边界重放，复用标准库 `math`/`json`/`hashlib` 和现有冻结验证；不导入 VASP 包，不复制第三方代码，不引入新依赖、存储、签名或实验跟踪系统。
+- 拒绝：JSON Schema、scikit-learn、DVC、AiiDA、MLflow 不能提供本项目 `derivation_inputs` 与 CSV target 的版本化算术一致性及历史兼容语义；新增框架会重复现有数据集/溯源边界并扩大依赖面。
+- 测试：有效 engine label 行冻结；目标值被替换且同步重算 `label_sha256` 的合成 RED/GREEN；非有限输入、状态门禁、来源/参考态/结构身份、分组和标签更新链回归。
+- 剩余风险：该门禁只证明当前源码声明的工程算术一致性，不认证外部 artifact 真实性，不重新评估收敛、参考方法或科学资格，不替代真实训练、模型校准、claim release 或生产晋升。
+
 ## OSS-0461 / TASK-0461 / 2026-10-30
 
 - 功能：让候选预测的模型工件与特征配方内容摘要贯通 ML 溯源、campaign 队列、完成/收集反馈、标签更新、下一轮规划和状态计划恢复，拒绝替换引用后仅重算外层摘要的自洽伪造。

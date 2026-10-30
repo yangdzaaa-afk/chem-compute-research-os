@@ -1,5 +1,11 @@
 # PR Ledger
 
+## INIT-0553 / TASK-0462 / 2026-10-30
+
+| Change | Validation | Reuse / compatibility | Remaining boundary |
+|---|---|---|---|
+| ML 电化学数据集冻结从 `derivation_inputs` 重放版本化 reaction label 算术，拒绝目标值替换后仅同步重算 `label_sha256` 的自洽伪造；有效标签、来源/参考态/结构身份和既有更新链保持兼容 | TEST-1064：电化学冻结 38 passed；冻结/分组/标签更新恢复 116 passed；最近三任务 36 passed；完整链原跑443 passed/1旧断言失败，修正为前置拒绝合同后两目标替换入口测试2 passed；Ruff/format/外部 compile、仓库契约和 diff check 通过 | OSS-0462 复用 VASP 现有公式顺序、ML 冻结边界和标准库；不新增依赖、legacy、vendor 或科学默认 | 仅当前源码与合成 fixture 的工程验证；不证明外部 artifact 真实性、真实 DFT/训练/runner/远端、科学资格、模型校准、claim release 或生产晋升；不推送 |
+
 ## INIT-0552 / TASK-0461 / 2026-10-30
 
 | Change | Validation | Reuse / compatibility | Remaining boundary |

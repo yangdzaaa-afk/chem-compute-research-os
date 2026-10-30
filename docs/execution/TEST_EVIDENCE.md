@@ -1,5 +1,12 @@
 # Test Evidence
 
+## TEST-1064 / TASK-0462 / 2026-10-30
+
+- 电化学数据集专项：`tools/run_focused_tests.py --python /Users/yangz/Python/environments/main-py312/bin/python --pytest-target /Users/yangz/Python/validation/chem-development-20261030/TASK-0462/pytest-target --no-install packages/chem_compute_ml/tests/test_electrochemical_dataset.py -q -p no:cacheprovider --basetemp /Users/yangz/Python/validation/chem-development-20261030/TASK-0462/focused-basetemp`：**38 passed**。新增回归把 `reaction_free_energy_ev` 替换后同步重算 `label_sha256`，确认冻结按 `derivation_inputs` 重算并拒绝；有效标签冻结和既有来源、参考态、结构/分组、更新回归保持通过。
+- ML 冻结、显式分组、标签更新及恢复行为：**116 passed**；最近三个任务专项：**36 passed**。训练/评估到标签更新完整链：原命令 **443 passed / 1 failed**；唯一失败的旧集成断言预期伪造目标先生成更新回执、再由收集反馈阻断。现在冻结/追加边界更早拒绝该行，更新相应集成预期后，`test_collected_feedback_label_update_rejects_self_consistent_target_substitution` 与 ML 追加边界同类测试最终 **2 passed**，均验证拒绝且不生成目标 CSV。其余链条用例在原同一轮通过；没有重新运行整组慢速链条。
+- 触及 Python 文件 Ruff check、Ruff format check、外部 `PYTHONPYCACHEPREFIX` `compileall`、`tools/verify_repo_contracts.py` 和 `git diff --check` 全部通过。工作区清洁提交收据在提交后检查；所有缓存和临时目录位于仓库外 `/Users/yangz/Python/validation/chem-development-20261030/TASK-0462/`。
+- 当前证据只覆盖当前源码、合成 CSV、内存对象和外部临时本地存储；没有真实 DFT、训练、runner、SSH/SLURM、远端写入、MCP 安装/同步、全局配置或 hooks，不作科学资格、模型校准或生产晋升结论。
+
 ## TEST-1063 / TASK-0461 / 2026-10-30
 
 - 最近三个任务专项：`tools/run_focused_tests.py --python /Users/yangz/Python/environments/main-py312/bin/python --pytest-target /Users/yangz/Python/validation/chem-development-20261030/TASK-0461/pytest-target --no-install packages/chem_compute_vasp/tests/test_electrochemical_labels.py packages/chem_compute_ml/tests/test_dataset_freeze.py packages/chem_compute_campaign/tests/test_ml_proposal_queue_binding.py -q -p no:cacheprovider --basetemp /Users/yangz/Python/validation/chem-development-20261030/TASK-0461/recent-basetemp`：**36 passed**。

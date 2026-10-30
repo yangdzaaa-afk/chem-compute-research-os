@@ -254,7 +254,7 @@ def test_collected_feedback_rederives_sources_and_exact_label_coverage(
     assert _files(tmp_path) == before
 
 
-def test_collected_feedback_rejects_self_consistent_target_substitution(
+def test_collected_feedback_label_update_rejects_self_consistent_target_substitution(
     tmp_path, collected_feedback_case
 ):
     arguments, receipts = collected_feedback_case
@@ -269,18 +269,16 @@ def test_collected_feedback_rejects_self_consistent_target_substitution(
     base = ml.DatasetSnapshot.model_validate_json(
         json.dumps(arguments["dataset_update"]["base_snapshot"])
     )
-    update = ml.append_electrochemical_labels(
-        base,
-        new_rows=({**row, "split": "train"},),
-        dataset_id="dataset.forged.target",
-        destination=tmp_path / "changed-target.csv",
-        source_refs=tuple(r.binding_id for r in receipts),
-    )
-    assert ml.validate_ml_dataset_update_receipt(update) == update
-    arguments["dataset_update"] = update.model_dump(mode="json")
-    result = _call(tmp_path, arguments)
-    assert result["result_status"] == "blocked", result
-    assert "freshly derived" in result["result"]["message"]
+    destination = tmp_path / "changed-target.csv"
+    with pytest.raises(ValueError, match="reaction_free_energy_ev differs from derivation inputs"):
+        ml.append_electrochemical_labels(
+            base,
+            new_rows=({**row, "split": "train"},),
+            dataset_id="dataset.forged.target",
+            destination=destination,
+            source_refs=tuple(r.binding_id for r in receipts),
+        )
+    assert not destination.exists()
 
 
 @pytest.mark.parametrize(

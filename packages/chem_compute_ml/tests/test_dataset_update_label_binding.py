@@ -45,11 +45,9 @@ def test_fresh_label_content_matches_readonly_and_after_json_recovery(tmp_path):
     assert {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in tmp_path.iterdir()} == before
 
 
-def test_self_consistent_changed_target_is_rejected_against_fresh_label(tmp_path):
-    update, row = _case(tmp_path, changed_target=True)
-    assert ml.validate_ml_dataset_update_receipt(update) == update
-    with pytest.raises(ValueError, match="freshly derived"):
-        ml.validate_ml_dataset_update_labels(update, label_rows=(row,))
+def test_self_consistent_changed_target_is_rejected_at_append_boundary(tmp_path):
+    with pytest.raises(ValueError, match="reaction_free_energy_ev differs from derivation inputs"):
+        _case(tmp_path, changed_target=True)
 
 
 @pytest.mark.parametrize("change", ["missing", "duplicate", "extra", "old", "label_hash", "inputs"])

@@ -101,6 +101,50 @@ def _request(tmp_path: Path, rows: list[dict[str, object]]) -> DatasetFreezeRequ
     )
 
 
+def _label_sha256(row: dict[str, object]) -> str:
+    content = {
+        name: json.loads(json.dumps(row[name]))
+        for name in (
+            "derivation_inputs",
+            "state_refs",
+            "structure_identity_refs",
+            "reference_state_refs",
+            "evidence_refs",
+            "stoichiometry",
+        )
+    }
+    content.update(
+        {
+            name: float(row[name])
+            for name in (
+                "potential_v",
+                "potential_reference_v",
+                "ph",
+                "ph_reference",
+                "temperature_k",
+                "reaction_free_energy_ev",
+            )
+        }
+    )
+    content.update(
+        {
+            name: row[name]
+            for name in (
+                "dataset_row_contract_version",
+                "reaction_edge_ref",
+                "method_profile_ref",
+                "potential_reference_ref",
+                "ph_reference_ref",
+                "input_sha256",
+                "qualification_ceiling",
+            )
+        }
+    )
+    return hashlib.sha256(
+        json.dumps(content, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+    ).hexdigest()
+
+
 def test_engine_label_rows_freeze_with_auditable_provenance(tmp_path: Path) -> None:
     first, second = _row(), _row("edge.2")
     second["split"] = "test"
@@ -133,7 +177,7 @@ def test_engine_label_rows_freeze_with_auditable_provenance(tmp_path: Path) -> N
         ("reaction_edge_ref", "edge.other", "reaction_edge_ref"),
         ("potential_reference_ref", "reference.she.v1", "potential_reference"),
         ("reaction_free_energy_ev", float("nan"), "finite"),
-        ("reaction_free_energy_ev", 99.0, "label_sha256"),
+        ("reaction_free_energy_ev", 99.0, "derivation inputs"),
         ("label_sha256", "0" * 64, "label_sha256"),
     ],
 )
@@ -143,6 +187,15 @@ def test_freeze_rejects_label_drift(
     row = _row()
     row[field] = value
     with pytest.raises(ValueError, match=message):
+        freeze_dataset_snapshot(_request(tmp_path, [row]))
+
+
+def test_freeze_rejects_replaced_target_when_row_digest_is_recomputed(tmp_path: Path) -> None:
+    row = _row()
+    row["reaction_free_energy_ev"] = float(row["reaction_free_energy_ev"]) + 1.0
+    row["label_sha256"] = _label_sha256(row)
+
+    with pytest.raises(ValueError, match="reaction_free_energy_ev differs from derivation inputs"):
         freeze_dataset_snapshot(_request(tmp_path, [row]))
 
 
