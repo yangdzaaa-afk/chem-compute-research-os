@@ -49,6 +49,24 @@ acceptance does not qualify a live service or scientific result.
 
 ## ArtifactStore v1 design
 
+### Current-source publication guard / TASK-0451
+
+`materialize_archived_artifact` accepts an optional synchronous `revalidate`
+callback. It must return `None` or raise; any other return value fails closed.
+After static admission, the callback runs before exclusive publication and again
+after content readback, while the original output directory descriptor remains
+open. Directory-name identity is checked again after the callback. Applications
+can therefore recheck their original source history and current project parent
+authority at the actual publication boundary without adding a second publisher.
+The default call and persisted v1 request/receipt schemas remain unchanged.
+
+A guard failure before publication carries the actual admission receipt and
+`publication_may_have_occurred=False`; failure after publication preserves the
+file and reports `True`. Failures outside those known boundaries may remain
+unknown. Historical `read_materialized_artifact` never invokes this callback or
+renews current authority. These checks do not make source stores, project leases,
+filesystem publication and receipt persistence one atomic transaction.
+
 ### Original archive local materialization / TASK-0448
 
 The optional `chem_compute_ops.artifact_local_materialization` composition reads

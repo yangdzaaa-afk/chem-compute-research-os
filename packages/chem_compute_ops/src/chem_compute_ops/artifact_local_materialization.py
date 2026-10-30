@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import math
+from collections.abc import Callable
 from datetime import datetime
 from hashlib import sha256
 from pathlib import Path
@@ -199,12 +200,16 @@ def materialize_archived_artifact(
     *,
     runner: SshSlurmRunner,
     artifact_store: ArtifactStore,
+    revalidate: Callable[[], None] | None = None,
 ) -> ArtifactMaterializationReceipt:
     """Write one original filename into an existing directory, with independent authority.
 
     Existing names always fail, even identical bytes. Save the returned receipt
     for read_materialized_artifact. Failure after publication requires explicit
     inspection; repeating this function never adopts an unreceipted file.
+    An optional synchronous application guard must return None or raise. It runs
+    immediately before publication and after verified readback on the pinned
+    directory; it is not retained or invoked during historical receipt reads.
     """
     request = _snapshot(request)
     recovered = _archive(request, runner, artifact_store, request.collection_request)
@@ -216,11 +221,21 @@ def materialize_archived_artifact(
         if admission.gate.status != GateStatus.PASS:
             raise ArtifactMaterializationError("admission", authorization_receipt=admission.receipt)
         try:
+            if revalidate is not None and revalidate() is not None:
+                raise ValueError("materialization revalidation must return None")
+        except Exception as error:
+            raise ArtifactMaterializationError(
+                "current_source_or_authority", authorization_receipt=admission.receipt
+            ) from error
+        try:
             directory.verify()
             publish_new_bytes(Path(filename), recovered.content, parent_fd=directory.fd)
             file_identity = _verify_content(directory, filename, request, original)
             if directory.identity != identity:
                 raise ValueError("materialization directory identity changed")
+            if revalidate is not None and revalidate() is not None:
+                raise ValueError("materialization revalidation must return None")
+            directory.verify()
         except Exception as error:
             raise ArtifactMaterializationError(
                 "publication_or_verification",

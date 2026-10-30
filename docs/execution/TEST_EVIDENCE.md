@@ -1,5 +1,12 @@
 # Test Evidence
 
+## TEST-1053 / TASK-0451 / 2026-10-30
+
+- 稳定源码回归共1204 passed、0失败错误跳过：直接工具回归234（XML 715.933s），ops非真实服务包970（XML 25.409s）。后者3个integration项排除，显式ignore真实PostgreSQL/Redis两模块；伪造回执反例产生3条既有Pydantic序列化警告。使用main-py312、tools/run_focused_tests.py显式本机--python、外部--pytest-target、--no-install、-m "not integration and not real_compute"；精确命令分别TASK-0451/final-command.json和ops-final-command.json，log/XML/cache/tmp及合成数据全外置。不宣称全core通过：core生产源码未改，历史缺证据/安装器/真实服务未选。
+- 新增79独立用例（工具73、发布guard6）：两日常模式/原七文件/空binary、独立当前物化权限和精确目录命令/profile/来源/预算、链接/已有目标/输出与store/attempt范围、发布前后撤权或来源漂移、发布回复/记录中断不重发；历史过期仅读/完整replay、目录文件归档回执漂移拒绝、新源码子进程无执行器/新写，以及七文件归档工具→物化工具→原准备输入/能量绑定。原完整collection/原产物与CAS映射保持，INCAR变化后能量回执验证拒绝。
+- 失败事实保留：baseline.xml为188 passed/21 errors，因该进程运行时修改注册/提取helper，旧缓存archive模块无法导入新_local_authority，不能当干净源码基线；最终234加ops包覆盖其原四组选择器。red.xml为预期7失败（缺工具/guard参数）；guard-green为7通过、initial-green为8通过。seven.xml的2失败为夹具预归档OUTCAR却从POSCAR循环导致检查点错配，改为先OUTCAR后其余后seven-corrected为2通过；expanded为76通过/1失败，source-intent在归档读阶段早拒绝，测试错误要求明确未发布及尚未产生的准入；第一次断言修正遗漏else仍1失败，修正后单项通过，最终全组通过。未把未知失败说成未发布或伪造准入/观察回执。
+- 六触及Python的Ruff/格式/内存编译、tools/verify_repo_contracts.py及diff检查见static.json；精确文件/摘要与提交后干净核对见/Users/yangz/Python/validation/chem-development-20261029/TASK-0451/receipt.json。无真实计算/训练/runner/SSH/SLURM/服务/远端、安装/同步/全局/hooks/子agent/用户项目数据/根.chem-compute/推送。只证明合成工程可用边界，不是科学或生产晋升；未知写对账、标签/下一轮完整组合及原全面审查继续。
+
 ## TEST-1052 / TASK-0450 / 2026-10-30
 
 - 主回归529 passed、0失败错误跳过（XML 738.273s）；最后严格预算修正后补充10 passed（strict-budget-final.xml），共61新增独立用例（主回归59、补充2，另8个正向/未知写重复验证不重复计新增）。main-py312经tools/run_focused_tests.py显式本机--python、外部--pytest-target、--no-install和-m "not integration and not real_compute"。精确13选择器见外部TASK-0450/final-command.json：新归档工具、原0449字节工具/项目生命周期权限/对账、四个路由拒绝合同、ops原bytes/归档/物化及现训练归档记录工具；后者使用合成模型替身，无真实训练。未选择全core、安装器或真实服务，core/ops生产源码未改，不声称它们全包通过。

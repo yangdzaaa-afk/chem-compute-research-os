@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+## OSS-0451 / TASK-0451 / 2026-10-30
+
+- 检索`materialize_archived_artifact read_materialized_artifact PinnedOutputDirectory publish_new_bytes`、`current project lease exact local materialize operation projection`与`Python shutil copyfile os.replace pathlib exclusive publication`；选择现物化/归档/固定目录发布和原issuer/current-parent校验及工具记录组合。共用当前local操作投影，避免复制归档权限实现；物化可选同步revalidate回调在发布前后执行，不另造发布/权限系统。
+- 官方本机stdlib源摘要、Pydantic/jsonschema/MCP版本和许可/官方链接记录外部TASK-0451/reuse-sources.json；PSF/MIT，复用既有API，无新联网检索/依赖/锁/vendor/NOTICE或legacy读取。shutil.copyfile/pathlib.write_bytes/os.replace无法替代原禁止覆盖及固定目录身份协议；fsspec/DVC不提供本项目原归档/回执/当前项目权限语义；ASE/pymatgen无新增科学解析需求。
+- 同一个本地物化操作边界包含必要发布guard和日常源码工具，独立于归档写入及后续标签科学资格；只验当前源码/合成数据/外部临时存储，不作真实后端/科学/生产晋升。 TEST-1053以1204通过/79新增验收，六文件静态/编译与仓库契约通过，原archive回归保持；新依赖/许可影响为零。
+
 ## OSS-0450 / TASK-0450 / 2026-10-30
 
 - 检索`archive_ssh_slurm_artifact read_ssh_slurm_artifact_archive on_checkpoint`、`project operation ticket local archive exact command`、`ml_training_publication _Records _ScopedStore`与`DVC MLflow fsspec artifact checkpoint`；选择现归档/runner/ArtifactStore、project issuer/current-parent校验、现工具的本地记录和范围delegate，不新增存储、队列、传输或授权发行器。

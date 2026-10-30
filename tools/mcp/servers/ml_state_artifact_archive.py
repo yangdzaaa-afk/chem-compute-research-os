@@ -188,7 +188,19 @@ def _archive_command(payload, destination):
 
 
 def _archive_authority(context, ticket_path, *, destination, filename, command):
-    files = [filename, filename + ".archive.json"]
+    return _local_authority(
+        context,
+        ticket_path,
+        action="object_store.write",
+        operation="archive",
+        profile_id=destination.profile.profile_id,
+        files=[filename, filename + ".archive.json"],
+        command=command,
+    )
+
+
+def _local_authority(context, ticket_path, *, action, operation, profile_id, files, command):
+    """Project current-parent projection shared by local archive and materialization."""
     ticket, lease, lease_path, observed = auth.read_current_project_operation_ticket(
         context, ticket_path
     )
@@ -196,22 +208,22 @@ def _archive_authority(context, ticket_path, *, destination, filename, command):
         ticket,
         lease,
         project_root=context["project_root"],
-        action="object_store.write",
-        operation="archive",
+        action=action,
+        operation=operation,
         engine="vasp",
     )
     checked = auth.validate_project_lease_scope(
         {**context, "lease_path": str(lease_path)},
         target="local",
         engine="vasp",
-        operation="archive",
+        operation=operation,
     )
     allowed = lease.get("expected_artifacts")
     expected_id = auth.project_operation_ticket_id(
         lease_id=lease["authorization_id"],
         lease_sha256=ticket["project_lease_sha256"],
-        action="object_store.write",
-        operation="archive",
+        action=action,
+        operation=operation,
         target="local",
         remote_paths=[],
         expected_artifacts=files,
@@ -219,7 +231,7 @@ def _archive_authority(context, ticket_path, *, destination, filename, command):
     )
     if (
         checked.get("status") != "authorized"
-        or destination.profile.profile_id not in scope["runner_profile_refs"]
+        or profile_id not in scope["runner_profile_refs"]
         or type(allowed) is not list
         or any(type(x) is not str for x in allowed)
         or ("*" not in allowed and not set(files).issubset(allowed))
@@ -229,10 +241,10 @@ def _archive_authority(context, ticket_path, *, destination, filename, command):
         or ticket.get("expected_artifacts") != files
         or ticket.get("allowed_commands")
         != auth.project_operation_allowed_commands(
-            action="object_store.write", operation="archive", command_candidates=[command]
+            action=action, operation=operation, command_candidates=[command]
         )
     ):
-        raise ValueError("current exact local archive authority denied")
+        raise ValueError("current exact local operation authority denied")
     budget = math.floor(scope["resource_limits"]["max_storage_gb"] * 1024**3)
     projected = AuthorizationTicketModel(
         authorization_ticket_id=expected_id,
@@ -241,8 +253,8 @@ def _archive_authority(context, ticket_path, *, destination, filename, command):
         + ":"
         + ticket["project_lease_sha256"],
         side_effect_level="P3",
-        allowed_actions=["object_store.write"],
-        runner_profile_refs=[destination.profile.profile_id],
+        allowed_actions=[action],
+        runner_profile_refs=[profile_id],
         allowed_commands=[command],
         resource_limits={"storage_bytes": budget},
         target_environment="local",

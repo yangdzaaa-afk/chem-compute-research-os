@@ -1,5 +1,11 @@
 # PR Ledger
 
+## INIT-0542 / TASK-0451 / 2026-10-30
+
+| Scope | Validation | Reuse / compatibility | Remaining boundary |
+|---|---|---|---|
+| 日常完整原归档接独立当前项目权限的无覆盖本地物化与仅读恢复；必要发布前后guard、实际失败证据和原七文件能量接续 | TEST-1053：234直接回归+970运维非服务=1204通过，79新增；六文件静态/编译及仓库契约，外部精确提交清洁收据；基线与中间失败保留 | OSS-0451复用原物化/固定目录/发行器/存储/记录，共用原local权限投影；默认调用与v1持久schema保持，新增两源码工具；无新依赖或legacy | candidate/engineering_validation_only；无真实执行/服务/远端/安装/同步/推送，不晋升；完整标签/下一轮组合、未知写对账和科学生产继续 |
+
 ## INIT-0541 / TASK-0450 / 2026-10-30
 
 | Item | Result |

@@ -1,5 +1,13 @@
 # Interface Registry
 
+## 原归档本地物化与仅读恢复的日常工具 / TASK-0451
+
+- 新增源码工具`ml_train_materialize_vasp_state_artifact`与`ml_train_inspect_vasp_state_materialization`，操作响应版本`chem.compute.ml.state-artifact-materialization-operation.v1`，外层回执版本`chem.compute.ml.state-artifact-materialization-receipt.v1`；仅assist/reproducible。复用原完整归档、原completed/输入发布/runtime/首次collection恢复、原issuer、固定目录发布器及工具记录，不新增基础设施、依赖、科学默认或必选core端口。
+- 请求沿原inspection/runtime/collection摘要/task/filename与完整checkpoint_path/checkpoint_sha256；严格整数max_bytes为0..128MiB。新写增加既有规范外部destination_directory、新独立operation_dir、独立当前materialization_project_lease_path、operator/purpose，可选resume_from.path/sha256；调用者不能注入ticket/command。当前local/materialize/vasp/ops.artifact_materialization.v1及原filename项目权限由原issuer精确投影artifact.materialize，JSON命令绑定目录/filename/完整原artifact；读或archive权限不可替代。
+- 原ops物化入口增加可选同步revalidate回调，须返回None，静态准入后在固定目录句柄内发布前后复核原来源/归档pin/当前parent及票据；默认调用与v1请求/回执schema保持。发布前guard失败保留实际准入且明确未发布，发布后失败保留文件且可能已发布；其他阶段未知保持未知，历史read不调用guard或续权。原archive权限投影提取共享私有本地helper，既有archive语义保持。
+- 输出/store/operation须分离、无链接/覆盖，新写须环境evidence范围一致；payload受调用者与当前权限双预算，不含记录开销。意图、观察和最终回执无覆盖保存；错误保留实际可得准入/观察回执和记录pin，不泄露底层错误消息。未知文件不采用或重发；最终记录失败后已有观察回执可由调用者显式pin作仅读检查。
+- Inspector和完整重放不需当前权限或环境写根，仅读重验原来源、历史准入、归档、目录/文件身份及重放目的地，不发行ticket/创建attempt/写文件或对象/传输/修复/变更queue/训练。写工具不标只读或幂等，inspector标只读和幂等。调用者保管可信pin；无跨文件/断电事务、恶意目录所有者隔离、整库回滚或发行者认证；标签/下一轮完整组合、未知写对账、真实后端与科学生产继续。
+
 ## 原产物归档与仅读恢复的日常工具 / TASK-0450
 
 - 新增源码工具`ml_train_archive_vasp_state_artifact`/`ml_train_inspect_vasp_state_archive`，操作响应`chem.compute.ml.state-artifact-archive-operation.v1`，外层检查点`chem.compute.ml.state-artifact-archive-checkpoint.v1`包原ops检查点及完整来源摘要。仅assist/reproducible；复用原固定状态恢复、首次完整collection、runner、project issuer、ArtifactStore与现工具记录/范围组合，不新增必选core端口/存储/队列/依赖或科学默认。

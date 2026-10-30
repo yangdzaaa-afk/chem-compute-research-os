@@ -1,5 +1,12 @@
 # Task Log
 
+## TASK-0451 / 原归档本地物化接入日常项目工具 / 2026-10-30
+
+- 把原完整归档接日常单文件无覆盖落盘和仅读恢复；复用原completed/输入发布/首次collection恢复、project issuer、ops物化/历史reader、固定目录发布器及记录，独立当前local/materialize/vasp/原filename与固定profile权限，不借collect/archive权限。原本地权限投影提取共用helper，归档行为保持；原物化增加必要同步guard，在固定目录句柄内发布前后核原来源/归档pin/当前parent和票据，默认调用与v1持久schema不变。
+- 明示既有外部输出/新attempt/store分离，严格整数单文件预算0..128MiB与当前storage双限制；禁止链接/已有目标/覆盖。意图、观察和最终回执无覆盖保存，失败保留实际可得准入/观察回执及可能发布状态；未知文件不采用或重发。历史过期后完整replay/inspector及新源码进程仅读，不续权/写文件/变更队列。七份原文件经源码归档/物化工具接原准备输入/能量绑定，完整原bundle保留，INCAR漂移拒绝。
+- TEST-1053：稳定源码直接工具/原读取归档/固定目录及路由回归234 passed；ops非真实服务包970 passed、3集成项排除、两真实服务模块忽略；共1204 passed、79新增。六文件静态/格式/内存编译和仓库契约通过，精确16文件提交清洁收据外置TASK-0451/receipt.json。188通过/21导入错误的初始运行由边测边改导致，不能作干净基线；原RED、七文件fixture顺序和来源intent断言修正证据保留，不补造未产生的准入或观察回执。
+- OSS-0451复用现组件及PSF/MIT已装依赖，无新依赖/vendor/legacy/科学默认；08/14/接口与能力工程边界同步。本项独立公共本地写边界不混真实执行；仅candidate/engineering_validation_only，不晋升。完整标签更新/冻结/下一轮组合、未知写显式对账、真实后端/共享运营/科学生产和原全面审查仍开放，整体goal active。无真实运行/训练/runner/SSH/SLURM/服务/远端/安装/MCP注册同步/全局/hooks/子agent/用户数据/根.chem-compute/推送。
+
 ## TASK-0450 / 原产物归档与恢复接入日常项目工具 / 2026-10-30
 
 - 闭合ops已有归档而Codex日常工具无入口的断点：新增归档/仅读两工具，复用原完整completed来源、runner/归档/ArtifactStore及现记录范围组合；原issuer按独立当前local/archive/vasp/profile/原filename和descriptor派生精确票据，默认collect权限不扩大。原角色/ID/实际读取和逐写准入保留；原字节工具仅提取自动票据helper供复用，原59项回归保持。

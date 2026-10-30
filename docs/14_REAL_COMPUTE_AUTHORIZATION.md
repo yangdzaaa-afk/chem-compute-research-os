@@ -1,5 +1,52 @@
 # 14 Real Compute Authorization
 
+## Daily original-archive local materialization / TASK-0451
+
+The source tools `ml_train_materialize_vasp_state_artifact` and
+`ml_train_inspect_vasp_state_materialization` connect a complete hash-pinned
+archive to the existing exclusive local materializer. They restore the original
+completed state, published inputs, runtime and full first collection. They are
+daily `assist`/`reproducible` operations, with no research admission, transport,
+queue update, training or scientific qualification.
+
+A new write requires an independent current
+`materialization_project_lease_path` covering target `local`, operation
+`materialize`, engine `vasp`, profile `ops.artifact_materialization.v1` and the
+original filename. Read and archive leases do not grant this permission. The
+existing issuer derives an exact `artifact.materialize` ticket whose JSON command
+binds the existing destination directory, filename and full original artifact.
+The command is data, never shell code. Current parent identity, exact projection,
+expiry/revocation, finite storage budget, original sources and archive checkpoint
+are checked before and after publication through the pinned directory guard.
+
+The explicit normalized absolute destination must already exist inside the
+accepted project's external evidence scope. It must be separate from the archive
+store and a fresh operation directory with an existing parent. Links, overlap,
+and every existing target name are rejected, including identical content.
+New writes require an environment evidence root resolving to the accepted scope.
+The strict integer `max_bytes` is 0..128 MiB; both it and the current storage
+budget bound payload bytes, excluding records and filesystem overhead.
+
+Immutable records retain the intent, observed receipt and final receipt, with
+actual available admission evidence on failure. A detected post-publication
+failure leaves the file in place. An unexpected failure may leave publication
+unknown; no automatic adoption, overwrite or retry is permitted. If the final
+record fails after an observed receipt was saved, a caller may explicitly pin
+that observed receipt for inspection. The caller retains trusted receipt pins.
+
+Inspection and completed `resume_from` replay use reads only. They revalidate
+original history, historical write admission, archive objects and unchanged
+directory/file identity; replay also checks the requested destination. Current
+leases and environment write permission are unnecessary, and no ticket or
+attempt is created. The receipt version is
+`chem.compute.ml.state-artifact-materialization-receipt.v1`. Single-file atomic
+visibility does not provide a multi-file or power-loss transaction, malicious
+directory-owner isolation, rollback detection, issuer authentication or a lock
+for a later parser. Parsers verify their own inputs. Synthetic seven-file energy
+binding establishes engineering continuity only; full label/next-round
+composition, unknown-write reconciliation and live/scientific/production
+qualification remain separate work.
+
 ## Daily original-artifact archive and read-only recovery / TASK-0450
 
 The source tools `ml_train_archive_vasp_state_artifact` and
@@ -47,8 +94,8 @@ no attempt directory and perform no transport, repair, queue update, training or
 local materialization. Callers retain trusted checkpoints; these tools do not
 detect whole-store rollback or authenticate a new issuer, and source/authority/
 store operations are not a single transaction. Synthetic source validation is
-not live-backend, scientific or production qualification. Local materialization
-as a daily tool remains a separate subsequent boundary.
+not live-backend, scientific or production qualification. The separate daily
+materialization boundary is documented above under TASK-0451.
 
 ## Current project tool for one original artifact / TASK-0449
 

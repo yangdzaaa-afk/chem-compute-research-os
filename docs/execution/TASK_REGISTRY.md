@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0451 原归档本地物化接入日常项目工具
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0451 | 原完整归档的原文件名无覆盖物化/仅读恢复接日常源码工具，独立当前local/materialize项目权限及发布前后来源复核，复用原固定目录与回执 | codex | completed | L2_capability_slice | readiness/TASK-0451.md；ARCHITECTURE_MAP/03/02/04/08/14/15/16/17/23、core/ops规则和ADR-0007/0018；0448-0450及原materialize/read/issuer/记录组合。最近三专项、缺工具RED、两日常模式/七文件/空binary/当前独立权限/精确目录命令/预算/链接覆盖拒绝、发布前后撤权/来源漂移/回复及记录中断不重发、历史过期仅读与新进程，原能量入口接续；ops非服务包及直接工具回归、静态/契约。新本地物化操作为独立公共权限边界，必要发布复核回调同属该边界；无真实执行/安装/同步/子agent，外部证据，本地提交干净不推送；TEST-1053：稳定源码直接回归234/运维非服务970，共1204通过、79新增；六文件静态/内存编译及仓库契约通过，原基线导入/fixture/断言中间失败保留，七文件能量接续与新进程仅读通过，精确16文件提交清洁收据外置；仅工程候选不晋升，完整标签/下一轮与未知写对账继续 |
+
 ## TASK-0450 原产物归档与恢复接入日常项目工具
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |
