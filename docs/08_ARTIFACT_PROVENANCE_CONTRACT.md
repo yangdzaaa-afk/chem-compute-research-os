@@ -31,6 +31,22 @@ Artifacts must record:
 
 Registered artifacts are immutable. A corrected artifact receives a new ID and a provenance edge to the prior artifact if relevant.
 
+### Empty payload admission revision / TASK-0446
+
+The v1 write request accepts an explicitly supplied empty byte string. Empty
+logs and other zero-byte artifacts retain the standard SHA-256 of empty content,
+`byte_size=0`, and the original media type, role, producer and run metadata.
+The `content` field remains required. No placeholder byte or alternate encoded
+payload is introduced, and the persisted manifest schema and port version stay
+unchanged. This is an additive correction to request admission.
+
+Empty writes still require current object-store authorization and the original
+profile, namespace, command, budget, retention and immutable-pair checks. A
+zero-byte payload does not waive metadata or storage operations. Reads and
+idempotent retries require the original content and manifest hashes; existing
+objects and manifests are never replaced. Local synthetic and in-memory S3
+acceptance does not qualify a live service or scientific result.
+
 ## ArtifactStore v1 design
 
 `chem_compute_core.ArtifactStore` is the only artifact persistence port. Its current contract version is `chem_compute_core.artifact_store.v1`; engines and campaign code must call this port rather than write artifact payloads directly.

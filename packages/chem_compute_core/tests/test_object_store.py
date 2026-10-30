@@ -140,6 +140,30 @@ def test_local_object_store_admission_denies_namespace_and_missing_ticket(
     assert not (tmp_path / "objects").exists()
 
 
+def test_empty_object_request_retains_hash_and_current_authorization(tmp_path: Path) -> None:
+    profile = _profile(tmp_path)
+    request = _request(
+        profile,
+        content=b"",
+        authorization_ticket=_ticket(profile.profile_id, storage_bytes=0),
+    )
+    admission = evaluate_object_store_write_admission(request, adapter_profile=profile)
+
+    assert admission.allowed
+    assert admission.content_sha256 == sha256(b"").hexdigest()
+    assert admission.authorization_receipt.requested_resources == {"storage_bytes": 0}
+    assert not (tmp_path / "objects").exists()
+
+
+def test_empty_object_support_does_not_supply_missing_content(tmp_path: Path) -> None:
+    request = _request(_profile(tmp_path), content=b"present", authorization_ticket=None)
+    payload = request.model_dump()
+    del payload["content"]
+
+    with pytest.raises(ValidationError, match="content"):
+        ObjectStoreWriteRequest.model_validate(payload)
+
+
 def test_s3_object_store_profile_binds_loopback_endpoint_credentials_and_retention() -> None:
     profile = build_s3_object_store_profile(
         profile_id="artifact.s3.prom-t0026.v1",

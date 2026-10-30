@@ -1,5 +1,11 @@
 # Task Log
 
+## TASK-0446 / 合法空产物接入共享归档 / 2026-10-30
+
+- 共享写请求移除内容至少一字节限制，content仍必填，空内容保持原SHA-256/byte_size=0/角色/producer/run和所有当前权限、namespace、预算、不可覆盖/保留门；原本地和S3适配器无需实现改动。08合同登记v1加性准入修正，不改schema/版本/科学默认。复用原ArtifactStore、Pydantic与hashlib/boto3，不加替代编码/store/依赖/legacy；OSS-0446。
+- TEST-1048：199 passed，1真实服务项排除；7新增空产物检查；4文件Ruff/格式/内存编译和仓库契约通过；最近0443-0445基线122通过，原RED 6失败/1通过，修复后空专项7通过。本地重启读回、原清单hash安全重试、无权限无目录及篡改拒绝；内存S3空Body和保留版本读回。扩大核心包探针354通过/2失败后主动中止（exit2），两项为原0183/0187执行JSONL缺失；测试源码与HEAD相同、不导入生产代码，证据historical-probe.json，不算全包通过/不补造历史。
+- 精确提交与清洁收据/Users/yangz/Python/validation/chem-development-20261029/TASK-0446/receipt.json。仅仓库外合成对象、内存S3与假executor，无真实服务/SSH/SLURM/runner/计算训练/远端、安装/MCP同步/全局/hooks/子agent/用户数据或根.chem-compute/推送；不晋升。下一项接原字节读取与现ArtifactStore持久归档/仅读恢复，再接无覆盖本地物化和工具标签；整体goal及原全面审查继续。
+
 ## TASK-0445 / 按原终态清单有界读取产物字节 / 2026-10-30
 
 - 原持久runner按完整原请求/句柄/计划和首次终态manifest选择单文件，当前run.collect及独立字节命令权限/原profile/target和caller/storage预算通过后读取；权限后和读后重验原历史。固定只读程序nofollow/普通文件/前后path与descriptor身份、实际大小和原hash核对，严格有界JSON/canonical base64响应本地再验。返回内存binary、脱离原artifact、原collection结果摘要及当前授权ref，不改原角色/queue/持久历史；原manifest-only权限仍拒绝。

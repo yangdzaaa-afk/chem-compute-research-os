@@ -215,7 +215,7 @@ class ObjectStoreWriteRequest(BaseModel):
     profile: ObjectStoreProfile
     namespace_policy: ObjectStoreNamespacePolicy
     object_key: str = Field(min_length=1)
-    content: bytes = Field(min_length=1)
+    content: bytes
     media_type: str = Field(min_length=1)
     role: ArtifactRole | str
     producer_ref: str = Field(min_length=1)

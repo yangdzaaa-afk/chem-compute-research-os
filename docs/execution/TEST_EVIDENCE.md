@@ -1,5 +1,11 @@
 # Test Evidence
 
+## TEST-1048 / TASK-0446 / 2026-10-30
+
+- 199 passed，1真实服务项排除；7新增空产物检查；4文件Ruff/格式/内存编译和仓库契约通过。主环境经tools/run_focused_tests.py显式--python、仓库外--pytest-target、--no-install和-m "not integration and not real_compute"，精确命令/环境与log/XML/cache/tmp均见外部TASK-0446，收据/Users/yangz/Python/validation/chem-development-20261029/TASK-0446/receipt.json。仅工程验证，不证明真实后端、下载归档组合或科学生产。
+- baseline.xml 122通过；red.xml 6失败/1通过，全部失败因原共享请求min_length=1；empty-green.xml 7通过；final.xml 199通过，补充正向hash固定安全重试后final-corrected.xml 199通过。新增7项含核心空hash/0预算、必填字段及本地重启读回、缺权限、篡改、盲重试拒绝、内存S3空Body/保留版本；原非空和其余存储回归保持。
+- core-package.xml扩大探针354通过/2失败后为定位历史失败主动中止，退出2；未完成全核心包验收。原test_authorization_evidence_integrity.py只读缺失0183/0187历史执行JSONL，与HEAD内容一致且无生产代码导入；historical-probe.json保存摘要和缺失路径。失败保留，不伪造原历史，不由本任务放宽历史证据要求。
+
 ## TEST-1047 / TASK-0445 / 2026-10-30
 
 - 最终运维包非真实服务路径及2份直接恢复专项956 passed/0失败错误跳过（XML 102.717s），73新增；4文件Ruff/格式/内存编译及仓库契约通过。主环境经tools/run_focused_tests.py显式--python /Users/yangz/Python/environments/main-py312/bin/python、--pytest-target /Users/yangz/Python/validation/pytest-target、--no-install、-m "not integration and not real_compute"，两份真实PostgreSQL/Redis模块显式--ignore，3集成项排除不算通过。final-corrected-command.json保存精确选择器/环境，static.json保存静态；完整日志/XML及精确14文件提交核对：/Users/yangz/Python/validation/chem-development-20261029/TASK-0445/receipt.json。

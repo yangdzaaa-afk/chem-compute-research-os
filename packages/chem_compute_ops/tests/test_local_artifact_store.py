@@ -25,12 +25,15 @@ from chem_compute_core import (
 from chem_compute_ops import LocalArtifactStoreAdapter
 
 
+@pytest.mark.parametrize(
+    "content", [b"Gaussian output\nNormal termination\n", b""], ids=["output", "empty"]
+)
 def test_local_artifact_store_round_trip_preserves_contract_metadata(
     tmp_path: Path,
+    content: bytes,
 ) -> None:
     profile = _profile(tmp_path)
     adapter = LocalArtifactStoreAdapter(profile)
-    content = b"Gaussian output\nNormal termination\n"
     request = _write_request(profile, content=content)
 
     stored = adapter.write(request)
@@ -51,7 +54,7 @@ def test_local_artifact_store_round_trip_preserves_contract_metadata(
     assert stored.manifest_uri is not None
     assert stored.manifest_sha256 is not None
 
-    loaded = adapter.read(
+    loaded = LocalArtifactStoreAdapter(profile).read(
         ObjectStoreReadRequest(
             profile=profile,
             namespace_policy=_policy(),
@@ -71,17 +74,22 @@ def test_local_artifact_store_round_trip_preserves_contract_metadata(
     assert loaded.authorization_receipt_ref == stored.authorization_receipt_ref
     assert loaded.integrity_verified is True
     assert loaded.artifact_receipt == stored.artifact_receipt
+    retry = LocalArtifactStoreAdapter(profile).write(
+        request.model_copy(update={"expected_existing_manifest_sha256": stored.manifest_sha256})
+    )
+    assert retry.artifact_receipt == stored.artifact_receipt
+    assert retry.manifest_sha256 == stored.manifest_sha256
 
 
+@pytest.mark.parametrize("content", [b"not written", b""], ids=["output", "empty"])
 def test_local_artifact_store_denies_unauthorized_write_without_creating_root(
     tmp_path: Path,
+    content: bytes,
 ) -> None:
     profile = _profile(tmp_path)
     adapter = LocalArtifactStoreAdapter(profile)
 
-    denied = adapter.write(
-        _write_request(profile, content=b"not written", authorization_ticket=None)
-    )
+    denied = adapter.write(_write_request(profile, content=content, authorization_ticket=None))
 
     assert denied.status == ObjectStoreWriteStatus.DENIED
     assert denied.artifact_receipt is None
@@ -132,12 +140,14 @@ def test_local_artifact_store_raises_typed_missing_artifact_error(
         )
 
 
+@pytest.mark.parametrize("content", [b"trusted content", b""], ids=["output", "empty"])
 def test_local_artifact_store_rejects_tampered_content(
     tmp_path: Path,
+    content: bytes,
 ) -> None:
     profile = _profile(tmp_path)
     adapter = LocalArtifactStoreAdapter(profile)
-    request = _write_request(profile, content=b"trusted content")
+    request = _write_request(profile, content=content)
     stored = adapter.write(request)
     assert stored.object_uri is not None
     assert stored.manifest_sha256 is not None
@@ -205,9 +215,7 @@ def test_local_artifact_store_does_not_overwrite_immutable_metadata(
     assert _path_from_uri(stored.manifest_uri).read_bytes() == original_manifest
 
     with pytest.raises(ArtifactStoreIntegrityError, match="immutable manifest mismatch"):
-        adapter.write(
-            retry.model_copy(update={"producer_ref": "task_node.other.producer"})
-        )
+        adapter.write(retry.model_copy(update={"producer_ref": "task_node.other.producer"}))
 
     assert _path_from_uri(stored.manifest_uri).read_bytes() == original_manifest
 
@@ -225,8 +233,7 @@ def test_local_artifact_store_rejects_tampered_manifest_on_idempotent_retry(
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     manifest["unexpected"] = "tampered metadata"
     manifest_path.write_text(
-        json.dumps(manifest, ensure_ascii=True, separators=(",", ":"), sort_keys=True)
-        + "\n",
+        json.dumps(manifest, ensure_ascii=True, separators=(",", ":"), sort_keys=True) + "\n",
         encoding="utf-8",
     )
 
@@ -238,12 +245,14 @@ def test_local_artifact_store_rejects_tampered_manifest_on_idempotent_retry(
         )
 
 
+@pytest.mark.parametrize("content", [b"same object bytes", b""], ids=["output", "empty"])
 def test_local_artifact_store_requires_manifest_hash_for_existing_retry(
     tmp_path: Path,
+    content: bytes,
 ) -> None:
     profile = _profile(tmp_path)
     adapter = LocalArtifactStoreAdapter(profile)
-    original = _write_request(profile, content=b"same object bytes")
+    original = _write_request(profile, content=content)
     adapter.write(original)
 
     with pytest.raises(

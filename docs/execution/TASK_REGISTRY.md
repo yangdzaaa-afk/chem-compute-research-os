@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0446 合法空产物接入共享归档
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0446 | 修复共享归档请求拒绝合法零字节产物；复用原本地与S3适配器、哈希/清单/权限/不可覆盖检查，为原始字节持久归档解除上游阻塞 | codex | completed | L2_capability_slice | readiness/TASK-0446.md；复用ARCHITECTURE_MAP/03/02/04/08/14/15/23、core/ops规则及ADR-0007/0018和原0443-0445证据；最近三个专项基线，空内容RED，核心准入/本地读回重启重试拒绝/内存S3保留版本和权限，受影响存储测试、静态与契约；共享请求接纳边界独立提交，不混新增归档操作或真实传输，无服务/安装/子agent，本地提交干净不推送；TEST-1048：199 passed，1真实服务项排除；7新增空产物检查；4文件Ruff/格式/内存编译和仓库契约通过；122基线/6失败RED保留；核心包354通过/2缺历史失败后中止不算全包通过，精确提交清洁收据外置，不晋升 |
+
 ## TASK-0445 按原终态清单有界读取产物字节
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

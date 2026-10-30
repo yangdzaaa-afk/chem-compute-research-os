@@ -1,5 +1,10 @@
 # OSS Reuse Ledger
 
+## OSS-0446 / TASK-0446 / 2026-10-30
+
+- 检索ArtifactStore/ObjectStoreWriteRequest content min_length zero byte、LocalArtifactStoreAdapter immutable retry empty content、S3ArtifactStoreAdapter Body ContentLength/checksum retained versions、Pydantic Field bytes required/hashlib sha256 empty。选择原共享请求和现本地/S3适配器，仅纠正请求准入；无新存储、包裹编码、框架、依赖、vendor或legacy。ASE/pymatgen不处理共享字节合同。
+- 官方本机stdlib hashlib源摘要/PSF许可和已装Pydantic/boto3/botocore版本及许可在外部TASK-0446/reuse-sources.json；复用现API，不复制外部代码/新增联网检索。7新检查覆盖实际空产物本地及内存S3回读/权限/不可变边界；未验证真实服务或科学生产。
+
 ## OSS-0445 / TASK-0445 / 2026-10-30
 
 - 检索原SshSlurmRunner.collect_artifacts/read_artifact_collection/RemoteCommandExecutor、ArtifactStore、RemoteFileUploader/OpenSshScpUploader及Python os O_NOFOLLOW/fstat/base64 validate/JSON object_pairs_hook、OpenSSH SCP/SFTP/rsync/Paramiko。选择原运维profile-bound执行器、权限journal、持久manifest和PSF标准库固定单文件协议；不建新runner/store/queue/必选core端口。

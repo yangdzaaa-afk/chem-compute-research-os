@@ -363,6 +363,51 @@ def test_s3_artifact_store_real_minio_retention_and_rollback() -> None:
         )
 
 
+def test_empty_s3_artifact_preserves_original_body_and_retained_versions() -> None:
+    profile = _profile()
+    digest = sha256(b"").hexdigest()
+    write_command = f"object.write:{PROFILE_ID}:{NAMESPACE_ID}:{digest}"
+    read_command = f"object.read:{PROFILE_ID}:{NAMESPACE_ID}:{digest}"
+    ticket = _ticket(allowed_commands=[write_command, read_command])
+    client = _InMemoryS3Client()
+    adapter = S3ArtifactStoreAdapter(
+        profile,
+        ticket=ticket,
+        operator="yangz / Codex",
+        purpose="empty retained artifact engineering fixture",
+        client_factory=lambda *_args: client,
+        secret_resolver=lambda _ref: "fixture-only",
+    )
+    payload = _write_request(profile, ticket).model_dump()
+    payload.update(content=b"", authorization_command=write_command)
+    request = ObjectStoreWriteRequest.model_validate(payload)
+    stored = adapter.write(request)
+
+    assert stored.status == ObjectStoreWriteStatus.STORED
+    assert stored.byte_size == 0
+    assert stored.content_sha256 == digest
+    assert stored.artifact_receipt.byte_size == 0
+    assert stored.retention_verified
+    assert stored.object_version_id and stored.manifest_version_id
+    loaded = adapter.read(
+        ObjectStoreReadRequest(
+            profile=profile,
+            namespace_policy=_namespace_policy(),
+            object_key=request.object_key,
+            expected_sha256=digest,
+            expected_manifest_sha256=stored.manifest_sha256,
+            object_version_id=stored.object_version_id,
+            manifest_version_id=stored.manifest_version_id,
+        )
+    )
+    assert loaded.content == b""
+    assert loaded.integrity_verified and loaded.retention_verified
+    assert loaded.object_version_id == stored.object_version_id
+    assert loaded.manifest_version_id == stored.manifest_version_id
+    assert loaded.artifact_receipt == stored.artifact_receipt
+    assert client.delete_calls == []
+
+
 def _profile(
     *,
     endpoint_url: str = "http://127.0.0.1:59026",
