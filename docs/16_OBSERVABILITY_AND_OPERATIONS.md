@@ -153,6 +153,45 @@ binding and existing hash/size/run/local-byte checks. Unbound POSCAR still
 requires `rendered_input`; outputs require `raw_output`. History is not
 relabelled. See the engine contract for this conditional compatibility boundary.
 
+### Exact artifact bytes from completed history / TASK-0445
+
+`SshSlurmRunner.read_artifact_bytes(request, filename=..., max_bytes=...)`
+selects one declared filename from the original saved terminal collection.
+The complete original handle/request/plan and saved submission/collection
+bindings are revalidated. Missing old history is an error, never a reason to
+invent a manifest, poll or recollect. The caller supplies a strict nonnegative
+integer byte ceiling; the selected size must fit it and the current ticket's
+storage budget. An empty original file may use a zero byte ceiling.
+
+The method requires current `run.collect` permission for the distinct command
+returned by `remote_artifact_bytes.artifact_bytes_command`. The existing
+manifest-only project lifecycle resolver does not grant that command. The same
+bound executor/profile/target/workdir and authorization journal are reused;
+no new runner or permission issuer is introduced. Original history is checked
+again after authorization and after reading. Refused and failed transport
+operations raise `SshSlurmArtifactReadError` with the current action receipt ref;
+invalid requests, history or byte responses raise `ValueError`.
+
+The fixed Python program receives filename, original size and SHA-256 as
+separate arguments. It reads a regular file through a no-follow, nonblocking
+descriptor, checks path/descriptor identity before and after the bounded read,
+and refuses size/hash changes. Its `chem.compute.remote-artifact-bytes.v1`
+JSON envelope contains exactly schema version, filename, hash, strict integer
+size and canonical base64. The caller bounds response length, rejects duplicate
+keys/non-finite values/identity drift and rechecks decoded bytes against the
+original hash and size. Filenames never become executable source.
+
+The returned `SshSlurmArtifactBytes` contains detached original artifact
+metadata, immutable bytes, the original complete collection-result digest and
+current authorization receipt ref. It does not change original roles, state,
+queue or history. This returns bytes in memory only; it does not write a local
+collection directory, persist an artifact, or enable an MCP transfer tool.
+Persistent payloads must use the existing authorized `ArtifactStore`, and later
+local materialization needs its own destination/no-overwrite recovery contract.
+The text transport and base64 require extra memory: logical payload bounds are
+not hard process-RAM or hostile-remote isolation. Source/fake-transport and local
+fixture-program tests do not qualify live OpenSSH, science or production.
+
 Local SQLite/fake-transport acceptance is candidate engineering evidence only.
 The selected store is trusted: hashes detect inconsistency, not issuer identity
 or a fully rewritten/rolled-back database. A remote acceptance lost before the

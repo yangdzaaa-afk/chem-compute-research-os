@@ -1,5 +1,12 @@
 # Test Evidence
 
+## TEST-1047 / TASK-0445 / 2026-10-30
+
+- 最终运维包非真实服务路径及2份直接恢复专项956 passed/0失败错误跳过（XML 102.717s），73新增；4文件Ruff/格式/内存编译及仓库契约通过。主环境经tools/run_focused_tests.py显式--python /Users/yangz/Python/environments/main-py312/bin/python、--pytest-target /Users/yangz/Python/validation/pytest-target、--no-install、-m "not integration and not real_compute"，两份真实PostgreSQL/Redis模块显式--ignore，3集成项排除不算通过。final-corrected-command.json保存精确选择器/环境，static.json保存静态；完整日志/XML及精确14文件提交核对：/Users/yangz/Python/validation/chem-development-20261029/TASK-0445/receipt.json。
+- baseline.xml 77通过；red.xml 2缺方法失败；first-green.xml 24通过。expanded.xml 150通过/11测试错误：两多块binary参数自动用例ID造成PYTEST_CURRENT_TEST环境过长，八拒绝gate状态及一个句柄字段断言错误；修正测试后expanded-corrected.xml 169通过。首final.xml 955通过，storage-unit-red.xml 1失败/72排除复现新reader的十进制换算不符原ops合同；统一1024**3后storage-unit-green.xml 73通过，最终以final-corrected.xml为准。原RED/测试错误及过大的原参数ID日志保留，未扩大生产权限。
+- 73新增覆盖原binary/空字节、重启仅读原历史不poll/重收清单、精确当前命令和旧manifest-only/过期/action/profile/plugin/target/storage拒绝；请求/句柄/计划/文件名/预算、历史在权限/传输期间漂移、超时/失败及原回执不变；20类严格响应及布尔/整数/浮点等值拒绝，重复脱离返回且库字节不变。固定程序实际读取非UTF8/NUL/空/多块合成文件与含Unicode/引号/shell文本的文件名；实际链接/目录/FIFO/尺寸/hash及路径变链接/替换/增长均拒绝。两case经runner与本地假传输执行原固定程序，回收实际字节；存储预算精确边界及差一字节拒绝验证原1024**3语义。
+- 无真实SSH/Slurm/远端传输或科学运行，不证明真实后端、持久原始bytes归档/本地落盘、发行者认证、硬内存隔离或科学生产晋升；本方法无MCP执行接线，后续ArtifactStore与本地物化为独立边界。
+
 ## TEST-1046 / TASK-0444 / 2026-10-30
 
 - 最终VASP包及4份直接源码工具专项789 passed/0失败错误跳过（XML 304.226s），27新增；3文件Ruff/格式/内存编译及仓库契约通过。主环境经tools/run_focused_tests.py显式--python /Users/yangz/Python/environments/main-py312/bin/python、--pytest-target /Users/yangz/Python/validation/pytest-target、--no-install和-m "not integration and not real_compute"。final-command.json保存完整包/四源码工具选择器/环境，static.json保存静态。日志/XML/cache/tmp/SQLite及精确13文件提交核对：/Users/yangz/Python/validation/chem-development-20261029/TASK-0444/receipt.json。

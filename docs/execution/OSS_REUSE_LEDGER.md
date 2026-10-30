@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+## OSS-0445 / TASK-0445 / 2026-10-30
+
+- 检索原SshSlurmRunner.collect_artifacts/read_artifact_collection/RemoteCommandExecutor、ArtifactStore、RemoteFileUploader/OpenSshScpUploader及Python os O_NOFOLLOW/fstat/base64 validate/JSON object_pairs_hook、OpenSSH SCP/SFTP/rsync/Paramiko。选择原运维profile-bound执行器、权限journal、持久manifest和PSF标准库固定单文件协议；不建新runner/store/queue/必选core端口。
+- 本机官方base64/json/stat源文件摘要及PSF许可、Pydantic2.13.4/MIT元数据在外部TASK-0445/reuse-sources.json。现SCP上传器服务于提交staging且先落临时文件，不能直接提供原manifest绑定的有界内存读取；新SFTP/Paramiko/rsync扩大依赖/runtime和generic传输面，ASE/pymatgen无新科学解析需要。本轮无新联网检索/依赖/锁/vendor/NOTICE或legacy读取，归属ops。
+- 复用原manifest程序的自有descriptor身份模式、原JSON重复键/非有限值校验及标准库base64/hash验证；不复制外部实现。73新增工程case，不证明真实远端/发行者/硬内存隔离/归档或科学生产。
+
 ## OSS-0444 / TASK-0444 / 2026-10-30
 
 - 检索VaspCollectedEnergySource.validate_manifest、VaspCollectedInputBinding.expected_files、ArtifactRole INPUT/RENDERED_INPUT、原固定收集计划/manifest恢复及published collection和bind/restore；选择原准备receipt/解析/hash/run/本地字节门，只有完整绑定接纳原input，不重标角色或复制转换器。

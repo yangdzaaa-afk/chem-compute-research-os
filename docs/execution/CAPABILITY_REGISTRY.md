@@ -1,5 +1,11 @@
 # Capability Registry
 
+## 从原完整清单读取实际字节 / TASK-0445
+
+- TEST-1047：最终运维包非真实服务路径及2份直接恢复专项956 passed/0失败错误跳过（XML 102.717s），73新增；4文件Ruff/格式/内存编译及仓库契约通过；77基线、缺入口及单位边界RED、169扩展/73新专项和精确14文件提交收据外置。保持候选工程验证（candidate / engineering_validation_only），不晋升。
+- 新可用边界是原持久完整清单+当前独立字节命令权限→原始内存binary，原artifact/role/来源摘要保持，前后原历史及远端/本地实际hash/size核对。原manifest-only项目权限仍不足，不自动发行或扩大权限。
+- 尚未把bytes写入原ArtifactStore或安全物化本地文件、未提供MCP下载接线/真实后端验收；下一项归档/恢复/本地物化须维持当前写入授权与无覆盖边界。未知接受/整库重写/共享运营/科学/生产及原全面审查继续，TASK-0373历史不补造，整体goal active。
+
 ## 原收集角色可进入准备输入与能量绑定 / TASK-0444
 
 - TEST-1046：最终VASP包及4份直接源码工具专项789 passed/0失败错误跳过（XML 304.226s），27新增；3文件Ruff/格式/内存编译及仓库契约通过；160基线、7失败RED与97聚焦，精确13文件提交清洁收据外置。保持候选工程验证（candidate / engineering_validation_only），不晋升。

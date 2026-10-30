@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0445 按原终态清单有界读取产物字节
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0445 | 原持久runner按首次终态清单和当前独立collect命令权限读取单文件原始字节，固定程序拒绝链接/非普通文件/漂移并核对原hash/size；保留原产物身份与历史，不写本地文件/存储 | codex | completed | L2_capability_slice | readiness/TASK-0445.md；03/04/08/14/15/16/17/23、ops规则与ADR-0007/0018，原0443恢复和现有manifest/OpenSSH/上传器比较；最近0442-0444专项，缺字节入口RED、假传输/外部SQLite/本地固定程序、当前权限/预算/来源/严格响应/重启/中断与原runner直接回归；ops非真实服务包验收、触及静态/契约；新远端读取命令边界独立，不混归档写入/工具执行权限，无真实运行/SSH/SLURM/远端/安装/子agent，本地提交干净不推送；TEST-1047：最终运维包非真实服务路径及2份直接恢复专项956 passed/0失败错误跳过（XML 102.717s），73新增；4文件Ruff/格式/内存编译及仓库契约通过；77基线/169扩展/73新增专项，缺方法及存储单位RED保留；3集成项/两真实服务模块排除，精确14文件提交清洁收据外置，仅工程候选不晋升 |
+
 ## TASK-0444 原收集输入角色接入准备输入绑定
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

@@ -1,5 +1,11 @@
 # Interface Registry
 
+## 原终态清单绑定的单文件字节读取 / TASK-0445
+
+- 原SshSlurmRunner新增read_artifact_bytes(request, *, filename, max_bytes)及ops导出的SshSlurmArtifactBytes/SshSlurmArtifactReadError。原RunnerPort必选端口及collection模型/schema不变。要求原持久成功终态清单及完整原请求/句柄/计划，严格caller字节上限；选择原产物，当前run.collect和独立字节命令/profile/target/存储预算门通过后读取，授权后及读后重验原历史。
+- 新固定协议chem.compute.remote-artifact-bytes.v1与artifact_bytes_command/parse_artifact_bytes：文件名/原hash/size分离argv，nofollow/普通文件/前后身份及原内容验证；严格有界JSON/canonical base64/重复键/非有限值/整数类型/原身份检查。当前manifest-only票据仍拒绝，无MCP接线或自动扩权。
+- 结果为内存binary bytes、脱离的原artifact、原完整collection结果摘要和当前授权回执ref；拒绝/传输失败异常保留当前ref，非法请求/来源/响应ValueError。不写本地文件/ArtifactStore/queue/原历史，不改role；后续归档/本地物化独立。逻辑字节预算不代表恶意远端或进程硬内存隔离，仅工程候选，无真实运行/科学生产晋升。
+
 ## 原收集输入角色进入准备输入绑定 / TASK-0444
 
 - 原VaspCollectedEnergySource仅在完整有效input_binding存在时接纳四个绑定输入的input或rendered_input；未绑定POSCAR仍仅rendered_input，OUTCAR/vasprun.xml/CONTCAR仍仅raw_output。所有原准备receipt/摘要、四个独立ID、hash/size/run/结构/方法/原子数及实际本地字节检查保持，不修改artifact bundle或accepted计划。

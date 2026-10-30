@@ -1,5 +1,30 @@
 # 14 Real Compute Authorization
 
+## Explicit current permission for collected byte reads / TASK-0445
+
+The optional ops `read_artifact_bytes` method uses the existing `run.collect`
+action with a distinct fixed command from `artifact_bytes_command(filename,
+expected_sha256=..., byte_size=...)`. The command binds the exact original
+filename/hash/size, while the accepted run binds profile/target/workdir. Current
+authorization must cover that command, target, plugin/profile, expiry, stop
+conditions and resource limits; the selected original size also must fit its
+storage cap. Reads use the original staging/lifecycle storage conversion
+(`max_storage_gb * 1024**3`),
+including the exact byte boundary; no different unit is introduced for reads.
+A saved collection receipt grants no present permission. Tickets restricted to
+the original manifest command remain insufficient, including
+those from the existing fixed-state project lifecycle resolver. No issuer,
+action enum, implicit ticket expansion or MCP transfer entrypoint is added.
+
+The method revalidates the saved submission/terminal collection before and
+after reading, returns verified memory bytes and the current action receipt ref,
+and writes no local file/store or queue. The caller owns trusted history read
+scope and must explicitly retain returned evidence if needed. Subsequent
+ArtifactStore writes and local materialization are separate operations with
+their existing/current authorization and path/overwrite rules. TASK-0445 tests
+only synthetic authority, fake transport and the fixed read-only program on
+local fixtures, with no real SSH/Slurm/remote or scientific qualification.
+
 ## Principle
 
 Real compute is allowed in this repository, including VASP, Gaussian, MD, ML training, SSH, SLURM, object-store writes, database migrations, and queue workers. Product runs and persistent shared-infrastructure mutations are not unmanaged: they must be authorized, budgeted, and logged. Bounded developer validation follows `ADR-0018` and uses a concise external validation receipt instead of a product authorization ticket.

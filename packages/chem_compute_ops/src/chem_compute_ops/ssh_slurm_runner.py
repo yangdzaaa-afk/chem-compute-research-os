@@ -55,6 +55,7 @@ from chem_compute_core.runner_dispatcher import (
 )
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from chem_compute_ops.remote_artifact_bytes import artifact_bytes_command, parse_artifact_bytes
 from chem_compute_ops.remote_artifact_manifest import (
     artifact_manifest_command,
     parse_artifact_manifest,
@@ -77,6 +78,24 @@ class RemoteCommandResult:
     stdout: str = ""
     stderr: str = ""
     timed_out: bool = False
+
+
+@dataclass(frozen=True)
+class SshSlurmArtifactBytes:
+    """Verified bytes in memory with original identity and current read authority."""
+
+    artifact: ArtifactReceipt
+    content: bytes
+    collection_result_sha256: str
+    authorization_receipt_ref: DomainRef
+
+
+class SshSlurmArtifactReadError(RuntimeError):
+    """A refused or failed byte read, retaining the current operation receipt."""
+
+    def __init__(self, message: str, *, authorization_receipt_ref: DomainRef) -> None:
+        super().__init__(message)
+        self.authorization_receipt_ref = authorization_receipt_ref
 
 
 class SshSlurmTransportProfile(BaseModel):
@@ -769,6 +788,87 @@ class SshSlurmRunner(RunnerPort):
         """
         stored = self._read_artifact_collection(request)
         return stored.result.model_copy(deep=True) if stored is not None else None
+
+    def read_artifact_bytes(
+        self, request: RunnerArtifactCollectionRequest, *, filename: str, max_bytes: int
+    ) -> SshSlurmArtifactBytes:
+        """Read one original completed artifact under explicit current authority.
+
+        Requires saved complete collection history and a current run.collect
+        ticket covering the distinct byte-read command. Manifest permission and
+        historical receipts alone grant no byte read. Returns memory only: no
+        files, ArtifactStore, queue or history are written. The logical payload
+        bound does not provide hard process-memory or remote-host isolation.
+        """
+        request = RunnerArtifactCollectionRequest.model_validate_json(request.model_dump_json())
+        validate_manifest_request([filename], max_bytes)
+        stored = self._read_artifact_collection(request)
+        if stored is None:
+            raise ValueError("artifact byte read requires saved completed collection history")
+        names = request.collection_package.expected_required_files
+        if filename not in names:
+            raise ValueError("artifact byte read file is absent from original collection")
+        artifact = stored.result.artifact_bundle.artifacts[names.index(filename)].model_copy(
+            deep=True
+        )
+        if artifact.byte_size > max_bytes:
+            raise ValueError("artifact byte read exceeds the caller byte budget")
+        original_sha256 = durable_state_payload_sha256(stored.result.model_dump(mode="json"))
+        command = artifact_bytes_command(
+            filename, expected_sha256=artifact.sha256, byte_size=artifact.byte_size
+        )
+        run = self._require_record(request.run_handle)
+        decision = self._authorization_decision(
+            authorization=request.authorization,
+            action="run.collect",
+            authoritative_refs=[run.handle.run_id, request.request_id, artifact.artifact_id],
+            command=command,
+            requested_profile_id=run.handle.runner_profile_id,
+            additional_blockers=(
+                ["artifact_byte_read_exceeds_storage_budget"]
+                if artifact.byte_size > request.authorization.max_storage_gb * 1024**3
+                else []
+            ),
+        )
+        if decision.failure is not None:
+            raise SshSlurmArtifactReadError(
+                decision.failure.message, authorization_receipt_ref=decision.receipt_ref
+            )
+
+        def revalidate() -> None:
+            current = self._read_artifact_collection(request)
+            if (
+                current is None
+                or durable_state_payload_sha256(current.result.model_dump(mode="json"))
+                != original_sha256
+            ):
+                raise ValueError("artifact byte read original collection changed")
+
+        revalidate()
+        result = self.executor.run(
+            target=self.target,
+            workdir=str(run.remote_workdir),
+            command=list(command),
+            timeout_seconds=self.command_timeout_seconds,
+        )
+        if result.timed_out or result.return_code != 0:
+            raise SshSlurmArtifactReadError(
+                _command_failure_message("SSH/Slurm artifact byte read", result),
+                authorization_receipt_ref=decision.receipt_ref,
+            )
+        content = parse_artifact_bytes(
+            result.stdout,
+            filename=filename,
+            expected_sha256=artifact.sha256,
+            byte_size=artifact.byte_size,
+        )
+        revalidate()
+        return SshSlurmArtifactBytes(
+            artifact=artifact,
+            content=content,
+            collection_result_sha256=original_sha256,
+            authorization_receipt_ref=decision.receipt_ref,
+        )
 
     def _collection_key(self, request: RunnerArtifactCollectionRequest) -> DurableStateKey:
         return DurableStateKey(

@@ -1,5 +1,12 @@
 # Task Log
 
+## TASK-0445 / 按原终态清单有界读取产物字节 / 2026-10-30
+
+- 原持久runner按完整原请求/句柄/计划和首次终态manifest选择单文件，当前run.collect及独立字节命令权限/原profile/target和caller/storage预算通过后读取；权限后和读后重验原历史。固定只读程序nofollow/普通文件/前后path与descriptor身份、实际大小和原hash核对，严格有界JSON/canonical base64响应本地再验。返回内存binary、脱离原artifact、原collection结果摘要及当前授权ref，不改原角色/queue/持久历史；原manifest-only权限仍拒绝。
+- TEST-1047：最终运维包非真实服务路径及2份直接恢复专项956 passed/0失败错误跳过（XML 102.717s），73新增；4文件Ruff/格式/内存编译及仓库契约通过；最近0442-0444基线77通过，缺方法RED 2失败，初24通过。扩展161项为150通过/11测试错误：2大字节参数自动ID进入PYTEST_CURRENT_TEST导致本机exec参数超限，8状态断言应为fail，1句柄字段应为external_id；显式短ID/原合同修正后169通过。首final.xml 955通过，另新增存储单位边界RED 1失败，按原ops提交/项目生命周期1024**3统一后新专项73通过，再完成最终验收。初Ruff导入/all排序及fixture默认表达式提示已修。
+- OSS-0445复用原profile-bound RemoteCommandExecutor/当前授权journal/持久提交与collection和PSF标准库；比较现SCP提交上传器、ArtifactStore及SFTP/Paramiko/rsync，未新增传输框架/依赖/必选core端口。官方本机stdlib源摘要/许可及Pydantic元数据见reuse-sources.json，无新联网检索/vendor/legacy。docs/14/16及接口登记明确新命令和内存返回边界。
+- 精确14文件提交/清洁收据：/Users/yangz/Python/validation/chem-development-20261029/TASK-0445/receipt.json；命令/log/XML/cache/tmp/合成文件与SQLite全部外置。仅假executor及本地固定程序读取合成字节，无真实runner/SSH/SLURM/计算/训练/服务/远端读写、安装/MCP同步/全局/hooks/子agent/用户数据/根.chem-compute或推送。仅工程候选，不认证首次未见历史/发行者，不保证跨系统原子性或恶意远端硬内存隔离。下一项须接原ArtifactStore授权归档/只读恢复和本地无覆盖物化，再接工具/标签；整体目标、真实暂存下载、未知接受/共享运营/科学生产及原全面审查继续，TASK-0373历史不补造。
+
 ## TASK-0444 / 原收集输入角色接入准备输入绑定 / 2026-10-30
 
 - 修复0443真实复现的收集清单→能量来源断点：四个输入仅在完整有效准备输入绑定下接纳原input或rendered_input，原receipt/四ID/hash/size/run/结构/方法/原子数及实际本地字节门保持；未绑定POSCAR和所有输出仍按原角色拒绝。原接受计划/历史bundle不改写，角色仍进入review摘要。复用原published collection、bind/restore和reaction label，不增加转换器/存储或科学默认。
