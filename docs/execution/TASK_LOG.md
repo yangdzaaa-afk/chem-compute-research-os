@@ -1,5 +1,11 @@
 # Task Log
 
+## TASK-0461 / 候选预测模型与特征内容摘要贯通可恢复溯源 / 2026-10-30
+
+- 复核发现：带候选绑定的新溯源虽然已保存模型工件和特征配方引用，但模型/特征内容摘要未在状态计划恢复边界复核；替换顶层模型引用并重算外层摘要即可继续生成候选状态计划。现在候选绑定携带两类 SHA-256，ML 溯源、campaign 队列、完成反馈、收集反馈、标签更新、下一轮规划和状态计划恢复均要求带绑定的新结构与嵌套绑定引用/摘要一致；无绑定历史结构继续兼容。
+- OSS-0461：复用现有 Pydantic 溯源模型、campaign 结构合同和 `durable_state_payload_sha256`；不引入 MLflow、DVC、AiiDA、JSON Schema、新存储或签名依赖，无 legacy/vendor 或科学默认变化。
+- TEST-1063：最近三个任务专项 36 passed；状态计划恢复专项 49 passed；完整训练/评估→候选→队列→收集反馈→标签更新→下一轮链 444 passed，失败/错误/跳过均为 0；触及文件 Ruff、format、外部编译、仓库契约和 diff check 通过。仅合成 CSV、内存对象、外部临时 SQLite/pytest 目录；无真实 DFT、训练、runner、SSH/SLURM、远端写入、MCP 同步、全局配置、hooks、用户数据或根 `.chem-compute/`；能力仍为 candidate/engineering_validation_only，整体 goal active。
+
 ## TASK-0460 / 候选预测绑定降级的反馈拒绝 / 2026-10-30
 
 - 复核发现：已导入候选的队列溯源删除整个 `candidate_prediction_binding`、把候选编号改成反应边编号并重算外层摘要后，完成反馈仍可走无绑定历史回退，造成显式 reaction/structure 身份约束丢失。新增 `candidate_prediction_binding_required=true` 标记；该标记与绑定必须同时存在，且模型恢复、提案、队列入队和完成反馈统一 fail-closed。无标记的历史无绑定结构保持兼容。

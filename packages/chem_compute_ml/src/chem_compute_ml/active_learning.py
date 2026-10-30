@@ -128,9 +128,15 @@ class MlPredictionProvenance(BaseModel):
     dataset_validation_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     evaluation_receipt_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     feature_recipe_ref: str = Field(min_length=1)
+    feature_recipe_sha256: str | None = Field(
+        default=None, pattern=r"^[0-9a-f]{64}$", exclude_if=lambda value: value is None
+    )
     split_strategy_ref: str = Field(min_length=1)
     group_columns: tuple[str, ...] = ()
     model_artifact_ref: str = Field(min_length=1)
+    model_artifact_sha256: str | None = Field(
+        default=None, pattern=r"^[0-9a-f]{64}$", exclude_if=lambda value: value is None
+    )
     model_family: str = Field(min_length=1)
     model_output_contract_ref: str = Field(min_length=1)
     training_profile_ref: str = Field(min_length=1)
@@ -165,6 +171,17 @@ class MlPredictionProvenance(BaseModel):
             binding.evaluation_receipt_sha256
         ):
             raise ValueError("prediction provenance evaluation receipt binding mismatch")
+        if self.candidate_prediction_binding_required is True:
+            if self.feature_recipe_sha256 is None or self.model_artifact_sha256 is None:
+                raise ValueError("prediction provenance requires model and feature digests")
+            if (
+                binding is None
+                or self.feature_recipe_ref != binding.feature_recipe_ref
+                or self.feature_recipe_sha256 != binding.feature_recipe_sha256
+                or self.model_artifact_ref != binding.model_artifact_ref
+                or self.model_artifact_sha256 != binding.model_artifact_sha256
+            ):
+                raise ValueError("prediction provenance model or feature binding mismatch")
         return self
 
 
@@ -636,9 +653,14 @@ def _campaign_task_proposals(
         selection_score = float(item[criterion.score_field])
         candidate_provenance = provenance
         if request.candidate_predictions is not None:
+            evaluation_request = request.candidate_predictions.request.evaluation_receipt.request
             candidate_provenance = MlPredictionProvenance.model_validate(
                 {
                     **provenance.model_dump(),
+                    "feature_recipe_sha256": durable_state_payload_sha256(
+                        evaluation_request.dataset_snapshot.feature_recipe.model_dump(mode="json")
+                    ),
+                    "model_artifact_sha256": evaluation_request.model_artifact.sha256,
                     "source_refs": tuple(
                         sorted(
                             set(

@@ -266,6 +266,7 @@ def test_resource_budgets(tmp_path, field):
 
 def test_ranking_consumes_file_rows_and_cannot_substitute_scores(tmp_path):
     request, _, daily = candidate_case(tmp_path)
+    receipt = import_candidates(request)
     payload, _ = ranking_request(request, daily)
     ranking = ml.MlActiveLearningBridgeRequest.model_validate_json(json.dumps(payload))
     bridge = ml.build_ml_active_learning_bridge(ranking)
@@ -273,6 +274,23 @@ def test_ranking_consumes_file_rows_and_cannot_substitute_scores(tmp_path):
     binding = bridge.campaign_task_proposals[0].prediction_provenance.candidate_prediction_binding
     assert binding.candidate.candidate_ref == "candidate.A"
     assert binding.candidate.identity_refs["structure_ref"] == "structure.A"
+    assert (
+        binding.feature_recipe_ref
+        == receipt.request.evaluation_receipt.request.dataset_snapshot.feature_recipe.recipe_id
+    )
+    assert binding.feature_recipe_sha256 == HELPERS["_sha"](
+        receipt.request.evaluation_receipt.request.dataset_snapshot.feature_recipe.model_dump(
+            mode="json"
+        )
+    )
+    assert (
+        binding.model_artifact_ref
+        == receipt.request.evaluation_receipt.request.model_artifact.artifact_id
+    )
+    assert (
+        binding.model_artifact_sha256
+        == receipt.request.evaluation_receipt.request.model_artifact.sha256
+    )
     payload["benchmark_payload"]["candidate_scores"][0]["score"] = 0
     with pytest.raises(ValueError):
         ml.MlActiveLearningBridgeRequest.model_validate_json(json.dumps(payload))
@@ -526,6 +544,69 @@ def test_queue_rejects_evaluation_receipt_binding_drift_after_provenance_rehash(
             campaign_id="campaign.fixture",
             graph_id="graph.fixture",
             queue_consumer=queue,
+            authorization_ref=DomainRef(ref_type="authorization", ref_id="auth.fixture"),
+            decision_package_ref=DomainRef(ref_type="research_decision", ref_id="decision.fixture"),
+            engine_family="vasp",
+            runner_profile_ref="runner.fixture",
+        )
+
+
+def test_queue_rejects_model_reference_drift_after_provenance_rehash(tmp_path):
+    from chem_compute_core.durable_state import durable_state_payload_sha256
+
+    from chem_compute_campaign import bind_ml_campaign_proposal_to_queue
+    from chem_compute_core import DomainRef, InMemoryQueueConsumer
+
+    request, _, daily = candidate_case(tmp_path)
+    payload, _ = ranking_request(request, daily)
+    bridge = ml.build_ml_active_learning_bridge(
+        ml.MlActiveLearningBridgeRequest.model_validate_json(json.dumps(payload))
+    )
+    proposal = bridge.campaign_task_proposals[0].model_dump(mode="json")
+    lineage = proposal["prediction_provenance"]
+    lineage["model_artifact_ref"] = "artifact.forged.model"
+    proposal["prediction_provenance_sha256"] = durable_state_payload_sha256(lineage)
+
+    with pytest.raises(ValueError, match="model"):
+        bind_ml_campaign_proposal_to_queue(
+            proposal=proposal,
+            campaign_id="campaign.fixture",
+            graph_id="graph.fixture",
+            queue_consumer=InMemoryQueueConsumer(),
+            authorization_ref=DomainRef(ref_type="authorization", ref_id="auth.fixture"),
+            decision_package_ref=DomainRef(ref_type="research_decision", ref_id="decision.fixture"),
+            engine_family="vasp",
+            runner_profile_ref="runner.fixture",
+        )
+
+
+@pytest.mark.parametrize("location", ["provenance", "binding"])
+@pytest.mark.parametrize("field", ["feature_recipe_sha256", "model_artifact_sha256"])
+def test_queue_rejects_model_or_feature_digest_drift_after_provenance_rehash(
+    tmp_path, location, field
+):
+    from chem_compute_core.durable_state import durable_state_payload_sha256
+
+    from chem_compute_campaign import bind_ml_campaign_proposal_to_queue
+    from chem_compute_core import DomainRef, InMemoryQueueConsumer
+
+    request, _, daily = candidate_case(tmp_path)
+    payload, _ = ranking_request(request, daily)
+    bridge = ml.build_ml_active_learning_bridge(
+        ml.MlActiveLearningBridgeRequest.model_validate_json(json.dumps(payload))
+    )
+    proposal = bridge.campaign_task_proposals[0].model_dump(mode="json")
+    lineage = proposal["prediction_provenance"]
+    target = lineage if location == "provenance" else lineage["candidate_prediction_binding"]
+    target[field] = "f" * 64
+    proposal["prediction_provenance_sha256"] = durable_state_payload_sha256(lineage)
+
+    with pytest.raises(ValueError, match=r"model|feature"):
+        bind_ml_campaign_proposal_to_queue(
+            proposal=proposal,
+            campaign_id="campaign.fixture",
+            graph_id="graph.fixture",
+            queue_consumer=InMemoryQueueConsumer(),
             authorization_ref=DomainRef(ref_type="authorization", ref_id="auth.fixture"),
             decision_package_ref=DomainRef(ref_type="research_decision", ref_id="decision.fixture"),
             engine_family="vasp",

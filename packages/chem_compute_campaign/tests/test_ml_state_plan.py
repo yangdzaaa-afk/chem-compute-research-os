@@ -21,9 +21,41 @@ def case():
         "structure_columns": ["initial", "final"],
     }
     lineage = {
+        "contract_version": "chem_compute_ml.prediction_provenance.v1",
+        "dataset_ref": "dataset.fixture",
+        "dataset_content_hash": "3" * 64,
+        "dataset_validation_sha256": "4" * 64,
+        "evaluation_receipt_sha256": "5" * 64,
+        "feature_recipe_ref": "recipe.fixture",
+        "feature_recipe_sha256": "6" * 64,
+        "split_strategy_ref": "split.fixture",
+        "group_columns": ["structure_group", "reaction_group"],
+        "model_artifact_ref": "artifact.fixture.model",
+        "model_artifact_sha256": "7" * 64,
+        "model_family": "fixture-model",
+        "model_output_contract_ref": "model.output.fixture",
+        "training_profile_ref": "training.profile.fixture",
+        "training_preview_ref": "training.preview.fixture",
+        "training_determinism_key": "8" * 64,
+        "training_evidence_ref": "evidence.training.fixture",
+        "benchmark_id": "benchmark.fixture",
+        "benchmark_payload_sha256": "9" * 64,
+        "candidate_pool_ref": "pool.fixture",
+        "source_refs": ["source.fixture"],
+        "candidate_prediction_binding_required": True,
         "candidate_prediction_binding": {
             "contract_version": "chem_compute_ml.candidate_prediction_binding.v1",
             "receipt_sha256": "1" * 64,
+            "prediction_artifact_ref": "artifact.fixture.prediction",
+            "prediction_sha256": "a" * 64,
+            "evaluation_receipt_sha256": "5" * 64,
+            "feature_recipe_ref": "recipe.fixture",
+            "feature_recipe_sha256": "6" * 64,
+            "model_artifact_ref": "artifact.fixture.model",
+            "model_artifact_sha256": "7" * 64,
+            "inference_run_id": "inference.fixture",
+            "inference_profile_ref": "inference.profile.fixture",
+            "uncertainty_profile_ref": "uncertainty.profile.fixture",
             "label_identity_spec": roles,
             "candidate": {
                 "candidate_ref": "candidate.fixture",
@@ -130,6 +162,23 @@ def test_order_independent_json_round_trip(case):
     case["state_assignments"] = dict(reversed(list(case["state_assignments"].items())))
     second = compile_ml_candidate_state_plan(**case).model_dump(mode="json")
     assert first == second
+
+
+def test_model_binding_drift_is_rejected_during_state_plan_recovery(case):
+    mutated = copy.deepcopy(case)
+    parent_payload = mutated["parent_task"].spec.task_payload
+    lineage = parent_payload["prediction_provenance"]
+    lineage["model_artifact_ref"] = "artifact.forged.model"
+    mutated["parent_task"] = mutated["parent_task"].model_copy(deep=True)
+    mutated["parent_task"].spec.task_payload["prediction_provenance"] = lineage
+    mutated["parent_task"].spec.task_payload["prediction_provenance_sha256"] = sha(lineage)
+    mutated["preparation"] = copy.deepcopy(mutated["preparation"])
+    mutated["preparation"]["prediction_provenance"] = lineage
+    mutated["preparation"]["task_sha256"] = sha(mutated["parent_task"].model_dump(mode="json"))
+    mutated["preparation_validator"] = lambda _: copy.deepcopy(mutated["preparation"])
+
+    with pytest.raises(ValueError, match="model or feature binding mismatch"):
+        compile_ml_candidate_state_plan(**mutated)
 
 
 def test_decimal_storage_caps_do_not_reject_an_exact_budget(case):

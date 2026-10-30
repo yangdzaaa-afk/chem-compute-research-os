@@ -1,5 +1,12 @@
 # Test Evidence
 
+## TEST-1063 / TASK-0461 / 2026-10-30
+
+- 最近三个任务专项：`tools/run_focused_tests.py --python /Users/yangz/Python/environments/main-py312/bin/python --pytest-target /Users/yangz/Python/validation/chem-development-20261030/TASK-0461/pytest-target --no-install packages/chem_compute_vasp/tests/test_electrochemical_labels.py packages/chem_compute_ml/tests/test_dataset_freeze.py packages/chem_compute_campaign/tests/test_ml_proposal_queue_binding.py -q -p no:cacheprovider --basetemp /Users/yangz/Python/validation/chem-development-20261030/TASK-0461/recent-basetemp`：**36 passed**。
+- 状态计划恢复专项：`packages/chem_compute_campaign/tests/test_ml_state_plan.py`：**49 passed**，覆盖带绑定模型引用漂移在状态计划恢复边界拒绝及历史无绑定结构兼容。
+- 完整链条：`test_training_manifest.py`、`test_prediction_evaluation.py`、`test_candidate_predictions.py`、`test_ml_candidate_feedback_mcp.py`、`test_ml_collected_feedback_mcp.py`、`test_ml_round_preparation_mcp.py`、`test_materialized_collection_feedback_mcp.py`、`test_materialized_state_collection_mcp.py`、`test_ml_label_update_mcp.py`：**444 passed**，失败/错误/跳过均为 0。使用本机 `main-py312`、`tools/run_focused_tests.py`、仓库外 `--pytest-target`、`--no-install`；完整命令和临时目录位于 `/Users/yangz/Python/validation/chem-development-20261030/TASK-0461/`。
+- 触及 Python 文件 Ruff check、Ruff format check、外部 `PYTHONPYCACHEPREFIX` compile、`tools/verify_repo_contracts.py` 和 `git diff --check` 通过。验证只使用当前源码、合成 CSV、内存对象和外部临时本地存储；无真实 DFT、训练、runner、SSH/SLURM、远端写入、MCP 安装/同步、全局配置、hooks、用户数据或根 `.chem-compute/`，不作科学资格、模型校准或生产晋升结论。
+
 ## TEST-1062 / TASK-0460 / 2026-10-30
 
 - 最近三个任务专项：`tools/run_focused_tests.py --python /Users/yangz/Python/environments/main-py312/bin/python --pytest-target /Users/yangz/Python/validation/chem-development-20261030/TASK-0460/pytest-target --no-install packages/chem_compute_vasp/tests/test_electrochemical_labels.py packages/chem_compute_ml/tests/test_dataset_freeze.py packages/chem_compute_campaign/tests/test_ml_proposal_queue_binding.py -q -p no:cacheprovider`：**36 passed**。

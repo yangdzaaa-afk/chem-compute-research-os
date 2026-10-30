@@ -354,6 +354,39 @@ def _validate_ml_prediction_provenance(payload: Mapping[str, Any]) -> None:
         or evaluation_receipt_sha256 != binding.get("evaluation_receipt_sha256")
     ):
         raise ValueError("ML prediction provenance evaluation receipt binding mismatch")
+    if binding_required is True:
+        binding_hashes = (
+            "feature_recipe_sha256",
+            "model_artifact_sha256",
+        )
+        if any(
+            not isinstance(payload.get(name), str)
+            or re.fullmatch(r"[0-9a-f]{64}", payload[name]) is None
+            for name in binding_hashes
+        ):
+            raise ValueError("ML prediction provenance model or feature digest missing")
+        if not isinstance(binding, Mapping):
+            raise ValueError("ML prediction provenance candidate binding required")
+        binding_references = (
+            "feature_recipe_ref",
+            "model_artifact_ref",
+        )
+        if any(
+            not isinstance(binding.get(name), str) or not binding[name].strip()
+            for name in binding_references
+        ):
+            raise ValueError("ML candidate prediction binding references missing")
+        if any(
+            not isinstance(binding.get(name), str)
+            or re.fullmatch(r"[0-9a-f]{64}", binding[name]) is None
+            for name in binding_hashes
+        ):
+            raise ValueError("ML candidate prediction binding digest invalid")
+        if any(
+            payload.get(name) != binding.get(name)
+            for name in (*binding_references, *binding_hashes)
+        ):
+            raise ValueError("ML prediction provenance model or feature binding mismatch")
     for name in ("source_refs", "group_columns"):
         values = payload.get(name)
         if not isinstance(values, (list, tuple)) or any(

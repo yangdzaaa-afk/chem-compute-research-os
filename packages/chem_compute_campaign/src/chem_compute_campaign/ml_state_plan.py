@@ -15,6 +15,9 @@ from typing import Any, Literal
 from chem_compute_core.durable_state import durable_state_payload_sha256 as sha
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from chem_compute_campaign.campaign_queue_orchestrator import (
+    _validate_ml_prediction_provenance,
+)
 from chem_compute_campaign.ml_feedback import _match_candidate_label_identity
 from chem_compute_core import QueueTaskRecord, QueueTaskSpec, QueueTaskState
 
@@ -146,6 +149,13 @@ def compile_ml_candidate_state_plan(
         )
     ):
         raise ValueError("state preparation inputs or candidate provenance mismatch")
+    # New imported candidate bindings carry model and feature content digests.
+    # Revalidate that nested binding before compiling child state tasks; merely
+    # recomputing the outer preparation hash must not make a substituted model
+    # or feature recipe self-consistent. Historical provenance without the
+    # explicit marker remains on the compatibility path.
+    if lineage.get("candidate_prediction_binding_required") is True:
+        _validate_ml_prediction_provenance(lineage)
     match = _match_candidate_label_identity(
         payload,
         lineage,

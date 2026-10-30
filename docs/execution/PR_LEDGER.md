@@ -1,5 +1,11 @@
 # PR Ledger
 
+## INIT-0552 / TASK-0461 / 2026-10-30
+
+| Change | Validation | Reuse / compatibility | Remaining boundary |
+|---|---|---|---|
+| 候选预测绑定新增模型工件与特征配方内容摘要；ML 溯源、队列、完成/收集反馈、标签更新、下一轮规划和 VASP 状态计划恢复在带绑定结构中统一校验顶层与嵌套引用/摘要，阻止仅重算外层哈希后的模型替换；无绑定历史结构继续兼容 | TEST-1063：最近三个任务 36 passed；状态计划 49 passed；完整训练/评估→候选→收集→标签更新→下一轮链 444 passed；触及文件 Ruff、format、外部编译、仓库契约和 diff check 通过 | OSS-0461 复用现有 Pydantic/结构化 campaign 校验/哈希合同；无新依赖、legacy、vendor 或科学默认变化 | 仅当前源码、合成 fixture、临时 SQLite 工程验证；不证明真实 DFT/训练/runner/远端、外部发行者认证、模型校准、科学资格、claim release 或生产晋升；不推送 |
+
 ## INIT-0551 / TASK-0460 / 2026-10-30
 
 | Change | Validation | Reuse / compatibility | Remaining boundary |

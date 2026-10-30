@@ -1,5 +1,13 @@
 # OSS Reuse Ledger
 
+## OSS-0461 / TASK-0461 / 2026-10-30
+
+- 功能：让候选预测的模型工件与特征配方内容摘要贯通 ML 溯源、campaign 队列、完成/收集反馈、标签更新、下一轮规划和状态计划恢复，拒绝替换引用后仅重算外层摘要的自洽伪造。
+- 检索并复核：`Pydantic nested provenance consistency`、`JSON Schema cross-field equality`、`MLflow model feature lineage`、`DVC model dataset provenance`、`AiiDA provenance graph`，以及当前 `MlPredictionProvenance`、`MlCandidatePredictionBinding`、campaign 队列/反馈/状态计划源码。
+- 选择：复用现有 Pydantic `model_validator`、campaign 结构合同和 `durable_state_payload_sha256`；JSON Schema 不能表达本项目顶层/嵌套摘要相等与历史兼容语义，MLflow/DVC/AiiDA 会重复现有快照/队列/回执边界；不复制代码、不引入依赖、vendor 或 legacy 实现。
+- 测试：合成替换模型引用或模型/特征摘要并重算外层哈希的 RED/GREEN；候选恢复、排序、队列、状态计划、完成/收集反馈、标签更新、下一轮规划和无绑定历史兼容回归。
+- 剩余风险：门禁只保证项目内部声明的一致性，不认证外部模型/特征文件发行者，不替代真实训练、推理、校准、科学资格、claim release 或生产晋升。
+
 ## OSS-0460 / TASK-0460 / 2026-10-30
 
 - 功能：防止新导入候选的显式身份绑定在队列恢复或完成反馈前被整体删除后，降级到无绑定历史候选 ID 回退。

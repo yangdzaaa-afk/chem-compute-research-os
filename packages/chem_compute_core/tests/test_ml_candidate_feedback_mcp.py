@@ -256,6 +256,7 @@ def test_independent_candidate_from_files_to_completed_feedback(
         "provenance_hash",
         "lineage",
         "fallback_collision",
+        "model_binding",
         "incomplete",
         "no_run",
         "evidence",
@@ -351,6 +352,8 @@ def test_candidate_feedback_rejects_identity_and_source_drift(
         elif failure == "fallback_collision":
             binding.pop("label_identity_spec")
             payload["candidate_ref"] = candidate["candidate_ref"] = "edge.next"
+        elif failure == "model_binding":
+            lineage["model_artifact_ref"] = "artifact.forged.model"
         elif failure == "incomplete":
             record.update(state="running", completed_at=None)
         elif failure == "no_run":

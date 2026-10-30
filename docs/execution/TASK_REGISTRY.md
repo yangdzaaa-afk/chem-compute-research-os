@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0461 候选预测模型与特征内容摘要贯通可恢复溯源
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0461 | 为带候选预测绑定的新溯源保存模型工件与特征配方内容摘要，并在模型恢复、队列入队、完成反馈和下一轮规划边界要求与嵌套绑定一致；保留无绑定历史结构兼容 | codex | completed | L2_capability_slice | readiness/TASK-0461.md；替换已导入候选 provenance 的模型引用/内容摘要并重算外层哈希的 RED/GREEN；候选恢复、排序、队列、收集反馈、标签更新、下一轮规划和状态计划恢复专项；最近三任务 36 passed、触及完整链 444 passed、状态计划 49 passed；Ruff/format/compile、仓库契约和 diff check；无真实训练/计算/runner/远端写入/晋升，提交后工作区清洁 |
+
 ## TASK-0460 候选预测绑定降级的反馈拒绝
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

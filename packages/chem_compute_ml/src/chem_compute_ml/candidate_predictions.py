@@ -247,6 +247,10 @@ class MlCandidatePredictionBinding(_EvaluationModel):
     prediction_artifact_ref: str
     prediction_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     evaluation_receipt_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    feature_recipe_ref: str = Field(min_length=1)
+    feature_recipe_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    model_artifact_ref: str = Field(min_length=1)
+    model_artifact_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     inference_run_id: str
     inference_profile_ref: str
     uncertainty_profile_ref: str
@@ -506,6 +510,14 @@ def _candidate_binding(
         prediction_artifact_ref=request.prediction_artifact.artifact_id,
         prediction_sha256=request.prediction_artifact.sha256,
         evaluation_receipt_sha256=request.evaluation_receipt.receipt_sha256,
+        feature_recipe_ref=request.evaluation_receipt.request.dataset_snapshot.feature_recipe.recipe_id,
+        feature_recipe_sha256=_stable_hash(
+            request.evaluation_receipt.request.dataset_snapshot.feature_recipe.model_dump(
+                mode="json"
+            )
+        ),
+        model_artifact_ref=request.evaluation_receipt.request.model_artifact.artifact_id,
+        model_artifact_sha256=request.evaluation_receipt.request.model_artifact.sha256,
         inference_run_id=request.inference_run_id,
         inference_profile_ref=request.inference_profile_ref,
         uncertainty_profile_ref=request.uncertainty_profile_ref,
