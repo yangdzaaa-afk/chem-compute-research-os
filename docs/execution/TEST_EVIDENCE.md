@@ -1,5 +1,12 @@
 # Test Evidence
 
+## TEST-1044 / TASK-0442 / 2026-10-30
+
+- 最终运维包非真实服务路径及3份直接恢复专项939 passed/0失败错误跳过（XML 21.923s），30新增；2文件静态/格式/内存编译及仓库契约通过。经tools/run_focused_tests.py显式使用/Users/yangz/Python/environments/main-py312/bin/python、--pytest-target /Users/yangz/Python/validation/pytest-target、--no-install、-m "not integration and not real_compute"，并--ignore两份test_task_0173_postgresql_campaign_ledger_real.py/test_task_0175_redis_fenced_lease_real.py。final-command.json保存精确命令/环境，static.json保存静态；外部证据与精确提交清洁核对见/Users/yangz/Python/validation/chem-development-20261029/TASK-0442/receipt.json。3集成项被排除，不作为通过证据。
+- baseline.xml为最近三任务238通过；red.xml为28项中的27失败/1通过，无setup错误。focused.xml为126通过/1错误文案断言失败，保留兼容片段后focused-green.xml 127通过；pending-green.xml补2项通过。首包级acceptance.xml 937通过，最终final.xml 939通过。初Ruff正则raw string提示已修复，保留真实中间失败。
+- 30新增覆盖原/已恢复实例的完整输入来源与首次接受漂移、四生命周期零传输拒绝、pending/accepted记录消失不重提、原意图接受/不可回退或替换、两阶段错误写确认/独立读回/回调修改输入、转换前false与0区分、拒绝后可读取原记录、键序/调用方新时间例外/当前终态缓存。原运维包、上层adapter重启及共享dispatcher恢复直接回归通过。
+- 当前源码/合成fixture/假执行器及仓库外SQLite；未触真实服务/远端或科学运行，不证明真实backend、独立身份、共享持久运营、科学资格、生产晋升或整体目标完成。
+
 ## TEST-1043 / TASK-0441 / 2026-10-30
 
 - 最终编排包非真实服务测试及8份队列/恢复直接专项1661 passed/0失败错误跳过（XML 171.693s），108新增；3文件静态/格式/内存编译及仓库契约通过。主环境/Users/yangz/Python/environments/main-py312/bin/python经tools/run_focused_tests.py，显式--python、仓库外--pytest-target /Users/yangz/Python/validation/pytest-target、--no-install和-m "not integration and not real_compute"；acceptance-command.json记录完整选择器和环境，static.json记录静态。完整日志/XML/cache/tmp/合成SQLite及精确11文件提交清洁核对见/Users/yangz/Python/validation/chem-development-20261029/TASK-0441/receipt.json。

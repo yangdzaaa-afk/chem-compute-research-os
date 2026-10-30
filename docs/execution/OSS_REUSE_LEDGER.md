@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+## OSS-0442 / TASK-0442 / 2026-10-30
+
+- 检索SshSlurmRunner _read_submission/_write_submission/_restore_submission、原runner observed pending/accepted恢复、core durable_state_payload_sha256/DurableStateStorePort及原adapter已观察上下文；选择原core规范JSON摘要、原持久端口/SQLite与原runner算法，在原类中保留已观察记录，不新造runner/store/hash标准。
+- TASK-0442/reuse-sources.json复核已保存官方CPython JSONEncoder类源码摘要（PSF）、已装Pydantic2.13.4/MIT及既有官方SQLite证据。本轮无新联网检索；jobflow/AiiDA/Nextflow不能替代本项目原接受身份与当前逐操作权限，ASE/pymatgen无新增科学算法。legacy未读，无新依赖/锁/vendor/NOTICE，归属ops。
+- 只保护已观察完整来源和一次写确认/读回，不改变Pydantic转换/原schema/摘要算法或授权；不是首次未见记录认证、整库回滚防护或跨系统事务，工程候选不晋升。
+
 ## OSS-0441 / TASK-0441 / 2026-10-30
 
 - 检索_require_recovery_claim_match/bind_recovered_dispatch/_mark_dispatched、_recover_dispatch_claim/recover_dispatch/reconcile_dispatch/readback及QueueTaskAuthorizationBinding.verify_source，选择原core规范JSON摘要/Pydantic、queue锁/SQLite事务和原campaign恢复算法；参数使用既有深拷贝，无平行runner/queue/store或新摘要标准。

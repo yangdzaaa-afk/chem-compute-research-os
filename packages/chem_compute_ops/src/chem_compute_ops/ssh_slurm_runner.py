@@ -4,6 +4,7 @@ import fnmatch
 import re
 import shlex
 import subprocess
+from copy import deepcopy
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import PurePosixPath
@@ -46,6 +47,7 @@ from chem_compute_core.durable_state import (
     DurableStateWriteReceipt,
     DurableStateWriteRequest,
     DurableStateWriteStatus,
+    durable_state_payload_sha256,
 )
 from chem_compute_core.runner_dispatcher import validate_runner_submit_result
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -288,6 +290,7 @@ class SshSlurmRunner(RunnerPort):
         self.plugin_id = profile.plugin_id
         self.command_timeout_seconds = profile.command_timeout_seconds
         self._runs: dict[str, _RemoteRunRecord] = {}
+        self._observed_submissions: dict[str, DurableStateRecord] = {}
         self._authorization_receipts = AuthorizationReceiptJournal()
 
     def get_authorization_receipt(
@@ -905,11 +908,22 @@ class SshSlurmRunner(RunnerPort):
             scope=f"ops.ssh_slurm_runs.{self._state_namespace}", entity_id=run_id
         )
 
-    def _read_submission(self, run_id: str) -> tuple[int, _StoredSubmission] | None:
+    def _read_submission(
+        self, run_id: str, *, expected_payload_sha256: str | None = None
+    ) -> tuple[int, _StoredSubmission] | None:
         assert self._state_store is not None
         key = self._state_key(run_id)
         raw = self._state_store.read(key)
         if raw is None:
+            if run_id in self._observed_submissions:
+                missing = (
+                    "accepted submission not found"
+                    if self._observed_submissions[run_id].payload.get("result") is not None
+                    else "pending submission not found"
+                )
+                raise ValueError(
+                    f"durable runner {missing}; observed submission disappeared; do not resubmit"
+                )
             return None
         record = DurableStateRecord.model_validate_json(raw.model_dump_json())
         if record.key != key or record.schema_ref != SSH_SLURM_RUN_STATE_VERSION:
@@ -965,6 +979,27 @@ class SshSlurmRunner(RunnerPort):
                 or result.run_handle.run_id != run_id
             ):
                 raise ValueError("durable runner accepted result binding mismatch")
+        if expected_payload_sha256 is not None and record.payload_sha256 != expected_payload_sha256:
+            raise RuntimeError("durable runner write readback mismatch; do not resubmit")
+        previous = self._observed_submissions.get(run_id)
+        if previous is not None:
+            # Only the original pending intent may acquire its first result.
+            # Compare the persisted JSON before model coercion, including the
+            # original request time and complete first acceptance observation.
+            previous_intent = {
+                key: value for key, value in previous.payload.items() if key != "result"
+            }
+            current_intent = {
+                key: value for key, value in record.payload.items() if key != "result"
+            }
+            if durable_state_payload_sha256(previous_intent) != durable_state_payload_sha256(
+                current_intent
+            ) or (
+                previous.payload.get("result") is not None
+                and previous.payload_sha256 != record.payload_sha256
+            ):
+                raise ValueError("durable runner observed submission changed; do not resubmit")
+        self._observed_submissions[run_id] = record.model_copy(deep=True)
         return record.revision, stored
 
     def _write_submission(
@@ -973,12 +1008,13 @@ class SshSlurmRunner(RunnerPort):
         assert self._state_store is not None
         key = self._state_key(run_id)
         payload = stored.model_dump(mode="json")
+        expected_payload_sha256 = durable_state_payload_sha256(payload)
         raw = self._state_store.compare_and_set(
             DurableStateWriteRequest(
                 key=key,
                 schema_ref=SSH_SLURM_RUN_STATE_VERSION,
                 expected_revision=expected_revision,
-                payload=payload,
+                payload=deepcopy(payload),
                 recorded_at=datetime.now(UTC),
             )
         )
@@ -993,11 +1029,11 @@ class SshSlurmRunner(RunnerPort):
             or receipt.record is None
             or receipt.record.key != key
             or receipt.record.schema_ref != SSH_SLURM_RUN_STATE_VERSION
-            or receipt.record.payload != payload
+            or receipt.record.payload_sha256 != expected_payload_sha256
         ):
             raise RuntimeError("durable runner write conflict; do not resubmit")
-        readback = self._read_submission(run_id)
-        if readback is None or readback[0] != receipt.current_revision or readback[1] != stored:
+        readback = self._read_submission(run_id, expected_payload_sha256=expected_payload_sha256)
+        if readback is None or readback[0] != receipt.current_revision:
             raise RuntimeError("durable runner write readback mismatch; do not resubmit")
         return readback[0]
 

@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0442 底层恢复的已观察提交与写回完整性
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0442 | 原底层runner已观察完整提交上下文不得消失/改写，允许同意图pending接受；写确认和独立读回绑定I/O前原JSON，保留当前操作权限与未知不重提 | codex | completed | L2_capability_slice | readiness/TASK-0442.md；复用0424原恢复设计、04/07/08/14/16/23、ops规则和ADR-0007/0018；最近0439-0441专项238基线，合成记录漂移/消失/写回调RED，假存储端口/外部SQLite及原runner/adapter恢复直接回归，聚焦静态/契约；单一底层提交来源边界，不混新权限/远端执行，无真实运行/服务/安装/子agent，本地提交干净不推送；TEST-1044：最终运维包非真实服务路径及3份直接恢复专项939 passed/0失败错误跳过（XML 21.923s），30新增；2文件静态/格式/内存编译及仓库契约通过；238基线/127聚焦，27失败/1通过原RED和中间文案失败保留，3服务集成项及两份真实服务模块排除，精确10文件提交清洁收据外置，仅工程候选不晋升 |
+
 ## TASK-0441 未决占用恢复的原快照与读回身份
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

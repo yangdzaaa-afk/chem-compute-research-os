@@ -95,6 +95,20 @@ after handle resolution; historical per-action receipts are not an archive.
 Recovery begins with the original submitted state: callers must freshly poll
 before treating a job as terminal or collecting completion evidence.
 
+TASK-0442 additionally preserves each complete original submission already
+observed by this runner instance. Subsequent reads must keep its original
+request, transport and authorization receipt unchanged. Only that same pending
+intent may acquire its first accepted result; an observed acceptance cannot
+change or return to pending, and a missing observed record cannot trigger a
+new submission. This compares persisted JSON before model conversion, including
+the original request and acceptance times. Reordered object keys are equivalent;
+the replay caller's new `requested_at` remains separate from the stored original.
+The create/update confirmation and independent readback must also match the
+original JSON digest captured before invoking the store, with detached write
+arguments. A failed confirmation does not roll back a write or remote action
+that already occurred. These process-local observations do not authenticate an
+unseen record or protect a restarted process against a fully rewritten store.
+
 Every new action still supplies its current `ComputeAuthorization` and passes
 the existing action/profile/target/command/resource gates. Durable mode uses the
 current host clock, so a historical request timestamp cannot revive an expired
@@ -106,9 +120,12 @@ Local SQLite/fake-transport acceptance is candidate engineering evidence only.
 The selected store is trusted: hashes detect inconsistency, not issuer identity
 or a fully rewritten/rolled-back database. A remote acceptance lost before the
 final local write remains a manual reconciliation case. Upper campaign adapter
-context, unresolved queue-claim takeover, deployment/independent identities,
-shared operational durability, historical receipt archival, scientific
-qualification and production promotion are separate boundaries. No real SSH,
+context and saved acceptance recovery into an unresolved queue claim have their
+own candidate engineering coverage in TASK-0425/TASK-0427/TASK-0428 and subsequent
+integrity repairs; they do not recover an unknown remote acceptance.
+Deployment/independent identities, shared operational durability, historical
+receipt archival, scientific qualification and production promotion remain
+separate boundaries. No real SSH,
 scheduler action, compute, installed runtime or user data was exercised here.
 
 ## Incident recording
