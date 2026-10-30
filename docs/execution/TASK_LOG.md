@@ -1,5 +1,11 @@
 # Task Log
 
+## TASK-0460 / 候选预测绑定降级的反馈拒绝 / 2026-10-30
+
+- 复核发现：已导入候选的队列溯源删除整个 `candidate_prediction_binding`、把候选编号改成反应边编号并重算外层摘要后，完成反馈仍可走无绑定历史回退，造成显式 reaction/structure 身份约束丢失。新增 `candidate_prediction_binding_required=true` 标记；该标记与绑定必须同时存在，且模型恢复、提案、队列入队和完成反馈统一 fail-closed。无标记的历史无绑定结构保持兼容。
+- OSS-0460 复用现有 Pydantic 溯源模型、campaign 结构合同和 `durable_state_payload_sha256`；不引入 MLflow、DVC、AiiDA、JSON Schema 或新依赖，不复制 legacy/第三方代码。
+- TEST-1062：最近三个任务专项 36 passed；候选恢复、绑定降级、队列、反馈和历史兼容聚焦 54 passed；完整训练/评估→候选→收集→标签更新→下一轮链 438 passed；Ruff、format、外部编译、仓库契约和 diff check 通过。仅合成 CSV、临时 SQLite 和外部验证目录；无真实 DFT、训练、runner、SSH/SLURM、远端写入、MCP 同步、全局配置、hooks、用户数据或根 `.chem-compute/`；能力仍为 candidate/engineering_validation_only，整体 goal active。
+
 ## TASK-0459 / 候选预测评估回执与预测溯源一致性门禁 / 2026-10-30
 
 - 复核发现：只替换队列记录中嵌套 `candidate_prediction_binding.evaluation_receipt_sha256` 并同步重算外层溯源哈希，旧入口仍会接受并生成下一轮计划，导致评估上下文可自洽但不可追溯。新增 `MlPredictionProvenance.evaluation_receipt_sha256`，由训练预览派生；带候选绑定时，ML 模型恢复、提案、campaign 队列和完成反馈统一要求与嵌套摘要相等。无候选绑定的历史结构保持兼容。

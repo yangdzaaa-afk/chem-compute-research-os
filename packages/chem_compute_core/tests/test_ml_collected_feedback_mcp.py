@@ -478,6 +478,9 @@ def test_shared_completed_states_can_support_multiple_added_labels(
     def make_second_candidate(record):
         payload = original_task.spec.model_dump(mode="json")["task_payload"]
         payload["candidate_ref"] = labels[1].edge_ref
+        # Model the pre-marker historical queue shape explicitly. Keeping the
+        # new binding-required marker while erasing its binding must be rejected.
+        payload["prediction_provenance"].pop("candidate_prediction_binding_required")
         payload["prediction_provenance"].pop("candidate_prediction_binding")
         payload["prediction_provenance_sha256"] = sha(payload["prediction_provenance"])
         record["spec"]["task_payload"] = payload

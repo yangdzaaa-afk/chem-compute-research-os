@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0460 候选预测绑定降级的反馈拒绝
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0460 | 为新导入候选的溯源记录保存显式绑定必需标记；下一轮反馈在候选绑定被省略、置空或降级时拒绝，同时保留无标记历史队列记录的身份回退 | codex | completed | L2_capability_slice | readiness/TASK-0460.md；合成已完成队列中移除 `candidate_prediction_binding`、保留来源并重算外层摘要的 RED/GREEN；候选提案、队列反馈、历史兼容与标签下一轮聚焦；最近三任务专项 36 passed，触及行为 54 passed，完整链条 438 passed；Ruff/format/外部 compile/仓库契约/diff check；外部临时 SQLite 与验证缓存；不训练/计算/runner/远端写入/晋升 |
+
 ## TASK-0459 候选预测评估回执与预测溯源一致性门禁
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

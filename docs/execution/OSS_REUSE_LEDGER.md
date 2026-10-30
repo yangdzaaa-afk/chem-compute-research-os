@@ -1,5 +1,16 @@
 # OSS Reuse Ledger
 
+## OSS-0460 / TASK-0460 / 2026-10-30
+
+- 功能：防止新导入候选的显式身份绑定在队列恢复或完成反馈前被整体删除后，降级到无绑定历史候选 ID 回退。
+- 检索：`Pydantic model_validator conditional required field`、`JSON Schema conditional required properties`、`MLflow model dataset lineage`、`DVC data provenance`、`AiiDA provenance graph`；并复核当前 `MlPredictionProvenance`、`MlCandidatePredictionBinding`、campaign 队列和反馈校验。
+- 选择：复用当前 Pydantic `model_validator`、结构化 campaign 合同和 `durable_state_payload_sha256`，增加一个明确的现有候选绑定必需标记；不引入新的存储、签名或运行时依赖。
+- 拒绝：JSON Schema 的条件字段能力不能替代本项目模型恢复与队列反馈之间的历史兼容语义；MLflow、DVC、AiiDA 会重复现有数据集/队列/回执边界，不能解决“新格式必须保留绑定、旧格式允许回退”的局部合同。无代码复制、无 vendor、无依赖变更、未使用 legacy 实现。
+- 许可证据：复用已安装 Pydantic/标准库及当前仓库哈希合同；公开项目只作行为参考，不复制第三方代码，不新增 `NOTICE` 或依赖登记。
+- 集成模式：内部 Pydantic 溯源恢复校验与 campaign 结构校验；owner packages 为 `chem_compute_ml` 和 `chem_compute_campaign`。
+- 测试：合成删除绑定、保留 candidate/source 并重算外层摘要的 RED/GREEN；候选恢复、队列入队、完成反馈、历史无标记兼容和完整标签下一轮链回归。
+- 剩余风险：该标记只约束项目内部结构一致性，不认证外部候选文件发行者，不替代真实推理、校准、科学资格、claim release 或生产晋升。
+
 ## OSS-0459 / TASK-0459 / 2026-10-30
 
 - 功能：让候选预测嵌套评估回执摘要与外层 `MlPredictionProvenance` 建立可恢复的一致性门禁。

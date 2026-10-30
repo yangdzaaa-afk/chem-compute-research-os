@@ -1,5 +1,12 @@
 # Test Evidence
 
+## TEST-1062 / TASK-0460 / 2026-10-30
+
+- 最近三个任务专项：`tools/run_focused_tests.py --python /Users/yangz/Python/environments/main-py312/bin/python --pytest-target /Users/yangz/Python/validation/chem-development-20261030/TASK-0460/pytest-target --no-install packages/chem_compute_vasp/tests/test_electrochemical_labels.py packages/chem_compute_ml/tests/test_dataset_freeze.py packages/chem_compute_campaign/tests/test_ml_proposal_queue_binding.py -q -p no:cacheprovider`：**36 passed**。
+- 触及行为聚焦：候选预测恢复、候选绑定降级/置空/类型错误、候选反馈、收集反馈历史兼容、标签身份和队列回接：**54 passed**。
+- 完整链条：`test_training_manifest.py`、`test_prediction_evaluation.py`、`test_candidate_predictions.py`、`test_ml_candidate_feedback_mcp.py`、`test_ml_collected_feedback_mcp.py`、`test_ml_round_preparation_mcp.py`、`test_materialized_collection_feedback_mcp.py`、`test_materialized_state_collection_mcp.py`、`test_ml_label_update_mcp.py`：**438 passed**，失败/错误/跳过均为 0。测试使用本机 `main-py312`、`tools/run_focused_tests.py`、仓库外 `--pytest-target`、`--no-install`；缓存和临时目录位于 `/Users/yangz/Python/validation/chem-development-20261030/TASK-0460/`。初次完整回归 436 passed/1 failed 是历史兼容用例仍保留新标记的测试夹具问题，已按真实旧格式修正后重跑为 438 passed。
+- 触及 Python 文件 Ruff check、Ruff format check、外部 `PYTHONPYCACHEPREFIX` compile、`tools/verify_repo_contracts.py` 和 `git diff --check` 通过。无真实计算、训练、runner、SSH/SLURM、远端写入、MCP 安装/同步、全局配置、hooks、用户数据或根 `.chem-compute/`；不作科学资格、模型校准或生产晋升结论。
+
 ## TEST-1061 / TASK-0459 / 2026-10-30
 
 - 最近三个任务专项：`tools/run_focused_tests.py --python /Users/yangz/Python/environments/main-py312/bin/python --pytest-target /Users/yangz/Python/validation/chem-development-20261030/TASK-0459/pytest-target --no-install packages/chem_compute_vasp/tests/test_electrochemical_labels.py packages/chem_compute_ml/tests/test_dataset_freeze.py packages/chem_compute_campaign/tests/test_ml_proposal_queue_binding.py -q -p no:cacheprovider --basetemp /Users/yangz/Python/validation/chem-development-20261030/TASK-0459/final-recent-basetemp`：**36 passed**。

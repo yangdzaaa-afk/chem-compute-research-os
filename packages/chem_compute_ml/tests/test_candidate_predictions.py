@@ -589,6 +589,19 @@ def test_label_identity_roles_recover_and_survive_ranking(tmp_path):
     assert binding.label_identity_spec == receipt.request.label_identity_spec
 
 
+def test_candidate_provenance_recovery_rejects_erased_required_binding(tmp_path):
+    request, _, daily = _label_identity_case(tmp_path)
+    ranking, _ = ranking_request(request, daily)
+    bridge = ml.build_ml_active_learning_bridge(
+        ml.MlActiveLearningBridgeRequest.model_validate_json(json.dumps(ranking))
+    )
+    provenance = bridge.campaign_task_proposals[0].prediction_provenance.model_dump(mode="json")
+    assert provenance["candidate_prediction_binding_required"] is True
+    provenance.pop("candidate_prediction_binding")
+    with pytest.raises(ValueError, match="requires its candidate prediction binding"):
+        ml.MlPredictionProvenance.model_validate_json(json.dumps(provenance))
+
+
 @pytest.mark.parametrize(
     "field,value",
     [

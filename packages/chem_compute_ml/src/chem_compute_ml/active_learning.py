@@ -141,6 +141,9 @@ class MlPredictionProvenance(BaseModel):
     benchmark_payload_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     candidate_pool_ref: str = Field(min_length=1)
     source_refs: tuple[str, ...] = Field(min_length=1)
+    candidate_prediction_binding_required: bool | None = Field(
+        default=None, strict=True, exclude_if=lambda value: value is None
+    )
     candidate_prediction_binding: MlCandidatePredictionBinding | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
@@ -154,6 +157,10 @@ class MlPredictionProvenance(BaseModel):
             if len(set(refs)) != len(refs):
                 raise ValueError(f"prediction provenance {name} must be unique")
         binding = self.candidate_prediction_binding
+        if self.candidate_prediction_binding_required is True and binding is None:
+            raise ValueError("prediction provenance requires its candidate prediction binding")
+        if self.candidate_prediction_binding_required is False and binding is not None:
+            raise ValueError("prediction provenance candidate binding requirement mismatch")
         if binding is not None and self.evaluation_receipt_sha256 != (
             binding.evaluation_receipt_sha256
         ):
@@ -642,6 +649,7 @@ def _campaign_task_proposals(
                             )
                         )
                     ),
+                    "candidate_prediction_binding_required": True,
                     "candidate_prediction_binding": _candidate_binding(
                         request.candidate_predictions, imported_records[candidate_ref]
                     ),

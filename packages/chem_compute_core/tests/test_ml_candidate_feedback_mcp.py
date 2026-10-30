@@ -193,6 +193,15 @@ def test_independent_candidate_from_files_to_completed_feedback(
     tmp_path, candidate_feedback_case, mode
 ):
     arguments, imported, spec = candidate_feedback_case
+    task_id = next(iter(arguments["label_task_bindings"]))
+    queued = read_sqlite_queue_tasks(
+        database_path=arguments["queue_database_path"], task_ids=(task_id,)
+    )[0]
+    lineage = queued.spec.task_payload["prediction_provenance"]
+    assert lineage["candidate_prediction_binding_required"] is True
+    assert ml.MlPredictionProvenance.model_validate_json(json.dumps(lineage)) == (
+        ml.MlPredictionProvenance.model_validate(lineage)
+    )
     before = _files(tmp_path)
     result = _call(tmp_path, arguments, mode=mode)
     assert result["result_status"] == "ok", result
@@ -239,6 +248,9 @@ def test_independent_candidate_from_files_to_completed_feedback(
         "negative_uncertainty",
         "binding_version",
         "null_binding",
+        "binding_erasure",
+        "binding_not_required",
+        "binding_requirement_type",
         "receipt_digest",
         "row_digest",
         "provenance_hash",
@@ -317,6 +329,16 @@ def test_candidate_feedback_rejects_identity_and_source_drift(
             binding["contract_version"] = "unknown"
         elif failure == "null_binding":
             lineage["candidate_prediction_binding"] = None
+        elif failure == "binding_erasure":
+            lineage.pop("candidate_prediction_binding")
+            # The old fallback accepts candidate IDs that equal a reaction or
+            # structure identity. Keep the imported prediction sources while
+            # emulating a saved proposal whose nested binding was lost.
+            payload["candidate_ref"] = "edge.next"
+        elif failure == "binding_not_required":
+            lineage["candidate_prediction_binding_required"] = False
+        elif failure == "binding_requirement_type":
+            lineage["candidate_prediction_binding_required"] = 1
         elif failure == "receipt_digest":
             binding["receipt_sha256"] = "wrong"
         elif failure == "row_digest":

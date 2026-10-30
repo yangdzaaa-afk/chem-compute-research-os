@@ -341,6 +341,13 @@ def _validate_ml_prediction_provenance(payload: Mapping[str, Any]) -> None:
     ):
         raise ValueError("ML prediction provenance evaluation receipt digest invalid")
     binding = payload.get("candidate_prediction_binding")
+    binding_required = payload.get("candidate_prediction_binding_required")
+    if binding_required is not None and type(binding_required) is not bool:
+        raise ValueError("ML prediction provenance candidate binding requirement invalid")
+    if binding_required is True and binding is None:
+        raise ValueError("ML prediction provenance candidate binding required")
+    if binding_required is False and binding is not None:
+        raise ValueError("ML prediction provenance candidate binding requirement mismatch")
     if binding is not None and (
         not isinstance(binding, Mapping)
         or not isinstance(evaluation_receipt_sha256, str)
