@@ -1,5 +1,13 @@
 # Test Evidence
 
+## TEST-1057 / TASK-0455 / 2026-10-30
+
+- 稳定源码直接专项103 passed，外部完整来源链4 passed，失败/错误/跳过均0，29新增（主验收27，外部丢回复组合2）。现main-py312经tools/run_focused_tests.py显式--python、仓库外--pytest-target、--no-install，排除integration/real_compute。final-command.json/final.log/final.xml与external-command.json/external.log/external.xml在外部TASK-0455；不宣称全core/全ops/真实后端通过。
+- 两日常模式原两状态的14文件发布均成功后丢回复，原prepared持久pin经显式仅读对账，调用者保存完整composite接原七文件来源/能量/标签五行冻结，reaction_edge_ref和structure_identity_refs双组保留，下一轮训练仅准备不执行。外部路径未声明当前collected_read_root时，在payload reader前拒绝；不能继承scope或扩展CSV/queue读取与标签写范围，完整原来源/反馈在新源码进程重放及漂移拒绝。
+- 空binary/原来源和历史admission保持，准备保存失败/后撤权或来源变化不发布；错误pin/outer版本和来源/未知字段、同内容新inode且保留mtime、缺失/链接/预算/后续ctime漂移拒绝；输出规范文档限原record预算。历史当前写权到期/无环境写根，禁ticket/record/store写与executor的新源码进程从prepared和完整composite恢复，原文件字节保持。原v1收据回放及中断回退继续通过。
+- 基线复核0452/0453/0454提交的18份Python源码与原XML/收据见baseline-reused.json，0452部分源码后经0453演进，未重复实现。缺工具RED1保留；initial.xml仅新子进程fixture误用不存在导入模块失败1，已改正确ops adapter；其余初验结果保留。两处Ruff导入排序/格式修正，未放松产品检查。最终六文件Ruff/格式/内存编译、仓库契约和diff check见static.json，摘要见stable-source.json。
+- 16文件摘要/暂存/提交及worktree/index清洁见外部TASK-0455/receipt.json；仅合成fixture/假executor/外部临时本地存储，无真实执行/训练/服务/远端/安装/同步/全局/hooks/子agent/用户数据/根.chem-compute/推送。工程候选不晋升，对账文档由调用者保存，旧无锚点未知写和残留暂存清理不包含，整体goal active。
+
 ## TEST-1056 / TASK-0454 / 2026-10-30
 
 - 稳定源码1089 passed，失败/错误/跳过均0，XML用时163.454s，48新增（ops对账40/core暂存回调8）。main-py312经tools/run_focused_tests.py显式本机--python、外部--pytest-target及--no-install；运维非真实服务包、原core两份发布专项及日常物化中断/新进程/七文件直接选择器。排除integration/real_compute与两份真实PostgreSQL/Redis模块，不宣称完整core或真实后端通过。命令/环境/log/XML/cache/tmp见外部TASK-0454/final-command.json及final.log/final.xml。

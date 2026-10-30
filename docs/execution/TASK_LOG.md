@@ -1,5 +1,11 @@
 # Task Log
 
+## TASK-0455 / 日常物化锚点持久保存与显式对账接续 / 2026-10-30
+
+- 原日常物化复用既有当前local/materialize权限和_Records，在独占link前保存完整prepared，保存失败停止，保存后原当前权/来源/目录guard再核。新增显式仅读源码对账工具，要求原prepared pin并重验完整历史/归档/原inode；返回完整规范composite和字节SHA但不保存，由调用者可信持久保管。原inspector/resume与七文件来源重验完整composite，不扁平化；原v1收据保持。
+- TEST-1057：稳定源码直接相关103通过、外部完整链4通过，29新增；两日常模式下两状态14文件均丢回复，显式对账后接能量/标签五行冻结/双组及下一轮准备，外部范围遗漏/继承拒绝和新源码进程通过。准备保存失败/后撤权/来源变化阻止发布；错pin/同内容新inode/链接/预算/ctime漂移拒绝，历史权过期及禁写新进程恢复。初轮仅新子进程fixture导入路径错误，已修并保留失败；两处import排序/格式修正。六文件静态/内存编译与契约通过。
+- OSS-0455复用0454 ops恢复、原issuer/记录/来源及PSF/MIT标准组件，无新依赖/vendor/legacy或科学默认。16文件精确本地清洁提交收据外置TASK-0455/receipt.json，不推送。candidate/engineering_validation_only不晋升；调用者仍负责持久保存返回完整对账文档，无prepared旧未知写与残留暂存独立权限清理、真实后端/科学生产和全面审查继续，整体goal active。无真实计算训练/runner/服务/SSH/SLURM/远端/安装/MCP同步/全局/hooks/子agent/用户数据/根.chem-compute，全部缓存/临时/证据外置。
+
 ## TASK-0454 / 原物化发布前身份锚点与显式只读对账 / 2026-10-30
 
 - 解除原link成功但回复丢失后的身份恢复缺口：共享固定目录发布新增可选同步on_staged，刷盘后/独占link前观察准确暂存名和不可变身份，回调后复核；ops on_prepared保存原完整request/归档/collection/artifact/目录/暂存身份及实际admission，完成后重验当前ticket、应用guard和目录再发布。无参数原v1行为保持。

@@ -1,5 +1,32 @@
 # 14 Real Compute Authorization
 
+## Daily prepared-publication recovery / TASK-0455
+
+The original current local/materialize project scope and exact internally
+issued ticket remain necessary for a new materialization. Within that existing
+operation record scope, the tool saves its full original preparation before
+final publication; saving it grants no additional file/object/remote authority.
+The original current-parent/source guard and ops admission run again after the
+save. A failed save/guard stops publication. Existing targets still block fresh
+writes, even if they match the source. Original completed receipt replay stays
+read-only.
+
+`ml_train_reconcile_vasp_state_materialization` is an explicitly selected read
+from a trusted `preparation_path`/`preparation_sha256` and original source/archive
+pins, all within the accepted evidence scope. It uses historical admission and
+exact original staged identity, with caller byte budget; it never renews a lease,
+issues a ticket, invokes transport or writes/cleans/retries. It returns a full
+versioned reconciliation document and canonical byte digest without persisting
+it. Callers own retaining/saving that complete document and pin. The original
+inspector and seven-file source recovery accept the complete saved wrapper and
+revalidate its original preparation and full observation. Record pins do not
+grant collected-file read scope; the current explicit scope rules still apply.
+
+This closes source-tool recovery only for publications with a retained original
+preparation and no remaining hard-link aliases. Older unknown writes, process
+death leaving a staging alias, independent cleanup authority, real execution,
+scientific qualification and production promotion remain separate boundaries.
+
 ## Prepared materialization recovery / TASK-0454
 
 The optional ops `on_prepared` callback observes the original materialization
@@ -28,8 +55,8 @@ compares stable staged fields plus content and then records the full current
 identity. Trusted pins remain the caller's responsibility; this does not
 authenticate issuers or resist wholesale history/owner rewriting. Retained
 staging aliases require a separate explicitly authorized write operation, which
-is not provided here. Source-tool persistence and authority issuance remain a
-later integration task; no scientific or production qualification is implied.
+is not provided here. Daily source persistence and read-only integration are
+specified in TASK-0455 above; no scientific or production qualification is implied.
 
 ## Daily original-archive local materialization / TASK-0451
 

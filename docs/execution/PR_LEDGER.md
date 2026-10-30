@@ -1,5 +1,11 @@
 # PR Ledger
 
+## INIT-0546 / TASK-0455 / 2026-10-30
+
+| Scope | Validation | Reuse / compatibility | Remaining boundary |
+|---|---|---|---|
+| 日常物化发布前持久准确prepared，显式仅读对账返回完整composite；原inspector/七文件来源接完整记录及原标签链 | TEST-1057：主专项103通过、外部链4通过，29新增，六文件静态/编译和契约；禁写新进程与原两状态14文件标签/下一轮接续 | OSS-0455复用原ops/issuer/记录/来源与PSF/MIT组件，无新依赖/legacy/科学默认；原v1兼容 | candidate不晋升；调用者保管/保存完整对账文档，残留暂存清理和旧无锚点未知写不包含；真实后端/科学生产/全面审查继续，16文件清洁收据外置，不推送 |
+
 ## INIT-0545 / TASK-0454 / 2026-10-30
 
 | Scope | Validation | Reuse / compatibility | Remaining boundary |

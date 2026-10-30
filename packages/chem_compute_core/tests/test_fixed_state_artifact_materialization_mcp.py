@@ -34,6 +34,19 @@ def test_original_archive_materialization_and_inspection_are_callable_source_too
     assert found["ml_train_inspect_vasp_state_materialization"].annotations["readOnlyHint"]
 
 
+def test_prepared_publication_has_an_explicit_readonly_source_reconciler():
+    load_chem_mcp_server()
+    from servers.ml_train import tools
+
+    tool = next(
+        (t for t in tools() if t.name == "ml_train_reconcile_vasp_state_materialization"), None
+    )
+    assert tool is not None, "daily publication cannot recover its retained preparation"
+    assert tool.annotations["readOnlyHint"] and tool.annotations["idempotentHint"]
+    assert {"preparation_path", "preparation_sha256"} <= set(tool.input_schema["required"])
+    assert "materialization_project_lease_path" not in tool.input_schema["properties"]
+
+
 @pytest.fixture
 def materialization_case(archive_case, request):
     from chem_compute_ops.artifact_local_materialization import ARTIFACT_MATERIALIZATION_PROFILE

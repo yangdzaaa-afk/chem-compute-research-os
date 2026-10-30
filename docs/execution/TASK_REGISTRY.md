@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0455 日常物化锚点持久保存与显式对账接续
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0455 | 原日常物化在独占发布前持久保存准确prepared锚点，新增显式仅读对账工具；完整对账文档可由调用者保存并接原inspection/七文件能量及标签链，不自动重发/采用/清理 | codex | completed | L2_capability_slice | readiness/TASK-0455.md；ARCHITECTURE_MAP/03/02/04/08/14/15/16/17/23、core规则与ADR-0007/0018；复用0452-0454及6ea0704证据、原issuer/_Records/物化及七文件来源。缺工具RED；准备记录失败及准备后撤权/来源变化阻止发布，回复丢失后两日常模式明确对账、历史权限到期/新源码进程/无写、错pin/来源/目录/同内容新inode/残留链接/预算拒绝，完整对账文档接原能量/标签冻结/下一轮。单项公共恢复读取合同，不混独立清理写权限或真实执行；直接相关专项和静态/契约，外部缓存证据，本地清洁提交不推送；不晋升，整体goal active；TEST-1057：稳定源码主专项103与外部完整链4通过，29新增；六文件静态/内存编译和契约通过，初轮仅子进程fixture导入已修且记录保留；16文件精确本地清洁提交收据外置，不晋升/推送，完整文档调用者保存，残留别名清理后续，整体goal active |
+
 ## TASK-0454 原物化发布前身份锚点与显式只读对账
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

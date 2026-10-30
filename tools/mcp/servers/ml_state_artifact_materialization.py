@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 from contextlib import suppress
+from hashlib import sha256
 
 from chem_compute_core.durable_state import durable_state_payload_sha256 as sha
 from chem_compute_core.execution_mode import (
@@ -15,11 +16,15 @@ from chem_compute_core.execution_mode import (
 from chem_compute_ops.artifact_local_materialization import (
     ARTIFACT_MATERIALIZATION_PROFILE,
     ArtifactMaterializationError,
+    ArtifactMaterializationPreparation,
     ArtifactMaterializationReceipt,
+    ArtifactMaterializationReconciliation,
     ArtifactMaterializationRequest,
     artifact_materialization_command,
     materialize_archived_artifact,
+    read_materialization_reconciliation,
     read_materialized_artifact,
+    reconcile_materialized_artifact,
 )
 from chem_mcp_shared import ToolSpec
 from jsonschema import Draft202012Validator
@@ -39,6 +44,7 @@ from servers.ml_state_artifact_archive import (
 )
 from servers.ml_training_publication import (
     MAX_RECORD_BYTES,
+    _canonical,
     _evidence,
     _json,
     _path,
@@ -47,9 +53,11 @@ from servers.ml_training_publication import (
 )
 
 RECEIPT_VERSION = "chem.compute.ml.state-artifact-materialization-receipt.v1"
+PREPARATION_VERSION = "chem.compute.ml.state-artifact-materialization-preparation.v1"
+RECONCILIATION_VERSION = "chem.compute.ml.state-artifact-materialization-reconciliation.v1"
 
 
-def _schema(*, inspect=False):
+def _schema(*, inspect=False, reconcile=False):
     schema = archive_schema(inspect=True)
     schema["properties"].pop("project_lease_path")
     text = {"type": "string", "minLength": 1}
@@ -60,7 +68,10 @@ def _schema(*, inspect=False):
         "required": ["path", "sha256"],
         "additionalProperties": False,
     }
-    if inspect:
+    if reconcile:
+        schema["properties"].update(preparation_path=text, preparation_sha256=digest)
+        schema["required"].extend(["preparation_path", "preparation_sha256"])
+    elif inspect:
         schema["properties"].update(receipt_path=text, receipt_sha256=digest)
         schema["required"].extend(["receipt_path", "receipt_sha256"])
     else:
@@ -96,7 +107,9 @@ def tools():
                 "ops.artifact_materialization.v1 and the filename. Existing issuer derives the exact directory/file/artifact ticket. "
                 "Pinned-directory publisher rechecks current sources and authority immediately before/after publication. "
                 "Save intents, observed replies and receipts; unknown publication never retries/adopts. resume_from pins a saved "
-                "receipt for read-only full replay. No remote reads, archive writes, queue mutations, training or scientific approval. "
+                "receipt for read-only full replay. Before final publication, save the exact preparation under the same current "
+                "write scope; retain its returned pin for explicit read-only reconciliation after a lost reply. "
+                "No remote reads, archive writes, queue mutations, training or scientific approval. "
                 "Daily modes only; explicit environment evidence scope required for writes; payload cap excludes record overhead."
             ),
             input_schema=_schema(),
@@ -114,10 +127,31 @@ def tools():
                 "Read a pinned materialization receipt and original archive checkpoint, revalidate original completed sources, "
                 "historical admission, archive objects and unchanged local directory/file identity. Supply original state/runtime/collection "
                 "fields and digests, filename/max_bytes, checkpoint_path/sha256 and receipt_path/sha256. Current leases or environment "
-                "write permission are unnecessary. No transport, ticket/record/object/file writes, repair, queue or scientific qualification."
+                "write permission are unnecessary. Also accepts a caller-retained complete reconciliation document, checking its "
+                "original preparation and full first observation. No transport, ticket/record/object/file writes, repair, queue or scientific qualification."
             ),
             input_schema=_schema(inspect=True),
             handler=ml_train_inspect_vasp_state_materialization,
+            annotations={
+                "readOnlyHint": True,
+                "destructiveHint": False,
+                "idempotentHint": True,
+                "openWorldHint": False,
+            },
+        ),
+        ToolSpec(
+            name="ml_train_reconcile_vasp_state_materialization",
+            description=(
+                "Explicitly reconcile a lost local-publication reply from the original hash-pinned preparation_path/sha256. "
+                "Restore original state/runtime/collection and complete archive, historical admission and the exact original "
+                "staged file identity under the final name. Same bytes in a new inode, missing preparation or remaining hard "
+                "links block. Return reconciliation_document containing the full preparation and receipt, and its canonical "
+                "UTF-8 JSON byte SHA-256; caller retains/persists that complete document for the ordinary inspector and "
+                "seven-file source tool. No record/file/object write, ticket, current lease, environment write permission, "
+                "transport, retry, cleanup, queue change, training or scientific qualification. Daily modes only."
+            ),
+            input_schema=_schema(reconcile=True),
+            handler=ml_train_reconcile_vasp_state_materialization,
             annotations={
                 "readOnlyHint": True,
                 "destructiveHint": False,
@@ -129,24 +163,32 @@ def tools():
 
 
 def _receipt_value(payload, receipt):
+    return _record_value(payload, RECEIPT_VERSION, "receipt", receipt)
+
+
+def _record_value(payload, version, field, value):
     return {
-        "schema_version": RECEIPT_VERSION,
+        "schema_version": version,
         "source_sha256": _source_key(payload),
         "archive_checkpoint_sha256": payload["checkpoint_sha256"],
-        "receipt": receipt.model_dump(mode="json"),
+        field: value.model_dump(mode="json"),
     }
 
 
-def _receipt(payload, evidence, pinned, checkpoint):
+def _record(payload, evidence, pinned, checkpoint, versions):
     value = _json(_read(_path([evidence], pinned["path"]), MAX_RECORD_BYTES, pinned["sha256"]))
+    version = value.get("schema_version")
+    if version not in versions:
+        raise ValueError("materialization record version invalid")
+    field, model = versions[version]
     if (
-        set(value) != {"schema_version", "source_sha256", "archive_checkpoint_sha256", "receipt"}
-        or value["schema_version"] != RECEIPT_VERSION
+        set(value) != {"schema_version", "source_sha256", "archive_checkpoint_sha256", field}
         or value["source_sha256"] != _source_key(payload)
         or value["archive_checkpoint_sha256"] != payload["checkpoint_sha256"]
     ):
-        raise ValueError("materialization receipt source binding mismatch")
-    receipt = ArtifactMaterializationReceipt.model_validate_json(json.dumps(value["receipt"]))
+        raise ValueError("materialization record source binding mismatch")
+    document = model.model_validate_json(json.dumps(value[field]))
+    receipt = _ordinary_receipt(document)
     if sha(receipt.request.checkpoint.model_dump(mode="json")) != sha(
         checkpoint.model_dump(mode="json")
     ):
@@ -156,7 +198,36 @@ def _receipt(payload, evidence, pinned, checkpoint):
     directory = _path([evidence], receipt.request.destination_directory)
     if not directory.is_dir() or directory == evidence:
         raise ValueError("materialization receipt directory outside dedicated scope")
-    return receipt
+    return document
+
+
+def _receipt(payload, evidence, pinned, checkpoint):
+    return _record(
+        payload,
+        evidence,
+        pinned,
+        checkpoint,
+        {
+            RECEIPT_VERSION: ("receipt", ArtifactMaterializationReceipt),
+            RECONCILIATION_VERSION: ("reconciliation", ArtifactMaterializationReconciliation),
+        },
+    )
+
+
+def _ordinary_receipt(document):
+    return (
+        document.receipt
+        if isinstance(document, ArtifactMaterializationReconciliation)
+        else document
+    )
+
+
+def _read_receipt(document, **kwargs):
+    if isinstance(document, ArtifactMaterializationReconciliation):
+        read_materialization_reconciliation(document, **kwargs)
+    else:
+        read_materialized_artifact(document, **kwargs)
+    return _ordinary_receipt(document)
 
 
 def _summary(receipt):
@@ -169,7 +240,7 @@ def _summary(receipt):
     }
 
 
-def _operation(arguments, *, inspect=False):
+def _operation(arguments, *, inspect=False, reconcile=False):
     mode = active_execution_mode() or configured_execution_mode()
     state = {
         "runtime_store_open_attempted": False,
@@ -177,7 +248,7 @@ def _operation(arguments, *, inspect=False):
         "operation_directory_claimed": False,
         "materialization_call_attempted": False,
     }
-    records = observed = saved = None
+    records = observed = saved = prepared = None
     may_publish = False
 
     def result(**values):
@@ -198,6 +269,7 @@ def _operation(arguments, *, inspect=False):
             "records": records.saved if records else [],
             "record_attempts": records.attempts if records else [],
             "receipt": saved,
+            "preparation": prepared,
             **values,
         }
 
@@ -206,7 +278,9 @@ def _operation(arguments, *, inspect=False):
     try:
         payload = json.loads(json.dumps(arguments, allow_nan=False))
         if (
-            not Draft202012Validator(_schema(inspect=inspect)).is_valid(payload)
+            not Draft202012Validator(_schema(inspect=inspect, reconcile=reconcile)).is_valid(
+                payload
+            )
             or type(payload["max_bytes"]) is not int
         ):
             raise ValueError("materialization request schema invalid")
@@ -223,20 +297,53 @@ def _operation(arguments, *, inspect=False):
             checkpoint.request.destination.model_dump(mode="json"), evidence
         )
         store = _scoped_store(destination.profile, evidence)
+        if reconcile:
+            pinned = {
+                "path": payload["preparation_path"],
+                "sha256": payload["preparation_sha256"],
+            }
+            preparation = _record(
+                payload,
+                evidence,
+                pinned,
+                checkpoint,
+                {PREPARATION_VERSION: ("preparation", ArtifactMaterializationPreparation)},
+            )
+            prepared = pinned
+            reconciled = reconcile_materialized_artifact(
+                preparation, runner=runner, artifact_store=store, collection_request=source[7]
+            )
+            source[9]()
+            document = _record_value(payload, RECONCILIATION_VERSION, "reconciliation", reconciled)
+            raw = _canonical(document)
+            if len(raw) > MAX_RECORD_BYTES:
+                raise ValueError("materialization reconciliation record budget exceeded")
+
+            return result(
+                status="ok",
+                blockers=[],
+                side_effects_executed=False,
+                publication_may_have_occurred=True,
+                local_file_verified=True,
+                reconciliation_document=document,
+                reconciliation_sha256=sha256(raw).hexdigest(),
+                **_summary(reconciled.receipt),
+            )
         if inspect or payload.get("resume_from"):
             pinned = (
                 {"path": payload["receipt_path"], "sha256": payload["receipt_sha256"]}
                 if inspect
                 else payload["resume_from"]
             )
-            receipt = _receipt(payload, evidence, pinned, checkpoint)
+            document = _receipt(payload, evidence, pinned, checkpoint)
+            receipt = _ordinary_receipt(document)
             if (
                 not inspect
                 and receipt.request.destination_directory != payload["destination_directory"]
             ):
                 raise ValueError("materialization replay destination mismatch")
-            read_materialized_artifact(
-                receipt, runner=runner, artifact_store=store, collection_request=source[7]
+            _read_receipt(
+                document, runner=runner, artifact_store=store, collection_request=source[7]
             )
             source[9]()
             return result(
@@ -346,8 +453,20 @@ def _operation(arguments, *, inspect=False):
         )
         state["materialization_call_attempted"] = True
         may_publish = None  # An unexpected exception can occur after publication.
+
+        def on_prepared(preparation):
+            nonlocal prepared
+            prepared = records.save(
+                "materialization-prepared.json",
+                _record_value(payload, PREPARATION_VERSION, "preparation", preparation),
+            )
+
         observed = materialize_archived_artifact(
-            request, runner=runner, artifact_store=store, revalidate=revalidate
+            request,
+            runner=runner,
+            artifact_store=store,
+            revalidate=revalidate,
+            on_prepared=on_prepared,
         )
         may_publish = True
         saved = records.save("materialization-observed.json", _receipt_value(payload, observed))
@@ -396,3 +515,7 @@ def ml_train_materialize_vasp_state_artifact(arguments):
 
 def ml_train_inspect_vasp_state_materialization(arguments):
     return _operation(arguments, inspect=True)
+
+
+def ml_train_reconcile_vasp_state_materialization(arguments):
+    return _operation(arguments, reconcile=True)

@@ -191,6 +191,7 @@ def _collected_update_request(project, first, receipts, base):
 
 
 @pytest.mark.parametrize("preparation_case", ["assist", "reproducible"], indirect=True)
+@pytest.mark.parametrize("lost_publication_reply", [False, True], ids=["ordinary", "reconciled"])
 def test_original_materializations_reach_labels_freeze_and_next_round(
     tmp_path,
     monkeypatch,
@@ -198,7 +199,13 @@ def test_original_materializations_reach_labels_freeze_and_next_round(
     queued_publication,
     lease_context,
     electrochemical_candidate,
+    lost_publication_reply,
 ):
+    recovered = []
+    if lost_publication_reply:
+        from test_fixed_state_materialization_reconciliation_mcp import recover_publications
+
+        recovered = recover_publications(monkeypatch)
     first, second = _materialized_pair(
         tmp_path, monkeypatch, reconciliation_case, queued_publication, lease_context
     )
@@ -242,3 +249,5 @@ def test_original_materializations_reach_labels_freeze_and_next_round(
     assert not result["queue_mutation_performed"] and not result["runner_dispatch_permitted"]
     assert _files(tmp_path) == after_update
     assert calls(first) + calls(second) == count
+    if lost_publication_reply:
+        assert len(recovered) == 14  # Both original states, all seven files, full composites.

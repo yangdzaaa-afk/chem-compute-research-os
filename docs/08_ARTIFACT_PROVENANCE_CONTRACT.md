@@ -49,6 +49,42 @@ acceptance does not qualify a live service or scientific result.
 
 ## ArtifactStore v1 design
 
+### Daily prepared-publication recovery / TASK-0455
+
+The existing daily materializer now retains a complete, immutable
+`materialization-prepared.json` before final publication, within the already
+authorized operation record scope. Its wrapper version is
+`chem.compute.ml.state-artifact-materialization-preparation.v1`; it binds the
+original source and archive checkpoint to the full ops preparation. Failure to
+save it prevents final publication. Current authority, sources and pinned
+directory are rechecked after persistence. The returned `preparation` pin is
+available independently of a completed receipt. No automatic reconciliation or
+repeat is introduced.
+
+Explicit source tool `ml_train_reconcile_vasp_state_materialization` requires
+the original preparation path/SHA, original state/runtime/collection and archive
+pins, filename and strict byte budget. It reuses the ops historical, read-only
+reconciler. Current write leases and environment write permission are unnecessary.
+It returns `reconciliation_document` with wrapper version
+`chem.compute.ml.state-artifact-materialization-reconciliation.v1`, binding the
+original source/archive and complete ops preparation-plus-receipt document.
+`reconciliation_sha256` hashes canonical JSON bytes: sorted keys, compact
+separators, ASCII escapes, finite JSON, no trailing newline. The tool writes no
+record. The caller retains/persists this complete document and its trusted pin;
+an unsaved response is not a persistent record.
+
+The original inspector, read-only `resume_from`, and seven-file materialized
+source preparation accept either an unchanged v1 receipt wrapper or the full
+reconciliation wrapper. The latter always revalidates the original preparation
+and complete first observation; it is never flattened into an unchecked receipt.
+Seven-file recovery admits the collected-file read scope before payload reads,
+keeps the complete record pins in its recovery identity and replay request, and
+reuses original energy/label/dataset/next-round preparation. Synthetic reviews
+remain explicit; recovery cannot create scientific review or execute training.
+Missing preparation, stale pins, different inode/directory, aliases and later
+identity drift block. Residual staging cleanup and all scientific/production
+qualification remain outside this read-only contract.
+
 ### Prepared local publication and explicit reconciliation / TASK-0454
 
 The pinned-directory form of shared `publish_new_bytes` accepts optional
@@ -93,7 +129,7 @@ file is automatically adopted, and no staging name is scanned or deleted.
 A killed process can leave both staging and final hard links; read-only
 reconciliation refuses that alias and grants no cleanup authority. The exact
 staging name is retained for a separately authorized future cleanup operation.
-MCP persistence/authority issuance is a separate integration boundary. Synthetic
+Daily source persistence and read-only integration are specified in TASK-0455 above. Synthetic
 local recovery supports engineering consistency only, not real backend,
 power-loss/cross-store transactions, scientific qualification or production use.
 

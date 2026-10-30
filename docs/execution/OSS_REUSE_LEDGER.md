@@ -1,5 +1,16 @@
 # OSS Reuse Ledger
 
+## OSS-0455 / TASK-0455 / 2026-10-30
+
+- TEST-1057：主专项103与外部链4通过，29新增；六文件静态/编译及契约通过，原恢复/记录/来源组合，无新增依赖或许可影响。
+
+| Task ID | Selected reuse / evidence |
+|---|---|
+| TASK-0455 | 复用现ops prepared/reconcile/read_reconciliation、原日常来源恢复/issuer/无覆盖_Records及七文件来源组合；标准JSON/PSF、Pydantic/jsonschema MIT。沿0454本机官方源/许可证据并重核元数据，不增加依赖/vendor/legacy |
+
+- 检索现on_prepared、_receipt、_Records、prepare_materialized_state_collection与Pydantic/JSON Schema版本化文档。采用原存储与授权合同，完整对账文档保留prepared与receipt，不靠手填身份或仅hash采用旧文件。DVC/AiiDA/MLflow不能替代原inode/历史admission语义，atomicwrites/filelock不提供本项目恢复来源；ASE/pymatgen现解析不变，无新科学默认。
+- 官方实现和许可证据复用外部TASK-0454/reuse-sources.json；本任务记录源码/元数据与复用决策于外部TASK-0455。日常新写的原权限范围覆盖prepared记录；新增对账仅读返回完整规范文档及字节摘要，由调用者保管/保存后可重读，工具不写对账记录、不发新票、不清理暂存。仅工程候选。
+
 ## OSS-0454 / TASK-0454 / 2026-10-30
 
 - TEST-1056：1089通过、48新增，四文件静态/编译及契约通过；原暂存身份接回复丢失仅读对账，无新依赖或许可影响。

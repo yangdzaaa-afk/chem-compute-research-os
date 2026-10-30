@@ -45,6 +45,7 @@ def lease_context(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("preparation_case", ["assist", "reproducible"], indirect=True)
+@pytest.mark.parametrize("lost_publication_reply", [False, True], ids=["ordinary", "reconciled"])
 def test_external_original_states_feed_labels_and_next_round_only_with_current_scope(
     tmp_path,
     monkeypatch,
@@ -52,7 +53,13 @@ def test_external_original_states_feed_labels_and_next_round_only_with_current_s
     queued_publication,
     lease_context,
     electrochemical_candidate,
+    lost_publication_reply,
 ):
+    recovered = []
+    if lost_publication_reply:
+        from test_fixed_state_materialization_reconciliation_mcp import recover_publications
+
+        recovered = recover_publications(monkeypatch)
     evidence = Path(lease_context[1]["evidence_root"])
     first, second = _materialized_pair(
         tmp_path,
@@ -75,7 +82,7 @@ def test_external_original_states_feed_labels_and_next_round_only_with_current_s
         with monkeypatch.context() as denied:
             denied.setattr(
                 module,
-                "read_materialized_artifact",
+                "_read_receipt",
                 lambda *a, **k: pytest.fail("out-of-scope bytes read"),
             )
             assert recover(c)["result_status"] != "ok"
@@ -192,6 +199,8 @@ def test_external_original_states_feed_labels_and_next_round_only_with_current_s
     } == project_before
     assert _files(evidence) == evidence_before
     assert calls(first) + calls(second) == count
+    if lost_publication_reply:
+        assert len(recovered) == 14
     (Path(first["energy_output"]) / "INCAR").write_bytes(b"changed input after completed feedback")
     drifted = _files(evidence)
     assert recover(first, {**first["energy_request"], **scope})["result_status"] != "ok"

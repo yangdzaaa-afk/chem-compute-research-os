@@ -11,7 +11,6 @@ from chem_compute_core.execution_mode import (
     active_execution_mode,
     configured_execution_mode,
 )
-from chem_compute_ops.artifact_local_materialization import read_materialized_artifact
 from chem_compute_vasp.modeling import VaspCollectedEnergySource
 from chem_mcp_shared import ToolSpec
 from jsonschema import Draft202012Validator
@@ -25,7 +24,7 @@ from servers.ml_state_artifact_archive import (
     _OriginalRunner,
     _scoped_store,
 )
-from servers.ml_state_artifact_materialization import _receipt
+from servers.ml_state_artifact_materialization import _ordinary_receipt, _read_receipt, _receipt
 from servers.ml_state_artifact_read import _schema as read_schema
 from servers.ml_state_collection import ml_train_prepare_published_state_collection
 from servers.ml_state_dispatch import _COLLECT_FILES
@@ -177,6 +176,7 @@ def ml_train_prepare_materialized_state_collection(arguments):
 
         def restore():
             receipts = {}
+            documents = {}
             for name in names:
                 pin = payload["materializations"][name]
                 per_file = {**common, **pin, "filename": name}
@@ -185,12 +185,13 @@ def ml_train_prepare_materialized_state_collection(arguments):
                     evidence,
                     {"path": pin["checkpoint_path"], "sha256": pin["checkpoint_sha256"]},
                 )
-                receipt = _receipt(
+                documents[name] = _receipt(
                     per_file,
                     evidence,
                     {"path": pin["receipt_path"], "sha256": pin["receipt_sha256"]},
                     checkpoint,
                 )
+                receipt = _ordinary_receipt(documents[name])
                 if sha(receipt.original_artifact.model_dump(mode="json")) != sha(
                     originals[name].model_dump(mode="json")
                 ):
@@ -208,12 +209,12 @@ def ml_train_prepare_materialized_state_collection(arguments):
                 },
                 collected_read_root=collection_scope,
             )
-            for receipt in receipts.values():
+            for name, receipt in receipts.items():
                 destination, _ = _destination(
                     receipt.request.checkpoint.request.destination.model_dump(mode="json"), evidence
                 )
-                read_materialized_artifact(
-                    receipt,
+                _read_receipt(
+                    documents[name],
                     runner=runner,
                     artifact_store=_scoped_store(destination.profile, evidence),
                     collection_request=source[7],

@@ -1,5 +1,11 @@
 # Interface Registry
 
+## 日常物化准备记录与完整对账接续 / TASK-0455
+
+- 原源码物化工具在既有当前local/materialize权限和operation_dir下保存materialization-prepared.json，返回独立preparation.path/sha256；准备wrapper版本chem.compute.ml.state-artifact-materialization-preparation.v1，完整绑定source/archive与ops准备对象。保存后重验原当前权限/来源/目录再发布；失败不发布，不自动对账/重发。原请求和v1收据兼容，新增准备记录开销不计入payload预算。
+- 新增显式仅读工具ml_train_reconcile_vasp_state_materialization，沿原inspection/runtime/collection/task/filename/max_bytes/checkpoint请求，必选preparation_path/preparation_sha256；无当前lease或环境写根必需项。复用原ops历史对账并返回reconciliation_document和reconciliation_sha256，wrapper版本chem.compute.ml.state-artifact-materialization-reconciliation.v1。规范字节为sort_keys/compact separators/ensure_ascii/allow_nan=false，无尾换行；工具不保存返回文档，调用者可信持久保存全文后以path/sha供原inspector/resume_from和七文件来源读取。
+- 完整对账wrapper必须重验原prepared+receipt的完整首次身份，不扁平化或刷新；原普通v1 receipt读取保持。七文件来源先准入当前collected_read_root，保留完整record pins于identity/replay，复用现能量/标签/冻结/下一轮准备。没有准备锚点的旧未知写、不同inode同内容、残留硬链接及后续漂移拒绝；不清理/写对账记录/发票/transport/训练/远端/科学review或资格晋升。仅工程候选，不增依赖或必选core端口。
+
 ## 原物化准备锚点及显式仅读对账 / TASK-0454
 
 - 共享固定目录发布接口`publish_new_bytes`增加可选同步on_staged(staging_filename, file_identity)，仅parent_fd分支；完整暂存fsync后、独占最终link前调用，只传准确暂存名和不可变七字段stat tuple，必须返回None，返回后重核原暂存句柄/名字身份。非固定目录回调、暂存与最终名冲突、失败/非None或漂移拒绝，不提供替换/路径回退。
