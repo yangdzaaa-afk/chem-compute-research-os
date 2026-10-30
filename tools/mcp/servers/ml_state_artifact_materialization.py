@@ -375,6 +375,14 @@ def _operation(arguments, *, inspect=False):
         if observed is not None:
             progress["observed_materialization_receipt"] = observed.model_dump(mode="json")
         if records is not None and state["operation_directory_claimed"]:
+            if observed is not None and saved is None:
+                # Preserve the actual returned receipt if its first record failed.
+                # This does not confirm the operation or reconstruct unknown writes;
+                # the normal inspector must revalidate the original receipt/files.
+                with suppress(OSError, ValueError):
+                    saved = records.save(
+                        "materialization-recovery-receipt.json", _receipt_value(payload, observed)
+                    )
             with suppress(OSError, ValueError):
                 records.save(
                     "failure.json", {**progress, "publication_may_have_occurred": may_publish}

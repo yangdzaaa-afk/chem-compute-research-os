@@ -355,6 +355,7 @@ def test_source_and_parent_drift_are_checked_at_publication_boundaries(
         assert value["observed_materialization_receipt"]
 
 
+@pytest.mark.parametrize("preparation_case", ["assist", "reproducible"], indirect=True)
 @pytest.mark.parametrize(
     "fault", ["publish_reply", "intent_record", "observed_record", "final_record"]
 )
@@ -403,10 +404,97 @@ def test_interrupted_publication_is_not_adopted_or_automatically_repeated(
         assert repeated["result_status"] != "ok", repeated
         assert not repeated["result"]["materialization_call_attempted"]
         assert files(c) == snapshot and calls(c) == count
-    if fault == "final_record":
-        assert value["receipt"]["path"].endswith("materialization-observed.json")
+    if fault == "publish_reply":
+        assert value["receipt"] is None
+        assert not list(Path(c["materialize_payload"]["operation_dir"]).glob("*recovery*"))
+    if fault in {"observed_record", "final_record"}:
+        if fault == "observed_record":
+            assert value["receipt"] is not None
+            assert value["receipt"]["path"].endswith("materialization-recovery-receipt.json")
+        else:
+            assert value["receipt"]["path"].endswith("materialization-observed.json")
+        snapshot, count = files(c), calls(c)
         recovered = inspect_materialization(c, value["receipt"])
         assert recovered["result_status"] == "ok", recovered
+        assert (
+            recovered["result"]["materialization_receipt_id"]
+            == value["observed_materialization_receipt"]["receipt_id"]
+        )
+        assert not recovered["result"]["side_effects_executed"]
+        assert files(c) == snapshot and calls(c) == count
+
+
+@pytest.mark.parametrize(
+    "fault",
+    ["observed_reply", "fallback_write", "existing_fallback", "linked_fallback", "source_drift"],
+)
+def test_observed_receipt_recovery_preserves_no_overwrite_and_reader_validation(
+    materialization_case, monkeypatch, fault
+):
+    from servers import ml_state_artifact_materialization as module
+
+    c = materialization_case
+    operation = Path(c["materialize_payload"]["operation_dir"])
+    fallback = operation / "materialization-recovery-receipt.json"
+    original_save = module._Records.save
+    sentinel = b"existing receipt must survive"
+    external = c["archive_evidence"] / "unrelated-receipt.json"
+
+    def interrupted(self, name, value):
+        if name == "materialization-observed.json":
+            if fault == "observed_reply":
+                original_save(self, name, value)
+            elif fault == "existing_fallback":
+                fallback.write_bytes(sentinel)
+            elif fault == "linked_fallback":
+                external.write_bytes(sentinel)
+                fallback.symlink_to(external)
+            elif fault == "source_drift":
+                binding = Path(c["base"]["config"].publication_binding_path)
+                binding.write_bytes(binding.read_bytes() + b" ")
+            raise OSError("UNVERIFIED_RECEIPT_SAVE_OUTPUT")
+        if name == fallback.name and fault == "fallback_write":
+            raise OSError("UNVERIFIED_RECOVERY_SAVE_OUTPUT")
+        return original_save(self, name, value)
+
+    monkeypatch.setattr(module._Records, "save", interrupted)
+    count = calls(c)
+    result = materialize(c)
+    assert result["result_status"] != "ok", result
+    assert "UNVERIFIED_" not in json.dumps(result)
+    value = result["result"]
+    assert value["publication_may_have_occurred"] and not value["local_file_verified"]
+    assert value["observed_materialization_receipt"]
+    target = Path(c["materialize_payload"]["destination_directory"]) / "OUTCAR"
+    assert target.read_bytes() == c["content"] and calls(c) == count
+    snapshot = files(c)
+    if fault in {"observed_reply", "source_drift"}:
+        assert value["receipt"] is not None
+        assert value["receipt"]["path"] == str(fallback)
+        assert sha256(fallback.read_bytes()).hexdigest() == value["receipt"]["sha256"]
+        if fault == "observed_reply":
+            assert (
+                operation / "materialization-observed.json"
+            ).read_bytes() == fallback.read_bytes()
+        recovered = inspect_materialization(c, value["receipt"])
+        if fault == "source_drift":
+            assert recovered["result_status"] != "ok", recovered
+        else:
+            assert recovered["result_status"] == "ok", recovered
+            assert (
+                recovered["result"]["materialization_receipt_id"]
+                == value["observed_materialization_receipt"]["receipt_id"]
+            )
+    else:
+        assert value["receipt"] is None
+        if fault == "existing_fallback":
+            assert fallback.read_bytes() == sentinel
+        elif fault == "linked_fallback":
+            assert fallback.is_symlink() and external.read_bytes() == sentinel
+        else:
+            assert not fallback.exists()
+        assert (operation / "failure.json").is_file()
+    assert files(c) == snapshot and calls(c) == count
 
 
 def test_expired_current_authority_does_not_prevent_readonly_receipt_replay(materialization_case):
@@ -551,17 +639,44 @@ def test_complete_archive_required_before_materialization_authority_is_issued(ma
     assert files(c) == snapshot
 
 
+@pytest.mark.parametrize("fault", [None, "observed_record"], ids=["complete", "recovery"])
 def test_materialization_receipt_recovers_in_new_source_process_without_transport_or_writes(
-    materialization_case, tmp_path
+    materialization_case, tmp_path, monkeypatch, fault
 ):
     import os
     import subprocess
     import sys
 
     c = materialization_case
+    if fault:
+        from servers import ml_state_artifact_materialization as module
+
+        original_save = module._Records.save
+
+        def interrupted(self, name, value):
+            if name == "materialization-observed.json":
+                raise OSError("observed receipt save interrupted")
+            return original_save(self, name, value)
+
+        monkeypatch.setattr(module._Records, "save", interrupted)
     result = materialize(c)
-    assert result["result_status"] == "ok", result
+    assert (result["result_status"] == "ok") == (fault is None), result
     value = result["result"]
+    assert value["receipt"] is not None
+    receipt_id = (
+        value["materialization_receipt_id"]
+        if fault is None
+        else value["observed_materialization_receipt"]["receipt_id"]
+    )
+    original = (
+        value["original_artifact"]
+        if fault is None
+        else value["observed_materialization_receipt"]["original_artifact"]
+    )
+    _change(
+        Path(c["materialize_payload"]["materialization_project_lease_path"]),
+        expires_at=(datetime.now(UTC) - timedelta(days=1)).isoformat(),
+    )
     payload = copy.deepcopy(c["read_payload"])
     payload.pop("project_lease_path")
     payload.update(
@@ -604,14 +719,17 @@ print(json.dumps(result))
         [sys.executable, str(script), str(source), str(Path(__file__).resolve().parent)],
         capture_output=True,
         text=True,
-        env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"),
+        env={
+            **{k: v for k, v in os.environ.items() if k != "CHEM_COMPUTE_EVIDENCE_ROOT"},
+            "PYTHONDONTWRITEBYTECODE": "1",
+        },
         timeout=45,
     )
     assert response.returncode == 0, response.stderr
     restored = json.loads(response.stdout)
     assert restored["result_status"] == "ok", restored
-    assert restored["result"]["materialization_receipt_id"] == value["materialization_receipt_id"]
-    assert restored["result"]["original_artifact"] == value["original_artifact"]
+    assert restored["result"]["materialization_receipt_id"] == receipt_id
+    assert restored["result"]["original_artifact"] == original
     assert not restored["result"]["side_effects_executed"]
     assert files(c) == snapshot
 
