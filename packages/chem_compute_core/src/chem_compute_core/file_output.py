@@ -188,6 +188,30 @@ def _publish_at(
             primary_error.add_note(f"staging cleanup failed: {cleanup_error}")
 
 
+class PinnedAliasRemovalError(ValueError):
+    """Report whether an explicitly requested alias unlink may have happened.
+
+    The operation deliberately does not retry. A failure from ``unlink`` can
+    lose the reply after the directory entry was removed, while a post-unlink
+    verification or directory sync failure leaves the removal known to have
+    been attempted and returned. Callers must inspect the pinned directory
+    before deciding on any later action.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        unlink_attempted: bool,
+        unlink_returned: bool,
+        retained_identity: tuple[int, ...] | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.unlink_attempted = unlink_attempted
+        self.unlink_returned = unlink_returned
+        self.retained_identity = retained_identity
+
+
 class PinnedOutputDirectory:
     """Pin an existing absolute directory and reject links in every component.
 
@@ -248,6 +272,11 @@ class PinnedOutputDirectory:
                 raise ValueError("pinned output directory identity changed")
 
     def read_bytes(self, filename: str, *, max_bytes: int) -> tuple[bytes, tuple[int, ...]]:
+        return self._read_bytes(filename, max_bytes=max_bytes, expected_links=1)
+
+    def _read_bytes(
+        self, filename: str, *, max_bytes: int, expected_links: int
+    ) -> tuple[bytes, tuple[int, ...]]:
         name = _single_name(Path(filename))
         if type(max_bytes) is not int or max_bytes < 0:
             raise ValueError("pinned read requires a nonnegative integer byte budget")
@@ -256,7 +285,7 @@ class PinnedOutputDirectory:
         if (
             not stat.S_ISREG(before_path.st_mode)
             or before_path.st_size > max_bytes
-            or before_path.st_nlink != 1
+            or before_path.st_nlink != expected_links
         ):
             raise ValueError("pinned read requires one bounded regular file without aliases")
         descriptor = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=self.fd)
@@ -275,6 +304,77 @@ class PinnedOutputDirectory:
                 raise ValueError("pinned output file changed during read")
         self.verify()
         return data, _file_identity(after)
+
+    def read_linked_pair(
+        self, alias: str, retained: str, *, max_bytes: int
+    ) -> tuple[bytes, tuple[int, ...]]:
+        """Read exactly two explicit names for one regular inode, without scanning."""
+        alias, retained = _single_name(Path(alias)), _single_name(Path(retained))
+        if alias == retained:
+            raise ValueError("linked pair requires distinct names")
+        data, identity = self._read_bytes(retained, max_bytes=max_bytes, expected_links=2)
+        other, other_identity = self._read_bytes(alias, max_bytes=max_bytes, expected_links=2)
+        if other != data or other_identity != identity:
+            raise ValueError("linked pair identity differs")
+        if any(
+            _file_identity(os.stat(name, dir_fd=self.fd, follow_symlinks=False)) != identity
+            for name in (alias, retained)
+        ):
+            raise ValueError("linked pair changed during read")
+        self.verify()
+        return data, identity
+
+    def remove_linked_alias(
+        self, alias: str, retained: str, *, expected_identity: tuple[int, ...], max_bytes: int
+    ) -> tuple[int, ...]:
+        """Remove one explicitly verified alias, retaining the other complete file.
+
+        Callers own scope, current deletion authority and provenance. No scanning,
+        missing-name success or retry occurs. POSIX stat/unlink is not an atomic
+        conditional delete against a malicious concurrent directory owner.
+        Any exception may follow an actual unlink; inspect without blind retries.
+        """
+        if (
+            type(expected_identity) is not tuple
+            or len(expected_identity) != 7
+            or any(type(value) is not int or value < 0 for value in expected_identity)
+            or expected_identity[6] != 2
+        ):
+            raise ValueError("linked alias removal requires an exact two-link identity")
+        content, identity = self.read_linked_pair(alias, retained, max_bytes=max_bytes)
+        if identity != expected_identity:
+            raise ValueError("linked alias differs from selected first observation")
+        self.verify()
+        try:
+            os.unlink(_single_name(Path(alias)), dir_fd=self.fd)
+        except BaseException as error:
+            raise PinnedAliasRemovalError(
+                "staging alias unlink reply was not returned",
+                unlink_attempted=True,
+                unlink_returned=False,
+            ) from error
+        after: tuple[int, ...] | None = None
+        try:
+            self.verify()
+            try:
+                os.stat(alias, dir_fd=self.fd, follow_symlinks=False)
+            except FileNotFoundError:
+                pass
+            else:
+                raise ValueError("removed alias name has reappeared")
+            after_content, after = self.read_bytes(retained, max_bytes=max_bytes)
+            if after[:5] != identity[:5] or after_content != content:
+                raise ValueError("retained file changed during alias removal")
+            os.fsync(self.fd)
+            self.verify()
+            return after
+        except BaseException as error:
+            raise PinnedAliasRemovalError(
+                "staging alias unlink completed but postcheck failed",
+                unlink_attempted=True,
+                unlink_returned=True,
+                retained_identity=after,
+            ) from error
 
     def __exit__(self, *_args):
         for descriptor, _, _ in reversed(self._chain):

@@ -1,5 +1,22 @@
 # 08 Artifact and Provenance Contract
 
+## 原物化暂存别名清理与恢复 / TASK-0457
+
+物化发布在最终文件 hard-link 已建立、暂存名尚未 unlink 时，会留下同一 inode 的
+两个名字。原有单链接读取继续拒绝 `st_nlink != 1`；只有持有原始
+`ArtifactMaterializationPreparation` 的调用者可以先生成仅读清理计划，计划绑定
+准确暂存名、最终名、目录 identity、原始七元文件 identity、内容 SHA-256 和预算。
+
+清理 receipt 保留独立当前删除授权、完整 preparation、unlink attempted/returned
+事实及清理后的完整 reconciliation。清理只删除计划中的准确暂存名，最终文件和无关
+文件继续由固定目录描述符保护；它不扫描 staging、不按内容采用、不重发原 payload，
+也不把历史票据当作当前删除权。`unlink` 回复丢失或后验验证失败时，receipt 不会假定
+结果、不自动重试；调用者必须显式恢复检查。历史 receipt 的恢复是仅读的，在当前
+授权过期后也不会再次删除。
+
+该边界验证的是可信目录句柄下的工程恢复事实。POSIX `stat`/`unlink` 不是恶意目录
+owner 的原子条件删除，不提供跨源事务、断电回滚、issuer 认证、科学资格或生产晋升。
+
 ## Artifact storage
 
 All files produced or consumed by compute workflows must be registered as artifacts. Artifacts include:

@@ -1,5 +1,27 @@
 # 14 Real Compute Authorization
 
+## 原物化暂存别名的显式清理 / TASK-0457
+
+`plan_materialization_staging_cleanup` 是仅读计划入口：它只接受已有的
+`ArtifactMaterializationPreparation`，重新核对原归档、历史授权、collection、
+固定目录以及准确的暂存名/最终名双链接，冻结原始 inode identity、内容摘要和
+有限字节预算。计划不发行票据，也不改变目录。
+
+`cleanup_materialization_staging_alias` 使用独立当前
+`artifact.materialization.staging_cleanup` action、profile 和精确 JSON 命令。
+现有 `materialize`、`record`、`archive` 或历史票据不能替代该删除权限。执行只在
+可信固定目录描述符中对准确的原暂存名调用一次 `unlink`，保留最终文件和无关文件；
+不扫描 `.chem-publish-*`、不按内容猜测、不删除最终名、不重发 payload。清理完成后
+复用原完整 reconciliation，并返回带当前授权、原 preparation、删除结果和对账的
+cleanup receipt。
+
+删除回复可能在目录项已移除后丢失，因此 core 原语会区分尚未调用、调用但回复未知、
+调用已返回而后验或目录同步失败三种状态。ops 层保留这些事实，不自动重试、采用或
+覆盖；调用者必须显式读取原最终文件/对账。历史 cleanup receipt 只读恢复，不发行新票、
+不再次 unlink。固定目录句柄阻止普通改名/替换重定向，但 POSIX `stat`/`unlink` 不是
+对恶意目录 owner 的原子 compare-and-delete，也不提供跨源事务、断电回滚或生产资格。
+本能力仅为 `candidate` / `engineering_validation_only`。
+
 ## Explicit daily reconciliation record write / TASK-0456
 
 `ml_train_persist_vasp_state_materialization_reconciliation` is an explicit daily

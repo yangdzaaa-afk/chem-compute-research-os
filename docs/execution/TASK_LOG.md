@@ -1,5 +1,11 @@
 # Task Log
 
+## TASK-0457 / 原物化暂存别名的显式授权清理与恢复 / 2026-10-30
+
+- 新增仅读清理计划和独立当前删除权限：计划绑定原 `ArtifactMaterializationPreparation`、准确暂存/最终双链接、目录及文件 identity、内容和预算；执行只删除准确原暂存别名，保留最终文件和无关文件，完成后接原完整 reconciliation。历史 receipt 只读，不扫描、重发、删除最终文件或把历史票据当当前权。
+- core 新增 `PinnedAliasRemovalError`，把 unlink 前失败、调用回复未知、调用已返回但后验/目录同步失败分开报告；ops 不自动重试或采用未知状态。复用原固定目录、归档、历史 admission、reconciliation 和授权模型，无新依赖、vendor、legacy 或科学默认。
+- TEST-1059：新专项70、原物化/对账/固定目录回归137均通过，失败/错误/跳过均0；Ruff、format、内存编译、仓库契约和diff check通过。外部缓存、临时目录、XML、静态与提交收据位于TASK-0457目录；仅合成fixture/假executor/本地临时存储，无真实计算、训练、runner、SSH/SLURM、远端写入、安装、MCP同步、全局/hooks、用户数据、根`.chem-compute/`或推送。能力保持candidate/engineering_validation_only，整体goal active。
+
 ## TASK-0456 / 日常完整对账记录的受控持久保存与恢复 / 2026-10-30
 
 - 新增显式日常保存工具，从原prepared pin及完整来源对账，在现local/materialize项目scope和独立artifact.materialization.record精确命令下保存intent+原完整wrapper，返回原inspector/七文件链直接可读pin；无需手写JSON。严格caller/parent总记录预算，独立fresh记录目录固定句柄，首次完整观察不刷新，保存前后重验当前权/原来源/身份；目录改名/替换/链接不重定向写入。

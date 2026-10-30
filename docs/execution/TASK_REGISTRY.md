@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0457 原物化暂存别名的显式授权清理与恢复
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0457 | 从原prepared验证准确暂存/最终双链接，显式冻结清理计划，以独立当前授权移除唯一原暂存别名并接原完整对账；不扫描/重发/删除最终文件 | codex | completed | L2_capability_slice | readiness/TASK-0457.md；ARCHITECTURE_MAP/03/01/02/04/08/12/14/15/16/17/23、core/ops规则、ADR-0007/0018及原core固定目录/ops归档和0454-0456证据。TEST-1059：缺入口RED、双链接计划/准确删除/原对账和历史仅读，独立action/profile/命令/预算/失效票、来源或目录/文件身份漂移/多链接/同字节新inode拒绝，unlink前后/未知回复/新进程恢复反例；core原发布读取及ops非真实服务包、静态/契约。单项删除权限公共边界，不混MCP发行适配或真实执行；无子agent/安装/同步，外部合成验证，本地清洁提交不推送，工程候选不晋升，整体goal active |
+
 ## TASK-0456 日常完整对账记录的受控持久保存与恢复
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

@@ -1,5 +1,11 @@
 # PR Ledger
 
+## INIT-0548 / TASK-0457 / 2026-10-30
+
+| Change | Validation | Reuse / compatibility | Remaining boundary |
+|---|---|---|---|
+| 原物化暂存双链接的仅读计划、独立精确删除授权、完整对账回接及 unlink 未知状态收据；固定目录 fd 保护最终文件和无关文件 | TEST-1059：新 core/ops 专项70 passed，原物化/对账/固定目录回归137 passed；触及文件 Ruff、format、内存编译、仓库契约和 diff check 通过；外部稳定源码/XML/静态/清洁收据 | OSS-0457 复用原 `PinnedOutputDirectory`、ops archive/reconciliation/history admission、标准 POSIX `dir_fd`/`nofollow`/`fstat`/`unlink`/`fsync` 和现授权模型；无新依赖、legacy、vendor 或科学默认，单链接读取兼容 | 仅 trusted local engineering recovery；不提供恶意 owner 原子 compare-delete、跨源/断电事务、issuer 认证、真实计算/训练/服务/远端、科学资格、claim release 或生产晋升；不推送 |
+
 ## INIT-0547 / TASK-0456 / 2026-10-30
 
 | Change | Validation | Reuse / compatibility | Remaining boundary |

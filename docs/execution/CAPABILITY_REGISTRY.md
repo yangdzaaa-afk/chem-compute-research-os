@@ -1,5 +1,11 @@
 # Capability Registry
 
+## 原物化暂存别名的显式授权清理与恢复 / TASK-0457
+
+- TEST-1059：新core/ops专项70 passed，原物化/对账/固定目录回归137 passed；触及Python文件的Ruff、format、内存编译、仓库契约和diff check均通过。能力保持candidate/engineering_validation_only。
+- `capability.ops.materialization_staging_alias_cleanup` 从原 `ArtifactMaterializationPreparation` 生成仅读计划，绑定准确暂存/最终双链接、固定目录 identity、原始文件 identity、内容摘要和预算；执行需要独立当前 action/profile/精确命令，只移除原暂存别名，保留最终文件和无关文件，并返回完整对账。
+- core 原语和 ops receipt 保留 unlink attempted/returned 及后验事实，回复丢失不重试、不采用、不覆盖；历史恢复只读。下游可用于可信原准备记录的本地恢复并接现有标签/下一轮检查，但不提供扫描、重发、最终文件删除、issuer authority、科学结果、claim release、生产依赖或恶意 owner 隔离。
+
 ## 日常完整对账可直接持久保存并恢复 / TASK-0456
 
 - TEST-1058：稳定源码主专项62与外部链2通过，48新增，四文件静态/内存编译及契约通过，14文件精确清洁提交收据外置。仍为candidate/engineering_validation_only，不晋升或宣称真实后端/科学/生产可用，整体goal active。

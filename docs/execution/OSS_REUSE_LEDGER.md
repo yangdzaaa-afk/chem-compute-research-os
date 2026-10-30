@@ -1,5 +1,12 @@
 # OSS Reuse Ledger
 
+## OSS-0457 / TASK-0457 / 2026-10-30
+
+- 检索现`PinnedOutputDirectory read_bytes unlink staged identity`、`materialization preparation reconciliation aliases cleanup`、`os unlink dir_fd O_NOFOLLOW fstat fsync conditional identity`，原暂存双链接fixture明确复现仅读恢复阻断。复核本机官方CPython API文档/源摘要（PSF-2.0）、Pydantic/jsonschema/filelock版本/许可及最近0454-0456工程证据于外部TASK-0457/reuse-sources.json和baseline-reused.json。
+- 选择复用原core固定目录读取/发布家族，新增准确双链接检查及单别名unlink，ops组合现完整归档/历史授权/原对账及core当前授权模型；filelock只协调合作进程、atomicwrites普通rename不提供准确原inode的受控unlink，DVC/AiiDA新存储不能替代现ArtifactStore及原prepared。ASE/pymatgen解析不变，无legacy读取或复制，无新依赖/vendor/锁/NOTICE或科学默认变化。
+- 清理是显式独立当前action/profile/精确命令边界，仅原prepared准确staging别名、原final仍保留；仅读计划冻结完整当前双链接身份，执行不刷新。通用文件操作归core、原产物恢复策略归ops；不宣称POSIX stat/unlink为防恶意owner的原子条件删除。
+- TEST-1059：新core/ops专项70、原物化/对账/固定目录回归137通过，五个触及Python文件静态/格式/内存编译及仓库契约通过；无新依赖、vendor、legacy或锁文件变化。
+
 ## OSS-0456 / TASK-0456 / 2026-10-30
 
 - TEST-1058：主专项62与外部链2通过，48新增；四文件静态/编译及契约通过。共享记录器仅可选接入原core PinnedOutputDirectory/publish_new_bytes固定fd，无路径回退，原默认行为保持，无新依赖或许可影响。

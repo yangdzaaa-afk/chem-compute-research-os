@@ -451,23 +451,12 @@ def reconcile_materialized_artifact(
     preparation = _snapshot(preparation)
     collection_request = _snapshot(collection_request)
     request = preparation.request
-    recovered = _archive(request, runner, artifact_store, collection_request)
-    admission = _admission(
-        request, recovered.original_artifact, now=preparation.authorization_receipt.created_at
-    )
-    expected = _materialization_payload(
-        request, recovered, preparation.directory_identity, admission.receipt
-    )
-    actual = preparation.model_dump(mode="json", include=set(expected))
-    if admission.gate.status != GateStatus.PASS or durable_state_payload_sha256(
-        actual
-    ) != durable_state_payload_sha256(json.loads(json.dumps(expected, default=_json_value))):
-        raise ValueError("materialization preparation archive or historical admission mismatch")
+    expected = _prepared_archive(preparation, runner, artifact_store, collection_request)
     with PinnedOutputDirectory(Path(request.destination_directory)) as directory:
         if directory.identity != preparation.directory_identity:
             raise ValueError("materialization prepared directory identity changed")
         identity = _verify_content(
-            directory, request.checkpoint.request.filename, request, recovered.original_artifact
+            directory, request.checkpoint.request.filename, request, preparation.original_artifact
         )
         if identity[:5] != preparation.staged_file_identity[:5]:
             raise ValueError("materialized file is not the original staged identity")
@@ -490,6 +479,24 @@ def reconcile_materialized_artifact(
     return ArtifactMaterializationReconciliation(
         reconciliation_id="artifact.materialization.reconciliation." + digest, **payload
     )
+
+
+def _prepared_archive(preparation, runner, artifact_store, collection_request):
+    """Shared original archive and historical preparation admission validation."""
+    request = preparation.request
+    recovered = _archive(request, runner, artifact_store, collection_request)
+    admission = _admission(
+        request, recovered.original_artifact, now=preparation.authorization_receipt.created_at
+    )
+    expected = _materialization_payload(
+        request, recovered, preparation.directory_identity, admission.receipt
+    )
+    actual = preparation.model_dump(mode="json", include=set(expected))
+    if admission.gate.status != GateStatus.PASS or durable_state_payload_sha256(
+        actual
+    ) != durable_state_payload_sha256(json.loads(json.dumps(expected, default=_json_value))):
+        raise ValueError("materialization preparation archive or historical admission mismatch")
+    return expected
 
 
 def read_materialization_reconciliation(

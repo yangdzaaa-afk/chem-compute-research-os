@@ -1,5 +1,11 @@
 # Test Evidence
 
+## TEST-1059 / TASK-0457 / 2026-10-30
+
+- `repaired.xml`：新 `chem_compute_ops/tests/test_materialization_staging_cleanup.py` 与 `chem_compute_core/tests/test_pinned_alias_cleanup.py` 共70 passed；`original.xml`：原物化、完整对账和固定目录专项共137 passed；失败、错误、跳过均为0。两次均使用本机 `main-py312`、`tools/run_focused_tests.py`、显式外部 `--pytest-target` 和 `--no-install`，排除 `integration/real_compute`；命令、日志、XML、缓存和临时目录均在外部 TASK-0457 目录。
+- 覆盖正常 text/empty/binary 清理、独立当前 action/profile/command/budget、原 preparation/archive/collection/目录/文件 identity 漂移、缺失/额外链接/同字节新 inode/symlink/directory/ctime、重验 guard、unlink 前失败/回复丢失/后验失败、最终文件保持、历史过期只读恢复和新源码进程行为。原 `read_bytes()` 仍拒绝别名文件。
+- 触及五个 Python 文件的 Ruff、format、内存 `compileall`、`tools/verify_repo_contracts.py` 和 `git diff --check` 均通过；静态命令结果写入外部 `static.json`，稳定源码摘要和最终清洁提交收据在同一 TASK-0457 目录。无真实计算、训练、runner、SSH/SLURM、远端写入、安装或 MCP 同步，不宣称科学或生产资格。
+
 ## TEST-1058 / TASK-0456 / 2026-10-30
 
 - 稳定源码final-record.xml为62 passed，final-chain.xml为2 passed，失败/错误/跳过均0；48新增（记录专项46、外部两模式持久链2）。main-py312经tools/run_focused_tests.py显式--python、仓库外--pytest-target和--no-install，排除integration/real_compute；完整命令/环境/log/XML/cache/tmp在外部TASK-0456。选择记录专项、原v1过期仅读/回退、原仅读对账及默认训练归档记录的合成模型替身路径，不运行训练，不宣称全core/ops或真实后端通过。

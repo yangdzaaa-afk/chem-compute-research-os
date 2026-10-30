@@ -1,5 +1,19 @@
 # Interface Registry
 
+## 原物化暂存别名清理与恢复 / TASK-0457
+
+- `chem_compute_ops.materialization_staging_cleanup` 提供
+  `ArtifactMaterializationStagingCleanupPlan`、`ArtifactMaterializationStagingCleanupRequest`、
+  `ArtifactMaterializationStagingCleanupReceipt`、`plan_materialization_staging_cleanup`、
+  `cleanup_materialization_staging_alias` 和 `read_materialization_staging_cleanup`。
+- 计划是仅读的，绑定原 `ArtifactMaterializationPreparation`、准确暂存/最终文件名、固定
+  目录 identity、完整双链接 identity、内容摘要和字节预算。执行必须使用独立的
+  `artifact.materialization.staging_cleanup` action、profile、精确命令和当前 storage budget；
+  只 unlink 原暂存名，完成后接原完整 reconciliation。
+- `chem_compute_core.file_output.PinnedAliasRemovalError` 暴露 unlink attempted/returned
+  与可观察 retained identity。历史 reader 无当前写权、无 executor/store 写、无重试和无
+  再次 unlink；能力保持 `candidate` / `engineering_validation_only`，不代表生产或科学资格。
+
 ## 日常完整对账记录持久保存 / TASK-0456
 
 - 新增显式写工具`ml_train_persist_vasp_state_materialization_reconciliation`。沿原source/runtime/collection/checkpoint/preparation pins与filename/max_bytes，必选operation_dir、materialization_project_lease_path、operator、purpose和严格整数max_total_record_bytes（0..128000000），可选expected_reconciliation_sha256绑定先前只读观察。原工具及v1 wrapper保持可读。
