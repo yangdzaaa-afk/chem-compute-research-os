@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+## OSS-0440 / TASK-0440 / 2026-10-30
+
+- 检索bind_ml_campaign_proposal_to_queue/get_task/enqueue_task/ValueError、QueueTaskRecord/model_validate_json、durable_state_payload_sha256和CPython JSONEncoder bool/int/float、Pydantic嵌套JSON。选择原core摘要、既有queue模型/端口及标准库深拷贝；不引入新队列、存储、runner或摘要标准。
+- 复核TASK-0439保存的本机官方JSONEncoder类源码摘要（PSF）、已安装Pydantic2.13.4/MIT及既有SQLite证据，外部TASK-0440/reuse-sources.json保存口径和结果；初把类摘要与整个encoder.py比较失败，改按原类源码口径后核对成功，未修改原证据。本轮无新联网检索。通用jobflow/AiiDA/Nextflow不能替代原候选来源和当前权限，ASE/pymatgen无新增科学算法，legacy未读；无新依赖/锁/vendor/NOTICE更改，归属campaign。
+- 67新增仅工程验收；保留原字段/模型转换/摘要算法及时间例外，不认证发行者或独立证明持久commit，原queue claim与底层其他完整性另行核实，不晋升科学/生产资格。
+
 ## OSS-0439 / TASK-0439 / 2026-10-30
 
 - 检索RunnerAdapterJournal read/write/prefix/authorization_binding、ssh_slurm_runner_adapter recover_accepted_submission/_reserve_submission/_persist_submission/_refresh_runs、durable_state_payload_sha256/runner_dispatch_request_sha256及CPython JSONEncoder bool/int/float、Pydantic JSON。选择原core规范摘要与原campaign端口；应用内小函数只投影原已验证模型JSON，不新增摘要标准、存储、队列或runner。

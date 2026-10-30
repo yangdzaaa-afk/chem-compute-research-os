@@ -34,6 +34,7 @@ from chem_compute_campaign.task_graph import (
     schedule_multi_engine_campaign_dag,
 )
 from chem_compute_core import (
+    QUEUE_CONSUMER_CONTRACT_VERSION,
     RUNNER_DISPATCHER_CONTRACT_VERSION,
     DomainRef,
     QueueConsumerPort,
@@ -262,22 +263,43 @@ def bind_ml_campaign_proposal_to_queue(
         depends_on_task_ids=tuple(depends_on_task_ids),
         resource_hints=dict(resource_hints or {}),
     )
+    # Isolate caller-owned nested data before lookup; the same source is later
+    # passed to enqueue even if lookup callbacks mutate the caller's objects.
+    spec = spec.model_copy(deep=True)
+    # Capture identity before any external port can mutate its input or reply.
+    expected_spec_sha256 = durable_state_payload_sha256(
+        spec.model_dump(mode="json", exclude={"enqueued_at"})
+    )
     existing = queue_consumer.get_task(task_id)
     if existing is not None:
-        if existing.spec.model_dump(exclude={"enqueued_at"}) != spec.model_dump(
-            exclude={"enqueued_at"}
-        ):
-            raise ValueError("ML proposal task identity or payload drift")
-        return existing
+        return _checked_ml_proposal_queue_record(existing, expected_spec_sha256)
     try:
-        return queue_consumer.enqueue_task(spec)
+        created = queue_consumer.enqueue_task(spec)
     except ValueError:
         existing = queue_consumer.get_task(task_id)
-        if existing is None or existing.spec.model_dump(exclude={"enqueued_at"}) != spec.model_dump(
-            exclude={"enqueued_at"}
-        ):
+        if existing is None:
             raise
-        return existing
+        return _checked_ml_proposal_queue_record(existing, expected_spec_sha256)
+    # Keep response validation outside the enqueue exception handler: a bad
+    # success reply must not be concealed by a later, matching lookup.
+    return _checked_ml_proposal_queue_record(created, expected_spec_sha256)
+
+
+def _checked_ml_proposal_queue_record(
+    record: QueueTaskRecord, expected_spec_sha256: str
+) -> QueueTaskRecord:
+    if not isinstance(record, QueueTaskRecord):
+        raise ValueError("ML proposal queue record invalid")
+    checked = QueueTaskRecord.model_validate_json(record.model_dump_json(warnings=False))
+    if (
+        checked.contract_version != QUEUE_CONSUMER_CONTRACT_VERSION
+        or durable_state_payload_sha256(
+            checked.spec.model_dump(mode="json", exclude={"enqueued_at"})
+        )
+        != expected_spec_sha256
+    ):
+        raise ValueError("ML proposal task identity or payload drift")
+    return checked
 
 
 def _validate_ml_prediction_provenance(payload: Mapping[str, Any]) -> None:

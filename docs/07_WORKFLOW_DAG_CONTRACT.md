@@ -48,6 +48,23 @@ A node may be retried only if:
 - artifact writes are idempotent or versioned
 - compute authorization still permits retry
 
+### ML candidate queue binding identity / TASK-0440
+
+The existing proposal binder isolates the original task spec before queue I/O
+and checks returned records on existing lookup, concurrent-insert recovery and
+successful enqueue. It revalidates the queue model and compares the complete
+spec using core's existing canonical JSON hash, excluding only the original
+top-level `enqueued_at` exception. Nested boolean, integer and floating values
+remain distinct; JSON object key order does not change identity. The returned
+record is detached from port-owned nested data and retains current execution
+state, run and evidence. A bad successful reply is refused without a second
+enqueue or a fallback lookup that could conceal the conflict.
+
+This preserves v1 fields, model conversion and operation authority. It does not
+authenticate the queue issuer, independently prove storage commit, undo writes
+already performed by a port, or make source/authority/storage atomic. Existing
+history is neither migrated nor repaired; acceptance is engineering validation.
+
 ## Current dispatch authority for an unchanged queue source
 
 The queue's original authorization reference can be an enqueue-only provenance

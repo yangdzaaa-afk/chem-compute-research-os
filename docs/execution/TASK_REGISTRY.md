@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0440 候选入队确认与重复恢复的完整来源核对
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0440 | 原ML候选绑定在已存在/竞争恢复/首次写入三条路径核对完整JSON任务规格，冻结I/O前身份并重验返回记录；保留顶层入队时间例外和当前任务进展 | codex | completed | L2_capability_slice | readiness/TASK-0440.md；04/07/08/14/15/23、campaign/core规则及ADR-0018；最近0437-0439专项，类型漂移与首次返回错绑RED，内存/外部SQLite及假端口拒绝边界，原候选/反馈/源码入队和准备回归，聚焦静态/契约；独立入队来源完整性边界，不混底层runner/claim恢复或新执行工具，无真实运行/远端/安装/子agent，本地提交干净不推送；TEST-1042：最终编排包非真实服务测试及8份直接调用专项1430 passed/0失败错误跳过（XML 204.930s），67新增；2文件静态/格式/内存编译及仓库契约通过；181基线/77聚焦，误选真实PostgreSQL连接拒绝已保留，最终排除integration/real_compute，精确10文件提交清洁收据外置，仅工程候选不晋升 |
+
 ## TASK-0439 上层运行适配器完整恢复上下文的 JSON 身份
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

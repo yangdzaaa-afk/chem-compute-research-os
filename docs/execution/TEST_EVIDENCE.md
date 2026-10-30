@@ -1,5 +1,12 @@
 # Test Evidence
 
+## TEST-1042 / TASK-0440 / 2026-10-30
+
+- 最终编排包非真实服务测试及8份直接调用专项1430 passed/0失败错误跳过（XML 204.930s），67新增；2文件静态/格式/内存编译及仓库契约通过。主环境/Users/yangz/Python/environments/main-py312/bin/python经tools/run_focused_tests.py，显式--python、外部--pytest-target /Users/yangz/Python/validation/pytest-target、--no-install；最终-m "not integration and not real_compute"。acceptance-final-command.json保存完整选择器和环境，static.json记录静态；日志/XML/cache/tmp/合成SQLite及精确10文件提交/清洁核对见外部TASK-0440/receipt.json。
+- baseline.xml 181 passed；red.xml 48失败/7通过；focused.xml 59通过/6失败是SQLite键序断言，修正后focused-corrected.xml 76通过；red-lookup.xml为1失败，输入隔离后focused-final.xml 77通过（67新增+原10）。最终包级覆盖原队列派发/恢复、提案、标签反馈及原MCP入队、重叠检查、VASP准备的项目内/外部来源调用。只按已验证模型JSON比较，既有模型转换不变。
+- 未筛选的旧acceptance命令在会话中断前记录12失败，进程已终止且无最终XML，不算验收完成。failure-analysis.xml为319通过/1失败：误选integration用例尝试本机PostgreSQL localhost:5432，connection refused，未建立服务连接。保留失败，不启动服务；最终排除真实服务/真实计算项，不宣称它们通过。
+- 当前源码、合成候选/权限、假端口、内存/外部SQLite。没有真实计算/训练/runner/SSH/SLURM/远端传输下载写、依赖或MCP安装同步、全局/hooks/子agent/用户数据修改或推送。仅候选工程验收，不证明真实backend、科学/生产资格或整体目标完成。
+
 ## TEST-1041 / TASK-0439 / 2026-10-30
 
 - 最终12份直接专项526 passed/0失败错误跳过（XML 250.768s），63新增；4文件静态/格式/内存编译及仓库契约通过。主环境/Users/yangz/Python/environments/main-py312/bin/python经tools/run_focused_tests.py，显式--python、仓库外--pytest-target /Users/yangz/Python/validation/pytest-target与--no-install；acceptance-command.json保存12份选择器和环境，static.json保存静态结果，完整日志/XML/cache/tmp/合成SQLite与精确12文件提交清洁核对见/Users/yangz/Python/validation/chem-development-20261029/TASK-0439/receipt.json。

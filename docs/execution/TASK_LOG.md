@@ -1,5 +1,12 @@
 # Task Log
 
+## TASK-0440 / 候选入队确认与重复恢复的完整来源核对 / 2026-10-30
+
+- 原ML候选绑定在已有任务读取、竞争插入恢复和首次入队返回三处统一重建原queue记录并核对完整JSON任务规格，只保留顶层enqueued_at例外。I/O前深拷贝调用方嵌套来源并固定原core摘要，返回值隔离端口对象，当前state/run/evidence保留；坏成功返回不被后续读取掩盖，不再次enqueue或派发。复用原端口、Pydantic和core摘要（OSS-0440），无字段/算法/权限/科学默认或依赖变更。
+- TEST-1042：最终编排包非真实服务测试及8份直接调用专项1430 passed/0失败错误跳过（XML 204.930s），67新增；2文件静态/格式/内存编译及仓库契约通过；最近0437-0439基线181 passed。初55项RED为48失败/7通过；首聚焦59通过/6失败为SQLite键序断言错误，比较同一存储读取的原记录后76通过。补查询回调共享来源变化RED后增加输入深拷贝，最终聚焦77通过。67新增覆盖类型互换、三返回路径、完整spec错绑、无效模型/版本、返回隔离、时间/键序、当前进展、丢失写确认和SQLite恢复。
+- 包级命令误选真实PostgreSQL integration用例，曾尝试连接localhost:5432并被拒绝；中断日志出现12失败、无最终XML，后续定位319通过/1连接拒绝。未建立服务连接或启动服务；保留失败，最终显式排除integration/real_compute，不能把排除项声称为通过。官方复用证据初误将类源码摘要与整个文件比较，按原inspect.getsource(JSONEncoder)口径核对成功，原证据未更改。
+- 精确10文件源码/暂存/提交和清洁核对、日志/XML/cache/tmp/合成SQLite见/Users/yangz/Python/validation/chem-development-20261029/TASK-0440/receipt.json。仅工程候选，不认证queue发行者、独立证明commit、防整库回滚或跨来源/权限/存储事务；端口已执行写入不会被回滚。未真实计算/训练/runner/SSH/SLURM/传输/下载/远端写，无安装/MCP同步/全局/hooks/子agent/用户数据或根.chem-compute改动，不推送。原queue claim和底层runner其他完整性待实证、真实暂存下载/取消日志/共享运营/backend/科学/生产及全面目标继续；TASK-0373历史不补造。
+
 ## TASK-0439 / 上层运行适配器完整恢复上下文的 JSON 身份 / 2026-10-30
 
 - 已复现独立adapter在原派发来源nested类型变化后仍返回保存的接受结果。复用core原规范JSON摘要，核对显式dispatch/submit参数、直接及物化接受读取、重放、缓存刷新、原意图完成、完整历史绑定和存储确认。journal保留已观察prefix，含pending、完整authorization_binding及已接受result；允许追加任务/pending推进accepted，禁止删除/改写已观察context；后续运行状态不改写首次接受。保留原请求时间重放例外、字段/schema/hash和既有模型校验/转换，无迁移、补历史或续权。
