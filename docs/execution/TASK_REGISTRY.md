@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0458 冻结数据集显式分组契约一致性
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0458 | 在 `DatasetSnapshot` 结构边界强制显式 `SplitStrategySpec.group_columns` 与快照分组字段一致，阻止恢复/绑定阶段携带不一致的分组声明；保留旧 `row_identity_columns` 回退快照兼容，不改变完整 CSV 重冻结与训练/评估主路径 | codex | completed | L2_capability_slice | readiness/TASK-0458.md；47 项结构/回退专项与 431 项训练/评估/候选/反馈链回归通过；Ruff、format、compile、仓库契约和 diff check 通过；TEST-1060；仅合成本地工程验证，不训练、不计算、不派发、不远端写入，提交后工作区清洁，整体 goal active |
+
 ## TASK-0457 原物化暂存别名的显式授权清理与恢复
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

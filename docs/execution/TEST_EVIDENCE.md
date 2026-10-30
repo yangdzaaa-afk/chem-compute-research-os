@@ -1,5 +1,12 @@
 # Test Evidence
 
+## TEST-1060 / TASK-0458 / 2026-10-30
+
+- 聚焦命令均使用 `/Users/yangz/Python/environments/main-py312/bin/python`、`tools/run_focused_tests.py`、显式仓库外 `--pytest-target /Users/yangz/Python/validation/pytest-target` 和 `--no-install`；缓存与临时目录在 `/Users/yangz/Python`。数据集/电化学分组专项最终为 **47 passed**；覆盖显式分组一致恢复、JSON 恢复漂移拒绝和旧 `row_identity_columns` 回退。
+- 当前链条回归为 **431 passed**、失败/错误/跳过均为 0：训练 manifest、预测评估、候选预测、候选反馈、收集反馈、下一轮准备、物化收集、状态收集和标签更新。该回归用于确认新增模型门禁不破坏下游重读/绑定链。
+- 触及文件 Ruff check、Ruff format check、设置外部 `PYTHONPYCACHEPREFIX` 的 `compileall`、`tools/verify_repo_contracts.py` 和 `git diff --check` 全部通过；完整命令、输出、源码摘要与清洁提交收据位于外部 `/Users/yangz/Python/validation/chem-development-20261030/TASK-0458/`。
+- 证据限于当前源码、合成 CSV、内存对象和外部临时本地存储；没有真实 DFT、训练、runner、SSH/SLURM、远端写入、MCP 安装/同步、全局配置或 hooks，不作科学资格、模型校准或生产晋升结论。
+
 ## TEST-1059 / TASK-0457 / 2026-10-30
 
 - `repaired.xml`：新 `chem_compute_ops/tests/test_materialization_staging_cleanup.py` 与 `chem_compute_core/tests/test_pinned_alias_cleanup.py` 共70 passed；`original.xml`：原物化、完整对账和固定目录专项共137 passed；失败、错误、跳过均为0。两次均使用本机 `main-py312`、`tools/run_focused_tests.py`、显式外部 `--pytest-target` 和 `--no-install`，排除 `integration/real_compute`；命令、日志、XML、缓存和临时目录均在外部 TASK-0457 目录。

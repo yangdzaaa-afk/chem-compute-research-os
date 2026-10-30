@@ -1,5 +1,11 @@
 # PR Ledger
 
+## INIT-0549 / TASK-0458 / 2026-10-30
+
+| Change | Validation | Reuse / compatibility | Remaining boundary |
+|---|---|---|---|
+| 冻结数据集快照恢复时校验显式分组策略与持久分组字段一致；保留旧 `row_identity_columns` 回退，阻止结构/反应分组身份漂移进入下游绑定 | TEST-1060：数据集/电化学分组 47 passed；训练、评估、候选、反馈和下一轮链条 431 passed；触及文件 Ruff、format、外部编译、仓库契约和 diff check 全部通过 | OSS-0458 复用现有 Pydantic `DatasetSnapshot`/`SplitStrategySpec` 与模型校验；无新依赖、legacy、vendor 或科学默认；旧显式为空的回退快照保持兼容 | 仅合成 fixture 与当前源码工程验证；不证明真实 DFT/训练/runner/远端、科学资格、模型校准、claim release 或生产晋升；不推送 |
+
 ## INIT-0548 / TASK-0457 / 2026-10-30
 
 | Change | Validation | Reuse / compatibility | Remaining boundary |

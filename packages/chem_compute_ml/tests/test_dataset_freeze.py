@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -215,6 +216,40 @@ def test_dataset_freeze_persists_explicit_group_validation(tmp_path: Path) -> No
     assert snapshot.group_columns == ("reaction_group",)
     assert snapshot.split_strategy.group_columns == ("reaction_group",)
     assert any(check.check_id == "group_not_cross_split" for check in snapshot.leakage_checks)
+    assert DatasetSnapshot.model_validate_json(snapshot.model_dump_json()) == snapshot
+
+
+def test_snapshot_rejects_explicit_group_column_drift_on_json_recovery(tmp_path: Path) -> None:
+    grouped_dataset = tmp_path / "grouped_dataset.csv"
+    grouped_dataset.write_text(
+        "reaction_group,feature,target,split\nedge-a,0.1,1.0,train\nedge-b,0.2,1.2,test\n",
+        encoding="utf-8",
+    )
+    snapshot = freeze_dataset_snapshot(
+        _freeze_request(source_path=grouped_dataset, split_strategy=_grouped_split_strategy())
+    )
+    payload = json.loads(snapshot.model_dump_json())
+    payload["group_columns"] = []
+
+    with pytest.raises(ValidationError, match="group_columns must match split strategy"):
+        DatasetSnapshot.model_validate_json(json.dumps(payload))
+
+
+def test_snapshot_preserves_legacy_row_identity_group_fallback_on_json_recovery(
+    tmp_path: Path,
+) -> None:
+    legacy_dataset = tmp_path / "legacy_grouped_dataset.csv"
+    legacy_dataset.write_text(
+        "structure_id,feature,target,split\nstructure-a,0.1,1.0,train\nstructure-b,0.2,1.2,test\n",
+        encoding="utf-8",
+    )
+    snapshot = freeze_dataset_snapshot(
+        _freeze_request(source_path=legacy_dataset, row_identity_columns=("structure_id",))
+    )
+
+    assert snapshot.split_strategy.group_columns == ()
+    assert snapshot.group_columns == ("structure_id",)
+    assert DatasetSnapshot.model_validate_json(snapshot.model_dump_json()) == snapshot
 
 
 def test_dataset_freeze_rejects_group_leakage_and_group_feature_overlap(tmp_path: Path) -> None:

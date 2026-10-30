@@ -1,5 +1,17 @@
 # OSS Reuse Ledger
 
+## OSS-0458 / TASK-0458 / 2026-10-30
+
+- 功能：冻结 `DatasetSnapshot` 在 JSON 恢复/模型重建时的显式分组字段一致性门禁。
+- 搜索词：`Pydantic model_validator model recovery consistency`; `Pydantic revalidate nested model official`; `JSON Schema object consistency`; `scikit-learn group split`; `DVC dataset snapshot integrity`; `AiiDA data provenance`。
+- 考虑项目：当前仓库已有 `DatasetSnapshot`/`SplitStrategySpec`/`validate_frozen_dataset_snapshot`；Pydantic 官方模型校验与 `revalidate_instances`；JSON Schema；scikit-learn 分组切分概念；DVC、AiiDA 内容寻址与溯源概念。
+- 选择：复用当前仓库的 Pydantic `model_validator` 在 `chem_compute_ml.dataset_ops` 内实现最小结构合同；这是项目专属字段关系和旧 `row_identity_columns` 兼容规则，现有内部抽象已覆盖，不引入外部依赖。
+- 拒绝：JSON Schema 只能表达局部类型/必填约束，不能直接表达两个嵌套字段的项目语义相等；scikit-learn 只提供分组切分算法而不负责 Chem Compute 快照恢复；DVC/AiiDA 会引入与现有快照/溯源边界重复的存储或工作流架构。无代码复制、无 vendor、无依赖变更、未使用 legacy 实现。
+- 许可证据：Pydantic、scikit-learn、DVC、AiiDA 均作为公开行为/文档参考；本任务不复制第三方代码，也不新增运行时依赖，因此无 `NOTICE` 或依赖登记变化。
+- 集成模式：内部 Pydantic 行为实现；owner package 为 `chem_compute_ml`。
+- 测试：新增 JSON 恢复不一致分组拒绝、显式一致通过和旧 `row_identity_columns` 回退兼容用例，并运行相关 ML/候选/反馈专项。
+- 剩余风险：该门禁不认证快照发行者，也不替代来源 CSV 重读、标签来源验证、真实训练/评估、科学资格或生产晋升。
+
 ## OSS-0457 / TASK-0457 / 2026-10-30
 
 - 检索现`PinnedOutputDirectory read_bytes unlink staged identity`、`materialization preparation reconciliation aliases cleanup`、`os unlink dir_fd O_NOFOLLOW fstat fsync conditional identity`，原暂存双链接fixture明确复现仅读恢复阻断。复核本机官方CPython API文档/源摘要（PSF-2.0）、Pydantic/jsonschema/filelock版本/许可及最近0454-0456工程证据于外部TASK-0457/reuse-sources.json和baseline-reused.json。

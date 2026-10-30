@@ -1,5 +1,11 @@
 # Task Log
 
+## TASK-0458 / 冻结数据集显式分组契约一致性 / 2026-10-30
+
+- 在 `DatasetSnapshot` 模型恢复边界增加 fail-closed 结构校验：显式 `SplitStrategySpec.group_columns` 存在时必须与快照顶层 `group_columns` 完全一致，阻止恢复对象暂存不一致的结构/反应分组声明；显式策略为空时继续支持历史 `row_identity_columns` 回退。完整 CSV 重冻结、标签溯源、训练/评估入口和队列/反馈流程未改。
+- TEST-1060：新增数据集/电化学分组专项 47 passed；训练 manifest、预测评估、候选预测、候选反馈、收集反馈、下一轮准备、物化收集、状态收集和标签更新链条 431 passed；失败、错误、跳过均为 0。Ruff、format、外部 `PYTHONPYCACHEPREFIX` 编译、`tools/verify_repo_contracts.py` 和 `git diff --check` 通过。命令、缓存、临时目录和验证收据置于外部 TASK-0458 目录。
+- OSS-0458 复用当前 Pydantic 模型与 `model_validator`，无新依赖、vendor、legacy 或科学默认变化。仅当前源码、合成 CSV、内存对象和外部临时目录；未运行真实计算、训练、runner、SSH/SLURM、远端写入、MCP 安装/同步、全局配置或 hooks，能力仍为 candidate/engineering_validation_only，整体 goal active。
+
 ## TASK-0457 / 原物化暂存别名的显式授权清理与恢复 / 2026-10-30
 
 - 新增仅读清理计划和独立当前删除权限：计划绑定原 `ArtifactMaterializationPreparation`、准确暂存/最终双链接、目录及文件 identity、内容和预算；执行只删除准确原暂存别名，保留最终文件和无关文件，完成后接原完整 reconciliation。历史 receipt 只读，不扫描、重发、删除最终文件或把历史票据当当前权。

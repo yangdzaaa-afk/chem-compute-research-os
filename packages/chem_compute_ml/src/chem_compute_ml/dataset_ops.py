@@ -207,6 +207,14 @@ class DatasetSnapshot(BaseModel):
     def require_immutable_tuples(cls, value: object, info: ValidationInfo) -> object:
         return _require_immutable_tuple(value, "snapshot tuple fields", info)
 
+    @model_validator(mode="after")
+    def validate_group_columns_contract(self) -> DatasetSnapshot:
+        if self.split_strategy.group_columns and (
+            self.group_columns != self.split_strategy.group_columns
+        ):
+            raise ValueError("dataset snapshot group_columns must match split strategy")
+        return self
+
     @property
     def split_ref_map(self) -> dict[str, str]:
         return {record.split_name: record.split_ref for record in self.split_refs}
