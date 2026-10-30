@@ -45,7 +45,7 @@ def lease_context(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("preparation_case", ["assist", "reproducible"], indirect=True)
-@pytest.mark.parametrize("lost_publication_reply", [False, True], ids=["ordinary", "reconciled"])
+@pytest.mark.parametrize("lost_publication_reply", ["ordinary", "reconciled", "persisted"])
 def test_external_original_states_feed_labels_and_next_round_only_with_current_scope(
     tmp_path,
     monkeypatch,
@@ -56,10 +56,14 @@ def test_external_original_states_feed_labels_and_next_round_only_with_current_s
     lost_publication_reply,
 ):
     recovered = []
-    if lost_publication_reply:
+    if lost_publication_reply == "reconciled":
         from test_fixed_state_materialization_reconciliation_mcp import recover_publications
 
         recovered = recover_publications(monkeypatch)
+    elif lost_publication_reply == "persisted":
+        from test_fixed_state_materialization_record_mcp import recover_persisted_publications
+
+        recovered = recover_persisted_publications(monkeypatch)
     evidence = Path(lease_context[1]["evidence_root"])
     first, second = _materialized_pair(
         tmp_path,
@@ -199,7 +203,7 @@ def test_external_original_states_feed_labels_and_next_round_only_with_current_s
     } == project_before
     assert _files(evidence) == evidence_before
     assert calls(first) + calls(second) == count
-    if lost_publication_reply:
+    if lost_publication_reply != "ordinary":
         assert len(recovered) == 14
     (Path(first["energy_output"]) / "INCAR").write_bytes(b"changed input after completed feedback")
     drifted = _files(evidence)

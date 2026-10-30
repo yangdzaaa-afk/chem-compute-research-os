@@ -1,5 +1,14 @@
 # Test Evidence
 
+## TEST-1058 / TASK-0456 / 2026-10-30
+
+- 稳定源码final-record.xml为62 passed，final-chain.xml为2 passed，失败/错误/跳过均0；48新增（记录专项46、外部两模式持久链2）。main-py312经tools/run_focused_tests.py显式--python、仓库外--pytest-target和--no-install，排除integration/real_compute；完整命令/环境/log/XML/cache/tmp在外部TASK-0456。选择记录专项、原v1过期仅读/回退、原仅读对账及默认训练归档记录的合成模型替身路径，不运行训练，不宣称全core/ops或真实后端通过。
+- 两日常模式的文本/空/binary保存原完整wrapper，原inspector与七文件来源读取；总JSON字节含intent+完整文档，caller/parent预算均覆盖；当前lease过期/撤销/archive替代/profile/artifact/storage、错误内部action/命令/目录、路径越界/链接/嵌套/已有目录、无环境写根拒绝。bool/float/负/超限预算由路由或处理函数在runtime前拒绝；expected摘要及仅ctime漂移不刷新首次观察。
+- intent/完整记录保存前后撤权、来源或原文件身份变化阻断；已返回完整pin在后验失败时保留，未知实际发布回复保留unconfirmed attempts且不自动采用/覆盖/重试，显式原inspector可读candidate。记录目录在intent后或publisher边界改名/替换普通目录/链接，固定fd保证替换目录无文件、实际原记录保留且BLOCK。共享_Records默认与可选pin均无覆盖，错目录及关闭句柄拒绝。
+- 完整外部链两状态14文件均原发布后丢回复，无手写JSON，显式持久对账接能量/独立合成review/标签五行冻结、reaction_edge_ref与structure_identity_refs双组及下一轮训练准备；新源码进程重放与原来源漂移拒绝。另一新源码进程从已保存composite在当前写lease过期/无环境写根下禁executor/store/record/ticket写恢复。
+- 最近0453/0454/0455精确已提交源码、XML/收据复核见baseline-reused.json。red.xml预期缺工具1失败；happy.xml单例1通过；record.xml为39通过/1测试断言失败，路由拒绝的None正文误读，已修并直接验证处理函数严格类型；chain.xml初链2、boundary.xml边界8通过。Ruff仅imports/format修复。最终四PythonRuff/format/内存编译、tools/verify_repo_contracts.py和diff check见static.json，稳定源码见stable-source.json。
+- 14文件摘要/暂存/提交、worktree及index清洁见外部TASK-0456/receipt.json；无真实计算训练/runner/服务/远端/安装/同步/全局/hooks/子agent/用户数据/根.chem-compute/推送。仅工程候选，无科学/生产晋升；残留暂存清理、旧无prepared未知写和全面审查继续，整体goal active。
+
 ## TEST-1057 / TASK-0455 / 2026-10-30
 
 - 稳定源码直接专项103 passed，外部完整来源链4 passed，失败/错误/跳过均0，29新增（主验收27，外部丢回复组合2）。现main-py312经tools/run_focused_tests.py显式--python、仓库外--pytest-target、--no-install，排除integration/real_compute。final-command.json/final.log/final.xml与external-command.json/external.log/external.xml在外部TASK-0455；不宣称全core/全ops/真实后端通过。

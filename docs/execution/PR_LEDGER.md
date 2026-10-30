@@ -1,5 +1,11 @@
 # PR Ledger
 
+## INIT-0547 / TASK-0456 / 2026-10-30
+
+| Change | Validation | Reuse / compatibility | Remaining boundary |
+|---|---|---|---|
+| 日常显式保存原完整对账，当前项目记录权限/精确命令/总预算与固定目录保护，原inspector/七文件链直接恢复，无手写JSON | TEST-1058：主专项62与外部两模式链2通过，48新增；四文件静态/编译及契约，14文件精确清洁收据外置 | OSS-0456复用原恢复/issuer/记录和core固定目录发布器，无新依赖/legacy/科学默认，原v1及仅读兼容 | 工程候选不晋升；不重发/删除payload或清理暂存，不自动采用未知记录；真实后端/科学生产/全面审查继续，不推送 |
+
 ## INIT-0546 / TASK-0455 / 2026-10-30
 
 | Scope | Validation | Reuse / compatibility | Remaining boundary |

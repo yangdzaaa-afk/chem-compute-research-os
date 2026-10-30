@@ -49,6 +49,43 @@ acceptance does not qualify a live service or scientific result.
 
 ## ArtifactStore v1 design
 
+### Durable daily reconciliation records / TASK-0456
+
+The explicit source tool
+`ml_train_persist_vasp_state_materialization_reconciliation` accepts the original
+reconciliation inputs plus a fresh external `operation_dir`, current
+`materialization_project_lease_path`, `operator`, `purpose` and strict integer
+`max_total_record_bytes` (0..128000000). It reconciles the original preparation,
+then saves the original complete wrapper without hand-written JSON. The optional
+`expected_reconciliation_sha256` binds a prior read-only observation. Every
+subsequent guard reads that fixed complete observation rather than reconciling
+again and silently refreshing its first identity.
+
+The original project issuer derives an independent
+`artifact.materialization.record` action within the current local/materialize
+scope. Its exact JSON command binds source/preparation, original artifact,
+original output directory, new record directory, complete observation ID/hash/
+size and record budget. The operation saves only `reconciliation-intent.json`
+and `materialization-reconciliation.json`. Their combined canonical JSON size
+must fit both the caller budget and current parent storage limit; issuer and
+directory overhead are outside that two-record byte budget. The record directory
+is fresh, separate from original output/store/preparation directories and pinned
+with the existing core directory descriptor. Both publications use that same
+descriptor with exclusive creation; rename/replacement cannot redirect writes.
+Source, original file identity, checkpoint, preparation, current authority and
+directory identity are checked around both saves. No unsupported-platform path
+fallback is permitted for this pinned write.
+
+Success returns a `receipt` path/SHA accepted unchanged by the original inspector
+and seven-file source recovery. A later failed guard retains an actually returned
+pin while reporting BLOCK. Unknown save replies preserve `record_attempts` with
+unconfirmed publication and no automatic adoption, overwrite or repeat. An
+explicit inspector can validate an existing candidate pin. Failures add no third
+record. This tool never republishes/deletes the original payload or clears staged
+aliases. The original v1 and read-only tools remain available, including historical
+inspection after current write authority expires. This is engineering recovery,
+not a cross-source transaction, issuer authentication or scientific qualification.
+
 ### Daily prepared-publication recovery / TASK-0455
 
 The existing daily materializer now retains a complete, immutable

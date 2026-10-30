@@ -15,7 +15,7 @@ from chem_compute_core.execution_mode import (
     active_execution_mode,
     configured_execution_mode,
 )
-from chem_compute_core.file_output import publish_new_bytes
+from chem_compute_core.file_output import PinnedOutputDirectory, publish_new_bytes
 from chem_compute_core.local_engine_files import local_reference_path
 from chem_compute_ml.prediction_evaluation import _unique_json_object
 from chem_compute_ml.random_forest_publication import (
@@ -212,8 +212,15 @@ def _archive_context(project, roots, raw, mode):
 
 
 class _Records:
-    def __init__(self, path, roots, request_sha):
+    def __init__(
+        self, path, roots, request_sha, *, pinned_directory: PinnedOutputDirectory | None = None
+    ):
         self.path, self.roots, self.request_sha = path, roots, request_sha
+        self.pinned_directory = pinned_directory
+        if pinned_directory is not None:
+            if pinned_directory.path != path:
+                raise ValueError("ml_publication_pinned_record_directory_mismatch")
+            pinned_directory.verify()
         self.saved = []
         self.attempts = []
 
@@ -225,7 +232,12 @@ class _Records:
         record = {"path": str(path), "sha256": sha256(raw).hexdigest()}
         attempt = {**record, "publication_confirmed": False}
         self.attempts.append(attempt)
-        publish_new_bytes(path, raw)
+        if self.pinned_directory is None:
+            publish_new_bytes(path, raw)
+        else:
+            self.pinned_directory.verify()
+            publish_new_bytes(Path(name), raw, parent_fd=self.pinned_directory.fd)
+            self.pinned_directory.verify()
         attempt["publication_confirmed"] = True
         self.saved.append(record)
         return record

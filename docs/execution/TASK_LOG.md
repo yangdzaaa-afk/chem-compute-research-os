@@ -1,5 +1,12 @@
 # Task Log
 
+## TASK-0456 / 日常完整对账记录的受控持久保存与恢复 / 2026-10-30
+
+- 新增显式日常保存工具，从原prepared pin及完整来源对账，在现local/materialize项目scope和独立artifact.materialization.record精确命令下保存intent+原完整wrapper，返回原inspector/七文件链直接可读pin；无需手写JSON。严格caller/parent总记录预算，独立fresh记录目录固定句柄，首次完整观察不刷新，保存前后重验当前权/原来源/身份；目录改名/替换/链接不重定向写入。
+- TEST-1058：稳定源码主专项62、外部持久链2通过，48新增（记录专项46、两模式完整链2）。包含原v1过期仅读/中断回退、原仅读对账与默认共享记录行为；合成两状态14文件均丢回复后经授权保存接标签五行冻结/双组与下一轮准备，新源码进程无写恢复。当前权失效/错误action命令profile/路径/预算、首次观察漂移、保存前后撤权/来源/ctime变化及未知回复拒绝或保留真实事实。目录替换三反例原目录保留、替换目录无文件。
+- 缺工具RED1保留；初轮39通过/1失败为路由提前拒绝非法预算后测试仍读取None正文，修正断言并补处理函数打开runtime前的严格整数验证；两模式初链2与边界8通过保留。三处Ruff导入/格式提示已修，无产品门禁放松。四Python静态/格式/内存编译及仓库契约记录于外部TASK-0456/static.json；源码摘要、命令/XML与14文件精确清洁提交收据均外置。
+- OSS-0456复用原ops恢复/issuer/_local_authority/_Records及core固定目录发布器、PSF/MIT组件，无新依赖/vendor/legacy/科学默认。仍为candidate/engineering_validation_only，不晋升；只保存两份计划记录，失败不追加第三份；实际pin与未知attempts保留，不自动采用/重发/覆盖。残留准确暂存别名的独立权限清理、旧无锚点未知写、真实后端/科学生产及原全面审查继续，整体goal active。无真实计算训练/runner/服务/SSH/SLURM/远端/安装/MCP同步/全局/hooks/子agent/用户数据/根.chem-compute/推送。
+
 ## TASK-0455 / 日常物化锚点持久保存与显式对账接续 / 2026-10-30
 
 - 原日常物化复用既有当前local/materialize权限和_Records，在独占link前保存完整prepared，保存失败停止，保存后原当前权/来源/目录guard再核。新增显式仅读源码对账工具，要求原prepared pin并重验完整历史/归档/原inode；返回完整规范composite和字节SHA但不保存，由调用者可信持久保管。原inspector/resume与七文件来源重验完整composite，不扁平化；原v1收据保持。

@@ -1,5 +1,12 @@
 # Interface Registry
 
+## 日常完整对账记录持久保存 / TASK-0456
+
+- 新增显式写工具`ml_train_persist_vasp_state_materialization_reconciliation`。沿原source/runtime/collection/checkpoint/preparation pins与filename/max_bytes，必选operation_dir、materialization_project_lease_path、operator、purpose和严格整数max_total_record_bytes（0..128000000），可选expected_reconciliation_sha256绑定先前只读观察。原工具及v1 wrapper保持可读。
+- 复用当前local/materialize/vasp项目lease、原profile及filename，原issuer派生独立artifact.materialization.record及精确JSON命令。新目录须为原外部evidence范围内独立fresh目录，与output/store/preparation无嵌套；固定原目录描述符发布两份无覆盖记录，改名/替换/链接拒绝确认，无不安全路径回退。
+- 仅reconciliation-intent.json和materialization-reconciliation.json，总规范JSON字节受caller/current parent共同预算，issuer及目录开销不计入两份JSON预算。保存完整原reconciliation wrapper返回receipt pin，原inspector/七文件能量来源直接读取；写期间重验固定首次观察/来源/原权限，不重复对账刷新身份。
+- 后验失败保留实际返回pin并BLOCK；record_attempts保留未知发布事实，record_publication_may_have_occurred为完整文档未尝试false/未知null/已返回true，不自动采用/覆盖/重试，原inspector可显式校验candidate pin。失败不追加第三份记录；不重发/写删原payload、清理暂存或执行计算。仅candidate/engineering_validation_only。
+
 ## 日常物化准备记录与完整对账接续 / TASK-0455
 
 - 原源码物化工具在既有当前local/materialize权限和operation_dir下保存materialization-prepared.json，返回独立preparation.path/sha256；准备wrapper版本chem.compute.ml.state-artifact-materialization-preparation.v1，完整绑定source/archive与ops准备对象。保存后重验原当前权限/来源/目录再发布；失败不发布，不自动对账/重发。原请求和v1收据兼容，新增准备记录开销不计入payload预算。

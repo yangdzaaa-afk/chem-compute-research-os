@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0456 日常完整对账记录的受控持久保存与恢复
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0456 | 从原prepared pin显式对账并在现local/materialize记录权限下持久保存完整composite，严格绑定新记录目录/原来源/首次观察/字节预算，返回原inspector及七文件链可读pin；不重发原文件或清理暂存 | codex | completed | L2_capability_slice | readiness/TASK-0456.md；ARCHITECTURE_MAP/03/02/04/08/14/15/16/17/23、core规则及ADR-0007/0018，0453-0455证据与原issuer/_local_authority/_Records/完整对账reader。缺工具RED、两日常模式保存/原v1读回、当前权限/命令/目录/预算反例、写前后撤权或来源漂移/回执丢失不重发，新进程历史过期禁写恢复，完整持久对账接原外部标签冻结/下一轮。TEST-1058：稳定源码主专项62及外部链2通过，48新增；四Python静态/编译及契约通过，14文件精确清洁提交收据外置。固定记录目录改名/替换/链接不重定向写；独立记录写权限公共合同，暂存删除边界另行；外部测试缓存证据、无子agent/安装/同步/真实执行，本地提交清洁不推送，工程候选不晋升，整体goal active |
+
 ## TASK-0455 日常物化锚点持久保存与显式对账接续
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

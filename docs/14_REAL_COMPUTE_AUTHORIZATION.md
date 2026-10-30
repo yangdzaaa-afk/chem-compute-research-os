@@ -1,5 +1,37 @@
 # 14 Real Compute Authorization
 
+## Explicit daily reconciliation record write / TASK-0456
+
+`ml_train_persist_vasp_state_materialization_reconciliation` is an explicit daily
+record write, separate from the existing read-only reconciler. It reuses current
+local/materialize/vasp project authority covering
+`ops.artifact_materialization.v1` and the original filename. Historical
+preparations or receipts, archive/read leases, expired or revoked leases and
+different profile/artifact scope cannot authorize this write. Existing valid
+scope is reused without another user authorization question. The original issuer
+projects a distinct `artifact.materialization.record` ticket bound to an exact
+JSON descriptor; no command is executed. Independent current authority is
+rechecked before and after intent and complete-record persistence.
+
+The environment evidence root must match the accepted original external scope.
+The fresh independent record directory is pinned through existing core directory
+descriptors, with no path fallback; replacing or renaming it blocks confirmation
+and cannot redirect a publication to a replacement directory. Intent plus full
+reconciliation bytes must fit caller and parent storage limits. The caller may
+pin an earlier observation hash; write-time guards retain that complete first
+observation and reject identity drift. Current write authority never grants
+permission to rewrite original files, clear staging aliases or execute transport,
+queue consumers, training or scientific review.
+
+The returned complete-record pin is usable by the existing read-only inspector
+and seven-file chain. A post-save guard failure reports BLOCK but preserves any
+actual returned pin. An unknown record save retains an unconfirmed attempt and
+is never adopted or retried automatically; the original inspector can explicitly
+check the candidate path/hash. No failure record is appended outside the planned
+two-record budget. These are engineering recovery facts only. Residual staging
+cleanup needs a separately scoped write operation; no scientific or production
+qualification is added.
+
 ## Daily prepared-publication recovery / TASK-0455
 
 The original current local/materialize project scope and exact internally

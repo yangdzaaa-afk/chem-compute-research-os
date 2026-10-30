@@ -1,5 +1,16 @@
 # OSS Reuse Ledger
 
+## OSS-0456 / TASK-0456 / 2026-10-30
+
+- TEST-1058：主专项62与外部链2通过，48新增；四文件静态/编译及契约通过。共享记录器仅可选接入原core PinnedOutputDirectory/publish_new_bytes固定fd，无路径回退，原默认行为保持，无新依赖或许可影响。
+
+| Task ID | Selected reuse / evidence |
+|---|---|
+| TASK-0456 | 复用原ops完整历史对账reader、源码来源恢复/项目issuer/_local_authority和无覆盖_Records，不新建存储/授权或解析；PSF/MIT本机官方源/已装元数据沿0454复核，外部TASK-0456/reuse-sources.json，无新依赖/vendor/legacy |
+
+- 检索原reconciliation_document/_Records.save/current operation projection和Pydantic/JSON Schema规范序列化。原完整composite可直接供现inspector/七文件链消费，选现记录写组合；DVC/AiiDA/MLflow不能替代原inode/历史admission和当前项目范围，atomicwrites/filelock不承担原来源权限语义，ASE/pymatgen现科学解析不变。
+- 本项只补日常受控保存，不让只读工具隐式写入。现local/materialize项目scope覆盖该操作记录，issuer派生独立artifact.materialization.record精确JSON命令，绑定新operation_dir/原prepared与完整观察摘要及预算；无shell执行。清理/真实运行/科学默认/资格晋升不混入。
+
 ## OSS-0455 / TASK-0455 / 2026-10-30
 
 - TEST-1057：主专项103与外部链4通过，29新增；六文件静态/编译及契约通过，原恢复/记录/来源组合，无新增依赖或许可影响。
