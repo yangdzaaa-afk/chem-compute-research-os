@@ -1,5 +1,13 @@
 # PR Ledger
 
+## INIT-0532 / TASK-0439 / 2026-10-30
+
+| Item | Result |
+|---|---|
+| Change | 原adapter完整JSON来源/历史绑定/接受/回执核对，保护已观察pending与accepted prefix，允许正常追加和推进；字段/模型转换/hash算法不变 |
+| Validation | TEST-1041：最终12份直接专项526 passed/0失败错误跳过（XML 250.768s），63新增；4文件静态/格式/内存编译及仓库契约通过；155基线、48失败/2通过原RED保留；13项断言修正后128/129专项通过；精确12文件提交清洁收据外置 |
+| Boundary | 只修campaign adapter，无迁移/续权/真实运行/远端/安装/子agent/推送，不宣称全仓审计；工程候选，不晋升，整体目标继续 |
+
 ## INIT-0531 / TASK-0438 / 2026-10-30
 
 | Item | Result |

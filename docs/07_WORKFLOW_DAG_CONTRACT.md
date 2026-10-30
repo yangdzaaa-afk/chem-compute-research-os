@@ -83,6 +83,23 @@ resubmit unresolved tasks. Existing v1 fields and hash algorithm stay unchanged;
 no database migration or automatic history repair is performed. This is a
 bounded dispatcher repair, not a global equality audit or issuer authentication.
 
+### Persisted adapter context identity / TASK-0439
+
+The campaign runner adapter compares validated model JSON with the existing
+core state hash for explicit dispatch arguments, accepted lookup, replay,
+cached context, completion and storage confirmations. Request replay keeps its
+top-level `requested_at` exception; original saved context remains exact.
+The adapter journal also retains its observed prefix, including pending intents,
+the complete `authorization_binding` and any already saved acceptance. Appending
+tasks and accepting a pending intent are permitted; replacing or removing an
+observed context is refused. Live observations do not rewrite saved acceptance.
+
+This preserves nested JSON types in unconstrained source data. Existing model
+validation/coercion, v1 fields, hash algorithm and independent current operation
+authority remain in effect. No migration, history repair or resubmission follows
+a conflict. The observation prefix is not issuer authentication, whole-store
+rollback detection or a transaction across source files, authority and stores.
+
 ## Exact task selection for queue dispatch
 
 `CampaignQueueOrchestrator.dispatch_ready_tasks` accepts an optional exact

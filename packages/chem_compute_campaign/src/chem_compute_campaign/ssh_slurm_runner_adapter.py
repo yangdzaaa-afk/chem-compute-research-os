@@ -55,6 +55,7 @@ from chem_compute_campaign._runner_adapter_state import (
     AdapterRunEntry,
     AdapterSnapshot,
     RunnerAdapterJournal,
+    _context_identity,
 )
 
 LifecycleAuthorizationResolver = Callable[[RunHandle, str], ComputeAuthorization]
@@ -201,8 +202,12 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
                     or dispatch_request.task_id != task_id
                     or dispatch_request.runner_profile_ref != runner_profile_ref
                     or dispatch_request.authorization_ref != authorization_ref
-                    or dispatch_request.task_payload != task_payload
-                    or dispatch_request.resource_hints != resource_hints
+                    or _context_identity(dispatch_request)
+                    != _context_identity(
+                        dispatch_request.model_copy(
+                            update={"task_payload": task_payload, "resource_hints": resource_hints}
+                        )
+                    )
                 ):
                     raise ValueError("dispatch context does not match submitted arguments")
         except ValueError as exc:
@@ -249,13 +254,16 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
         existing = self._active_runs.get(run_id)
         if existing is not None:
             if (
-                existing.run_handle != result.run_handle
-                or existing.collection_package != collection_package
-                or existing.dispatch_request != dispatch_request
+                _context_identity(existing.run_handle) != _context_identity(result.run_handle)
+                or _context_identity(existing.collection_package)
+                != _context_identity(collection_package)
+                or _context_identity(existing.dispatch_request)
+                != _context_identity(dispatch_request)
                 or existing.materialized_dispatch_sha256 != materialized_dispatch_sha256
-                or existing.authorization_binding != authorization_binding
-                or existing.submit_request.model_dump(exclude={"requested_at"})
-                != expected_request.model_dump(exclude={"requested_at"})
+                or _context_identity(existing.authorization_binding)
+                != _context_identity(authorization_binding)
+                or _context_identity(existing.submit_request, exclude={"requested_at"})
+                != _context_identity(expected_request, exclude={"requested_at"})
             ):
                 raise RunnerResponseBindingError("runner_submit_run_conflict")
             # An identical idempotent reply cannot regress an observed state.
@@ -353,8 +361,8 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
         entry = snapshot.entries.get(checked.task_id)
         if entry is None or entry.result is None or entry.dispatch_request is None:
             return None
-        if entry.dispatch_request.model_dump(exclude={"requested_at"}) != checked.model_dump(
-            exclude={"requested_at"}
+        if _context_identity(entry.dispatch_request, exclude={"requested_at"}) != _context_identity(
+            checked, exclude={"requested_at"}
         ):
             raise ValueError("accepted dispatch context conflict")
         if entry.materialized_dispatch_sha256 is None:
@@ -364,11 +372,9 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
                 task_payload=checked.task_payload,
                 authorization_ref=checked.authorization_ref,
             )
-            if (
-                expected.model_dump(exclude={"requested_at"})
-                != entry.request.model_dump(exclude={"requested_at"})
-                or collection != entry.collection_package
-            ):
+            if _context_identity(expected, exclude={"requested_at"}) != _context_identity(
+                entry.request, exclude={"requested_at"}
+            ) or _context_identity(collection) != _context_identity(entry.collection_package):
                 raise ValueError("accepted materialized or collection context conflict")
         result = validate_runner_submit_result(entry.result, request=entry.request)
         return RunnerDispatchReceipt(
@@ -660,12 +666,16 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
             existing = self._active_runs.get(handle.run_id)
             if existing is not None:
                 if (
-                    existing.run_handle != handle
-                    or existing.submit_request != entry.request
-                    or existing.collection_package != entry.collection_package
-                    or existing.dispatch_request != entry.dispatch_request
+                    _context_identity(existing.run_handle) != _context_identity(handle)
+                    or _context_identity(existing.submit_request)
+                    != _context_identity(entry.request)
+                    or _context_identity(existing.collection_package)
+                    != _context_identity(entry.collection_package)
+                    or _context_identity(existing.dispatch_request)
+                    != _context_identity(entry.dispatch_request)
                     or existing.materialized_dispatch_sha256 != entry.materialized_dispatch_sha256
-                    or existing.authorization_binding != entry.authorization_binding
+                    or _context_identity(existing.authorization_binding)
+                    != _context_identity(entry.authorization_binding)
                 ):
                     raise ValueError("runner adapter cached context conflict")
                 restored[handle.run_id] = existing
@@ -710,21 +720,15 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
             existing = snapshot.entries.get(task_id)
             if existing is not None:
                 if (
-                    existing.request.model_dump(exclude={"requested_at"})
-                    != request.model_dump(exclude={"requested_at"})
-                    or existing.collection_package != collection
+                    _context_identity(existing.request, exclude={"requested_at"})
+                    != _context_identity(request, exclude={"requested_at"})
+                    or _context_identity(existing.collection_package)
+                    != _context_identity(collection)
                     or existing.materialized_dispatch_sha256 != materialized_dispatch_sha256
-                    or existing.authorization_binding != authorization_binding
-                    or (
-                        existing.dispatch_request.model_dump(exclude={"requested_at"})
-                        if existing.dispatch_request is not None
-                        else None
-                    )
-                    != (
-                        dispatch_request.model_dump(exclude={"requested_at"})
-                        if dispatch_request is not None
-                        else None
-                    )
+                    or _context_identity(existing.authorization_binding)
+                    != _context_identity(authorization_binding)
+                    or _context_identity(existing.dispatch_request, exclude={"requested_at"})
+                    != _context_identity(dispatch_request, exclude={"requested_at"})
                 ):
                     raise ValueError("runner adapter submission context conflict")
                 if existing.result is None:
@@ -769,17 +773,18 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
             entry = snapshot.entries.get(task_id)
             if (
                 entry is None
-                or entry.request != request
-                or entry.collection_package != collection
-                or entry.dispatch_request != dispatch_request
+                or _context_identity(entry.request) != _context_identity(request)
+                or _context_identity(entry.collection_package) != _context_identity(collection)
+                or _context_identity(entry.dispatch_request) != _context_identity(dispatch_request)
                 or entry.materialized_dispatch_sha256 != materialized_dispatch_sha256
-                or entry.authorization_binding != authorization_binding
+                or _context_identity(entry.authorization_binding)
+                != _context_identity(authorization_binding)
             ):
                 raise RuntimeError(
                     "runner adapter original intent missing or changed; do not resubmit"
                 )
             if entry.result is not None:
-                if entry.result != result:
+                if _context_identity(entry.result) != _context_identity(result):
                     raise RunnerResponseBindingError("runner_submit_run_conflict")
                 return
             accepted = entry.model_copy(update={"result": result})

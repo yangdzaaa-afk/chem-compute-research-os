@@ -1,5 +1,12 @@
 # Test Evidence
 
+## TEST-1041 / TASK-0439 / 2026-10-30
+
+- 最终12份直接专项526 passed/0失败错误跳过（XML 250.768s），63新增；4文件静态/格式/内存编译及仓库契约通过。主环境/Users/yangz/Python/environments/main-py312/bin/python经tools/run_focused_tests.py，显式--python、仓库外--pytest-target /Users/yangz/Python/validation/pytest-target与--no-install；acceptance-command.json保存12份选择器和环境，static.json保存静态结果，完整日志/XML/cache/tmp/合成SQLite与精确12文件提交清洁核对见/Users/yangz/Python/validation/chem-development-20261029/TASK-0439/receipt.json。
+- 最近0436-0438 baseline.xml 155 passed；red.xml 1 failed；当时50项red-complete.xml 48 failed/2 passed。初focused.xml 115 passed/13 failed均为断言：12项夹具先建空库，改为库字节不变/无record；1项新prefix门先于旧cached门拒绝，放宽错误匹配但保留无runner调用断言。修正focused-corrected.xml 128 passed，补历史接受不随运行观察改写后focused-final.xml 129 passed。初Ruff导入顺序/未用变量已修正，最终静态通过。
+- 63新增覆盖6种布尔/整数/浮点互换、直接/物化接受读取、原task_payload/resource_hints及显式提交参数同源、重放不提交/不重物化、缓存变化前拒绝四生命周期操作、pending修改/移除、伪写确认/读回、底层接受期间原意图变化保留未决、历史接受不随活状态改写、完整授权绑定其他组成员变化、同内容键序/顶层请求时间例外。原adapter重启/并发/中断/容量/返回绑定、dispatcher接受修复/持久重启及固定状态当前绑定/首次提交/本地恢复/结果对账均直接回归。
+- 全部当前源码/假runner/物化器、合成权限与外部SQLite；无真实计算/训练/SSH/SLURM/远端查询/传输/下载/写/服务，无安装/MCP同步/全局/hooks/子agent/用户数据修改或推送。工程候选，不证明真实backend、科学资格、生产晋升或完整目标完成。
+
 ## TEST-1040 / TASK-0438 / 2026-10-30
 
 - 最终11份直接专项561 passed/0失败错误跳过（XML 228.545s），75新增；3文件静态/格式/内存编译及仓库契约通过。主环境/Users/yangz/Python/environments/main-py312/bin/python经tools/run_focused_tests.py，显式--python、仓库外--pytest-target /Users/yangz/Python/validation/pytest-target和--no-install。命令/环境见外部acceptance-command.json和其他*-command.json，static.json保存静态结果；日志/XML/tmp/cache/合成SQLite与精确11文件提交/清洁核对见/Users/yangz/Python/validation/chem-development-20261029/TASK-0438/receipt.json。

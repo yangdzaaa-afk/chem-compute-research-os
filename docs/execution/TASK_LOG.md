@@ -1,5 +1,11 @@
 # Task Log
 
+## TASK-0439 / 上层运行适配器完整恢复上下文的 JSON 身份 / 2026-10-30
+
+- 已复现独立adapter在原派发来源nested类型变化后仍返回保存的接受结果。复用core原规范JSON摘要，核对显式dispatch/submit参数、直接及物化接受读取、重放、缓存刷新、原意图完成、完整历史绑定和存储确认。journal保留已观察prefix，含pending、完整authorization_binding及已接受result；允许追加任务/pending推进accepted，禁止删除/改写已观察context；后续运行状态不改写首次接受。保留原请求时间重放例外、字段/schema/hash和既有模型校验/转换，无迁移、补历史或续权。
+- 最近0436-0438 baseline.xml 155 passed；red.xml 1 failed，初50项red-complete.xml 48 failed/2 passed证实接受读取/重放/缓存/写回/未决/完整组绑定漏检。首focused.xml 115 passed/13 failed：12项错把夹具已建空库当成本次写入，改为字节不变/无记录；1项旧错误文案断言改为允许更早prefix拒绝。生产门不放宽。修正focused-corrected.xml 128 passed，补首次接受不可改写后focused-final.xml 129 passed；初Ruff导入顺序和未用变量已修正。最终12份直接专项526 passed/0失败错误跳过（XML 250.768s），63新增；4文件静态/格式/内存编译及仓库契约通过。命令/环境、日志/XML/cache/tmp/合成SQLite和精确12文件源码/暂存/提交清洁核对见/Users/yangz/Python/validation/chem-development-20261029/TASK-0439/receipt.json。
+- OSS-0439选择原core摘要、原adapter/CAS/物化/当前权限路径；复用本机官方CPython json/PSF、Pydantic MIT及既有SQLite官方摘要证据，无新依赖/vendor/legacy读取。只修原campaign adapter，不扩queue/底层其他比较，不认证发行者、防整库回滚或跨源/权限/存储事务。无真实计算/训练/runner/SSH/调度/远端查询/传输/下载/写/服务、安装/MCP同步、全局/hooks、子agent或用户数据/根.chem-compute修改；仅工程候选不晋升。真实暂存/下载、当前取消日志、全局配额/共享运营、backend/科学/生产资格和原全面目标继续，TASK-0373缺失历史不补造，整体goal active，本地提交干净不推送。
+
 ## TASK-0438 / 持久派发来源与回执的精确 JSON 身份 / 2026-10-30
 
 - 原共享dispatcher会把嵌套布尔/整数/浮点值按普通相等比较混同，已复现来源改变仍返回原接受。复用既有durable_state_payload_sha256及Pydantic JSON，在原请求重放、已观察前缀、原意图完成、已接受回执、写入确认、读回和二次接受/路由确认处区分完整持久JSON；重放只排除requested_at，完成仍需原时间，相同键序变化可复用。字段/schema/hash算法不变，无迁移、修历史或新执行权限。

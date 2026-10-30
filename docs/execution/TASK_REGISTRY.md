@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0439 上层运行适配器完整恢复上下文的 JSON 身份
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0439 | 修复原adapter接受读取/重放/缓存及写回上下文的类型混同，已观察前缀包括完整authorization_binding；原字段/权限/未知保护不变 | codex | completed | L2_capability_slice | readiness/TASK-0439.md；复用04/07/08/14/15/23、campaign/core规则和ADR-0018及0438规范摘要证据；最近0436-0438专项，接受读取RED，合成runner/外部SQLite验证直接与物化来源、完整原意图/绑定/前缀/写回/回调漂移，原持久恢复和固定状态链；聚焦静态/契约。原adapter来源完整性独立边界，不混queue/底层比较或新执行工具，无真实运行/远端/安装/子agent，本地提交干净不推送；TEST-1041：最终12份直接专项526 passed/0失败错误跳过（XML 250.768s），63新增；4文件静态/格式/内存编译及仓库契约通过；外部精确12文件提交/清洁收据，仅工程候选不晋升 |
+
 ## TASK-0438 持久派发来源与回执的精确 JSON 身份
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

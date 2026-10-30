@@ -399,7 +399,7 @@ def test_resolver_cannot_mutate_saved_handle_and_plan(tmp_path):
         return auth
 
     restarted._lifecycle_authorization_resolver = drift
-    with pytest.raises(ValueError, match="cached context conflict"):
+    with pytest.raises(ValueError, match=r"cached context conflict|state prefix mismatch"):
         restarted.stream_logs(run_id)
     assert not runner.log_requests
 

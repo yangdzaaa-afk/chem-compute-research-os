@@ -13,6 +13,7 @@ from chem_compute_core.durable_state import (
     DurableStateWriteReceipt,
     DurableStateWriteRequest,
     DurableStateWriteStatus,
+    durable_state_payload_sha256,
 )
 from chem_compute_core.queue_operation_authority import QueueTaskAuthorizationBinding
 from chem_compute_core.runner_dispatcher import (
@@ -24,6 +25,15 @@ from chem_compute_core.runner_dispatcher import (
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 RUNNER_ADAPTER_STATE_VERSION = "chem_compute_campaign.runner_adapter_state.v1"
+
+
+def _context_identity(model: BaseModel | None, *, exclude: set[str] | None = None) -> str | None:
+    """Reuse core's persisted JSON identity without conflating nested types."""
+    return (
+        durable_state_payload_sha256(model.model_dump(mode="json", exclude=exclude))
+        if model is not None
+        else None
+    )
 
 
 class AdapterRunEntry(BaseModel):
@@ -58,7 +68,7 @@ class AdapterRunEntry(BaseModel):
                 projected = build_compute_authorization_from_ticket(
                     self.authorization_binding.ticket, operator=auth.operator, purpose=auth.purpose
                 )
-                if projected != auth:
+                if _context_identity(projected) != _context_identity(auth):
                     raise ValueError("runner adapter bound compute authorization mismatch")
                 expected_authority_id = self.authorization_binding.ticket.authorization_ticket_id
             if (
@@ -129,18 +139,24 @@ class RunnerAdapterJournal:
             supported_profiles=supported_profiles,
             max_concurrent=max_concurrent,
         )
+        self._known = self.empty
 
     def read(self) -> tuple[int, AdapterSnapshot]:
         raw = self.store.read(self.key)
-        if raw is None:
-            return 0, self.empty.model_copy(deep=True)
-        record = DurableStateRecord.model_validate_json(raw.model_dump_json())
-        if record.key != self.key or record.schema_ref != RUNNER_ADAPTER_STATE_VERSION:
-            raise ValueError("runner adapter state identity or schema mismatch")
-        snapshot = AdapterSnapshot.model_validate(record.payload)
-        if snapshot.model_dump(exclude={"entries"}) != self.empty.model_dump(exclude={"entries"}):
+        revision, snapshot = 0, self.empty.model_copy(deep=True)
+        if raw is not None:
+            record = DurableStateRecord.model_validate_json(raw.model_dump_json())
+            if record.key != self.key or record.schema_ref != RUNNER_ADAPTER_STATE_VERSION:
+                raise ValueError("runner adapter state identity or schema mismatch")
+            revision = record.revision
+            snapshot = AdapterSnapshot.model_validate(record.payload)
+        if _context_identity(snapshot, exclude={"entries"}) != _context_identity(
+            self.empty, exclude={"entries"}
+        ):
             raise ValueError("runner adapter configuration mismatch")
-        return record.revision, snapshot
+        _preserve_context(self._known, snapshot)
+        self._known = snapshot.model_copy(deep=True)
+        return revision, snapshot
 
     def write(
         self, revision: int, snapshot: AdapterSnapshot, *, task_id: str, exclusive: bool
@@ -172,26 +188,30 @@ class RunnerAdapterJournal:
             receipt.record is None
             or receipt.record.key != self.key
             or receipt.record.schema_ref != RUNNER_ADAPTER_STATE_VERSION
-            or receipt.record.payload != payload
+            or receipt.record.payload_sha256 != durable_state_payload_sha256(payload)
         ):
             raise RuntimeError("runner adapter state receipt mismatch; do not resubmit")
         current_revision, current = self.read()
-        if (
-            current_revision < receipt.current_revision
-            or current.entries.get(task_id) != snapshot.entries[task_id]
-        ):
+        if current_revision < receipt.current_revision or _context_identity(
+            current.entries.get(task_id)
+        ) != _context_identity(snapshot.entries[task_id]):
             raise RuntimeError("runner adapter state readback mismatch; do not resubmit")
         # Other callers may append intents or accept their own pending entries
         # between this CAS and readback. Their progress must preserve our prefix.
-        for key, original in snapshot.entries.items():
-            restored = current.entries.get(key)
-            if (
-                restored is None
-                or restored.request != original.request
-                or restored.collection_package != original.collection_package
-                or restored.dispatch_request != original.dispatch_request
-                or restored.materialized_dispatch_sha256 != original.materialized_dispatch_sha256
-                or (original.result is not None and restored.result != original.result)
-            ):
-                raise RuntimeError("runner adapter state prefix mismatch; do not resubmit")
+        _preserve_context(snapshot, current)
         return True
+
+
+def _preserve_context(before: AdapterSnapshot, after: AdapterSnapshot) -> None:
+    for key, original in before.entries.items():
+        restored = after.entries.get(key)
+        if (
+            restored is None
+            or _context_identity(restored, exclude={"result"})
+            != _context_identity(original, exclude={"result"})
+            or (
+                original.result is not None
+                and _context_identity(restored.result) != _context_identity(original.result)
+            )
+        ):
+            raise ValueError("runner adapter state prefix mismatch; do not resubmit")

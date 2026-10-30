@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+## OSS-0439 / TASK-0439 / 2026-10-30
+
+- 检索RunnerAdapterJournal read/write/prefix/authorization_binding、ssh_slurm_runner_adapter recover_accepted_submission/_reserve_submission/_persist_submission/_refresh_runs、durable_state_payload_sha256/runner_dispatch_request_sha256及CPython JSONEncoder bool/int/float、Pydantic JSON。选择原core规范摘要与原campaign端口；应用内小函数只投影原已验证模型JSON，不新增摘要标准、存储、队列或runner。
+- 核对本机官方CPython json文档/源码摘要（PSF）、Pydantic2.13.4/MIT，并复核外部TASK-0424官方sqlite3/PSF证据；结果TASK-0439/reuse-sources.json，本轮无新联网检索。既有jobflow/AiiDA/Nextflow比较不能替代原来源/当次权限；ASE/pymatgen无新增科学算法，legacy未读。现有依赖/内部组合与官方行为参考，不复制第三方生产代码，无新依赖/锁/vendor/NOTICE修改，归属campaign。
+- 63新增及原恢复链验收仅工程候选；原模型转换不变，非RFC8785，queue/底层其他比较仍须实际核实，摘要不认证发行者、防整库回滚或跨存储事务，不晋升科学/生产资格。
+
 ## OSS-0438 / TASK-0438 / 2026-10-30
 
 - 检索RunnerDispatchJournal existing/_preserve_prefix/complete/_write、durable_state_payload_sha256、runner_dispatch_request_sha256、recover_dispatch/reconcile_dispatch、CPython JSONEncoder bool/int/float、Pydantic model_dump(mode=json)。选择原core规范JSON摘要与原持久端口；核对本机官方标准库json文档/源码并保存摘要，Python PSF；已安装Pydantic2.13.4/MIT；复核外部TASK-0424官方sqlite3.html/PSF摘要，详情TASK-0438/reuse-sources.json。本轮无新联网检索。
