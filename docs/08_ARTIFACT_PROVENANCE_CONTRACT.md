@@ -49,6 +49,47 @@ acceptance does not qualify a live service or scientific result.
 
 ## ArtifactStore v1 design
 
+### Original archive local materialization / TASK-0448
+
+The optional `chem_compute_ops.artifact_local_materialization` composition reads
+a complete confirmed SSH/Slurm archive through its original reader, preserving
+the complete collection and the original-to-archive artifact mapping. It writes
+one original filename into an explicitly selected, existing absolute directory.
+It requires independent current `artifact.materialize` authority for the local
+target and `ops.artifact_materialization.v1` profile, the exact JSON command scope
+(directory, original filename and full original artifact), and a finite storage
+budget covering the payload. This command is data, never executed as shell text.
+Read or object-store write authority does not grant local materialization.
+
+Shared core `PinnedOutputDirectory` opens each existing directory component with
+no symlink following and retains its descriptor. `publish_new_bytes(parent_fd=...)`
+stages complete bytes, flushes and syncs, then hard-links to an exclusive final
+name relative to that same descriptor. No existing name is adopted, including an
+identical file. Changed directory names cannot redirect writes into a replacement
+target. Unsupported descriptor-relative operations or hard links fail without
+path/copy fallback. Readback checks regular-file status, absence of hard-link
+aliases, identity, original hash and size. Staging cleanup only considers the
+known name and inode; no unknown staging scan or final-file deletion occurs.
+
+The v1 materialization receipt binds the full request, archive checkpoint and
+collection digests, original and archive artifacts, directory device/inode, file
+stat identity and actual historical write-admission receipt. Callers retain it
+in their trusted scope. `read_materialized_artifact` only reads: it revalidates
+the original archive/history, evaluates historical write authority at its original
+receipt time, and rejects any changed file or directory identity. An expired
+ticket does not prevent historical readback and does not permit another write.
+A missing receipt or uncertain publication requires explicit inspection; retry
+does not adopt an existing file. Receipt hashes establish consistency, not issuer
+authentication or protection against wholesale rewriting of trusted history.
+
+This is one-file atomic visibility and descriptor-bound I/O in a caller-controlled
+directory, not a multi-file transaction, power-loss guarantee, malicious directory
+owner isolation or a lock held for a later engine parser. Detected drift can leave
+an already published file, which is retained. Parsers continue to read and verify
+their own bytes. Synthetic seven-file VASP acceptance preserves original input
+and output roles and feeds the existing prepared-input/energy binding; it does
+not qualify real transport, execution, scientific convergence or production.
+
 ### Original SSH/Slurm byte archival / TASK-0447
 
 The optional ops composition `archive_ssh_slurm_artifact` connects the original

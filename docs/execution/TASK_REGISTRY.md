@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0448 归档产物无覆盖本地物化与能量接续
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0448 | 原完整归档按独立当前本地写权限物化到明示既有目录，固定目录句柄拒绝链接/替换/覆盖，原身份与回执恢复保持，合成七文件接原能量绑定 | codex | completed | L2_capability_slice | readiness/TASK-0448.md；复用ARCHITECTURE_MAP/03/02/04/08/14/15/16/17/23、core/ops规则与ADR-0007/0018，0444-0447及core file_output；最近0445-0447专项，缺入口RED，空/binary/权限/预算/根与文件链接/替换/已有目标/原始身份/中断/新进程仅读和七文件能量联调；原文件发布/ops非服务包及直接存储/能量回归，静态/契约。公共本地物化操作独立，不混MCP权限发行或真实传输，禁止子agent，本地提交干净不推送；TEST-1050：运维非真实服务包+原发布/存储/能量直接回归1079 passed，3集成项排除、两真实服务模块忽略，89新增；4文件Ruff/格式/内存编译及仓库契约通过；160基线/2缺入口RED/18初验/89扩展/87专项，夹具目录与命名空间中间失败保留；新源码进程仅读/七原文件能量接续通过，完整精确提交清洁收据外置。仅工程候选，不晋升/不宣称全core通过 |
+
 ## TASK-0447 原产物字节归档与检查点恢复
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

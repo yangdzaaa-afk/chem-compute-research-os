@@ -1,5 +1,12 @@
 # Test Evidence
 
+## TEST-1050 / TASK-0448 / 2026-10-30
+
+- 最终命令见外部TASK-0448/final-command.json：main-py312经tools/run_focused_tests.py显式本机--python、外部--pytest-target、--no-install；运维包+core原发布/固定目录/对象存储及VASP准备输入/原角色直接测试，排除integration/real_compute并忽略两真实PostgreSQL/Redis模块。final.xml为1079 passed、0失败错误跳过、XML 26.380s；3集成项排除不算通过。原归档伪造枚举/布尔测试的3条Pydantic序列化警告保留。
+- 新增89项：ops物化52/core固定目录37。覆盖空/binary、独立当前权限/精确命令/profile/目标/有限预算、既有目标一律不覆盖、链接/非普通/硬链接别名/文件与目录替换窗口、短写/刷盘/发布/清理失败、原错误/未知产物保留、fd释放、回执即使重算摘要也须原来源/准入/身份核对。历史ticket过期仅读不变；新源码子进程从原SQLite+可信JSON回执恢复，外部文件集合与字节不变。七合成VASP文件保持完整原bundle/角色/ID进入原准备输入和能量绑定，INCAR漂移两侧恢复拒绝，无真实计算训练/transport/store写恢复。
+- 160基线/1排除；red.xml为2缺入口失败；initial-green.xml 18通过，expanded.xml 89通过；seven-green.xml 74通过/1夹具根目录失败，seven-retry.xml 1命名空间失败；修正后seven-final.xml 87通过，之后增加2项资源/异常检查纳入最终1079。中间失败不抹除；未重新跑全core或真实服务/安装器，不把前轮0446缺历史的两失败算通过或补造。
+- static.json记录4文件Ruff/格式检查、内存编译及tools/verify_repo_contracts.py和diff检查全部通过。完整命令/日志/XML/cache/tmp/合成文件/SQLite、官方本机源许可摘要与精确提交清洁收据均在/Users/yangz/Python/validation/chem-development-20261029/TASK-0448/；receipt.json核对提交文件及内容，不推送。仅工程验证，不证明真实后端、MCP物化组合、科学资格或生产。
+
 ## TEST-1049 / TASK-0447 / 2026-10-30
 
 - 运维非真实服务包及3份直接存储/恢复专项1031 passed、3集成项排除；最终异常准入证据补充后新归档61 passed；2文件Ruff/格式/内存编译与仓库契约通过。main-py312经tools/run_focused_tests.py显式本机--python、外部--pytest-target、--no-install与-m "not integration and not real_compute"；两份真实PostgreSQL/Redis模块显式--ignore，排除项不算通过。final-command.json/final.xml保存包级命令/结果（1031，XML 105.157s）；最后仅补异常拒绝证据与公共读接口类型，receipt-final.xml 61专项通过（XML 2.351s），无重复全包。static.json记录检查；精确文件提交清洁收据/Users/yangz/Python/validation/chem-development-20261029/TASK-0447/receipt.json。

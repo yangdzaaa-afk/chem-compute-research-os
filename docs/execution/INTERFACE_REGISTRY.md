@@ -1,5 +1,13 @@
 # Interface Registry
 
+## 原归档无覆盖本地物化与仅读恢复 / TASK-0448
+
+- 运维模块`chem_compute_ops.artifact_local_materialization`新增请求/回执`ArtifactMaterializationRequest`/`ArtifactMaterializationReceipt`、异常`ArtifactMaterializationError`，入口`materialize_archived_artifact`/`read_materialized_artifact`及精确权限范围构造器`artifact_materialization_command`。版本`chem_compute_ops.artifact_local_materialization.v1`，独立本地权限配置`ops.artifact_materialization.v1`；不增加core必选端口或MCP工具。
+- 请求含原完整archive checkpoint、当前collection_request、既有规范绝对destination_directory、严格max_bytes、当前ticket/operator/purpose；原filename不改名，完整归档与来源由原读入口重验，当前`artifact.materialize`/local/profile/精确JSON命令和有限storage_bytes准入后才写。读与归档权限不替代本地写权限。
+- 核心共享`publish_new_bytes`新增可选parent_fd参数，缺省原路径行为保持；新增`PinnedOutputDirectory`逐层nofollow固定既有目录和验证目录名绑定，单文件完整暂存/fsync/硬链接独占发布及相对fd读回。已有目标即使同字节也拒绝；不扫描未知暂存/删除最终文件，无不安全平台回退。
+- 版本回执保存完整原请求、checkpoint/collection摘要、原artifact与CAS副本映射、目录及文件stat身份、实际准入回执；返回前重读hash/size/普通文件/单链接及命名身份。仅读恢复须原回执和当前collection_request，重验原来源/历史准入和本地身份，允许历史ticket已过期但不续权/补写/自动采纳未知产物。异常保存当前准入及是否可能已发布；完整异常cause供检查。
+- 调用者保存可信回执/控制目录；不保证跨文件/断电事务、恶意目录所有者隔离或后续parser原子快照。合成七文件接原能量绑定且保留原完整bundle/角色；无真实服务/SSH/SLURM/runner/训练/计算/安装/同步/科学或生产晋升，工具组合另作后续任务。
+
 ## 原字节归档与检查点恢复 / TASK-0447
 
 - 运维模块chem_compute_ops.ssh_slurm_artifact_archive新增SshSlurmArtifactArchiveDestination/Request/Checkpoint/Read/Error及archive_ssh_slurm_artifact、read_ssh_slurm_artifact_archive，检查点版本chem_compute_ops.ssh_slurm_artifact_archive.v1。复用原runner和ArtifactStore，不增加必选core端口或MCP工具。

@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+## OSS-0448 / TASK-0448 / 2026-10-30
+
+- 检索范围：现core文件发布/本地文件读取、ops原归档/授权与已有七文件能量fixture；本机官方CPython的`os.open/stat/fstat/link/unlink/fsync`文档字符串和os/pathlib/stat/secrets源文件；关键词`descriptor-relative exclusive file publication`、`dir_fd O_NOFOLLOW O_DIRECTORY fstat link unlink`、`existing file_output publish_new_bytes`、`fsspec PyFilesystem DVC local file publication`。
+- 选择原共享发布工具的可选目录句柄分支和标准库API，运维层仅组合原归档读取/ArtifactStore/授权/Pydantic模型；固定目录通用逻辑归core，未复制存储、队列、权限发行或VASP解析器。fsspec/PyFilesystem通用路径接口不能替代本项固定目录及inode回执边界；DVC新增追踪存储会重复现ArtifactStore；ASE/pymatgen无新科学解析需要，联调复用原解析入口；无legacy读取或复制。
+- 官方本机源摘要/PSF许可、API文档与已装Pydantic版本及许可见外部TASK-0448/reuse-sources.json；复用已装API，无新依赖/锁/vendor/NOTICE、联网检索或科学默认变化。无平台支持时拒绝，不引入不安全路径回退。工程验收与真实传输、科学和生产资格分开。
+
 ## OSS-0447 / TASK-0447 / 2026-10-30
 
 - 检索SshSlurmRunner read_artifact_bytes/ArtifactStore/ObjectStoreWriteRequest、现random_forest_publication completed_writes/on_checkpoint/unknown attempted_write、Local/S3 immutable retry manifest/version、hashlib/json/Pydantic及DVC/MLflow artifact provenance。选择原runner/ArtifactStore与标准库，参考原多对象发布的调用者保管确认前缀模式，实现ops独有组合，不从engine导入/复制实现、不另建存储/队列。

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import secrets
+import stat
 import sys
 import tempfile
 from pathlib import Path
@@ -22,7 +24,7 @@ def write_new_bytes(path: Path, data: bytes) -> int:
         return handle.write(data)
 
 
-def publish_new_bytes(path: Path, data: bytes) -> int:
+def publish_new_bytes(path: Path, data: bytes, *, parent_fd: int | None = None) -> int:
     """Expose complete new bytes under an exclusive final name.
 
     Stage in the destination directory, flush and sync the file, then publish
@@ -33,10 +35,16 @@ def publish_new_bytes(path: Path, data: bytes) -> int:
     scanned or removed. Cleanup failure after publication leaves a complete
     destination and raises; recovery must inspect it, never remove it blindly.
     Callers own destination scope and write authorization.
+
+    With parent_fd, path must be one filename and all I/O stays relative to the
+    caller-owned open directory. Use PinnedOutputDirectory to verify its path
+    binding. Unsupported descriptor-relative operations fail without fallback.
     """
     if not isinstance(data, bytes):
         raise TypeError("published file content must be bytes")
     path = Path(path)
+    if parent_fd is not None:
+        return _publish_at(parent_fd, _single_name(path), data)
     if path.exists() or path.is_symlink():
         raise FileExistsError(f"cannot replace existing destination: {path}")
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -62,3 +70,185 @@ def publish_new_bytes(path: Path, data: bytes) -> int:
                 if primary_error is None:
                     raise
                 primary_error.add_note(f"staging cleanup failed: {cleanup_error}")
+
+
+_PINNED_IO_SUPPORTED = all(
+    hasattr(os, flag) for flag in ("O_NOFOLLOW", "O_DIRECTORY", "O_NONBLOCK")
+) and {os.open, os.stat, os.link, os.unlink}.issubset(os.supports_dir_fd)
+
+
+def _single_name(path: Path) -> str:
+    name = str(path)
+    if name in {"", ".", ".."} or any(c in name for c in "/\\\r\n\0"):
+        raise ValueError("pinned publication requires one filename")
+    return name
+
+
+def _file_identity(value: os.stat_result) -> tuple[int, ...]:
+    return (
+        value.st_dev,
+        value.st_ino,
+        value.st_mode,
+        value.st_size,
+        value.st_mtime_ns,
+        value.st_ctime_ns,
+        value.st_nlink,
+    )
+
+
+def _fdopen(descriptor: int, mode: str):
+    try:
+        return os.fdopen(descriptor, mode)
+    except BaseException:
+        os.close(descriptor)
+        raise
+
+
+def _publish_at(parent_fd: int, name: str, data: bytes) -> int:
+    if not _PINNED_IO_SUPPORTED:
+        raise NotImplementedError("pinned file publication requires nofollow dir_fd and hard links")
+    if type(parent_fd) is not int or not stat.S_ISDIR(os.fstat(parent_fd).st_mode):
+        raise ValueError("publication requires an open parent directory")
+    staging = ".chem-publish-" + secrets.token_hex(16) + ".tmp"
+    descriptor = os.open(
+        staging,
+        os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+        0o600,
+        dir_fd=parent_fd,
+    )
+    staged_identity = None
+    try:
+        with _fdopen(descriptor, "wb") as handle:
+            staged_identity = os.fstat(handle.fileno())
+            written = handle.write(data)
+            if written != len(data):
+                raise OSError("incomplete staging file write")
+            handle.flush()
+            os.fsync(handle.fileno())
+            before_link = os.stat(staging, dir_fd=parent_fd, follow_symlinks=False)
+            current = os.fstat(handle.fileno())
+            if _file_identity(before_link) != _file_identity(current):
+                raise ValueError("pinned staging identity changed")
+            os.link(
+                staging, name, src_dir_fd=parent_fd, dst_dir_fd=parent_fd, follow_symlinks=False
+            )
+            published = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+            after = os.fstat(handle.fileno())
+            if (
+                _file_identity(published) != _file_identity(after)
+                or (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns)
+                != (current.st_dev, current.st_ino, current.st_size, current.st_mtime_ns)
+                or after.st_nlink != 2
+            ):
+                raise ValueError("pinned publication identity changed; retain final name")
+        return written
+    finally:
+        primary_error = sys.exception()
+        try:
+            if staged_identity is not None:
+                current = os.stat(staging, dir_fd=parent_fd, follow_symlinks=False)
+                if (current.st_dev, current.st_ino) != (
+                    staged_identity.st_dev,
+                    staged_identity.st_ino,
+                ):
+                    raise ValueError("pinned staging name changed; refusing cleanup")
+                os.unlink(staging, dir_fd=parent_fd)
+        except (OSError, ValueError) as cleanup_error:
+            if primary_error is None:
+                raise
+            primary_error.add_note(f"staging cleanup failed: {cleanup_error}")
+
+
+class PinnedOutputDirectory:
+    """Pin an existing absolute directory and reject links in every component.
+
+    All child I/O uses its descriptor. A renamed directory cannot redirect writes
+    through a replacement path. verify() detects changed naming; it does not
+    create an atomic transaction with other path owners or a later parser.
+    """
+
+    def __init__(self, path: Path):
+        self.path = Path(path)
+        self.fd: int | None = None
+        self._chain: list[tuple[int, str | None, tuple[int, int]]] = []
+
+    def __enter__(self):
+        if self.fd is not None:
+            raise ValueError("pinned output directory is already open")
+        if not _PINNED_IO_SUPPORTED:
+            raise NotImplementedError("pinned output requires nofollow directory descriptors")
+        if not self.path.is_absolute() or ".." in self.path.parts:
+            raise ValueError("pinned output requires an absolute path without traversal")
+        try:
+            for index, part in enumerate(self.path.parts):
+                descriptor = os.open(
+                    part,
+                    os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+                    dir_fd=self.fd,
+                )
+                try:
+                    identity = os.fstat(descriptor)
+                except BaseException:
+                    os.close(descriptor)
+                    raise
+                self._chain.append(
+                    (descriptor, None if index == 0 else part, (identity.st_dev, identity.st_ino))
+                )
+                self.fd = descriptor
+            self.verify()
+            return self
+        except BaseException:
+            self.__exit__(None, None, None)
+            raise
+
+    @property
+    def identity(self) -> tuple[int, int]:
+        self.verify()
+        return self._chain[-1][2]
+
+    def verify(self) -> None:
+        if self.fd is None:
+            raise ValueError("pinned output directory is not open")
+        for index, (descriptor, name, expected) in enumerate(self._chain):
+            value = (
+                os.fstat(descriptor)
+                if index == 0
+                else os.stat(name, dir_fd=self._chain[index - 1][0], follow_symlinks=False)
+            )
+            if not stat.S_ISDIR(value.st_mode) or (value.st_dev, value.st_ino) != expected:
+                raise ValueError("pinned output directory identity changed")
+
+    def read_bytes(self, filename: str, *, max_bytes: int) -> tuple[bytes, tuple[int, ...]]:
+        name = _single_name(Path(filename))
+        if type(max_bytes) is not int or max_bytes < 0:
+            raise ValueError("pinned read requires a nonnegative integer byte budget")
+        self.verify()
+        before_path = os.stat(name, dir_fd=self.fd, follow_symlinks=False)
+        if (
+            not stat.S_ISREG(before_path.st_mode)
+            or before_path.st_size > max_bytes
+            or before_path.st_nlink != 1
+        ):
+            raise ValueError("pinned read requires one bounded regular file without aliases")
+        descriptor = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=self.fd)
+        with _fdopen(descriptor, "rb") as handle:
+            before = os.fstat(handle.fileno())
+            if _file_identity(before_path) != _file_identity(before):
+                raise ValueError("pinned output file changed before read")
+            data = handle.read(max_bytes + 1)
+            after = os.fstat(handle.fileno())
+            path_after = os.stat(name, dir_fd=self.fd, follow_symlinks=False)
+            if (
+                len(data) > max_bytes
+                or _file_identity(before) != _file_identity(after)
+                or _file_identity(after) != _file_identity(path_after)
+            ):
+                raise ValueError("pinned output file changed during read")
+        self.verify()
+        return data, _file_identity(after)
+
+    def __exit__(self, *_args):
+        for descriptor, _, _ in reversed(self._chain):
+            os.close(descriptor)
+        self._chain.clear()
+        self.fd = None
