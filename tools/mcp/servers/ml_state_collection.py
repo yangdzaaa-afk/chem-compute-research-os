@@ -43,7 +43,12 @@ from servers.ml_state_admission import _admitted_specs
 from servers.ml_state_admission import _schema as admission_schema
 from servers.ml_state_publication import BINDING_NAME, _binding
 from servers.vasp_daily_publication import MANIFEST_NAME, _manifest, _potcar_snapshot, _project_path
-from servers.vasp_electrochemistry_tools import _check_source_paths
+from servers.vasp_electrochemistry_tools import (
+    _check_source_paths,
+    _collected_read_scope,
+    _collected_scope_result,
+    _collected_scope_schema,
+)
 
 MAX_BINDING_BYTES = 32 * 1024 * 1024
 
@@ -61,29 +66,31 @@ def _schema() -> JsonDict:
     definitions = source.pop("$defs")
     source["properties"].pop("input_binding")
     digest = {"type": "string", "pattern": "^[0-9a-f]{64}$"}
-    return _artifact_scope_schema(
-        {
-            "type": "object",
-            "properties": {
-                "project_root": {"type": "string", "minLength": 1},
-                "publication_binding_path": {"type": "string", "minLength": 1},
-                "publication_binding_sha256": dict(digest),
-                "source": source,
-                "input_file_artifact_ids": VaspCollectedInputBinding.model_json_schema()[
-                    "properties"
-                ]["file_artifact_ids"],
-                "expected_source_sha256": dict(digest),
-            },
-            "required": [
-                "project_root",
-                "publication_binding_path",
-                "publication_binding_sha256",
-                "source",
-                "input_file_artifact_ids",
-            ],
-            "additionalProperties": False,
-            "$defs": definitions,
-        }
+    return _collected_scope_schema(
+        _artifact_scope_schema(
+            {
+                "type": "object",
+                "properties": {
+                    "project_root": {"type": "string", "minLength": 1},
+                    "publication_binding_path": {"type": "string", "minLength": 1},
+                    "publication_binding_sha256": dict(digest),
+                    "source": source,
+                    "input_file_artifact_ids": VaspCollectedInputBinding.model_json_schema()[
+                        "properties"
+                    ]["file_artifact_ids"],
+                    "expected_source_sha256": dict(digest),
+                },
+                "required": [
+                    "project_root",
+                    "publication_binding_path",
+                    "publication_binding_sha256",
+                    "source",
+                    "input_file_artifact_ids",
+                ],
+                "additionalProperties": False,
+                "$defs": definitions,
+            }
+        )
     )
 
 
@@ -104,8 +111,9 @@ def tools() -> list[ToolSpec]:
                 "sources must remain available and observations are not atomic. Daily modes only."
                 " Optional artifact_read_root is a current caller declaration for historical "
                 "model/prediction reads. It must match the saved canonical preparation scope; "
-                "a manifest never grants read scope. CSV/pool/queue/publication/collected files "
-                "remain project-local. Redeclare scope on replay; independent review is required."
+                "a manifest never grants read scope. Optional collected_read_root admits only "
+                "collected files inside the current evidence root. CSV/pool/queue/publication "
+                "remain project-local. Redeclare scopes on replay; independent review is required."
             ),
             input_schema=_schema(),
             handler=ml_train_prepare_published_state_collection,
@@ -420,7 +428,12 @@ def ml_train_prepare_published_state_collection(arguments: JsonDict) -> JsonDict
         if lexical.is_absolute():
             assert_no_reparse_path(Path(lexical.anchor), lexical)
         project = resolve_project_root(payload["project_root"])
-        _check_source_paths(project, {**payload["source"], "input_binding": True})
+        collection_scope = _collected_read_scope(payload)
+        collection_root = _check_source_paths(
+            project,
+            {**payload["source"], "input_binding": True},
+            collected_read_root=collection_scope,
+        )
         context = _restore_published_state_inputs(payload, payload["source"]["task_id"])
         project, scope_result = context.project, context.scope_result
         database, expected = context.database, context.expected
@@ -445,8 +458,10 @@ def ml_train_prepare_published_state_collection(arguments: JsonDict) -> JsonDict
         _verify_published_state_inputs(context, mode)
         # Collected inputs may be copied into a separate collection directory.
         for name, (digest, size) in input_binding.expected_files().items():
-            _verify_file(project, Path(source.output_directory) / name, digest, size)
-        _check_source_paths(project, source.model_dump(mode="json"))
+            _verify_file(collection_root, Path(source.output_directory) / name, digest, size)
+        _check_source_paths(
+            project, source.model_dump(mode="json"), collected_read_root=collection_scope
+        )
         _observe(project, database, expected, source)
         value = source.model_dump(mode="json")
         digest = sha(value)
@@ -455,6 +470,7 @@ def ml_train_prepare_published_state_collection(arguments: JsonDict) -> JsonDict
         return result(
             status="ok",
             **scope_result,
+            **_collected_scope_result(collection_scope),
             source=value,
             source_sha256=digest,
             review_context_ref=vasp_collected_energy_review_ref(source),
@@ -462,7 +478,11 @@ def ml_train_prepare_published_state_collection(arguments: JsonDict) -> JsonDict
             queue_binding_verified=True,
             published_inputs_verified=True,
             validation_scope="committed_publication_and_completed_queue; outputs_require_reviewed_bind_state",
-            replay_request={**payload, "expected_source_sha256": digest},
+            replay_request={
+                **payload,
+                **_collected_scope_result(collection_scope),
+                "expected_source_sha256": digest,
+            },
         )
     except AuthorizationTicketRootPolicyError as exc:
         return result(blockers=[exc.code])

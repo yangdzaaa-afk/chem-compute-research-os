@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 from chem_compute_core.durable_state import durable_state_payload_sha256 as sha
 from chem_compute_core.execution_mode import (
@@ -29,6 +30,12 @@ from servers.ml_state_artifact_read import _schema as read_schema
 from servers.ml_state_collection import ml_train_prepare_published_state_collection
 from servers.ml_state_dispatch import _COLLECT_FILES
 from servers.ml_training_publication import _path
+from servers.vasp_electrochemistry_tools import (
+    _check_source_paths,
+    _collected_read_scope,
+    _collected_scope_result,
+    _collected_scope_schema,
+)
 
 MAX_TOTAL_BYTES = 256 * 1024**2
 
@@ -73,7 +80,7 @@ def _schema():
         expected_recovery_sha256=digest,
     )
     schema["required"].extend(["materializations", "energy_selection", "max_total_bytes"])
-    return schema
+    return _collected_scope_schema(schema)
 
 
 def tools():
@@ -89,7 +96,8 @@ def tools():
                 "file mappings. Revalidate historical admissions, archives and unchanged same-directory local files, "
                 "then reuse published-state input preparation; recheck sources/files before returning source/review context "
                 "and hash-pinned replay_request. No current lease or environment write permission needed. Collected files "
-                "remain project-local under the existing source policy, and inside the original external evidence scope. "
+                "remain project-local unless current collected_read_root explicitly admits them within the configured "
+                "evidence root; original materialization evidence scope remains required. "
                 "No transport, tickets, writes, queue changes, reviews, training or scientific qualification. Daily modes "
                 "only. Receipt pins do not grant read scope or authenticate issuers; observations are not atomic."
             ),
@@ -137,6 +145,7 @@ def ml_train_prepare_materialized_state_collection(arguments):
             or type(payload["max_total_bytes"]) is not int
         ):
             raise ValueError("materialized state collection request schema invalid")
+        collection_scope = _collected_read_scope(payload)
         # Admit all saved-record paths before opening original journals/readers.
         with auth.project_authorization_scope(payload["project_root"], read_only=True):
             evidence = auth.configured_authorization_context(
@@ -186,8 +195,22 @@ def ml_train_prepare_materialized_state_collection(arguments):
                     originals[name].model_dump(mode="json")
                 ):
                     raise ValueError("materialized artifact differs from original collection")
+                receipts[name] = receipt
+            if len({r.request.destination_directory for r in receipts.values()}) != 1:
+                raise ValueError("materialized state requires one original output directory")
+            # Every collected-file path must be admitted before any local payload
+            # is restored. Original record/archive scope does not grant this scope.
+            _check_source_paths(
+                Path(payload["project_root"]).resolve(),
+                {
+                    "output_directory": receipts["OUTCAR"].request.destination_directory,
+                    "input_binding": True,
+                },
+                collected_read_root=collection_scope,
+            )
+            for receipt in receipts.values():
                 destination, _ = _destination(
-                    checkpoint.request.destination.model_dump(mode="json"), evidence
+                    receipt.request.checkpoint.request.destination.model_dump(mode="json"), evidence
                 )
                 read_materialized_artifact(
                     receipt,
@@ -195,9 +218,6 @@ def ml_train_prepare_materialized_state_collection(arguments):
                     artifact_store=_scoped_store(destination.profile, evidence),
                     collection_request=source[7],
                 )
-                receipts[name] = receipt
-            if len({r.request.destination_directory for r in receipts.values()}) != 1:
-                raise ValueError("materialized state requires one original output directory")
             return receipts
 
         receipts = restore()
@@ -224,6 +244,7 @@ def ml_train_prepare_materialized_state_collection(arguments):
         prepared_source = ml_train_prepare_published_state_collection(
             {
                 "project_root": payload["project_root"],
+                **_collected_scope_result(collection_scope),
                 **(
                     {"artifact_read_root": payload["artifact_read_root"]}
                     if "artifact_read_root" in payload
@@ -245,6 +266,7 @@ def ml_train_prepare_materialized_state_collection(arguments):
         }:
             raise ValueError("materialized state receipt identity changed")
         identity = {
+            **_collected_scope_result(collection_scope),
             "source": prepared_source["source"],
             "source_sha256": prepared_source["source_sha256"],
             "review_context_ref": prepared_source["review_context_ref"],
@@ -261,7 +283,11 @@ def ml_train_prepare_materialized_state_collection(arguments):
             blockers=[],
             **identity,
             recovery_sha256=digest,
-            replay_request={**payload, "expected_recovery_sha256": digest},
+            replay_request={
+                **payload,
+                **_collected_scope_result(collection_scope),
+                "expected_recovery_sha256": digest,
+            },
             original_collection_verified=True,
             local_files_verified=True,
             published_inputs_verified=True,

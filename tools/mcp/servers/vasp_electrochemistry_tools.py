@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from typing import Literal
 
+from chem_compute_core.engine_worker import worker_artifact_read_root
 from chem_compute_core.execution_mode import (
     ExecutionMode,
     active_execution_mode,
@@ -39,6 +40,7 @@ class _ProjectRequest(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     project_root: str = Field(min_length=1)
+    collected_read_root: str | None = Field(default=None, min_length=1)
 
 
 class _SourceRequest(_ProjectRequest):
@@ -82,7 +84,38 @@ def _schema(operation: Operation) -> JsonDict:
                 reject_unknown(child)
 
     reject_unknown(schema)
+    return _collected_scope_schema(schema)
+
+
+def _collected_scope_schema(schema: JsonDict) -> JsonDict:
+    schema["properties"]["collected_read_root"] = {
+        "type": ["string", "null"],
+        "minLength": 1,
+        "description": (
+            "Optional explicit current absolute collected-file read directory within "
+            "CHEM_COMPUTE_EVIDENCE_ROOT, without links, traversal or source-tree overlap. "
+            "Only output_directory and its four/seven collected files; grants no write, "
+            "CSV, queue, publication or model scope. Redeclare at each top-level call/replay; "
+            "saved receipts and nested feedback never grant this scope."
+        ),
+    }
     return schema
+
+
+def _collected_read_scope(arguments: JsonDict) -> Path | None:
+    value = arguments.get("collected_read_root")
+    if value is None:
+        return None
+    try:
+        if not isinstance(value, str) or any(ord(c) < 32 or ord(c) == 127 for c in value):
+            raise ValueError("invalid collected directory")
+        return worker_artifact_read_root(Path(value))
+    except (ValueError, OSError) as exc:
+        raise AuthorizationTicketRootPolicyError("collected_read_scope_invalid") from exc
+
+
+def _collected_scope_result(scope: Path | None) -> JsonDict:
+    return {} if scope is None else {"collected_read_root": str(scope)}
 
 
 def tools() -> list[ToolSpec]:
@@ -124,6 +157,9 @@ def tools() -> list[ToolSpec]:
             + (
                 " Daily assist/reproducible only; read-only engineering consistency. Does not "
                 "authenticate collection/review issuers, qualify science, train or dispatch."
+                " Optional collected_read_root explicitly admits external collected files within "
+                "the current evidence root; redeclare on every call, including restore/label. "
+                "It grants no write or other input scope."
             ),
             input_schema=_schema(operation),
             handler=handlers[operation],
@@ -138,24 +174,33 @@ def tools() -> list[ToolSpec]:
     ]
 
 
-def _check_source_paths(project: Path, source: object) -> None:
+def _check_source_paths(
+    project: Path, source: object, *, collected_read_root: Path | None = None
+) -> Path:
     if not isinstance(source, dict):
         raise ValueError("full collected source JSON is required")
     value = source.get("output_directory")
     if not isinstance(value, str) or not value.strip():
         raise AuthorizationTicketRootPolicyError("vasp_electrochemistry_source_path_invalid")
     root = Path(value)
-    if not root.is_absolute() or ".." in root.parts or not root.is_relative_to(project):
+    base = project if root.is_relative_to(project) else collected_read_root
+    if (
+        not root.is_absolute()
+        or ".." in root.parts
+        or any(ord(c) < 32 or ord(c) == 127 for c in value)
+        or base is None
+        or not root.is_relative_to(base)
+    ):
         raise AuthorizationTicketRootPolicyError("vasp_electrochemistry_source_path_invalid")
     try:
-        assert_no_reparse_path(project, root)
-        if not root.is_dir() or not root.resolve().is_relative_to(project):
+        assert_no_reparse_path(base, root)
+        if not root.is_dir() or not root.resolve().is_relative_to(base):
             raise AuthorizationTicketRootPolicyError("vasp_electrochemistry_source_path_invalid")
         names = (*_FILES, *(("INCAR", "KPOINTS", "POTCAR") if source.get("input_binding") else ()))
         for name in names:
             path = root / name
-            assert_no_reparse_path(project, path)
-            if not path.is_file() or not path.resolve().is_relative_to(project):
+            assert_no_reparse_path(base, path)
+            if not path.is_file() or not path.resolve().is_relative_to(base):
                 raise AuthorizationTicketRootPolicyError(
                     "vasp_electrochemistry_source_path_invalid"
                 )
@@ -163,9 +208,11 @@ def _check_source_paths(project: Path, source: object) -> None:
         raise AuthorizationTicketRootPolicyError(
             "vasp_electrochemistry_source_path_invalid"
         ) from exc
+    return base
 
 
-def _check_all_paths(project: Path, payload: JsonDict, operation: Operation) -> None:
+def _check_all_paths(project: Path, payload: JsonDict, operation: Operation) -> Path | None:
+    scope = _collected_read_scope(payload)
     if operation == "source_context":
         sources = [payload["source"]]
     elif operation == "bind_state":
@@ -179,7 +226,8 @@ def _check_all_paths(project: Path, payload: JsonDict, operation: Operation) -> 
     # Admit ALL paths before constructing domain models or reading any source.
     # Artifact URI strings are provenance only; domain code never fetches them.
     for source in sources:
-        _check_source_paths(project, source)
+        _check_source_paths(project, source, collected_read_root=scope)
+    return scope
 
 
 def vasp_electrochemistry_source_context(arguments: JsonDict) -> JsonDict:
@@ -236,10 +284,12 @@ def _operation(arguments: JsonDict, operation: Operation) -> JsonDict:
         if not payload["project_root"].strip():
             raise AuthorizationTicketRootPolicyError("project_root_invalid")
         project = resolve_project_root(payload["project_root"])
-        _check_all_paths(project, payload, operation)
+        scope = _check_all_paths(project, payload, operation)
+        scoped = _collected_scope_result(scope)
         checked = _MODELS[operation].model_validate_json(json.dumps(payload, allow_nan=False))
         if operation == "source_context":
             return result(
+                **scoped,
                 source=checked.source.model_dump(mode="json"),
                 review_context_ref=vasp_collected_energy_review_ref(checked.source),
                 validation_scope="declared_source_context_only",
@@ -255,6 +305,7 @@ def _operation(arguments: JsonDict, operation: Operation) -> JsonDict:
                 energy_receipts=checked.energy_receipts,
             )
             return result(
+                **scoped,
                 label=label.model_dump(mode="json"),
                 dataset_row=label.as_dataset_row(),
                 energy_binding_refs=[item.binding_id for item in checked.energy_receipts],
@@ -262,6 +313,7 @@ def _operation(arguments: JsonDict, operation: Operation) -> JsonDict:
                 validation_scope="reparsed_state_and_reaction_binding",
             )
         return result(
+            **scoped,
             receipt=receipt.model_dump(mode="json"),
             receipt_sha256=receipt.receipt_sha256,
             readback_performed=True,

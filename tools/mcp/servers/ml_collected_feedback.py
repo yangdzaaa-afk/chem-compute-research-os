@@ -29,7 +29,12 @@ from chem_compute_ml import (
 from servers.authorization import AuthorizationTicketRootPolicyError, resolve_project_root
 from servers.ml_data import _dataset_schema
 from servers.ml_feedback import _check_feedback_paths, _ObservedTasks
-from servers.vasp_electrochemistry_tools import _check_source_paths
+from servers.vasp_electrochemistry_tools import (
+    _check_source_paths,
+    _collected_read_scope,
+    _collected_scope_result,
+    _collected_scope_schema,
+)
 
 
 class _CollectedReaction(BaseModel):
@@ -43,6 +48,7 @@ class _FeedbackRequest(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     project_root: str = Field(min_length=1)
+    collected_read_root: str | None = Field(default=None, min_length=1)
     queue_database_path: str = Field(min_length=1)
     round_id: str = Field(min_length=1)
     campaign_id: str = Field(min_length=1)
@@ -58,7 +64,7 @@ def _schema() -> JsonDict:
     wrapped = _dataset_schema("request", _FeedbackRequest)
     schema = wrapped["properties"]["request"]
     schema["$defs"] = wrapped["$defs"]
-    return schema
+    return _collected_scope_schema(schema)
 
 
 def tools() -> list[ToolSpec]:
@@ -75,6 +81,8 @@ def tools() -> list[ToolSpec]:
                 "Return a deterministic next-round preparation plan; no label writes, training, "
                 "dispatch or scientific qualification. Daily modes only; all paths checked first. "
                 "Collection/review issuers remain unauthenticated; WAL readers may coordinate sidecars."
+                " Optional current collected_read_root admits external collected files only within "
+                "the evidence root; CSV/queue stay project-local and saved receipts grant no scope."
             ),
             input_schema=_schema(),
             handler=ml_train_plan_collected_next_round,
@@ -183,13 +191,16 @@ def ml_train_plan_collected_next_round(arguments: JsonDict) -> JsonDict:
         if not Draft202012Validator(_schema()).is_valid(payload):
             raise ValueError("collected feedback request schema is invalid")
         project = resolve_project_root(payload["project_root"])
+        collection_scope = _collected_read_scope(payload)
         database = _check_feedback_paths(project, payload)
         task_ids = set(payload["label_task_bindings"])
         for reaction in payload["collected_reactions"]:
             if reaction["request"].get("decision_context") is not None:
                 raise ValueError("daily collected feedback cannot contain decision_context")
             for receipt in reaction["energy_receipts"]:
-                _check_source_paths(project, receipt["request"])
+                _check_source_paths(
+                    project, receipt["request"], collected_read_root=collection_scope
+                )
                 task_ids.add(receipt["request"]["task_id"])
         if len(task_ids) > 1000 or any(not tid.strip() or tid != tid.strip() for tid in task_ids):
             raise ValueError("collected feedback requires at most 1000 explicit task identities")
@@ -211,6 +222,7 @@ def ml_train_plan_collected_next_round(arguments: JsonDict) -> JsonDict:
         serialized = plan.model_dump(mode="json")
         records = [record.model_dump(mode="json") for record in observed.records]
         return result(
+            **_collected_scope_result(collection_scope),
             plan=serialized,
             plan_sha256=durable_state_payload_sha256(serialized),
             dataset_revalidated=True,

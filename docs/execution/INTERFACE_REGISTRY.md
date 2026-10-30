@@ -1,11 +1,18 @@
 # Interface Registry
 
+## 外部收集文件的当前显式读取范围 / TASK-0453
+
+- 十个日常源码工具增加可选顶层`collected_read_root`：电化学四入口`vasp_electrochemistry_source_context`/`vasp_electrochemistry_bind_state`/`vasp_electrochemistry_restore_state`/`vasp_electrochemistry_derive_label`；原来源准备`ml_train_prepare_published_state_collection`/`ml_train_prepare_materialized_state_collection`；标签接续`ml_data_prepare_collected_label_update`/`ml_data_materialize_collected_label_update`；后续计划`ml_train_plan_collected_next_round`/`ml_train_prepare_collected_next_round`。仅assist/reproducible，controlled在范围解析前拒绝；科学对象、原v1持久schema及无参数旧请求摘要行为保持。
+- 复用core现worker_artifact_read_root：当前CHEM_COMPUTE_EVIDENCE_ROOT内真实既有绝对目录，无链接/遍历/控制字符/源码树重叠；不传或null保持project-local且无需环境根。仅准入output_directory与四/七收集文件，全部收集路径在构建能量领域模型或读取收集payload前检查；原归档/物化历史记录和原evidence范围仍独立检查。CSV/pool/queue/publication/model/prediction范围不扩，artifact_read_root不能代用，无写权限。
+- 每次调用、materialize和replay必须当前顶层声明；receipt/manifest/expected_preparation/nested feedback不能授权。原物化recovery、标签preparation、下一轮preparation与replay绑定规范scope；published source_sha256仍只绑定科学source，replay另带规范scope。标签返回feedback_request刻意不带范围，下一轮独立顶层传入。保存对象改scope并重算hash仍不能替代当前重验；嵌套feedback带scope拒绝。
+- 新可选工具参数是显式本地读取安全合同，旧严格工具列表消费者需刷新schema；无新依赖/必选core端口/科学默认/持久迁移。保留原来源/字节/独立review与未知写保护；不是issuer认证、跨源事务或科学/生产资格。两模式合成外部原两状态链及新源码进程恢复验收见TEST-1055，工程候选不晋升。
+
 ## 原物化回执接能量来源准备 / TASK-0452
 
 - 新日常仅读源码工具`ml_train_prepare_materialized_state_collection`，响应版本`chem.compute.ml.materialized-state-collection.v1`，仅assist/reproducible；标只读、幂等、无外部世界访问。复用原completed/inspection/runtime/首次完整collection、归档/物化历史reader及原published_state_collection，不新增存储/队列/reader基础设施或依赖。
 - 请求沿原inspection、runtime/expected_runtime_sha256、expected_collection_sha256和task_id；materializations恰为原七filename，每份必须checkpoint_path/checkpoint_sha256/receipt_path/receipt_sha256，全部记录路径在打开runtime前准入原project-scoped外部evidence。max_total_bytes为严格整数0..256MiB、原每文件不超过128MiB；energy_selection明确energy_kind/reference_state_refs及可选correction_terms，可选expected_recovery_sha256。拒绝调用者替代run/bundle/source/文件映射/ticket，不从receipt pin扩权。
 - 推导原task/run/state/structure/method/atom count、原完整bundle与输出/输入映射、原collection/accepted-entry摘要证据，核七份同目录和原artifact完整一致；原已发布输入prepare及返回前原来源/回执/归档/本地身份重验。结果含完整source/source_sha256、独立review所需上下文/证据、七份receipt ID/pins、原collection SHA、recovery_sha256及完整replay_request；不自动review、修正推断、写记录/文件/对象、发行ticket、transport、queue变更或training。
-- 结果文件仍须原project-local政策并位于原external evidence范围，可选artifact_read_root仅承接历史model/prediction范围；仅读无需当前lease或环境写根。新工具与v1原持久回执兼容，未知schema旧消费者须更新工具列表；无科学默认/必选core端口变化。调用者保管可信pins，非issuer认证/整库回滚检测或跨源事务；只作工程候选，不晋升。
+- 结果文件默认原project-local政策；TASK-0453新增当前显式collected_read_root允许外部收集文件，并仍须位于原materialization evidence范围；该可选范围需要当前环境evidence根。artifact_read_root仅承接历史model/prediction范围；仅读无需当前lease或环境写根。新工具与v1原持久回执兼容，未知schema旧消费者须更新工具列表；无科学默认/必选core端口变化。调用者保管可信pins，非issuer认证/整库回滚检测或跨源事务；只作工程候选，不晋升。
 
 
 ## 原归档本地物化与仅读恢复的日常工具 / TASK-0451

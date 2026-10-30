@@ -1,5 +1,11 @@
 # PR Ledger
 
+## INIT-0544 / TASK-0453 / 2026-10-30
+
+| Scope | Validation | Reuse / compatibility | Remaining boundary |
+|---|---|---|---|
+| 当前显式外部收集文件仅读范围贯通原能量/来源准备/标签与下一轮，拒绝历史隐式授权及其他路径逃逸 | TEST-1055：312通过、31新增，九文件静态/编译及契约，最近三专项摘要/XML复核，18文件外部精确提交清洁收据 | OSS-0453复用core证据guard与原来源/标签链，可选顶层工具参数，旧默认/科学对象/原v1持久schema保持，无新依赖/legacy/科学默认 | 工程候选不晋升；当前evidence根内仅读，不扩大CSV/queue/model或写权限；非跨源事务/issuer认证，未知写/真实后端/科学生产与全面审查继续，无真实执行/安装/同步/推送 |
+
 ## INIT-0543 / TASK-0452 / 2026-10-30
 
 | Scope | Validation | Reuse / compatibility | Remaining boundary |

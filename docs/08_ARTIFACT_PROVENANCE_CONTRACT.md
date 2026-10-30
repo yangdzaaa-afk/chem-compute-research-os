@@ -49,6 +49,39 @@ acceptance does not qualify a live service or scientific result.
 
 ## ArtifactStore v1 design
 
+### Explicit current collected-file read scope / TASK-0453
+
+Daily collected-energy context, binding, restoration and label tools, published
+and materialized state collection preparation, collected-label preparation and
+materialization, collected feedback and next-round preparation accept optional
+top-level `collected_read_root`. It must be an existing absolute directory within
+the current `CHEM_COMPUTE_EVIDENCE_ROOT`, admitted by the shared worker artifact
+read-root guard. Links, traversal, control characters and source-tree overlap
+are rejected. Omitting it preserves project-local collected-file reads without
+requiring the environment evidence root.
+
+The declaration admits only `output_directory` and its four collected files, or
+all seven files when input-bound. Every collected path is checked before
+constructing collected-energy domain models or reading collected-file payloads.
+Original archive/materialization
+records and historical evidence scope remain independently checked. Dataset CSV,
+pool, queue, publication and model/prediction scopes are unchanged, and this
+declaration grants no write authority. `artifact_read_root` does not replace it.
+
+Each call, including materialization and replay, must declare the current scope
+at the top level. Receipts, manifests, saved preparations and nested feedback
+cannot grant scope. Canonical scope participates in materialized recovery,
+collected-label preparation and next-round preparation identities and their
+replays. Published source hashes continue to identify scientific source content;
+their replays carry the canonical current scope separately. Scientific energy
+receipts, dataset snapshots and persisted v1 artifact schemas are unchanged.
+
+This is bounded read admission and engineering consistency, not scientific
+review, issuer authentication, process isolation or an atomic snapshot across
+files, history and later label writes. Synthetic external two-state acceptance
+supports the engineering path through label freezing and next-round preparation;
+it does not qualify real execution or production use.
+
 ### Saved materializations to collected energy source / TASK-0452
 
 The read-only daily tool `ml_train_prepare_materialized_state_collection`
@@ -67,11 +100,13 @@ identities, and materializations from different output directories. It reuses
 published-state preparation to bind the original fixed inputs, then rechecks
 original history, archives and local files before returning a pinned replay.
 
-Collected files retain the existing project-local read policy and must also
-remain inside the original external evidence scope. Optional `artifact_read_root`
-only preserves historical model/prediction scope; it does not authorize collected
-file reads elsewhere. Current leases or an environment write root are unnecessary
-for historical reads. This tool issues no ticket, performs no transport or write,
+Collected files default to the project-local read policy; TASK-0453 adds an
+explicit current `collected_read_root` for external collected files. Both paths
+must also remain inside the original materialization evidence scope. Optional
+`artifact_read_root` only preserves historical model/prediction scope. Historical
+reads need no current lease or environment write root; the optional external
+collected read declaration does require the current environment evidence root.
+This tool issues no ticket, performs no transport or write,
 changes no queue, creates no scientific review and performs no training. Explicit
 independent reviews remain necessary for energy/label binding. Hashes and repeated
 observations do not authenticate issuers, detect whole-store rollback or provide

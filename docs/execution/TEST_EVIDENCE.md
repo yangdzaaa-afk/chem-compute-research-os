@@ -1,5 +1,13 @@
 # Test Evidence
 
+## TEST-1055 / TASK-0453 / 2026-10-30
+
+- 当前稳定源码直接相关312 passed，失败/错误/跳过均0，XML用时752.256s；31新增（读取范围29、外部原两状态组合2）。main-py312经tools/run_focused_tests.py显式--python、仓库外--pytest-target及--no-install，排除integration/real_compute；完整选择器与命令/环境见TASK-0453/final-command.json，原log/XML/cache/tmp外置。九Python最终摘要见stable-source.json，静态/格式/内存编译及tools/verify_repo_contracts.py通过见static.json；不是全core或真实后端验证。
+- 两模式四电化学入口及新源码进程receipt恢复；非法relative/parent/missing/file/symlink/outside/source-tree/no-environment/changed-environment/control/boolean范围、不同当前root/链接收集文件/外目录/nested scope在领域读取前拒绝；十controlled handler在scope解析前拒绝。原项目内能量72项与直接原来源/标签/下一轮/七文件及路由回归保持。
+- 完整外部fixture从最初lease evidence即在project外，第二状态位于独立子目录；原七份归档/物化回执仅读推导source，缺当前scope在payload恢复前拒绝。有当前scope经独立合成review接标签五行冻结和结构/反应双组列，下一轮精确消费新snapshot；保存feedback不带scope，新源码进程下一轮replay无scope拒绝、有scope完整一致。CSV/queue/写destination放入获准collection根仍拒绝，删除当前scope或伪造expected scope/hash不替代当前声明，嵌套feedback范围拒绝。范围检查和成功重放均不改外部evidence或原queue/执行器计数，只有明确新labels目录变化；成功后INCAR变化使后续恢复/标签准备拒绝且无额外写。
+- 最近三项基线见baseline-reused.json：HEAD c60241a与0452全部14文件精确匹配，0450 archive/0451 materialization未变生产摘要复用0451专项61/73已通过XML，0452新12+2通过，修改的旧七文件helper由0452组合及本轮重验。初始RED为预期schema拒绝1；energy-initial通过2、external-initial通过2、scope-green通过101，初验不含后来补充断言，最终结果覆盖全部。无隐藏产品失败或资格晋升。
+- 精确18文件摘要/暂存/提交及worktree/index干净见外部/Users/yangz/Python/validation/chem-development-20261029/TASK-0453/receipt.json，缓存与目录边界见hygiene.json。仅当前源码/合成fixture/假执行器与模型替身/外部临时本地存储；无真实计算训练/runner/SSH/SLURM/服务/远端/安装/同步/全局/hooks/子agent/用户项目数据/根.chem-compute/推送，整体goal active。
+
 ## TEST-1054 / TASK-0452 / 2026-10-30
 
 - 当前稳定源码直接相关回归150 passed、无失败/错误/跳过，XML用时564.275s；新增14（原回执恢复12、完整两状态闭环2）。包含原published collection、collected label update、round preparation全文件、旧七文件两模式和四个路由schema/拒绝选择器。main-py312经tools/run_focused_tests.py显式本机--python、外部--pytest-target、--no-install，排除integration/real_compute；完整命令、log/XML/cache/tmp和合成数据见TASK-0452/final-command.json/final.log/final.xml。包生产源码未改，不宣称全core/真实服务/科学或生产通过。

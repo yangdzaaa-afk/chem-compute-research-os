@@ -1,5 +1,17 @@
 # OSS Reuse Ledger
 
+## OSS-0453 / TASK-0453 / 2026-10-30
+
+- TEST-1055验收：312通过、31新增，九文件静态/编译和仓库契约通过；外部原两状态确实接标签冻结/下一轮及新源码进程恢复，无新依赖或许可影响。
+
+| Task ID | Selected reuse / evidence |
+|---|---|
+| TASK-0453 | 复用现core证据范围guard及原来源/标签链；PSF/MIT，无新增依赖/legacy；本机官方源与版本/许可证据见外部TASK-0453/reuse-sources.json |
+
+- 检索：现worker_artifact_read_root/worker_local_input、assert_no_reparse_path、collected output_directory与原artifact_read_root/prepare/feedback路径。复用core现显式证据范围准入与应用层文件检查；仅在当前调用顶层新增collected_read_root，保持科学对象和存储/queue/CSV合同，不新增reader、权限系统或依赖。
+- 官方本机stdlib pathlib/os/json与现core guard源码摘要、Pydantic/jsonschema/MCP版本/许可和官方链接见外部TASK-0453/reuse-sources.json；PSF/MIT，未新增联网检索/依赖/锁/vendor/NOTICE或legacy读取。直接Path.resolve、shutil或fsspec不能代替原证据/源码树/链接检查；AiiDA/DVC/MLflow另建来源/存储框架不能接原持久回执；ASE/pymatgen解析保持，无新增科学语义。
+- 同一个显式读取范围安全合同贯通原能量、来源准备、标签更新和下一轮准备，不混未知写恢复或真实执行；工程候选不晋升。
+
 ## OSS-0452 / TASK-0452 / 2026-10-30
 
 - TEST-1054验收：直接相关150通过、14新增，五文件静态/编译及仓库契约通过；原持久两状态与七文件工具链确实接已有标签冻结/下一轮准备，无新依赖或许可影响。

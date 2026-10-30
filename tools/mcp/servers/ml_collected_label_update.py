@@ -37,7 +37,12 @@ from servers.ml_collected_feedback import (
 from servers.ml_data import _dataset_schema
 from servers.ml_feedback import _check_feedback_paths, _ObservedTasks
 from servers.ml_label_update import _check_paths, ml_data_materialize_label_update
-from servers.vasp_electrochemistry_tools import _check_source_paths
+from servers.vasp_electrochemistry_tools import (
+    _check_source_paths,
+    _collected_read_scope,
+    _collected_scope_result,
+    _collected_scope_schema,
+)
 
 
 class _Request(BaseModel):
@@ -71,7 +76,7 @@ def _schema(*, materialize=False):
     }
     if materialize:
         schema["required"].extend(["expected_preparation", "expected_preparation_sha256"])
-    return schema
+    return _collected_scope_schema(schema)
 
 
 def tools() -> list[ToolSpec]:
@@ -95,6 +100,9 @@ def tools() -> list[ToolSpec]:
                 "No caller-supplied labels, update plans or skip flags. No automatic reviews, queue mutation, "
                 "training or runner. Content integrity does not authenticate issuers or science. "
                 "Cross-source observations are not atomic. Daily modes only."
+                " Optional current collected_read_root admits external collected files only, "
+                "inside the configured evidence root. Dataset and queue scope remain project-local; "
+                "redeclare at materialization/replay. Saved preparations never grant read authority."
             ),
             input_schema=_schema(materialize=materialize),
             handler=ml_data_materialize_collected_label_update
@@ -111,7 +119,7 @@ def tools() -> list[ToolSpec]:
     ]
 
 
-def _derive(project, request, mode):
+def _derive(project, request, mode, *, collected_read_root=None):
     # Admit ALL file and queue/sidecar paths before model reconstruction or reads.
     _check_paths(project, request, materialize=False)
     database = _check_feedback_paths(
@@ -127,7 +135,9 @@ def _derive(project, request, mode):
     task_ids = set(request["reaction_task_bindings"].values())
     for raw in request["collected_reactions"]:
         for receipt in raw["energy_receipts"]:
-            _check_source_paths(project, receipt["request"])
+            _check_source_paths(
+                project, receipt["request"], collected_read_root=collected_read_root
+            )
             task_ids.add(receipt["request"]["task_id"])
     if len(task_ids) > 1000 or any(not t.strip() or t != t.strip() for t in task_ids):
         raise ValueError("collected update requires at most 1000 trimmed task identities")
@@ -207,6 +217,7 @@ def _derive(project, request, mode):
         "collected_reactions": list(raw_reactions),
     }
     preparation = {
+        **_collected_scope_result(collected_read_root),
         "schema_version": "chem.compute.ml.collected-label-update-preparation.v1",
         "project_root": str(project),
         "execution_mode": mode.value,
@@ -272,7 +283,9 @@ def _operation(arguments, *, materialize):
         if lexical.is_absolute():
             assert_no_reparse_path(Path(lexical.anchor), lexical)
         project = resolve_project_root(payload["project_root"])
-        prepared = _derive(project, payload["request"], mode)
+        collection_scope = _collected_read_scope(payload)
+        scoped = _collected_scope_result(collection_scope)
+        prepared = _derive(project, payload["request"], mode, collected_read_root=collection_scope)
         digest = sha(prepared)
         if "expected_preparation" in payload and (
             sha(payload["expected_preparation"]) != payload["expected_preparation_sha256"]
@@ -281,6 +294,7 @@ def _operation(arguments, *, materialize):
         ):
             raise ValueError("saved collected update differs from revalidated preparation")
         replay = {
+            **scoped,
             "project_root": str(project),
             "request": prepared["request"],
             "expected_preparation": prepared,
@@ -288,7 +302,7 @@ def _operation(arguments, *, materialize):
         }
         progress.update(replay_request=replay, preparation_sha256=digest)
         if not materialize:
-            return result(status="ok", preparation=prepared)
+            return result(status="ok", preparation=prepared, **scoped)
         # The original materializer retains all path, exclusive publication,
         # conflict, concurrent reuse and complete-content readback behavior.
         attempted = True
@@ -307,7 +321,7 @@ def _operation(arguments, *, materialize):
         # blocks feedback. Preserve that partial fact instead of denying writes.
         progress["dataset_materialized"] = True
         feedback = ml_train_plan_collected_next_round(
-            {"project_root": str(project), **prepared["feedback_request"]}
+            {"project_root": str(project), **prepared["feedback_request"], **scoped}
         )
         if feedback["status"] != "ok":
             return result(blockers=feedback["blockers"])
@@ -317,6 +331,7 @@ def _operation(arguments, *, materialize):
         ):
             raise ValueError("post-publication feedback differs from verified preparation")
         return result(
+            **scoped,
             status="ok",
             dataset_materialized=True,
             feedback_verified=True,

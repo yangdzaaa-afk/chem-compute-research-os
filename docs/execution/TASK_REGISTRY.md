@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0453 外部收集文件显式读取范围贯通能量与标签接续
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0453 | 显式当前collected_read_root限原收集文件读取，复用core现证据目录准入，贯通能量context/bind/restore/label、原published与materialized能量prepare、标签更新与下一轮准备；拒绝范围继承/越界/链接及来源漂移，不扩大CSV/queue/publication/model范围 | codex | completed | L2_capability_slice | readiness/TASK-0453.md；ARCHITECTURE_MAP/03/04/08/11/12/14/15/17/23、core规则及ADR-0007/0018，现worker_artifact_read_root/路径检查及0450-0452原来源证据。最近三项精确提交/源码摘要/XML核对；外部合成结果未声明范围RED、明确范围两日常模式接能量/标签冻结/下一轮准备、replay与新源码进程恢复；所有来源路径先准入、目录/链接/遗漏当前范围/伪造历史scope及其他数据路径逃逸拒绝；聚焦原能量/输入/标签/下一轮及静态/契约。一个显式读范围安全合同，独立于未知写/真实执行/科学review，不使用子agent，不安装同步，外部验证，本地提交干净不推送；TEST-1055：稳定源码直接相关312通过、31新增，九文件静态/内存编译及契约通过；最初外部evidence同候选两状态经原物化恢复接标签五行冻结/双组与下一轮，当前scope重放/新进程与越界反例通过，原RED保留；18文件本地清洁提交收据外置，工程候选不晋升/不推送，整体goal active |
+
 ## TASK-0452 原物化回执接入已发布状态能量准备
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

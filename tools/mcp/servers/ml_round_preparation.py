@@ -22,6 +22,11 @@ from chem_compute_ml import (
 from servers.ml_collected_feedback import _schema as feedback_schema
 from servers.ml_collected_feedback import ml_train_plan_collected_next_round
 from servers.ml_data import _dataset_schema
+from servers.vasp_electrochemistry_tools import (
+    _collected_read_scope,
+    _collected_scope_result,
+    _collected_scope_schema,
+)
 
 
 def _schema() -> JsonDict:
@@ -29,6 +34,7 @@ def _schema() -> JsonDict:
     feedback = feedback_schema()
     schema["$defs"].update(feedback.pop("$defs"))
     feedback["properties"].pop("project_root")
+    feedback["properties"].pop("collected_read_root")
     feedback["required"].remove("project_root")
     schema["properties"]["feedback_request"] = feedback
     for field, model, removed in (
@@ -51,7 +57,7 @@ def _schema() -> JsonDict:
     schema["properties"]["plan_sha256"] = dict(digest)
     schema["properties"]["expected_preparation_sha256"] = dict(digest)
     schema["required"].extend(["feedback_request", "input_request", "training_spec", "plan_sha256"])
-    return schema
+    return _collected_scope_schema(schema)
 
 
 def tools() -> list[ToolSpec]:
@@ -66,6 +72,8 @@ def tools() -> list[ToolSpec]:
                 "Return a deterministic preparation plus replay_request for fresh-source-process "
                 "recovery. All paths checked before reads; no writes, model execution, dispatch, "
                 "or science qualification. Daily modes only; WAL readers may coordinate sidecars."
+                " External collected-file reads require current top-level collected_read_root "
+                "inside the configured evidence root, never scope from nested feedback."
             ),
             input_schema=_schema(),
             handler=ml_train_prepare_collected_next_round,
@@ -105,6 +113,8 @@ def ml_train_prepare_collected_next_round(arguments: JsonDict) -> JsonDict:
         payload = json.loads(json.dumps(arguments, allow_nan=False))
         if not Draft202012Validator(_schema()).is_valid(payload):
             raise ValueError("round preparation request schema is invalid")
+        collection_scope = _collected_read_scope(payload)
+        scoped = _collected_scope_result(collection_scope)
         if sha(payload["plan"]) != payload["plan_sha256"]:
             raise ValueError("saved next-round plan hash mismatch")
         raw = dict(payload["input_request"])
@@ -114,7 +124,7 @@ def ml_train_prepare_collected_next_round(arguments: JsonDict) -> JsonDict:
         # confined to feedback_request, whose existing adapter admits EVERY
         # CSV, queue/sidecar and state path before constructing domain models.
         feedback = ml_train_plan_collected_next_round(
-            {"project_root": payload["project_root"], **payload["feedback_request"]}
+            {"project_root": payload["project_root"], **payload["feedback_request"], **scoped}
         )
         attempted = feedback["readback_attempted"]
         if feedback["status"] != "ok":
@@ -160,6 +170,7 @@ def ml_train_prepare_collected_next_round(arguments: JsonDict) -> JsonDict:
             )
         )
         identity = {
+            **scoped,
             "plan": feedback["plan"],
             "plan_sha256": feedback["plan_sha256"],
             "queue_observation": feedback["queue_observation"],
@@ -172,7 +183,7 @@ def ml_train_prepare_collected_next_round(arguments: JsonDict) -> JsonDict:
             **identity,
             preparation_id=f"ml-round-preparation.{digest}",
             preparation_sha256=digest,
-            replay_request={**payload, "expected_preparation_sha256": digest},
+            replay_request={**payload, **scoped, "expected_preparation_sha256": digest},
             dataset_revalidated=True,
             collected_reactions_revalidated=True,
             readback_performed=True,

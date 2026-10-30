@@ -1,5 +1,11 @@
 # Capability Registry
 
+## 外部收集结果可接标签冻结和下一轮准备 / TASK-0453
+
+- TEST-1055：稳定源码直接相关312通过、31新增，九文件静态/格式/内存编译及仓库契约通过；精确18文件清洁提交收据外置TASK-0453/receipt.json。仍为candidate/engineering_validation_only，不晋升、不宣称全core/真实后端/科学或生产可用。
+- 工程可用边界由0452的project-local收集文件延伸到当前明确CHEM_COMPUTE_EVIDENCE_ROOT内显式collected_read_root；复用core无链接/遍历/源码重叠准入，十入口仅扩收集output_directory四/七文件，保留原历史evidence独立检查、CSV/pool/queue/publication/model路径与写权限。每次调用及重放需顶层当前声明，历史/嵌套对象不能授权，相关恢复/preparation摘要绑定规范范围，科学source和原v1持久schema保持。
+- 两日常模式的原持久同候选两状态从最初外部evidence，经原归档/物化/来源恢复、独立合成review到标签五行冻结/双组列和下一轮准备，新源码进程恢复与当前范围拒绝路径验证；只有明确新labels目录变化，不运行训练或派发。未知写显式对账、真实后端/共享运营/科学生产和原全面审查继续；无跨源原子事务、issuer认证、硬隔离或整库回滚保护，整体goal active。
+
 ## 原物化回执可接电化学标签冻结与下一轮准备 / TASK-0452
 
 - TEST-1054：直接相关150通过、14新增；五触及Python静态/格式/内存编译及仓库契约通过，精确外部清洁提交收据TASK-0452/receipt.json。保持candidate / engineering_validation_only，不晋升，不宣称全core/真实后端/科学或生产可用。

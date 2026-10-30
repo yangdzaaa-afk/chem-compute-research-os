@@ -118,14 +118,14 @@ def preparation_case(tmp_path, monkeypatch, request, electrochemical_candidate):
     return value
 
 
-@pytest.mark.parametrize("preparation_case", ["assist", "reproducible"], indirect=True)
-def test_original_materializations_reach_labels_freeze_and_next_round(
+def _materialized_pair(
     tmp_path,
     monkeypatch,
     reconciliation_case,
     queued_publication,
     lease_context,
-    electrochemical_candidate,
+    *,
+    second_evidence=None,
 ):
     first = _materialized_energy_case(reconciliation_case)
     publication = copy.deepcopy(queued_publication)
@@ -138,7 +138,7 @@ def test_original_materializations_reach_labels_freeze_and_next_round(
     )
     # One original candidate/queue, isolated records for each synthetic original run.
     authorization, args = lease_context
-    evidence = tmp_path / "second-evidence"
+    evidence = second_evidence or tmp_path / "second-evidence"
     evidence.mkdir()
     args = {**args, "evidence_root": str(evidence)}
     args.pop("project_lease_path", None)
@@ -153,6 +153,55 @@ def test_original_materializations_reach_labels_freeze_and_next_round(
     second = _materialized_energy_case(
         reconcile_fixture.__wrapped__(tmp_path, monkeypatch, accepted)
     )
+    return first, second
+
+
+def _collected_update_request(project, first, receipts, base):
+    reaction = modeling.ElectrochemicalReactionRequest(
+        request_id="request.original.materialized",
+        edge_ref="reaction.A",
+        stoichiometry={receipts[0].state.state_ref: -1.0, receipts[1].state.state_ref: 1.0},
+        states=tuple(r.state for r in receipts),
+        method_profile_ref=receipts[0].request.method_profile_ref,
+        reference_state_refs=receipts[0].request.reference_state_refs,
+        potential_reference_ref="reference.rhe.v1",
+        ph_reference_ref="reference.ph.v1",
+    )
+    return {
+        "request": {
+            "queue_database_path": first["base"]["base"]["request"]["admission_request"][
+                "plan_request"
+            ]["preparation_request"]["queue_database_path"],
+            "round_id": "round.original.materialized",
+            "campaign_id": first["base"]["spec"].campaign_id,
+            "graph_id": first["base"]["spec"].graph_id,
+            "base_snapshot": base.model_dump(mode="json"),
+            "dataset_id": "dataset.original.materialized.next",
+            "destination": str(project / "new-labels" / "labels.csv"),
+            "collected_reactions": [
+                {
+                    "request": reaction.model_dump(mode="json"),
+                    "energy_receipts": [r.model_dump(mode="json") for r in receipts],
+                }
+            ],
+            "reaction_task_bindings": {reaction.request_id: receipts[0].request.task_id},
+            "label_splits": {reaction.request_id: "train"},
+        }
+    }
+
+
+@pytest.mark.parametrize("preparation_case", ["assist", "reproducible"], indirect=True)
+def test_original_materializations_reach_labels_freeze_and_next_round(
+    tmp_path,
+    monkeypatch,
+    reconciliation_case,
+    queued_publication,
+    lease_context,
+    electrochemical_candidate,
+):
+    first, second = _materialized_pair(
+        tmp_path, monkeypatch, reconciliation_case, queued_publication, lease_context
+    )
     mode = first["base"]["base"]["mode"]
     receipts = []
     for c in (first, second):
@@ -166,37 +215,9 @@ def test_original_materializations_reach_labels_freeze_and_next_round(
         )
         assert not result["result"]["review_gates_created"]
     assert len({r.request.run_id for r in receipts}) == 2
-    reaction = modeling.ElectrochemicalReactionRequest(
-        request_id="request.original.materialized",
-        edge_ref="reaction.A",
-        stoichiometry={receipts[0].state.state_ref: -1.0, receipts[1].state.state_ref: 1.0},
-        states=tuple(r.state for r in receipts),
-        method_profile_ref=receipts[0].request.method_profile_ref,
-        reference_state_refs=receipts[0].request.reference_state_refs,
-        potential_reference_ref="reference.rhe.v1",
-        ph_reference_ref="reference.ph.v1",
+    request = _collected_update_request(
+        tmp_path, first, receipts, electrochemical_candidate["base"]
     )
-    request = {
-        "request": {
-            "queue_database_path": first["base"]["base"]["request"]["admission_request"][
-                "plan_request"
-            ]["preparation_request"]["queue_database_path"],
-            "round_id": "round.original.materialized",
-            "campaign_id": first["base"]["spec"].campaign_id,
-            "graph_id": first["base"]["spec"].graph_id,
-            "base_snapshot": electrochemical_candidate["base"].model_dump(mode="json"),
-            "dataset_id": "dataset.original.materialized.next",
-            "destination": str(tmp_path / "new-labels" / "labels.csv"),
-            "collected_reactions": [
-                {
-                    "request": reaction.model_dump(mode="json"),
-                    "energy_receipts": [r.model_dump(mode="json") for r in receipts],
-                }
-            ],
-            "reaction_task_bindings": {reaction.request_id: receipts[0].request.task_id},
-            "label_splits": {reaction.request_id: "train"},
-        }
-    }
     snapshot = _files(tmp_path)
     count = calls(first) + calls(second)
     prepared = _call(tmp_path, PREPARE, request, mode)

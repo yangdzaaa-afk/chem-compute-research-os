@@ -1,5 +1,12 @@
 # Task Log
 
+## TASK-0453 / 外部收集文件显式读取范围贯通能量与标签接续 / 2026-10-30
+
+- 实际断点为原归档/物化允许项目外evidence，后续收集文件路径仍限project。十个现日常工具增加可选当前顶层collected_read_root，复用core证据目录准入和路径检查，仅允许收集output_directory与四/七文件；全部收集路径先核再恢复payload，不扩大CSV/pool/queue/publication/model/prediction或写权限。省略时保持原project-local和无环境根行为。
+- 当前范围必须在每次prepare/materialize/replay显式声明，receipt/manifest/历史preparation与nested feedback不能授权；原物化恢复、标签和下一轮preparation identity绑定规范scope，科学source摘要不混读取权限，原v1持久schema不改。两日常模式从最初外部原证据的同一候选两状态，走原归档/物化/能量绑定、独立合成review、五行标签冻结/双组列到下一轮准备，新源码进程有当前scope完整重放、缺省拒绝；只明确新labels目录变化，evidence与执行器计数保持。
+- TEST-1055：稳定源码直接相关312 passed、31新增；九文件Ruff/格式/内存编译及仓库契约通过。非法当前范围、链接/越界/来源漂移、CSV/queue/destination逃逸、历史scope篡改及嵌套scope拒绝；最近0450-0452精确源码/提交摘要与专项XML复核。RED预期缺schema失败1，energy-initial通过2、external-initial通过2、scope-green通过101；后补新进程/范围和INCAR漂移断言由最终完整运行覆盖，没有把中间初验当最终证据。
+- OSS-0453复用现core guard、原领域/来源/队列/标签链和已装PSF/MIT组件，无新依赖/vendor/legacy/科学默认；08/接口/能力边界同步。18文件精确本地提交及清洁收据外置TASK-0453/receipt.json，不推送。仅candidate/engineering_validation_only，不晋升、不宣称全core/真实后端/科学或生产可用；未知写显式对账、共享运营、真实后端与原全面审查继续，整体goal active。缓存/临时/记录全外置，复用现runner/static/task-closeout，不新建流程框架，无真实计算训练/runner/SSH/SLURM/服务/远端/安装/MCP同步/全局/hooks/子agent/用户数据/根.chem-compute。
+
 ## TASK-0452 / 原物化回执接入已发布状态能量准备 / 2026-10-30
 
 - 新日常仅读入口从原completed/inspection/runtime/首次collection和七份明确archive/materialization pins恢复原能量来源，推导原完整bundle、run/state/structure/method/atom及文件映射，复用原published输入绑定，返回前重验原来源和同目录本地身份；调用者只明确能量种类、参考态和修正，不自动review或另填运行/产物身份。
