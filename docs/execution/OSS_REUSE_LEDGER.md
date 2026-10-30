@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+## OSS-0443 / TASK-0443 / 2026-10-30
+
+- 检索原collect_artifacts、AdapterRunEntry、campaign完成证据、固定状态对账/本地标签入口及core DurableStateStorePort/规范JSON摘要；选择原ops SQLite及runner授权/共享响应校验，原工具返回历史完整清单，不另造存储/队列/ArtifactStore/授权标准。
+- 外部TASK-0443/reuse-sources.json复核已保存官方CPython JSONEncoder/PSF、Pydantic2.13.4/MIT和SQLite官方证据；无新联网检索。jobflow/AiiDA/Nextflow不能代替项目原句柄/计划/逐操作权限绑定，ASE/pymatgen无新科学算法。legacy未读，无新依赖/锁/vendor/NOTICE。
+- 归属ops持久私有schema及应用工具接线；不保存原始payload、不授新权、不认证首次未见记录或整库重写，不晋升生产。
+
 ## OSS-0442 / TASK-0442 / 2026-10-30
 
 - 检索SshSlurmRunner _read_submission/_write_submission/_restore_submission、原runner observed pending/accepted恢复、core durable_state_payload_sha256/DurableStateStorePort及原adapter已观察上下文；选择原core规范JSON摘要、原持久端口/SQLite与原runner算法，在原类中保留已观察记录，不新造runner/store/hash标准。

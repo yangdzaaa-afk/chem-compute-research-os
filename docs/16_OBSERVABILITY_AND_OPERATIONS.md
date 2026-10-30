@@ -91,7 +91,8 @@ revision, complete caller handle, original request/result/canonical execution
 bindings, numeric scheduler ID, current transport and bounded remote workdir.
 Missing or conflicting persistent state cannot be bypassed by a cached handle.
 The original submit receipt becomes available through the existing journal
-after handle resolution; historical per-action receipts are not an archive.
+after handle resolution; this journal is not a general per-action archive.
+Completed collection history is stored separately as described below.
 Recovery begins with the original submitted state: callers must freshly poll
 before treating a job as terminal or collecting completion evidence.
 
@@ -115,6 +116,40 @@ current host clock, so a historical request timestamp cannot revive an expired
 ticket. The old submit gate is reconstructed only at its original receipt time;
 it grants no present action permission. Independently supplied current action
 authority may outlive the original submission authority.
+
+### Completed collection history / TASK-0443
+
+With the same optional durable store, a successful terminal collection saves its
+complete request, artifact manifest, original collect authorization receipt and
+original submission payload digest before returning completion evidence. The
+private schema is `chem_compute_ops.ssh_slurm_collection.v1`, in scope
+`ops.ssh_slurm_collections.<state_namespace>`. The key hashes the complete
+collection request except its current `authorization`: the original handle,
+request ID and collection plan remain part of the identity. Create-only revision
+1 freezes the first receipt. Confirmation and independent readback must match
+the digest captured before writing; a concurrent winner is accepted only for
+the same complete artifact bundle. A failed confirmation preserves any write
+or remote read that already occurred and prevents premature queue completion.
+
+`SshSlurmRunner.read_artifact_collection(request)` reads this history without
+transport, writes or a current authorization decision. The caller owns current
+project/store read scope; the supplied ticket grants no new operation authority.
+Reading revalidates the original submission, handle, plan, manifest bindings and
+historical authorization at its original receipt time. Observed history cannot
+disappear or change within that runner instance. Returned models are detached.
+`collect_artifacts` still checks current `run.collect` authority before reusing
+saved history; running, failed or cancelled observations do not become completed
+history. This does not authenticate an unseen record or a fully rewritten store.
+
+The original fixed-state reconciliation tool returns
+`collection_receipt_available`, `collection_result` and
+`collection_result_sha256`. Terminal replay restores the first saved result
+without remote commands. Old completed tasks without this history return
+`false`/`null`/`null`; no hashes are fabricated or remotely recollected. The
+manifest attests neither downloaded local bytes nor scientific qualification.
+Original artifact roles are preserved. The existing fixed-state input role
+`input` differs from the collected-energy consumer's `rendered_input` contract;
+TASK-0443 records this separate downstream gap rather than relabelling history.
 
 Local SQLite/fake-transport acceptance is candidate engineering evidence only.
 The selected store is trusted: hashes detect inconsistency, not issuer identity

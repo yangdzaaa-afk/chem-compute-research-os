@@ -49,7 +49,10 @@ from chem_compute_core.durable_state import (
     DurableStateWriteStatus,
     durable_state_payload_sha256,
 )
-from chem_compute_core.runner_dispatcher import validate_runner_submit_result
+from chem_compute_core.runner_dispatcher import (
+    validate_runner_artifact_collection_result,
+    validate_runner_submit_result,
+)
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from chem_compute_ops.remote_artifact_manifest import (
@@ -60,6 +63,7 @@ from chem_compute_ops.remote_artifact_manifest import (
 
 SSH_SLURM_TRANSPORT_PROFILE_VERSION = "chem_compute_ops.ssh_slurm_transport_profile.v1"
 SSH_SLURM_RUN_STATE_VERSION = "chem_compute_ops.ssh_slurm_run_state.v1"
+SSH_SLURM_COLLECTION_STATE_VERSION = "chem_compute_ops.ssh_slurm_collection.v1"
 _REQUIRED_LIFECYCLE_COMMANDS = frozenset(
     {"sbatch", "squeue", "sacct", "tail", "sha256sum", "scancel"}
 )
@@ -245,6 +249,15 @@ class _StoredSubmission(BaseModel):
     result: RunnerSubmitResult | None = None
 
 
+class _StoredCollection(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    submission_payload_sha256: str = Field(pattern="^[0-9a-f]{64}$")
+    request: RunnerArtifactCollectionRequest
+    result: RunnerArtifactCollectionResult
+    authorization_receipt: AuthorizationEvidenceReceiptModel
+
+
 class SshSlurmRunner(RunnerPort):
     """Authorized RunnerPort bound to one deployment transport profile.
 
@@ -291,6 +304,7 @@ class SshSlurmRunner(RunnerPort):
         self.command_timeout_seconds = profile.command_timeout_seconds
         self._runs: dict[str, _RemoteRunRecord] = {}
         self._observed_submissions: dict[str, DurableStateRecord] = {}
+        self._observed_collections: dict[str, DurableStateRecord] = {}
         self._authorization_receipts = AuthorizationReceiptJournal()
 
     def get_authorization_receipt(
@@ -614,6 +628,7 @@ class SshSlurmRunner(RunnerPort):
         self,
         request: RunnerArtifactCollectionRequest,
     ) -> RunnerArtifactCollectionResult:
+        request = request.model_copy(deep=True)
         record = self._require_record(request.run_handle)
         expected_files = request.collection_package.expected_required_files
         max_bytes = request.collection_package.max_transfer_bytes
@@ -640,6 +655,7 @@ class SshSlurmRunner(RunnerPort):
             )
         try:
             validate_manifest_request(expected_files, max_bytes)
+            request = RunnerArtifactCollectionRequest.model_validate_json(request.model_dump_json())
         except ValueError:
             failure = _failure(
                 run_id=record.handle.run_id,
@@ -660,6 +676,10 @@ class SshSlurmRunner(RunnerPort):
                 authorization_receipt_ref=decision.receipt_ref,
             )
 
+        if self._state_store is not None and record.state == RunnerQueueState.COMPLETED:
+            archived = self.read_artifact_collection(request)
+            if archived is not None:
+                return archived
         result = self.executor.run(
             target=self.target,
             workdir=str(record.remote_workdir),
@@ -721,7 +741,7 @@ class SshSlurmRunner(RunnerPort):
             )
             for filename in expected_files
         ]
-        return RunnerArtifactCollectionResult(
+        collected = RunnerArtifactCollectionResult(
             request_id=request.request_id,
             artifact_bundle=ArtifactBundle(run_id=record.handle.run_id, artifacts=artifacts),
             queue_status=_queue_status(
@@ -731,6 +751,175 @@ class SshSlurmRunner(RunnerPort):
             ),
             authorization_receipt_ref=decision.receipt_ref,
         )
+        if self._state_store is not None and record.state == RunnerQueueState.COMPLETED:
+            return self._persist_artifact_collection(request, collected)
+        return collected
+
+    def read_artifact_collection(
+        self, request: RunnerArtifactCollectionRequest
+    ) -> RunnerArtifactCollectionResult | None:
+        """Read the first saved terminal manifest in the caller's trusted store.
+
+        This performs no transport, write or current authorization decision.
+        The supplied handle/plan/request ID select history; the supplied ticket
+        grants no new authority and need not be the historical collect ticket.
+        Callers still own current project/store read scope. Missing old history
+        returns None rather than reconstructing hashes or contacting the run.
+        This receipt does not attest that artifact bytes have been downloaded.
+        """
+        stored = self._read_artifact_collection(request)
+        return stored.result.model_copy(deep=True) if stored is not None else None
+
+    def _collection_key(self, request: RunnerArtifactCollectionRequest) -> DurableStateKey:
+        return DurableStateKey(
+            scope=f"ops.ssh_slurm_collections.{self._state_namespace}",
+            entity_id=durable_state_payload_sha256(
+                request.model_dump(mode="json", exclude={"authorization"})
+            ),
+        )
+
+    def _read_artifact_collection(
+        self, request: RunnerArtifactCollectionRequest, *, expected_sha256: str | None = None
+    ) -> _StoredCollection | None:
+        request = RunnerArtifactCollectionRequest.model_validate_json(request.model_dump_json())
+        run = self._require_record(request.run_handle)
+        if self._state_store is None:
+            return None
+        key = self._collection_key(request)
+        raw = self._state_store.read(key)
+        previous = self._observed_collections.get(key.entity_id)
+        if raw is None:
+            if previous is not None:
+                raise ValueError("observed collection receipt disappeared")
+            return None
+        record = DurableStateRecord.model_validate_json(raw.model_dump_json())
+        if (
+            record.key != key
+            or record.schema_ref != SSH_SLURM_COLLECTION_STATE_VERSION
+            or record.revision != 1
+            or (previous is not None and previous.payload_sha256 != record.payload_sha256)
+            or (expected_sha256 is not None and expected_sha256 != record.payload_sha256)
+        ):
+            raise ValueError("collection receipt identity or readback mismatch")
+        stored = _StoredCollection.model_validate(record.payload)
+        if (
+            self._collection_key(stored.request) != key
+            or stored.submission_payload_sha256
+            != self._observed_submissions[request.run_handle.run_id].payload_sha256
+        ):
+            raise ValueError("collection receipt original submission or request mismatch")
+        result = validate_runner_artifact_collection_result(
+            stored.result, request_id=request.request_id, run_id=request.run_handle.run_id
+        )
+        names = request.collection_package.expected_required_files
+        budget = request.collection_package.max_transfer_bytes
+        validate_manifest_request(names, budget)
+        artifacts = result.artifact_bundle.artifacts
+        if len(artifacts) != len(names) or sum(a.byte_size for a in artifacts) > budget:
+            raise ValueError("collection receipt coverage or budget mismatch")
+        for name, artifact in zip(names, artifacts, strict=True):
+            if (
+                artifact.artifact_id != f"artifact.{run.handle.run_id}.{name}"
+                or artifact.uri != f"ssh://{self.target}{run.remote_workdir / name}"
+                or artifact.producing_run_id != run.handle.run_id
+                or artifact.producer_ref is not None
+                or artifact.media_type != "application/octet-stream"
+                or artifact.role
+                != request.collection_package.artifact_role_plan.get(name, ArtifactRole.LOG)
+                or artifact.byte_size < 0
+                or re.fullmatch(r"[0-9a-f]{64}", artifact.sha256) is None
+            ):
+                raise ValueError("collection receipt artifact binding mismatch")
+        receipt = stored.authorization_receipt
+        command = artifact_manifest_command(names, budget)
+        gate = self._authorization_gate(
+            authorization=stored.request.authorization,
+            action="run.collect",
+            command=command,
+            requested_profile_id=run.handle.runner_profile_id,
+            now=receipt.created_at,
+        )
+        expected = build_compute_authorization_evidence_receipt(
+            stored.request.authorization,
+            gate=gate,
+            action="run.collect",
+            target_environment=f"cluster:{self.target}",
+            authoritative_refs=[run.handle.run_id, request.request_id],
+            runner_profile_ref=run.handle.runner_profile_id,
+            command=" ".join(command),
+            now=receipt.created_at,
+        )
+        if (
+            gate.status != GateStatus.PASS
+            or receipt != expected
+            or result.authorization_receipt_ref != receipt.ref()
+            or result.queue_status.authorization_receipt_ref != receipt.ref()
+        ):
+            raise ValueError("collection receipt historical authorization mismatch")
+        self._observed_collections[key.entity_id] = record.model_copy(deep=True)
+        self._authorization_receipts.record(receipt)
+        return stored
+
+    def _persist_artifact_collection(
+        self, request: RunnerArtifactCollectionRequest, result: RunnerArtifactCollectionResult
+    ) -> RunnerArtifactCollectionResult:
+        assert self._state_store is not None
+        validate_runner_artifact_collection_result(
+            result, request_id=request.request_id, run_id=request.run_handle.run_id
+        )
+        existing = self._read_artifact_collection(request)
+        if existing is not None:
+            return self._same_collection_manifest(existing, result)
+        stored = _StoredCollection(
+            submission_payload_sha256=self._observed_submissions[
+                request.run_handle.run_id
+            ].payload_sha256,
+            request=request,
+            result=result,
+            authorization_receipt=self.get_authorization_receipt(result.authorization_receipt_ref),
+        )
+        payload = stored.model_dump(mode="json")
+        expected_sha256 = durable_state_payload_sha256(payload)
+        key = self._collection_key(request)
+        raw = self._state_store.compare_and_set(
+            DurableStateWriteRequest(
+                key=key,
+                schema_ref=SSH_SLURM_COLLECTION_STATE_VERSION,
+                expected_revision=0,
+                payload=deepcopy(payload),
+                recorded_at=datetime.now(UTC),
+            )
+        )
+        receipt = DurableStateWriteReceipt.model_validate_json(raw.model_dump_json())
+        if receipt.status == DurableStateWriteStatus.CONFLICT:
+            existing = self._read_artifact_collection(request)
+            if existing is None:
+                raise RuntimeError("collection receipt write conflict")
+            return self._same_collection_manifest(existing, result)
+        if (
+            receipt.status
+            not in {DurableStateWriteStatus.CREATED, DurableStateWriteStatus.IDEMPOTENT_REPLAY}
+            or receipt.record is None
+            or receipt.current_revision != 1
+            or receipt.record.key != key
+            or receipt.record.schema_ref != SSH_SLURM_COLLECTION_STATE_VERSION
+            or receipt.record.payload_sha256 != expected_sha256
+        ):
+            raise RuntimeError("collection receipt write confirmation mismatch")
+        readback = self._read_artifact_collection(request, expected_sha256=expected_sha256)
+        if readback is None:
+            raise RuntimeError("collection receipt write readback missing")
+        return readback.result.model_copy(deep=True)
+
+    @staticmethod
+    def _same_collection_manifest(
+        stored: _StoredCollection, result: RunnerArtifactCollectionResult
+    ) -> RunnerArtifactCollectionResult:
+        if durable_state_payload_sha256(
+            stored.result.artifact_bundle.model_dump(mode="json")
+        ) != durable_state_payload_sha256(result.artifact_bundle.model_dump(mode="json")):
+            raise ValueError("collection receipt manifest changed after first completed collection")
+        return stored.result.model_copy(deep=True)
 
     def cancel(self, request: RunnerCancelRequest) -> RunnerCancelResult:
         record = self._require_record(request.run_handle)

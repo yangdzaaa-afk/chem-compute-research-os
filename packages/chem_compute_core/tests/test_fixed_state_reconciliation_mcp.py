@@ -1,6 +1,7 @@
 """Current-source accepted-state reconciliation, synthetic transport only."""
 
 import copy
+import hashlib
 import json
 import os
 import sqlite3
@@ -120,6 +121,10 @@ def test_source_tool_restores_collects_and_completes_original_state(reconciliati
     payload = result["result"]
     assert payload["task_record"]["state"] == "completed"
     assert len(payload["task_record"]["produced_evidence_refs"]) == 7
+    collected = payload["collection_result"]
+    assert payload["collection_result_sha256"] == sha(collected)
+    assert payload["collection_receipt_available"]
+    assert len(collected["artifact_bundle"]["artifacts"]) == 7
     assert payload["task_record"]["spec"] == original
     assert not payload["files_downloaded"]
     assert not payload["scientific_qualification_verified"]
@@ -131,6 +136,8 @@ def test_source_tool_restores_collects_and_completes_original_state(reconciliati
         base["base"]["mode"],
     )
     assert again["result_status"] == "ok", again
+    assert again["result"]["collection_result"] == collected
+    assert again["result"]["collection_result_sha256"] == sha(collected)
     assert not c["executors"][-1].calls
     assert len(base["submit_executor"].calls) == 1
 
@@ -357,6 +364,11 @@ print(json.dumps({'result':result,'calls':calls}))
     assert child["result"]["result_status"] == "ok", child
     assert child["result"]["result"]["task_record"]["state"] == "completed"
     assert child["calls"] == ["squeue", "squeue", "python3"]
+    historical = child["result"]["result"]["collection_result"]
+    replay = _invoke(c)
+    assert replay["result_status"] == "ok", replay
+    assert replay["result"]["collection_result"] == historical
+    assert not c["executors"][-1].calls
 
 
 def test_store_path_change_during_source_check_is_rejected_before_open(
@@ -432,3 +444,102 @@ def test_source_drift_after_observation_blocks_collection(reconciliation_case, m
     assert [call[2][0] for e in c["executors"] for call in e.calls] == ["squeue"]
     assert not result["result"]["queue_mutation_performed"]
     assert len(c["base"]["submit_executor"].calls) == 1
+
+
+def test_legacy_completed_task_reports_missing_collection_without_remote_read(reconciliation_case):
+    c = reconciliation_case
+    assert _invoke(c)["result_status"] == "ok"
+    with sqlite3.connect(c["request"]["runtime"]["runner_database_path"]) as connection:
+        connection.execute(
+            "delete from durable_state_records where scope like 'ops.ssh_slurm_collections.%'"
+        )
+    replay = _invoke(c)
+    assert replay["result_status"] == "ok", replay
+    assert replay["result"]["task_record"]["state"] == "completed"
+    assert replay["result"]["collection_receipt_available"] is False
+    assert replay["result"]["collection_result"] is None
+    assert replay["result"]["collection_result_sha256"] is None
+    assert not c["executors"][-1].calls
+
+
+@pytest.mark.parametrize("after_commit", [False, True])
+def test_collection_receipt_is_durable_before_queue_completion(
+    reconciliation_case, monkeypatch, after_commit
+):
+    c = reconciliation_case
+    original = c["module"]._runner
+
+    def runner(*args):
+        bottom = original(*args)
+        write = bottom._state_store.compare_and_set
+
+        def interrupted(request):
+            if "collections" in request.key.scope:
+                if after_commit:
+                    write(request)
+                raise RuntimeError("synthetic collection persistence interruption")
+            return write(request)
+
+        monkeypatch.setattr(bottom._state_store, "compare_and_set", interrupted)
+        return bottom
+
+    monkeypatch.setattr(c["module"], "_runner", runner)
+    failed = _invoke(c)
+    assert failed["result_status"] != "ok", failed
+    assert failed["result"]["task_record"]["state"] != "completed"
+    assert [call[2][0] for call in c["executors"][-1].calls] == ["squeue", "squeue", "python3"]
+    monkeypatch.setattr(c["module"], "_runner", original)
+    resumed = _invoke(c)
+    assert resumed["result_status"] == "ok", resumed
+    assert resumed["result"]["task_record"]["state"] == "completed"
+    assert resumed["result"]["collection_receipt_available"]
+    assert [call[2][0] for call in c["executors"][-1].calls] == (
+        ["squeue", "squeue"] if after_commit else ["squeue", "squeue", "python3"]
+    )
+    assert len(c["base"]["submit_executor"].calls) == 1
+
+
+def test_recovered_manifest_preserves_actual_bytes_and_original_roles(reconciliation_case):
+    from test_collected_input_binding_mcp import HELPERS
+
+    c = reconciliation_case
+    base = c["base"]
+    config = base["config"]
+    project = Path(config.project_root)
+    workdir = Path(config.publication_binding_path).parent
+    payload = base["spec"].task_payload
+    synthetic = HELPERS["HELPERS"]["_request"](project, state=payload["state_ref"])
+    for name in ("OUTCAR", "vasprun.xml"):
+        (workdir / name).write_bytes((Path(synthetic.output_directory) / name).read_bytes())
+    (workdir / "CONTCAR").write_bytes((workdir / "POSCAR").read_bytes())
+    names = base["entry"].collection_package.expected_required_files
+    c["responses"][-1] = RemoteCommandResult(
+        0,
+        json.dumps(
+            {
+                "schema_version": "chem.compute.remote-artifact-manifest.v1",
+                "artifacts": [
+                    {
+                        "filename": name,
+                        "sha256": hashlib.sha256((workdir / name).read_bytes()).hexdigest(),
+                        "byte_size": (workdir / name).stat().st_size,
+                    }
+                    for name in names
+                ],
+            }
+        ),
+    )
+    first = _invoke(c)
+    assert first["result_status"] == "ok", first
+    recovered = _invoke(c)
+    assert recovered["result_status"] == "ok", recovered
+    bundle = recovered["result"]["collection_result"]["artifact_bundle"]
+    assert bundle == first["result"]["collection_result"]["artifact_bundle"]
+    expected_roles = base["entry"].collection_package.artifact_role_plan
+    for item in bundle["artifacts"]:
+        name = item["uri"].rsplit("/", 1)[-1]
+        assert item["role"] == expected_roles[name]
+        assert item["sha256"] == hashlib.sha256((workdir / name).read_bytes()).hexdigest()
+        assert item["byte_size"] == (workdir / name).stat().st_size
+        assert item["artifact_id"] in recovered["result"]["task_record"]["produced_evidence_refs"]
+    assert not c["executors"][-1].calls

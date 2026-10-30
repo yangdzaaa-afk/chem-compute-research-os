@@ -1,5 +1,12 @@
 # Task Log
 
+## TASK-0443 / 完成收集回执的持久保存与恢复接线 / 2026-10-30
+
+- 原底层成功终态收集先保存完整请求/清单/历史授权回执及原提交摘要，再返回队列完成证据；复用原DurableStateStorePort/SQLite，create-only首回执冻结、写前摘要/确认/独立读回匹配，竞争只接受同一完整产物bundle。新只读getter重验原绑定，不发传输/写或新权限；collect重用历史前仍检查当前权限。原固定状态工具首次完成与终态重放返回完整原回执及摘要，旧缺回执明确false/null，不补造/重新远端收集。
+- TEST-1045：最终运维包非真实服务路径及3份直接专项934 passed/0失败错误跳过（XML 163.318s），26新增；4文件静态/格式/内存编译及仓库契约通过；最近0440-0442基线205通过，保存缺口RED 2失败、工具输出RED 2失败；底层/重启217通过。中间1项测试误用字段已改missing_file_policy。首收尾932通过/2失败因提前模型校验改变原非法请求返回，调整至原失败门内后相关99通过，再完成最终934通过。原角色桥接RED两份日志保留，真实POSCAR角色不匹配未由本项解决；验收只证明原角色/实际合成字节保持，不声称标签链闭合。
+- OSS-0443复用原core JSON摘要/端口、ops SQLite、runner授权与响应验证及原工具，不新建ArtifactStore/队列/权限或依赖。外部reuse-sources.json复核官方CPython/PSF、Pydantic2.13.4/MIT及既有SQLite证据；无新联网检索/legacy/vendor。docs/16和接口登记同步私有state v1及additive响应，无core必选端口或原submit schema改动。
+- 精确13文件提交/清洁收据：/Users/yangz/Python/validation/chem-development-20261029/TASK-0443/receipt.json；命令/日志/XML/cache/tmp/合成SQLite均外置。仅源码/合成权限/假执行器，无真实运行/训练/runner/SSH/SLURM/服务/远端查询传输下载写、安装/MCP同步/全局/hooks/子agent/用户数据/根.chem-compute或推送。仅工程候选，不认证未见记录/整库重写或保证跨系统事务；无原始字节下载。下一项修复已复现input与rendered_input消费断点，未知接受/真实暂存下载/共享运营/科学/生产及原全面目标继续；TASK-0373缺失历史不补造。
+
 ## TASK-0442 / 底层恢复的已观察提交与写回完整性 / 2026-10-30
 
 - 原底层runner保留本实例已观察完整提交记录，按原core规范JSON摘要核对转换前持久来源：同handle下输入来源/本地目录/收集策略/清单类型/原请求时间及首次接受信息不能被改写；pending仅能按原意图接受，accepted不能回退，已观察记录消失不再提交。写入前固定原摘要，隔离端口输入，写确认与独立读回必须匹配原期望。拒绝不污染原观察；仍允许键序变化、调用方新requested_at重放、原当前终态缓存及逐操作当前权限。

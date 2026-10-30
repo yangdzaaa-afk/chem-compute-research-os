@@ -15,6 +15,7 @@ from pathlib import Path, PurePosixPath
 from chem_compute_campaign._runner_adapter_state import RunnerAdapterJournal
 from chem_compute_campaign.ssh_slurm_runner_adapter import SshSlurmEngineRunnerAdapter
 from chem_compute_core._runner_dispatch_state import RunnerDispatchJournal
+from chem_compute_core.contracts import DomainRef, RunnerArtifactCollectionRequest
 from chem_compute_core.durable_state import durable_state_payload_sha256 as sha
 from chem_compute_core.execution_mode import (
     ExecutionMode,
@@ -86,7 +87,10 @@ def tools():
                 "current transport profile determines SSH executable and target; request data "
                 "cannot choose a program. Does not submit, retry, recover unknown claims, cancel, "
                 "read logs, stage or download files, train, approve science or renew old authority. "
-                "Terminal replay only revalidates saved context. Failed continuation may leave "
+                "Return the complete first persisted terminal collection receipt and its hash "
+                "when available; terminal replay reads it without remote operations. Older "
+                "completed tasks with no saved receipt report that absence without fabrication. "
+                "Failed continuation may leave "
                 "observations or queue progress; no transaction spans sources, stores and remote "
                 "operations. Daily assist/reproducible modes only."
             ),
@@ -371,10 +375,36 @@ def ml_train_reconcile_vasp_state(arguments):
                 raise ValueError("selected accepted state was not reconciled")
         revalidate()
         after = queue.get_task(spec.task_id).model_dump(mode="json")
+        collected = None
+        if after["state"] == "completed":
+            saved = bottom.read_artifact_collection(
+                RunnerArtifactCollectionRequest(
+                    request_id=f"collect_req.{handle.run_id}",
+                    run_handle=handle,
+                    authorization=entry.request.authorization,
+                    collection_package=entry.collection_package.model_copy(
+                        update={
+                            "execution_attempt_ref": DomainRef(ref_id=handle.run_id, ref_type="run")
+                        },
+                        deep=True,
+                    ),
+                )
+            )
+            if saved is not None:
+                if not {a.artifact_id for a in saved.artifact_bundle.artifacts}.issubset(
+                    after["produced_evidence_refs"]
+                ):
+                    raise ValueError(
+                        "saved collection receipt differs from completed task evidence"
+                    )
+                collected = saved.model_dump(mode="json")
         return result(
             status="BLOCK" if any(r.blockers for r in reports) else "ok",
             blockers=[b for r in reports for b in r.blockers],
             task_record=after,
+            collection_receipt_available=collected is not None,
+            collection_result=collected,
+            collection_result_sha256=sha(collected) if collected is not None else None,
             reconciliation_reports=[r.model_dump(mode="json") for r in reports],
             expected_runtime_sha256=payload["expected_runtime_sha256"],
             replay_request=payload,

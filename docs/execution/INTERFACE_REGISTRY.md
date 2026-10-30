@@ -1,5 +1,11 @@
 # Interface Registry
 
+## 完整收集回执持久恢复 / TASK-0443
+
+- 原ops SshSlurmRunner新增read_artifact_collection(request)，返回首份完整RunnerArtifactCollectionResult或None；只读原可信store，无传输/写/当前授权决策，调用者负责project/store读取范围。以完整请求（仅排除authorization）为key，重验原提交摘要、句柄、计划、产物及历史授权；旧缺记录显式None，不补造。
+- 原可选持久模式增加私有chem_compute_ops.ssh_slurm_collection.v1 / ops.ssh_slurm_collections.<namespace>，成功终态收集先保存并独立读回，再返回队列证据；create-only首回执冻结，竞争只接受相同完整bundle。当前collect操作仍先检查当前权限；失败/非完成不存完成历史，不改core必选端口或原submit schema。
+- 原ml_train_reconcile_vasp_state响应新增collection_receipt_available、collection_result和collection_result_sha256。首次完成/终态重放恢复同一完整清单，ID须属于原completed queue证据；旧无记录为false/null/null，不远端重读。保持原来源/范围/当前权限门，不把清单当已下载字节或标签资格；原input角色与标签消费rendered_input的独立断点已复现待后续修复。
+
 ## 原队列来源与独立当前权限的显式绑定 / TASK-0431
 
 - 公共模块chem_compute_core.queue_operation_authority提供QueueTaskAuthorizationBinding，版本chem_compute_core.queue_task_authorization_binding.v1，字段task_specs（非空、有限、任务ID唯一的完整原QueueTaskSpec）和ticket（当次受信任resolver返回的AuthorizationTicketModel）。原authorization_ticket_resolver增加此可选返回类型，只有queue.dispatch/runner.dispatch接纳；原直接票据仍严格同ID，不支持从任务JSON/dict读取权限，也不接纳绑定用于enqueue。

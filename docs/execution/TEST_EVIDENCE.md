@@ -1,5 +1,12 @@
 # Test Evidence
 
+## TEST-1045 / TASK-0443 / 2026-10-30
+
+- 最终运维包非真实服务路径及3份直接专项934 passed/0失败错误跳过（XML 163.318s），26新增；4文件静态/格式/内存编译及仓库契约通过。主环境经tools/run_focused_tests.py显式--python /Users/yangz/Python/environments/main-py312/bin/python、--pytest-target /Users/yangz/Python/validation/pytest-target、--no-install；final-corrected-command.json保存完整选择器/环境，static.json保存静态。-m "not integration and not real_compute"及两份真实PostgreSQL/Redis模块--ignore，3集成项排除不算通过。日志/XML/tmp/cache/SQLite和提交核对：/Users/yangz/Python/validation/chem-development-20261029/TASK-0443/receipt.json。
+- baseline.xml 205通过；red.xml 2失败；first-green.xml 79通过；tool-red.xml 2失败，tool-green.xml 2通过/36排除；expanded.xml 214通过/1测试字段失败，expanded-green.xml 217通过；tool-interrupt.xml 3通过/38排除。首final.xml 932通过/2非法请求兼容失败，恢复明确失败返回后invalid-corrected.xml 99通过，最终final-corrected.xml 934通过。初两处导入顺序及最后测试中一处未用局部变量已修，ruff-initial.log保留最后提示；删除未用赋值后静态通过。不隐去中间结果。
+- 26新增覆盖新源码进程/新实例零传输读取、返回隔离、当前collect拒绝、非完成不归档、原请求/提交/角色/历史权限、已见消失/漂移、写前/写后中断/错误确认/读回及两线程同/异清单竞争。工具验证保存先于queue完成、丢确认恢复不重取清单、旧缺记录明确缺失和真实合成文件哈希/原角色保持；原两个日常模式及子进程用例增强完整回执重放。
+- local-binding.xml与local-binding-diagnostic.xml各1失败，确认POSCAR的input角色不能进入要求rendered_input的标签入口；pending-role-bridge-test.txt及next-gap.json保留后续RED。原角色不被重标，未把标签接续算通过。本项仅工程候选，无真实后端/科学/生产或整体完成结论。
+
 ## TEST-1044 / TASK-0442 / 2026-10-30
 
 - 最终运维包非真实服务路径及3份直接恢复专项939 passed/0失败错误跳过（XML 21.923s），30新增；2文件静态/格式/内存编译及仓库契约通过。经tools/run_focused_tests.py显式使用/Users/yangz/Python/environments/main-py312/bin/python、--pytest-target /Users/yangz/Python/validation/pytest-target、--no-install、-m "not integration and not real_compute"，并--ignore两份test_task_0173_postgresql_campaign_ledger_real.py/test_task_0175_redis_fenced_lease_real.py。final-command.json保存精确命令/环境，static.json保存静态；外部证据与精确提交清洁核对见/Users/yangz/Python/validation/chem-development-20261029/TASK-0442/receipt.json。3集成项被排除，不作为通过证据。
