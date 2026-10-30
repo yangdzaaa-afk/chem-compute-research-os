@@ -1,5 +1,11 @@
 # Task Log
 
+## TASK-0459 / 候选预测评估回执与预测溯源一致性门禁 / 2026-10-30
+
+- 复核发现：只替换队列记录中嵌套 `candidate_prediction_binding.evaluation_receipt_sha256` 并同步重算外层溯源哈希，旧入口仍会接受并生成下一轮计划，导致评估上下文可自洽但不可追溯。新增 `MlPredictionProvenance.evaluation_receipt_sha256`，由训练预览派生；带候选绑定时，ML 模型恢复、提案、campaign 队列和完成反馈统一要求与嵌套摘要相等。无候选绑定的历史结构保持兼容。
+- OSS-0459 复用现有 Pydantic 校验、结构化队列校验和 `durable_state_payload_sha256`，不新增依赖、vendor、legacy 或科学默认。
+- TEST-1061：最近三个任务专项 36 passed；候选预测/候选反馈专项 155 passed；训练/评估、候选排序、队列回接、收集反馈、标签更新和下一轮准备链条 434 passed；失败、错误、跳过均为 0。Ruff、format、外部 `PYTHONPYCACHEPREFIX` 编译、仓库契约和 diff check 通过。工程验证使用合成 CSV、临时 SQLite 和外部验证目录，无真实 DFT、训练、runner、SSH/SLURM、远端写入、MCP 安装/同步、全局配置、hooks、用户数据或根 `.chem-compute/`；能力仍为 candidate/engineering_validation_only，整体 goal active。
+
 ## TASK-0458 / 冻结数据集显式分组契约一致性 / 2026-10-30
 
 - 在 `DatasetSnapshot` 模型恢复边界增加 fail-closed 结构校验：显式 `SplitStrategySpec.group_columns` 存在时必须与快照顶层 `group_columns` 完全一致，阻止恢复对象暂存不一致的结构/反应分组声明；显式策略为空时继续支持历史 `row_identity_columns` 回退。完整 CSV 重冻结、标签溯源、训练/评估入口和队列/反馈流程未改。

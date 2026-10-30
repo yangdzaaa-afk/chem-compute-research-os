@@ -126,6 +126,7 @@ class MlPredictionProvenance(BaseModel):
     dataset_ref: str = Field(min_length=1)
     dataset_content_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
     dataset_validation_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    evaluation_receipt_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     feature_recipe_ref: str = Field(min_length=1)
     split_strategy_ref: str = Field(min_length=1)
     group_columns: tuple[str, ...] = ()
@@ -152,6 +153,11 @@ class MlPredictionProvenance(BaseModel):
                 require_non_empty(ref, name)
             if len(set(refs)) != len(refs):
                 raise ValueError(f"prediction provenance {name} must be unique")
+        binding = self.candidate_prediction_binding
+        if binding is not None and self.evaluation_receipt_sha256 != (
+            binding.evaluation_receipt_sha256
+        ):
+            raise ValueError("prediction provenance evaluation receipt binding mismatch")
         return self
 
 
@@ -198,6 +204,8 @@ class MlCampaignTaskProposal(BaseModel):
                 binding.candidate.candidate_ref != self.candidate_ref
                 or binding.candidate.score != self.selection_score
                 or binding.candidate.uncertainty != self.uncertainty
+                or self.prediction_provenance.evaluation_receipt_sha256
+                != binding.evaluation_receipt_sha256
             ):
                 raise ValueError("candidate prediction proposal content mismatch")
         elif self.prediction_provenance_sha256 is not None:
@@ -589,6 +597,11 @@ def _campaign_task_proposals(
         dataset_ref=training.dataset_ref,
         dataset_content_hash=training.dataset_content_hash,
         dataset_validation_sha256=training.dataset_validation_sha256,
+        evaluation_receipt_sha256=(
+            training.prediction_evaluation.receipt_sha256
+            if training.prediction_evaluation is not None
+            else None
+        ),
         feature_recipe_ref=training.feature_recipe_ref,
         split_strategy_ref=training.split_strategy_ref,
         group_columns=training.group_columns,

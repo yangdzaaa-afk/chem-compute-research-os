@@ -1,5 +1,13 @@
 # Test Evidence
 
+## TEST-1061 / TASK-0459 / 2026-10-30
+
+- 最近三个任务专项：`tools/run_focused_tests.py --python /Users/yangz/Python/environments/main-py312/bin/python --pytest-target /Users/yangz/Python/validation/chem-development-20261030/TASK-0459/pytest-target --no-install packages/chem_compute_vasp/tests/test_electrochemical_labels.py packages/chem_compute_ml/tests/test_dataset_freeze.py packages/chem_compute_campaign/tests/test_ml_proposal_queue_binding.py -q -p no:cacheprovider --basetemp /Users/yangz/Python/validation/chem-development-20261030/TASK-0459/final-recent-basetemp`：**36 passed**。
+- 触及行为专项：`test_candidate_predictions.py` 与 `test_ml_candidate_feedback_mcp.py`：**155 passed**；覆盖候选评估回执摘要替换、外层哈希重算、模型恢复、队列入队和反馈阻断。
+- 链条回归：`test_training_manifest.py`、`test_prediction_evaluation.py`、`test_candidate_predictions.py`、`test_ml_candidate_feedback_mcp.py`、`test_ml_collected_feedback_mcp.py`、`test_ml_round_preparation_mcp.py`、`test_materialized_collection_feedback_mcp.py`、`test_materialized_state_collection_mcp.py`、`test_ml_label_update_mcp.py`：**434 passed**，失败/错误/跳过均为 0。所有测试均使用本机 `main-py312`、`tools/run_focused_tests.py`、仓库外 `--pytest-target`、`--no-install`；缓存和临时目录在 `/Users/yangz/Python`。
+- 触及四个 Python 文件的 Ruff check、Ruff format check、设置外部 `PYTHONPYCACHEPREFIX` 的 `compileall`、`tools/verify_repo_contracts.py` 和 `git diff --check` 全部通过；完整命令、日志、缓存和临时目录位于外部 `/Users/yangz/Python/validation/chem-development-20261030/TASK-0459/`。
+- 反例验证先证明旧实现会错误接受自洽但替换后的评估回执摘要；修复后该反例被 `ML prediction provenance evaluation receipt binding mismatch` 阻断。证据仅限当前源码、合成 CSV、内存对象和临时 SQLite；无真实 DFT、训练、runner、SSH/SLURM、远端写入、MCP 安装/同步、全局配置、hooks、用户数据或根 `.chem-compute/`，不作科学资格、模型校准或生产晋升结论。
+
 ## TEST-1060 / TASK-0458 / 2026-10-30
 
 - 聚焦命令均使用 `/Users/yangz/Python/environments/main-py312/bin/python`、`tools/run_focused_tests.py`、显式仓库外 `--pytest-target /Users/yangz/Python/validation/pytest-target` 和 `--no-install`；缓存与临时目录在 `/Users/yangz/Python`。数据集/电化学分组专项最终为 **47 passed**；覆盖显式分组一致恢复、JSON 恢复漂移拒绝和旧 `row_identity_columns` 回退。

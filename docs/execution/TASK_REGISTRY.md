@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0459 候选预测评估回执与预测溯源一致性门禁
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0459 | 在候选预测溯源中显式保存评估回执摘要，并要求它与嵌套候选绑定一致；模型恢复、队列入队和完成反馈拒绝缺失或漂移，保留无候选绑定历史结构兼容 | codex | completed | L2_capability_slice | readiness/TASK-0459.md；替换评估回执并重算外层哈希的 RED/GREEN，候选/队列/反馈/下一轮专项 155 passed，训练/评估到标签下一轮链条 434 passed，最近三个任务 36 passed；Ruff/format/compile、仓库契约和 diff check 通过；无训练、计算、runner、远端写入或生产晋升，提交后工作区清洁 |
+
 ## TASK-0458 冻结数据集显式分组契约一致性
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

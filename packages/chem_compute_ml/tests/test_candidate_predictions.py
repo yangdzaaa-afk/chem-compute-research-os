@@ -443,6 +443,10 @@ def test_rank_archive_and_queue_preserve_candidate_input_binding(tmp_path):
     binding = restored.spec.task_payload["prediction_provenance"]["candidate_prediction_binding"]
     assert binding["candidate"]["identity_refs"]["structure_ref"] == "structure.A"
     assert binding["prediction_sha256"] == request["prediction_artifact"]["sha256"]
+    assert (
+        restored.spec.task_payload["prediction_provenance"]["evaluation_receipt_sha256"]
+        == binding["evaluation_receipt_sha256"]
+    )
     (tmp_path / "pool.csv").write_text("changed")
     with pytest.raises(ValueError):
         ml.read_ml_active_learning_bridge(
@@ -497,6 +501,49 @@ def test_queue_rejects_candidate_summary_drift_before_access(
             runner_profile_ref="runner.fixture",
         )
     assert queue.access_count == 0
+
+
+def test_queue_rejects_evaluation_receipt_binding_drift_after_provenance_rehash(tmp_path):
+    from chem_compute_core.durable_state import durable_state_payload_sha256
+
+    from chem_compute_campaign import bind_ml_campaign_proposal_to_queue
+    from chem_compute_core import DomainRef, InMemoryQueueConsumer
+
+    request, _, daily = candidate_case(tmp_path)
+    payload, _ = ranking_request(request, daily)
+    bridge = ml.build_ml_active_learning_bridge(
+        ml.MlActiveLearningBridgeRequest.model_validate_json(json.dumps(payload))
+    )
+    proposal = bridge.campaign_task_proposals[0].model_dump(mode="json")
+    lineage = proposal["prediction_provenance"]
+    lineage["candidate_prediction_binding"]["evaluation_receipt_sha256"] = "f" * 64
+    proposal["prediction_provenance_sha256"] = durable_state_payload_sha256(lineage)
+
+    queue = InMemoryQueueConsumer()
+    with pytest.raises(ValueError, match="evaluation receipt"):
+        bind_ml_campaign_proposal_to_queue(
+            proposal=proposal,
+            campaign_id="campaign.fixture",
+            graph_id="graph.fixture",
+            queue_consumer=queue,
+            authorization_ref=DomainRef(ref_type="authorization", ref_id="auth.fixture"),
+            decision_package_ref=DomainRef(ref_type="research_decision", ref_id="decision.fixture"),
+            engine_family="vasp",
+            runner_profile_ref="runner.fixture",
+        )
+
+
+def test_prediction_provenance_recovery_rejects_evaluation_receipt_binding_drift(tmp_path):
+    request, _, daily = candidate_case(tmp_path)
+    payload, _ = ranking_request(request, daily)
+    bridge = ml.build_ml_active_learning_bridge(
+        ml.MlActiveLearningBridgeRequest.model_validate_json(json.dumps(payload))
+    )
+    provenance = bridge.campaign_task_proposals[0].prediction_provenance.model_dump(mode="json")
+    provenance["candidate_prediction_binding"]["evaluation_receipt_sha256"] = "f" * 64
+
+    with pytest.raises(ValueError, match="evaluation receipt"):
+        ml.MlPredictionProvenance.model_validate_json(json.dumps(provenance))
 
 
 def test_new_source_process_candidate_recovery(tmp_path):

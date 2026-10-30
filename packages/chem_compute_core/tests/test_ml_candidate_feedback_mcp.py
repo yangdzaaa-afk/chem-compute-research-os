@@ -230,6 +230,7 @@ def test_independent_candidate_from_files_to_completed_feedback(
         "swap_roles",
         "whitespace",
         "candidate",
+        "evaluation_receipt",
         "score",
         "uncertainty",
         "boolean_score",
@@ -297,6 +298,8 @@ def test_candidate_feedback_rejects_identity_and_source_drift(
             ids["initial"] += " "
         elif failure == "candidate":
             candidate["candidate_ref"] = "wrong.candidate"
+        elif failure == "evaluation_receipt":
+            binding["evaluation_receipt_sha256"] = "f" * 64
         elif failure == "score":
             payload["selection_score"] = 0.99
         elif failure == "uncertainty":

@@ -334,6 +334,19 @@ def _validate_ml_prediction_provenance(payload: Mapping[str, Any]) -> None:
             or re.fullmatch(r"[0-9a-f]{64}", payload[name]) is None
         ):
             raise ValueError(f"ML prediction provenance requires valid {name}")
+    evaluation_receipt_sha256 = payload.get("evaluation_receipt_sha256")
+    if (
+        evaluation_receipt_sha256 is not None
+        and re.fullmatch(r"[0-9a-f]{64}", evaluation_receipt_sha256) is None
+    ):
+        raise ValueError("ML prediction provenance evaluation receipt digest invalid")
+    binding = payload.get("candidate_prediction_binding")
+    if binding is not None and (
+        not isinstance(binding, Mapping)
+        or not isinstance(evaluation_receipt_sha256, str)
+        or evaluation_receipt_sha256 != binding.get("evaluation_receipt_sha256")
+    ):
+        raise ValueError("ML prediction provenance evaluation receipt binding mismatch")
     for name in ("source_refs", "group_columns"):
         values = payload.get(name)
         if not isinstance(values, (list, tuple)) or any(

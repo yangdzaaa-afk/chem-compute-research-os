@@ -1,5 +1,16 @@
 # OSS Reuse Ledger
 
+## OSS-0459 / TASK-0459 / 2026-10-30
+
+- 功能：让候选预测嵌套评估回执摘要与外层 `MlPredictionProvenance` 建立可恢复的一致性门禁。
+- 检索：`Pydantic model_validator nested model consistency`、`JSON Schema cross-field equality`、`MLflow dataset/model provenance`、`DVC data lineage`、`AiiDA provenance graph`；结合当前 `MlPredictionProvenance`、`MlCandidatePredictionBinding`、训练预览和 campaign 队列/反馈校验源码复核。
+- 选择：复用当前 Pydantic `model_validator`、`durable_state_payload_sha256` 和 campaign 的结构合同；增加一个现有评估回执摘要字段并在嵌套绑定存在时要求相等，不引入新的签名、存储或运行时依赖。
+- 拒绝：JSON Schema 只能表达局部类型，不能直接表达本项目外层/嵌套字段关系；MLflow、DVC、AiiDA 提供更大的来源图或数据版本框架，会重复当前快照/队列/回执边界，不能替代本项目的恢复合同。无代码复制、无 vendor、无依赖变更、未使用 legacy 实现。
+- 许可证据：复用已安装 Pydantic/标准库及当前仓库的哈希合同；公开项目只作行为和职责参考，不复制第三方代码，不新增 `NOTICE` 或依赖登记。
+- 集成模式：内部 Pydantic 模型恢复校验与 campaign 结构校验；owner packages 为 `chem_compute_ml` 和 `chem_compute_campaign`。
+- 测试：合成候选队列记录替换 `evaluation_receipt_sha256` 并同步重算外层哈希的 RED/GREEN；候选预测恢复、队列入队、候选反馈、收集反馈和下一轮计划专项继续验证。
+- 剩余风险：该门禁只保证项目内部声明的一致性，不认证外部评估文件发行者，不替代完整评估回执重读、真实推理、校准、科学资格或生产晋升。
+
 ## OSS-0458 / TASK-0458 / 2026-10-30
 
 - 功能：冻结 `DatasetSnapshot` 在 JSON 恢复/模型重建时的显式分组字段一致性门禁。

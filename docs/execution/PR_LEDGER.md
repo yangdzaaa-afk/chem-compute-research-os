@@ -1,5 +1,11 @@
 # PR Ledger
 
+## INIT-0550 / TASK-0459 / 2026-10-30
+
+| Change | Validation | Reuse / compatibility | Remaining boundary |
+|---|---|---|---|
+| 候选预测溯源显式保存评估回执摘要；模型恢复、提案、队列入队和完成反馈在外层/嵌套摘要缺失或漂移时 fail-closed | TEST-1061：最近三个任务 36 passed；触及候选/反馈 155 passed；完整训练/评估→候选→队列→反馈→标签更新→下一轮链 434 passed；触及文件 Ruff、format、外部编译、仓库契约和 diff check 全部通过 | OSS-0459 复用现有 Pydantic `model_validator`、campaign 结构校验和哈希合同；没有新依赖、legacy、vendor 或科学默认；无候选绑定的历史溯源保持兼容 | 仅当前源码、合成 fixture 和临时 SQLite 工程验证；不证明真实 DFT/训练/runner/远端、评估发行者认证、模型校准、科学资格、claim release 或生产晋升；不推送 |
+
 ## INIT-0549 / TASK-0458 / 2026-10-30
 
 | Change | Validation | Reuse / compatibility | Remaining boundary |
