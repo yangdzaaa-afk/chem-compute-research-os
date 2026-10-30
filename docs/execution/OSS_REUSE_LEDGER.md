@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+## OSS-0450 / TASK-0450 / 2026-10-30
+
+- 检索`archive_ssh_slurm_artifact read_ssh_slurm_artifact_archive on_checkpoint`、`project operation ticket local archive exact command`、`ml_training_publication _Records _ScopedStore`与`DVC MLflow fsspec artifact checkpoint`；选择现归档/runner/ArtifactStore、project issuer/current-parent校验、现工具的本地记录和范围delegate，不新增存储、队列、传输或授权发行器。
+- 官方本机json/hashlib/pathlib源及已装Pydantic/jsonschema/MCP元数据、版本、许可和来源链接记录外部TASK-0450/reuse-sources.json；标准库PSF，其余MIT。复用已装API，不新增联网检索/依赖/锁/vendor/NOTICE；legacy未读。DVC/MLflow/fsspec或直接对象SDK不能替代项目原collection/权限/未知写检查点，ASE/pymatgen无新增科学解析需要。
+- 归档与仅读恢复共用原合同，新增当前项目local/archive精确票据组合；现默认collect权限不扩展。仅合成工程验收，真实后端/物化工具组合/科学和生产资格独立。
+
 ## OSS-0449 / TASK-0449 / 2026-10-30
 
 - 检索原ToolSpec/router、project lease issuer/current-parent projection、fixed-state lifecycle、原accepted journals/read_artifact_collection/read_artifact_bytes；关键词`existing fixed-state project lease lifecycle byte read exact command`、`Python glob.escape literal fnmatch command authorization`、`MCP base64 binary response explicit byte budget`和`Paramiko SFTP OpenSSH fixed program original hash manifest`。

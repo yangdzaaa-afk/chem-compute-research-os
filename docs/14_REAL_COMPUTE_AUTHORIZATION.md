@@ -1,5 +1,55 @@
 # 14 Real Compute Authorization
 
+## Daily original-artifact archive and read-only recovery / TASK-0450
+
+The source tools `ml_train_archive_vasp_state_artifact` and
+`ml_train_inspect_vasp_state_archive` compose the original completed-state
+sources, byte reader, checkpointed ops archive and local ArtifactStore. They
+are daily `assist`/`reproducible` operations, not research admission or scientific
+qualification. The original inspection/runtime/collection digests and filename
+remain required; a single raw payload is limited to 128 MiB.
+
+A new archive write needs two independent current project scopes. The original
+`project_lease_path` grants the precise original-file `run.collect` operation.
+The explicit `archive_project_lease_path` must cover target `local`, operation
+`archive`, engine `vasp`, the destination store profile, and both the original
+filename and its `.archive.json` descriptor (or the literal `*`). The existing
+issuer derives an internal `object_store.write` ticket; its exact JSON command
+binds the original source digest and complete destination configuration. It is
+data, not shell code. Callers cannot inject the destination ticket or command.
+Default manifest/remote collect scopes grant no local archive write permission.
+Current parent identity, projection, expiry/revocation, profile, artifact scope
+and finite storage budget are checked before and after each actual store write.
+
+The store and fresh operation directory must be separate descendants of the
+accepted project's external evidence scope, without links or overwrite.
+New writes also require an explicit environment evidence root resolving to that
+scope. The strict `max_total_archive_bytes` bounds cumulative raw plus descriptor
+payload (including an already confirmed raw prefix); its maximum is 256 MiB.
+It and `max_storage_gb * 1024**3` are payload limits, excluding manifest/record
+overhead, and do not provide hard memory or filesystem-quota isolation.
+
+Immutable records retain each write intent, reply and latest hash-pinned
+checkpoint. Confirmed raw bytes can resume the descriptor under new current
+archive permission, without remote transport or present byte-read permission.
+Unknown pending writes are never adopted or retried automatically. Observed
+post-write replies retained after a failed current-source/authority check do not
+confirm that prefix. Failures report attempts, available actual read/admission
+receipts and pinned records, while withholding unverified exception payloads.
+If a resumed attempt fails before publishing a new checkpoint, it retains the
+prior pinned checkpoint pointer.
+
+Inspection and completed replay revalidate original source history, historical
+admissions, object/manifest bytes and original-to-archive identity, using reads
+only; current read/write leases may have expired. Completed replay still checks
+the caller's requested source/destination binding. They issue no ticket, create
+no attempt directory and perform no transport, repair, queue update, training or
+local materialization. Callers retain trusted checkpoints; these tools do not
+detect whole-store rollback or authenticate a new issuer, and source/authority/
+store operations are not a single transaction. Synthetic source validation is
+not live-backend, scientific or production qualification. Local materialization
+as a daily tool remains a separate subsequent boundary.
+
 ## Current project tool for one original artifact / TASK-0449
 
 The source-backed daily tool `ml_train_read_vasp_state_artifact` composes the

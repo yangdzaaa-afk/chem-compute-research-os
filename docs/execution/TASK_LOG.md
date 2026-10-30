@@ -1,5 +1,13 @@
 # Task Log
 
+## TASK-0450 / 原产物归档与恢复接入日常项目工具 / 2026-10-30
+
+- 闭合ops已有归档而Codex日常工具无入口的断点：新增归档/仅读两工具，复用原完整completed来源、runner/归档/ArtifactStore及现记录范围组合；原issuer按独立当前local/archive/vasp/profile/原filename和descriptor派生精确票据，默认collect权限不扩大。原角色/ID/实际读取和逐写准入保留；原字节工具仅提取自动票据helper供复用，原59项回归保持。
+- 外部独立新attempt持久保存pending/意图/回复/检查点；确认raw后当前权限续描述不重读远端，未知写不自动重发/采用。当前权限/来源前后重验，失败保存可得实际回执并屏蔽未校验异常内容；新检查点前失败保留原resume指针。完整恢复/重放与新源码进程仅读原库/对象/记录不变；原始payload单文件128MiB及累计raw+descriptor显式预算，记录/manifest开销除外，非硬资源隔离。
+- TEST-1052：主回归529 passed，最后严格预算类型修正补充10 passed，共61新增独立用例；209基线、缺工具/预算类型RED、4修正初验及扩展/修正中间失败保留。浮点整值预算在发票前明确拒绝。四文件静态/编译与仓库契约通过；OSS-0450选择现发行器/存储/归档和已装stdlib/Pydantic/jsonschema，无新依赖/vendor/legacy或科学默认。14/接口/能力工程可用边界同步；精确提交清洁收据外置TASK-0450/receipt.json。本项公共归档权限边界独立，不混物化工具或真实执行；无真实运行/服务/远端/安装/同步/全局/hooks/子agent/用户数据/根.chem-compute/推送，仅candidate/engineering_validation_only。
+- 下一项是将原安全本地物化接日常工具和独立当前项目写权限，再验队列完成→标签更新/下一轮组合。未知接受/写入显式对账、整库回滚/发行者/跨系统事务、共享运营、真实后端和科学生产及原全面审查继续；既有缺历史失败不补造，整体goal active。
+
+
 ## TASK-0449 / 原清单单产物字节接入日常项目工具 / 2026-10-30
 
 - 闭合原ops有读取/归档/物化但Codex无原字节工具的缺口：新日常源码工具限原completed任务、首次完整collection及明示当前project/lease/外部runtime与摘要；复用原inspection/输入发布/queue/adapter/dispatcher/bottom来源，原issuer自动精确单文件ticket，原resolver提取共享接受检查并增加显式bytes分支，默认observe/manifest权限保持。读前后重验当前授权/来源，返回原artifact/collection和实际回执，保持原角色与ID。

@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0450 原产物归档与恢复接入日常项目工具
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0450 | 原已完成状态的有界字节归档/只读恢复接日常源码工具；原issuer派生独立当前本地archive权限，现ArtifactStore及持久检查点保留未知写保护，不混本地物化 | codex | completed | L2_capability_slice | readiness/TASK-0450.md；ARCHITECTURE_MAP/03/02/04/08/14/15/16/17/23、core/ops规则、ADR-0007/0018、0447-0449与现ml_training_publication存储/记录组合；近三项专项基线，缺工具RED，原七文件/空binary/两日常模式/当前读写权限/路径预算/完整及部分恢复/未知不重发/漂移/新进程仅读；原权限/读取/归档/记录直接回归，静态/契约。独立公共归档与权限投影合同，不混物化/真实运行/安装/同步/子agent；外部证据，本地提交干净不推送；TEST-1052：主回归529 passed，严格预算补充10 passed，共61新增；四文件静态/编译与仓库契约通过，209基线/RED及中间失败保留；新进程仅读/未知写保护和当前权限续写通过，精确提交清洁收据外置，仅工程候选，不晋升，物化工具与完整标签组合继续 |
+
 ## TASK-0449 原清单单产物字节接入日常项目工具
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

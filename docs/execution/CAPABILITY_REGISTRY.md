@@ -1,5 +1,12 @@
 # Capability Registry
 
+## 原产物归档及恢复可由日常工具调用 / TASK-0450
+
+- TEST-1052：主回归529 passed，严格预算修正补充10 passed，共61新增；四文件静态/内存编译和仓库契约通过，精确收据TASK-0450/receipt.json。保持candidate / engineering_validation_only，不晋升，不宣称全core、真实后端或科学生产通过。
+- 工程可用边界从0449内存字节工具延伸到原ArtifactStore持久原字节/来源描述和可信检查点恢复。两日常模式保持原completed/输入发布/全collection/运行身份；新读用原collect授权，写用独立当前local/archive/profile与精确范围授权，记录和预算有界。确认raw可新权限续描述，未知pending不重发；历史权过期后完整恢复/重放和新源码进程仅读原库/对象/记录不变。
+- 后续本地物化工具及独立项目权限、队列完成后的标签更新/下一轮完整组合仍未验收；未知写对账、跨系统事务/整库回滚检测/发行者认证、真实backend、共享运营与科学生产及原全面审查继续。原缺历史失败保留，整体goal active。
+
+
 ## 原清单单产物可由日常工具读取 / TASK-0449
 
 - TEST-1051：最终403 passed，59新增；原项目权限/生命周期/对账/路由与bytes/归档/物化直接回归，四文件静态/编译及仓库契约通过。仅candidate / engineering_validation_only，不晋升、不宣称全core或真实后端通过；精确收据TASK-0449/receipt.json。

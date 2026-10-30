@@ -1,5 +1,13 @@
 # Interface Registry
 
+## 原产物归档与仅读恢复的日常工具 / TASK-0450
+
+- 新增源码工具`ml_train_archive_vasp_state_artifact`/`ml_train_inspect_vasp_state_archive`，操作响应`chem.compute.ml.state-artifact-archive-operation.v1`，外层检查点`chem.compute.ml.state-artifact-archive-checkpoint.v1`包原ops检查点及完整来源摘要。仅assist/reproducible；复用原固定状态恢复、首次完整collection、runner、project issuer、ArtifactStore与现工具记录/范围组合，不新增必选core端口/存储/队列/依赖或科学默认。
+- 归档请求沿原inspection/runtime/collection摘要/task/filename，严格max_bytes为0..128MiB；增加原destination配置（禁止调用者ticket/command）、archive_project_lease_path、新外部operation_dir、严格max_total_archive_bytes（0..256MiB）及可选resume_from.path/sha256。原project_lease_path供新字节读取；独立当前local/archive/vasp/profile及原filename/descriptor范围由issuer精确投影object_store.write，JSON命令绑定原来源和完整目的地。默认collect/manifest权限不扩展。
+- 已确认raw可用新当前归档权限续写descriptor，不需当前远端读取权且不重读bytes；累计raw+descriptor受当前权限与明确payload总预算约束，不含manifest/记录开销。每次写前持久pending/意图，写前后重验来源和当前父权限；回复及读回确认后保存新前缀。未知pending不自动重发或采用；已观察回执不冒充确认，续写提前失败仍返回原检查点。错误保存实际可取得回执与尝试，不返回底层未校验输出。
+- 仅读请求不需当前lease，改带checkpoint_path/checkpoint_sha256；原来源、历史准入、store/manifest/hash及原产物映射重验，只读返回complete/pending和原/归档身份。完整归档重放同样无transport/ticket/记录/对象写，并重验请求的目的地绑定。尝试、记录列表及摘要可追踪；无queue变更、真实runner、物化或训练，归档工具不标只读/幂等，inspector标只读/幂等。
+- 仅显式project-scoped外部evidence内无链接/不可覆盖local store与独立新operation目录；新写须环境evidence根一致。逻辑payload限额非硬内存/磁盘隔离，无跨系统事务/整库回滚检测/发行者认证；本地物化工具与标签/下一轮组合、真实后端及科学生产另验。
+
 ## 原清单单产物字节的日常工具 / TASK-0449
 
 - 源码工具新增`ml_train_read_vasp_state_artifact`，响应版本`chem.compute.ml.state-artifact-bytes.v1`；原inspection字段加不含ticket_paths的FixedStateRuntime/expected_runtime_sha256、expected_collection_sha256、task_id、原七文件之一filename、严格整数max_bytes（0..8MiB）和project_lease_path。仅assist/reproducible，拒绝调用者执行程序/替代清单或回执。

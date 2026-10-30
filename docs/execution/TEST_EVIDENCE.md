@@ -1,5 +1,15 @@
 # Test Evidence
 
+## TEST-1052 / TASK-0450 / 2026-10-30
+
+- 主回归529 passed、0失败错误跳过（XML 738.273s）；最后严格预算修正后补充10 passed（strict-budget-final.xml），共61新增独立用例（主回归59、补充2，另8个正向/未知写重复验证不重复计新增）。main-py312经tools/run_focused_tests.py显式本机--python、外部--pytest-target、--no-install和-m "not integration and not real_compute"。精确13选择器见外部TASK-0450/final-command.json：新归档工具、原0449字节工具/项目生命周期权限/对账、四个路由拒绝合同、ops原bytes/归档/物化及现训练归档记录工具；后者使用合成模型替身，无真实训练。未选择全core、安装器或真实服务，core/ops生产源码未改，不声称它们全包通过。
+- 61新增覆盖两日常模式的文本/空/binary、全部原七文件/角色/ID、独立当前local/archive与远端collect权限、失效/撤销/profile/目标/操作/引擎/精确文件范围、路径外逃/链接/已有目录/重叠/覆盖/调用者ticket或command和严格预算拒绝。原字节与描述累计payload有界，副作用前后来源和当前权限检查；实际传输或写入异常不返回未校验消息，实际读取/拒绝准入及观察写回复可取得时保存，不伪造确认。
+- 已确认raw通过新当前archive权限接描述、原读取lease撤销仍无transport；提前续写失败保留原检查点。raw/descriptor实际写后丢回复均留下pending，恢复不采用/重发、不新增ticket/对象/记录。写前撤权、写后撤权、传输中撤权或来源变化均拒绝；写后观察回复保留且raw仍pending。两当前lease过期后完整inspect/replay均仅读，改key/检查点/清单/对象或描述拒绝。新源码子进程通过原router恢复同一身份，执行器禁止调用、外部原库/对象/记录文件集合与字节不变。
+- baseline.xml：209 passed/原3条Pydantic伪类型反例警告。red.xml缺工具1失败；initial-green.xml 1通过/3失败，两次diagnose各1失败，原范围delegate缺contract_version，补delegate版本后corrected-green.xml 4通过。expanded.xml 46通过/11测试失败（一个权限字段拼写、三个路由拒绝空结果断言、七个适配器导入路径）；修fixture后repaired.xml 14通过/1失败，仅观察回执原枚举stored断言误写written。修断言并补受控模式拒绝、实际拒绝准入回执与恢复指针后主回归通过。最后strict-budget-red.xml 2失败复现JSON Schema把浮点整值当整数：max_bytes过晚拒绝且已尝试发票、max_total_archive_bytes被接受；增加直接严格类型检查后strict-budget-green.xml为6通过/2测试NameError，新增测试插入位置误带原unknown-write末尾断言，移回原用例后strict-budget-final.xml为10通过，含两个拒绝、两模式6个文本/空/binary正向及2个未知写不重发。最终源码由final.xml和该补充共同验收；中间证据原样保留，无重复完整回归。
+- 主回归保留原归档伪造enum/整数冒充bool反例的3条Pydantic序列化警告；无抑制或依赖修改，不声称零警告。
+- 四触及Python文件Ruff/格式/内存编译、tools/verify_repo_contracts.py及diff/text检查见static.json与精确提交清洁收据/Users/yangz/Python/validation/chem-development-20261029/TASK-0450/receipt.json；命令/log/XML/cache/tmp/合成文件、SQLite/权限/官方本机源许可摘要全外置。无真实计算训练/runner/SSH/SLURM/远端/服务、安装/MCP注册同步/全局/hooks/子agent/用户数据/根.chem-compute/推送；候选工程验收不作科学或生产晋升。总预算不含manifest/记录开销；未知写显式对账、本地物化工具及标签/下一轮完整组合仍开放。
+
+
 ## TEST-1051 / TASK-0449 / 2026-10-30
 
 - 最终403 passed、0失败错误跳过（XML 389.709s），59新增。main-py312经tools/run_focused_tests.py显式本机--python、仓库外--pytest-target、--no-install和-m "not integration and not real_compute"；精确11选择器见外部TASK-0449/final-command.json：新工具/原项目生命周期权限与提交来源授权/原结果对账、四项路由schema与拒绝语义、ops原bytes/归档/安全物化。未选择真实服务/完整core/安装器，不宣称其通过；本轮未修改core生产源。

@@ -277,6 +277,37 @@ def _load_source(payload, runtime, mode, state):
     )
 
 
+def _issue_byte_ticket(payload, runtime, source, state):
+    project, binding, _spec, _config, _handle, _read, _bottom, _collection, artifact, revalidate = (
+        source
+    )
+    command = " ".join(
+        artifact_bytes_command(
+            payload["filename"], expected_sha256=artifact.sha256, byte_size=artifact.byte_size
+        )
+    )
+    context = {
+        **runtime.authorization_context,
+        "project_lease_path": payload["project_lease_path"],
+    }
+    revalidate()
+    with auth.project_authorization_scope(str(project)):
+        state["internal_ticket_issue_attempted"] = True
+        issued = auth.issue_project_operation_ticket(
+            context,
+            action="run.collect",
+            engine="vasp",
+            operation="collect",
+            target=binding.transport_target,
+            remote_paths=[binding.remote_workdir],
+            expected_artifacts=[payload["filename"]],
+            command_candidates=[command],
+        )
+    if issued.get("status") != "authorized" or not issued.get("ticket_path"):
+        raise ValueError("current project collect authority denied: " + str(issued.get("blockers")))
+    return command, issued["ticket_path"]
+
+
 def ml_train_read_vasp_state_artifact(arguments):
     mode = active_execution_mode() or configured_execution_mode()
     state = {
@@ -321,36 +352,11 @@ def ml_train_read_vasp_state_artifact(arguments):
             or sha(runtime.model_dump(mode="json")) != payload["expected_runtime_sha256"]
         ):
             raise ValueError("pinned runtime configuration hash mismatch")
-        project, binding, spec, config, handle, read, bottom, collection, artifact, revalidate = (
-            _load_source(payload, runtime, mode, state)
+        source = _load_source(payload, runtime, mode, state)
+        _project, _binding, spec, config, handle, read, bottom, collection, artifact, revalidate = (
+            source
         )
-        command = " ".join(
-            artifact_bytes_command(
-                payload["filename"], expected_sha256=artifact.sha256, byte_size=artifact.byte_size
-            )
-        )
-        context = {
-            **runtime.authorization_context,
-            "project_lease_path": payload["project_lease_path"],
-        }
-        revalidate()
-        with auth.project_authorization_scope(str(project)):
-            state["internal_ticket_issue_attempted"] = True
-            issued = auth.issue_project_operation_ticket(
-                context,
-                action="run.collect",
-                engine="vasp",
-                operation="collect",
-                target=binding.transport_target,
-                remote_paths=[binding.remote_workdir],
-                expected_artifacts=[payload["filename"]],
-                command_candidates=[command],
-            )
-        if issued.get("status") != "authorized" or not issued.get("ticket_path"):
-            raise ValueError(
-                "current project collect authority denied: " + str(issued.get("blockers"))
-            )
-        ticket_path = issued["ticket_path"]
+        command, ticket_path = _issue_byte_ticket(payload, runtime, source, state)
         resolver = ProjectLeaseFixedStateLifecycleAuthorizationResolver(
             task_specs=(spec,),
             configurations={spec.task_id: config},
