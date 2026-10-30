@@ -543,3 +543,124 @@ def test_recovered_manifest_preserves_actual_bytes_and_original_roles(reconcilia
         assert item["byte_size"] == (workdir / name).stat().st_size
         assert item["artifact_id"] in recovered["result"]["task_record"]["produced_evidence_refs"]
     assert not c["executors"][-1].calls
+
+
+@pytest.mark.parametrize("preparation_case", ["assist", "reproducible"], indirect=True)
+def test_recovered_manifest_feeds_existing_local_energy_binding(reconciliation_case):
+    from _mcp_test_helpers import call_mcp_tool, initialize_mcp, start_mcp_server
+    from test_collected_input_binding_mcp import HELPERS
+    from test_ml_state_collection_mcp import _review
+    from test_vasp_electrochemistry_mcp import _call as energy_call
+
+    from chem_compute_vasp import modeling
+
+    c = reconciliation_case
+    base = c["base"]
+    config = base["config"]
+    project = Path(config.project_root)
+    workdir = Path(config.publication_binding_path).parent
+    payload = base["spec"].task_payload
+    prepared = payload["prepared_input"]["render_receipt"]["request"]
+    synthetic = HELPERS["HELPERS"]["_request"](project, state=payload["state_ref"])
+    for name in ("OUTCAR", "vasprun.xml"):
+        (workdir / name).write_bytes((Path(synthetic.output_directory) / name).read_bytes())
+    (workdir / "CONTCAR").write_bytes((workdir / "POSCAR").read_bytes())
+    names = base["entry"].collection_package.expected_required_files
+    c["responses"][-1] = RemoteCommandResult(
+        0,
+        json.dumps(
+            {
+                "schema_version": "chem.compute.remote-artifact-manifest.v1",
+                "artifacts": [
+                    {
+                        "filename": name,
+                        "sha256": hashlib.sha256((workdir / name).read_bytes()).hexdigest(),
+                        "byte_size": (workdir / name).stat().st_size,
+                    }
+                    for name in names
+                ],
+            }
+        ),
+    )
+    first = _invoke(c)
+    assert first["result_status"] == "ok", first
+    recovered = _invoke(c)
+    assert recovered["result_status"] == "ok", recovered
+    bundle = recovered["result"]["collection_result"]["artifact_bundle"]
+    ids = {item["uri"].rsplit("/", 1)[-1]: item["artifact_id"] for item in bundle["artifacts"]}
+    collection = _call(
+        project,
+        "ml_train_prepare_published_state_collection",
+        {
+            "project_root": str(project),
+            "publication_binding_path": config.publication_binding_path,
+            "publication_binding_sha256": config.publication_binding_sha256,
+            "source": {
+                "task_id": base["spec"].task_id,
+                "run_id": bundle["run_id"],
+                "state_ref": payload["state_ref"],
+                "output_directory": str(workdir),
+                "artifact_bundle": bundle,
+                "file_artifact_ids": {
+                    name: ids[name] for name in ("OUTCAR", "vasprun.xml", "CONTCAR", "POSCAR")
+                },
+                "collection_evidence_ref": "synthetic.collection."
+                + recovered["result"]["collection_result_sha256"],
+                "execution_evidence_ref": "synthetic.execution",
+                "expected_atom_count": len(prepared["coordinate_set"]["atom_labels"]),
+                "energy_kind": "free_energy",
+                "structure_identity_ref": payload["structure_identity_ref"],
+                "method_profile_ref": prepared["method_profile"]["profile_id"],
+                "reference_state_refs": ["reference.synthetic.v1"],
+            },
+            "input_file_artifact_ids": {
+                name: ids[name] for name in ("POSCAR", "INCAR", "KPOINTS", "POTCAR")
+            },
+        },
+        base["base"]["mode"],
+    )
+    assert collection["result_status"] == "ok", json.dumps(collection)
+    source = collection["result"]["source"]
+    energy = modeling.bind_vasp_collected_energy_state(_review(source))
+    assert energy.request.artifact_bundle.model_dump(mode="json") == bundle
+    assert energy.state.structure_identity_ref == payload["structure_identity_ref"]
+    assert not c["executors"][-1].calls
+    bound = energy_call(
+        project,
+        "bind_state",
+        {"request": energy.request.model_dump(mode="json")},
+        base["base"]["mode"],
+    )
+    assert bound["result_status"] == "ok", bound
+    receipt = bound["result"]["receipt"]
+    assert receipt == energy.model_dump(mode="json")
+    process = start_mcp_server(
+        "compute",
+        env_overrides={
+            "CHEM_COMPUTE_PROJECT_ROOT": str(project),
+            "CHEM_COMPUTE_EXECUTION_MODE": base["base"]["mode"],
+            "CHEM_COMPUTE_AUTHORITY_DB": "",
+            "CHEM_COMPUTE_EVIDENCE_ROOT": "",
+            "PYTHONDONTWRITEBYTECODE": "1",
+            "TMPDIR": str(project),
+        },
+    )
+    try:
+        initialize_mcp(process)
+        restored = call_mcp_tool(
+            process,
+            "chem_compute_call_tool",
+            {
+                "server": "vasp",
+                "tool": "vasp_electrochemistry_restore_state",
+                "execution_mode": base["base"]["mode"],
+                "arguments": {"project_root": str(project), "receipt": receipt},
+            },
+            2,
+        )
+        assert restored["result_status"] == "ok", restored
+        assert restored["result"]["receipt"] == receipt
+        assert restored["result"]["receipt"]["request"]["artifact_bundle"] == bundle
+    finally:
+        process.terminate()
+        process.wait(timeout=15)

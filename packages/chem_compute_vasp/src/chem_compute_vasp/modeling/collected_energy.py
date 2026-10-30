@@ -131,6 +131,10 @@ class VaspCollectedEnergySource(BaseModel):
     artifact IDs; source URIs may refer to remote origins and are never fetched.
     An energy kind is mandatory. No smearing, correction or reference policy is
     inferred from a numerical value or chosen by this adapter.
+
+    Original collection inputs may retain their ``input`` role only when the
+    complete prepared-input binding is selected and verified. No artifact is
+    relabelled; unbound POSCAR still requires ``rendered_input``.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -212,6 +216,11 @@ class VaspCollectedEnergySource(BaseModel):
             raise ValueError("file mapping must bind exactly OUTCAR/vasprun.xml/CONTCAR/POSCAR")
         if len(set(self.file_artifact_ids.values())) != len(_NAMES):
             raise ValueError("file mapping must bind distinct artifact IDs")
+        input_roles = {ArtifactRole.RENDERED_INPUT}
+        if self.input_binding is not None:
+            # The full receipt/hash/size/run checks below establish prepared
+            # identity independently of the original collection role spelling.
+            input_roles.add(ArtifactRole.INPUT)
         for name, artifact_id in self.file_artifact_ids.items():
             artifact = by_id.get(artifact_id)
             if artifact is None:
@@ -222,8 +231,8 @@ class VaspCollectedEnergySource(BaseModel):
                 raise ValueError(f"invalid collection hash or size: {name}")
             if not artifact.uri.strip():
                 raise ValueError(f"collection source URI missing: {name}")
-            role = ArtifactRole.RENDERED_INPUT if name == "POSCAR" else ArtifactRole.RAW_OUTPUT
-            if artifact.role != role:
+            roles = input_roles if name == "POSCAR" else {ArtifactRole.RAW_OUTPUT}
+            if artifact.role not in roles:
                 raise ValueError(f"collection artifact role mismatch: {name}")
         if binding := self.input_binding:
             prepared = binding.receipt.request
@@ -239,7 +248,7 @@ class VaspCollectedEnergySource(BaseModel):
                 artifact = by_id.get(binding.file_artifact_ids[name])
                 if (
                     artifact is None
-                    or artifact.role != ArtifactRole.RENDERED_INPUT
+                    or artifact.role not in input_roles
                     or artifact.producing_run_id != self.run_id
                     or artifact.sha256.lower() != digest
                     or artifact.byte_size != size

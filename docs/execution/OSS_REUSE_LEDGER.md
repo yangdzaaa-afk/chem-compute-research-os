@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+## OSS-0444 / TASK-0444 / 2026-10-30
+
+- 检索VaspCollectedEnergySource.validate_manifest、VaspCollectedInputBinding.expected_files、ArtifactRole INPUT/RENDERED_INPUT、原固定收集计划/manifest恢复及published collection和bind/restore；选择原准备receipt/解析/hash/run/本地字节门，只有完整绑定接纳原input，不重标角色或复制转换器。
+- 外部reuse-sources.json记录官方项目链接、本机Pydantic2.13.4/MIT模型验证源摘要、ASE3.29.0/LGPL-2.1-or-later VASP I/O源摘要和pymatgen2026.5.4/MIT元数据，并复用原JSON/SQLite官方证据。搜索词含ASE/pymatgen VASP parsing及Pydantic model_validator；它们不定义本项目原准备receipt角色，jobflow/AiiDA不能替代原接受/审核上下文。本轮无新联网检索或依赖/锁/vendor/NOTICE，未读取legacy；归属VASP领域消费验证。
+- 无科学算法/默认或核心角色枚举变更，原解析依赖保持；不拷贝ASE或其他外部源码，不引入许可证影响。27新增工程case，不证明下载/执行身份或科学/生产资格。
+
 ## OSS-0443 / TASK-0443 / 2026-10-30
 
 - 检索原collect_artifacts、AdapterRunEntry、campaign完成证据、固定状态对账/本地标签入口及core DurableStateStorePort/规范JSON摘要；选择原ops SQLite及runner授权/共享响应校验，原工具返回历史完整清单，不另造存储/队列/ArtifactStore/授权标准。

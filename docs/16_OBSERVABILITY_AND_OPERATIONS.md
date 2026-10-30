@@ -147,9 +147,11 @@ The original fixed-state reconciliation tool returns
 without remote commands. Old completed tasks without this history return
 `false`/`null`/`null`; no hashes are fabricated or remotely recollected. The
 manifest attests neither downloaded local bytes nor scientific qualification.
-Original artifact roles are preserved. The existing fixed-state input role
-`input` differs from the collected-energy consumer's `rendered_input` contract;
-TASK-0443 records this separate downstream gap rather than relabelling history.
+Original artifact roles are preserved. TASK-0444 bridges the fixed-state `input`
+role to the collected-energy consumer only with its complete prepared-input
+binding and existing hash/size/run/local-byte checks. Unbound POSCAR still
+requires `rendered_input`; outputs require `raw_output`. History is not
+relabelled. See the engine contract for this conditional compatibility boundary.
 
 Local SQLite/fake-transport acceptance is candidate engineering evidence only.
 The selected store is trusted: hashes detect inconsistency, not issuer identity

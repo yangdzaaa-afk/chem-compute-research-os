@@ -1,5 +1,14 @@
 # Test Evidence
 
+## TEST-1046 / TASK-0444 / 2026-10-30
+
+- 最终VASP包及4份直接源码工具专项789 passed/0失败错误跳过（XML 304.226s），27新增；3文件Ruff/格式/内存编译及仓库契约通过。主环境经tools/run_focused_tests.py显式--python /Users/yangz/Python/environments/main-py312/bin/python、--pytest-target /Users/yangz/Python/validation/pytest-target、--no-install和-m "not integration and not real_compute"。final-command.json保存完整包/四源码工具选择器/环境，static.json保存静态。日志/XML/cache/tmp/SQLite及精确13文件提交核对：/Users/yangz/Python/validation/chem-development-20261029/TASK-0444/receipt.json。
+- baseline.xml 160通过；role-red.xml 7失败/62排除，五种单项或全输入角色及两个日常模式都在原角色门失败；role-green.xml 97通过。其后增强公开bind和新源码进程restore，以final.xml为最终验收。compatibility.xml 1通过：仓库外提取0937584原源码，用相同合成文件对照本次源码，原rendered_input完整request/energy receipt JSON逐字相同，原源摘要保存于compatibility-source.json。两测试文件初format提示通过显式格式化修正，无未记录的生产校验放宽。
+- 25个新领域case验证逐输入/混合/全input来源绑定与完整恢复、未绑定POSCAR拒绝、三个输出角色拒绝、四输入两种错误角色拒绝、四输入同长度本地字节漂移拒绝、自洽重hash不能替换准备receipt、旧review不能复用、原反应标签接续及原rendered_input序列化保持。2个新工具case使用实际合成七文件hash/size、假远端manifest/外部SQLite，原终态恢复完整清单，经原published collection推导绑定、合成独立review、原公开能量绑定，再由新源码进程重读全部原字节恢复同一receipt和bundle。
+- 不代表真实VASP/模型执行、已下载真实文件、独立发行者认证、科学资格、生产晋升或整体目标完成；原始字节下载、未知远端接受/跨系统事务和原全面审查仍开放。
+
+- final.log保留199条警告：未触及的ASE/NumPy shape赋值弃用、spglib旧错误处理、PyXtal/pkg_resources弃用及原弹性伪逆拟合提示；未抑制警告/修改依赖，不把它们表述为零警告验收。
+
 ## TEST-1045 / TASK-0443 / 2026-10-30
 
 - 最终运维包非真实服务路径及3份直接专项934 passed/0失败错误跳过（XML 163.318s），26新增；4文件静态/格式/内存编译及仓库契约通过。主环境经tools/run_focused_tests.py显式--python /Users/yangz/Python/environments/main-py312/bin/python、--pytest-target /Users/yangz/Python/validation/pytest-target、--no-install；final-corrected-command.json保存完整选择器/环境，static.json保存静态。-m "not integration and not real_compute"及两份真实PostgreSQL/Redis模块--ignore，3集成项排除不算通过。日志/XML/tmp/cache/SQLite和提交核对：/Users/yangz/Python/validation/chem-development-20261029/TASK-0443/receipt.json。

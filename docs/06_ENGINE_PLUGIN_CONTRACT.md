@@ -1,5 +1,27 @@
 # 06 Engine Plugin Contract
 
+## Original collected input roles with prepared identity / TASK-0444
+
+`VaspCollectedEnergySource` preserves the original artifact bundle. A source with
+a complete valid `VaspCollectedInputBinding` accepts `input` or `rendered_input`
+for its four bound POSCAR/INCAR/KPOINTS/POTCAR artifacts. The binding must still
+match the original prepared receipt, all four distinct input IDs, hashes, sizes,
+run, structure, method and atom count. An unbound POSCAR continues to require
+`rendered_input`; OUTCAR/vasprun.xml/CONTCAR require `raw_output` in both paths.
+No artifact or accepted collection plan is relabelled or rewritten.
+
+The original published-state collection tool derives that binding from the
+committed task/publication, verifies the completed run and seven artifact IDs,
+and checks the actual prepared input bytes. Reviewed energy binding then checks
+all local input/output bytes and the original parser/review context. Role changes
+remain part of the context digest and cannot reuse an old review. Receipt
+restoration repeats those checks. This is conditional role compatibility, not a
+global equivalence between `input` and `rendered_input`, a new review service or
+execution authentication. Existing rendered-input JSON and hashes are unchanged;
+older consumers require updating before reading newly admitted input-role sources.
+Synthetic validation does not establish real VASP execution, downloaded bytes,
+scientific qualification or production promotion.
+
 ## Committed state admission after parent progress / TASK-0423
 
 `ml_train_enqueue_vasp_states` resolves the original project-scoped intent path

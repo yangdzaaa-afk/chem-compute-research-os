@@ -1,5 +1,10 @@
 # Interface Registry
 
+## 原收集输入角色进入准备输入绑定 / TASK-0444
+
+- 原VaspCollectedEnergySource仅在完整有效input_binding存在时接纳四个绑定输入的input或rendered_input；未绑定POSCAR仍仅rendered_input，OUTCAR/vasprun.xml/CONTCAR仍仅raw_output。所有原准备receipt/摘要、四个独立ID、hash/size/run/结构/方法/原子数及实际本地字节检查保持，不修改artifact bundle或accepted计划。
+- 原published collection工具无需新参数，仍从原queue/publication推导绑定并核对七产物/已完成run和实际输入；原reviewed bind/restore和reaction label消费保留原角色，角色进入原上下文摘要，旧review不能复用。无新schema字段/版本或哈希算法，原rendered_input序列化保持；旧严格消费者读取新接纳input来源前需更新。本项不全局等同两个角色，不认证执行/发行者/科学或授予下载/新权限。
+
 ## 完整收集回执持久恢复 / TASK-0443
 
 - 原ops SshSlurmRunner新增read_artifact_collection(request)，返回首份完整RunnerArtifactCollectionResult或None；只读原可信store，无传输/写/当前授权决策，调用者负责project/store读取范围。以完整请求（仅排除authorization）为key，重验原提交摘要、句柄、计划、产物及历史授权；旧缺记录显式None，不补造。

@@ -1,5 +1,12 @@
 # Task Log
 
+## TASK-0444 / 原收集输入角色接入准备输入绑定 / 2026-10-30
+
+- 修复0443真实复现的收集清单→能量来源断点：四个输入仅在完整有效准备输入绑定下接纳原input或rendered_input，原receipt/四ID/hash/size/run/结构/方法/原子数及实际本地字节门保持；未绑定POSCAR和所有输出仍按原角色拒绝。原接受计划/历史bundle不改写，角色仍进入review摘要。复用原published collection、bind/restore和reaction label，不增加转换器/存储或科学默认。
+- TEST-1046：最终VASP包及4份直接源码工具专项789 passed/0失败错误跳过（XML 304.226s），27新增；3文件Ruff/格式/内存编译及仓库契约通过；最近0441-0443基线160通过。role-red.xml 7失败/62排除，确认四输入/两日常模式真实角色错误；初role-green.xml 97通过。最终增强两模式源码工具恢复→published collection→合成review能量绑定→原公开绑定→新源码进程restore，完整原bundle一致，终态重放零传输。原rendered_input JSON与回执保持；两测试文件格式提示已修。
+- OSS-0444选择原准备输入/解析/恢复门及core ArtifactRole，外部reuse-sources.json复核本机Pydantic2.13.4/MIT、ASE3.29.0/LGPL-2.1-or-later、pymatgen2026.5.4/MIT与官方项目链接/源摘要；后两者不能定义本项目准备receipt角色语义，无新依赖/vendor/legacy/联网检索。docs/06/16及接口登记同步条件兼容；旧严格读者消费新接纳input来源前需更新，无schema字段/版本或摘要算法变化。
+- 精确13文件提交/清洁收据：/Users/yangz/Python/validation/chem-development-20261029/TASK-0444/receipt.json；命令/log/XML/cache/tmp/合成文件/SQLite均外置。仅源码/合成review与权限/假executor，无真实计算/训练/runner/SSH/SLURM/服务/远端查询传输下载写、安装/MCP同步/全局/hooks/子agent/用户数据/根.chem-compute或推送。仅工程候选，不认证执行/审查发行者或科学/生产；本项闭合角色消费断点，不宣称整条计算链完成。原始字节暂存下载、未知接受/跨系统事务、共享运营与原全面审查继续，TASK-0373历史不补造。
+
 ## TASK-0443 / 完成收集回执的持久保存与恢复接线 / 2026-10-30
 
 - 原底层成功终态收集先保存完整请求/清单/历史授权回执及原提交摘要，再返回队列完成证据；复用原DurableStateStorePort/SQLite，create-only首回执冻结、写前摘要/确认/独立读回匹配，竞争只接受同一完整产物bundle。新只读getter重验原绑定，不发传输/写或新权限；collect重用历史前仍检查当前权限。原固定状态工具首次完成与终态重放返回完整原回执及摘要，旧缺回执明确false/null，不补造/重新远端收集。
