@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0438 持久派发来源与回执的精确 JSON 身份
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0438 | 修复共享持久dispatcher请求重放、已观察前缀、完成写入与回执/读回的普通相等比较；类型变化拒绝复用/确认，不改字段或续权，不重提未知任务 | codex | completed | L2_capability_slice | readiness/TASK-0438.md；01/02/04/07/08/14/15/23、core/campaign规则和ADR-0018；最近0435-0437专项，原共享路径类型混同RED，合成runner/外部SQLite的重放、恢复、读取漂移、伪回执和原恢复接续；聚焦静态/契约。来源完整性检查独立边界，不混adapter/底层/队列其他比较或新执行功能，无真实运行/远端/安装/子agent，本地提交干净不推送；TEST-1040：最终11份直接专项561 passed/0失败错误跳过（XML 228.545s），75新增；3文件静态/格式/内存编译及仓库契约通过；外部精确11文件提交/清洁收据，仅工程候选不晋升 |
+
 ## TASK-0437 已接受固定状态的未决占用恢复入口
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

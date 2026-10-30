@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+## OSS-0438 / TASK-0438 / 2026-10-30
+
+- 检索RunnerDispatchJournal existing/_preserve_prefix/complete/_write、durable_state_payload_sha256、runner_dispatch_request_sha256、recover_dispatch/reconcile_dispatch、CPython JSONEncoder bool/int/float、Pydantic model_dump(mode=json)。选择原core规范JSON摘要与原持久端口；核对本机官方标准库json文档/源码并保存摘要，Python PSF；已安装Pydantic2.13.4/MIT；复核外部TASK-0424官方sqlite3.html/PSF摘要，详情TASK-0438/reuse-sources.json。本轮无新联网检索。
+- 模式：现有依赖/内部实现复用及官方行为参考；不复制官方代码，不新增RFC8785或另一个hash算法。既有jobflow/AiiDA/Nextflow比较不能替代本项目原来源/当前权限；ASE/pymatgen无本项科学算法，legacy未读。无新依赖/锁/vendor/NOTICE更改，归属core，不增加平行存储或runner。
+- 75新增类型身份/回调变化用例及原直接链回归仅工程验收；adapter/queue/底层其他普通比较不在本项，摘要不认证发行者、防整库回滚或跨存储事务，不晋升科学/生产资格。
+
 ## OSS-0437 / TASK-0437 / 2026-10-30
 
 - 检索_recover_dispatch_claim/recover_dispatch/reconcile_dispatch/recover_accepted_submission、RunnerAdapterJournal/RunnerDispatchJournal/_read_submission、ProjectLeaseFixedStateLifecycleAuthorizationResolver/QueueTaskAuthorizationBinding及runtime/profile恢复路径。选择原campaign单claim算法、原core/CAS/接受读取和应用当前权限解析；本地投影只匹配原任务，不增加远端动作或独立发行器/runner/队列。

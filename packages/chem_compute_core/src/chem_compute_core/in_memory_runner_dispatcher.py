@@ -14,7 +14,7 @@ from chem_compute_core._queue_authorization import (
     AuthorizationTicketResolver,
     LocalOperationAuthorization,
 )
-from chem_compute_core._runner_dispatch_state import RunnerDispatchJournal
+from chem_compute_core._runner_dispatch_state import RunnerDispatchJournal, _json_identity
 from chem_compute_core.contracts import RunnerQueueState, RunnerQueueStatus
 from chem_compute_core.durable_state import DurableStateStorePort
 from chem_compute_core.runner_dispatcher import (
@@ -422,7 +422,7 @@ class InMemoryRunnerDispatcher(RunnerDispatcherPort):
             or entry.request.runner_profile_ref not in capabilities.supported_profiles
         ):
             raise ValueError("restored runner does not support saved engine/profile")
-        if self._journal.route(run_id) != entry:
+        if _json_identity(self._journal.route(run_id)) != _json_identity(entry):
             raise ValueError("dispatch route changed during runner resolution")
         return runner
 
@@ -480,10 +480,13 @@ class InMemoryRunnerDispatcher(RunnerDispatcherPort):
             # both current authority and the complete original intent first.
             self._authorization.authorize(checked, action="runner.dispatch")
             confirmed = runner.recover_accepted_submission(checked.model_copy(deep=True))
-            if confirmed != receipt:
+            if not isinstance(confirmed, RunnerDispatchReceipt):
+                raise ValueError("reconciled acceptance changed during resolution")
+            confirmed = RunnerDispatchReceipt.model_validate_json(confirmed.model_dump_json())
+            if _json_identity(confirmed) != _json_identity(receipt):
                 raise ValueError("reconciled acceptance changed during resolution")
             current = self._journal.existing(checked)
-            if current is None or current.request != entry.request:
+            if current is None or _json_identity(current.request) != _json_identity(entry.request):
                 raise ValueError("reconciled original intent changed")
             if self._runners.get(checked.engine_family) is not runner:
                 raise ValueError("reconciled runner registration changed")
@@ -492,7 +495,7 @@ class InMemoryRunnerDispatcher(RunnerDispatcherPort):
                 saved = self._journal.existing(checked)
             except Exception as exc:
                 raise ValueError("reconciled acceptance write unconfirmed") from exc
-            if saved is None or saved.outcome != receipt:
+            if saved is None or _json_identity(saved.outcome) != _json_identity(receipt):
                 raise ValueError("reconciled acceptance readback mismatch")
             return receipt.model_copy(deep=True)
 
@@ -507,7 +510,7 @@ class InMemoryRunnerDispatcher(RunnerDispatcherPort):
             authorized = self._authorized_dispatch_request(request)
             if isinstance(authorized, RunnerDispatchFailure):
                 return authorized
-            if self._journal.existing(request) != existing:
+            if _json_identity(self._journal.existing(request)) != _json_identity(existing):
                 return _submission_uncertain(request)
             return (
                 existing.outcome.model_copy(deep=True)

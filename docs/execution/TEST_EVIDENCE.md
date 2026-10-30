@@ -1,5 +1,12 @@
 # Test Evidence
 
+## TEST-1040 / TASK-0438 / 2026-10-30
+
+- 最终11份直接专项561 passed/0失败错误跳过（XML 228.545s），75新增；3文件静态/格式/内存编译及仓库契约通过。主环境/Users/yangz/Python/environments/main-py312/bin/python经tools/run_focused_tests.py，显式--python、仓库外--pytest-target /Users/yangz/Python/validation/pytest-target和--no-install。命令/环境见外部acceptance-command.json和其他*-command.json，static.json保存静态结果；日志/XML/tmp/cache/合成SQLite与精确11文件提交/清洁核对见/Users/yangz/Python/validation/chem-development-20261029/TASK-0438/receipt.json。
+- 最近0435-0437 baseline.xml 122 passed；缺口red.xml 1 failed，red-complete.xml 70 failed/3 passed复现类型变化在原重放/恢复/意图完成/前缀/回执/读回/二次接受处漏检；focused.xml 73 passed，补两项I/O回调变化场景后focused-final.xml 75 passed。初Ruff3处正则需raw string，仅修等价字面前缀，regex-corrected.xml 75 passed，生产源码不变，最终11份回归无需因此重复。
+- 75新增覆盖6种布尔/整数/浮点互换、nested task_payload/resource_hints、dispatch/recover/reconcile、原请求和已有metadata完成冲突、有效数据库摘要下前缀漂移、伪写确认/读回、二次接受metadata变化、当前权限/runner能力回调期间漂移；同内容键顺序和重放时间例外仍可接受，完整完成保留原时间。拒绝不重提、不抹去真实写入，原接受/claim恢复及首次提交/本地恢复/结果对账链直接回归。
+- 当前源码/假runner/合成授权和外部SQLite；无真实计算/训练/SSH/SLURM/远端查询/传输/下载/写/服务，无安装/MCP同步/全局/hooks/子agent/用户数据修改或推送。仅工程候选，不证明真实backend、科学资格、生产晋升或完整目标完成。
+
 ## TEST-1039 / TASK-0437 / 2026-10-30
 
 - 最终8份直接专项378 passed/0失败错误跳过（XML 353.333s），43新增；4文件静态/格式/内存编译与仓库契约通过。完整选择器/环境见外部acceptance-hardened-command.json，检查见static.json，精确12文件源码/暂存/提交摘要及工作区/暂存区清洁核对见/Users/yangz/Python/validation/chem-development-20261029/TASK-0437/receipt.json；日志/XML/cache/tmp/合成SQLite均外置。

@@ -13,6 +13,7 @@ from chem_compute_core.durable_state import (
     DurableStateWriteReceipt,
     DurableStateWriteRequest,
     DurableStateWriteStatus,
+    durable_state_payload_sha256,
 )
 from chem_compute_core.runner_dispatcher import (
     RUNNER_DISPATCHER_CONTRACT_VERSION,
@@ -24,6 +25,13 @@ from chem_compute_core.runner_dispatcher import (
 
 DISPATCH_STATE_VERSION = "chem_compute_core.local_runner_dispatch_state.v1"
 DispatchOutcome = RunnerDispatchReceipt | RunnerDispatchFailure
+
+
+def _json_identity(model: BaseModel | None) -> str | None:
+    """Use the original state hash's JSON semantics, including nested types."""
+    return (
+        durable_state_payload_sha256(model.model_dump(mode="json")) if model is not None else None
+    )
 
 
 class DispatchEntry(BaseModel):
@@ -81,8 +89,11 @@ def _preserve_prefix(before: DispatchSnapshot, after: DispatchSnapshot) -> None:
         current = after.entries.get(task_id)
         if (
             current is None
-            or current.request != entry.request
-            or (entry.outcome is not None and current.outcome != entry.outcome)
+            or _json_identity(current.request) != _json_identity(entry.request)
+            or (
+                entry.outcome is not None
+                and _json_identity(current.outcome) != _json_identity(entry.outcome)
+            )
         ):
             raise ValueError("dispatch saved prefix missing or changed")
 
@@ -118,9 +129,11 @@ class RunnerDispatchJournal:
     def existing(self, request: RunnerDispatchRequest) -> DispatchEntry | None:
         _, snapshot = self.read()
         entry = snapshot.entries.get(request.task_id)
-        if entry is not None and entry.request.model_dump(
-            exclude={"requested_at"}
-        ) != request.model_dump(exclude={"requested_at"}):
+        if entry is not None and durable_state_payload_sha256(
+            entry.request.model_dump(mode="json", exclude={"requested_at"})
+        ) != durable_state_payload_sha256(
+            request.model_dump(mode="json", exclude={"requested_at"})
+        ):
             raise ValueError("dispatch request conflicts with saved intent")
         return entry
 
@@ -143,10 +156,10 @@ class RunnerDispatchJournal:
         for _ in range(4):
             revision, snapshot = self.read()
             entry = snapshot.entries.get(request.task_id)
-            if entry is None or entry.request != request:
+            if entry is None or _json_identity(entry.request) != _json_identity(request):
                 raise ValueError("dispatch original intent missing or changed")
             if entry.outcome is not None:
-                if entry.outcome != outcome:
+                if _json_identity(entry.outcome) != _json_identity(outcome):
                     raise ValueError("dispatch outcome conflict")
                 return
             entries = {
@@ -200,14 +213,13 @@ class RunnerDispatchJournal:
             receipt.record is None
             or receipt.record.key != self.key
             or receipt.record.schema_ref != DISPATCH_STATE_VERSION
-            or receipt.record.payload != payload
+            or receipt.record.payload_sha256 != durable_state_payload_sha256(payload)
         ):
             raise ValueError("dispatch state write receipt mismatch")
         current_revision, current = self.read()
         _preserve_prefix(snapshot, current)
-        if (
-            current_revision < receipt.current_revision
-            or current.entries[task_id] != snapshot.entries[task_id]
-        ):
+        if current_revision < receipt.current_revision or _json_identity(
+            current.entries[task_id]
+        ) != _json_identity(snapshot.entries[task_id]):
             raise ValueError("dispatch state readback mismatch")
         return True

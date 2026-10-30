@@ -1,5 +1,11 @@
 # Task Log
 
+## TASK-0438 / 持久派发来源与回执的精确 JSON 身份 / 2026-10-30
+
+- 原共享dispatcher会把嵌套布尔/整数/浮点值按普通相等比较混同，已复现来源改变仍返回原接受。复用既有durable_state_payload_sha256及Pydantic JSON，在原请求重放、已观察前缀、原意图完成、已接受回执、写入确认、读回和二次接受/路由确认处区分完整持久JSON；重放只排除requested_at，完成仍需原时间，相同键序变化可复用。字段/schema/hash算法不变，无迁移、修历史或新执行权限。
+- 最近0435-0437 baseline.xml 122 passed；red.xml 1 failed，完整red-complete.xml 70 failed/3 passed证实各原保护漏检；修复后focused.xml 73 passed，补充回调期间变化后focused-final.xml 75 passed。初Ruff仅3处正则需raw string，修正字面前缀后regex-corrected.xml 75 passed，生产源码不变；最终回归使用同一生产源码，测试正则含义相同，精确提交版本另经75项验证。最终11份直接专项561 passed/0失败错误跳过（XML 228.545s），75新增；3文件静态/格式/内存编译及仓库契约通过。命令/环境、日志/XML/cache/tmp/合成SQLite与精确11文件源码/暂存/提交和清洁核对见/Users/yangz/Python/validation/chem-development-20261029/TASK-0438/receipt.json。
+- 只修core本地持久dispatcher；adapter、底层runner与queue其他普通比较仍待按实际来源门单独核实，不能宣称全仓解决。OSS-0438选择原规范摘要/原端口，无新依赖/vendor/legacy读取；本机官方json源码/文档与既有SQLite/PSF、Pydantic MIT证据外置。无真实计算/训练/runner/SSH/调度/传输/远端写/服务、安装/MCP同步、全局/hooks、子agent或用户数据/根.chem-compute修改；仅工程候选不晋升，不认证发行者、防整库回滚或跨来源/权限/存储事务，真实暂存/下载/当前取消日志/backend/科学/生产资格和原全面审查继续，TASK-0373缺失历史不补造，整体goal active。本地提交干净不推送。
+
 ## TASK-0437 / 已接受固定状态的未决占用恢复入口 / 2026-10-30
 
 - 新增源码工具ml_train_recover_vasp_state：只选原claim，重验完整组/发布字节、既有外部三库/命名空间/容量、lower和adapter完整请求/接受结果、原dispatcher意图与队列来源。独立当前observe权限经原生命周期解析器验证后，仅投影本地queue.dispatch/runner.dispatch；空命令，无run.submit，原预算只匹配历史任务不重新分配。原campaign单占用恢复算法修复已有路由并绑定queue；重复只验证，未知/缺接受保持占用，无远端查询或重提。

@@ -70,6 +70,19 @@ operations; unknown submissions never retry. Plain tickets/compute authority
 retain the original same-ID rule. This contract does not issue project leases,
 authenticate an issuer, stage remote inputs or enable an execution endpoint.
 
+### Persisted dispatch JSON identity / TASK-0438
+
+The local dispatch journal uses the existing durable-state canonical JSON hash
+for request replay, observed immutable prefixes, completion, write receipts and
+readback. Nested boolean, integer and floating-point values remain distinct;
+object key order does not affect identity. Replay excludes only `requested_at`,
+while completion and saved-prefix checks require the full persisted values.
+The dispatcher also checks the second accepted-result observation and later
+route confirmations with that same JSON identity. Conflicts do not release or
+resubmit unresolved tasks. Existing v1 fields and hash algorithm stay unchanged;
+no database migration or automatic history repair is performed. This is a
+bounded dispatcher repair, not a global equality audit or issuer authentication.
+
 ## Exact task selection for queue dispatch
 
 `CampaignQueueOrchestrator.dispatch_ready_tasks` accepts an optional exact
