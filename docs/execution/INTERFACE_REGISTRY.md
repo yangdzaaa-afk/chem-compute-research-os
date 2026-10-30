@@ -1,5 +1,13 @@
 # Interface Registry
 
+## 原物化准备锚点及显式仅读对账 / TASK-0454
+
+- 共享固定目录发布接口`publish_new_bytes`增加可选同步on_staged(staging_filename, file_identity)，仅parent_fd分支；完整暂存fsync后、独占最终link前调用，只传准确暂存名和不可变七字段stat tuple，必须返回None，返回后重核原暂存句柄/名字身份。非固定目录回调、暂存与最终名冲突、失败/非None或漂移拒绝，不提供替换/路径回退。
+- 原物化接口`materialize_archived_artifact`增加可选on_prepared回调，接版本化ArtifactMaterializationPreparation，绑定完整原request/checkpoint/collection/artifacts/实际historical admission、目录、准确暂存名与身份；脱离原内部模型传入，保存完成返回None后重验当前ticket准入、应用来源/parent guard与目录，再发布。调用者负责可信保存及记录写权限；无回调默认与原v1回执保持。
+- 新仅读接口`reconcile_materialized_artifact`只接显式原prepared及现runner/store/collection，重验原归档/历史admission及相同目录、dev/inode/mode/size/mtime/hash、单链接普通文件，拒绝仅同内容替代；返回版本化ArtifactMaterializationReconciliation，完整保留prepared与普通v1 receipt。新reader `read_materialization_reconciliation`按原完整对账内容重验，拒绝刷新后来变化的身份；嵌套receipt可供原reader使用，调用者须保留完整composite来源。
+- 新版本为chem_compute_ops.artifact_materialization_preparation.v1与chem_compute_ops.artifact_materialization_reconciliation.v1，内容身份分别绑定完整文档；原科学对象、v1 materialization receipt、core必选端口及现MCP请求均不变。link/unlink改变ctime/nlink，首次对账只比较稳定原stat字段与原hash，再绑定完整当前身份；非issuer认证、整库回滚保护或恶意owner隔离。
+- 无新ticket/写/删除/扫描暂存/transport/queue/训练或自动重发。缺锚点的旧未知写不能采用；仍有暂存硬链接时仅读拒绝，准确原暂存名仅为未来独立权限清理提供依据。当前只接core/ops API，源码工具的锚点持久与权限接入另行验收；TEST-1056仅工程候选，不晋升。
+
 ## 外部收集文件的当前显式读取范围 / TASK-0453
 
 - 十个日常源码工具增加可选顶层`collected_read_root`：电化学四入口`vasp_electrochemistry_source_context`/`vasp_electrochemistry_bind_state`/`vasp_electrochemistry_restore_state`/`vasp_electrochemistry_derive_label`；原来源准备`ml_train_prepare_published_state_collection`/`ml_train_prepare_materialized_state_collection`；标签接续`ml_data_prepare_collected_label_update`/`ml_data_materialize_collected_label_update`；后续计划`ml_train_plan_collected_next_round`/`ml_train_prepare_collected_next_round`。仅assist/reproducible，controlled在范围解析前拒绝；科学对象、原v1持久schema及无参数旧请求摘要行为保持。

@@ -1,5 +1,11 @@
 # PR Ledger
 
+## INIT-0545 / TASK-0454 / 2026-10-30
+
+| Scope | Validation | Reuse / compatibility | Remaining boundary |
+|---|---|---|---|
+| 原物化发布前准确暂存身份锚点，显式仅读对账回复丢失的同一原文件并保留完整prepared+receipt | TEST-1056：1089通过、48新增，四文件静态/编译及契约；新进程/历史权过期/无写/身份拒绝，14文件清洁提交收据外置 | OSS-0454复用原core发布和ops归档/授权/reader，可选回调与两个新版本化恢复对象，原v1默认保持，无新依赖/legacy/科学默认 | 工程候选不晋升；MCP锚点记录/权限及标签组合、残留暂存清理、真实后端/科学生产和全面审查继续；非跨源事务或issuer认证，无真实执行/同步/推送 |
+
 ## INIT-0544 / TASK-0453 / 2026-10-30
 
 | Scope | Validation | Reuse / compatibility | Remaining boundary |

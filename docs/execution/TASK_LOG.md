@@ -1,5 +1,12 @@
 # Task Log
 
+## TASK-0454 / 原物化发布前身份锚点与显式只读对账 / 2026-10-30
+
+- 解除原link成功但回复丢失后的身份恢复缺口：共享固定目录发布新增可选同步on_staged，刷盘后/独占link前观察准确暂存名和不可变身份，回调后复核；ops on_prepared保存原完整request/归档/collection/artifact/目录/暂存身份及实际admission，完成后重验当前ticket、应用guard和目录再发布。无参数原v1行为保持。
+- 新显式reconcile仅读原历史/归档/文件，要求原prepared与同一目录/dev/inode/mode/size/mtime/hash、单链接普通文件，形成完整prepared+v1 receipt对账记录；reader绑定完整首次观察，后续变化拒绝。无新ticket、写、清理或自动采用同字节新inode；残留暂存硬链接拒绝，保留准确名供未来独立写权限清理。调用者保管可信prepared/composite；不是issuer认证、恶意owner隔离或跨源/断电事务。
+- TEST-1056：稳定源码1089通过、48新增；四文件Ruff/格式/内存编译及仓库契约通过。原RED缺入口1、initial107/expanded153通过保留；两处测试import排序提示已修，未放松产品检查。OSS-0454复用原publisher/归档/授权/v1 reader与PSF/MIT组件，无新依赖/vendor/legacy。14文件精确提交清洁收据外置TASK-0454/receipt.json，不推送。
+- candidate/engineering_validation_only不晋升；当前core/ops API已闭合明确准备的回复丢失恢复，MCP锚点持久/权限发行及标签组合、残留暂存的独立权限清理、真实后端/共享运营/科学生产与原全面审查继续。无真实计算训练/runner/服务/SSH/SLURM/远端/安装/MCP同步/全局/hooks/子agent/用户数据/根.chem-compute；缓存/临时/证据外置，整体goal active。
+
 ## TASK-0453 / 外部收集文件显式读取范围贯通能量与标签接续 / 2026-10-30
 
 - 实际断点为原归档/物化允许项目外evidence，后续收集文件路径仍限project。十个现日常工具增加可选当前顶层collected_read_root，复用core证据目录准入和路径检查，仅允许收集output_directory与四/七文件；全部收集路径先核再恢复payload，不扩大CSV/pool/queue/publication/model/prediction或写权限。省略时保持原project-local和无环境根行为。

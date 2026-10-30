@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0454 原物化发布前身份锚点与显式只读对账
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0454 | core固定目录发布前身份回调与ops原物化prepared锚点，显式仅读对账原暂存身份匹配的最终文件，保留历史授权/原完整来源并形成可重读对账记录；不采用同字节替代文件、不重发/补写/删除 | codex | completed | L2_capability_slice | readiness/TASK-0454.md；ARCHITECTURE_MAP/03/02/04/08/14/15/16/17/23、core/ops规则及ADR-0007/0018，现file_output/pinned发布/原物化归档和0451-0453证据。缺入口RED；callback保存失败/返回非None/暂存或目录漂移阻止发布，原默认兼容；原发布回复丢失/空binary、明确锚点对账、hash/来源/历史授权/目录/不同inode同字节/链接别名/预算拒绝、新进程与已对账记录漂移拒绝；原core发布/ops非真实服务包及静态/契约。独立公共恢复边界单项，不混MCP权限发行/新写工具或真实执行，无子agent/安装/同步；外部验证，本地提交干净不推送，工程候选不晋升；TEST-1056：稳定源码1089通过、48新增，四文件静态/内存编译及契约通过；原准备与新进程仅读对账、历史权过期/无写/身份反例通过，RED保留；14文件本地清洁提交收据外置，不晋升/推送，MCP记录权限接入与残留暂存清理后续，整体goal active |
+
 ## TASK-0453 外部收集文件显式读取范围贯通能量与标签接续
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

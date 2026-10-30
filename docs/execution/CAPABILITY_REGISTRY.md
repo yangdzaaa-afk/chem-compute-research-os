@@ -1,5 +1,11 @@
 # Capability Registry
 
+## 明确准备的原物化回复丢失可显式仅读对账 / TASK-0454
+
+- TEST-1056：稳定源码1089通过、48新增，四文件静态/格式/内存编译及仓库契约通过，14文件清洁收据外置TASK-0454/receipt.json；仍为candidate/engineering_validation_only，不晋升、不宣称全core/真实后端/科学或生产可用。
+- core/ops工程边界从无完整回执即未知，延伸到调用者事先可信保存原prepared时可显式恢复同一原暂存inode的最终文件；准备期重新检查当前权限/来源，恢复按实际历史admission、原归档/目录/稳定stat/hash/单链接重验，返回完整composite，后续reader不刷新已记录身份。原无回调默认和v1 receipt不变；无prepared或仅同内容新inode不采用。
+- 当前为独立core/ops恢复API，现日常工具尚未持久锚点或发行/恢复该记录；MCP接入与标签组合、残留暂存的独立权限清理后续推进。仅读拒绝残留别名且不扫描/删除；没有issuer认证/恶意owner隔离/整库回滚或跨源/断电事务。真实后端/共享运营/科学生产与原全面审查继续，整体goal active。
+
 ## 外部收集结果可接标签冻结和下一轮准备 / TASK-0453
 
 - TEST-1055：稳定源码直接相关312通过、31新增，九文件静态/格式/内存编译及仓库契约通过；精确18文件清洁提交收据外置TASK-0453/receipt.json。仍为candidate/engineering_validation_only，不晋升、不宣称全core/真实后端/科学或生产可用。

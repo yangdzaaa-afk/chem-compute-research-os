@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import math
+import stat
 from collections.abc import Callable
 from datetime import datetime
 from hashlib import sha256
@@ -129,6 +130,80 @@ class ArtifactMaterializationReceipt(_Model):
         return Path(self.request.destination_directory) / self.request.checkpoint.request.filename
 
 
+class ArtifactMaterializationPreparation(_Model):
+    """Caller-retained proof of the exact prepared file before final publication."""
+
+    contract_version: Literal["chem_compute_ops.artifact_materialization_preparation.v1"] = (
+        "chem_compute_ops.artifact_materialization_preparation.v1"
+    )
+    preparation_id: str
+    request: ArtifactMaterializationRequest
+    archive_checkpoint_sha256: Digest
+    collection_result_sha256: Digest
+    original_artifact: ArtifactReceipt
+    archived_artifact: ArtifactReceipt
+    directory_identity: tuple[IdentityInt, IdentityInt]
+    staging_filename: str = Field(pattern=r"^\.chem-publish-[0-9a-f]{32}\.tmp$")
+    staged_file_identity: tuple[
+        IdentityInt, IdentityInt, IdentityInt, IdentityInt, IdentityInt, IdentityInt, IdentityInt
+    ]
+    authorization_receipt: AuthorizationEvidenceReceiptModel
+
+    @model_validator(mode="after")
+    def validate_identity(self):
+        expected = "artifact.materialization.preparation." + durable_state_payload_sha256(
+            self.model_dump(mode="json", exclude={"preparation_id"})
+        )
+        if (
+            self.preparation_id != expected
+            or self.staging_filename == self.request.checkpoint.request.filename
+            or not stat.S_ISREG(self.staged_file_identity[2])
+            or self.staged_file_identity[3] != self.original_artifact.byte_size
+            or self.staged_file_identity[6] != 1
+        ):
+            raise ValueError("materialization preparation identity mismatch")
+        return self
+
+
+class ArtifactMaterializationReconciliation(_Model):
+    """Explicit recovery binds the original preparation and newly observed full receipt."""
+
+    contract_version: Literal["chem_compute_ops.artifact_materialization_reconciliation.v1"] = (
+        "chem_compute_ops.artifact_materialization_reconciliation.v1"
+    )
+    reconciliation_id: str
+    preparation: ArtifactMaterializationPreparation
+    receipt: ArtifactMaterializationReceipt
+
+    @model_validator(mode="after")
+    def validate_identity(self):
+        expected = "artifact.materialization.reconciliation." + durable_state_payload_sha256(
+            self.model_dump(mode="json", exclude={"reconciliation_id"})
+        )
+        fields = (
+            "request",
+            "archive_checkpoint_sha256",
+            "collection_result_sha256",
+            "original_artifact",
+            "archived_artifact",
+            "directory_identity",
+            "authorization_receipt",
+        )
+        if (
+            self.reconciliation_id != expected
+            or durable_state_payload_sha256(
+                self.preparation.model_dump(mode="json", include=set(fields))
+            )
+            != durable_state_payload_sha256(
+                self.receipt.model_dump(mode="json", include=set(fields))
+            )
+            or self.receipt.file_identity[:5] != self.preparation.staged_file_identity[:5]
+            or self.receipt.file_identity[6] != 1
+        ):
+            raise ValueError("materialization reconciliation identity mismatch")
+        return self
+
+
 class ArtifactMaterializationError(RuntimeError):
     def __init__(self, stage, *, authorization_receipt, publication_may_have_occurred=False):
         super().__init__(f"artifact materialization stopped at {stage}; inspect without overwrite")
@@ -201,6 +276,7 @@ def materialize_archived_artifact(
     runner: SshSlurmRunner,
     artifact_store: ArtifactStore,
     revalidate: Callable[[], None] | None = None,
+    on_prepared: Callable[[ArtifactMaterializationPreparation], None] | None = None,
 ) -> ArtifactMaterializationReceipt:
     """Write one original filename into an existing directory, with independent authority.
 
@@ -210,7 +286,13 @@ def materialize_archived_artifact(
     An optional synchronous application guard must return None or raise. It runs
     immediately before publication and after verified readback on the pinned
     directory; it is not retained or invoked during historical receipt reads.
+    Optional on_prepared must persist the detached original preparation and
+    return None before final publication. Sources/authority are checked again
+    afterwards. Only an explicitly retained preparation can reconcile a lost
+    publication reply; omitting it preserves the original v1 behavior.
     """
+    if on_prepared is not None and not callable(on_prepared):
+        raise ValueError("materialization preparation callback must be callable")
     request = _snapshot(request)
     recovered = _archive(request, runner, artifact_store, request.collection_request)
     original = recovered.original_artifact
@@ -229,7 +311,42 @@ def materialize_archived_artifact(
             ) from error
         try:
             directory.verify()
-            publish_new_bytes(Path(filename), recovered.content, parent_fd=directory.fd)
+
+            def prepared(staging_filename, staged_identity):
+                payload = {
+                    **_materialization_payload(request, recovered, identity, admission.receipt),
+                    "staging_filename": staging_filename,
+                    "staged_file_identity": staged_identity,
+                }
+                digest = durable_state_payload_sha256(
+                    json.loads(
+                        json.dumps(
+                            {
+                                "contract_version": "chem_compute_ops.artifact_materialization_preparation.v1",
+                                **payload,
+                            },
+                            default=_json_value,
+                        )
+                    )
+                )
+                preparation = ArtifactMaterializationPreparation(
+                    preparation_id="artifact.materialization.preparation." + digest, **payload
+                )
+                if on_prepared(_snapshot(preparation)) is not None:
+                    raise ValueError("materialization preparation callback must return None")
+                directory.verify()
+                if _admission(request, original).gate.status != GateStatus.PASS:
+                    raise ValueError("materialization authority expired during preparation")
+                if revalidate is not None and revalidate() is not None:
+                    raise ValueError("materialization revalidation must return None")
+                directory.verify()
+
+            publish_new_bytes(
+                Path(filename),
+                recovered.content,
+                parent_fd=directory.fd,
+                **({"on_staged": prepared} if on_prepared is not None else {}),
+            )
             file_identity = _verify_content(directory, filename, request, original)
             if directory.identity != identity:
                 raise ValueError("materialization directory identity changed")
@@ -242,16 +359,27 @@ def materialize_archived_artifact(
                 authorization_receipt=admission.receipt,
                 publication_may_have_occurred=True,
             ) from error
-    payload = dict(
+    return _materialization_receipt(
+        {
+            **_materialization_payload(request, recovered, identity, admission.receipt),
+            "file_identity": file_identity,
+        }
+    )
+
+
+def _materialization_payload(request, recovered, identity, authorization_receipt):
+    return dict(
         request=request,
         archive_checkpoint_sha256=_digest(request.checkpoint),
         collection_result_sha256=_digest(request.checkpoint.source.collection_result),
-        original_artifact=original,
+        original_artifact=recovered.original_artifact,
         archived_artifact=recovered.archived_artifact,
         directory_identity=identity,
-        file_identity=file_identity,
-        authorization_receipt=admission.receipt,
+        authorization_receipt=authorization_receipt,
     )
+
+
+def _materialization_receipt(payload):
     unsigned = {"contract_version": _VERSION, **payload}
     # Normalize models and tuples to their exact JSON representation.
     digest = durable_state_payload_sha256(json.loads(json.dumps(unsigned, default=_json_value)))
@@ -301,3 +429,86 @@ def read_materialized_artifact(
         if identity != receipt.file_identity:
             raise ValueError("materialization file identity changed")
     return receipt
+
+
+def reconcile_materialized_artifact(
+    preparation: ArtifactMaterializationPreparation,
+    *,
+    runner: SshSlurmRunner,
+    artifact_store: ArtifactStore,
+    collection_request: RunnerArtifactCollectionRequest,
+) -> ArtifactMaterializationReconciliation:
+    """Read an explicitly prepared publication after lost acknowledgement.
+
+    This does not adopt an arbitrary matching file. The final name must still
+    identify the exact staged dev/inode/mode/size/mtime and original bytes, in
+    the original directory. Link/unlink changes ctime/link count, so the newly
+    observed full identity is bound by the reconciliation receipt. No write,
+    current authority renewal, publication, cleanup or automatic retry occurs.
+    """
+    if not isinstance(preparation, ArtifactMaterializationPreparation):
+        raise TypeError("explicit materialization preparation is required")
+    preparation = _snapshot(preparation)
+    collection_request = _snapshot(collection_request)
+    request = preparation.request
+    recovered = _archive(request, runner, artifact_store, collection_request)
+    admission = _admission(
+        request, recovered.original_artifact, now=preparation.authorization_receipt.created_at
+    )
+    expected = _materialization_payload(
+        request, recovered, preparation.directory_identity, admission.receipt
+    )
+    actual = preparation.model_dump(mode="json", include=set(expected))
+    if admission.gate.status != GateStatus.PASS or durable_state_payload_sha256(
+        actual
+    ) != durable_state_payload_sha256(json.loads(json.dumps(expected, default=_json_value))):
+        raise ValueError("materialization preparation archive or historical admission mismatch")
+    with PinnedOutputDirectory(Path(request.destination_directory)) as directory:
+        if directory.identity != preparation.directory_identity:
+            raise ValueError("materialization prepared directory identity changed")
+        identity = _verify_content(
+            directory, request.checkpoint.request.filename, request, recovered.original_artifact
+        )
+        if identity[:5] != preparation.staged_file_identity[:5]:
+            raise ValueError("materialized file is not the original staged identity")
+    receipt = _materialization_receipt({**expected, "file_identity": identity})
+    read_materialized_artifact(
+        receipt, runner=runner, artifact_store=artifact_store, collection_request=collection_request
+    )
+    payload = {"preparation": preparation, "receipt": receipt}
+    digest = durable_state_payload_sha256(
+        json.loads(
+            json.dumps(
+                {
+                    "contract_version": "chem_compute_ops.artifact_materialization_reconciliation.v1",
+                    **payload,
+                },
+                default=_json_value,
+            )
+        )
+    )
+    return ArtifactMaterializationReconciliation(
+        reconciliation_id="artifact.materialization.reconciliation." + digest, **payload
+    )
+
+
+def read_materialization_reconciliation(
+    reconciliation: ArtifactMaterializationReconciliation,
+    *,
+    runner: SshSlurmRunner,
+    artifact_store: ArtifactStore,
+    collection_request: RunnerArtifactCollectionRequest,
+) -> ArtifactMaterializationReconciliation:
+    """Recheck a retained reconciliation without refreshing any file identity."""
+    if not isinstance(reconciliation, ArtifactMaterializationReconciliation):
+        raise TypeError("explicit materialization reconciliation is required")
+    reconciliation = _snapshot(reconciliation)
+    observed = reconcile_materialized_artifact(
+        reconciliation.preparation,
+        runner=runner,
+        artifact_store=artifact_store,
+        collection_request=collection_request,
+    )
+    if _digest(observed) != _digest(reconciliation):
+        raise ValueError("materialization reconciliation changed after original observation")
+    return reconciliation

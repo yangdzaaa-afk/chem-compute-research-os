@@ -1,5 +1,16 @@
 # OSS Reuse Ledger
 
+## OSS-0454 / TASK-0454 / 2026-10-30
+
+- TEST-1056：1089通过、48新增，四文件静态/编译及契约通过；原暂存身份接回复丢失仅读对账，无新依赖或许可影响。
+
+| Task ID | Selected reuse / evidence |
+|---|---|
+| TASK-0454 | 复用core固定目录独占发布/CPython os fd身份与现ops原归档/历史授权/v1物化回执；版本化prepared与reconciliation只组合现合同，不新建存储或授权。官方源/已装元数据与许可见外部TASK-0454/reuse-sources.json，无新依赖/vendor/legacy |
+
+- 检索现publish_new_bytes/_publish_at/PinnedOutputDirectory、materialize/read_materialized_artifact、archive/current-source guards和CPython os.link/fstat/tempfile，以及atomicwrites/filelock/AiiDA/DVC的职责。普通atomic replace/copy或锁不保留本项目原目录/inode/授权/归档身份，不能安全采用同字节已有文件；新组件只补原发布器所缺的明确准备观察点，复用既有实现，不采用新依赖或读取legacy。
+- PSF标准库与现Pydantic MIT；官方本机源码/API文档、已装版本及官方URL记录外置，未联网安装/锁变更/NOTICE变更。没有新增科学解析或默认，ASE/pymatgen保持原域边界；单项独立恢复公共合同，不混MCP权限发行、真实执行或资格晋升。
+
 ## OSS-0453 / TASK-0453 / 2026-10-30
 
 - TEST-1055验收：312通过、31新增，九文件静态/编译和仓库契约通过；外部原两状态确实接标签冻结/下一轮及新源码进程恢复，无新依赖或许可影响。

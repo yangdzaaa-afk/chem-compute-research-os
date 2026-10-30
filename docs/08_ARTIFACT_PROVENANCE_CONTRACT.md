@@ -49,6 +49,54 @@ acceptance does not qualify a live service or scientific result.
 
 ## ArtifactStore v1 design
 
+### Prepared local publication and explicit reconciliation / TASK-0454
+
+The pinned-directory form of shared `publish_new_bytes` accepts optional
+synchronous `on_staged(staging_filename, file_identity)`. It runs after complete
+staging and file sync, before the exclusive final hard link, and must return
+`None`. No descriptor or mutable identity object is passed. The staged handle
+and name must retain their complete identity after the callback. A callback
+requires `parent_fd`; ordinary path publication cannot silently provide it.
+The staging and final names must differ. Default publication is unchanged.
+
+Ops `materialize_archived_artifact` accepts optional `on_prepared`. It supplies
+a detached `ArtifactMaterializationPreparation` with version
+`chem_compute_ops.artifact_materialization_preparation.v1`. This binds the full
+original request, archive/collection hashes, original and archived artifacts,
+directory identity, exact staging filename and stat identity, and the actual
+historical materialization admission. The caller must retain it in trusted
+storage and return `None` before final publication. Current ticket admission,
+the application revalidation guard and directory binding are checked again
+after preparation persistence. These callbacks introduce no record store or
+implicit write authority. Omitting them keeps existing v1 receipts unchanged.
+
+Explicit `reconcile_materialized_artifact` reads the retained preparation,
+original archive/history and final file without publishing or modifying anything.
+It reconstructs historical admission at the recorded time, requires the original
+directory and the exact staged device/inode/mode/size/mtime plus original bytes,
+and rejects links, aliases, nonfiles, missing targets and over-budget reads.
+Identical content in a different inode is insufficient. Link/unlink changes
+ctime and link count; those fields are newly observed during reconciliation,
+then bound by the returned full receipt. This is not authentication against a
+malicious owner rewriting trusted preparation and filesystem history.
+
+The new `ArtifactMaterializationReconciliation` document, version
+`chem_compute_ops.artifact_materialization_reconciliation.v1`, binds that original
+preparation and a complete ordinary v1 materialization receipt.
+`read_materialization_reconciliation` revalidates the complete original document
+and refuses to refresh its identity after later changes. Callers must preserve
+the composite document for recovery provenance. The nested receipt remains
+readable through the existing materialization reader.
+
+No missing preparation is reconstructed from matching bytes, no old unknown
+file is automatically adopted, and no staging name is scanned or deleted.
+A killed process can leave both staging and final hard links; read-only
+reconciliation refuses that alias and grants no cleanup authority. The exact
+staging name is retained for a separately authorized future cleanup operation.
+MCP persistence/authority issuance is a separate integration boundary. Synthetic
+local recovery supports engineering consistency only, not real backend,
+power-loss/cross-store transactions, scientific qualification or production use.
+
 ### Explicit current collected-file read scope / TASK-0453
 
 Daily collected-energy context, binding, restoration and label tools, published

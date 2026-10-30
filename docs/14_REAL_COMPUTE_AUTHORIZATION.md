@@ -1,5 +1,36 @@
 # 14 Real Compute Authorization
 
+## Prepared materialization recovery / TASK-0454
+
+The optional ops `on_prepared` callback observes the original materialization
+request, archive and collection, directory, exact staged filename/stat identity
+and actual write-admission receipt after staging/fsync and before final
+publication. Callers own trusted preparation persistence and its write scope.
+After the callback returns `None`, current materialization ticket admission,
+the application source/parent-authority guard and directory identity are checked
+again before the exclusive link. A failed callback/guard cannot authorize a
+fallback publish. The ordinary no-callback path and v1 receipt remain unchanged.
+
+The explicit `reconcile_materialized_artifact` and
+`read_materialization_reconciliation` operations perform reads only. They require
+an explicitly retained original preparation, verify its historical admission at
+the actual recorded receipt time, and revalidate original archive/history and
+the same staged file identity under its original final name. Expired current
+write authority does not prevent this historical read and is never renewed.
+There is no ticket issuance, remote transport, object/file/record write, queue
+change, cleanup or automatic repeat. A composite reconciliation preserves the
+preparation and full newly observed receipt; its reader rejects later drift.
+
+Same bytes alone, a different inode/directory, missing preparation, links,
+multiple hard links, over-budget content or inconsistent original evidence must
+block. Link/unlink necessarily changes ctime/link count, so initial reconciliation
+compares stable staged fields plus content and then records the full current
+identity. Trusted pins remain the caller's responsibility; this does not
+authenticate issuers or resist wholesale history/owner rewriting. Retained
+staging aliases require a separate explicitly authorized write operation, which
+is not provided here. Source-tool persistence and authority issuance remain a
+later integration task; no scientific or production qualification is implied.
+
 ## Daily original-archive local materialization / TASK-0451
 
 The source tools `ml_train_materialize_vasp_state_artifact` and

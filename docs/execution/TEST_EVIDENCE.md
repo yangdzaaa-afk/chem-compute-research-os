@@ -1,5 +1,12 @@
 # Test Evidence
 
+## TEST-1056 / TASK-0454 / 2026-10-30
+
+- 稳定源码1089 passed，失败/错误/跳过均0，XML用时163.454s，48新增（ops对账40/core暂存回调8）。main-py312经tools/run_focused_tests.py显式本机--python、外部--pytest-target及--no-install；运维非真实服务包、原core两份发布专项及日常物化中断/新进程/七文件直接选择器。排除integration/real_compute与两份真实PostgreSQL/Redis模块，不宣称完整core或真实后端通过。命令/环境/log/XML/cache/tmp见外部TASK-0454/final-command.json及final.log/final.xml。
+- 新例证明原link成功后回复丢失仍可从可信prepared仅读重建完整原v1 receipt和composite，空/binary保持，原reader可读取；新源码进程在无环境写根和历史权限过期下复核prep与composite，无executor/store写、原目录/对象/SQLite字节保持。准备保存失败/非None、暂存内容/名称/别名或目录变化、准备期授权到期及应用来源guard失败均阻止最终发布；传入模型隔离。不同inode同内容且保留mtime、hash/size/mode/mtime/目录/链接/缺失/预算、重算hash伪造历史绑定、collection错配及对账后仅ctime变化拒绝。残留原暂存硬链接不清理或采用；无prepared同内容旧文件拒绝。
+- 最近三项及聚焦修复按baseline-reused.json精确源码和专项XML复核：0451物化73、0452来源恢复12、0453外部组合2、6ea0704修复16；原core/ops生产摘要另匹配0448/0451。red.xml预期ImportError失败1；initial-green107通过，expanded153通过，最终覆盖补齐的全部断言；两处import排序由Ruff修复。四文件静态/格式/内存编译与仓库契约见static.json，最终源码摘要见stable-source.json。
+- 14文件摘要/暂存/提交与worktree/index清洁见外部/Users/yangz/Python/validation/chem-development-20261029/TASK-0454/receipt.json；仅合成fixture/假executor/外部临时本地存储，无真实计算训练/runner/SSH/SLURM/服务/远端/安装/同步/全局/hooks/子agent/用户数据/根.chem-compute/推送。仅工程候选，MCP权限与记录接入后续验收，整体goal active。
+
 ## TEST-1055 / TASK-0453 / 2026-10-30
 
 - 当前稳定源码直接相关312 passed，失败/错误/跳过均0，XML用时752.256s；31新增（读取范围29、外部原两状态组合2）。main-py312经tools/run_focused_tests.py显式--python、仓库外--pytest-target及--no-install，排除integration/real_compute；完整选择器与命令/环境见TASK-0453/final-command.json，原log/XML/cache/tmp外置。九Python最终摘要见stable-source.json，静态/格式/内存编译及tools/verify_repo_contracts.py通过见static.json；不是全core或真实后端验证。

@@ -10,6 +10,82 @@ from chem_compute_core.file_output import PinnedOutputDirectory, publish_new_byt
 from chem_compute_core import file_output
 
 
+def test_staged_callback_observes_synced_identity_before_final_name(tmp_path, monkeypatch):
+    synced = []
+    original_sync = os.fsync
+
+    def sync(descriptor):
+        original_sync(descriptor)
+        synced.append(os.fstat(descriptor).st_ino)
+
+    monkeypatch.setattr(os, "fsync", sync)
+    observed = []
+
+    def before_link(staging_filename, identity):
+        assert isinstance(identity, tuple) and len(identity) == 7
+        assert synced == [identity[1]]
+        assert not (tmp_path / "output").exists()
+        staged = list(tmp_path.glob(".chem-publish-*.tmp"))
+        assert len(staged) == 1 and staged[0].stat().st_ino == identity[1]
+        assert staged[0].name == staging_filename
+        assert staged[0].read_bytes() == b"content"
+        observed.append(identity)
+
+    with PinnedOutputDirectory(tmp_path) as directory:
+        publish_new_bytes(Path("output"), b"content", parent_fd=directory.fd, on_staged=before_link)
+        assert directory.read_bytes("output", max_bytes=7)[1][:5] == observed[0][:5]
+    assert [p.name for p in tmp_path.iterdir()] == ["output"]
+
+
+@pytest.mark.parametrize("fault", ["raises", "return", "content", "rename", "alias"])
+def test_staged_callback_failure_or_drift_prevents_final_publication(tmp_path, fault):
+    def before_link(staging_filename, identity):
+        stage = tmp_path / staging_filename
+        if fault == "raises":
+            raise OSError("preparation persistence failed")
+        if fault == "return":
+            return False
+        if fault == "content":
+            stage.write_bytes(b"changed")
+        elif fault == "rename":
+            stage.rename(tmp_path / "original-stage")
+            stage.write_bytes(b"unknown replacement")
+        else:
+            os.link(stage, tmp_path / "extra-alias")
+
+    with PinnedOutputDirectory(tmp_path) as directory, pytest.raises((OSError, ValueError)):
+        publish_new_bytes(Path("output"), b"content", parent_fd=directory.fd, on_staged=before_link)
+    assert not (tmp_path / "output").exists()
+    if fault == "rename":
+        assert next(tmp_path.glob(".chem-publish-*.tmp")).read_bytes() == b"unknown replacement"
+    elif fault == "alias":
+        assert (tmp_path / "extra-alias").read_bytes() == b"content"
+    else:
+        assert list(tmp_path.iterdir()) == []
+
+
+def test_staged_callback_requires_pinned_directory_without_creating_paths(tmp_path):
+    path = tmp_path / "missing" / "output"
+    with pytest.raises(ValueError):
+        publish_new_bytes(path, b"content", on_staged=lambda name, identity: None)
+    assert not path.parent.exists()
+    with PinnedOutputDirectory(tmp_path) as directory, pytest.raises(ValueError):
+        publish_new_bytes(Path("output"), b"content", parent_fd=directory.fd, on_staged=False)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_random_staging_collision_never_creates_final_name_as_stage(tmp_path, monkeypatch):
+    monkeypatch.setattr(file_output.secrets, "token_hex", lambda count: "a" * 32)
+    with (
+        PinnedOutputDirectory(tmp_path) as directory,
+        pytest.raises(ValueError, match="must differ"),
+    ):
+        publish_new_bytes(
+            Path(".chem-publish-" + "a" * 32 + ".tmp"), b"content", parent_fd=directory.fd
+        )
+    assert list(tmp_path.iterdir()) == []
+
+
 @pytest.mark.parametrize("data", [b"", b"\0\xffbytes"])
 def test_pinned_publication_reads_complete_unique_file(tmp_path, data):
     with PinnedOutputDirectory(tmp_path) as directory:

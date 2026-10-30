@@ -7,6 +7,7 @@ import secrets
 import stat
 import sys
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 
 
@@ -24,7 +25,13 @@ def write_new_bytes(path: Path, data: bytes) -> int:
         return handle.write(data)
 
 
-def publish_new_bytes(path: Path, data: bytes, *, parent_fd: int | None = None) -> int:
+def publish_new_bytes(
+    path: Path,
+    data: bytes,
+    *,
+    parent_fd: int | None = None,
+    on_staged: Callable[[str, tuple[int, ...]], None] | None = None,
+) -> int:
     """Expose complete new bytes under an exclusive final name.
 
     Stage in the destination directory, flush and sync the file, then publish
@@ -39,12 +46,17 @@ def publish_new_bytes(path: Path, data: bytes, *, parent_fd: int | None = None) 
     With parent_fd, path must be one filename and all I/O stays relative to the
     caller-owned open directory. Use PinnedOutputDirectory to verify its path
     binding. Unsupported descriptor-relative operations fail without fallback.
+    Optional synchronous on_staged requires parent_fd. It receives the exact
+    staging filename and immutable file identity after fsync, before the link, and must
+    return None. The staged handle/name identity is rechecked after it returns.
     """
     if not isinstance(data, bytes):
         raise TypeError("published file content must be bytes")
+    if on_staged is not None and (parent_fd is None or not callable(on_staged)):
+        raise ValueError("staged publication callback requires a pinned directory and callable")
     path = Path(path)
     if parent_fd is not None:
-        return _publish_at(parent_fd, _single_name(path), data)
+        return _publish_at(parent_fd, _single_name(path), data, on_staged=on_staged)
     if path.exists() or path.is_symlink():
         raise FileExistsError(f"cannot replace existing destination: {path}")
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -104,12 +116,20 @@ def _fdopen(descriptor: int, mode: str):
         raise
 
 
-def _publish_at(parent_fd: int, name: str, data: bytes) -> int:
+def _publish_at(
+    parent_fd: int,
+    name: str,
+    data: bytes,
+    *,
+    on_staged: Callable[[str, tuple[int, ...]], None] | None = None,
+) -> int:
     if not _PINNED_IO_SUPPORTED:
         raise NotImplementedError("pinned file publication requires nofollow dir_fd and hard links")
     if type(parent_fd) is not int or not stat.S_ISDIR(os.fstat(parent_fd).st_mode):
         raise ValueError("publication requires an open parent directory")
     staging = ".chem-publish-" + secrets.token_hex(16) + ".tmp"
+    if staging == name:
+        raise ValueError("staging and final publication names must differ")
     descriptor = os.open(
         staging,
         os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
@@ -129,6 +149,15 @@ def _publish_at(parent_fd: int, name: str, data: bytes) -> int:
             current = os.fstat(handle.fileno())
             if _file_identity(before_link) != _file_identity(current):
                 raise ValueError("pinned staging identity changed")
+            if on_staged is not None:
+                if on_staged(staging, _file_identity(current)) is not None:
+                    raise ValueError("staged publication callback must return None")
+                if _file_identity(os.fstat(handle.fileno())) != _file_identity(
+                    current
+                ) or _file_identity(
+                    os.stat(staging, dir_fd=parent_fd, follow_symlinks=False)
+                ) != _file_identity(current):
+                    raise ValueError("pinned staging identity changed during callback")
             os.link(
                 staging, name, src_dir_fd=parent_fd, dst_dir_fd=parent_fd, follow_symlinks=False
             )
