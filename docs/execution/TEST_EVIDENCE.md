@@ -1,5 +1,12 @@
 # Test Evidence
 
+## TEST-1054 / TASK-0452 / 2026-10-30
+
+- 当前稳定源码直接相关回归150 passed、无失败/错误/跳过，XML用时564.275s；新增14（原回执恢复12、完整两状态闭环2）。包含原published collection、collected label update、round preparation全文件、旧七文件两模式和四个路由schema/拒绝选择器。main-py312经tools/run_focused_tests.py显式本机--python、外部--pytest-target、--no-install，排除integration/real_compute；完整命令、log/XML/cache/tmp和合成数据见TASK-0452/final-command.json/final.log/final.xml。包生产源码未改，不宣称全core/真实服务/科学或生产通过。
+- 新工具两日常模式从原七份归档/物化回执恢复完整原来源，禁止手填bundle/run/source/映射/ticket，严格预算与七文件覆盖/pin/hash/错名/混目录、文件/目录inode及内容漂移拒绝；原prepare返回后发生本地或原queue历史漂移仍拒绝。权限过期/撤销、无环境写根以及新源码子进程均仅读，无执行器/新记录/queue变化。完整同一候选的原持久两状态经七文件工具链，独立合成review接标签更新/冻结五行，结构/反应双组列与base来源保留，下一轮输入精确使用新snapshot，未训练或派发。
+- 最近三项复核见baseline-reused.json：HEAD fa56e45与0451清洁收据及六已提交Python摘要匹配，原专项物化73/归档61/字节59均通过；本轮不重复三整组。中间事实：red为预期缺入口失败1；initial-green通过5；negative-green通过8/失败1因路由schema拒绝时result为None的测试断言，修正后bad-request-corrected通过1。组合fixture先缺电化学feature/训练目标、一次错调用ml-train服务、随后方法/参考政策不一致被既有检查拒绝；修正最初fixture后feedback-policy通过1；最终双模式覆盖全部修正和新增观察断言，未修改产品政策绕过失败。
+- 五触及Python静态/格式/内存编译、tools/verify_repo_contracts.py与diff见static.json；精确14文件摘要/提交与worktree/index干净见外部/Users/yangz/Python/validation/chem-development-20261029/TASK-0452/receipt.json。仅源码/合成fixture/假执行器和模型替身/外部临时本地存储；无真实计算训练/runner/SSH/SLURM/服务/远端/安装/同步/全局/hooks/子agent/用户项目数据/根.chem-compute/推送；无资格晋升，整体goal active。
+
 ## TEST-1053 / TASK-0451 / 2026-10-30
 
 - 稳定源码回归共1204 passed、0失败错误跳过：直接工具回归234（XML 715.933s），ops非真实服务包970（XML 25.409s）。后者3个integration项排除，显式ignore真实PostgreSQL/Redis两模块；伪造回执反例产生3条既有Pydantic序列化警告。使用main-py312、tools/run_focused_tests.py显式本机--python、外部--pytest-target、--no-install、-m "not integration and not real_compute"；精确命令分别TASK-0451/final-command.json和ops-final-command.json，log/XML/cache/tmp及合成数据全外置。不宣称全core通过：core生产源码未改，历史缺证据/安装器/真实服务未选。

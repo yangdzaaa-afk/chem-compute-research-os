@@ -1,5 +1,11 @@
 # Capability Registry
 
+## 原物化回执可接电化学标签冻结与下一轮准备 / TASK-0452
+
+- TEST-1054：直接相关150通过、14新增；五触及Python静态/格式/内存编译及仓库契约通过，精确外部清洁提交收据TASK-0452/receipt.json。保持candidate / engineering_validation_only，不晋升，不宣称全core/真实后端/科学或生产可用。
+- 工程边界由0451原七文件物化接能量，延伸为仅读工具直接消费原保存回执、推导完整原来源并可新源码进程恢复。核同目录/原完整collection/历史准入/输入发布和原字节身份，前后重验并拒绝caller-filled运行/产物身份；无需当前lease或环境写根。两个原持久状态由最初电化学base候选来源，经合成执行/归档/物化和显式独立review，实测接已有标签更新/五行冻结/双组验证与下一轮训练准备，只有明确新CSV目录变化，无训练/派发。
+- 本项消除手填run/bundle/mapping断点并提供完整合成组合证据；仍保留project-local收集文件及原external evidence政策，不从pins扩权，不自动科学review/修正。未知写显式对账、真实后端/共享运营/科学生产与原全面审查继续；无跨源原子事务/发行者认证/整库回滚检测，整体goal active。
+
 ## 原归档本地物化及恢复可由日常工具调用 / TASK-0451
 
 - TEST-1053：直接工具/原字节与归档/固定目录和路由234 passed，ops非真实服务包970 passed，共1204/79新增；六文件静态/内存编译及仓库契约通过，精确外部收据TASK-0451/receipt.json。保持candidate / engineering_validation_only，不晋升，不宣称全core或真实后端/科学生产通过。

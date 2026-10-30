@@ -40,6 +40,7 @@ from servers.authorization import AuthorizationTicketRootPolicyError, resolve_pr
 from servers.ml_collected_feedback import tools as collected_feedback_tools
 from servers.ml_data import _check_dataset_paths, _dataset_schema
 from servers.ml_feedback import tools as feedback_tools
+from servers.ml_materialized_state_collection import tools as materialized_state_collection_tools
 from servers.ml_queue_admission import tools as queue_admission_tools
 from servers.ml_queued_candidate_check import tools as queued_candidate_check_tools
 from servers.ml_round_evaluation import tools as round_evaluation_tools
@@ -80,6 +81,7 @@ def tools() -> list[ToolSpec]:
         *state_artifact_read_tools(),
         *state_artifact_archive_tools(),
         *state_artifact_materialization_tools(),
+        *materialized_state_collection_tools(),
         *state_recovery_tools(),
         *state_submission_tools(),
         ToolSpec(

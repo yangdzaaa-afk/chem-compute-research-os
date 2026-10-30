@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0452 原物化回执接入已发布状态能量准备
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0452 | 原completed/runtime/首次collection与七份固定物化回执仅读恢复，推导原完整产物/运行/文件映射并复用已发布状态能量准备，拒绝调用者重填身份及混用/漂移；接已有标签/冻结/下一轮链验证 | codex | completed | L2_capability_slice | readiness/TASK-0452.md；ARCHITECTURE_MAP/03/04/07/08/11/12/14/15/23、core规则、ADR-0007/0018，0449-0451证据和现prepare_published_state_collection/collected_label_update/round_preparation。最近三项已提交源码摘要和专项XML核对；缺入口RED、两日常模式/七回执/范围预算/错绑/来源或目录文件漂移/新进程仅读；复用已有标签更新/冻结/下一轮合成接续，聚焦直接回归和静态/契约。独立只读来源组合公共合同，不混外部结果读取范围扩张或科学review/真实执行；无子agent/安装/同步，外部证据，本地提交干净不推送；TEST-1054：稳定源码直接相关150通过、14新增，五文件静态/内存编译及仓库契约通过；同一原候选两状态经物化回执恢复接标签五行冻结和下一轮准备，双组列与来源保持；原RED/夹具失败保留，精确14文件本地提交清洁收据外置，不晋升/不推送，整体goal active |
+
 ## TASK-0451 原归档本地物化接入日常项目工具
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

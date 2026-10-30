@@ -1,5 +1,13 @@
 # OSS Reuse Ledger
 
+## OSS-0452 / TASK-0452 / 2026-10-30
+
+- TEST-1054验收：直接相关150通过、14新增，五文件静态/编译及仓库契约通过；原持久两状态与七文件工具链确实接已有标签冻结/下一轮准备，无新依赖或许可影响。
+
+- 检索`prepare_published_state_collection materialization_receipt original collection source`、`_load _checkpoint _receipt read_materialized_artifact`及`Pydantic JSON Schema receipt reconstruction provenance`，选择原完成状态恢复/归档和物化历史reader/已发布输入准备与现标签更新/冻结/下一轮组合，不另建解析器、存储、来源或权限系统。
+- 官方本机json/hashlib/pathlib源摘要及现Pydantic/jsonschema/MCP版本、许可和官方链接见外部TASK-0452/reuse-sources.json；PSF/MIT，复用已装API，无新联网检索/依赖/锁/vendor/NOTICE或legacy。ASE/pymatgen已有域解析继续复用，无新增科学语义；AiiDA/DVC/MLflow另加来源/存储框架不能恢复本项目原journal/collection/物化回执，直接路径/手填bundle会绕开原可信回执检查。
+- 独立只读来源组合公共合同，现project-local收集文件范围不扩张，显式能量/参考态/修正不自动review；合成工程验收不能作科学或生产晋升。
+
 ## OSS-0451 / TASK-0451 / 2026-10-30
 
 - 检索`materialize_archived_artifact read_materialized_artifact PinnedOutputDirectory publish_new_bytes`、`current project lease exact local materialize operation projection`与`Python shutil copyfile os.replace pathlib exclusive publication`；选择现物化/归档/固定目录发布和原issuer/current-parent校验及工具记录组合。共用当前local操作投影，避免复制归档权限实现；物化可选同步revalidate回调在发布前后执行，不另造发布/权限系统。

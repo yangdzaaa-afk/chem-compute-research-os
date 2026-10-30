@@ -1,5 +1,12 @@
 # Task Log
 
+## TASK-0452 / 原物化回执接入已发布状态能量准备 / 2026-10-30
+
+- 新日常仅读入口从原completed/inspection/runtime/首次collection和七份明确archive/materialization pins恢复原能量来源，推导原完整bundle、run/state/structure/method/atom及文件映射，复用原published输入绑定，返回前重验原来源和同目录本地身份；调用者只明确能量种类、参考态和修正，不自动review或另填运行/产物身份。
+- 两状态均走原持久候选队列、合成执行器、原清单/字节归档/物化；最初即冻结电化学base并保留预测/评估来源，经显式独立合成review接已有标签准备/物化、五行冻结及下一轮训练准备，双组列保留。只允许预定新labels目录变化，无额外执行器/queue变更。新进程无当前权限或环境写根仅读恢复，篡改、混回执、不同目录、预算、来源与文件身份漂移拒绝。
+- TEST-1054：稳定源码直接相关150 passed、14新增；五文件Ruff/格式/内存编译及仓库契约通过；最近0449-0451按已提交六Python摘要和193专项已通过XML复核，原七文件两模式本轮重验。不重跑全core/相邻引擎/真实服务。原RED及测试断言/电化学fixture特征、目标、服务路由和方法参考政策失败保留；均修正测试设置，未放松产品门。
+- OSS-0452复用原组件与已装PSF/MIT依赖，无新依赖/vendor/legacy/科学默认；08/接口/能力边界同步，精确14文件本地提交及清洁收据外置TASK-0452/receipt.json，不推送。candidate/engineering_validation_only不晋升；结果文件维持project-local且原external evidence范围，非跨源事务/issuer认证/整库回滚保护。未知写显式对账、真实后端/共享运营与科学生产及原全面审查仍开放，整体goal active。无真实计算/训练/runner/SSH/SLURM/服务/远端/安装/MCP同步/全局/hooks/子agent/用户数据/根.chem-compute。临时和验证外置；误写的四个自有Ruff缓存已保留迁出，原缓存不动，见hygiene.json；复用现task-closeout脚本。
+
 ## TASK-0451 / 原归档本地物化接入日常项目工具 / 2026-10-30
 
 - 把原完整归档接日常单文件无覆盖落盘和仅读恢复；复用原completed/输入发布/首次collection恢复、project issuer、ops物化/历史reader、固定目录发布器及记录，独立当前local/materialize/vasp/原filename与固定profile权限，不借collect/archive权限。原本地权限投影提取共用helper，归档行为保持；原物化增加必要同步guard，在固定目录句柄内发布前后核原来源/归档pin/当前parent和票据，默认调用与v1持久schema不变。

@@ -49,6 +49,34 @@ acceptance does not qualify a live service or scientific result.
 
 ## ArtifactStore v1 design
 
+### Saved materializations to collected energy source / TASK-0452
+
+The read-only daily tool `ml_train_prepare_materialized_state_collection`
+consumes the original fixed-state inspection request, pinned runtime and first
+complete collection, task identity, and exactly seven archive/materialization
+record pairs keyed by original filename. Each pair requires explicit paths and
+SHA-256 pins. Record paths must be admitted to the original project-scoped
+external evidence root before opening runtime readers. Pins never grant scope.
+
+The caller supplies an explicit integer total payload budget (0..256 MiB;
+each original file <=128 MiB), energy kind, reference states, and optional
+correction terms. The tool derives the run, state, structure, method, atom count,
+complete original artifact bundle and file maps from saved original history.
+It rejects missing/extra files, mixed collections, changed pins or local file
+identities, and materializations from different output directories. It reuses
+published-state preparation to bind the original fixed inputs, then rechecks
+original history, archives and local files before returning a pinned replay.
+
+Collected files retain the existing project-local read policy and must also
+remain inside the original external evidence scope. Optional `artifact_read_root`
+only preserves historical model/prediction scope; it does not authorize collected
+file reads elsewhere. Current leases or an environment write root are unnecessary
+for historical reads. This tool issues no ticket, performs no transport or write,
+changes no queue, creates no scientific review and performs no training. Explicit
+independent reviews remain necessary for energy/label binding. Hashes and repeated
+observations do not authenticate issuers, detect whole-store rollback or provide
+a transaction across history, files and later label operations.
+
 ### Current-source publication guard / TASK-0451
 
 `materialize_archived_artifact` accepts an optional synchronous `revalidate`

@@ -1,5 +1,13 @@
 # Interface Registry
 
+## 原物化回执接能量来源准备 / TASK-0452
+
+- 新日常仅读源码工具`ml_train_prepare_materialized_state_collection`，响应版本`chem.compute.ml.materialized-state-collection.v1`，仅assist/reproducible；标只读、幂等、无外部世界访问。复用原completed/inspection/runtime/首次完整collection、归档/物化历史reader及原published_state_collection，不新增存储/队列/reader基础设施或依赖。
+- 请求沿原inspection、runtime/expected_runtime_sha256、expected_collection_sha256和task_id；materializations恰为原七filename，每份必须checkpoint_path/checkpoint_sha256/receipt_path/receipt_sha256，全部记录路径在打开runtime前准入原project-scoped外部evidence。max_total_bytes为严格整数0..256MiB、原每文件不超过128MiB；energy_selection明确energy_kind/reference_state_refs及可选correction_terms，可选expected_recovery_sha256。拒绝调用者替代run/bundle/source/文件映射/ticket，不从receipt pin扩权。
+- 推导原task/run/state/structure/method/atom count、原完整bundle与输出/输入映射、原collection/accepted-entry摘要证据，核七份同目录和原artifact完整一致；原已发布输入prepare及返回前原来源/回执/归档/本地身份重验。结果含完整source/source_sha256、独立review所需上下文/证据、七份receipt ID/pins、原collection SHA、recovery_sha256及完整replay_request；不自动review、修正推断、写记录/文件/对象、发行ticket、transport、queue变更或training。
+- 结果文件仍须原project-local政策并位于原external evidence范围，可选artifact_read_root仅承接历史model/prediction范围；仅读无需当前lease或环境写根。新工具与v1原持久回执兼容，未知schema旧消费者须更新工具列表；无科学默认/必选core端口变化。调用者保管可信pins，非issuer认证/整库回滚检测或跨源事务；只作工程候选，不晋升。
+
+
 ## 原归档本地物化与仅读恢复的日常工具 / TASK-0451
 
 - 新增源码工具`ml_train_materialize_vasp_state_artifact`与`ml_train_inspect_vasp_state_materialization`，操作响应版本`chem.compute.ml.state-artifact-materialization-operation.v1`，外层回执版本`chem.compute.ml.state-artifact-materialization-receipt.v1`；仅assist/reproducible。复用原完整归档、原completed/输入发布/runtime/首次collection恢复、原issuer、固定目录发布器及工具记录，不新增基础设施、依赖、科学默认或必选core端口。

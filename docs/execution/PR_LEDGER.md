@@ -1,5 +1,11 @@
 # PR Ledger
 
+## INIT-0543 / TASK-0452 / 2026-10-30
+
+| Scope | Validation | Reuse / compatibility | Remaining boundary |
+|---|---|---|---|
+| 原七份固定物化回执仅读推导完整原能量来源，拒绝身份重填与混用/漂移；同一原候选两状态接标签冻结及下一轮准备 | TEST-1054：150通过、14新增，五文件静态/编译及契约，原三专项摘要/XML复核，外部精确提交清洁收据；中间夹具失败保留 | OSS-0452复用原来源/归档/物化/输入绑定/标签与下一轮，新增只读工具合同，原v1持久schema保持，无新依赖/legacy/科学默认 | candidate/engineering_validation_only不晋升；原project-local/evidence范围，无跨源事务或issuer认证；未知写对账、真实后端/科学生产和原全面审查继续，无真实执行/安装/同步/推送 |
+
 ## INIT-0542 / TASK-0451 / 2026-10-30
 
 | Scope | Validation | Reuse / compatibility | Remaining boundary |

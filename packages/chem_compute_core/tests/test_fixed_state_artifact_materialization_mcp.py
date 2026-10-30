@@ -616,8 +616,7 @@ print(json.dumps(result))
     assert files(c) == snapshot
 
 
-@pytest.mark.parametrize("preparation_case", ["assist", "reproducible"], indirect=True)
-def test_seven_source_tool_materializations_feed_original_energy_binding(reconciliation_case):
+def _materialized_energy_case(reconciliation_case):
     import base64
     from types import SimpleNamespace
 
@@ -625,10 +624,6 @@ def test_seven_source_tool_materializations_feed_original_energy_binding(reconci
     from chem_compute_ops.ssh_slurm_runner import RemoteCommandResult
     from test_collected_input_binding_mcp import HELPERS
     from test_fixed_state_reconciliation_mcp import _invoke as reconcile
-    from test_ml_state_collection_mcp import _review
-    from test_vasp_electrochemistry_mcp import _call as energy_call
-
-    from chem_compute_vasp import modeling
 
     c = reconciliation_case
     base = c["base"]
@@ -636,7 +631,6 @@ def test_seven_source_tool_materializations_feed_original_energy_binding(reconci
     project = Path(config.project_root)
     workdir = Path(config.publication_binding_path).parent
     payload = base["spec"].task_payload
-    prepared = payload["prepared_input"]["render_receipt"]["request"]
     synthetic = HELPERS["HELPERS"]["_request"](project, state=payload["state_ref"])
     for name in ("OUTCAR", "vasprun.xml"):
         (workdir / name).write_bytes((Path(synthetic.output_directory) / name).read_bytes())
@@ -694,7 +688,7 @@ def test_seven_source_tool_materializations_feed_original_energy_binding(reconci
     response("OUTCAR")
     archive_case.__wrapped__(c)
     materialization_case.__wrapped__(c, SimpleNamespace(param="OUTCAR"))
-    pins = []
+    pins = {}
     for name in ["OUTCAR", *(n for n in names if n != "OUTCAR")]:
         if name != "OUTCAR":
             response(name)
@@ -720,10 +714,33 @@ def test_seven_source_tool_materializations_feed_original_energy_binding(reconci
         result = materialize(c)
         assert result["result_status"] == "ok", result
         assert calls(c) == count
-        pins.append(result["result"]["receipt"])
+        pins[name] = {
+            "checkpoint_path": c["archived"]["checkpoint"]["path"],
+            "checkpoint_sha256": c["archived"]["checkpoint"]["sha256"],
+            "receipt_path": result["result"]["receipt"]["path"],
+            "receipt_sha256": result["result"]["receipt"]["sha256"],
+        }
         assert result["result"]["original_artifact"] == c["archived"]["original_artifact"]
     output = c["materialize_payload"]["destination_directory"]
     assert {p.name: p.read_bytes() for p in Path(output).iterdir()} == content
+    c.update(energy_pins=pins, energy_output=output)
+    return c
+
+
+@pytest.mark.parametrize("preparation_case", ["assist", "reproducible"], indirect=True)
+def test_seven_source_tool_materializations_feed_original_energy_binding(reconciliation_case):
+    from test_ml_state_collection_mcp import _review
+    from test_vasp_electrochemistry_mcp import _call as energy_call
+
+    from chem_compute_vasp import modeling
+
+    c = _materialized_energy_case(reconciliation_case)
+    base = c["base"]
+    config = base["config"]
+    project = Path(config.project_root)
+    payload = base["spec"].task_payload
+    prepared = payload["prepared_input"]["render_receipt"]["request"]
+    output = c["energy_output"]
     bundle = c["collection"]["artifact_bundle"]
     ids = {item["uri"].rsplit("/", 1)[-1]: item["artifact_id"] for item in bundle["artifacts"]}
     collection = _call(
