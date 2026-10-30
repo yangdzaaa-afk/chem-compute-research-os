@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+## OSS-0436 / TASK-0436 / 2026-10-30
+
+- 检索ml_train_inspect_vasp_states/_restore_fixed_vasp_state_sources/PublishedVaspStateMaterializer/ProjectLeaseFixedStateAuthorizationResolver/dispatch_ready_tasks/SqliteDurableStateStore/remote_cluster_profile；选择原应用组合、原当前权限/claim/CAS/具体运行与恢复组件，抽取runtime公共字段并扩展共用路径检查，不增加平行执行/授权/存储。
+- 复用外部TASK-0424/reuse-sources.json与official-sqlite3.html的官方Python3.12 sqlite3/PSF证据、已装Pydantic2.13.4/MIT元数据和此前jobflow/AiiDA/Nextflow比较；本轮无新联网检索。通用工作流不能替代原来源承诺/当次许可/未知提交占用；ASE/pymatgen无本项新增科学算法。无新依赖/锁/vendor/第三方代码复制或legacy读取，外部TASK-0436/reuse-sources.json记录选择与官方文件摘要核对。
+- 新37项源码工具/两日常模式/进程恢复/原结果对账与拒绝反例仅为候选工程验收，暂存声明受信任不等于远端事实；真实后端/科学与生产资格仍独立。
+
 ## OSS-0435 / TASK-0435 / 2026-10-30
 
 - 检索词：dispatch_ready_tasks/get_ready_tasks/get_task/get_dispatch_claims/claim_ready_task/LocalOperationAuthorization。选择原campaign筛选与原core queue读取/事务占用/dispatcher/逐操作权限；精确字符串比较和现有就绪集组合，不另建queue wrapper、runner、授权发行器或存储。

@@ -132,6 +132,60 @@ live backend behavior, scientific qualification and production promotion remain
 separate boundaries. A trusted reader and hashes do not authenticate an issuer
 or prevent replacement of a whole historical store.
 
+### Explicit first submission of one fixed VASP state
+
+The source `ml-train` tool `ml_train_submit_vasp_state` first-submits exactly one
+original `READY` state in daily `assist` or `reproducible` mode. Supply the pinned
+inspection/admission fields, selected `task_id`, explicit `runtime` and
+`expected_runtime_sha256`. Runtime has the same three database paths, three
+namespaces, original adapter capacity, original run configuration and explicit
+current project/evidence context shown in the reconciliation example below,
+but uses one `ticket_path` instead of lifecycle `ticket_paths`. It consumes the
+existing project issuer's exact `submit_canonical_vasp_task` ticket; it does not
+issue or renew authority. Raw and validated runtime canonical JSON digests must
+both match the expected digest.
+
+The original complete state group, candidate/data sources, published inputs and
+fixed script are revalidated before opening stores and at each current-authority
+callback. The application transport profile supplies the executable, profile,
+target and remote root. Requests cannot choose a local executable or runner.
+Current project submit authority is checked before any store is opened or
+created. All three SQLite paths and sidecars must be within the explicit
+external evidence scope, with no reparse paths. New files require existing
+parents; existing files require current durable schema and current-revision
+history, checked read-only before the original store initializer. Unrelated or
+incomplete databases are refused rather than migrated or repaired.
+
+The original campaign dispatcher claims only the selected task and reuses the
+original published-state materializer, durable adapter and lower runner. Full
+staged-manifest, remote-binding, source and resource checks occur in that
+materializer before remote submission. Runtime, script and staged declaration
+must be supplied by the trusted application; matching hashes do not establish
+that remote staging actually occurred. This tool does not stage, download or
+probe remote inputs. It retains the original queue spec and source references.
+
+An existing run returns `next_tool="ml_train_reconcile_vasp_state"` without
+opening runtime stores, observing or submitting. An existing claim, non-ready
+state or task with a retry count is blocked for separate inspection/recovery.
+An unknown submission retains its original claim; this entrypoint never
+releases it or resubmits automatically. Repeating a successful request is thus
+a refusal with a continuation hint, not another dispatch.
+
+Responses report store-opening and dispatch attempts and the current selected
+queue record where available. A failure after acceptance or source drift can
+leave a run, durable intent or claim: it must not be interpreted as absence of
+side effects. Source files, authority, SQLite stores and remote execution are
+not one transaction. Observation/collection require the independent current
+permissions and original stores used by the reconciliation tool below; submit
+authority grants no lifecycle operation. Cancellation, logs, unknown-claim
+recovery, staging/transfer, training, label approval and next-round admission
+remain separate operations.
+
+TASK-0436 validates current source with synthetic declarations/authority, fake
+transport and external temporary SQLite, including separate Python processes
+and the original seven-file reconciliation gate. This evidence does not prove
+real staging, backend execution, scientific qualification or production readiness.
+
 ### Explicit reconciliation of one accepted fixed VASP state
 
 The source `ml-train` tool `ml_train_reconcile_vasp_state` continues one original

@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0436 固定状态首次提交的显式工具入口
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0436 | 原来源检查/具体物化/当前项目提交权限与三层持久状态接单任务首次派发工具，精确选择原READY任务，已有run/claim不重提，可接原结果对账 | codex | completed | L2_capability_slice | readiness/TASK-0436.md；复用ARCHITECTURE_MAP/03/04/07/08/14/15/16/17/23、core/campaign/ops规则和ADR-0007/0018；最近0433-0435专项，缺工具RED，源码工具/假executor/外部SQLite首次提交、重复/未知/权限来源路径预算配置漂移、新进程与原查询收集接续；静态/契约。独立首次提交操作边界不混批，不新授暂存/下载/取消/日志/重试，无真实执行/远端/安装/子agent，本地提交干净不推送；TEST-1038：最终11份直接专项392 passed/0失败错误跳过（XML 359.588s），37新增；4文件静态/格式/内存编译与仓库契约通过，外部精确12文件提交清洁收据，仅工程候选不晋升 |
+
 ## TASK-0435 原队列精确选择单任务派发
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

@@ -40,7 +40,7 @@ from servers.ml_state_inspection import ml_train_inspect_vasp_states
 from servers.ml_state_lifecycle import ProjectLeaseFixedStateLifecycleAuthorizationResolver
 
 
-class FixedStateReconciliationRuntime(BaseModel):
+class FixedStateRuntime(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     runner_database_path: str = Field(min_length=1)
@@ -52,6 +52,9 @@ class FixedStateReconciliationRuntime(BaseModel):
     max_concurrent: int = Field(ge=1, le=10_000, strict=True)
     configuration: PublishedVaspStateRunConfiguration
     authorization_context: dict[str, str]
+
+
+class FixedStateReconciliationRuntime(FixedStateRuntime):
     ticket_paths: dict[str, str]
 
 
@@ -99,13 +102,15 @@ def tools():
     ]
 
 
-def _transport_profile():
+def _transport_profile(*, include_manifest=True):
     from chem_mcp_server import remote_cluster_profile
 
     current = remote_cluster_profile()
     if current.get("status") != "ok":
         raise ValueError("current application transport profile unavailable")
     profile = SshSlurmTransportProfile.model_validate(current["runner_transport_profile"])
+    if not include_manifest:
+        return profile
     # This route also needs the fixed manifest program. Its full literal argv
     # remains checked by independent current run.collect authority in the runner.
     return profile.model_copy(
@@ -117,14 +122,14 @@ def _runner(profile, store, namespace):
     return SshSlurmRunner(transport_profile=profile, state_store=store, state_namespace=namespace)
 
 
-def _state_path(root: Path, value: str):
+def _state_path(root: Path, value: str, *, allow_create=False):
     path = Path(value)
     if (
         not path.is_absolute()
         or ".." in path.parts
         or not path.is_relative_to(root)
         or path.suffix not in {".sqlite", ".sqlite3", ".db"}
-        or not path.is_file()
+        or not (path.is_file() or (allow_create and not path.exists() and path.parent.is_dir()))
     ):
         raise ValueError("existing state database outside explicit evidence scope")
     for suffix in ("", "-journal", "-wal", "-shm"):
@@ -140,8 +145,9 @@ def _require_current_store(path):
     """Reject unrelated/old SQLite files before the original store initializer."""
     try:
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as connection:
-            connection.execute("select * from durable_state_records limit 0")
-            connection.execute("select * from durable_state_record_history limit 0")
+            columns = "scope,entity_id,schema_ref,revision,payload_json,payload_sha256,recorded_at"
+            connection.execute("select " + columns + " from durable_state_records limit 0")
+            connection.execute("select " + columns + " from durable_state_record_history limit 0")
             missing = connection.execute(
                 "select 1 from durable_state_records r left join durable_state_record_history h "
                 "on r.scope=h.scope and r.entity_id=h.entity_id and r.revision=h.revision "

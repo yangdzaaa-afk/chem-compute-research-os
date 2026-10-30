@@ -1,5 +1,12 @@
 # Test Evidence
 
+## TEST-1038 / TASK-0436 / 2026-10-30
+
+- 最终11份直接专项392 passed/0失败错误跳过（XML 359.588s），37新增；4文件静态/格式/内存编译与仓库契约通过。外部acceptance-final-command.json记录11份选择器及显式环境，static.json记录实际检查，精确12文件源码/暂存/提交摘要和工作区/暂存区清洁核对见/Users/yangz/Python/validation/chem-development-20261029/TASK-0436/receipt.json。所有缓存/tmp/日志/XML/合成SQLite均外置。
+- 主环境/Users/yangz/Python/environments/main-py312/bin/python经原tools/run_focused_tests.py，显式--python、--pytest-target /Users/yangz/Python/validation/pytest-target、--no-install。最近0433-0435 baseline.xml 133 passed；缺工具red.xml 1 failed。green.xml 27 passed/1 failed为fixture漏填记录时间；expanded.xml 35 passed/2 failed为启动时旧fixture及非法裁减profile必需命令；修正测试后corrected.xml 37 passed。最终以acceptance-final.xml为准，不隐去中间结果。
+- 37新增覆盖assist/reproducible首次接受与三层保存、重复不打开库/不重提、原reconcile独立observe/collect权限完成原队列及七文件证据；19类摘要/来源/权限/profile/路径/预算反例，既有无关/缺历史/配置不符库不修补；未知响应保留claim，已有占用/失败/重试不派发，预检来源/路径/权限漂移不建库，操作后来源漂移仍返回已接受队列；应用独占程序配置及两个新源码进程首次/重复。
+- 最终直接回归包含共享runtime/SQLite检查的原reconcile、物化、当前提交和生命周期权限、精确派发、持久适配器、原campaign及路由发现。仅假executor与合成权限/暂存声明，不执行真实runner/SSH/调度/训练/传输/远端写/服务；无安装/MCP同步/全局/hooks/子agent、用户数据变更或推送，不证明真实暂存、科学资格、生产晋升或整体完成。
+
 ## TEST-1037 / TASK-0435 / 2026-10-30
 
 - 最终10份直接专项478 passed/0失败错误跳过（XML 26.555s），42新增；2文件静态/格式/内存编译与仓库契约通过。精确10文件源码/暂存/提交摘要及工作区/暂存区清洁核对见/Users/yangz/Python/validation/chem-development-20261029/TASK-0435/receipt.json。外部acceptance-final-command.json记录10份选择器与显式环境；static.json记录实际检查，日志/XML/cache/tmp/合成SQLite均在外部TASK-0435目录。

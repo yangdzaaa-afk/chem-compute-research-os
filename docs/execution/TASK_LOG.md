@@ -1,5 +1,12 @@
 # Task Log
 
+## TASK-0436 / 固定状态首次提交的显式工具入口 / 2026-10-30
+
+- 新增源码工具ml_train_submit_vasp_state，将原来源检查/当前项目submit解析/具体物化/三层持久运行记录与原精确队列派发组合。只选择原READY、无run/claim且零重试的状态；已接受返回原reconcile工具提示，已有占用或结果未知均不自动重提。原spec不变，无平行队列/runner/授权发行器。
+- 原入队与runtime双摘要、完整组/数据/候选/发布文件及脚本、应用当前profile、当前项目权限先验；外部SQLite及sidecar路径拒绝reparse，新库需已有父目录，既有库先只读核对完整当前列与当前revision历史，不修补。逐操作重验来源/权限与首次资格，原物化核对完整暂存声明和预算后才提交；失败报告尝试和当前队列，操作后漂移不隐藏已接受运行。
+- 最近0433-0435 baseline.xml 133 passed；缺工具red.xml 1 failed。首轮green.xml 27 passed/1 failed为测试记录漏填recorded_at；expanded.xml 35 passed/2 failed包含已启动旧fixture和裁掉必需查询命令的profile fixture，修正后corrected.xml 37 passed，未放宽生产门。最终11份直接专项392 passed/0失败错误跳过（XML 359.588s），37新增；4文件静态/格式/内存编译与仓库契约通过。两日常模式、单次接受/重复、未知保留claim、来源/权限/profile/路径/预算/既有库拒绝、新进程重复和原七文件结果对账均为合成验收；完整命令/日志/XML/cache/tmp/SQLite及精确12文件源码/暂存/提交/清洁核对见/Users/yangz/Python/validation/chem-development-20261029/TASK-0436/receipt.json。
+- OSS-0436复用原端口与既有官方证据，无新依赖/vendor/legacy读取。运行配置及暂存声明来自受信任应用，不证明真实远端暂存；无跨来源/权限/存储/远端原子事务。真实暂存/下载、未知claim显式恢复入口、取消/日志、真实backend/科学/生产资格及全面目标继续，TASK-0373缺失历史不补造。无真实计算/训练/runner/SSH/SLURM/传输/远端写/服务、安装/MCP同步、全局/hooks、子agent或用户数据/根.chem-compute改动；候选工程验收不晋升，整体goal active，本地提交干净不推送。
+
 ## TASK-0435 / 原队列精确选择单任务派发 / 2026-10-30
 
 - 在核实首次派发工具断点时发现原dispatch_ready_tasks仅campaign/engine过滤，无法明确指定非队首状态。为原方法增加可选精确task_id：原就绪集先取出后与范围求交，再应用limit；不匹配不回退到其他任务。选中占用直接按ID只读查找，不受其他占用截断，不释放或自动恢复。保留原claim/当前权限/完整来源/接受结果与未知提交保护，无平行队列或执行器。

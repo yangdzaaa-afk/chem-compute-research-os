@@ -49,6 +49,7 @@ from servers.ml_state_collection import tools as state_collection_tools
 from servers.ml_state_inspection import tools as state_inspection_tools
 from servers.ml_state_publication import tools as state_publication_tools
 from servers.ml_state_reconciliation import tools as state_reconciliation_tools
+from servers.ml_state_submission import tools as state_submission_tools
 from servers.ml_training_manifest import tools as training_manifest_tools
 from servers.ml_training_publication import tools as training_publication_tools
 from servers.ml_vasp_preparation import tools as vasp_preparation_tools
@@ -72,6 +73,7 @@ def tools() -> list[ToolSpec]:
         *queued_candidate_check_tools(),
         *state_publication_tools(),
         *state_reconciliation_tools(),
+        *state_submission_tools(),
         ToolSpec(
             name="ml_train_import_candidate_predictions",
             description=(
