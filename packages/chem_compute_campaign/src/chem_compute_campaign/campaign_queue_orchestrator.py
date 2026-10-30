@@ -452,6 +452,7 @@ class CampaignQueueOrchestrator:
         campaign_id: str | None = None,
         engine_family: str | None = None,
         limit: int = 10,
+        task_id: str | None = None,
     ) -> tuple[RunnerDispatchReceipt | RunnerDispatchFailure, ...]:
         """Dispatch ready tasks from queue to runners.
 
@@ -459,29 +460,50 @@ class CampaignQueueOrchestrator:
             campaign_id: Optional filter by campaign
             engine_family: Optional filter by engine family
             limit: Maximum tasks to dispatch
+            task_id: Optional exact task identity, intersected with both filters
 
         Returns:
             Tuple of dispatch receipts or failures
         """
-        # The existing queue port cannot filter by campaign. Read the current
+        if task_id is not None and (not isinstance(task_id, str) or not task_id.strip()):
+            raise ValueError("dispatch_task_id_must_be_a_nonempty_string")
+        # The existing queue port cannot filter by campaign/task. Read the current
         # ready set before applying the campaign filter, or unrelated tasks at
         # the head of the queue can indefinitely starve the requested campaign.
         fetch_limit = limit
-        if campaign_id is not None:
+        if campaign_id is not None or task_id is not None:
             fetch_limit = max(limit, self._queue.get_metrics().ready_count)
         ready_tasks = self._queue.get_ready_tasks(
             engine_family=engine_family,
             limit=fetch_limit,
         )
 
-        # Filter by campaign if specified
+        # Apply all explicit scopes before the dispatch limit. An exact request
+        # must never fall back to a higher-priority or older unrelated task.
         if campaign_id is not None:
-            ready_tasks = tuple(t for t in ready_tasks if t.spec.campaign_id == campaign_id)[:limit]
+            ready_tasks = tuple(t for t in ready_tasks if t.spec.campaign_id == campaign_id)
+        if task_id is not None:
+            ready_tasks = tuple(t for t in ready_tasks if t.spec.task_id == task_id)
+        ready_tasks = ready_tasks[:limit]
 
         # Claimed READY tasks are intentionally hidden from the ordinary ready
         # set. Surface a bounded, actionable conflict for this campaign so a
         # second process can explain why it skipped runner submission.
-        claimed_tasks = self._queue.get_dispatch_claims(limit=fetch_limit)
+        if task_id is None:
+            claimed_tasks = self._queue.get_dispatch_claims(limit=fetch_limit)
+        else:
+            # Do not truncate a lookup of this exact existing claim behind
+            # unrelated claims. It remains read-only; recovery is a separate step.
+            selected = self._queue.get_task(task_id)
+            claimed_tasks = (
+                (selected,)
+                if selected is not None
+                and selected.state == QueueTaskState.READY
+                and selected.dispatch_claim_id is not None
+                and (engine_family is None or selected.spec.engine_family == engine_family)
+                and all(t.spec.task_id != task_id for t in ready_tasks)
+                else ()
+            )
         if campaign_id is not None:
             claimed_tasks = tuple(t for t in claimed_tasks if t.spec.campaign_id == campaign_id)
         if claimed_tasks:

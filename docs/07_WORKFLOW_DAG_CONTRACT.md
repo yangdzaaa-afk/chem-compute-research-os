@@ -70,6 +70,29 @@ operations; unknown submissions never retry. Plain tickets/compute authority
 retain the original same-ID rule. This contract does not issue project leases,
 authenticate an issuer, stage remote inputs or enable an execution endpoint.
 
+## Exact task selection for queue dispatch
+
+`CampaignQueueOrchestrator.dispatch_ready_tasks` accepts an optional exact
+`task_id`. A supplied value must be a nonempty string; it is compared literally,
+without trimming, glob matching or falling back to another ready task. The
+selection intersects any supplied campaign/engine scope before `limit` applies.
+Omitting it preserves the original campaign/engine dispatch behavior.
+
+Selection uses the original queue's ready set, including dependency and current
+authority checks. Claiming, dispatch, acceptance binding and result handling
+retain their original transaction and authorization gates. Missing, unready,
+already dispatched or out-of-scope tasks produce no dispatch; an existing claim
+on the selected task is read by identity and reported as a conflict even if
+unrelated claims exceed the requested limit. No other claim is released or
+recovered. A selection grants no authority and is not an automatic retry or an
+MCP execution endpoint. If the original submission outcome is unknown, its
+claim remains held and subsequent calls do not resubmit it.
+
+TASK-0435 verifies memory/SQLite queues, exact selection, unrelated-task
+preservation, current authority, two competing controllers, lost responses and
+SQLite reconstruction using synthetic tickets and fake runners. These are
+engineering tests, not live backend, scientific or production qualification.
+
 ## Daily project-tool branch failures
 
 Daily autonomous tool plans retain successful-data edges in `depends_on`.

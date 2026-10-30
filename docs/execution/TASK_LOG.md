@@ -1,5 +1,12 @@
 # Task Log
 
+## TASK-0435 / 原队列精确选择单任务派发 / 2026-10-30
+
+- 在核实首次派发工具断点时发现原dispatch_ready_tasks仅campaign/engine过滤，无法明确指定非队首状态。为原方法增加可选精确task_id：原就绪集先取出后与范围求交，再应用limit；不匹配不回退到其他任务。选中占用直接按ID只读查找，不受其他占用截断，不释放或自动恢复。保留原claim/当前权限/完整来源/接受结果与未知提交保护，无平行队列或执行器。
+- 最近0432-0434 baseline.xml 148 passed；red-selector.xml 1 failed复现不支持task_id。初期fixture误用MockEngineRunner不存在的属性，随后focused.xml 30 passed/12 failed因合成预算缺walltime被原runner.dispatch门正确拒绝；仅修fixture并保留日志，生产门不变。focused-corrected.xml 42 passed。最终10份直接专项478 passed/0失败错误跳过（XML 26.555s），42新增；2文件静态/格式/内存编译与仓库契约通过，完整命令/日志/XML/cache/tmp/合成SQLite及精确10文件源码/暂存/提交与清洁核对见/Users/yangz/Python/validation/chem-development-20261029/TASK-0435/receipt.json。
+- 内存/SQLite两实现覆盖低优先级非队首精确派发、campaign/engine范围和limit、其他任务完整记录不变；缺失/依赖未完成/不同范围/字面空格不回退，非法selector先于queue发现拒绝；多占用后仍只报告选中冲突，撤权前后不提交；双控制器只提交一次、已派发重建无重提、响应丢失保留原claim。OSS-0435复用原端口和既有官方证据，无新依赖/vendor/legacy。
+- 本项为首次提交入口的真实上游前置，公共API边界独立提交，不将其称为已暴露首次执行工具或完成整体闭环。仅合成权限与假runner、外部临时SQLite；无真实计算/训练/runner/SSH/SLURM/传输/远端写/服务、安装/MCP同步、全局/hooks、子agent或用户数据/根.chem-compute改动。本地提交干净不推送，候选工程验收不晋升，整体goal active，TASK-0373缺失历史不补造。
+
 ## TASK-0434 / 已接受固定状态的显式结果对账入口 / 2026-10-30
 
 - 原检查工具只读取队列声明，当前内部恢复/权限链未接可调用入口。新增源码工具ml_train_reconcile_vasp_state：钉住原入队请求及runtime摘要，重验整组/候选/数据/发布输入，显式选择原已接受任务和原持久三层命名空间，使用应用当前profile和独立当前observe/collect权限，接原campaign对账及七文件证据门；完成与重复不改spec、不重提。新进程恢复与两日常模式均为合成工程验收。

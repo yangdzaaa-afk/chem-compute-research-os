@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+## OSS-0435 / TASK-0435 / 2026-10-30
+
+- 检索词：dispatch_ready_tasks/get_ready_tasks/get_task/get_dispatch_claims/claim_ready_task/LocalOperationAuthorization。选择原campaign筛选与原core queue读取/事务占用/dispatcher/逐操作权限；精确字符串比较和现有就绪集组合，不另建queue wrapper、runner、授权发行器或存储。
+- 复用外部TASK-0424/reuse-sources.json及official-sqlite3.html官方Python3.12 sqlite3/PSF证据、已装Pydantic2.13.4/MIT元数据和此前jobflow/AiiDA/Nextflow概念比较；本轮未新联网检索。通用工作流不能替代本项目原claim/来源/当次权限；ASE/pymatgen与本项无新增科学算法，未引入。内部端口复用，无新依赖/锁/vendor/第三方代码复制或legacy读取，外部TASK-0435/reuse-sources.json保存依据。
+- 新42项内存/SQLite/并发/未知提交/权限/范围与精确选择验收。精确筛选不授予权限、不增加MCP执行入口或科学默认；全局配额、真实backend及科学/生产资格仍需独立证据。
+
 ## OSS-0434 / TASK-0434 / 2026-10-30
 
 - 检索词：ml_train_inspect_vasp_states/reconcile_active_tasks/RunnerAdapterJournal/RunnerDispatchJournal/ProjectLeaseFixedStateLifecycleAuthorizationResolver/_restore_published_state_inputs/remote_cluster_profile/SqliteDurableStateStore。选择tools/mcp应用组合现有core/campaign/ops端口和来源/权限/七文件证据门，抽取原发布来源校验共用；不新增队列、runner、授权发行器、数据库或科学算法。

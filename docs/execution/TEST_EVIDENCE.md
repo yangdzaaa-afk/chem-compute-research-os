@@ -1,5 +1,12 @@
 # Test Evidence
 
+## TEST-1037 / TASK-0435 / 2026-10-30
+
+- 最终10份直接专项478 passed/0失败错误跳过（XML 26.555s），42新增；2文件静态/格式/内存编译与仓库契约通过。精确10文件源码/暂存/提交摘要及工作区/暂存区清洁核对见/Users/yangz/Python/validation/chem-development-20261029/TASK-0435/receipt.json。外部acceptance-final-command.json记录10份选择器与显式环境；static.json记录实际检查，日志/XML/cache/tmp/合成SQLite均在外部TASK-0435目录。
+- 主环境/Users/yangz/Python/environments/main-py312/bin/python经原tools/run_focused_tests.py，显式--python、--pytest-target /Users/yangz/Python/validation/pytest-target、--no-install。最近0432-0434 baseline.xml 148 passed；red.xml 1 setup error为初fixture属性误用，修正后red-selector.xml 1 failed复现缺task_id。首focused.xml 30 passed/12 failed为合成资源缺walltime导致原门拒绝，补齐测试预算后focused-corrected.xml 42 passed；未放宽生产授权。最终验收以acceptance-final.xml为准。
+- 42新增为memory/SQLite对照：低优先级非队首任务在limit=1下被精确选择，全部其他任务完整记录不变；campaign/engine范围相交，缺失/未就绪/字面空格不回退；空白/非字符串selector在queue发现前拒绝；选中claim在多其他claim后仍只报告自身冲突，其他claim不释放；撤权后不派发、选择读后撤权在事务claim前拒绝；两控制器重叠只提交一次，SQLite重建已派发不重提，响应丢失保留原claim后续只报告冲突。
+- 原campaign/claim恢复/接受对账/物化、core队列/SQLite/授权/提交不确定性和固定状态源码联调均在最终直接回归内。没有真实计算/训练/runner/SSH/SLURM/传输/远端写/服务、依赖安装/MCP注册同步、全局/hooks或子agent；不改用户数据或根.chem-compute。仅工程候选，不证明真实backend、科学/生产资格或整体目标完成。
+
 ## TEST-1036 / TASK-0434 / 2026-10-30
 
 - 最终11份直接专项415 passed/0失败错误跳过（XML 394.063s），38新增；4文件静态/格式/内存编译与仓库契约通过。最终命令见外部acceptance-final-command.json，精确12文件源码/暂存/提交blob及工作区与暂存区清洁核对见/Users/yangz/Python/validation/chem-development-20261029/TASK-0434/receipt.json；外部static.json记录实际静态命令和结果。

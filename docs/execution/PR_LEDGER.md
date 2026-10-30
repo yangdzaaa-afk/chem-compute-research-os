@@ -1,5 +1,13 @@
 # PR Ledger
 
+## INIT-0528 / TASK-0435 / 2026-10-30
+
+| Item | Result |
+|---|---|
+| Change | 原campaign派发增加可选精确task_id，在limit前与campaign/engine范围求交；选中占用按身份查找，不回退、不释放其他占用，原事务/权限/未知保护保持 |
+| Validation | TEST-1037：最终10份直接专项478 passed/0失败错误跳过（XML 26.555s），42新增；2文件静态/格式/内存编译与仓库契约通过；148基线，selector RED保留，42专项通过；外部精确10文件提交与清洁收据 |
+| Boundary | 仅内存/外部SQLite/假runner工程候选，不晋升；是首次派发工具的上游前置，未新增执行入口、真实运行/远端/下载/安装/子agent或推送，整体目标继续 |
+
 ## INIT-0527 / TASK-0434 / 2026-10-30
 
 | Item | Result |

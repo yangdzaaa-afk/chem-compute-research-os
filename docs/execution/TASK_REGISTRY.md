@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0435 原队列精确选择单任务派发
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0435 | 原campaign派发增加可选精确task_id筛选，在limit前选择；未知占用冲突只读呈现，不派发同组其他任务，保持原claim/权限/接受与未知保护 | codex | completed | L2_capability_slice | readiness/TASK-0435.md；复用ARCHITECTURE_MAP/03/04/07/08/14/15/16/23、core/campaign规则和ADR-0007/0018；最近0432-0434专项先验，精准选择RED，内存/仓库外SQLite、优先级/范围/依赖/占用/权限/重启/竞争和原派发回归，聚焦静态/契约；首次工具入口缺此前置，公共调用边界单独提交不混批，无真实运行/远端/安装/子agent，本地提交干净不推送；TEST-1037：最终10份直接专项478 passed/0失败错误跳过（XML 26.555s），42新增；2文件静态/格式/内存编译与仓库契约通过，外部精确10文件提交清洁收据，仅工程候选不晋升 |
+
 ## TASK-0434 已接受固定状态的显式结果对账入口
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |
