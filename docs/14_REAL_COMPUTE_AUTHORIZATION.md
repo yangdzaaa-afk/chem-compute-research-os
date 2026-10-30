@@ -126,10 +126,82 @@ rejected; this is not an atomic transaction across stores or a later operation.
 TASK-0433 validates this route with fake transport, external temporary SQLite,
 both persistence layers restarted, and the original queue completed from a
 synthetic seven-file hash/byte manifest. No files are downloaded by that test.
-Ticket issuance, cancellation, logs, remote staging, MCP execution entry wiring,
+TASK-0434 exposes this observation/collection composition through the explicit
+accepted-state tool below. Ticket issuance, cancellation, logs, remote staging,
 live backend behavior, scientific qualification and production promotion remain
 separate boundaries. A trusted reader and hashes do not authenticate an issuer
 or prevent replacement of a whole historical store.
+
+### Explicit reconciliation of one accepted fixed VASP state
+
+The source `ml-train` tool `ml_train_reconcile_vasp_state` continues one original
+accepted state in daily `assist` or `reproducible` mode. It does not dispatch a
+task or resolve an unknown dispatch claim. Supply the same pinned admission
+request used by `ml_train_inspect_vasp_states`, a selected `task_id`, and an
+explicit `runtime` plus its `expected_runtime_sha256`. Hashes commit to canonical
+JSON using `durable_state_payload_sha256`; the raw runtime and validated runtime
+must have the same digest. The inner admission request omits `project_root`.
+
+The caller constructs the request from existing records, for example:
+
+```python
+runtime = {
+    "runner_database_path": runner_database_path,
+    "adapter_database_path": adapter_database_path,
+    "dispatcher_database_path": dispatcher_database_path,
+    "runner_state_namespace": runner_state_namespace,
+    "adapter_state_namespace": adapter_state_namespace,
+    "dispatcher_state_namespace": dispatcher_state_namespace,
+    "max_concurrent": original_adapter_capacity,
+    "configuration": original_published_vasp_state_run_configuration,
+    "authorization_context": explicit_current_project_and_evidence_context,
+    "ticket_paths": {"run.observe": observe_ticket_path, "run.collect": collect_ticket_path},
+}
+request = {
+    "project_root": project_root,
+    "admission_request": original_admission_without_project_root,
+    "admission_request_sha256": sha(original_admission_without_project_root),
+    "task_id": original_task_id,
+    "runtime": runtime,
+    "expected_runtime_sha256": sha(runtime),
+}
+```
+
+All three SQLite files must already exist beneath the explicit project's
+external evidence scope; paths and SQLite sidecars reject symlinks/reparse
+points. The tool checks the current durable-store schema and current revision
+history read-only before constructing the original stores. It refuses unrelated
+databases and missing history instead of creating or migrating them. Explicit
+namespaces and adapter capacity must restore the original accepted context.
+The current application `remote_cluster_profile()` supplies the transport
+profile and local SSH executable; requests cannot select a program. Its profile,
+target and remote root must match the saved binding. This route derives a
+profile allowing the fixed `python3` manifest program while retaining the
+runner's exact current-authority command check.
+
+Before continuation, every lifecycle authorization callback, and successful
+return, the tool revalidates the complete original state group, candidate/data
+sources, published input binding, pinned input bytes and submission script.
+It checks the selected queue run against the saved adapter, dispatcher and
+lower runner records, then uses the original campaign reconciliation and
+seven-file collection gate. Each actual observation/collection uses the
+independent current project authority described above. Terminal replay
+revalidates saved context without another runner observation or collection.
+
+The tool returns queue progress and whether local store opening or lifecycle
+work was attempted. A failure can follow a successful remote observation or
+local queue update; `side_effects_executed` is unknown after store opening,
+rather than claiming no effects. Source files, authorization, SQLite stores and
+remote reads are not one transaction. A failed continuation may be retried
+against the same accepted run after its blocker is resolved; it never submits
+a replacement. No cancellation, log retrieval, staging, byte download, training,
+label approval or next-round admission is performed by this entrypoint.
+
+TASK-0434 validates only current-source routing, synthetic authorization/input
+fixtures, fake transport and external temporary SQLite, including a new Python
+process. A seven-file hash/byte manifest is not downloaded output or scientific
+qualification. Live backend qualification and production promotion require
+separate evidence.
 
 ## Required gates before product execution
 

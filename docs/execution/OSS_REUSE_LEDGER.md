@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+## OSS-0434 / TASK-0434 / 2026-10-30
+
+- 检索词：ml_train_inspect_vasp_states/reconcile_active_tasks/RunnerAdapterJournal/RunnerDispatchJournal/ProjectLeaseFixedStateLifecycleAuthorizationResolver/_restore_published_state_inputs/remote_cluster_profile/SqliteDurableStateStore。选择tools/mcp应用组合现有core/campaign/ops端口和来源/权限/七文件证据门，抽取原发布来源校验共用；不新增队列、runner、授权发行器、数据库或科学算法。
+- 复用外部TASK-0424/reuse-sources.json与official-sqlite3.html的Python3.12官方sqlite3文档/PSF及已装Pydantic2.13.4/MIT元数据；本轮无新联网检索。既有jobflow/AiiDA/Nextflow比较不能替代本项目原接受记录和逐操作权限；ASE/pymatgen没有本项新增科学算法，未引入。标准库SQLite只读连接检查既有schema/历史，contextlib.closing明确关闭新检查连接。
+- 复用模式为当前内部接口组合和现有依赖；无新依赖/锁/vendor/NOTICE或legacy读取、第三方代码复制。外部TASK-0434/reuse-sources.json记录所选官方证据摘要。新38项源码工具/重启/权限/来源/数据库无修补验收，仍仅工程候选；持久数据与文件摘要不认证发行者或防整库回滚，真实backend/科学/生产资格需独立证据。
+
 ## OSS-0433 / TASK-0433 / 2026-10-30
 
 - 检索当前issue_project_operation_ticket/resolve_bound_ticket/validate_project_lease_scope、AdapterRunEntry/lifecycle_authorization_resolver、artifact_manifest_command/CollectionPackage、原squeue/sacct命令和QueueTaskAuthorizationBinding。选择原项目发行器/根路径撤销门/core投影/适配器原持久reader与逐操作callback/底层命令门；共用原查询命令、完整收集计划和当前父授权读取校验，不另建发行器或存储。

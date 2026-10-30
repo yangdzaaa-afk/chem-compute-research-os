@@ -154,6 +154,35 @@ def _observe_claim(context, request):
     return task
 
 
+def _restore_fixed_vasp_state_sources(config, task_id, mode):
+    """Recheck the original publication and pinned script without claiming a task."""
+    context = _restore_published_state_inputs(
+        config.model_dump(
+            mode="json",
+            include={
+                "project_root",
+                "publication_binding_path",
+                "publication_binding_sha256",
+                "artifact_read_root",
+            },
+        ),
+        task_id,
+    )
+    files = _verify_published_state_inputs(context, mode)
+    script = _project_path(context.project, config.submission_script_path)
+    if (
+        script.parent != context.workdir
+        or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\.sh", script.name)
+        or not script.is_file()
+        or script.stat().st_size > _MAX_SCRIPT_BYTES
+    ):
+        raise ValueError("submission script must be a bounded pinned publication child")
+    script_size = script.stat().st_size
+    _verify_file(context.project, script, config.submission_script_sha256, script_size)
+    files[script.name] = (config.submission_script_sha256, script_size)
+    return context, files, script, script_size
+
+
 class PublishedVaspStateMaterializer:
     """Bind current explicit runtime configuration to an unchanged queued source.
 
@@ -203,31 +232,10 @@ class PublishedVaspStateMaterializer:
             return self._build(request, config, mode, digest)
 
     def _build(self, request, config, mode, digest):
-        context = _restore_published_state_inputs(
-            config.model_dump(
-                mode="json",
-                include={
-                    "project_root",
-                    "publication_binding_path",
-                    "publication_binding_sha256",
-                    "artifact_read_root",
-                },
-            ),
-            request.task_id,
+        context, files, script, script_size = _restore_fixed_vasp_state_sources(
+            config, request.task_id, mode
         )
         _observe_claim(context, request)
-        files = _verify_published_state_inputs(context, mode)
-        script = _project_path(context.project, config.submission_script_path)
-        if (
-            script.parent != context.workdir
-            or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\.sh", script.name)
-            or not script.is_file()
-            or script.stat().st_size > _MAX_SCRIPT_BYTES
-        ):
-            raise ValueError("submission script must be a bounded pinned publication child")
-        script_size = script.stat().st_size
-        _verify_file(context.project, script, config.submission_script_sha256, script_size)
-        files[script.name] = (config.submission_script_sha256, script_size)
         binding, manifest = config.remote_execution_binding, config.staged_manifest
         if (
             binding.runner_profile_ref != request.runner_profile_ref

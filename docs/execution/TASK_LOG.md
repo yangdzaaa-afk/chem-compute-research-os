@@ -1,5 +1,12 @@
 # Task Log
 
+## TASK-0434 / 已接受固定状态的显式结果对账入口 / 2026-10-30
+
+- 原检查工具只读取队列声明，当前内部恢复/权限链未接可调用入口。新增源码工具ml_train_reconcile_vasp_state：钉住原入队请求及runtime摘要，重验整组/候选/数据/发布输入，显式选择原已接受任务和原持久三层命名空间，使用应用当前profile和独立当前observe/collect权限，接原campaign对账及七文件证据门；完成与重复不改spec、不重提。新进程恢复与两日常模式均为合成工程验收。
+- 发布绑定篡改用例曾失败（expanded.xml 30 passed/1 failed）；抽取原物化器发布来源校验供两入口共用，首次、每次授权前及成功返回前重验发布绑定、固定输入和有界脚本。查询后来源漂移拒绝收集；数据库及sidecar路径拒绝reparse，原store构造前只读拒绝无关schema、缺历史表或缺当前revision，不隐式初始化/修补。请求不能指定SSH程序，当前应用profile匹配原目标/远端根；固定manifest程序仍受原精确当前授权约束。
+- 最近0431-0433专项baseline.xml 163 passed；缺工具red.xml 1 failed，first.xml 3 passed；发布校验修复后hardened.xml 99 passed；最新新增模块latest.xml 38 passed。最终11份直接专项415 passed/0失败错误跳过（XML 394.063s），38新增；4文件静态/格式/内存编译与仓库契约通过。完整命令和外部日志/XML/缓存/tmp/合成SQLite及精确12文件源码/暂存/提交、清洁核对见/Users/yangz/Python/validation/chem-development-20261029/TASK-0434/receipt.json。
+- 复用选择见OSS-0434，无新依赖/vendor/legacy或联网检索。该工具非跨文件/存储/远端事务，失败可能已观察或更新队列，返回操作尝试与进展，不虚称无副作用。它只收hash/byte清单，无下载/解析批准/标签更新/下一轮入队，不授首次提交、未知claim恢复、取消或日志。真实暂存/下载、后端、科学/生产资格与全面审查继续；TASK-0373缺失历史不补造，整体goal active。无真实计算/训练/runner/SSH/SLURM/远端写/服务、安装/MCP同步、全局/hooks、子agent或用户数据/根.chem-compute改动，本地提交干净不推送。
+
 ## TASK-0433 / 当前项目授权接固定状态查询与收集 / 2026-10-30
 
 - 已接受固定状态可通过受信任应用的原持久上下文reader，将现有项目lease派生的独立当前observe/collect票据接原适配器callback与持久底层运行器。重验完整原spec/dispatch/接受handle/远端绑定及收集计划，精确查询命令、七文件与字节预算、当前父授权/项目/路径/profile/产物范围；保留历史submit授权引用，不借旧授权续权，只投影当次单操作。

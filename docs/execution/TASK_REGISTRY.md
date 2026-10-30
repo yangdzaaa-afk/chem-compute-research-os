@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0434 已接受固定状态的显式结果对账入口
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0434 | 源码工具入口复用原检查/持久上下层/当前查询收集权限和campaign对账，显式选择原已接受固定状态，更新原队列；不派发或补造未知运行 | codex | completed | L2_capability_slice | readiness/TASK-0434.md；04/07/08/14/15/16/17/23、core/campaign/ops规则及ADR-0007/0018，复用已读；最近0431-0433专项，源工具假executor/仓库外SQLite恢复查询收集与原queue完成、重复/无权/路径来源配置漂移/部分失败；当前运行profile由应用提供，不从请求执行任意本机程序；聚焦静态/契约。独立工具操作边界不混批，无真实执行/远端/安装/子agent，本地提交干净不推送；TEST-1036：最终11份直接专项415 passed/0失败错误跳过（XML 394.063s），38新增；4文件静态/格式/内存编译与仓库契约通过，外部精确12文件/提交清洁收据，仅工程候选不晋升 |
+
 ## TASK-0433 当前项目授权接固定状态查询与收集
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

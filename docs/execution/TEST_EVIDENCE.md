@@ -1,5 +1,13 @@
 # Test Evidence
 
+## TEST-1036 / TASK-0434 / 2026-10-30
+
+- 最终11份直接专项415 passed/0失败错误跳过（XML 394.063s），38新增；4文件静态/格式/内存编译与仓库契约通过。最终命令见外部acceptance-final-command.json，精确12文件源码/暂存/提交blob及工作区与暂存区清洁核对见/Users/yangz/Python/validation/chem-development-20261029/TASK-0434/receipt.json；外部static.json记录实际静态命令和结果。
+- 主环境/Users/yangz/Python/environments/main-py312/bin/python经原tools/run_focused_tests.py，显式--python、--pytest-target /Users/yangz/Python/validation/pytest-target与--no-install；日志/XML/tmp/pytest缓存及合成SQLite在外部TASK-0434目录。最近0431-0433 baseline.xml 163 passed；red.xml 1 failed为缺工具预期RED，first.xml 3 passed；expanded.xml 30 passed/1 failed发现发布绑定漂移被放行，抽取原发布输入校验共用后hardened.xml 99 passed。最后guard和回归补齐后latest.xml 38 passed，最终acceptance-final.xml为完整验收依据，不把旧源码结果代作最新源码证据。
+- 38新增覆盖两日常模式原已接受三层SQLite恢复、当前observe/collect、完整七文件manifest和原queue完成，原spec保持且重复无新远端调用；新Python源码子进程全程fake executor。运行中下一次继续、manifest失败原队列保持后恢复、不重提；原来源/两摘要/任务/模式/项目/profile/目标/远端根/三namespace/capacity/完整计划/额外可执行程序拒绝，当前两操作撤销/过期/命令/action拒绝；controlled不开store/执行器。
+- 发布绑定初始漂移和查询后漂移均拒绝，后者仅一次squeue、不发manifest、不完成queue；source检查中替换数据库为symlink在打开前拒绝。无关SQLite、缺history表及实际当前revision历史缺失均拒绝并核对原字节不变。默认profile来自应用配置，缺配置拒绝，不因请求选择本机程序。
+- 仅当前源码、合成授权/输入/清单、假执行器和仓库外临时SQLite。没有真实计算/训练/runner/SSH/SLURM/传输/下载/远端写/服务、依赖安装/MCP注册同步、全局设置/hooks、子agent、用户数据或根.chem-compute改动。清单不证明科学结果、真实backend或生产资格；跨存储原子授权和缺失TASK-0373历史仍开放。
+
 ## TEST-1035 / TASK-0433 / 2026-10-30
 
 - 最终13模块547 passed/0失败错误跳过（XML 222.619s），53新增；6文件静态/格式/内存编译与仓库契约通过。最终命令/13份直接专项见外部acceptance-final-command.json；精确14文件源码/暂存/提交、工作区与暂存区清洁收据见/Users/yangz/Python/validation/chem-development-20261029/TASK-0433/receipt.json。
