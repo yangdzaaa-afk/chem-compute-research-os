@@ -1,5 +1,12 @@
 # Test Evidence
 
+## TEST-1039 / TASK-0437 / 2026-10-30
+
+- 最终8份直接专项378 passed/0失败错误跳过（XML 353.333s），43新增；4文件静态/格式/内存编译与仓库契约通过。完整选择器/环境见外部acceptance-hardened-command.json，检查见static.json，精确12文件源码/暂存/提交摘要及工作区/暂存区清洁核对见/Users/yangz/Python/validation/chem-development-20261029/TASK-0437/receipt.json；日志/XML/cache/tmp/合成SQLite均外置。
+- 主环境/Users/yangz/Python/environments/main-py312/bin/python经原tools/run_focused_tests.py，显式--python、--pytest-target /Users/yangz/Python/validation/pytest-target、--no-install。最近0434-0436 baseline.xml 117 passed；缺工具red.xml 1 failed，初red-profile.xml为缺source_profile_ref夹具失败，修正后red-profile-confirmed.xml 1 failed复现真实传输配置不一致；first.xml 27 passed/1 failed为controlled路由提前拒绝的断言错误，修正后expanded.xml 40 passed、allocation.xml 1 passed；另red-intent-type.xml 1 failed复现普通相等比较漏数字/布尔变化；改为每次接受来源读取均核对原意图规范JSON后，intent-type-corrected.xml及intent-drift.xml各1 passed。旧版acceptance-final.xml为修正前中间证据；最终以acceptance-hardened.xml为准。
+- 43新增覆盖首次/对账派生profile一致，assist/reproducible及dispatcher结果写前/queue绑定前中断、当前独立observe权限在旧submit撤销/过期后仅本地恢复，当前读范围无原计算资源额度也可恢复；新计算物化明确拒绝本地投影；重复无库字节变化、独立新源码进程无远端调用、原reconcile七文件证据门接续。17类配置/摘要/来源/权限/profile/路径拒绝、9类持久接受/claim/收集计划/缺历史拒绝、真实假传输超时保留占用、lost-ack读回、修路由后撤权和绑定后来源漂移均保留真实进展。
+- 最终直接回归包含旧首次提交/已接受结果对账/独立当前提交与生命周期权限、原claim恢复和适配器接受结果修复（含原并发/中断测试）及路由发现。不执行真实后端、训练、计算、SSH/SLURM、下载/传输/远端写/服务，无安装/MCP同步/全局/hooks/子agent、用户数据修改或推送；不证明真实暂存、科学/生产资格或整体目标完成。
+
 ## TEST-1038 / TASK-0436 / 2026-10-30
 
 - 最终11份直接专项392 passed/0失败错误跳过（XML 359.588s），37新增；4文件静态/格式/内存编译与仓库契约通过。外部acceptance-final-command.json记录11份选择器及显式环境，static.json记录实际检查，精确12文件源码/暂存/提交摘要和工作区/暂存区清洁核对见/Users/yangz/Python/validation/chem-development-20261029/TASK-0436/receipt.json。所有缓存/tmp/日志/XML/合成SQLite均外置。

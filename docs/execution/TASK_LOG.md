@@ -1,5 +1,12 @@
 # Task Log
 
+## TASK-0437 / 已接受固定状态的未决占用恢复入口 / 2026-10-30
+
+- 新增源码工具ml_train_recover_vasp_state：只选原claim，重验完整组/发布字节、既有外部三库/命名空间/容量、lower和adapter完整请求/接受结果、原dispatcher意图与队列来源。独立当前observe权限经原生命周期解析器验证后，仅投影本地queue.dispatch/runner.dispatch；空命令，无run.submit，原预算只匹配历史任务不重新分配。原campaign单占用恢复算法修复已有路由并绑定queue；重复只验证，未知/缺接受保持占用，无远端查询或重提。
+- 检查中发现应用原profile不含python3，0436首次冻结原profile而0434对账派生manifest profile，底层严格身份会拒绝接续。red-profile-confirmed.xml 1 failed复现后，统一首次/恢复/对账派生profile，保留原严格身份和独立命令门，不隐式修改旧库。该修复是本项接受状态接续的上游前置。
+- 最近0434-0436 baseline.xml 117 passed；缺工具red.xml 1 failed。首profile反例因fixture漏source_profile_ref失败，补齐后真实不一致RED保留。first.xml 27 passed/1 failed为controlled被路由器提前拒绝、无handler结果的断言错误；仅修fixture断言后expanded.xml 40 passed，allocation.xml 1 passed。另补red-intent-type.xml 1 failed复现dispatcher数字/布尔类型混同，新增入口以规范JSON逐次核对原意图；intent-type-corrected.xml与intent-drift.xml各1 passed，旧版acceptance-final.xml保留，最终以加固版为准。最终8份直接专项378 passed/0失败错误跳过（XML 353.333s），43新增；4文件静态/格式/内存编译与仓库契约通过。两日常模式/两中断点、旧submit撤销或过期、当次权限不续算力、新进程/重复、原七文件结果接续、完整接受/来源/权限/路径反例与部分失败均为合成验收；全部命令/日志/XML/cache/tmp/SQLite及精确12文件源码/暂存/提交与清洁核对见/Users/yangz/Python/validation/chem-development-20261029/TASK-0437/receipt.json。
+- OSS-0437复用原接受/claim/CAS/当前权限和既有官方证据，无新依赖/vendor/legacy读取。本项规范JSON检查只加固新恢复入口，共享dispatcher普通相等比较的其他调用路径仍待单独核实。路由与队列之间非跨存储事务；撤权可留下已修路由和未决queue，来源后漂移可留下已绑定run，响应如实报告。无真实计算/训练/runner/SSH/调度/传输/远端写/服务、安装/MCP同步、全局/hooks、子agent或用户数据/根.chem-compute改动；候选工程验收不晋升，真实暂存/下载、取消/日志、backend/科学/生产资格和全面目标继续，TASK-0373缺失历史不补造，整体goal active，本地提交干净不推送。
+
 ## TASK-0436 / 固定状态首次提交的显式工具入口 / 2026-10-30
 
 - 新增源码工具ml_train_submit_vasp_state，将原来源检查/当前项目submit解析/具体物化/三层持久运行记录与原精确队列派发组合。只选择原READY、无run/claim且零重试的状态；已接受返回原reconcile工具提示，已有占用或结果未知均不自动重提。原spec不变，无平行队列/runner/授权发行器。

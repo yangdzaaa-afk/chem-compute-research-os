@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+## OSS-0437 / TASK-0437 / 2026-10-30
+
+- 检索_recover_dispatch_claim/recover_dispatch/reconcile_dispatch/recover_accepted_submission、RunnerAdapterJournal/RunnerDispatchJournal/_read_submission、ProjectLeaseFixedStateLifecycleAuthorizationResolver/QueueTaskAuthorizationBinding及runtime/profile恢复路径。选择原campaign单claim算法、原core/CAS/接受读取和应用当前权限解析；本地投影只匹配原任务，不增加远端动作或独立发行器/runner/队列。
+- 复用外部TASK-0424/reuse-sources.json和official-sqlite3.html官方Python3.12 sqlite3/PSF证据、已装Pydantic2.13.4/MIT元数据与既有jobflow/AiiDA/Nextflow行为比较，本轮无新联网检索。通用工作流不能替代原接受/当次权限与完整来源，ASE/pymatgen无新增科学算法，legacy未读取；无新依赖/锁/vendor/第三方代码复制，外部TASK-0437/reuse-sources.json核对既有官方资料摘要并记录选择。
+- 复用模式为应用内部端口组合和既有依赖；43新增工程用例不认证发行者或防整库回滚，不证明新鲜scheduler状态、真实暂存、科学资格或生产晋升。
+
 ## OSS-0436 / TASK-0436 / 2026-10-30
 
 - 检索ml_train_inspect_vasp_states/_restore_fixed_vasp_state_sources/PublishedVaspStateMaterializer/ProjectLeaseFixedStateAuthorizationResolver/dispatch_ready_tasks/SqliteDurableStateStore/remote_cluster_profile；选择原应用组合、原当前权限/claim/CAS/具体运行与恢复组件，抽取runtime公共字段并扩展共用路径检查，不增加平行执行/授权/存储。

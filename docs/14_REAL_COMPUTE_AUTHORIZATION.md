@@ -156,6 +156,12 @@ parents; existing files require current durable schema and current-revision
 history, checked read-only before the original store initializer. Unrelated or
 incomplete databases are refused rather than migrated or repaired.
 
+First submission freezes the same derived application transport profile as
+accepted-state continuation, including the fixed manifest program. This does
+not grant collection authority; the exact independent command/action gate
+still applies. Durable profile identity remains strict, with no implicit edits
+to an older saved transport profile.
+
 The original campaign dispatcher claims only the selected task and reuses the
 original published-state materializer, durable adapter and lower runner. Full
 staged-manifest, remote-binding, source and resource checks occur in that
@@ -256,6 +262,58 @@ fixtures, fake transport and external temporary SQLite, including a new Python
 process. A seven-file hash/byte manifest is not downloaded output or scientific
 qualification. Live backend qualification and production promotion require
 separate evidence.
+
+### Local recovery of one already accepted fixed-state claim
+
+The source `ml-train` tool `ml_train_recover_vasp_state` reconnects exactly one
+original unresolved queue claim to saved acceptance. Its inspection/admission
+fields, `task_id`, three existing external database paths, namespaces, original
+adapter capacity, run configuration and runtime digest use the same contracts
+above. Runtime supplies `observe_ticket_path` for an existing exact
+`run.observe` ticket instead of submission or collection tickets. No replacement
+run ID, scheduler job ID, claim or execution program is accepted from the request.
+
+The original complete state group and published bytes are revalidated. The
+current application profile must match the saved lower transport identity.
+Existing database paths and sidecars reject reparse paths and must have current
+schema/history before the original store initializer; missing stores are not
+created or repaired. Complete lower and adapter submit requests and accepted
+results must agree. The original adapter source, remote binding, full collection
+plan and original dispatcher intent must match the unchanged queue spec/claim.
+The original dispatcher request is compared as canonical JSON, excluding only
+its request timestamp (`requested_at`), on each accepted-source read. Boolean and numeric
+values remain distinct even where ordinary language equality conflates them.
+Missing acceptance or conflicting context leaves the claim unresolved.
+
+The existing lifecycle resolver validates independent current project observe
+authority, including exact job commands, current parent, profile, target and
+path. For this local recovery operation only, the application projects that
+authority into a complete original-task binding with `queue.dispatch` and
+`runner.dispatch`, an empty command list and no `run.submit` or remote action.
+The resource hints in this projection match the immutable original record for
+the existing local queue gate; they do not renew CPU/GPU/walltime/storage
+allocation. A current observe scope need not renew an expired or revoked old
+submit scope. This projection is configured only on the local recovery path;
+the original materializer and runner continue to refuse new execution without
+independent actual submit authority.
+
+The tool invokes the original campaign single-claim recovery, which reads an
+existing accepted dispatcher result or repairs its existing intent from the
+verified adapter acceptance, then atomically binds the original queue claim.
+It performs no runner submission, status query, collection, cancellation, log
+retrieval, staging or download. Unknown outcomes are never retried or released.
+An already bound replay validates the original context and current permission
+without writing another binding. Successful local repair returns
+`ml_train_reconcile_vasp_state` as the separate fresh-observation/collection step;
+historical acceptance is not a current scheduler state or scientific result.
+
+Source files, current authority and the local stores are not one transaction.
+A failure can leave a repaired dispatcher route while the queue remains claimed,
+or a bound queue after a later source change. The response reports local attempt
+and progress rather than implying rollback. Hashes do not authenticate an issuer
+or prevent whole-store rollback. TASK-0437 uses synthetic inputs/authority,
+fake submission transport and external temporary SQLite only; live backend,
+scientific qualification and production readiness remain unproven.
 
 ## Required gates before product execution
 

@@ -54,7 +54,9 @@ class FixedStateSubmissionRuntime(FixedStateRuntime):
 
 
 def _transport_profile():
-    return _application_profile(include_manifest=False)
+    # Freeze the same trusted profile that accepted-state continuation restores.
+    # The added fixed program still needs independent current collect authority.
+    return _application_profile()
 
 
 def _schema():

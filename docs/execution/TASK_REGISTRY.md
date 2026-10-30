@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0437 已接受固定状态的未决占用恢复入口
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0437 | 以原完整接受记录和独立当前项目observe权限，只修复单个原占用的派发路由与queue运行绑定；不查询/提交/释放未知占用，可接原对账工具 | codex | completed | L2_capability_slice | readiness/TASK-0437.md；复用ARCHITECTURE_MAP/03/04/07/08/14/15/16/17/23、core/campaign/ops规则及ADR-0007/0018；最近0434-0436专项，缺入口RED，合成首次提交中断/原持久接受/当前独立权限/外部SQLite恢复、新进程/重复/未知/漂移/并发与原对账接续，聚焦静态/契约。局部恢复权限和工具为同一独立操作边界，不混首次提交/远端读取/暂存下载/取消日志，无真实执行/安装/子agent，本地提交干净不推送；TEST-1039：最终8份直接专项378 passed/0失败错误跳过（XML 353.333s），43新增；4文件静态/格式/内存编译与仓库契约通过，外部精确12文件提交/清洁收据，仅工程候选不晋升 |
+
 ## TASK-0436 固定状态首次提交的显式工具入口
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |
