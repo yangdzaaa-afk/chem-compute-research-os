@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0441 未决占用恢复的原快照与读回身份
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0441 | 原内存/SQLite claim恢复完整快照与campaign读回按既有JSON身份核对，隔离历史lookup参数，防来源类型混同或回调修改原期望；保持当前权限/未知占用/完成证据门 | codex | completed | L2_capability_slice | readiness/TASK-0441.md；04/07/08/14/15/23、core/campaign规则与ADR-0018，复用原0427恢复设计和0440官方JSON证据；最近0438-0440专项，嵌套类型快照/授权回调/读回/lookup变更RED，内存/外部SQLite及原claim恢复/当前权限/固定状态工具直接回归，聚焦静态/契约；单一恢复来源边界不混底层runner或新权限/执行，无真实运行/服务/远端/安装/子agent，本地提交干净不推送；TEST-1043：最终编排包非真实服务测试及8份队列/恢复直接专项1661 passed/0失败错误跳过（XML 171.693s），108新增；3文件静态/格式/内存编译及仓库契约通过；205基线/196聚焦，104失败/4通过原RED保留，12个服务项排除，精确11文件提交清洁收据外置，仅工程候选不晋升 |
+
 ## TASK-0440 候选入队确认与重复恢复的完整来源核对
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

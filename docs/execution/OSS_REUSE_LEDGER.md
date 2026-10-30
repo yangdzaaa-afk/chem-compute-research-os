@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+## OSS-0441 / TASK-0441 / 2026-10-30
+
+- 检索_require_recovery_claim_match/bind_recovered_dispatch/_mark_dispatched、_recover_dispatch_claim/recover_dispatch/reconcile_dispatch/readback及QueueTaskAuthorizationBinding.verify_source，选择原core规范JSON摘要/Pydantic、queue锁/SQLite事务和原campaign恢复算法；参数使用既有深拷贝，无平行runner/queue/store或新摘要标准。
+- 复核TASK-0440保存的官方JSONEncoder类源码摘要（PSF）、已装Pydantic2.13.4/MIT及TASK-0424官方SQLite文档摘要，TASK-0441/reuse-sources.json保存结果和检索词；本轮无新联网检索。jobflow/AiiDA/Nextflow不能替代原claim与保存接受/当前权限，ASE/pymatgen无新增科学算法；legacy未读，无新依赖/锁/vendor/NOTICE，归属core/campaign。
+- 108新增仅工程验收；沿原字段/转换/摘要算法和完整时间规则，不认证发行者、防整库回滚或跨源权限存储事务，不新增数据库服务后端能力或科学/生产晋升。
+
 ## OSS-0440 / TASK-0440 / 2026-10-30
 
 - 检索bind_ml_campaign_proposal_to_queue/get_task/enqueue_task/ValueError、QueueTaskRecord/model_validate_json、durable_state_payload_sha256和CPython JSONEncoder bool/int/float、Pydantic嵌套JSON。选择原core摘要、既有queue模型/端口及标准库深拷贝；不引入新队列、存储、runner或摘要标准。

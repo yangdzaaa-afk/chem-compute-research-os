@@ -1,5 +1,12 @@
 # Task Log
 
+## TASK-0441 / 未决占用恢复的原快照与读回身份 / 2026-10-30
+
+- 原内存/SQLite恢复在授权前后按既有core规范JSON摘要核对完整claim快照，campaign独立读回完整spec也按同一身份规则比较，区分自由来源中的nested布尔/整数/浮点；完整原时间无例外。每次recover/reconcile lookup独立深拷贝请求，回调不能替换原期望或改变下一次读取。不再绑定变化任务，冲突读回不poll/collect，不重提/释放未知占用；实际已写入的绑定保留，不伪称回滚。
+- TEST-1043：最终编排包非真实服务测试及8份队列/恢复直接专项1661 passed/0失败错误跳过（XML 171.693s），108新增；3文件静态/格式/内存编译及仓库契约通过；最近0438-0440 baseline.xml 205 passed。新专项red.xml为104失败/4通过，无setup错误；最小修复后focused.xml为196 passed（108新增+原88）。覆盖内存/SQLite、六种类型互换、task_payload/resource_hints、授权前/后快照、成功/丢失确认的读回、lookup参数/下一次lookup隔离，键序兼容及完整入队时间，原恢复/当前权限/并发/中断/证据门和固定状态工具直接回归。
+- 复用原core JSON摘要、Pydantic模型、原queue锁/SQLite事务及campaign恢复算法，OSS-0441复核本机官方CPython JSONEncoder/PSF、Pydantic2.13.4/MIT与既有官方SQLite资料，无新联网检索/依赖/锁/vendor/legacy。三生产修复点不改v1字段、模型转换、摘要算法、权限或科学默认；未补服务backend端口。
+- 精确11文件源码/暂存/提交和工作区/暂存区清洁核对见/Users/yangz/Python/validation/chem-development-20261029/TASK-0441/receipt.json；完整命令/log/XML/cache/tmp/合成SQLite均外置。所有测试显式排除integration/real_compute，无真实计算/训练/runner/SSH/SLURM/服务/远端查询传输下载写，无安装/MCP同步/全局/hooks/子agent/用户数据或根.chem-compute改动，不推送。仅工程候选，不认证发行者、防整库回滚或跨源/权限/存储事务；底层runner其他来源边界、真实暂存下载/当前取消日志/共享运营/backend/科学/生产及全面目标继续，TASK-0373历史不补造。
+
 ## TASK-0440 / 候选入队确认与重复恢复的完整来源核对 / 2026-10-30
 
 - 原ML候选绑定在已有任务读取、竞争插入恢复和首次入队返回三处统一重建原queue记录并核对完整JSON任务规格，只保留顶层enqueued_at例外。I/O前深拷贝调用方嵌套来源并固定原core摘要，返回值隔离端口对象，当前state/run/evidence保留；坏成功返回不被后续读取掩盖，不再次enqueue或派发。复用原端口、Pydantic和core摘要（OSS-0440），无字段/算法/权限/科学默认或依赖变更。

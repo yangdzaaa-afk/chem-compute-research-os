@@ -945,9 +945,11 @@ class CampaignQueueOrchestrator:
         if not task.dispatch_claim_id:
             raise ValueError("dispatch claim missing")
         request = _claimed_dispatch_request(task, task.dispatch_claim_id)
-        raw = self._dispatcher.recover_dispatch(request)
+        # Each lookup receives its own nested data; callbacks cannot replace
+        # our original claim or alter the source passed to the next lookup.
+        raw = self._dispatcher.recover_dispatch(request.model_copy(deep=True))
         if raw is None and isinstance(self._dispatcher, RunnerDispatchReconciliationPort):
-            raw = self._dispatcher.reconcile_dispatch(request)
+            raw = self._dispatcher.reconcile_dispatch(request.model_copy(deep=True))
         if raw is None:
             return None
         result = _checked_dispatch_response(raw, task)
@@ -976,7 +978,8 @@ class CampaignQueueOrchestrator:
             raise ValueError("recovered queue record missing")
         current = QueueTaskRecord.model_validate_json(current.model_dump_json(warnings=False))
         if (
-            current.spec != task.spec
+            durable_state_payload_sha256(current.spec.model_dump(mode="json"))
+            != durable_state_payload_sha256(task.spec.model_dump(mode="json"))
             or current.run_id != result.run_id
             or current.dispatch_claim_id is not None
             or current.dispatch_claimed_at is not None

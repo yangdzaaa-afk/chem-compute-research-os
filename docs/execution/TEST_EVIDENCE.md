@@ -1,5 +1,12 @@
 # Test Evidence
 
+## TEST-1043 / TASK-0441 / 2026-10-30
+
+- 最终编排包非真实服务测试及8份队列/恢复直接专项1661 passed/0失败错误跳过（XML 171.693s），108新增；3文件静态/格式/内存编译及仓库契约通过。主环境/Users/yangz/Python/environments/main-py312/bin/python经tools/run_focused_tests.py，显式--python、仓库外--pytest-target /Users/yangz/Python/validation/pytest-target、--no-install和-m "not integration and not real_compute"；acceptance-command.json记录完整选择器和环境，static.json记录静态。完整日志/XML/cache/tmp/合成SQLite及精确11文件提交清洁核对见/Users/yangz/Python/validation/chem-development-20261029/TASK-0441/receipt.json。
+- 最近0438-0440 baseline.xml为205 passed；red.xml为104失败/4通过，真实复现类型混同与lookup请求互相影响；focused.xml为196 passed，原88项无回归。最终完整编排包的非真实服务路径及原local授权/绑定、SQLite/只读、dispatcher持久和固定状态恢复/对账直接调用均通过，12个真实服务测试明确排除，不宣称它们通过。
+- 108新增：完整原claim的六种nested布尔/整数/浮点变化、payload/resource两处、授权前后两检查、成功/丢失确认后独立读回冲突不查询收集、请求回调修改不改原期望/后续lookup、键序兼容和原入队时间精确身份。SQLite合成回调事务回滚及已完成绑定不伪造回滚分别断言；内存实际回调变化保持，无再次提交或占用释放。
+- 当前源码/合成权限和历史接受、假运行器/内存/外部SQLite；无真实计算/训练/runner/SSH/SLURM/服务/远端动作、安装/MCP同步/全局/hooks/子agent/用户数据或推送。仅候选工程验收，不证明真实backend、科学/生产资格或整体目标完成。
+
 ## TEST-1042 / TASK-0440 / 2026-10-30
 
 - 最终编排包非真实服务测试及8份直接调用专项1430 passed/0失败错误跳过（XML 204.930s），67新增；2文件静态/格式/内存编译及仓库契约通过。主环境/Users/yangz/Python/environments/main-py312/bin/python经tools/run_focused_tests.py，显式--python、外部--pytest-target /Users/yangz/Python/validation/pytest-target、--no-install；最终-m "not integration and not real_compute"。acceptance-final-command.json保存完整选择器和环境，static.json记录静态；日志/XML/cache/tmp/合成SQLite及精确10文件提交/清洁核对见外部TASK-0440/receipt.json。

@@ -13,6 +13,7 @@ from typing import Any, Protocol, runtime_checkable
 from pydantic import BaseModel, ConfigDict, Field
 
 from chem_compute_core.contracts import DomainRef, RunnerQueueState
+from chem_compute_core.durable_state import durable_state_payload_sha256
 
 QUEUE_CONSUMER_CONTRACT_VERSION = "chem_compute_core.queue_consumer.v1"
 QUEUE_DISPATCH_CLAIM_CONTRACT_VERSION = "chem_compute_core.queue_dispatch_claim.v1"
@@ -141,7 +142,11 @@ def _checked_recovery_claim(expected: QueueTaskRecord, run_id: str) -> QueueTask
 def _require_recovery_claim_match(
     current: QueueTaskRecord | None, expected: QueueTaskRecord
 ) -> None:
-    if current is None or current.model_dump(mode="json") != expected.model_dump(mode="json"):
+    # This is the complete observed claim, including its original timestamps.
+    # Python equality conflates nested booleans, integers and floating values.
+    if current is None or durable_state_payload_sha256(current.model_dump(mode="json")) != (
+        durable_state_payload_sha256(expected.model_dump(mode="json"))
+    ):
         raise ValueError("recovery_claim_snapshot_changed")
 
 

@@ -329,6 +329,19 @@ write acknowledgment is accepted only after independent readback confirms the
 same full specification and run. Older backends without either optional port
 leave the claim unresolved.
 
+TASK-0441 makes these original snapshot and readback checks use core's existing
+canonical JSON identity. Nested boolean, integer and floating values in source
+payloads and resource hints remain distinct. The entire claim snapshot is
+required, including its timestamps; there is no enqueue-time replay exception
+at this recovery boundary. Object key order alone does not change identity.
+Each historical lookup gets a separate deep copy of its request so callbacks
+cannot replace the expected claim or alter a later reconciliation lookup.
+Conflicting readback prevents polling or collecting that recovered binding;
+already committed local writes remain facts and are not rolled back by refusal.
+This changes no v1 fields, model coercion, hash algorithm or current permission.
+It is not issuer authentication, whole-store rollback detection or an atomic
+transaction across source, authority and stores.
+
 The restored task follows the original fresh-status, response-binding and
 complete-evidence collection checks. A poll failure reports the already-bound
 queue state truthfully; it does not release dependents. A competing terminal
