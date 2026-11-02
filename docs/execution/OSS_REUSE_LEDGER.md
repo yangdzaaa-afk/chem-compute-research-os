@@ -1,5 +1,12 @@
 # OSS Reuse Ledger
 
+## OSS-1076 / TASK-0212 / 2026-11-03
+
+- 功能：普通原服务提交的既有收集记录，经当前授权的四次有界字节读取，进入实际 VASP 目录解析器；私有快照位于已验证的外部证据根并自动清理。
+- Firecrawl 检索 `site:docs.python.org 3.12 tempfile TemporaryDirectory context manager secure cleanup site:pymatgen.org VASP Vasprun Outcar`，读取官方 `https://docs.python.org/3/library/tempfile.html`，确认上下文管理、自动清理和显式 `dir` 行为。Python 标准库按 PSF 许可作行为参考，不复制源码。现有 pymatgen/py4vasp 比较沿用 OSS-1074；本轮不修改科学解析规则。
+- 选择：复用原签名来源恢复器、原生收集/字节读取、原产物回执、已有 ASE 结构语义接口与真实目录解析器；只给现有快照增加内存字节入口。归档/持久落盘还有独立写权限、检查点和未知写入恢复边界，因此后续单独接续，无需引入 AiiDA、jobflow 或另一存储框架。
+- ASE 已是 VASP 可选依赖，本轮不新增依赖；其缺失在读取前拒绝，解析异常返回安全失败。无包/锁文件/NOTICE 变化、第三方代码复制或 legacy 检查，无科学默认或能力晋升。工程验证及真实后端配置限制见 TEST-1076。
+
 ## OSS-1075 / TASK-0212 / 2026-11-03
 
 - 功能：可信原服务提交恢复接原生收集/单文件字节，禁止调用方把其他目录挂到原运行身份。Firecrawl检索 `AiiDA remote folder retrieved data repository transport retrieve files license MIT`，官方仓库教程结果说明原远端目录与收回的文件仓库分别保留；读取 [AiiDA包元数据](https://pypi.org/project/aiida-core/) 确认其为MIT的科研工作流/来源框架。仅作成熟方案比较，不复制代码；搜索反馈成功。

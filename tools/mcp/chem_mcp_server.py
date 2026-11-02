@@ -2845,20 +2845,46 @@ def compute_router_tools() -> list[ToolSpec]:
             name="chem_compute_real_run_parse",
             description=(
                 "Parse outputs with existing parser tools or explicitly select canonical "
-                "four-engine engineering parsing with verified local source receipts."
+                "four-engine engineering parsing with verified local source receipts. "
+                "Select parser=vasp_submission with submission_output for actual directory "
+                "parsing of pinned original service outputs; this remote path previews by "
+                "default and requires explicit execute=true and bounded byte budgets."
             ),
-            input_schema=object_schema(
-                {
-                    "engine": {"type": "string"},
-                    "parser": {"type": "string"},
-                    "canonical_input": canonical_parser_schema(),
-                    "path": {"type": "string"},
-                    "log_text": {"type": "string"},
-                    "max_bytes": {"type": "integer"},
-                    "execute": {"type": "boolean"},
-                },
-                required=["engine"],
-            ),
+            input_schema={
+                **object_schema(
+                    {
+                        "engine": {"type": "string"},
+                        "parser": {"type": "string"},
+                        "canonical_input": canonical_parser_schema(),
+                        "submission_output": native_output_schema,
+                        "path": {"type": "string"},
+                        "log_text": {"type": "string"},
+                        "max_bytes": {"type": "integer"},
+                        "execute": {"type": "boolean"},
+                        "dry_run": {"type": "boolean"},
+                    },
+                    required=["engine"],
+                ),
+                "$defs": native_output_definitions,
+                "allOf": [
+                    {
+                        "if": {
+                            "properties": {"parser": {"const": "vasp_submission"}},
+                            "required": ["parser"],
+                        },
+                        "then": {
+                            "required": ["submission_output"],
+                            "properties": {
+                                "engine": {"const": "vasp"},
+                                "submission_output": {
+                                    "properties": {"operation": {"const": "parse"}},
+                                    "required": ["operation"],
+                                },
+                            },
+                        },
+                    }
+                ],
+            },
             handler=chem_compute_real_run_parse,
         ),
         ToolSpec(
@@ -9983,6 +10009,8 @@ def chem_compute_real_run_collect(arguments: JsonDict) -> JsonDict:
         payload = arguments.get("submission_output")
         if not isinstance(payload, dict):
             return {"status": "BLOCK", "blockers": ["original_submission_output_request_required"]}
+        if payload.get("operation") == "parse":
+            return {"status": "BLOCK", "blockers": ["original_submission_parse_facade_required"]}
         # The outer facade owns execution/preview intent; nested data cannot opt in.
         return vasp_submission_outputs(
             {
@@ -10291,6 +10319,27 @@ def lifecycle_parse_missing_input_response(
 
 def chem_compute_real_run_parse(arguments: JsonDict) -> JsonDict:
     engine = normalize_engine_name(arguments.get("engine"))
+    if arguments.get("parser") == "vasp_submission":
+        from servers.vasp_submission_outputs import vasp_submission_outputs
+
+        if engine != "vasp":
+            return {"status": "BLOCK", "blockers": ["original_vasp_submission_required"]}
+        allowed = {"engine", "parser", "submission_output", "execute", "dry_run"}
+        if any(value is not None and key not in allowed for key, value in arguments.items()):
+            return {
+                "status": "BLOCK",
+                "blockers": ["original_submission_identity_override_forbidden"],
+            }
+        payload = arguments.get("submission_output")
+        if not isinstance(payload, dict) or payload.get("operation") != "parse":
+            return {"status": "BLOCK", "blockers": ["original_submission_parse_request_required"]}
+        return vasp_submission_outputs(
+            {
+                **payload,
+                "execute": arguments.get("execute") is True,
+                "dry_run": arguments.get("dry_run") is True or payload.get("dry_run") is True,
+            }
+        )
     if arguments.get("parser") == "canonical":
         return parse_canonical_result(
             engine=engine,

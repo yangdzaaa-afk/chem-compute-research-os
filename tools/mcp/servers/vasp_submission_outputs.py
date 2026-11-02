@@ -1,8 +1,12 @@
-"""Original service submission to native output collection and bounded bytes."""
+"""Original service submission to bounded output bytes and actual parsing."""
 
 from __future__ import annotations
 
 import base64
+import os
+from hashlib import sha256
+from importlib import import_module
+from pathlib import Path
 from typing import Literal
 
 from chem_compute_core.contracts import (
@@ -16,13 +20,20 @@ from chem_compute_core.contracts import (
 from chem_compute_core.durable_state import durable_state_payload_sha256 as digest
 from chem_compute_core.execution_lifecycle import CollectedArtifactIdentity
 from chem_compute_ops.ssh_slurm_runner import SshSlurmArtifactReadError
+from chem_compute_vasp.parse import (
+    VaspRealOutputDirectoryRequest,
+    parse_vasp_real_output_directory,
+)
 from chem_compute_vasp.submission_service import VaspSubmissionLocatorRequest
 from chem_mcp_shared import ToolSpec
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from vasp_submission_factory import build_vasp_submission_output_source
 
+from chem_compute_vasp import parse_ase_vasp_semantic
+
 _FILES = ("OUTCAR", "vasprun.xml", "CONTCAR", "OSZICAR", "POSCAR", "INCAR", "KPOINTS")
 _MAX_BYTES = 8 * 1024 * 1024
+_PARSER_FILES = ("OUTCAR", "vasprun.xml", "CONTCAR", "POSCAR")
 
 
 def _safe_failure_payload(model):
@@ -44,7 +55,7 @@ class SubmissionOutputsRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     submission: VaspSubmissionLocatorRequest
-    operation: Literal["collect", "read_bytes"] = "collect"
+    operation: Literal["collect", "read_bytes", "parse"] = "collect"
     artifact_names: list[Literal[*_FILES]] = Field(min_length=1, max_length=len(_FILES))
     max_transfer_bytes: int = Field(strict=True, ge=0, le=128 * 1024 * 1024)
     execute: bool = Field(default=False, strict=True)
@@ -52,11 +63,32 @@ class SubmissionOutputsRequest(BaseModel):
     filename: Literal[*_FILES] | None = None
     max_bytes: int | None = Field(default=None, strict=True, ge=0, le=_MAX_BYTES)
     expected_collection_sha256: str | None = Field(default=None, pattern="^[0-9a-f]{64}$")
+    expected_source_sha256: str | None = Field(default=None, pattern="^[0-9a-f]{64}$")
+    max_total_parser_bytes: int | None = Field(default=None, strict=True, ge=0, le=4 * _MAX_BYTES)
+    expected_parse_sha256: str | None = Field(default=None, pattern="^[0-9a-f]{64}$")
 
     @model_validator(mode="after")
     def validate_plan(self):
         if len(set(self.artifact_names)) != len(self.artifact_names):
             raise ValueError("original output plan requires unique filenames")
+        if self.operation == "parse":
+            if (
+                self.filename is not None
+                or self.max_bytes is None
+                or self.max_total_parser_bytes is None
+                or self.expected_collection_sha256 is None
+                or self.expected_source_sha256 is None
+            ):
+                raise ValueError("parse requires original source, collection and byte budgets")
+        elif any(
+            value is not None
+            for value in (
+                self.expected_source_sha256,
+                self.max_total_parser_bytes,
+                self.expected_parse_sha256,
+            )
+        ):
+            raise ValueError("parse fields require parse operation")
         if self.operation == "read_bytes":
             if (
                 self.filename not in self.artifact_names
@@ -64,7 +96,7 @@ class SubmissionOutputsRequest(BaseModel):
                 or self.expected_collection_sha256 is None
             ):
                 raise ValueError("byte read requires original file, budget and collection digest")
-        elif any(
+        elif self.operation == "collect" and any(
             value is not None
             for value in (self.filename, self.max_bytes, self.expected_collection_sha256)
         ):
@@ -83,8 +115,11 @@ def tools():
                 "or accept transport/database locations. Collection saves the first native "
                 "manifest, not local files. Byte reads require the exact same file/total-budget "
                 "plan and expected_collection_sha256, plus a separate current command scope; "
-                "return base64 and original SSH artifact identity. Current signed runtime and "
-                "profile must still be valid. No archive, materialization, science or promotion."
+                "return base64 and original SSH artifact identity. Parse requires pinned source "
+                "and saved collection, four root files and explicit per-file/total budgets; "
+                "uses the actual directory parser and original receipts in a temporary snapshot. "
+                "Current signed runtime and profile must still be valid. No durable archive, "
+                "materialization, scientific qualification or promotion."
             ),
             input_schema=SubmissionOutputsRequest.model_json_schema(),
             handler=vasp_submission_outputs,
@@ -135,6 +170,170 @@ def _collection(source, request):
     )
 
 
+def _revalidate(source, request, collection, saved):
+    current = build_vasp_submission_output_source(request.submission)
+    if current.source_sha256 != source.source_sha256:
+        raise ValueError("original submission source changed during output operation")
+    if current.runner.read_artifact_collection(collection) != saved:
+        raise ValueError("original collection changed during output operation")
+
+
+def _parser_artifacts(source, request, collection, saved):
+    if source.source_sha256 != request.expected_source_sha256:
+        raise ValueError("original submission source digest mismatch")
+    artifacts = dict(zip(request.artifact_names, saved.artifact_bundle.artifacts, strict=True))
+    if not set(_PARSER_FILES).issubset(artifacts):
+        raise ValueError("original collection lacks four root files for directory parsing")
+    selected = {name: artifacts[name] for name in _PARSER_FILES}
+    for name, artifact in selected.items():
+        roles = (
+            {ArtifactRole.INPUT, ArtifactRole.RENDERED_INPUT}
+            if name == "POSCAR"
+            else {ArtifactRole.RAW_OUTPUT}
+        )
+        if (
+            artifact.role not in roles
+            or artifact.producing_run_id != collection.run_handle.run_id
+            or artifact.uri.rsplit("/", 1)[-1] != name
+            or artifact.byte_size > request.max_bytes
+        ):
+            raise ValueError("original parser artifact identity or per-file budget mismatch")
+    if sum(a.byte_size for a in selected.values()) > request.max_total_parser_bytes:
+        raise ValueError("original parser artifacts exceed total byte budget")
+    gate = source.submission.gate.request
+    for manifest in (gate.expected_local_manifest, gate.expected_staged_manifest):
+        bound = [item.sha256 for item in manifest.files if item.label == "POSCAR"]
+        if bound != [selected["POSCAR"].sha256] or manifest.structure_sha256 != bound[0]:
+            raise ValueError("original POSCAR is not bound to submitted input structure")
+    try:
+        import_module("ase.io")
+    except ImportError as exc:
+        raise ValueError("original POSCAR semantic parser backend unavailable") from exc
+    return selected
+
+
+def _parse_original_outputs(
+    source, request, collection, saved, artifacts, authorizations, observation
+):
+    from output_identity import verified_output_bytes_snapshot
+
+    contents = {}
+    for name, artifact in artifacts.items():
+        _revalidate(source, request, collection, saved)
+        previous = source.runner.authorization_receipt_refs()
+        try:
+            read = source.runner.read_artifact_bytes(
+                collection, filename=name, max_bytes=request.max_bytes
+            )
+        finally:
+            # Malformed bytes and late collection drift can fail after a command
+            # was authorized, without raising the specialized transport error.
+            for ref in source.runner.authorization_receipt_refs():
+                if ref not in previous:
+                    authorizations.append(
+                        source.runner.get_authorization_receipt(ref).model_dump(mode="json")
+                    )
+        if (
+            read.artifact != artifact
+            or read.collection_result_sha256 != request.expected_collection_sha256
+            or type(read.content) is not bytes
+            or len(read.content) != artifact.byte_size
+            or sha256(read.content).hexdigest() != artifact.sha256
+        ):
+            raise ValueError("original parser byte response identity mismatch")
+        contents[name] = read.content
+        _revalidate(source, request, collection, saved)
+    identity = {n: {"sha256": a.sha256, "bytes": a.byte_size} for n, a in artifacts.items()}
+    snapshot_directory = None
+    try:
+        with verified_output_bytes_snapshot(
+            contents,
+            identity=identity,
+            max_bytes=request.max_bytes,
+            max_total_bytes=request.max_total_parser_bytes,
+            temporary_root=Path(os.environ["CHEM_COMPUTE_EVIDENCE_ROOT"]),
+        ) as snapshot:
+            snapshot_directory = snapshot.directory
+            try:
+                structure = parse_ase_vasp_semantic(
+                    snapshot.directory / "POSCAR", expected_sha256=artifacts["POSCAR"].sha256
+                )
+                package = parse_vasp_real_output_directory(
+                    VaspRealOutputDirectoryRequest(
+                        task_id=collection.run_handle.task_id,
+                        run_label=collection.run_handle.run_id,
+                        output_directory=str(snapshot.directory.resolve()),
+                        expected_contcar_sha256=artifacts["CONTCAR"].sha256,
+                        expected_poscar_sha256=artifacts["POSCAR"].sha256,
+                        expected_atom_count=structure.atom_count,
+                        execution_evidence_ref="runner.acceptance."
+                        + digest(source.submission.runner_result.model_dump(mode="json")),
+                    ),
+                    # Daily native submissions may have no canonical research
+                    # context or chain. Preserve that absence; the parser binds
+                    # their task/run through the original four receipts.
+                    run_handle=collection.run_handle
+                    if (
+                        collection.run_handle.canonical_execution_context is not None
+                        or collection.run_handle.canonical_execution_chain is not None
+                    )
+                    else None,
+                    collected_artifacts=artifacts,
+                )
+            except (
+                ImportError,
+                ArithmeticError,
+                IndexError,
+                KeyError,
+                TypeError,
+                ValueError,
+                RuntimeError,
+                OSError,
+            ) as exc:
+                raise ValueError(
+                    "original output directory parsing refused or unavailable"
+                ) from exc
+    finally:
+        if snapshot_directory is not None:
+            observation["temporary_snapshot_removed"] = not snapshot_directory.exists()
+    _revalidate(source, request, collection, saved)
+    if package.parser_receipt is None:
+        raise ValueError("original output parser receipt missing")
+    # The snapshot has been removed. Do not expose its path as reusable storage.
+    payload = package.model_dump(mode="json", exclude={"output_directory"})
+    stable_package = {
+        **payload,
+        "provenance_event": {
+            key: value for key, value in payload["provenance_event"].items() if key != "occurred_at"
+        },
+    }
+    parse_sha = digest(
+        {
+            "version": "chem.compute.vasp-submission-parse.v1",
+            "source_sha256": source.source_sha256,
+            "collection_sha256": request.expected_collection_sha256,
+            "parser_package": stable_package,
+        }
+    )
+    if request.expected_parse_sha256 is not None and request.expected_parse_sha256 != parse_sha:
+        raise ValueError("original output parse differs from pinned result")
+    return {
+        "parser_package": payload,
+        "parser_receipt": package.parser_receipt.model_dump(mode="json"),
+        "parser_receipt_ref": package.parser_receipt.ref().model_dump(mode="json"),
+        "parse_sha256": parse_sha,
+        "replay_request": {**request.model_dump(mode="json"), "expected_parse_sha256": parse_sha},
+        "temporary_snapshot_removed": observation["temporary_snapshot_removed"],
+        "parser_output_source_uri": collection.collection_package.source_locations[0],
+        "parsed_source_files": list(_PARSER_FILES),
+        "authorization_receipts": authorizations,
+        "observation_limitations": [
+            "Four files were read sequentially, not as an atomic remote directory snapshot.",
+            "Engineering parsing does not establish scientific qualification or release a claim.",
+        ],
+    }
+
+
 def vasp_submission_outputs(arguments):
     base = {
         "schema_version": "chem.compute.vasp-submission-outputs.v1",
@@ -149,6 +348,8 @@ def vasp_submission_outputs(arguments):
     transport_attempted = False
     collection_write_attempted = False
     collection_write_confirmed = False
+    authorizations = []
+    observation = {}
     try:
         request = SubmissionOutputsRequest.model_validate(arguments)
         if not request.execute or request.dry_run:
@@ -200,26 +401,33 @@ def vasp_submission_outputs(arguments):
                 or digest(saved.model_dump(mode="json")) != request.expected_collection_sha256
             ):
                 raise ValueError("original saved collection digest mismatch or history missing")
-            transport_attempted = True
-            read = runner.read_artifact_bytes(
-                collection, filename=request.filename, max_bytes=request.max_bytes
-            )
-            output = {
-                "artifact": read.artifact.model_dump(mode="json"),
-                "content_base64": base64.b64encode(read.content).decode("ascii"),
-                "authorization_receipt": runner.get_authorization_receipt(
-                    read.authorization_receipt_ref
-                ).model_dump(mode="json"),
-            }
-        current = build_vasp_submission_output_source(request.submission)
-        if current.source_sha256 != source.source_sha256:
-            raise ValueError("original submission source changed during output operation")
-        if current.runner.read_artifact_collection(collection) != saved:
-            raise ValueError("original collection changed during output operation")
+            if request.operation == "parse":
+                artifacts = _parser_artifacts(source, request, collection, saved)
+                transport_attempted = True
+                output = _parse_original_outputs(
+                    source, request, collection, saved, artifacts, authorizations, observation
+                )
+            else:
+                transport_attempted = True
+                read = runner.read_artifact_bytes(
+                    collection, filename=request.filename, max_bytes=request.max_bytes
+                )
+                output = {
+                    "artifact": read.artifact.model_dump(mode="json"),
+                    "content_base64": base64.b64encode(read.content).decode("ascii"),
+                    "authorization_receipt": runner.get_authorization_receipt(
+                        read.authorization_receipt_ref
+                    ).model_dump(mode="json"),
+                }
+        _revalidate(source, request, collection, saved)
         artifacts = saved.artifact_bundle.artifacts
         return {
             **base,
-            "status": "collected" if request.operation == "collect" else "ok",
+            "status": "collected"
+            if request.operation == "collect"
+            else "parsed"
+            if request.operation == "parse"
+            else "ok",
             "operation": request.operation,
             "run_id": collection.run_handle.run_id,
             "scheduler_job_id": source.submission.scheduler_job_id,
@@ -239,7 +447,7 @@ def vasp_submission_outputs(arguments):
             "remote_read_attempted": transport_attempted,
             "collection_write_attempted": collection_write_attempted,
             "collection_write_confirmed": collection_write_confirmed,
-            "remote_artifact_transfer_executed": request.operation == "read_bytes",
+            "remote_artifact_transfer_executed": request.operation in {"read_bytes", "parse"},
             **output,
         }
     except (ValueError, RuntimeError, OSError) as exc:
@@ -253,6 +461,8 @@ def vasp_submission_outputs(arguments):
             "remote_read_attempted": transport_attempted,
             "collection_write_attempted": collection_write_attempted,
             "collection_write_confirmed": collection_write_confirmed,
+            "authorization_receipts": authorizations,
+            **observation,
         }
         if source is not None and isinstance(exc, SshSlurmArtifactReadError):
             failure["authorization_receipt"] = source.runner.get_authorization_receipt(

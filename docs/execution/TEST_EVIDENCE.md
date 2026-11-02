@@ -1,5 +1,16 @@
 # Test Evidence
 
+## TEST-1076 / TASK-0212 / 2026-11-03
+
+- 全部 pytest 使用受管 Python `/Users/yangz/Python/environments/main-py312/bin/python` 与 `tools/run_focused_tests.py --no-install --pytest-target /Users/yangz/Python/validation/vasp-submission-parse-20261103/pytest-target`，设置 `PYTHONDONTWRITEBYTECODE=1`，独立外部 `--basetemp`/`--junitxml`；证据根 `/Users/yangz/Python/validation/vasp-submission-parse-20261103/`。标准收尾使用 `-q -p no:cacheprovider`；解析专项另以 `-x` 首错停止。无安装同步、真实 SSH/调度/引擎、共享存储写入或能力晋升。
+- 新字节快照 `packages/chem_compute_core/tests/test_output_bytes_snapshot.py`：缺接口及缺显式外部根参数的 RED 分别见 `snapshot-red.xml`、`snapshot-root-red.xml`；最终 `snapshot.xml` **46 passed**。验证严格文件名/字节/hash/大小/累计预算、建目录前拒绝、输入映射分离、零字节、异常清理及显式外部根优先于指向源码的 TMPDIR。
+- 新实际解析 `packages/chem_compute_core/tests/test_vasp_submission_output_parse.py`：首次 `red-parse.xml` **1 failed**；中间 `red-parse-suite.xml` **11 passed / 4 failed**。实际联调又定位普通无科研上下文句柄触发现有链检查，修适配层保持原上下文缺省；`green-parse-diagnostic.xml` 保留原错误。完整路由测试的 `wrapper-diagnostic.xml` 为夹具只覆盖动态加载模块、未覆盖路由模块的签名配置边界，已仅修测试接线，未绕过实际解析或路由。
+- 最终实际解析专项 `complete-parse-green.xml` **37 passed in 212.81s**：真实服务提交前绑定真实 POSCAR 的审核/输入清单，再用实际服务和原生 SQLite 建提交/收集历史，重建原来源读取四份模拟远端字节并调用真实目录解析器。保留原回执/运行/URI，完整日常统一入口重放得到相同解析回执和稳定摘要，整个合成项目/数据库无持久写入。覆盖七文件原计划仅读四份、错结果 pin、预算/文件缺失/POSCAR/hash/源/清单/权限拒绝、读取中来源与权限漂移、解析后来源/清单漂移、失败读取的实际授权回执、解析依赖/数据异常安全失败、快照实体清理以及保留质量阻断结论。
+- 旧输出读取及新统一入口首轮 `router.xml` **33 passed / 11 errors**，错误为新测试漏导入依赖夹具，已修复；只重跑新入口 `packages/chem_compute_core/tests/test_vasp_submission_parse_router.py`，`router-green.xml` **11 passed in 29.03s**。验证两层预演、外层显式执行、身份覆盖拒绝、收集/解析阶段隔离及完整嵌套 JSON Schema；既有 `test_vasp_submission_outputs.py` **33 项均通过**。不把初轮错误或重跑重复计入通过数。
+- 相邻命令选择 VASP 的 `test_real_output_collected_identity.py`、`test_real_adsorption_outputs.py`，core 的 `test_canonical_parser_sources.py` 及 `test_project_mcp_router.py::test_compute_router_lifecycle_facades_route_without_promotion`：`adjacent.xml` **123 passed in 1.77s**。本轮不同用例合计 **250 项通过**，无未解决失败/跳过；未修改 engine/ops/core 生产包，不跑全仓或相邻引擎套件。
+- 六份 Python 的 Ruff check/format、外部 `PYTHONPYCACHEPREFIX` 下的 `compileall`、`tools/verify_repo_contracts.py`、`git diff --check` 均通过。复用选择见 OSS-1076；并行实现及只读审查的发现与验证合并上述记录，无独立重复报告。
+- 当前源码只读探测 `runtime-availability.json`：内层 `needs_configuration`，SSH target/remote root 均空，签名 VASP 运行配置不存在，未执行远端命令。完整测试的签名配置/store 装载和传输边界是隔离替身，不认证部署发行者或真实 VASP 运行；原有签名验证器未改。当前原权限/配置过期仍拒绝，无续签、持久归档/物化、独立科学资格或生产晋升。已有科研上下文的服务来源未新增完整端到端用例，其传递/拒绝沿用现有领域检查；本轮主要闭合普通日常路径。
+
 ## TEST-1075 / TASK-0212 / 2026-11-03
 
 - 受管Python `/Users/yangz/Python/environments/main-py312/bin/python`，全部pytest通过 `tools/run_focused_tests.py --no-install --pytest-target /Users/yangz/Python/validation/vasp-submission-outputs-20261103/pytest-target`，`PYTHONDONTWRITEBYTECODE=1`、`-q -p no:cacheprovider`，每次独立外部 `--basetemp` 和 `--junitxml`。XML、合成项目/SQLite和探测结果均在外部 `/Users/yangz/Python/validation/vasp-submission-outputs-20261103/`。无安装同步、真实SSH/调度/引擎、共享数据库/对象写入或晋升。

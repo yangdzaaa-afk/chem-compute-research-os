@@ -115,6 +115,69 @@ class OutputSnapshot:
 
 
 @contextmanager
+def verified_output_bytes_snapshot(
+    contents: Mapping[str, bytes],
+    *,
+    identity: Mapping[str, dict],
+    max_bytes: int,
+    max_total_bytes: int,
+    temporary_root: Path | None = None,
+) -> Iterator[OutputSnapshot]:
+    """Expose only exact, bounded memory bytes in a private temporary directory.
+
+    Every source and budget is checked before creating the directory. This
+    does not authenticate the supplied identity or grant persistent storage
+    authority; callers retain and revalidate their original source receipts.
+    Callers may select their verified external temporary root explicitly.
+    """
+    if (
+        type(max_bytes) is not int
+        or not 0 <= max_bytes <= _MAX_BYTES
+        or type(max_total_bytes) is not int
+        or max_total_bytes < 0
+    ):
+        raise ValueError("output_bytes_budget_invalid")
+    if not isinstance(contents, Mapping) or not isinstance(identity, Mapping):
+        raise ValueError("output_bytes_mapping_invalid")
+    payloads = dict(contents)
+    declared = dict(identity)
+    if not payloads or payloads.keys() != declared.keys():
+        raise ValueError("output_bytes_identity_keys_mismatch")
+    checked = {}
+    total_bytes = 0
+    for name, data in payloads.items():
+        if type(name) is not str or not _NAME.fullmatch(name) or name in {".", ".."}:
+            raise ValueError("output_name_invalid")
+        if type(data) is not bytes:
+            raise ValueError("output_bytes_content_invalid")
+        item = declared[name]
+        if not isinstance(item, Mapping) or set(item) != {"sha256", "bytes"}:
+            raise ValueError("output_bytes_identity_invalid")
+        expected_digest, size = item["sha256"], item["bytes"]
+        if (
+            type(expected_digest) is not str
+            or not _DIGEST.fullmatch(expected_digest)
+            or type(size) is not int
+            or size < 0
+            or size != len(data)
+        ):
+            raise ValueError("output_bytes_identity_invalid")
+        total_bytes += len(data)
+        if len(data) > max_bytes or total_bytes > max_total_bytes:
+            raise ValueError("output_bytes_budget_exceeded")
+        actual_digest = hashlib.sha256(data).hexdigest()
+        if actual_digest != expected_digest.lower():
+            raise ValueError("output_bytes_hash_mismatch")
+        checked[name] = {"sha256": actual_digest, "bytes": len(data)}
+    with TemporaryDirectory(prefix="chem-output-parse-", dir=temporary_root) as temporary:
+        directory = Path(temporary).resolve(strict=True)
+        for name, data in payloads.items():
+            if (directory / name).write_bytes(data) != len(data):
+                raise OSError("output_bytes_snapshot_write_incomplete")
+        yield OutputSnapshot(directory, checked, "collected_bytes")
+
+
+@contextmanager
 def verified_output_snapshot(
     paths: Sequence[Path], *, collection: dict | None = None
 ) -> Iterator[OutputSnapshot]:

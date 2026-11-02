@@ -1,5 +1,12 @@
 # Interface Registry
 
+## 原服务提交产物实际解析 / TASK-0212
+
+- 工具 `vasp_submission_outputs` 新增 `operation=parse`，必须提供 `expected_source_sha256`、`expected_collection_sha256`、0..8MiB 严格整数 `max_bytes`、0..32MiB 严格整数 `max_total_parser_bytes`。沿用原完整 `artifact_names` 顺序与 `max_transfer_bytes`，仅从已保存清单取根目录四文件，不自动提交、查询或重收集。
+- 原始结构绑定同时比较原本地/暂存清单的 POSCAR 与结构摘要、原收集回执及实际字节；从此输入推导原子数。当前授权逐文件核验，原回执/URI/运行身份保留；解析后再次核来源与清单。私有目录从外部证据根创建并清理，不作为持久目录返回。
+- 统一入口 `chem_compute_real_run_parse` 通过 `parser=vasp_submission` 和 `submission_output` 接入，外层须明确执行，两层任一预演均阻止来源/字节读取，禁止外层位置/上下文/运行覆盖；收集入口拒绝解析操作，防止阶段混用。原收集、单文件读取和旧解析入口保持兼容。
+- 返回实际解析包、解析回执/引用、质量检查、原来源与清单摘要、四次当前读取授权及稳定 `parse_sha256`；可选 `expected_parse_sha256` 固定重放结果。稳定摘要排除已删除的临时路径和新观察时间，完整包仍保留实际观察时间；中途失败保留已发生授权与清理事实，不返回完整解析结果。缺依赖或解析异常为安全失败；无持久归档/物化、资格认定、成果发布或能力晋升。
+
 ## 原服务提交产物读取 / TASK-0212
 
 - 原服务恢复函数 `read_vasp_submission_result` 只读已记录/已验证启动的原终态，不提交、回放、修复或续签；调用方仍负责可信store/resolver scope，并须交叉核对签名证据及原生accepted result。原生执行器的 `read_submission` 公开这段完整原接受记录核验。

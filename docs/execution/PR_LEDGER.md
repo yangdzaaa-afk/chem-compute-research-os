@@ -1,5 +1,11 @@
 # PR Ledger
 
+## INIT-0559 / TASK-0212 / 2026-11-03
+
+| Change | Validation | Reuse / compatibility | Remaining boundary |
+|---|---|---|---|
+| 普通原提交的既有清单接四份当前授权有界字节及实际目录解析；原输入结构与回执绑定、私有快照清理、前后来源复核、稳定重放和结构化失败证据 | TEST-1076；真实服务合成历史与实际解析器，预算/身份/权限/漂移/异常反例，旧输出/路由/解析回归和静态/契约检查 | OSS-1076；复用现有 runner/解析器/ASE/标准库，不加依赖、不改科学默认；旧收集和单文件读取保持 | 当前配置/权限须有效；无持久归档/物化、真实集群验收、科学资格或晋升；本地提交不推送 |
+
 ## INIT-0558 / TASK-0212 / 2026-11-03
 
 | Change | Validation | Reuse / compatibility | Remaining boundary |
