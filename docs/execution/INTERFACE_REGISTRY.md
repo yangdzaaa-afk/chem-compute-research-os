@@ -1,5 +1,13 @@
 # Interface Registry
 
+## 能量分项覆盖与 v4 标签 / TASK-0465
+
+- 公共接口 `chem_compute_core.energy_corrections` 提供实际贡献输入、物理分项键、覆盖绑定、策略、结果和 `evaluate_energy_correction_accounting`。每个状态总能量及校正有且仅有一个输入槽位绑定；校正索引为严格非负整数，来源精确匹配，每项含审查引用和非空物理分项列表。
+- 状态贡献只覆盖自身，反应校正可声明供给状态的差分或反应级分项。同一 `(subject_ref, component_ref)` 被多处覆盖时返回失败门禁；不同状态可有相同分项。聚合校正必须展开全部原子分项，零值与符号抵消不能豁免覆盖检查。
+- 公共电化学适配器 `evaluate_electrochemical_correction_accounting` 从实际状态/边校正生成槽位，保留基准储库、电子和质子条件差的固定分项引用；手动项不能复用这些自动分项，零计量/零位移也保留条件项。
+- 请求字段 `correction_accounting` 非空时要求已有反应记账，生成 `.electrochemical_reaction_label.v4` / `.electrochemical_dataset_row.v4`，带 `correction_accounting_result`。ML 策略字段 `correction_accounting_policy` 必须显式匹配合同/方法，冻结/恢复/追加重放结果及目标，覆盖审查证据进入来源集合，禁止结果作训练特征。策略拒绝与旧行混用；v1-v3序列化省略新字段并保留完整旧对象/摘要。
+- 新方法配置 `docs/method_profiles/energy_correction_accounting_v1.yaml` 明确声明语义与限制，不改变旧科学公式或自动迁移数据/模型；无计算、远端、权限或依赖变化。
+
 ## 显式反应记账与 v3 标签 / TASK-0464
 
 - 公共通用接口 `chem_compute_core.reaction_bookkeeping` 提供物种、储库、策略、输入、残差/门禁结果及 `evaluate_reaction_bookkeeping`；元素/电荷按原计量检查，基准能量为 `sum(nu * mu)`，不自动配平。绝对容差必须明确、为正且不大于 1e-8。

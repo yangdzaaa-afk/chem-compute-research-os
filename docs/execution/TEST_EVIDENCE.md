@@ -1,5 +1,15 @@
 # Test Evidence
 
+## TEST-1067 / TASK-0465 / 2026-11-02
+
+- 起点`a2080223ed326ce3b3725b61029124ca736fb5bc`干净。外部`test_current_double_count.py`直接重现旧v3重复热校正使3.2变为3.3999999999999995 eV且冻结接受，`reproducer.xml`为1通过；测试构造list代tuple有一条序列化提示，不影响结论。初始三个公共用例因缺模块收集失败（`red.xml`预期RED），实现后通过；初轮新旧集成69通过。
+- pytest均经现有`tools/run_focused_tests.py --python /Users/yangz/Python/environments/main-py312/bin/python --pytest-target /Users/yangz/Python/validation/chem-corrections-20261102-TASK-0465/pytest-target --no-install`，配`PYTHONDONTWRITEBYTECODE=1`、`-q -p no:cacheprovider`及外部唯一`--basetemp`/`--junitxml`。选择`packages/chem_compute_vasp/tests packages/chem_compute_ml/tests -m 'not real_compute and not integration'`，`engine-packages.log/.xml`为**2104 passed, 199 warnings in 114.44s**；警告来自既有科学依赖/拟合提示，无真实项目训练或计算。
+- 相关消费者选择core的`test_energy_correction_accounting.py test_reaction_bookkeeping.py test_electrochemical_reservoir.py test_vasp_electrochemistry_mcp.py test_collected_read_scope_mcp.py test_ml_dataset_mcp.py test_ml_label_update_mcp.py test_ml_collected_feedback_mcp.py`、VASP的`test_energy_correction_labels.py`、ML的`test_energy_correction_dataset.py`，`final-consumers.log/.xml`为**390 passed in 69.43s**。首轮源码工具129通过；独立源码stdio标签生成→CSV→ML冻结的v2/v4两项**2 passed in 4.26s**。覆盖重复/跨层重叠、输入遗漏/漂移、自动项重加、不同状态同分项允许、重哈希结果/来源/目标替换、版本/策略混用及追加失败无输出。
+- 最后复核发现opaque引用不应静默trim，改为保留原字符串精确匹配并拒绝纯空白。两组较大回归启动于该修正前；其后三个新专项`test_energy_correction_accounting.py test_energy_correction_labels.py test_energy_correction_dataset.py`的`final-reference-check.xml`为**51 passed in 0.45s**，覆盖最终来源检查及整个新覆盖/冻结路径。没有重复整包或累加重叠计数。
+- 外部`baseline_probe.py`从Git读取并独立执行a208022生产代码，v1/v2/v3完整标签JSON与数据行逐项等于当前结果，`baseline-parity.json`保存两级摘要；v3输入`9ec03da55c044b55241eae2afa0a0935cba2fc20fdc781bcd3de6139e80f0415`、行`6e2d0e27653c82c4ff0b7bc68ea0508a67daeb908b48ed3aad6fb20ff7d06963`。未经JS重编码历史浮点夹具。
+- 触及8个Python文件Ruff check/format check、外部`PYTHONPYCACHEPREFIX` compileall、方法YAML解析、`tools/verify_repo_contracts.py`和diff检查通过。日志、XML、命令、源文件摘要、静态和提交收据在`/Users/yangz/Python/validation/chem-corrections-20261102-TASK-0465/`。不重复完整core，TASK-0464两项缺历史执行JSONL的基线失败仍开放，不声称全core全绿。
+- 仅当前源码、合成状态/能量/CSV及外部临时文件，声明覆盖一致性不等于物理语义、来源/审查认证或独立科学验收。无真实DFT/训练/runner/SSH/SLURM/远端、安装/MCP同步、全局/hooks、用户数据/根`.chem-compute/`或推送，不晋升能力，整体目标active。
+
 ## TEST-1066 / TASK-0464 / 2026-11-02
 
 - 起点 `a13914669a1bde6a810f2dc393dfb954ee42a8bc` 干净。初始3个守恒/基准能量用例因缺少公共模块收集失败（预期RED）；实现后3通过，初轮相关125通过。新专项后扩为64项通过，末尾增加的容差/可选依赖两项在最终消费者验收；不将重叠轮次累加。ML首轮17通过有17条因测试构造未验证嵌套dict产生的序列化警告，改为真实策略模型后最终无该警告。

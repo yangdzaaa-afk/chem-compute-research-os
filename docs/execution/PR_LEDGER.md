@@ -1,5 +1,11 @@
 # PR Ledger
 
+## INIT-0556 / TASK-0465 / 2026-11-02
+
+| Change | Validation | Reuse / compatibility | Remaining boundary |
+|---|---|---|---|
+| 显式物理分项完整覆盖及来源/审查绑定接入v4标签，拒绝状态/反应/自动项重复计数；ML冻结、恢复和追加重放覆盖结果及原能量公式 | TEST-1067：两包2104、相关消费者390通过；末尾引用严格匹配修正后新专项51通过；源码stdio v2/v4两项通过；8文件静态/编译、YAML、契约/diff通过 | OSS-0465：Pydantic/标准库和原门禁，ASE/pymatgen文档行为参照；v1-v3完整标签/行和摘要与a208022独立执行一致，无依赖/vendor/legacy或自动迁移 | 仅合成声明一致性验收；不能识别隐藏/改名物理项、认证审查或传播误差，不称全core全绿；无真实计算/训练/远端或晋升；仅本地提交不推送 |
+
 ## INIT-0555 / TASK-0464 / 2026-11-02
 
 | Change | Validation | Reuse / compatibility | Remaining boundary |

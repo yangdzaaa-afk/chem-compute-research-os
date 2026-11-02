@@ -2,12 +2,19 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from typing import Literal
+from collections.abc import Mapping, Sequence
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from chem_compute_core.electrochemistry import ElectrochemicalReservoirConvention
+from chem_compute_core.energy_corrections import (
+    EnergyComponentKey,
+    EnergyContributionInput,
+    EnergyCorrectionAccountingResult,
+    EnergyCorrectionAccountingSpec,
+    evaluate_energy_correction_accounting,
+)
 from chem_compute_core.reaction_bookkeeping import (
     ReactionBookkeepingResult,
     ReactionBookkeepingSpec,
@@ -87,4 +94,88 @@ def evaluate_electrochemical_bookkeeping(
     result = evaluate_reaction_bookkeeping(spec, stoichiometry=stoichiometry)
     if result.gate.status != "pass":
         raise ValueError("reaction bookkeeping failed: " + ", ".join(result.gate.blockers))
+    return result
+
+
+BASELINE_RESERVOIR_COMPONENT = "chem_compute.energy_component.baseline_reservoir.v1"
+ELECTRON_CONDITION_COMPONENT = "chem_compute.energy_component.electron_condition_shift.v2"
+PROTON_CONDITION_COMPONENT = "chem_compute.energy_component.proton_condition_shift.v2"
+
+
+def evaluate_electrochemical_correction_accounting(
+    spec: EnergyCorrectionAccountingSpec,
+    *,
+    edge_ref: str,
+    states: Sequence[Mapping[str, Any]],
+    edge_corrections: Sequence[Mapping[str, Any]],
+    bookkeeping: ElectrochemicalBookkeepingSpec,
+    potential_reference_ref: str,
+    ph_reference_ref: str,
+) -> EnergyCorrectionAccountingResult:
+    """Project actual contributions after reaction/baseline validation.
+
+    The producer/consumer first checks reaction conservation and conditions.
+    This adapter reserves automatic terms without inferring manual semantics.
+    """
+    bookkeeping = ElectrochemicalBookkeepingSpec.model_validate(
+        bookkeeping.model_dump(mode="python")
+    )
+    inputs = []
+    for state in states:
+        inputs.append(
+            EnergyContributionInput(
+                input_kind="state_energy",
+                subject_ref=state.get("state_ref"),
+                evidence_ref=state.get("energy_source_ref"),
+            )
+        )
+        terms = state.get("correction_terms", [])
+        if not isinstance(terms, (list, tuple)) or any(
+            not isinstance(term, Mapping) for term in terms
+        ):
+            raise ValueError("state correction coverage requires a sequence of correction objects")
+        inputs.extend(
+            EnergyContributionInput(
+                input_kind="state_correction",
+                subject_ref=state.get("state_ref"),
+                term_index=index,
+                evidence_ref=term.get("evidence_ref"),
+            )
+            for index, term in enumerate(terms)
+        )
+    inputs.extend(
+        EnergyContributionInput(
+            input_kind="edge_correction",
+            subject_ref=edge_ref,
+            term_index=index,
+            evidence_ref=term.get("evidence_ref"),
+        )
+        for index, term in enumerate(edge_corrections)
+    )
+    # Reserve both condition components even at zero counts/shifts. Their
+    # presence follows the algorithm, not an accidental numerical value.
+    automatic = [
+        EnergyComponentKey(subject_ref=edge_ref, component_ref=ref)
+        for ref in (
+            ELECTRON_CONDITION_COMPONENT,
+            PROTON_CONDITION_COMPONENT,
+        )
+    ]
+    automatic.extend(
+        EnergyComponentKey(
+            subject_ref=term.species.species_ref, component_ref=BASELINE_RESERVOIR_COMPONENT
+        )
+        for term in bookkeeping.reservoirs
+    )
+    evidence = {potential_reference_ref, ph_reference_ref}
+    evidence.update(term.chemical_potential_source_ref for term in bookkeeping.reservoirs)
+    result = evaluate_energy_correction_accounting(
+        spec,
+        inputs=tuple(inputs),
+        reaction_ref=edge_ref,
+        automatic_components=tuple(automatic),
+        automatic_evidence_refs=tuple(sorted(evidence)),
+    )
+    if result.gate.status != "pass":
+        raise ValueError("energy correction accounting failed: " + ", ".join(result.gate.blockers))
     return result

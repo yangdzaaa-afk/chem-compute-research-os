@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0465 显式能量分项覆盖与校正一次计数
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0465 | 通用物理能量分项覆盖检查，阻止状态能量/状态校正/反应校正及自动储库项重复计入；显式新标签与ML冻结/恢复/追加同版本重放，保留旧合同 | codex | completed | L2_capability_slice | readiness/TASK-0465.md；TEST-1067：VASP/ML两包2104项、相关消费者390项通过，最后引用严格匹配修正由51项专项验收；当前源码stdio v2/v4两项通过，v1-v3完整标签/行及摘要独立基线一致；8文件静态/编译、方法YAML和仓库契约/diff通过。仅声明一致性和合成工程验证，不认证来源、识别隐藏/改名分项或解决误差传播，无真实计算/远端或晋升；历史证据缺失基线问题保留 |
+
 ## TASK-0464 通用反应守恒与基准储库能量记账
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+## OSS-0465 / TASK-0465 / 2026-11-02
+
+- Firecrawl检索：`ASE thermochemistry electronic energy already included zero point energy entropy double counting documentation pymatgen GibbsComputedStructureEntry energy adjustment`；读取ASE官方热化学文档 `https://docs.ase-lib.org/ase/thermochemistry/thermochemistry.html` 和pymatgen固定版官方 `https://raw.githubusercontent.com/materialsproject/pymatgen/v2025.10.7/src/pymatgen/entries/compatibility.py`。
+- ASE明确给定potentialenergy时热化学结果包含该能量，省略时可解释为校正，因此不能由自由文本名称猜总量/增量。pymatgen Compatibility以校正名称/类别/值处理已应用校正，并清理或拒绝不一致项，作为重复处理的行为参照；它不提供本项目跨状态总能量/状态与反应校正/自动储库分项的完整覆盖合同。
+- 选择Pydantic/标准库集合与既有core门禁的窄公共覆盖检查，保留原数值算术，不隐式清理或去重。复用原VASP标签/收集及ML冻结恢复追加。pymatgen MIT许可证已在0463/0464固定版官方LICENSE复核；ASE只作官方文档行为参照，未核实其代码许可证、不导入或复制其代码。本项无新依赖、安装、vendor、legacy或外部写入。
+
 ## OSS-0464 / TASK-0464 / 2026-11-02
 
 - 需求：显式反应元素/电荷守恒和基准储库能量，保留不同结构/能量状态及原计量，接现有标签/冻结，不引入自动配平或新执行基础设施。

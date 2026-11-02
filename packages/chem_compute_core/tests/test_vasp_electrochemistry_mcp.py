@@ -153,6 +153,63 @@ def test_collected_tool_replays_v3_bookkeeping_without_research_admission(tmp_pa
     assert "reaction_charge_imbalance" in json.dumps(refused)
 
 
+def _add_v4_accounting(reaction):
+    reaction["reaction_bookkeeping"] = {
+        "method_profile_ref": "method.reaction.bookkeeping.v1",
+        "balance_tolerance": 1e-12,
+        "baseline_energy_mode": "explicit_reservoirs_excluded_from_state_and_edge_energies",
+        "baseline_conditions": dict(
+            temperature_k=298.15,
+            potential_v=0,
+            potential_scale="SHE",
+            potential_reference_ref="potential.synthetic",
+            ph=0,
+            ph_reference_ref="ph.synthetic",
+        ),
+        "state_species": [
+            dict(
+                species_ref=state["state_ref"],
+                element_counts={"Pt": 1, "C": 1, "O": 1},
+                charge_e=0,
+                identity_ref=state["structure_identity_ref"],
+                composition_source_ref=state["structure_identity_gate_ref"],
+            )
+            for state in reaction["states"]
+        ],
+    }
+    reaction["correction_accounting"] = {
+        "method_profile_ref": "method.energy.coverage.v1",
+        "bindings": [
+            dict(
+                input_kind="state_energy",
+                subject_ref=state["state_ref"],
+                evidence_ref=state["energy_source_ref"],
+                review_ref="review.components",
+                component_keys=[
+                    dict(subject_ref=state["state_ref"], component_ref="component.electronic.v1")
+                ],
+            )
+            for state in reaction["states"]
+        ],
+    }
+
+
+@pytest.mark.parametrize("mode", ["assist", "reproducible"])
+def test_collected_tool_replays_v4_energy_coverage_before_returning_labels(
+    tmp_path, requests, mode
+):
+    payload = _payloads(tmp_path, requests)["derive_label"]
+    reaction = payload["request"]
+    _add_v4_accounting(reaction)
+    result = _unwrap(_call(tmp_path, "derive_label", payload, mode))
+    assert result["label"]["contract_version"].endswith(".v4")
+    assert result["dataset_row"]["correction_accounting_result"]["gate"]["status"] == "pass"
+    reaction["correction_accounting"]["bindings"].pop()
+    refused = _call(tmp_path, "derive_label", payload, mode)
+    assert refused["result_status"] != "ok"
+    assert "bind exactly every" in json.dumps(refused)
+
+
 @pytest.mark.parametrize("mode", ["assist", "reproducible"])
 def test_collected_tool_uses_rhe_reservoir_without_double_ph(tmp_path, requests, mode):
     payload = _payloads(tmp_path, requests)["derive_label"]
@@ -427,7 +484,8 @@ def test_valid_nested_context_is_rejected_before_any_domain_read(tmp_path, reque
     assert result["result"]["readback_attempted"] is False
 
 
-def test_current_source_stdio_readback_label_and_ml_freeze(tmp_path, requests):
+@pytest.mark.parametrize("label_version", ["v2", "v4"])
+def test_current_source_stdio_readback_label_and_ml_freeze(tmp_path, requests, label_version):
     import csv
 
     from chem_compute_ml import (
@@ -489,6 +547,8 @@ def test_current_source_stdio_readback_label_and_ml_freeze(tmp_path, requests):
                     "request": _reaction_json(receipts),
                     "energy_receipts": receipts,
                 }
+                if label_version == "v4":
+                    _add_v4_accounting(payloads[operation]["request"])
             results[operation] = invoke(
                 "vasp",
                 PREFIX + operation,
@@ -496,6 +556,7 @@ def test_current_source_stdio_readback_label_and_ml_freeze(tmp_path, requests):
             )
         assert results["bind_state"]["receipt"] == results["restore_state"]["receipt"]
         row = {**results["derive_label"]["dataset_row"], "split": "train"}
+        assert row["dataset_row_contract_version"].endswith("." + label_version)
         path = tmp_path / "labels.csv"
         with path.open("w", newline="") as stream:
             writer = csv.DictWriter(stream, fieldnames=list(row))
@@ -528,6 +589,19 @@ def test_current_source_stdio_readback_label_and_ml_freeze(tmp_path, requests):
                 reference_state_refs=("reference.synthetic.v1",),
                 potential_reference_ref="potential.synthetic",
                 ph_reference_ref="ph.synthetic",
+                reaction_bookkeeping_policy=(
+                    {
+                        "method_profile_ref": "method.reaction.bookkeeping.v1",
+                        "balance_tolerance": 1e-12,
+                    }
+                    if label_version == "v4"
+                    else None
+                ),
+                correction_accounting_policy=(
+                    {"method_profile_ref": "method.energy.coverage.v1"}
+                    if label_version == "v4"
+                    else None
+                ),
             ),
         )
         frozen = invoke(

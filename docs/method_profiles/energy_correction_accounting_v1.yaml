@@ -1,0 +1,45 @@
+profile_id: method.energy.correction-accounting
+version: "1"
+contract_version: chem_compute.energy_correction_accounting.v1
+engine_family: cross_engine
+task_type: physical_energy_component_coverage
+intended_use: Reject duplicate physical components before producing or freezing a reaction label.
+owner: Chem Compute project
+reviewer: Independent review of component definitions and their coverage remains required.
+software_assumptions:
+  - Current-source core energy_corrections and electrochemical_bookkeeping, Pydantic and Python collections.
+input_assumptions:
+  - Every state total energy and state/reaction correction has exactly one coverage binding.
+  - Bindings specify the actual input kind, state/reaction ref, correction index and energy/evidence source.
+  - Each binding declares all atomic physical components already contained in that contribution, with a review ref.
+  - Component refs belong to a reviewed common method vocabulary; combined corrections enumerate their constituent atomic components.
+  - State contributions cover their own state; reaction corrections explicitly cover supplied state differentials or a reaction-level component.
+parameters:
+  component_identity: [subject_ref, component_ref]
+  input_identity: [input_kind, subject_ref, term_index]
+  input_kinds: [state_energy, state_correction, edge_correction]
+  term_index: Zero-based integer for state/edge corrections; absent for total state energy.
+  duplicate_policy: Reject every physical key covered more than once, irrespective of signs or numeric values.
+  automatic_baseline_component: chem_compute.energy_component.baseline_reservoir.v1
+  automatic_electron_condition_component: chem_compute.energy_component.electron_condition_shift.v2
+  automatic_proton_condition_component: chem_compute.energy_component.proton_condition_shift.v2
+convergence_criteria:
+  - Exact slot coverage, unique bindings and component keys within each contribution, exact evidence source equality.
+  - No physical component overlap across state energies, state corrections and reaction corrections.
+  - Automatic condition components are reserved even when the shift or consumed count is zero.
+validator_gates:
+  - v4 labels explicitly require both correction accounting and reaction baseline bookkeeping.
+  - The trusted adapter reserves automatic electron/proton shifts and each explicit baseline reservoir contribution.
+  - Automatic component refs cannot be used by any manual contribution, including under a different subject.
+  - ML policy selects the accounting version and method; freeze/restore/append recompute coverage and target.
+  - Component review evidence must be covered by label/dataset provenance; accounting outputs cannot be training features.
+  - v1-v3 remain unchanged when no new accounting is selected; no automatic data or model migration.
+known_limitations:
+  - This verifies declarations; it does not discover undeclared physics or recognize aliases deliberately assigned to the same component.
+  - State refs identify the supplied energy states; this does not merge equal structures or authenticate source artifacts.
+  - Does not parse thermochemistry, construct a component ontology or infer coverage from correction_kind names.
+  - Does not change energy arithmetic, drop duplicate terms, choose reference states or propagate uncertainty.
+  - Synthetic engineering evidence does not qualify real calculations, trained models or scientific claims.
+citation_refs:
+  - https://docs.ase-lib.org/ase/thermochemistry/thermochemistry.html
+  - https://raw.githubusercontent.com/materialsproject/pymatgen/v2025.10.7/src/pymatgen/entries/compatibility.py

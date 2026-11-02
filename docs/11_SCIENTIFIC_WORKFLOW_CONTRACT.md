@@ -95,6 +95,41 @@ authenticate the declared composition, charge or chemical potentials, discover
 duplicate physics inside opaque corrections, propagate uncertainty, or grant
 scientific qualification. Those remain independent acceptance requirements.
 
+### Energy correction coverage and v4 labels
+
+The explicit profile `docs/method_profiles/energy_correction_accounting_v1.yaml`
+adds a physical coverage check before summation. Every supplied state total
+energy and every state/edge correction must have one source-bound coverage
+binding, including zero-valued contributions. Each binding names its input
+kind, state/reaction ref, zero-based correction index (absent for state energy),
+evidence source, review and all atomic physical components it contains.
+Components are keyed by `(subject_ref, component_ref)` in a caller-reviewed
+common vocabulary. Aggregate corrections must enumerate their constituent
+components; names such as `thermal` cannot establish coverage automatically.
+
+State contributions cover their own state. Edge corrections may cover a
+supplied state differential or a reaction component. Repeated physical keys
+are rejected across layers; matching component refs on distinct states are
+allowed. The adapter reserves explicit baseline reservoir components and the
+electron/proton condition shifts, including zero shifts/counts. Manual coverage
+cannot reuse those automatic component refs under any subject. The checker
+does not delete terms, rebalance a reaction or change the energy formula.
+
+Selecting `ElectrochemicalReactionRequest.correction_accounting` requires
+explicit reaction bookkeeping and produces v4. ML requires a matching
+`correction_accounting_policy`, replays physical coverage and the result before
+accepting the target, and requires review evidence coverage. CSV freeze,
+snapshot restoration and append use the same checks; rehashing an inconsistent
+row cannot bypass them. New fields are omitted for v1-v3, preserving their
+complete label/row serialization and hashes. A v4 policy rejects older rows;
+no existing data/model is silently upgraded.
+
+The check establishes consistency of declared physical coverage. It cannot
+discover hidden components, authenticate a review, or recognize two aliases
+deliberately assigned to the same physics. These require independent method
+and source review. Uncertainty propagation and real scientific validation
+remain separate acceptance requirements.
+
 ## Scientific decision admission
 
 `chem_compute_campaign.scientific_decision.v1` is the campaign-owned contract between selected workflow scoring and ResearchDecisionPackage compilation.
