@@ -1,5 +1,15 @@
 # OSS Reuse Ledger
 
+## OSS-0939 / TASK-0212 / 2026-11-03
+
+- Feature: approved MD decision-bound protocol-byte materialization with local authorization and exact readback.
+- Search terms and references: reviewed Python official `os` documentation for `open`, `dir_fd`, `supports_dir_fd` and platform availability: `https://docs.python.org/3/library/os.html#os.open`; reviewed current Chem Compute `PinnedOutputDirectory`, `publish_new_bytes`, MD final-input approval/compiler contracts, authorization tickets and receipt builder.
+- Selected path: reuse the existing core fixed-directory descriptor, exclusive new-file publisher and compute authorization/receipt contracts; recompute MD protocol bytes and manifest, bind one existing authorized directory, revalidate authorization immediately before publish, then read back and compare exact bytes, length and SHA-256.
+- Rejected path: MDAnalysis, OpenMM and GROMACS are scientific analysis/execution tools and do not provide this project's approval, scoped local write or authorization receipt contracts. No new dependency, copied code, vendor or legacy import.
+- License/dependency impact: standard-library behavior reference only; no dependency or lockfile change.
+- Validation: TEST-0939; generated decision-bound preview fixtures and temporary directories only.
+- Remaining risk: the receipt is process-local engineering evidence, not durable artifact/provenance authority; no backend execution, shared authority, science, claim release or promotion.
+
 ## OSS-0466 / TASK-0466 / 2026-11-02
 
 - Firecrawl检索`uncertainties Python correlated variables linear error propagation NIST law propagation uncertainty covariance`；读取NIST官方`https://physics.nist.gov/cuu/Uncertainty/combination.html`、uncertainties官方`https://uncertainties.readthedocs.io/en/latest/tech_guide.html`和`https://raw.githubusercontent.com/lmfit/uncertainties/master/LICENSE.txt`（BSD-3-Clause）。搜索结果中的论坛和PDF未作方法依据或下载；只使用官方标准/软件说明。

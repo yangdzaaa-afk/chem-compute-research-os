@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
@@ -8,6 +10,7 @@ import pytest
 from chem_compute_core.contracts import (
     ArtifactReceipt,
     ArtifactRole,
+    ComputeAuthorization,
     DomainRef,
     EngineFamily,
     FailureRecord,
@@ -971,6 +974,149 @@ def test_md_input_consumes_authoritative_force_field_parameter() -> None:
             ],
             decision_context=context,
         )
+
+
+def _byte_materialization_request(
+    tmp_path: Path,
+    *,
+    authorization: ComputeAuthorization | None = None,
+    protocol_preview: md.MdProtocolPreviewPackage | None = None,
+    authorized_workdir: Path | None = None,
+) -> md.MdProtocolByteMaterializationRequest:
+    system_preview, compiled_protocol = _protocol_preview_with_manifest()
+    protocol_preview = protocol_preview or compiled_protocol
+    workdir = tmp_path / "approved-md-input"
+    workdir.mkdir()
+    authorization = authorization or ComputeAuthorization(
+        authorization_id="ticket.md.materialization.fixture",
+        authorization_ticket_ref="ticket.md.materialization.fixture",
+        approval_decision_ref="approval.md.materialization.fixture",
+        operator="fixture-operator",
+        purpose="write one approved MD protocol fixture",
+        allowed_plugins=["md.default"],
+        allowed_runner_profiles=[protocol_preview.resource_envelope.runner_profile_ref],
+        max_walltime_minutes=60,
+        max_nodes=1,
+        max_cpus=4,
+        max_gpus=0,
+        max_storage_gb=1.0,
+        allowed_commands=["md.input.materialize"],
+        allowed_actions=["md.input.materialize"],
+        side_effect_level="P1",
+        target_environment="local",
+        stop_conditions=["temporary pytest directory only"],
+        expires_at=datetime.now(UTC) + timedelta(hours=1),
+    )
+    return md.MdProtocolByteMaterializationRequest(
+        materialization_id="md-materialization.fixture",
+        protocol_preview=protocol_preview,
+        system_preview=system_preview,
+        final_input_approval_decision=_final_input_approval(
+            system_preview,
+            protocol_preview,
+        ),
+        authorization=authorization,
+        workdir=workdir,
+        authorized_workdir=authorized_workdir or workdir,
+    )
+
+
+def test_md_protocol_bytes_materialize_and_read_back_exactly(tmp_path: Path) -> None:
+    request = _byte_materialization_request(tmp_path)
+
+    receipt = md.materialize_md_protocol_bytes(request)
+    payload = (request.workdir / "md-protocol-preview.json").read_bytes()
+
+    assert payload == md.compiled_md_protocol_bytes(
+        request.system_preview,
+        request.protocol_preview,
+    )
+    assert receipt.byte_size == len(payload)
+    assert receipt.content_sha256 == sha256(payload).hexdigest()
+    assert receipt.readback_gate.status == GateStatus.PASS
+    assert receipt.authorization_receipt_ref.ref_type == "authorization_receipt"
+    assert receipt.runner_dispatch_permitted is False
+
+
+def test_md_protocol_bytes_reject_approval_content_drift_without_writing(
+    tmp_path: Path,
+) -> None:
+    request = _byte_materialization_request(tmp_path)
+    tampered = request.protocol_preview.model_copy(update={"duration_ps": 51.0})
+    request = request.model_copy(update={"protocol_preview": tampered})
+
+    with pytest.raises(md.MdQualificationBoundaryError, match="content_mismatch"):
+        md.materialize_md_protocol_bytes(request)
+    assert not (request.workdir / "md-protocol-preview.json").exists()
+
+
+def test_md_protocol_bytes_reject_expired_authorization_without_writing(tmp_path: Path) -> None:
+    request = _byte_materialization_request(
+        tmp_path,
+        authorization=ComputeAuthorization(
+            authorization_id="ticket.md.materialization.expired",
+            authorization_ticket_ref="ticket.md.materialization.expired",
+            approval_decision_ref="approval.md.materialization.fixture",
+            operator="fixture-operator",
+            purpose="expired fixture authorization",
+            allowed_plugins=["md.default"],
+            allowed_runner_profiles=["runner.md.openmm.local.v1"],
+            max_walltime_minutes=60,
+            allowed_commands=["md.input.materialize"],
+            allowed_actions=["md.input.materialize"],
+            side_effect_level="P1",
+            target_environment="local",
+            stop_conditions=["temporary pytest directory only"],
+            expires_at=datetime.now(UTC) - timedelta(minutes=1),
+        ),
+    )
+
+    with pytest.raises(md.MdQualificationBoundaryError, match="expired"):
+        md.materialize_md_protocol_bytes(request)
+    assert not (request.workdir / "md-protocol-preview.json").exists()
+
+
+def test_md_protocol_bytes_reject_wrong_authorized_command(tmp_path: Path) -> None:
+    authorization = ComputeAuthorization(
+        authorization_id="ticket.md.materialization.wrong-command",
+        authorization_ticket_ref="ticket.md.materialization.wrong-command",
+        approval_decision_ref="approval.md.materialization.fixture",
+        operator="fixture-operator",
+        purpose="wrong-scope fixture authorization",
+        allowed_plugins=["md.default"],
+        allowed_runner_profiles=["runner.md.openmm.local.v1"],
+        max_walltime_minutes=60,
+        allowed_commands=["md.input.preview"],
+        allowed_actions=["md.input.materialize"],
+        side_effect_level="P1",
+        target_environment="local",
+        stop_conditions=["temporary pytest directory only"],
+        expires_at=datetime.now(UTC) + timedelta(hours=1),
+    )
+    request = _byte_materialization_request(tmp_path, authorization=authorization)
+
+    with pytest.raises(md.MdQualificationBoundaryError, match="command_not_authorized"):
+        md.materialize_md_protocol_bytes(request)
+    assert not (request.workdir / "md-protocol-preview.json").exists()
+
+
+def test_md_protocol_bytes_reject_directory_mismatch(tmp_path: Path) -> None:
+    other = tmp_path / "other-authorized-directory"
+    other.mkdir()
+    request = _byte_materialization_request(tmp_path, authorized_workdir=other)
+
+    with pytest.raises(md.MdQualificationBoundaryError, match="workdir_not_authorized"):
+        md.materialize_md_protocol_bytes(request)
+
+
+def test_md_protocol_bytes_never_overwrites_existing_file(tmp_path: Path) -> None:
+    request = _byte_materialization_request(tmp_path)
+    target = request.workdir / "md-protocol-preview.json"
+    target.write_bytes(b"existing")
+
+    with pytest.raises(md.MdQualificationBoundaryError, match="target_exists"):
+        md.materialize_md_protocol_bytes(request)
+    assert target.read_bytes() == b"existing"
 
 
 @pytest.mark.parametrize(

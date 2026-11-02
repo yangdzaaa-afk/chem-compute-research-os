@@ -27,6 +27,19 @@ from chem_compute_md.protocol_compile import (
     MdResourceEnvelope,
     MdTrajectoryExpectation,
     compile_md_protocol_preview,
+    compiled_md_protocol_bytes,
+    decision_bound_manifest_for_protocol,
+)
+from chem_compute_md.protocol_materialize import (
+    MD_PROTOCOL_MATERIALIZATION_CONTRACT_VERSION,
+    MaterializedMdProtocolPackage,
+    MaterializeMdProtocolRequest,
+    MdProtocolByteMaterializationReceipt,
+    MdProtocolByteMaterializationRequest,
+    MdProtocolMaterializationAdmission,
+    build_md_protocol_byte_materialization_admission,
+    materialize_md_protocol,
+    materialize_md_protocol_bytes,
 )
 from chem_compute_md.recovery import classify_md_failure
 from chem_compute_md.system_prepare import (
@@ -46,6 +59,9 @@ from chem_compute_md.trajectory_index import (
 )
 
 __all__ = [
+    "MD_PROTOCOL_MATERIALIZATION_CONTRACT_VERSION",
+    "MaterializeMdProtocolRequest",
+    "MaterializedMdProtocolPackage",
     "MdBackendPreview",
     "MdBackendPreviewRequest",
     "MdBackendRunnerPackage",
@@ -55,6 +71,9 @@ __all__ = [
     "MdLocalPreflightPackage",
     "MdProductionAudit",
     "MdProductionAuditEntry",
+    "MdProtocolByteMaterializationReceipt",
+    "MdProtocolByteMaterializationRequest",
+    "MdProtocolMaterializationAdmission",
     "MdProtocolPreviewPackage",
     "MdProtocolPreviewRequest",
     "MdQualificationBoundaryError",
@@ -68,10 +87,15 @@ __all__ = [
     "analyze_md_diffusion_metrics",
     "audit_md_production_readiness",
     "build_md_execution_preview",
+    "build_md_protocol_byte_materialization_admission",
     "classify_md_failure",
     "compile_md_protocol_preview",
+    "compiled_md_protocol_bytes",
+    "decision_bound_manifest_for_protocol",
     "evaluate_md_local_preflight",
     "index_md_trajectory_fixture",
+    "materialize_md_protocol",
+    "materialize_md_protocol_bytes",
     "prepare_md_system_preview",
     "preview_md_backend",
     "validate_md_final_input_approval",

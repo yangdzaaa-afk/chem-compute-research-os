@@ -1,5 +1,12 @@
 # Task Log
 
+## TASK-0212 MD approved protocol-byte materialization checkpoint / 2026-11-03
+
+- 新增受最终输入审批和本地计算授权共同约束的 MD 协议字节物化入口。它重算决策绑定的协议字节/清单，校验授权目录与固定文件名，通过核心固定目录句柄和独占发布器写入，并在发布前再次检查授权；随后通过同一目录句柄回读并核对字节、大小和 SHA-256。
+- 选择复用 core 的目录固定、独占新文件发布、授权验证和回执合同；未新增 MDAnalysis/OpenMM/GROMACS 依赖，也未复制 legacy/第三方代码。官方 Python `os` 文档说明目录描述符能力依平台而异，故沿用核心 helper 的能力检测并 fail-closed。
+- TEST-0939：MD 物化与决策链聚焦测试 **62 passed**；触及文件 Ruff、format、Python compile、`tools/verify_repo_contracts.py` 和 `git diff --check` 通过。
+- 边界：仅临时目录和合成决策夹具；无 MD 可执行程序、runner、远端、持久化共享权威或科学资格。回执是本地工程验证，不是 artifact/provenance 持久记录。ML 文件物化、parser/qualification 连续性、共享生产权威与科学后端验证仍开放；Gaussian 物化/readback 已由 TASK-0231 完成。
+
 ## TASK-0466 / 相关能量与条件不确定度传播 / 2026-11-02
 
 - 增加core来源绑定的一阶标准不确定度合同：每个状态能量/校正、反应校正、基准储库化学势和目标/基准电位、pH、温度都精确绑定输入槽位、单位、来源及review，并显式选`estimated`、`exact`或`unknown`。estimated以标准化潜变量的有符号响应表示；共享来源跨项先乘反应敏感系数并合并，之后才按不同声明独立的来源求方差，所以同源偏差能抵消/增强。未声明不视为零；unknown结果总值/方差为空并阻断ML冻结/追加。

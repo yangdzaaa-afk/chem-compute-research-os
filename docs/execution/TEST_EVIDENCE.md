@@ -1,5 +1,12 @@
 # Test Evidence
 
+## TEST-0939 / TASK-0212 / 2026-11-03
+
+- Focused current-source validation: `/Users/yangz/Python/environments/main-py312/bin/pytest packages/chem_compute_md/tests/test_protocol_materialize.py packages/chem_compute_md/tests/test_domain_chain_preview.py -q` — **62 passed**.
+- Coverage: authorized MD protocol file write and exact readback; approval content drift; expired authorization; command-scope mismatch; workdir mismatch; existing target preservation. Test files are written only under pytest `tmp_path`; no MD executable or runner is invoked.
+- Static checks: touched-source/test Ruff check and format check, Python `compileall`, `tools/verify_repo_contracts.py` (`[OK] repository contracts verified`), and `git diff --check` all passed.
+- Scope: local fixture validation only. No real computation, remote operation, shared authority/store mutation, scientific qualification, claim release or capability promotion.
+
 ## TEST-1068 / TASK-0466 / 2026-11-02
 
 - 起点`b28b0aaf4061674213399fef26d045205d448abc`干净。Firecrawl先检索并读取NIST官方`https://physics.nist.gov/cuu/Uncertainty/combination.html`、`uncertainties`官方`https://uncertainties.readthedocs.io/en/latest/tech_guide.html`及其BSD-3-Clause LICENSE；一阶协方差律、共享变量和限制据此入OSS-0466。`firecrawl_search_feedback`因超过120秒反馈时窗而被服务拒绝，无重试。无外部代码复制/依赖或真实计算。

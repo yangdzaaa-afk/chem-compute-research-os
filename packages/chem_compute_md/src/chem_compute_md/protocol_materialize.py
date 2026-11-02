@@ -7,14 +7,37 @@ final input approval gates pass.
 
 from __future__ import annotations
 
-from chem_compute_core.contracts import EvidenceLevel
-from chem_compute_core.final_input_approval import FinalInputApprovalDecision
-from pydantic import BaseModel, Field, model_validator
+import os
+from datetime import UTC, datetime
+from hashlib import sha256
+from pathlib import Path
+from typing import ClassVar
 
+from chem_compute_core.authorization import (
+    AuthorizationTicketModel,
+    SideEffectLevel,
+    build_compute_authorization_evidence_receipt,
+    validate_authorization_ticket_for_side_effect,
+)
+from chem_compute_core.contracts import (
+    ComputeAuthorization,
+    DomainRef,
+    EvidenceLevel,
+    GateResult,
+    GateStatus,
+    Severity,
+)
+from chem_compute_core.file_output import PinnedOutputDirectory, publish_new_bytes
+from chem_compute_core.final_input_approval import FinalInputApprovalDecision
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from chem_compute_md.final_input_approval import validate_md_final_input_approval
 from chem_compute_md.protocol_compile import (
     MdProtocolPreviewPackage,
     MdResourceEnvelope,
     MdTrajectoryExpectation,
+    compiled_md_protocol_bytes,
+    decision_bound_manifest_for_protocol,
 )
 from chem_compute_md.system_prepare import MdSystemPreparationPreview
 from chem_compute_md.task_families import (
@@ -23,6 +46,13 @@ from chem_compute_md.task_families import (
     require_non_empty,
     require_non_empty_list,
 )
+
+MD_PROTOCOL_MATERIALIZATION_CONTRACT_VERSION = "chem_compute_md.protocol_materialization.v1"
+_MD_PROTOCOL_MATERIALIZATION_ACTION = "md.input.materialize"
+_MD_PLUGIN_ID = "md.default"
+_MD_PROTOCOL_FILENAME = "md-protocol-preview.json"
+_MINIMUM_SIDE_EFFECT_LEVEL = SideEffectLevel.P1
+_PINNED_IO_BLOCKER = "pinned_output_directory_unavailable"
 
 
 class MaterializedMdProtocolPackage(BaseModel):
@@ -210,6 +240,523 @@ class MaterializeMdProtocolRequest(BaseModel):
         return self
 
 
+class MdProtocolByteMaterializationRequest(BaseModel):
+    """Request for one approved local write of the compiled MD protocol bytes."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    materialization_id: str = Field(min_length=1)
+    protocol_preview: MdProtocolPreviewPackage
+    system_preview: MdSystemPreparationPreview
+    final_input_approval_decision: FinalInputApprovalDecision
+    authorization: ComputeAuthorization
+    workdir: Path
+    authorized_workdir: Path
+    runner_dispatch_requested: bool = False
+
+    @model_validator(mode="after")
+    def validate_request(self) -> MdProtocolByteMaterializationRequest:
+        if not self.materialization_id.strip():
+            raise ValueError("materialization_id is required")
+        if not self.workdir.parts or not self.authorized_workdir.parts:
+            raise ValueError("workdir and authorized_workdir are required")
+        if self.runner_dispatch_requested:
+            raise MdForbiddenSideEffectError(
+                "MD protocol byte materialization cannot request runner dispatch"
+            )
+        return self
+
+
+class MdProtocolMaterializationAdmission(BaseModel):
+    """Side-effect-free admission result for the MD protocol byte write."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    admission_id: str
+    materialization_id: str
+    protocol_preview_ref: str
+    workdir: Path
+    gates: list[GateResult] = Field(min_length=1)
+    blockers: list[str] = Field(default_factory=list)
+    materialization_permitted: bool = False
+    writes_files: bool = False
+    creates_run_directory: bool = False
+    runner_dispatch_permitted: bool = False
+    remote_mutation_permitted: bool = False
+    qualification_ceiling: str = "authorized_local_materialization_candidate"
+    side_effect_level: str = "P1"
+    evidence_level: str = "authorization_preflight"
+
+    _REQUIRED_GATE_IDS: ClassVar[frozenset[str]] = frozenset(
+        {
+            "md.input_materialization.final_input_approval",
+            "md.input_materialization.authorization",
+            "md.input_materialization.filesystem",
+        }
+    )
+
+    @model_validator(mode="after")
+    def validate_admission(self) -> MdProtocolMaterializationAdmission:
+        if not self.admission_id.strip() or not self.materialization_id.strip():
+            raise ValueError("admission_id and materialization_id are required")
+        if {gate.gate_id for gate in self.gates} != self._REQUIRED_GATE_IDS:
+            raise MdQualificationBoundaryError(
+                "MD materialization admission must expose the three required gates"
+            )
+        expected_permitted = (
+            all(gate.status == GateStatus.PASS for gate in self.gates) and not self.blockers
+        )
+        if self.materialization_permitted != expected_permitted:
+            raise MdQualificationBoundaryError(
+                "MD materialization permission must mirror all gate results"
+            )
+        if self.materialization_permitted and self.blockers:
+            raise MdQualificationBoundaryError(
+                "a permitted MD materialization admission cannot retain blockers"
+            )
+        if self.writes_files or self.creates_run_directory:
+            raise MdQualificationBoundaryError(
+                "MD materialization admission must remain side-effect free"
+            )
+        if self.runner_dispatch_permitted or self.remote_mutation_permitted:
+            raise MdQualificationBoundaryError(
+                "MD materialization admission cannot permit runner or remote mutation"
+            )
+        if self.side_effect_level != "P1":
+            raise MdQualificationBoundaryError("MD materialization admission must remain at P1")
+        return self
+
+
+class MdProtocolByteMaterializationReceipt(BaseModel):
+    """Receipt for one authorized MD protocol file and exact local readback."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    contract_version: str = MD_PROTOCOL_MATERIALIZATION_CONTRACT_VERSION
+    receipt_id: str
+    materialization_id: str
+    protocol_preview_ref: str
+    system_preview_ref: str
+    workdir: Path
+    relative_path: str = _MD_PROTOCOL_FILENAME
+    role: str = "md_compiled_protocol"
+    content_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    byte_size: int = Field(gt=0)
+    final_input_approval_ref: DomainRef
+    authorization_ref: DomainRef
+    authorization_receipt_ref: DomainRef
+    manifest_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    final_input_gate: GateResult
+    authorization_gate: GateResult
+    filesystem_gate: GateResult
+    readback_gate: GateResult
+    authorized_at: datetime
+    filesystem_materialized: bool = True
+    writes_files: bool = True
+    creates_run_directory: bool = False
+    runner_dispatch_permitted: bool = False
+    remote_mutation_permitted: bool = False
+    scientific_success: bool = False
+    claim_release_performed: bool = False
+    capability_promotion_performed: bool = False
+    qualification_ceiling: str = "authorized_local_materialization"
+    evidence_level: str = "authorized_local_materialization"
+    side_effect_level: str = "P1"
+    artifact_store_authoritative: bool = False
+    limitations: list[str] = Field(
+        default_factory=lambda: [
+            "Local MD protocol-byte materialization only; no MD executable was invoked.",
+            "The file is bound to the approved decision-bound protocol manifest and exact readback.",
+            "The receipt is not a durable artifact or provenance-store record.",
+            "No runner dispatch, remote mutation, scientific qualification, claim release, or promotion occurred.",
+        ]
+    )
+
+    @model_validator(mode="after")
+    def validate_receipt(self) -> MdProtocolByteMaterializationReceipt:
+        if self.contract_version != MD_PROTOCOL_MATERIALIZATION_CONTRACT_VERSION:
+            raise ValueError("MD materialization contract version mismatch")
+        if not self.receipt_id.strip() or not self.materialization_id.strip():
+            raise ValueError("receipt_id and materialization_id are required")
+        if not self.protocol_preview_ref.strip() or not self.system_preview_ref.strip():
+            raise ValueError("preview refs are required")
+        if not self.workdir.is_absolute():
+            raise ValueError("materialized workdir must be absolute")
+        if self.relative_path != _MD_PROTOCOL_FILENAME:
+            raise ValueError("MD materialization filename is fixed")
+        if not self.role.strip():
+            raise ValueError("materialized file role is required")
+        if self.final_input_approval_ref.ref_type != "final_input_approval":
+            raise ValueError("final_input_approval_ref must be a final_input_approval ref")
+        if self.authorization_ref.ref_type != "compute_authorization":
+            raise ValueError("authorization_ref must be a compute_authorization ref")
+        if self.authorization_receipt_ref.ref_type != "authorization_receipt":
+            raise ValueError("authorization_receipt_ref must be an authorization_receipt ref")
+        for gate_name, gate in (
+            ("final-input", self.final_input_gate),
+            ("authorization", self.authorization_gate),
+            ("filesystem", self.filesystem_gate),
+            ("readback", self.readback_gate),
+        ):
+            if gate.status != GateStatus.PASS:
+                raise MdQualificationBoundaryError(
+                    f"a materialization receipt requires a passing {gate_name} gate"
+                )
+        if not self.filesystem_materialized or not self.writes_files:
+            raise MdQualificationBoundaryError(
+                "a materialization receipt must record the completed local write"
+            )
+        if (
+            self.creates_run_directory
+            or self.runner_dispatch_permitted
+            or self.remote_mutation_permitted
+            or self.scientific_success
+            or self.claim_release_performed
+            or self.capability_promotion_performed
+            or self.artifact_store_authoritative
+        ):
+            raise MdQualificationBoundaryError(
+                "MD materialization receipt cannot claim execution or release outcomes"
+            )
+        return self
+
+
+def build_md_protocol_byte_materialization_admission(
+    request: MdProtocolByteMaterializationRequest,
+    *,
+    now: datetime | None = None,
+) -> MdProtocolMaterializationAdmission:
+    """Evaluate MD byte-materialization gates without writing a file."""
+
+    checked_request = MdProtocolByteMaterializationRequest.model_validate(
+        request.model_dump(mode="python")
+    )
+    final_input_gate = validate_md_final_input_approval(
+        checked_request.system_preview,
+        checked_request.protocol_preview,
+        checked_request.final_input_approval_decision,
+    ).model_copy(update={"gate_id": "md.input_materialization.final_input_approval"})
+    authorization_gate = _authorization_gate(
+        checked_request.authorization,
+        checked_request.protocol_preview,
+        now=now,
+    )
+    filesystem_gate = _filesystem_gate(checked_request)
+    gates = [final_input_gate, authorization_gate, filesystem_gate]
+    blockers = list(dict.fromkeys(blocker for gate in gates for blocker in gate.blockers))
+    permitted = all(gate.status == GateStatus.PASS for gate in gates) and not blockers
+    return MdProtocolMaterializationAdmission(
+        admission_id=(
+            f"md-protocol-byte-materialization-admission.{checked_request.materialization_id}"
+        ),
+        materialization_id=checked_request.materialization_id,
+        protocol_preview_ref=checked_request.protocol_preview.protocol_preview_id,
+        workdir=_absolute_without_resolving(checked_request.workdir),
+        gates=gates,
+        blockers=blockers,
+        materialization_permitted=permitted,
+    )
+
+
+def materialize_md_protocol_bytes(
+    request: MdProtocolByteMaterializationRequest,
+    *,
+    now: datetime | None = None,
+) -> MdProtocolByteMaterializationReceipt:
+    """Write and read back one approved MD protocol file in an authorized directory.
+
+    The destination directory must already exist and be exactly the declared
+    authorized directory. The fixed file name is published exclusively, so a
+    pre-existing file or a concurrent publisher is refused without replacement.
+    """
+
+    checked_request = MdProtocolByteMaterializationRequest.model_validate(
+        request.model_dump(mode="python")
+    )
+    admission = build_md_protocol_byte_materialization_admission(
+        checked_request,
+        now=now,
+    )
+    if not admission.materialization_permitted:
+        raise MdQualificationBoundaryError(
+            "MD protocol byte materialization denied: " + ", ".join(admission.blockers)
+        )
+
+    try:
+        protocol_bytes = compiled_md_protocol_bytes(
+            checked_request.system_preview,
+            checked_request.protocol_preview,
+        )
+        expected_manifest = decision_bound_manifest_for_protocol(
+            checked_request.system_preview,
+            checked_request.protocol_preview,
+        )
+    except (TypeError, ValueError) as exc:
+        raise MdQualificationBoundaryError(
+            "MD decision-bound protocol bytes could not be recomputed"
+        ) from exc
+    manifest_file = next(
+        (item for item in expected_manifest.files if item.relative_path == _MD_PROTOCOL_FILENAME),
+        None,
+    )
+    if manifest_file is None:
+        raise MdQualificationBoundaryError("MD protocol byte binding is missing")
+    actual_sha256 = sha256(protocol_bytes).hexdigest()
+    if (
+        len(protocol_bytes) != manifest_file.byte_length
+        or actual_sha256 != manifest_file.content_sha256
+    ):
+        raise MdQualificationBoundaryError("MD protocol byte binding changed before write")
+
+    target = _absolute_without_resolving(checked_request.workdir)
+    authorization_gates: list[GateResult] = []
+
+    def revalidate_before_publish(_staging_name: str, _identity: tuple[int, ...]) -> None:
+        current_gate = _authorization_gate(
+            checked_request.authorization,
+            checked_request.protocol_preview,
+            now=now,
+        )
+        authorization_gates.append(current_gate)
+        if current_gate.status != GateStatus.PASS:
+            raise MdQualificationBoundaryError(
+                "MD protocol byte materialization authorization failed before publish: "
+                + ", ".join(current_gate.blockers)
+            )
+
+    try:
+        with PinnedOutputDirectory(target) as directory:
+            written = publish_new_bytes(
+                Path(_MD_PROTOCOL_FILENAME),
+                protocol_bytes,
+                parent_fd=directory.fd,
+                on_staged=revalidate_before_publish,
+            )
+            readback, _identity = directory.read_bytes(
+                _MD_PROTOCOL_FILENAME,
+                max_bytes=len(protocol_bytes),
+            )
+            directory.verify()
+    except FileExistsError as exc:
+        raise MdQualificationBoundaryError("materialization_target_exists") from exc
+    except MdQualificationBoundaryError:
+        raise
+    except (NotImplementedError, OSError, ValueError) as exc:
+        raise MdQualificationBoundaryError(
+            f"MD protocol materialization filesystem failure: {exc}"
+        ) from exc
+
+    readback_sha256 = sha256(readback).hexdigest()
+    if written != len(protocol_bytes) or len(readback) != len(protocol_bytes):
+        raise MdQualificationBoundaryError("MD protocol materialization byte length mismatch")
+    if readback_sha256 != actual_sha256 or readback != protocol_bytes:
+        raise MdQualificationBoundaryError("MD protocol materialization readback mismatch")
+
+    final_input_gate, _initial_authorization_gate, filesystem_gate = admission.gates
+    authorization_gate = authorization_gates[0]
+    authorized_at = _utc_timestamp(now)
+    authorization_receipt = build_compute_authorization_evidence_receipt(
+        checked_request.authorization,
+        gate=authorization_gate,
+        action=_MD_PROTOCOL_MATERIALIZATION_ACTION,
+        target_environment="local",
+        authoritative_refs=[
+            checked_request.materialization_id,
+            checked_request.protocol_preview.protocol_preview_id,
+            checked_request.final_input_approval_decision.approval_id,
+        ],
+        runner_profile_ref=checked_request.protocol_preview.resource_envelope.runner_profile_ref,
+        command=_MD_PROTOCOL_MATERIALIZATION_ACTION,
+        requested_resources={"storage_bytes": len(protocol_bytes)},
+        now=authorized_at,
+    )
+    readback_gate = GateResult(
+        gate_id="md.input_materialization.readback",
+        status=GateStatus.PASS,
+        severity=Severity.INFO,
+        message="The MD protocol bytes were read back exactly after publication.",
+        evidence_refs=[
+            checked_request.protocol_preview.protocol_preview_id,
+            f"sha256:{readback_sha256}",
+        ],
+        blockers=[],
+        recommendations=[],
+    )
+    return MdProtocolByteMaterializationReceipt(
+        receipt_id=f"md-protocol-byte-materialization.{checked_request.materialization_id}",
+        materialization_id=checked_request.materialization_id,
+        protocol_preview_ref=checked_request.protocol_preview.protocol_preview_id,
+        system_preview_ref=checked_request.system_preview.preview_id,
+        workdir=target,
+        content_sha256=readback_sha256,
+        byte_size=len(readback),
+        final_input_approval_ref=checked_request.final_input_approval_decision.ref(),
+        authorization_ref=checked_request.authorization.ref(),
+        authorization_receipt_ref=authorization_receipt.ref(),
+        manifest_sha256=expected_manifest.manifest_sha256,
+        final_input_gate=final_input_gate,
+        authorization_gate=authorization_gate,
+        filesystem_gate=filesystem_gate,
+        readback_gate=readback_gate,
+        authorized_at=authorized_at,
+    )
+
+
+def _authorization_gate(
+    authorization: ComputeAuthorization,
+    protocol_preview: MdProtocolPreviewPackage,
+    *,
+    now: datetime | None,
+) -> GateResult:
+    blockers: list[str] = []
+    action = _MD_PROTOCOL_MATERIALIZATION_ACTION
+    runner_profile_ref = protocol_preview.resource_envelope.runner_profile_ref
+    if authorization.authorization_ticket_ref is None:
+        blockers.append("missing_authorization_ticket")
+    elif authorization.authorization_ticket_ref != authorization.authorization_id:
+        blockers.append("authorization_ticket_projection_mismatch")
+    if authorization.approval_decision_ref is None:
+        blockers.append("missing_approval_decision_ref")
+    if action not in authorization.allowed_actions:
+        blockers.append("action_not_authorized")
+    if action not in authorization.allowed_commands:
+        blockers.append("command_not_authorized")
+    if _MD_PLUGIN_ID not in authorization.allowed_plugins:
+        blockers.append("plugin_not_authorized")
+    if authorization.target_environment != "local":
+        blockers.append("target_environment_not_authorized")
+    if runner_profile_ref not in authorization.allowed_runner_profiles:
+        blockers.append("runner_profile_not_authorized")
+    if authorization.side_effect_level is None:
+        blockers.append("missing_side_effect_level")
+    else:
+        try:
+            level = SideEffectLevel(authorization.side_effect_level)
+        except ValueError:
+            blockers.append("invalid_side_effect_level")
+        else:
+            order = {item: index for index, item in enumerate(SideEffectLevel)}
+            if order[level] < order[_MINIMUM_SIDE_EFFECT_LEVEL]:
+                blockers.append("authorization_side_effect_level_insufficient")
+    if not authorization.stop_conditions:
+        blockers.append("missing_stop_conditions")
+
+    ticket: AuthorizationTicketModel | None = None
+    if not blockers:
+        try:
+            ticket = AuthorizationTicketModel(
+                authorization_ticket_id=authorization.authorization_ticket_ref,
+                approval_decision_ref=authorization.approval_decision_ref,
+                side_effect_level=SideEffectLevel(authorization.side_effect_level),
+                allowed_actions=list(authorization.allowed_actions),
+                runner_profile_refs=list(authorization.allowed_runner_profiles),
+                allowed_commands=list(authorization.allowed_commands),
+                resource_limits={
+                    "storage_bytes": int(authorization.max_storage_gb * 1024**3),
+                    "max_walltime_minutes": authorization.max_walltime_minutes,
+                    "max_nodes": authorization.max_nodes,
+                    "max_cpus": authorization.max_cpus,
+                    "max_gpus": authorization.max_gpus,
+                    "max_storage_gb": authorization.max_storage_gb,
+                },
+                target_environment=authorization.target_environment,
+                stop_conditions=list(authorization.stop_conditions),
+                expires_at=authorization.expires_at,
+            )
+        except (TypeError, ValueError):
+            blockers.append("invalid_authorization_ticket_projection")
+
+    if ticket is not None:
+        bound_file = next(
+            (
+                item
+                for item in (
+                    protocol_preview.decision_bound_input_manifest.files
+                    if protocol_preview.decision_bound_input_manifest is not None
+                    else ()
+                )
+                if item.relative_path == _MD_PROTOCOL_FILENAME
+            ),
+            None,
+        )
+        ticket_gate = validate_authorization_ticket_for_side_effect(
+            ticket,
+            action=action,
+            target_environment="local",
+            operator=authorization.operator,
+            purpose=authorization.purpose,
+            runner_profile_ref=runner_profile_ref,
+            command=action,
+            requested_resources={
+                "storage_bytes": bound_file.byte_length if bound_file is not None else 0
+            },
+            now=now,
+        )
+        blockers.extend(ticket_gate.blockers)
+        evidence_refs = ticket_gate.evidence_refs
+    else:
+        evidence_refs = [authorization.authorization_id]
+    blockers = list(dict.fromkeys(blockers))
+    return GateResult(
+        gate_id="md.input_materialization.authorization",
+        status=GateStatus.PASS if not blockers else GateStatus.FAIL,
+        severity=Severity.INFO if not blockers else Severity.HIGH,
+        message=(
+            "Ticket-backed local MD protocol materialization authorization passed."
+            if not blockers
+            else "Ticket-backed local MD protocol materialization authorization failed."
+        ),
+        evidence_refs=list(dict.fromkeys([*evidence_refs, authorization.authorization_id])),
+        blockers=blockers,
+        recommendations=[] if not blockers else ["resolve_authorization_gate"],
+    )
+
+
+def _filesystem_gate(request: MdProtocolByteMaterializationRequest) -> GateResult:
+    blockers: list[str] = []
+    if not request.workdir.is_absolute() or not request.authorized_workdir.is_absolute():
+        blockers.append("workdir_must_be_absolute")
+    else:
+        workdir = _absolute_without_resolving(request.workdir)
+        authorized = _absolute_without_resolving(request.authorized_workdir)
+        if workdir != authorized:
+            blockers.append("workdir_not_authorized")
+        if workdir.is_symlink():
+            blockers.append("authorized_workdir_symlinked")
+        if not workdir.exists() or not workdir.is_dir():
+            blockers.append("authorized_workdir_unavailable")
+        if any(parent.is_symlink() for parent in (workdir, *workdir.parents)):
+            blockers.append("authorized_workdir_parent_symlinked")
+        target = workdir / _MD_PROTOCOL_FILENAME
+        if target.exists() or target.is_symlink():
+            blockers.append("materialization_target_exists")
+    blockers = list(dict.fromkeys(blockers))
+    return GateResult(
+        gate_id="md.input_materialization.filesystem",
+        status=GateStatus.PASS if not blockers else GateStatus.BLOCKED,
+        severity=Severity.INFO if not blockers else Severity.HIGH,
+        message=(
+            "The declared MD protocol directory is bounded and available for one exclusive write."
+            if not blockers
+            else "The MD protocol directory or fixed file is outside the authorized boundary."
+        ),
+        evidence_refs=[str(_absolute_without_resolving(request.authorized_workdir))],
+        blockers=blockers,
+        recommendations=[] if not blockers else ["use a fresh authorized local directory"],
+    )
+
+
+def _absolute_without_resolving(path: Path) -> Path:
+    return Path(os.path.abspath(os.fspath(path.expanduser())))
+
+
+def _utc_timestamp(value: datetime | None) -> datetime:
+    timestamp = value or datetime.now(UTC)
+    if timestamp.tzinfo is None:
+        return timestamp.replace(tzinfo=UTC)
+    return timestamp.astimezone(UTC)
+
+
 def materialize_md_protocol(
     request: MaterializeMdProtocolRequest,
 ) -> MaterializedMdProtocolPackage:
@@ -306,7 +853,13 @@ def _extract_approval_gate_refs(
 
 
 __all__ = [
+    "MD_PROTOCOL_MATERIALIZATION_CONTRACT_VERSION",
     "MaterializeMdProtocolRequest",
     "MaterializedMdProtocolPackage",
+    "MdProtocolByteMaterializationReceipt",
+    "MdProtocolByteMaterializationRequest",
+    "MdProtocolMaterializationAdmission",
+    "build_md_protocol_byte_materialization_admission",
     "materialize_md_protocol",
+    "materialize_md_protocol_bytes",
 ]

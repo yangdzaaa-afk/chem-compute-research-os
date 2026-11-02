@@ -103,29 +103,19 @@ class MdBackendRunnerPackage(BaseModel):
         if self.dispatch_state != "blocked":
             raise MdForbiddenSideEffectError("MD runner package must stay blocked")
         if self.runner_dispatch_permitted:
-            raise MdForbiddenSideEffectError(
-                "MD runner package cannot permit runner dispatch"
-            )
+            raise MdForbiddenSideEffectError("MD runner package cannot permit runner dispatch")
         if self.scheduler_submit_permitted:
-            raise MdForbiddenSideEffectError(
-                "MD runner package cannot permit scheduler submission"
-            )
+            raise MdForbiddenSideEffectError("MD runner package cannot permit scheduler submission")
         if self.remote_mutation_permitted:
-            raise MdForbiddenSideEffectError(
-                "MD runner package cannot permit remote mutation"
-            )
+            raise MdForbiddenSideEffectError("MD runner package cannot permit remote mutation")
         if self.writes_files:
             raise MdForbiddenSideEffectError("MD runner package must not write files")
         if self.creates_run_directory:
-            raise MdForbiddenSideEffectError(
-                "MD runner package must not create a run directory"
-            )
+            raise MdForbiddenSideEffectError("MD runner package must not create a run directory")
         if self.side_effect_level != "P0":
             raise MdForbiddenSideEffectError("MD runner package must stay at P0")
         if self.evidence_level != EvidenceLevel.DRY_RUN:
-            raise MdQualificationBoundaryError(
-                "MD runner package evidence must remain dry_run"
-            )
+            raise MdQualificationBoundaryError("MD runner package evidence must remain dry_run")
         return self
 
 
@@ -170,17 +160,12 @@ class MdProtocolPreviewRequest(BaseModel):
             )
         if self.system_preparation_preview.task_graph_ref != self.backend_preview.task_graph_ref:
             raise MdQualificationBoundaryError(
-                "MD protocol preview requires system and backend previews from the "
-                "same task graph"
+                "MD protocol preview requires system and backend previews from the same task graph"
             )
         if self.system_preparation_preview.side_effect_level != "P0":
-            raise MdForbiddenSideEffectError(
-                "MD protocol preview requires a P0 system preview"
-            )
+            raise MdForbiddenSideEffectError("MD protocol preview requires a P0 system preview")
         if self.backend_preview.side_effect_level != "P0":
-            raise MdForbiddenSideEffectError(
-                "MD protocol preview requires a P0 backend preview"
-            )
+            raise MdForbiddenSideEffectError("MD protocol preview requires a P0 backend preview")
         if self.temperature_k <= 0:
             raise ValueError("temperature_k must be positive")
         if self.timestep_fs <= 0:
@@ -318,17 +303,11 @@ class MdProtocolPreviewPackage(BaseModel):
         if self.writes_files:
             raise MdForbiddenSideEffectError("MD protocol preview must not write files")
         if self.creates_run_directory:
-            raise MdForbiddenSideEffectError(
-                "MD protocol preview must not create a run directory"
-            )
+            raise MdForbiddenSideEffectError("MD protocol preview must not create a run directory")
         if self.final_protocol_approved:
-            raise MdQualificationBoundaryError(
-                "MD protocol preview cannot approve final protocols"
-            )
+            raise MdQualificationBoundaryError("MD protocol preview cannot approve final protocols")
         if self.rejected_remote_execution is not True:
-            raise MdForbiddenSideEffectError(
-                "MD protocol preview must reject remote execution"
-            )
+            raise MdForbiddenSideEffectError("MD protocol preview must reject remote execution")
         if self.qualification_ceiling != "fixture_validated_only":
             raise MdQualificationBoundaryError(
                 "MD protocol preview cannot exceed fixture_validated_only"
@@ -336,9 +315,7 @@ class MdProtocolPreviewPackage(BaseModel):
         if self.side_effect_level != "P0":
             raise MdForbiddenSideEffectError("MD protocol preview must stay at P0")
         if self.evidence_level != EvidenceLevel.DRY_RUN:
-            raise MdQualificationBoundaryError(
-                "MD protocol preview evidence must remain dry_run"
-            )
+            raise MdQualificationBoundaryError("MD protocol preview evidence must remain dry_run")
         if set(self.forbidden_outputs) != FORBIDDEN_OUTPUTS:
             raise MdForbiddenSideEffectError("forbidden_outputs boundary changed")
         if set(self.forbidden_side_effects) != FORBIDDEN_SIDE_EFFECTS:
@@ -458,9 +435,9 @@ def _compiled_input_bytes(
     backend_preview = request.backend_preview
     return json.dumps(
         {
-            "system_preview": (
-                system_preview or request.system_preparation_preview
-            ).model_dump(mode="json"),
+            "system_preview": (system_preview or request.system_preparation_preview).model_dump(
+                mode="json"
+            ),
             "protocol": {
                 "backend_profile_ref": (
                     backend_profile_ref
@@ -488,11 +465,10 @@ def _compiled_input_bytes(
                 "trajectory_stride_steps": request.trajectory_stride_steps,
                 "analysis_targets": list(request.analysis_targets),
                 "trajectory_expectations": [
-                    item.model_dump(mode="json")
-                    for item in request.trajectory_expectations
+                    item.model_dump(mode="json") for item in request.trajectory_expectations
                 ],
                 "resource_envelope": request.resource_envelope.model_dump(mode="json"),
-            }
+            },
         },
         ensure_ascii=True,
         sort_keys=True,
@@ -504,6 +480,29 @@ def decision_bound_manifest_for_protocol(
     system_preview: MdSystemPreparationPreview,
     protocol_preview: MdProtocolPreviewPackage,
 ) -> DecisionBoundInputManifest:
+    manifest = protocol_preview.decision_bound_input_manifest
+    if manifest is None:
+        raise MdQualificationBoundaryError("MD decision-bound input manifest is required")
+    return issue_decision_bound_input_manifest(
+        engine_family=EngineFamily.MD,
+        candidate_ref=protocol_preview.protocol_preview_id,
+        decision_context=manifest.decision_context,
+        files=(
+            compiled_input_file_binding(
+                relative_path="md-protocol-preview.json",
+                role="md_compiled_protocol",
+                content=compiled_md_protocol_bytes(system_preview, protocol_preview),
+            ),
+        ),
+    )
+
+
+def compiled_md_protocol_bytes(
+    system_preview: MdSystemPreparationPreview,
+    protocol_preview: MdProtocolPreviewPackage,
+) -> bytes:
+    """Return the exact decision-bound protocol bytes approved for materialization."""
+
     manifest = protocol_preview.decision_bound_input_manifest
     if manifest is None:
         raise MdQualificationBoundaryError("MD decision-bound input manifest is required")
@@ -525,22 +524,11 @@ def decision_bound_manifest_for_protocol(
         trajectory_expectations=protocol_preview.trajectory_expectations,
         analysis_targets=protocol_preview.analysis_targets,
     )
-    return issue_decision_bound_input_manifest(
-        engine_family=EngineFamily.MD,
-        candidate_ref=protocol_preview.protocol_preview_id,
-        decision_context=manifest.decision_context,
-        files=(
-            compiled_input_file_binding(
-                relative_path="md-protocol-preview.json",
-                role="md_compiled_protocol",
-                content=_compiled_input_bytes(
-                    request,
-                    system_preview=system_preview,
-                    backend_profile_ref=protocol_preview.backend_profile_ref,
-                    selected_backend=protocol_preview.selected_backend,
-                ),
-            ),
-        ),
+    return _compiled_input_bytes(
+        request,
+        system_preview=system_preview,
+        backend_profile_ref=protocol_preview.backend_profile_ref,
+        selected_backend=protocol_preview.selected_backend,
     )
 
 
@@ -618,8 +606,7 @@ def _expected_artifact_roles(
 def _runner_profile_mismatch(request: MdProtocolPreviewRequest) -> bool:
     runner_profile_ref = request.backend_preview.runner_profile_ref
     return bool(
-        runner_profile_ref
-        and runner_profile_ref != request.resource_envelope.runner_profile_ref
+        runner_profile_ref and runner_profile_ref != request.resource_envelope.runner_profile_ref
     )
 
 
@@ -653,5 +640,7 @@ __all__ = [
     "MdResourceEnvelope",
     "MdTrajectoryExpectation",
     "compile_md_protocol_preview",
+    "compiled_md_protocol_bytes",
+    "decision_bound_manifest_for_protocol",
     "preview_md_backend",
 ]
