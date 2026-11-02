@@ -26,9 +26,14 @@ from typing import Any
 import anyio
 import jsonschema
 import yaml
-from canonical_parsing import canonical_parser_schema, parse_canonical_result
+from canonical_parsing import (
+    canonical_parser_schema,
+    collect_canonical_sources,
+    parse_canonical_result,
+)
 from chem_compute_core.contracts import CanonicalExecutionChain, DomainRef
 from chem_compute_core.execution_lifecycle import (
+    CollectedArtifactIdentity,
     ExecutionActionKind,
     ExecutionAttemptRecord,
     ExecutionLifecycleStage,
@@ -1298,6 +1303,61 @@ def _record_execution_lifecycle(
         artifact_refs = _lifecycle_payload_refs(
             payload, ("artifact_refs", "artifact_ids"), default_type="artifact"
         )
+    collected_artifacts = current.collected_artifacts
+    if binding.get("collected_artifacts") is not None:
+        raise ValueError("execution lifecycle collection facts cannot come from caller binding")
+    supplied_collections = []
+    for source in _lifecycle_payload_sources(payload):
+        if "collected_artifacts" not in source:
+            continue
+        values = source["collected_artifacts"]
+        if not isinstance(values, list) or not values:
+            raise ValueError("execution lifecycle collection facts must be a nonempty list")
+        supplied_collections.append(
+            tuple(CollectedArtifactIdentity.model_validate(value) for value in values)
+        )
+    if supplied_collections:
+        if actual_kind is not ExecutionActionKind.COLLECT:
+            raise ValueError(
+                "execution lifecycle collection facts can only be issued by collection"
+            )
+        collected_artifacts = supplied_collections[0]
+        if any(items != collected_artifacts for items in supplied_collections[1:]):
+            raise ValueError("execution lifecycle collection facts conflict across results")
+        if current.collected_artifacts and current.collected_artifacts != collected_artifacts:
+            raise ValueError("execution lifecycle collection facts cannot drift")
+        collection_refs = tuple(item.artifact_ref for item in collected_artifacts)
+        collection_ids = sorted((ref.ref_type, ref.ref_id) for ref in collection_refs)
+        if (
+            artifact_refs
+            and sorted((ref.ref_type, ref.ref_id) for ref in artifact_refs) != collection_ids
+        ):
+            raise ValueError("execution lifecycle artifact refs conflict with collection facts")
+        for source in (binding, *_lifecycle_payload_sources(payload)):
+            for name in ("artifact_refs", "artifact_ids"):
+                if name not in source:
+                    continue
+                declared_values = source[name]
+                if isinstance(declared_values, str):
+                    declared_values = [declared_values]
+                declared_refs = _lifecycle_refs(declared_values, default_type="artifact")
+                if (
+                    not isinstance(declared_values, (list, tuple))
+                    or len(declared_refs) != len(declared_values)
+                    or sorted((ref.ref_type, ref.ref_id) for ref in declared_refs) != collection_ids
+                ):
+                    raise ValueError(
+                        "execution lifecycle artifact refs conflict with collection facts"
+                    )
+        for name in ("run_ref", "run_id"):
+            run_ref = _lifecycle_bound_stage_ref(
+                field_name=name,
+                default_type="run",
+                current_ref=run_ref,
+                binding=binding,
+                payload=payload,
+            )
+        artifact_refs = collection_refs
     parser_ref = _lifecycle_bound_stage_ref(
         field_name="parser_receipt_ref",
         default_type="parser_receipt",
@@ -1408,6 +1468,8 @@ def _record_execution_lifecycle(
         "run_ref": run_ref,
         "scheduler_job_ref": scheduler_job_ref,
         "artifact_refs": artifact_refs,
+        "collected_artifacts": collected_artifacts,
+        "canonical_execution_context": current.canonical_execution_context,
         "parser_receipt_ref": parser_ref,
         "qualification_result_ref": qualification_ref,
         "canonical_execution_chain": canonical_chain,
@@ -1459,6 +1521,21 @@ def invoke_mcp_tool(
             ),
         }
     tool = tools[canonical_tool]
+    canonical_collection = (
+        canonical_tool == "chem_compute_real_run_collect"
+        and arguments.get("collector") == "canonical_local"
+    )
+    canonical_source_tool = canonical_collection or (
+        canonical_tool in {"chem_compute_real_run_parse", "chem_compute_real_run_qualify"}
+        and arguments.get("parser") == "canonical"
+    )
+    canonical_source_preview = canonical_source_tool and (
+        arguments.get("execute") is False
+        or (
+            canonical_collection
+            and (arguments.get("execute") is not True or arguments.get("dry_run") is True)
+        )
+    )
     try:
         execution_mode = normalize_execution_mode(
             arguments.get("execution_mode"), default=execution_mode or configured_execution_mode()
@@ -1590,12 +1667,7 @@ def invoke_mcp_tool(
                 authority_receipt=authority_receipt,
                 binding=execution_binding,
                 canonical_tool=canonical_tool,
-                read_only=(
-                    canonical_tool
-                    in {"chem_compute_real_run_parse", "chem_compute_real_run_qualify"}
-                    and arguments.get("parser") == "canonical"
-                    and arguments.get("execute") is False
-                ),
+                read_only=canonical_source_preview,
             )
         except Exception as exc:
             return _lifecycle_error_outcome(
@@ -1626,9 +1698,8 @@ def invoke_mcp_tool(
             )
         if (
             lifecycle_state is not None
-            and canonical_tool in {"chem_compute_real_run_parse", "chem_compute_real_run_qualify"}
-            and arguments.get("parser") == "canonical"
-            and arguments.get("execute") is not False
+            and canonical_source_tool
+            and not canonical_source_preview
             and lifecycle_state["current"].stage == lifecycle_state["target_stage"]
         ):
             lifecycle_state["read_only"] = True
@@ -2643,23 +2714,40 @@ def compute_router_tools() -> list[ToolSpec]:
             description=(
                 "By default, return a dry-run preview for VASP or Gaussian artifact collection. "
                 "Set execute=true to opt into authorized transfer; an explicit dry_run=true "
-                "always remains a preview and skips authorization and transfer."
+                "always remains a preview and skips authorization and transfer. "
+                "Choose collector=canonical_local with canonical_input to verify and import "
+                "local source bytes for four-engine parsing, without remote transfer or "
+                "authenticating the original source issuer."
             ),
-            input_schema=object_schema(
-                {
-                    "engine": {"type": "string"},
-                    "target": {"type": "string"},
-                    "backend": {"type": "string"},
-                    "remote_workdir": {"type": "string"},
-                    "local_dir": {"type": "string"},
-                    "artifact_names": {"type": "array", "items": {"type": "string"}},
-                    "dry_run": {"type": "boolean"},
-                    "authorization_ticket": {"type": "string"},
-                    "authorization_ticket_path": {"type": "string"},
-                    "execute": {"type": "boolean"},
-                },
-                required=["engine", "remote_workdir", "local_dir"],
-            ),
+            input_schema={
+                **object_schema(
+                    {
+                        "engine": {"type": "string"},
+                        "collector": {"type": "string", "enum": ["canonical_local"]},
+                        "canonical_input": canonical_parser_schema(),
+                        "target": {"type": "string"},
+                        "backend": {"type": "string"},
+                        "remote_workdir": {"type": "string"},
+                        "local_dir": {"type": "string"},
+                        "artifact_names": {"type": "array", "items": {"type": "string"}},
+                        "dry_run": {"type": "boolean"},
+                        "authorization_ticket": {"type": "string"},
+                        "authorization_ticket_path": {"type": "string"},
+                        "execute": {"type": "boolean"},
+                    },
+                    required=["engine"],
+                ),
+                "allOf": [
+                    {
+                        "if": {
+                            "properties": {"collector": {"const": "canonical_local"}},
+                            "required": ["collector"],
+                        },
+                        "then": {"required": ["canonical_input"]},
+                        "else": {"required": ["remote_workdir", "local_dir"]},
+                    }
+                ],
+            },
             handler=chem_compute_real_run_collect,
             annotations={
                 "title": "Collect real-run artifacts",
@@ -9786,6 +9874,12 @@ def chem_compute_real_run_preview(arguments: JsonDict) -> JsonDict:
 
 def chem_compute_real_run_collect(arguments: JsonDict) -> JsonDict:
     engine = normalize_engine_name(arguments.get("engine"))
+    if arguments.get("collector") == "canonical_local":
+        return collect_canonical_sources(
+            engine=engine,
+            payload=arguments.get("canonical_input"),
+            execute=arguments.get("execute") is True and arguments.get("dry_run") is not True,
+        )
     if engine == "vasp":
         tool = "remote_collect_vasp_artifacts"
     elif engine == "gaussian":

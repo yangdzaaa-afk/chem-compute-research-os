@@ -1,5 +1,12 @@
 # OSS Reuse Ledger
 
+## OSS-1073 / TASK-0212 / 2026-11-03
+
+- 功能：将收集时产物字节身份原子保存到已有执行记录，解析前与持久事实比对，并验证实际本地导入→解析路径。
+- 官方检索 `site:docs.pydantic.dev latest model_serializer wrap serialization backwards compatibility frozen models` 未返回结果；直接通过 Firecrawl 读取官方 `https://docs.pydantic.dev/latest/concepts/serialization/`，确认模型 wrap serializer 可调用原 handler 后调整输出字典。用版本分支保留旧 v1 完整载荷/摘要，新 v2 保存收集事实；不通过重签历史记录完成迁移。检索反馈已提交。
+- 内部比较：通用 `RunnerArtifactCollectionResult`、`ArtifactReceipt`、SSH/SLURM 已持久收集清单可提供 ID/run/hash/size；`ArtifactDigestBinding` 缺产物/运行身份，对象存储元数据又会扩大到存储/保留权限，因此使用核心拥有的窄冻结身份合同及现有 CAS 生命周期存储。有限文件读取沿用 `verified_output_snapshot`；MCP 仅建立明确的本地导入事实，不伪称远端清单认证。
+- 选择：Pydantic（MIT）官方序列化行为参考、Python 标准库和现有收集/生命周期/SQLite/快照抽象。AiiDA、DVC、MLflow 的外部溯源存储不能替代当前执行修订的原子绑定，无需新框架、依赖或锁文件；不复制第三方源码、不检查 legacy、不改科学默认。TEST-1073 记录实际验证，保持候选工程边界。
+
 ## OSS-1072 / TASK-0212 / 2026-11-03
 
 - 功能：把持久执行记录的可信身份通过请求作用域交给现有四引擎解析器，并接入当前 MCP 解析/工程评估阶段。

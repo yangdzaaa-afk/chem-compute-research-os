@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -11,6 +11,13 @@ from chem_compute_campaign.research_decision import (
     compile_campaign_spec_from_research_decision,
     compile_task_graph_from_research_decision,
 )
+from chem_compute_core.contracts import ArtifactRole
+from chem_compute_core.durable_state import (
+    DurableStateKey,
+    DurableStateWriteRequest,
+    durable_state_payload_sha256,
+)
+from chem_compute_core.execution_lifecycle import CollectedArtifactIdentity
 from chem_compute_core.state_center import (
     StateTransitionRecordModel,
     StateTransitionRequest,
@@ -718,3 +725,388 @@ def test_execution_attempt_rejects_node_drift_and_out_of_order_stage(tmp_path) -
                 stage=ExecutionLifecycleStage.PREPARED,
             )
         )
+
+
+_LEGACY_ATTEMPT_SCHEMA = "chem_compute_core.execution_attempt.v1"
+_CURRENT_ATTEMPT_SCHEMA = "chem_compute_core.execution_attempt.v2"
+_COMPATIBILITY_TIME = datetime(2026, 11, 3, 12, tzinfo=UTC)
+
+
+def _collection_authority(tmp_path):
+    authority = PersistentTaskAuthority(
+        store=SqliteDurableStateStore(database_path=tmp_path / "collection-authority.sqlite3")
+    )
+    package, campaign, graph, admission, transition, explanation = _bundle()
+    authority.write_research_decision_package(package)
+    receipt = _write_snapshot(
+        authority, package, campaign, graph, admission, transition, explanation
+    )
+    node = next(node for node in graph.nodes if node.is_executable)
+    return authority, _execution_attempt_common(graph, package, admission, node, receipt)
+
+
+def _seed_legacy_execution(authority, common, *, through="observed"):
+    """Write the original v1 shape and hashes without using the new serializer."""
+    common = json.loads(json.dumps(common, default=lambda value: value.model_dump(mode="json")))
+    stages = ("prepared", "submitted", "observed", "collected", "parsed", "qualified")
+    actions = ("prepare", "submit", "observe", "collect", "parse", "qualification")
+    for index, (stage, action) in enumerate(zip(stages, actions, strict=True)):
+        old_object = {
+            **common,
+            "contract_version": _LEGACY_ATTEMPT_SCHEMA,
+            "action_id": f"action.compatibility.{action}",
+            "action_kind": action,
+            "previous_stage": None if index == 0 else stages[index - 1],
+            "stage": stage,
+            "run_ref": None if index == 0 else {"ref_id": "run.compatibility", "ref_type": "run"},
+            "scheduler_job_ref": None,
+            "artifact_refs": []
+            if index < 3
+            else [{"ref_id": "artifact.compatibility.a", "ref_type": "artifact"}],
+            "parser_receipt_ref": None
+            if index < 4
+            else {"ref_id": "parser.compatibility", "ref_type": "parser_receipt"},
+            "qualification_result_ref": None
+            if index < 5
+            else {"ref_id": "qualification.compatibility", "ref_type": "qualification_result"},
+            "failure_ref": None,
+            "failure_reason": None,
+            "canonical_execution_context": None,
+            "canonical_execution_chain": None,
+            "idempotency_key": f"action.compatibility.{action}",
+            "recorded_at": "2026-11-03T12:00:00Z",
+        }
+        old_object["payload_sha256"] = durable_state_payload_sha256(old_object)
+        envelope = {
+            "contract_version": "chem_compute_ops.persistent_task_authority.v1",
+            "object_type": "ExecutionAttemptRecord",
+            "object": old_object,
+            "object_sha256": durable_state_payload_sha256(old_object),
+        }
+        authority.store.compare_and_set(
+            DurableStateWriteRequest(
+                key=DurableStateKey(
+                    scope="execution_attempt", entity_id=common["attempt_ref"]["ref_id"]
+                ),
+                schema_ref=_LEGACY_ATTEMPT_SCHEMA,
+                expected_revision=index,
+                payload=envelope,
+                recorded_at=_COMPATIBILITY_TIME,
+            )
+        )
+        if stage == through:
+            return ExecutionAttemptRecord.model_validate(old_object)
+    raise AssertionError("unknown legacy stage")
+
+
+def _execution_sql_rows(authority):
+    with sqlite3.connect(authority.store.database_path) as connection:
+        return tuple(
+            tuple(
+                connection.execute(
+                    f"select schema_ref, revision, payload_json, payload_sha256 from {table} "
+                    "where scope = 'execution_attempt' order by entity_id, revision"
+                )
+            )
+            for table in ("durable_state_records", "durable_state_record_history")
+        )
+
+
+def _collected_identities():
+    return tuple(
+        CollectedArtifactIdentity(
+            artifact_ref=DomainRef(ref_id=f"artifact.compatibility.{name}", ref_type="artifact"),
+            run_ref=DomainRef(ref_id="run.compatibility", ref_type="run"),
+            sha256=digest * 64,
+            byte_size=size,
+            role="raw_output",
+        )
+        for name, digest, size in (("a", "a", 10), ("b", "b", 20))
+    )
+
+
+def _advance_execution(current, *, action, stage, **updates):
+    values = {
+        name: getattr(current, name)
+        for name in ExecutionAttemptRecord.model_fields
+        if name != "payload_sha256"
+    }
+    values.update(
+        contract_version=_CURRENT_ATTEMPT_SCHEMA,
+        action_kind=ExecutionActionKind(action),
+        action_id=f"action.compatibility.next.{stage}",
+        idempotency_key=f"action.compatibility.next.{stage}",
+        previous_stage=current.stage,
+        stage=ExecutionLifecycleStage(stage),
+    )
+    values.update(updates)
+    return ExecutionAttemptRecord.issue(**values)
+
+
+def _bound_collection(authority, common):
+    observed = _seed_legacy_execution(authority, common)
+    identities = _collected_identities()
+    collected = _advance_execution(
+        observed,
+        action="collect",
+        stage="collected",
+        artifact_refs=tuple(identity.artifact_ref for identity in identities),
+        collected_artifacts=identities,
+    )
+    authority.write_execution_attempt(collected, expected_revision=3)
+    return collected
+
+
+def test_original_v1_sqlite_history_reads_without_rewriting_json_or_hashes(tmp_path):
+    authority, common = _collection_authority(tmp_path)
+    expected = _seed_legacy_execution(authority, common, through="qualified")
+    before = _execution_sql_rows(authority)
+    restored = PersistentTaskAuthority(
+        store=SqliteDurableStateStore(database_path=authority.store.database_path)
+    )
+
+    assert restored.read_execution_attempt(expected.attempt_ref.ref_id) == expected
+    history = restored.read_execution_attempt_history(expected.attempt_ref.ref_id)
+    assert len(history) == 6
+    assert all(record.contract_version == _LEGACY_ATTEMPT_SCHEMA for record in history)
+    assert all("collected_artifacts" not in record.model_dump() for record in history)
+    assert (
+        restored.write_execution_attempt(expected, expected_revision=6).status.value
+        == "idempotent_replay"
+    )
+    assert _execution_sql_rows(restored) == before
+
+
+def test_v1_observation_upgrades_to_bound_v2_and_reconstructs_mixed_history(tmp_path):
+    authority, common = _collection_authority(tmp_path)
+    observed = _seed_legacy_execution(authority, common)
+    legacy_rows = _execution_sql_rows(authority)[1]
+    identities = _collected_identities()
+    collected = _advance_execution(
+        observed,
+        action="collect",
+        stage="collected",
+        artifact_refs=tuple(identity.artifact_ref for identity in identities),
+        collected_artifacts=identities,
+    )
+    authority.write_execution_attempt(collected, expected_revision=3)
+    parsed = _advance_execution(
+        collected,
+        action="parse",
+        stage="parsed",
+        parser_receipt_ref=DomainRef(ref_id="parser.compatibility", ref_type="parser_receipt"),
+    )
+    authority.write_execution_attempt(parsed, expected_revision=4)
+    qualified = _advance_execution(
+        parsed,
+        action="qualification",
+        stage="qualified",
+        qualification_result_ref=DomainRef(
+            ref_id="qualification.compatibility", ref_type="qualification_result"
+        ),
+    )
+    authority.write_execution_attempt(qualified, expected_revision=5)
+    before = _execution_sql_rows(authority)
+    restored = PersistentTaskAuthority(
+        store=SqliteDurableStateStore(database_path=authority.store.database_path)
+    )
+    history = restored.read_execution_attempt_history(collected.attempt_ref.ref_id)
+
+    assert [record.contract_version for record in history] == [
+        *([_LEGACY_ATTEMPT_SCHEMA] * 3),
+        *([_CURRENT_ATTEMPT_SCHEMA] * 3),
+    ]
+    assert all(
+        record.collected_artifacts == collected.collected_artifacts for record in history[3:]
+    )
+    assert restored.read_execution_attempt(collected.attempt_ref.ref_id) == qualified
+    assert restored.read_execution_attempt(collected.attempt_ref.ref_id, revision=3) == history[2]
+    assert _execution_sql_rows(restored) == before
+    assert before[1][:3] == legacy_rows
+    assert [row[0] for row in before[1]] == [record.contract_version for record in history]
+
+
+@pytest.mark.parametrize("drift", ["hash", "size", "role", "remove", "add", "reorder"])
+def test_resigned_collected_identity_drift_is_rejected_without_store_mutation(tmp_path, drift):
+    authority, common = _collection_authority(tmp_path)
+    collected = _bound_collection(authority, common)
+    identities = collected.collected_artifacts
+    if drift in {"hash", "size", "role"}:
+        field, value = {
+            "hash": ("sha256", "c" * 64),
+            "size": ("byte_size", 11),
+            "role": ("role", ArtifactRole.LOG),
+        }[drift]
+        identities = (identities[0].model_copy(update={field: value}), identities[1])
+    elif drift == "remove":
+        identities = ()
+    elif drift == "add":
+        identities += (
+            identities[0].model_copy(
+                update={
+                    "artifact_ref": DomainRef(
+                        ref_id="artifact.compatibility.c", ref_type="artifact"
+                    )
+                }
+            ),
+        )
+    else:
+        identities = tuple(reversed(identities))
+    candidate = _advance_execution(
+        collected,
+        action="parse",
+        stage="parsed",
+        parser_receipt_ref=DomainRef(ref_id="parser.compatibility", ref_type="parser_receipt"),
+        collected_artifacts=identities,
+        artifact_refs=tuple(identity.artifact_ref for identity in identities)
+        if drift == "add"
+        else collected.artifact_refs,
+    )
+    before = _execution_sql_rows(authority)
+    assert candidate.payload_sha256 != collected.payload_sha256
+
+    with pytest.raises(PersistentTaskAuthorityIntegrityError, match="collected artifact"):
+        authority.write_execution_attempt(candidate, expected_revision=4)
+    assert _execution_sql_rows(authority) == before
+
+
+@pytest.mark.parametrize("stage", ["collected", "parsed"])
+def test_legacy_postcollection_cannot_backfill_collected_identities(tmp_path, stage):
+    authority, common = _collection_authority(tmp_path)
+    current = _seed_legacy_execution(authority, common, through=stage)
+    identity = _collected_identities()[0]
+    candidate = _advance_execution(
+        current,
+        action="parse" if stage == "collected" else "qualification",
+        stage="parsed" if stage == "collected" else "qualified",
+        parser_receipt_ref=DomainRef(ref_id="parser.compatibility", ref_type="parser_receipt"),
+        qualification_result_ref=None
+        if stage == "collected"
+        else DomainRef(ref_id="qualification.compatibility", ref_type="qualification_result"),
+        collected_artifacts=(identity,),
+    )
+    before = _execution_sql_rows(authority)
+    with pytest.raises(PersistentTaskAuthorityIntegrityError, match="collected artifact"):
+        authority.write_execution_attempt(candidate, expected_revision=len(before[1]))
+    assert _execution_sql_rows(authority) == before
+
+
+def test_collected_identity_cannot_be_written_without_a_durable_observation(tmp_path):
+    authority, common = _collection_authority(tmp_path)
+    identity = _collected_identities()[0]
+    candidate = ExecutionAttemptRecord.issue(
+        **common,
+        action_kind=ExecutionActionKind.COLLECT,
+        action_id="action.collection.without-history",
+        idempotency_key="action.collection.without-history",
+        previous_stage=ExecutionLifecycleStage.OBSERVED,
+        stage=ExecutionLifecycleStage.COLLECTED,
+        run_ref=identity.run_ref,
+        artifact_refs=(identity.artifact_ref,),
+        collected_artifacts=(identity,),
+    )
+    before = _execution_sql_rows(authority)
+    with pytest.raises(PersistentTaskAuthorityIntegrityError, match="collected artifact"):
+        authority.write_execution_attempt(candidate)
+    assert _execution_sql_rows(authority) == before
+
+
+def test_execution_attempt_cannot_downgrade_from_v2_to_v1(tmp_path):
+    authority, common = _collection_authority(tmp_path)
+    submitted = _seed_legacy_execution(authority, common, through="submitted")
+    observed = _advance_execution(submitted, action="observe", stage="observed")
+    authority.write_execution_attempt(observed, expected_revision=2)
+    downgraded = _advance_execution(
+        observed, action="observe", stage="observed", contract_version=_LEGACY_ATTEMPT_SCHEMA
+    )
+    before = _execution_sql_rows(authority)
+    with pytest.raises(PersistentTaskAuthorityIntegrityError, match=r"version.*downgrade"):
+        authority.write_execution_attempt(downgraded, expected_revision=3)
+    assert _execution_sql_rows(authority) == before
+
+
+def test_new_legacy_revision_is_written_with_its_own_schema(tmp_path):
+    authority, common = _collection_authority(tmp_path)
+    submitted = _seed_legacy_execution(authority, common, through="submitted")
+    observed = _advance_execution(
+        submitted,
+        action="observe",
+        stage="observed",
+        contract_version=_LEGACY_ATTEMPT_SCHEMA,
+    )
+    receipt = authority.write_execution_attempt(observed, expected_revision=2)
+
+    assert receipt.record is not None
+    assert receipt.record.schema_ref == _LEGACY_ATTEMPT_SCHEMA
+    assert "collected_artifacts" not in receipt.record.payload["object"]
+    assert authority.read_execution_attempt(observed.attempt_ref.ref_id) == observed
+
+
+@pytest.mark.parametrize("terminal", [None, "failed", "blocked"])
+def test_unbound_v2_collection_cannot_acquire_identities_later(tmp_path, terminal):
+    authority, common = _collection_authority(tmp_path)
+    observed = _seed_legacy_execution(authority, common)
+    identity = _collected_identities()[0]
+    unbound = _advance_execution(
+        observed,
+        action="collect",
+        stage="collected",
+        artifact_refs=(identity.artifact_ref,),
+    )
+    authority.write_execution_attempt(unbound, expected_revision=3)
+    candidate = _advance_execution(
+        unbound,
+        action="parse" if terminal is None else "fail" if terminal == "failed" else "block",
+        stage="parsed" if terminal is None else terminal,
+        parser_receipt_ref=DomainRef(ref_id="parser.compatibility", ref_type="parser_receipt")
+        if terminal is None
+        else None,
+        failure_reason=None if terminal is None else "parser failed before issuing a receipt",
+        collected_artifacts=(identity,),
+    )
+    before = _execution_sql_rows(authority)
+    with pytest.raises(PersistentTaskAuthorityIntegrityError, match="collected artifact"):
+        authority.write_execution_attempt(candidate, expected_revision=4)
+    assert _execution_sql_rows(authority) == before
+
+
+@pytest.mark.parametrize("terminal", ["failed", "blocked"])
+def test_bound_collection_survives_legitimate_failure_and_reconstruction(tmp_path, terminal):
+    authority, common = _collection_authority(tmp_path)
+    collected = _bound_collection(authority, common)
+    failed = _advance_execution(
+        collected,
+        action="fail" if terminal == "failed" else "block",
+        stage=terminal,
+        failure_reason="native parser quality rejected the collected output",
+    )
+    authority.write_execution_attempt(failed, expected_revision=4)
+    restored = PersistentTaskAuthority(
+        store=SqliteDurableStateStore(database_path=authority.store.database_path)
+    )
+    assert restored.read_execution_attempt(failed.attempt_ref.ref_id) == failed
+    assert (
+        restored.read_execution_attempt_history(failed.attempt_ref.ref_id)[-1].collected_artifacts
+        == collected.collected_artifacts
+    )
+
+
+@pytest.mark.parametrize("read_history", [False, True])
+def test_execution_attempt_envelope_schema_must_match_payload_version(tmp_path, read_history):
+    authority, common = _collection_authority(tmp_path)
+    legacy = _seed_legacy_execution(authority, common)
+    before = _execution_sql_rows(authority)
+    with sqlite3.connect(authority.store.database_path) as connection:
+        for table in ("durable_state_records", "durable_state_record_history"):
+            connection.execute(
+                f"update {table} set schema_ref = ? where scope = 'execution_attempt' and revision = 3",
+                (_CURRENT_ATTEMPT_SCHEMA,),
+            )
+    tampered = _execution_sql_rows(authority)
+    assert tampered != before
+    with pytest.raises(PersistentTaskAuthorityIntegrityError, match=r"schema.*version"):
+        if read_history:
+            authority.read_execution_attempt_history(legacy.attempt_ref.ref_id)
+        else:
+            authority.read_execution_attempt(legacy.attempt_ref.ref_id)
+    assert _execution_sql_rows(authority) == tampered

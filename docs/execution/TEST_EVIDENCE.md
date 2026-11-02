@@ -1,5 +1,17 @@
 # Test Evidence
 
+## TEST-1073 / TASK-0212 / 2026-11-03
+
+- 当前源码、受管 Python `/Users/yangz/Python/environments/main-py312/bin/python`，通过 `tools/run_focused_tests.py --no-install --pytest-target /Users/yangz/Python/validation/parser-chain-20261103/pytest-target`，使用 `PYTHONDONTWRITEBYTECODE=1`、`-q -p no:cacheprovider`。本轮最终 XML、临时 SQLite 和 pytest 目录均在外部 `/Users/yangz/Python/validation/collection-binding-20261103/`；MCP 初轮与四引擎缺口复现在外部 `canonical-router-20261103/`，没有真实执行记录写入源码仓库。
+- 修复前实际反例：四引擎 SQLite 首次解析接受相同产物/运行 ID 下替换后的文件及新摘要，复现在 `canonical-router-20261103/first-parse-source-probe-qineom4s`。`core-identity-red.xml` 因缺新合同导入报1个 collection error；`ops-red.xml` 16 failed，覆盖旧版本无法读回、初绑缺前置持久记录和版本矛盾；`canonical-router-20261103/mcp-collection-red.xml` 8 failed，覆盖旧记录缺事实仍解析及未接通本地导入。未把这些错误描述为同一类失败。
+- 核心合同专项 `core-identity-green.xml` **42 passed**；持久化专项 `ops-green.xml` **32 passed**。固定从旧 HEAD 独立产生的 v1 原始完整 JSON/摘要，验证精确序列化；真实 SQLite 同时核对原始 SQL JSON、内外摘要和升级前全部历史行不变。混合 v1 观察→v2 收集→解析→资格及实例重建通过；重签后的大小/摘要/角色/集合漂移、删除/重排/扩展、降级、解析后晚补和无前置记录初绑均拒绝。非法标量与复制模型绕过也拒绝。
+- 实际 MCP 集成 `canonical-router-20261103/mcp-collection-final.xml` **83 passed**：四引擎真实本地文件导入、resolver 重建、实际领域解析及工程资格；首次解析前替换字节和声明摘要在 parser 前拒绝；文件与回执不符不保存事实；旧 v1 缺事实拒绝且原历史不变；调用方注入、预览无文件读取和完成重试无历史写入。初轮 `mcp-first-green.xml` 为76 passed/4 failed，分别暴露身份排序预期及收集后丢提交上下文，修正后才通过。
+- 复审 `lifecycle-boundaries-red.xml` **16 failed/3 passed**：调用方/顶层/内层的产物或运行引用矛盾、显式空及非法格式被忽略；错误运行标识的真实 Gaussian SQLite 复现见 `canonical-router-20261103/caller-run-drift-tc71s_l4`，原持久运行未被污染。修复完整来源比对后，`collection-recheck.xml` **102 passed**（83项集成+19项边界），非收集阶段不能晚补事实，拒绝不写历史。
+- 最终相关 `router-closeout.xml`：**645 passed in 25.76s**，零失败/错误/跳过。选择 core 的 `test_canonical_execution_chain.py`、`test_collected_artifact_identity.py`、`test_execution_attempt_scope.py`、`test_canonical_parser_sources.py`、`test_canonical_parser_mcp.py`、`test_collection_lifecycle_boundaries.py`、`test_project_mcp_router.py`、`test_runner_lifecycle_binding.py`、`test_execution_mode.py`，及 ops 的 `test_persistent_task_authority.py`、`test_persistent_execution_authority.py`、`test_sqlite_durable_state_store.py`。与前面重叠用例不累加。
+- 运维包 `ops-closeout.xml`：选择 `packages/chem_compute_ops/tests`，明确 `--ignore` 真实 PostgreSQL TASK-0173 和 Redis TASK-0175 验收两文件；**1080 passed, 3 skipped, 3 warnings in 29.08s**。跳过项为未配置独立 PostgreSQL、Qdrant、MinIO；警告来自原有故意伪造 enum/bool 的归档拒绝测试，未屏蔽。没有据此宣称真实服务验收完成。本轮未改引擎解析器，不重复前轮2594项引擎包；不重复已知缺历史JSONL的全核心扩大检查，不伪造历史证据或放宽断言。
+- 本轮9个 Python 文件的 Ruff check、format --check、外部 `PYTHONPYCACHEPREFIX` 下 compileall，以及 `tools/verify_repo_contracts.py`（`[OK] repository contracts verified`）、16个触及文件的文字检查和 `git diff --check` 均通过；没有新增或放宽 lint 例外、全库格式化、索引重建、安装/MCP 同步或全局 hooks。
+- 边界：本地导入明确返回 `local_import` / `source_issuance_authenticated=false`，仅固定观察到的本地字节，不能证明真实引擎执行、原始来源发行者或远端可信收集。旧记录精确可读，但缺收集事实不能通过调用方补造受控解析身份；日常无绑定解析仍可用。无远端、scheduler、安装同步、共享服务写入、科学默认变更、claim release 或能力晋升。
+
 ## TEST-1072 / TASK-0212 / 2026-11-03
 
 - 当前源码和受管 Python `/Users/yangz/Python/environments/main-py312/bin/python`，统一使用 `tools/run_focused_tests.py --no-install --pytest-target /Users/yangz/Python/validation/parser-chain-20261103/pytest-target`，`PYTHONDONTWRITEBYTECODE=1`、`-q -p no:cacheprovider`。本检查点主要 XML/临时目录均在外部 `/Users/yangz/Python/validation/canonical-router-20261103/`；早期模块烟测及来源专项 XML 在外部 `parser-chain-20261103/`，没有真实执行记录落入仓库。

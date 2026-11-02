@@ -8,15 +8,28 @@ from enum import StrEnum
 from hashlib import sha256
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    StrictInt,
+    StrictStr,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
 from chem_compute_core.contracts import (
+    ArtifactReceipt,
+    ArtifactRole,
     CanonicalExecutionChain,
     CanonicalExecutionContext,
     DomainRef,
 )
 
-EXECUTION_ATTEMPT_CONTRACT_VERSION = "chem_compute_core.execution_attempt.v1"
+LEGACY_EXECUTION_ATTEMPT_CONTRACT_VERSION = "chem_compute_core.execution_attempt.v1"
+EXECUTION_ATTEMPT_CONTRACT_VERSION = "chem_compute_core.execution_attempt.v2"
 
 
 class ExecutionActionKind(StrEnum):
@@ -114,14 +127,69 @@ def lifecycle_transition_allowed(
     return next_stage in _ALLOWED_STAGE_TRANSITIONS.get(previous_stage, frozenset())
 
 
+class CollectedArtifactIdentity(BaseModel):
+    """Immutable byte identity recorded from a successful artifact collection."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid", revalidate_instances="always")
+
+    artifact_ref: DomainRef
+    run_ref: DomainRef
+    sha256: StrictStr
+    byte_size: StrictInt = Field(ge=0)
+    role: ArtifactRole
+
+    @field_validator("artifact_ref", "run_ref", mode="before")
+    @classmethod
+    def snapshot_reference(cls, value: object) -> DomainRef:
+        if isinstance(value, DomainRef):
+            value = {"ref_id": value.ref_id, "ref_type": value.ref_type}
+        return DomainRef.model_validate(value, strict=True)
+
+    @field_validator("sha256")
+    @classmethod
+    def validate_sha256(cls, value: str) -> str:
+        if len(value) != 64 or any(character not in "0123456789abcdef" for character in value):
+            raise ValueError("collected artifact sha256 must be lowercase hexadecimal")
+        return value
+
+    @model_validator(mode="after")
+    def validate_identity(self) -> CollectedArtifactIdentity:
+        if self.artifact_ref.ref_type != "artifact" or not self.artifact_ref.ref_id.strip():
+            raise ValueError("collected artifact_ref must refer to an artifact")
+        if self.run_ref.ref_type not in {"run", "run_handle"} or not self.run_ref.ref_id.strip():
+            raise ValueError("collected run_ref must refer to a run")
+        return self
+
+    @classmethod
+    def from_artifact(
+        cls, artifact: ArtifactReceipt, *, run_ref: DomainRef
+    ) -> CollectedArtifactIdentity:
+        """Snapshot a receipt without normalizing away invalid copied scalar values."""
+
+        if not isinstance(artifact, ArtifactReceipt):
+            raise TypeError("collected artifact must be an ArtifactReceipt")
+        checked_run = cls.snapshot_reference(run_ref)
+        if artifact.producing_run_id != checked_run.ref_id:
+            raise ValueError("collected artifact producing run does not match run_ref")
+        return cls(
+            artifact_ref=DomainRef.model_validate(
+                {"ref_id": artifact.artifact_id, "ref_type": "artifact"}, strict=True
+            ),
+            run_ref=checked_run,
+            sha256=artifact.sha256,
+            byte_size=artifact.byte_size,
+            role=artifact.role,
+        )
+
+
 class ExecutionAttemptRecord(BaseModel):
     """Current durable revision of one node execution attempt."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    contract_version: Literal[EXECUTION_ATTEMPT_CONTRACT_VERSION] = (
-        EXECUTION_ATTEMPT_CONTRACT_VERSION
-    )
+    contract_version: Literal[
+        LEGACY_EXECUTION_ATTEMPT_CONTRACT_VERSION, EXECUTION_ATTEMPT_CONTRACT_VERSION
+    ] = EXECUTION_ATTEMPT_CONTRACT_VERSION
     attempt_ref: DomainRef
     action_id: str = Field(min_length=1)
     action_kind: ExecutionActionKind
@@ -141,6 +209,7 @@ class ExecutionAttemptRecord(BaseModel):
     run_ref: DomainRef | None = None
     scheduler_job_ref: DomainRef | None = None
     artifact_refs: tuple[DomainRef, ...] = ()
+    collected_artifacts: tuple[CollectedArtifactIdentity, ...] = ()
     parser_receipt_ref: DomainRef | None = None
     qualification_result_ref: DomainRef | None = None
     failure_ref: DomainRef | None = None
@@ -150,6 +219,13 @@ class ExecutionAttemptRecord(BaseModel):
     idempotency_key: str = Field(min_length=1)
     recorded_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     payload_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+    @model_serializer(mode="wrap")
+    def serialize_versioned_record(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        payload = handler(self)
+        if self.contract_version == LEGACY_EXECUTION_ATTEMPT_CONTRACT_VERSION:
+            payload.pop("collected_artifacts", None)
+        return payload
 
     @classmethod
     def issue(cls, **values: Any) -> ExecutionAttemptRecord:
@@ -216,6 +292,7 @@ class ExecutionAttemptRecord(BaseModel):
             raise ValueError("scheduler_job_ref must refer to a scheduler job")
         if any(ref.ref_type != "artifact" for ref in self.artifact_refs):
             raise ValueError("artifact_refs must refer to artifacts")
+        self._validate_collected_artifacts()
         if (
             self.parser_receipt_ref is not None
             and self.parser_receipt_ref.ref_type != "parser_receipt"
@@ -284,6 +361,32 @@ class ExecutionAttemptRecord(BaseModel):
             raise ValueError("execution attempt payload hash mismatch")
         return self
 
+    def _validate_collected_artifacts(self) -> None:
+        if not self.collected_artifacts:
+            return
+        if self.contract_version == LEGACY_EXECUTION_ATTEMPT_CONTRACT_VERSION:
+            raise ValueError("legacy execution attempt cannot bind collected artifacts")
+        if self.stage not in {
+            ExecutionLifecycleStage.COLLECTED,
+            ExecutionLifecycleStage.PARSED,
+            ExecutionLifecycleStage.QUALIFIED,
+        } and not (
+            self.stage in {ExecutionLifecycleStage.FAILED, ExecutionLifecycleStage.BLOCKED}
+            and self.previous_stage
+            in {ExecutionLifecycleStage.COLLECTED, ExecutionLifecycleStage.PARSED}
+        ):
+            raise ValueError("collected artifacts cannot be bound before the collected stage")
+        artifact_ids = [ref.ref_id for ref in self.artifact_refs]
+        collected_ids = [identity.artifact_ref.ref_id for identity in self.collected_artifacts]
+        if (
+            len(set(artifact_ids)) != len(artifact_ids)
+            or len(set(collected_ids)) != len(collected_ids)
+            or set(artifact_ids) != set(collected_ids)
+        ):
+            raise ValueError("collected artifacts must uniquely and exactly match artifact_refs")
+        if any(identity.run_ref != self.run_ref for identity in self.collected_artifacts):
+            raise ValueError("collected artifact run does not match execution attempt")
+
     def _validate_execution_identity(self) -> None:
         context = self.canonical_execution_context
         if context is not None:
@@ -334,6 +437,8 @@ def _json_default(value: object) -> object:
 
 __all__ = [
     "EXECUTION_ATTEMPT_CONTRACT_VERSION",
+    "LEGACY_EXECUTION_ATTEMPT_CONTRACT_VERSION",
+    "CollectedArtifactIdentity",
     "ExecutionActionKind",
     "ExecutionAttemptRecord",
     "ExecutionLifecycleStage",

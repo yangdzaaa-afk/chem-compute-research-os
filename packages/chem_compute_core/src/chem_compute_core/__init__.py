@@ -157,6 +157,8 @@ from chem_compute_core.evidence_store import (
 )
 from chem_compute_core.execution_lifecycle import (
     EXECUTION_ATTEMPT_CONTRACT_VERSION,
+    LEGACY_EXECUTION_ATTEMPT_CONTRACT_VERSION,
+    CollectedArtifactIdentity,
     ExecutionActionKind,
     ExecutionAttemptRecord,
     ExecutionLifecycleStage,
@@ -641,6 +643,7 @@ __all__ = [
     "FINAL_INPUT_APPROVAL_V2_CONTRACT_VERSION",
     "INSTALLED_RUNTIME_CONTRACT_VERSION",
     "JOB_START_MANIFEST_VERIFICATION_CONTRACT_VERSION",
+    "LEGACY_EXECUTION_ATTEMPT_CONTRACT_VERSION",
     "LIFECYCLE_EVENT_BUS_CONTRACT_VERSION",
     "LIFECYCLE_EVENT_TOPIC_REGISTRY_ID",
     "METADATA_STORE_PROFILE_CONTRACT_VERSION",
@@ -710,6 +713,7 @@ __all__ = [
     "CanonicalMolecule",
     "CanonicalStructure",
     "ClaimEligibility",
+    "CollectedArtifactIdentity",
     "CollectionPackage",
     "CompiledInputFileBinding",
     "ComputeRunRegistryEntry",

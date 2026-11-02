@@ -16,6 +16,7 @@ from chem_compute_campaign.research_decision import (
     compile_campaign_spec_from_research_decision,
     compile_task_graph_from_research_decision,
 )
+from chem_compute_core.durable_state import DurableStateKey
 from chem_compute_core.execution_lifecycle import (
     ExecutionActionKind,
     ExecutionAttemptRecord,
@@ -153,7 +154,31 @@ def _decisions(engine: str) -> dict:
     return {kind: model.model_validate(payloads[kind]) for kind, model, _ in DECISIONS}
 
 
-def _persist_case(directory: Path, engine: str, *, canonical_identity: bool) -> SimpleNamespace:
+def _collected_identities(sources: list[dict]):
+    from chem_compute_core.execution_lifecycle import CollectedArtifactIdentity
+
+    identities = (
+        CollectedArtifactIdentity(
+            artifact_ref=DomainRef(ref_id=source["artifact_id"], ref_type="artifact"),
+            run_ref=DomainRef(ref_id=source["producing_run_id"], ref_type="run"),
+            sha256=source["sha256"],
+            byte_size=source["byte_size"],
+            role=source["role"],
+        )
+        for source in sources
+    )
+    return tuple(sorted(identities, key=lambda item: item.artifact_ref.ref_id))
+
+
+def _persist_case(
+    directory: Path,
+    engine: str,
+    *,
+    canonical_identity: bool,
+    collected_binding: bool = True,
+    legacy_record: bool = False,
+    stop_at_observed: bool = False,
+) -> SimpleNamespace:
     directory.mkdir()
     sources = _sources(directory / "sources", engine)
     decisions = _decisions(engine)
@@ -286,6 +311,8 @@ def _persist_case(directory: Path, engine: str, *, canonical_identity: bool) -> 
         "input_sha256": "1" * 64,
         "idempotency_key": f"attempt.canonical.{engine}",
     }
+    if legacy_record:
+        base["contract_version"] = "chem_compute_core.execution_attempt.v1"
     run_ref = DomainRef(ref_id=f"run.canonical.{engine}", ref_type="run")
     execution_context = CanonicalExecutionContext.issue(
         research_decision_package_ref=base["decision_package_ref"],
@@ -304,6 +331,8 @@ def _persist_case(directory: Path, engine: str, *, canonical_identity: bool) -> 
     )
     previous_stage = None
     for revision, (action, stage) in enumerate(stages):
+        if stop_at_observed and stage is ExecutionLifecycleStage.COLLECTED:
+            break
         attempt = ExecutionAttemptRecord.issue(
             **base,
             action_id=f"fixture:{action}",
@@ -320,6 +349,11 @@ def _persist_case(directory: Path, engine: str, *, canonical_identity: bool) -> 
             canonical_execution_context=execution_context
             if canonical_identity and revision > 0
             else None,
+            **(
+                {"collected_artifacts": _collected_identities(sources)}
+                if stage is ExecutionLifecycleStage.COLLECTED and collected_binding
+                else {}
+            ),
         )
         authority.write_execution_attempt(attempt, expected_revision=revision)
         previous_stage = stage
@@ -346,8 +380,10 @@ def _persist_case(directory: Path, engine: str, *, canonical_identity: bool) -> 
 def canonical_case(monkeypatch, tmp_path):
     server = load_chem_mcp_server()
 
-    def create(engine: str, *, canonical_identity: bool = True):
-        case = _persist_case(tmp_path / engine, engine, canonical_identity=canonical_identity)
+    def create(engine: str, *, canonical_identity: bool = True, **options):
+        case = _persist_case(
+            tmp_path / engine, engine, canonical_identity=canonical_identity, **options
+        )
         monkeypatch.setenv("CHEM_COMPUTE_AUTHORITY_DB", str(case.database))
         monkeypatch.setenv("CHEM_COMPUTE_EVIDENCE_ROOT", str(case.directory))
         monkeypatch.setenv("CHEM_COMPUTE_PROJECT_ROOT", str(case.directory))
@@ -380,7 +416,9 @@ def _invoke(
         tools={item.name: item for item in case.server.compute_router_tools()},
         arguments={
             "engine": engine or case.engine,
-            "parser": "canonical",
+            **(
+                {"collector": "canonical_local"} if action == "collect" else {"parser": "canonical"}
+            ),
             "canonical_input": {
                 "backend": backend or BACKENDS[case.engine],
                 "sources": sources if sources is not None else case.sources,
@@ -536,9 +574,9 @@ def test_canonical_parser_mcp_qualification_rejects_changed_source_bytes(canonic
     payload = _assert_blocked(
         case,
         _invoke(case, action="qualification", sources=sources),
-        "canonical_parser_persisted_receipt_mismatch",
+        "canonical_parser_collected_identity_mismatch",
     )
-    assert payload["parser_invoked"] is True
+    assert payload["parser_invoked"] is False
     durable = case.authority.read_execution_attempt(case.attempt.attempt_ref.ref_id)
     assert (
         durable.parser_receipt_ref.model_dump(mode="json")
@@ -685,8 +723,187 @@ def test_canonical_parser_mcp_changed_source_retry_preserves_successful_history(
     assert outcome["result_status"] == "blocked"
     payload = outcome["payload"]
     assert payload["status"] == "BLOCK", payload
-    assert "canonical_parser_persisted_receipt_mismatch" in payload["blockers"]
+    assert "canonical_parser_collected_identity_mismatch" in payload["blockers"]
+    assert payload["parser_invoked"] is False
     reopened = PersistentTaskAuthority(store=SqliteDurableStateStore(database_path=case.database))
     assert (
         reopened.read_execution_attempt_history(case.attempt.attempt_ref.ref_id) == history_before
     )
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+def test_canonical_parser_mcp_legacy_missing_collected_identity_is_rejected(canonical_case, engine):
+    case = canonical_case(engine, collected_binding=False, legacy_record=True)
+    attempt_id = case.attempt.attempt_ref.ref_id
+    history_before = case.authority.read_execution_attempt_history(attempt_id)
+    key = DurableStateKey(scope="execution_attempt", entity_id=attempt_id)
+    original_records = tuple(
+        case.authority.store.read_revision(key, revision)
+        for revision in range(1, len(history_before) + 1)
+    )
+    assert all(
+        item.contract_version == "chem_compute_core.execution_attempt.v1" for item in history_before
+    )
+
+    payload = _assert_blocked(case, _invoke(case), "canonical_parser_collected_identity_required")
+    assert payload["parser_invoked"] is False
+    reopened = PersistentTaskAuthority(store=SqliteDurableStateStore(database_path=case.database))
+    assert (
+        reopened.read_execution_attempt_history(attempt_id)[: len(history_before)] == history_before
+    )
+    assert (
+        tuple(
+            reopened.store.read_revision(key, revision)
+            for revision in range(1, len(history_before) + 1)
+        )
+        == original_records
+    )
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+def test_canonical_parser_mcp_first_parse_rejects_replaced_collected_bytes(canonical_case, engine):
+    case = canonical_case(engine)
+    original_identities = case.attempt.collected_artifacts
+    sources = [dict(item) for item in case.sources]
+    source = sources[-1] if engine == "ml" else sources[0]
+    path = Path(source["uri"])
+    path.write_bytes(path.read_bytes() + b"\n")
+    source.update(_receipt(path, engine=engine, role=source["role"]))
+
+    payload = _assert_blocked(
+        case,
+        _invoke(case, sources=sources),
+        "canonical_parser_collected_identity_mismatch",
+    )
+    assert payload["parser_invoked"] is False
+    persisted = case.authority.read_execution_attempt(case.attempt.attempt_ref.ref_id)
+    assert persisted.collected_artifacts == original_identities
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+def test_canonical_local_collection_mcp_binds_sources_before_parse_and_qualification(
+    canonical_case, engine
+):
+    case = canonical_case(engine, stop_at_observed=True)
+    assert case.attempt.stage is ExecutionLifecycleStage.OBSERVED
+    outcome = _invoke(case, action="collect")
+    assert outcome["call_status"] == "ok", json.dumps(outcome, indent=2)
+    assert outcome["handler_executed"] is True
+    payload = outcome["payload"]
+    assert payload["status"] == "ok", payload
+    assert payload["collection_origin"] == "local_import"
+    identities = _collected_identities(case.sources)
+    assert payload["collected_artifacts"] == [item.model_dump(mode="json") for item in identities]
+    assert sorted(payload["artifact_refs"], key=lambda item: item["ref_id"]) == [
+        item.artifact_ref.model_dump(mode="json") for item in identities
+    ]
+    attempt_id = case.attempt.attempt_ref.ref_id
+    reopened = PersistentTaskAuthority(store=SqliteDurableStateStore(database_path=case.database))
+    collected = reopened.read_execution_attempt(attempt_id)
+    assert collected.stage is ExecutionLifecycleStage.COLLECTED
+    assert collected.collected_artifacts == identities
+    case.server.configure_decision_authority_resolver(None)
+    case.server.configure_task_authority_resolver(None)
+    case.server._configure_persistent_authority_from_environment()
+
+    parsed = _invoke(case)
+    assert parsed["call_status"] == "ok", parsed
+    assert parsed["payload"]["status"] == "ok", parsed
+    qualified = _invoke(case, action="qualification")
+    assert qualified["call_status"] == "ok", qualified
+    assert qualified["payload"]["status"] == "ok", qualified
+    rebuilt = PersistentTaskAuthority(store=SqliteDurableStateStore(database_path=case.database))
+    final = rebuilt.read_execution_attempt(attempt_id)
+    assert final.stage is ExecutionLifecycleStage.QUALIFIED
+    assert final.collected_artifacts == identities
+    assert (
+        final.parser_receipt_ref.model_dump(mode="json") == parsed["payload"]["parser_receipt_ref"]
+    )
+    assert (
+        final.qualification_result_ref.model_dump(mode="json")
+        == qualified["payload"]["qualification_result_ref"]
+    )
+    assert [item.stage.value for item in rebuilt.read_execution_attempt_history(attempt_id)] == [
+        "prepared",
+        "submitted",
+        "observed",
+        "collected",
+        "parsed",
+        "qualified",
+    ]
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+def test_canonical_local_collection_mcp_rejects_bytes_that_disagree_with_receipt(
+    canonical_case, engine
+):
+    case = canonical_case(engine, stop_at_observed=True)
+    source = case.sources[-1] if engine == "ml" else case.sources[0]
+    path = Path(source["uri"])
+    path.write_bytes(path.read_bytes() + b"\n")
+
+    outcome = _invoke(case, action="collect")
+    assert outcome["call_status"] == "ok", json.dumps(outcome, indent=2)
+    assert outcome["result_status"] == "blocked"
+    payload = outcome["payload"]
+    assert payload["status"] == "BLOCK", payload
+    assert payload["blockers"]
+    rebuilt = PersistentTaskAuthority(store=SqliteDurableStateStore(database_path=case.database))
+    current = rebuilt.read_execution_attempt(case.attempt.attempt_ref.ref_id)
+    assert current.stage is ExecutionLifecycleStage.BLOCKED
+    assert current.collected_artifacts == ()
+    assert current.artifact_refs == ()
+    assert current.parser_receipt_ref is None
+
+
+def test_canonical_local_collection_mcp_preview_and_completed_retry_preserve_history(
+    canonical_case,
+):
+    case = canonical_case("gaussian", stop_at_observed=True)
+    attempt_id = case.attempt.attempt_ref.ref_id
+    history_before = case.authority.read_execution_attempt_history(attempt_id)
+    path = Path(case.sources[0]["uri"])
+    original_bytes = path.read_bytes()
+    path.unlink()
+
+    preview = _invoke(case, action="collect", execute=False)
+    assert preview["call_status"] == "ok", json.dumps(preview, indent=2)
+    assert preview["payload"]["status"] == "planned", preview
+    assert preview["payload"]["source_bytes_read"] is False
+    assert case.authority.read_execution_attempt_history(attempt_id) == history_before
+
+    path.write_bytes(original_bytes)
+    collected = _invoke(case, action="collect")
+    assert collected["call_status"] == "ok", collected
+    assert collected["payload"]["status"] == "ok", collected
+    assert collected["payload"]["remote_artifact_transfer_executed"] is False
+    assert collected["payload"]["source_issuance_authenticated"] is False
+    collected_history = case.authority.read_execution_attempt_history(attempt_id)
+    retry = _invoke(case, action="collect")
+    assert retry["call_status"] == "ok", json.dumps(retry, indent=2)
+    assert retry["payload"]["status"] == "ok", retry
+    assert retry["payload"]["collected_artifacts"] == collected["payload"]["collected_artifacts"]
+    reopened = PersistentTaskAuthority(store=SqliteDurableStateStore(database_path=case.database))
+    assert reopened.read_execution_attempt_history(attempt_id) == collected_history
+
+
+@pytest.mark.parametrize("field", ("collected_artifacts", "artifact_refs"))
+def test_canonical_local_collection_mcp_caller_binding_cannot_replace_collection_facts(
+    canonical_case, field
+):
+    case = canonical_case("gaussian", stop_at_observed=True)
+    attempt_id = case.attempt.attempt_ref.ref_id
+    history_before = case.authority.read_execution_attempt_history(attempt_id)
+    if field == "collected_artifacts":
+        replacements = [
+            item.model_dump(mode="json") for item in _collected_identities(case.sources)
+        ]
+        replacements[0]["sha256"] = "0" * 64
+    else:
+        replacements = [{"ref_id": "artifact.caller.forged", "ref_type": "artifact"}]
+
+    outcome = _invoke(case, action="collect", binding=case.binding | {field: replacements})
+    assert outcome["call_status"] == "error", outcome
+    reopened = PersistentTaskAuthority(store=SqliteDurableStateStore(database_path=case.database))
+    assert reopened.read_execution_attempt_history(attempt_id) == history_before
+    assert reopened.read_execution_attempt(attempt_id).collected_artifacts == ()

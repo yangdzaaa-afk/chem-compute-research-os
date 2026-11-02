@@ -16,6 +16,8 @@ from chem_compute_core.durable_state import (
 )
 from chem_compute_core.execution_lifecycle import (
     EXECUTION_ATTEMPT_CONTRACT_VERSION,
+    LEGACY_EXECUTION_ATTEMPT_CONTRACT_VERSION,
+    ExecutionActionKind,
     ExecutionAttemptRecord,
     ExecutionLifecycleStage,
 )
@@ -50,6 +52,10 @@ TASK_AUTHORITY_SNAPSHOT_SCOPE = "research_task_authority"
 TASK_AUTHORITY_SNAPSHOT_SCHEMA = "chem_compute_ops.research_task_authority.v1"
 EXECUTION_ATTEMPT_SCOPE = "execution_attempt"
 EXECUTION_ATTEMPT_SCHEMA = EXECUTION_ATTEMPT_CONTRACT_VERSION
+_EXECUTION_ATTEMPT_SCHEMAS = (
+    LEGACY_EXECUTION_ATTEMPT_CONTRACT_VERSION,
+    EXECUTION_ATTEMPT_CONTRACT_VERSION,
+)
 EXECUTION_JOB_BINDING_SCOPE = "execution_job_binding"
 EXECUTION_JOB_BINDING_SCHEMA = "chem_compute_ops.execution_job_binding.v1"
 
@@ -710,17 +716,21 @@ class PersistentTaskAuthority:
         current_record = self._read(
             scope=EXECUTION_ATTEMPT_SCOPE,
             entity_id=attempt.attempt_ref.ref_id,
-            schema_ref=EXECUTION_ATTEMPT_SCHEMA,
+            schema_ref=_EXECUTION_ATTEMPT_SCHEMAS,
             object_type="ExecutionAttemptRecord",
         )
         current = None if current_record is None else _execution_attempt_from_record(current_record)
         if current is not None and current != attempt:
             self._validate_execution_attempt_update(current, attempt)
+        elif current is None and attempt.collected_artifacts:
+            raise PersistentTaskAuthorityIntegrityError(
+                "collected artifacts require a durable observed execution attempt"
+            )
         self._reserve_scheduler_job(attempt)
         return self._write(
             scope=EXECUTION_ATTEMPT_SCOPE,
             entity_id=attempt.attempt_ref.ref_id,
-            schema_ref=EXECUTION_ATTEMPT_SCHEMA,
+            schema_ref=attempt.contract_version,
             object_type="ExecutionAttemptRecord",
             payload=attempt.model_dump(mode="json"),
             expected_revision=expected_revision,
@@ -736,7 +746,7 @@ class PersistentTaskAuthority:
         record = self._read(
             scope=EXECUTION_ATTEMPT_SCOPE,
             entity_id=attempt_id,
-            schema_ref=EXECUTION_ATTEMPT_SCHEMA,
+            schema_ref=_EXECUTION_ATTEMPT_SCHEMAS,
             object_type="ExecutionAttemptRecord",
             revision=revision,
         )
@@ -753,7 +763,7 @@ class PersistentTaskAuthority:
         latest = self._read(
             scope=EXECUTION_ATTEMPT_SCOPE,
             entity_id=attempt_id,
-            schema_ref=EXECUTION_ATTEMPT_SCHEMA,
+            schema_ref=_EXECUTION_ATTEMPT_SCHEMAS,
             object_type="ExecutionAttemptRecord",
         )
         if latest is None:
@@ -768,7 +778,7 @@ class PersistentTaskAuthority:
             record = self._read(
                 scope=EXECUTION_ATTEMPT_SCOPE,
                 entity_id=attempt_id,
-                schema_ref=EXECUTION_ATTEMPT_SCHEMA,
+                schema_ref=_EXECUTION_ATTEMPT_SCHEMAS,
                 object_type="ExecutionAttemptRecord",
                 revision=revision,
             )
@@ -876,6 +886,13 @@ class PersistentTaskAuthority:
         current: ExecutionAttemptRecord,
         updated: ExecutionAttemptRecord,
     ) -> None:
+        if (
+            current.contract_version == EXECUTION_ATTEMPT_CONTRACT_VERSION
+            and updated.contract_version == LEGACY_EXECUTION_ATTEMPT_CONTRACT_VERSION
+        ):
+            raise PersistentTaskAuthorityIntegrityError(
+                "execution attempt contract version cannot downgrade"
+            )
         invariant_fields = (
             "attempt_ref",
             "attempt_number",
@@ -910,6 +927,20 @@ class PersistentTaskAuthority:
         if any(ref not in updated.artifact_refs for ref in current.artifact_refs):
             raise PersistentTaskAuthorityIntegrityError(
                 "execution attempt artifact refs cannot be removed"
+            )
+        if current.collected_artifacts:
+            if updated.collected_artifacts != current.collected_artifacts:
+                raise PersistentTaskAuthorityIntegrityError(
+                    "execution attempt collected artifacts cannot drift or be removed"
+                )
+        elif updated.collected_artifacts and not (
+            current.stage is ExecutionLifecycleStage.OBSERVED
+            and updated.previous_stage is ExecutionLifecycleStage.OBSERVED
+            and updated.stage is ExecutionLifecycleStage.COLLECTED
+            and updated.action_kind is ExecutionActionKind.COLLECT
+        ):
+            raise PersistentTaskAuthorityIntegrityError(
+                "collected artifacts can only bind during the original collect transition"
             )
         if (
             current.parser_receipt_ref is not None
@@ -1038,7 +1069,7 @@ class PersistentTaskAuthority:
         *,
         scope: str,
         entity_id: str,
-        schema_ref: str,
+        schema_ref: str | tuple[str, ...],
         object_type: str,
         revision: int | None = None,
     ) -> DurableStateRecord | None:
@@ -1054,7 +1085,8 @@ class PersistentTaskAuthority:
             record = read_revision(key, revision)
         if record is None:
             return None
-        if record.schema_ref != schema_ref:
+        expected_schemas = (schema_ref,) if isinstance(schema_ref, str) else schema_ref
+        if record.schema_ref not in expected_schemas:
             raise PersistentTaskAuthorityIntegrityError("persistent authority schema mismatch")
         envelope = record.payload
         if envelope.get("contract_version") != "chem_compute_ops.persistent_task_authority.v1":
@@ -1550,6 +1582,10 @@ def _execution_attempt_from_record(record: DurableStateRecord) -> ExecutionAttem
     if not isinstance(payload, dict):
         raise PersistentTaskAuthorityIntegrityError(
             "persistent execution attempt object is not a mapping"
+        )
+    if record.schema_ref != payload.get("contract_version"):
+        raise PersistentTaskAuthorityIntegrityError(
+            "persistent execution attempt schema does not match payload contract version"
         )
     try:
         attempt = ExecutionAttemptRecord.model_validate(payload)

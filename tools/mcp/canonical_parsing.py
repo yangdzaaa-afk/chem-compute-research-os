@@ -14,7 +14,11 @@ from chem_compute_core.contracts import (
     CanonicalExecutionContext,
     DomainRef,
 )
-from chem_compute_core.execution_lifecycle import ExecutionAttemptRecord, ExecutionLifecycleStage
+from chem_compute_core.execution_lifecycle import (
+    CollectedArtifactIdentity,
+    ExecutionAttemptRecord,
+    ExecutionLifecycleStage,
+)
 from chem_compute_core.execution_mode import (
     ExecutionMode,
     active_execution_mode,
@@ -185,12 +189,11 @@ def _trusted_context(
     authority = active_decision_authority_receipt()
     if authority is None or authority.get("engine_family") != engine:
         raise _ParserBlocked("canonical_parser_authority_engine_mismatch")
-    expected_stage = (
-        ExecutionLifecycleStage.COLLECTED if action == "parse" else ExecutionLifecycleStage.PARSED
-    )
-    completed_stage = (
-        ExecutionLifecycleStage.PARSED if action == "parse" else ExecutionLifecycleStage.QUALIFIED
-    )
+    expected_stage, completed_stage = {
+        "collect": (ExecutionLifecycleStage.OBSERVED, ExecutionLifecycleStage.COLLECTED),
+        "parse": (ExecutionLifecycleStage.COLLECTED, ExecutionLifecycleStage.PARSED),
+        "qualification": (ExecutionLifecycleStage.PARSED, ExecutionLifecycleStage.QUALIFIED),
+    }[action]
     if attempt.stage not in {expected_stage, completed_stage}:
         raise _ParserBlocked("canonical_parser_execution_stage_invalid")
     if attempt.run_ref is None:
@@ -198,7 +201,11 @@ def _trusted_context(
     if request.task_id is not None and request.task_id != attempt.task_ref.ref_id:
         raise _ParserBlocked("canonical_parser_task_mismatch")
     for source in request.sources:
-        if DomainRef(ref_id=source.artifact_id, ref_type="artifact") not in attempt.artifact_refs:
+        if (
+            action != "collect"
+            and DomainRef(ref_id=source.artifact_id, ref_type="artifact")
+            not in attempt.artifact_refs
+        ):
             raise _ParserBlocked("canonical_parser_source_not_collected")
         if source.producing_run_id != attempt.run_ref.ref_id:
             raise _ParserBlocked("canonical_parser_source_run_mismatch")
@@ -229,7 +236,96 @@ def _trusted_context(
         run_ref=chain.run_ref,
     ):
         raise _ParserBlocked("canonical_parser_canonical_identity_mismatch")
+    if action != "collect" or attempt.stage is completed_stage:
+        if not attempt.collected_artifacts:
+            raise _ParserBlocked("canonical_parser_collected_identity_required")
+        collected = {item.artifact_ref.ref_id: item for item in attempt.collected_artifacts}
+        if action == "collect" and set(collected) != {
+            source.artifact_id for source in request.sources
+        }:
+            raise _ParserBlocked("canonical_parser_collected_identity_mismatch")
+        for source in request.sources:
+            identity = CollectedArtifactIdentity.from_artifact(source, run_ref=attempt.run_ref)
+            if collected.get(source.artifact_id) != identity:
+                raise _ParserBlocked("canonical_parser_collected_identity_mismatch")
     return attempt.task_ref.ref_id, context, attempt
+
+
+def _source_manifest(request: CanonicalParserInput, paths: list[Path]) -> dict[str, Any]:
+    return {
+        "collection_status": "completed",
+        "artifacts": [
+            {
+                "name": path.name,
+                "local_path": str(path),
+                "sha256": source.sha256,
+                "bytes": source.byte_size,
+            }
+            for path, source in zip(paths, request.sources, strict=True)
+        ],
+    }
+
+
+def collect_canonical_sources(
+    *, engine: str, payload: object, execute: bool = False
+) -> dict[str, Any]:
+    """Establish local-import byte facts without claiming engine or remote issuance."""
+    base = {
+        "schema_version": "chem.compute.canonical-local-collection.v1",
+        "engine": engine,
+        "action": "collect",
+        "collection_origin": "local_import",
+        "side_effects_executed": False,
+        "remote_artifact_transfer_executed": False,
+        "scientific_claims_permitted": False,
+        "publication_ready": False,
+        "can_promote_to_success": False,
+        "can_promote_to_claim_evidence": False,
+        "source_issuance_authenticated": False,
+        "limitations": [
+            "Local file import records observed bytes and caller-declared artifact identities.",
+            "Import does not authenticate the producing engine or remote collection issuer.",
+            "No scientific qualification, claim release or capability promotion is performed.",
+        ],
+    }
+    try:
+        if type(execute) is not bool:
+            raise _ParserBlocked("canonical_parser_action_invalid")
+        request = CanonicalParserInput.model_validate(payload)
+        if _BACKEND_ENGINES[request.backend] != engine:
+            raise _ParserBlocked("canonical_parser_backend_engine_mismatch")
+        paths = _source_layout(request)
+        task_id, _context, attempt = _trusted_context(
+            engine=engine, request=request, action="collect"
+        )
+        if not execute:
+            return {**base, "status": "planned", "source_bytes_read": False}
+        with verified_output_snapshot(paths, collection=_source_manifest(request, paths)):
+            identities = [
+                CollectedArtifactIdentity.from_artifact(
+                    source,
+                    run_ref=attempt.run_ref
+                    if attempt is not None
+                    else DomainRef(ref_id=source.producing_run_id, ref_type="run"),
+                )
+                for source in request.sources
+            ]
+        identities.sort(key=lambda identity: identity.artifact_ref.ref_id)
+        return {
+            **base,
+            "status": "ok",
+            "task_id": task_id,
+            "source_bytes_read": True,
+            "run_ref": identities[0].run_ref.model_dump(mode="json"),
+            "artifact_refs": [item.artifact_ref.model_dump(mode="json") for item in identities],
+            "collected_artifacts": [item.model_dump(mode="json") for item in identities],
+            "source_bindings": [source.model_dump(mode="json") for source in request.sources],
+        }
+    except _ParserBlocked as exc:
+        blocker = str(exc)
+    except (OSError, ValueError, TypeError, OverflowError):
+        blocker = "canonical_parser_input_invalid_or_unavailable"
+    return {**base, "status": "BLOCK", "blockers": [blocker]}
 
 
 def _parse_package(
@@ -346,18 +442,7 @@ def parse_canonical_result(
                 "parser_invoked": False,
                 "source_bytes_read": False,
             }
-        collection = {
-            "collection_status": "completed",
-            "artifacts": [
-                {
-                    "name": path.name,
-                    "local_path": str(path),
-                    "sha256": source.sha256,
-                    "bytes": source.byte_size,
-                }
-                for path, source in zip(paths, request.sources, strict=True)
-            ],
-        }
+        collection = _source_manifest(request, paths)
         with verified_output_snapshot(paths, collection=collection) as snapshot:
             parser_invoked = True
             package = _parse_package(
