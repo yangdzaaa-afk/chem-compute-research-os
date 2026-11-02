@@ -1,5 +1,11 @@
 # PR Ledger
 
+## INIT-0557 / TASK-0466 / 2026-11-02
+
+| Change | Validation | Reuse / compatibility | Remaining boundary |
+|---|---|---|---|
+| 来源绑定的一阶误差传播贯通显式v5电化学标签和ML冻结/恢复/追加；按共享标准化来源合并带符号敏感响应后传播方差，unknown无数值总量并阻断训练 | TEST-1068：VASP/ML包2132、工具/冻结/更新消费者211、最终新专项和stdio 133通过；独立v1-v4历史源码对完整标签/行/摘要相等；8文件静态/编译、profile YAML、契约/diff通过 | OSS-0466：NIST传播律及uncertainties行为参照；Pydantic/core门禁和标准库 `fsum`/`hypot`，不加依赖；旧v1-v4完整序列化/摘要保持 | 仅合成一阶标准不确定度；不认证误差/协方差/review或置信覆盖，不传播供给状态/储库均值的T依赖，不代表真实DFT/科学晋升；候选工程，本地提交不推送 |
+
 ## INIT-0556 / TASK-0465 / 2026-11-02
 
 | Change | Validation | Reuse / compatibility | Remaining boundary |

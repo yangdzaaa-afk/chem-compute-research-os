@@ -1,5 +1,12 @@
 # Interface Registry
 
+## 线性不确定度及电化学 v5 标签 / TASK-0466
+
+- 公共 `chem_compute_core.linear_uncertainty` 提供 `UncertaintyQuantityKey`、来源/覆盖绑定、策略、结果和 `evaluate_linear_uncertainty`；每个数量准确绑定 kind/subject/index、源、单位、审查，状态显式为 `estimated`、`exact` 或 `unknown`。估计值用带符号共享潜变量响应表示，明确声明不同来源互不相关且方差为1；先按 source ref 做敏感系数加权 `fsum`，再以 `hypot` 求合成标准不确定度。
+- `chem_compute_core.electrochemical_uncertainty` 从已验证v2条件合同和v3储库合同生成每个能量/校正/条件的数量槽位，解析计算当前公式 Jacobian。化学计量与粒子数是精确模型系数；条件测量需要单独来源 ref。未知项可在VASP标签显式输出 blocked/None，但 ML 冻结拒绝。
+- 请求 `uncertainty` 仅在同时声明 v4 `correction_accounting` 时生成 `.electrochemical_reaction_label.v5` / `.electrochemical_dataset_row.v5`。`uncertainty_result` 和所有审查/来源进入哈希及证据；策略字段 `uncertainty_policy` 绑定算法。ML 冻结、恢复、追加重放不确定度/证据/原反应能量；结果为 metadata 且不能作 feature。
+- 新方法配置 `docs/method_profiles/linear_uncertainty_v1.yaml`：仅一阶标准不确定度，无分布/置信覆盖认证；已声明 exact 是调用者模型假设，unknown 不补零；供给态总能量与温度相关能量的温度响应、系数误差及真实计算误差不在本模型内。v1-v4不选新输入时完整对象/摘要保持。
+
 ## 能量分项覆盖与 v4 标签 / TASK-0465
 
 - 公共接口 `chem_compute_core.energy_corrections` 提供实际贡献输入、物理分项键、覆盖绑定、策略、结果和 `evaluate_energy_correction_accounting`。每个状态总能量及校正有且仅有一个输入槽位绑定；校正索引为严格非负整数，来源精确匹配，每项含审查引用和非空物理分项列表。

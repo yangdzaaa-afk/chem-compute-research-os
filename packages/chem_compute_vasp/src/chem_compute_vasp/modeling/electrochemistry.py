@@ -17,6 +17,7 @@ from chem_compute_core.electrochemical_bookkeeping import (
     evaluate_electrochemical_bookkeeping,
     evaluate_electrochemical_correction_accounting,
 )
+from chem_compute_core.electrochemical_uncertainty import evaluate_electrochemical_uncertainty
 from chem_compute_core.electrochemistry import (
     ElectrochemicalReservoirConvention,
     electrochemical_reservoir_corrections,
@@ -25,6 +26,7 @@ from chem_compute_core.energy_corrections import (
     EnergyCorrectionAccountingResult,
     EnergyCorrectionAccountingSpec,
 )
+from chem_compute_core.linear_uncertainty import LinearUncertaintyResult, LinearUncertaintySpec
 from chem_compute_core.reaction_bookkeeping import ReactionBookkeepingResult
 from pydantic import (
     BaseModel,
@@ -99,6 +101,7 @@ class ElectrochemicalReactionRequest(ModelingRequestBase):
     Selecting reaction_bookkeeping explicitly adds baseline reservoirs and
     conservation checks under v3; v2 retains its baseline-inclusive convention.
     Selecting correction_accounting additionally checks physical coverage in v4.
+    Selecting uncertainty requires that coverage and propagates declarations in v5.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -113,14 +116,20 @@ class ElectrochemicalReactionRequest(ModelingRequestBase):
     potential_v: float = 0.0
     potential_reference_v: float = 0.0
     potential_reference_ref: str = Field(min_length=1)
+    potential_evidence_ref: str | None = None
+    potential_reference_evidence_ref: str | None = None
     ph: float = 0.0
     ph_reference: float = 0.0
     ph_reference_ref: str = Field(min_length=1)
+    ph_evidence_ref: str | None = None
+    ph_reference_evidence_ref: str | None = None
     temperature_k: float = Field(default=298.15, gt=0)
+    temperature_evidence_ref: str | None = None
     correction_terms: tuple[ElectrochemicalCorrection, ...] = ()
     reservoir_convention: ElectrochemicalReservoirConvention | None = None
     reaction_bookkeeping: ElectrochemicalBookkeepingSpec | None = None
     correction_accounting: EnergyCorrectionAccountingSpec | None = None
+    uncertainty: LinearUncertaintySpec | None = None
 
     @field_validator("stoichiometry")
     @classmethod
@@ -181,6 +190,17 @@ class ElectrochemicalReactionRequest(ModelingRequestBase):
         edge_refs = set(self.reference_state_refs)
         if any(not set(state.reference_state_refs).issubset(edge_refs) for state in self.states):
             raise ValueError("reaction edge reference_state_refs do not cover state references")
+        condition_refs = (
+            self.potential_evidence_ref,
+            self.potential_reference_evidence_ref,
+            self.ph_evidence_ref,
+            self.ph_reference_evidence_ref,
+            self.temperature_evidence_ref,
+        )
+        if self.uncertainty is not None and any(not ref for ref in condition_refs):
+            raise ValueError("v5 uncertainty requires source evidence for all reaction conditions")
+        if self.uncertainty is None and any(ref is not None for ref in condition_refs):
+            raise ValueError("condition evidence refs require explicit uncertainty input")
         return self
 
 
@@ -194,6 +214,7 @@ class ElectrochemicalReactionLabel(BaseModel):
         "chem_compute_vasp.electrochemical_reaction_label.v2",
         "chem_compute_vasp.electrochemical_reaction_label.v3",
         "chem_compute_vasp.electrochemical_reaction_label.v4",
+        "chem_compute_vasp.electrochemical_reaction_label.v5",
     ] = "chem_compute_vasp.electrochemical_reaction_label.v1"
     edge_ref: str
     method_profile_ref: str
@@ -217,6 +238,7 @@ class ElectrochemicalReactionLabel(BaseModel):
     baseline_reservoir_energy_ev: float | None = None
     reaction_bookkeeping_result: ReactionBookkeepingResult | None = None
     correction_accounting_result: EnergyCorrectionAccountingResult | None = None
+    uncertainty_result: LinearUncertaintyResult | None = None
     input_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     derivation_inputs: dict[str, object] = Field(default_factory=dict)
     qualification_ceiling: str = "engineering_validation"
@@ -227,21 +249,25 @@ class ElectrochemicalReactionLabel(BaseModel):
 
     @model_validator(mode="after")
     def require_versioned_bookkeeping(self):
-        if self.contract_version.endswith((".v3", ".v4")):
+        if self.contract_version.endswith((".v3", ".v4", ".v5")):
             if (
                 self.reaction_bookkeeping_result is None
                 or self.baseline_reservoir_energy_ev is None
             ):
                 raise ValueError(
-                    "v3/v4 labels require bookkeeping result and baseline reservoir energy"
+                    "v3/v4/v5 labels require bookkeeping result and baseline reservoir energy"
                 )
         elif (
             self.reaction_bookkeeping_result is not None
             or self.baseline_reservoir_energy_ev is not None
         ):
-            raise ValueError("bookkeeping fields require a v3/v4 label")
-        if self.contract_version.endswith(".v4") != (self.correction_accounting_result is not None):
-            raise ValueError("correction accounting result requires and is required by v4")
+            raise ValueError("bookkeeping fields require a v3/v4/v5 label")
+        if self.contract_version.endswith((".v4", ".v5")) != (
+            self.correction_accounting_result is not None
+        ):
+            raise ValueError("correction accounting result requires and is required by v4/v5")
+        if self.contract_version.endswith(".v5") != (self.uncertainty_result is not None):
+            raise ValueError("uncertainty result requires and is required by v5")
         return self
 
     @model_serializer(mode="wrap")
@@ -252,6 +278,8 @@ class ElectrochemicalReactionLabel(BaseModel):
             payload.pop("baseline_reservoir_energy_ev", None)
         if self.correction_accounting_result is None:
             payload.pop("correction_accounting_result", None)
+        if self.uncertainty_result is None:
+            payload.pop("uncertainty_result", None)
         return payload
 
     def as_dataset_row(self) -> dict[str, object]:
@@ -293,6 +321,8 @@ class ElectrochemicalReactionLabel(BaseModel):
             row["correction_accounting_result"] = self.correction_accounting_result.model_dump(
                 mode="json"
             )
+        if self.uncertainty_result is not None:
+            row["uncertainty_result"] = self.uncertainty_result.model_dump(mode="json")
         row["label_sha256"] = hashlib.sha256(
             json.dumps(row, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
         ).hexdigest()
@@ -387,6 +417,23 @@ def derive_electrochemical_reaction_label(
     if not math.isfinite(reaction_free_energy):
         raise ValueError("reaction free energy must remain finite")
     payload = request.model_dump(mode="json", exclude={"decision_context"})
+    uncertainty = None
+    if request.uncertainty is not None:
+        if correction_accounting is None:
+            raise ValueError("uncertainty requires explicit correction accounting")
+        uncertainty = evaluate_electrochemical_uncertainty(
+            request.uncertainty, derivation_inputs=payload
+        )
+    else:
+        payload.pop("uncertainty")
+        for field in (
+            "potential_evidence_ref",
+            "potential_reference_evidence_ref",
+            "ph_evidence_ref",
+            "ph_reference_evidence_ref",
+            "temperature_evidence_ref",
+        ):
+            payload.pop(field)
     if correction_accounting is None:
         payload.pop("correction_accounting")
     if bookkeeping is None:
@@ -395,7 +442,7 @@ def derive_electrochemical_reaction_label(
         payload.pop("reservoir_convention")
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return ElectrochemicalReactionLabel(
-        contract_version=f"chem_compute_vasp.electrochemical_reaction_label.v{4 if correction_accounting else (3 if bookkeeping else (1 if legacy else 2))}",
+        contract_version=f"chem_compute_vasp.electrochemical_reaction_label.v{5 if uncertainty else (4 if correction_accounting else (3 if bookkeeping else (1 if legacy else 2)))}",
         edge_ref=request.edge_ref,
         method_profile_ref=request.method_profile_ref,
         state_refs=tuple(sorted(states)),
@@ -432,6 +479,7 @@ def derive_electrochemical_reaction_label(
                     if correction_accounting
                     else set()
                 )
+                | (set(uncertainty.gate.evidence_refs) if uncertainty else set())
             )
         ),
         state_energy_sum_ev=state_energy_sum,
@@ -445,6 +493,7 @@ def derive_electrochemical_reaction_label(
         ),
         reaction_bookkeeping_result=bookkeeping,
         correction_accounting_result=correction_accounting,
+        uncertainty_result=uncertainty,
         input_sha256=hashlib.sha256(encoded).hexdigest(),
         derivation_inputs=payload,
     )

@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0466 相关能量与条件不确定度传播
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0466 | 显式误差来源与完整输入覆盖，传播状态/校正/基准储库能量及温度、电位、pH的一阶不确定度；共享误差先合并响应再求方差，未知不得当零；新版本标签贯通ML冻结/恢复/追加重放 | codex | completed | L2_capability_slice | readiness/TASK-0466.md；TEST-1068：VASP/ML包2132、核心工具/冻结/更新消费者211、最终3个新专项加源码工具133通过；v1-v4完整对象/行/摘要与b28b0aa独立生产源码一致；8文件Ruff/format/外部编译、方法YAML、仓库契约/diff通过。仅合成一阶声明传播，不认证协方差、来源、真实误差或覆盖率；固定均值条件近似有边界，不含真实计算或晋升 |
+
 ## TASK-0465 显式能量分项覆盖与校正一次计数
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

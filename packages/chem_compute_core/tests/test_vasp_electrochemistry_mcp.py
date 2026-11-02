@@ -194,6 +194,68 @@ def _add_v4_accounting(reaction):
     }
 
 
+def _add_v5_uncertainty(reaction):
+    from chem_compute_core.electrochemical_uncertainty import electrochemical_uncertainty_inputs
+
+    _add_v4_accounting(reaction)
+    reaction.update(
+        electrons_consumed=0.0,
+        protons_consumed=0.0,
+        potential_v=0.0,
+        potential_reference_v=0.0,
+        ph=0.0,
+        ph_reference=0.0,
+        temperature_k=298.15,
+        potential_evidence_ref="potential.target.synthetic",
+        potential_reference_evidence_ref="potential.reference.synthetic",
+        ph_evidence_ref="ph.target.synthetic",
+        ph_reference_evidence_ref="ph.reference.synthetic",
+        temperature_evidence_ref="temperature.synthetic",
+    )
+    reaction["uncertainty"] = dict(
+        method_profile_ref="method.linear-uncertainty.v1",
+        basis_assumption="uncorrelated_unit_variance_sources",
+        sources=[
+            dict(
+                source_ref="synthetic.common",
+                evidence_ref="estimate.synthetic",
+                review_ref="review.basis",
+            )
+        ],
+        bindings=[
+            dict(
+                key=item.key.model_dump(mode="json"),
+                unit=item.unit,
+                evidence_ref=item.evidence_ref,
+                review_ref="review.uncertainty",
+                status="estimated" if item.key.quantity_kind == "state_energy" else "exact",
+                source_loadings={"synthetic.common": 0.1}
+                if item.key.quantity_kind == "state_energy"
+                else {},
+            )
+            for item in electrochemical_uncertainty_inputs(reaction)
+        ],
+    )
+
+
+@pytest.mark.parametrize("mode", ["assist", "reproducible"])
+def test_collected_tool_replays_v5_uncertainty_and_reports_unknown(tmp_path, requests, mode):
+    payload = _payloads(tmp_path, requests)["derive_label"]
+    reaction = payload["request"]
+    _add_v5_uncertainty(reaction)
+    result = _unwrap(_call(tmp_path, "derive_label", payload, mode))
+    assert result["label"]["contract_version"].endswith(".v5")
+    assert result["label"]["uncertainty_result"]["standard_uncertainty"] == 0.0
+    reaction["uncertainty"]["bindings"][-1]["status"] = "unknown"
+    result = _unwrap(_call(tmp_path, "derive_label", payload, mode))
+    assert result["label"]["uncertainty_result"]["standard_uncertainty"] is None
+    assert result["label"]["uncertainty_result"]["gate"]["status"] == "blocked"
+    reaction["uncertainty"]["bindings"].pop()
+    refused = _call(tmp_path, "derive_label", payload, mode)
+    assert refused["result_status"] != "ok"
+    assert "bind exactly every" in json.dumps(refused)
+
+
 @pytest.mark.parametrize("mode", ["assist", "reproducible"])
 def test_collected_tool_replays_v4_energy_coverage_before_returning_labels(
     tmp_path, requests, mode
@@ -484,7 +546,7 @@ def test_valid_nested_context_is_rejected_before_any_domain_read(tmp_path, reque
     assert result["result"]["readback_attempted"] is False
 
 
-@pytest.mark.parametrize("label_version", ["v2", "v4"])
+@pytest.mark.parametrize("label_version", ["v2", "v4", "v5"])
 def test_current_source_stdio_readback_label_and_ml_freeze(tmp_path, requests, label_version):
     import csv
 
@@ -547,7 +609,9 @@ def test_current_source_stdio_readback_label_and_ml_freeze(tmp_path, requests, l
                     "request": _reaction_json(receipts),
                     "energy_receipts": receipts,
                 }
-                if label_version == "v4":
+                if label_version == "v5":
+                    _add_v5_uncertainty(payloads[operation]["request"])
+                elif label_version == "v4":
                     _add_v4_accounting(payloads[operation]["request"])
             results[operation] = invoke(
                 "vasp",
@@ -594,12 +658,20 @@ def test_current_source_stdio_readback_label_and_ml_freeze(tmp_path, requests, l
                         "method_profile_ref": "method.reaction.bookkeeping.v1",
                         "balance_tolerance": 1e-12,
                     }
-                    if label_version == "v4"
+                    if label_version in ("v4", "v5")
                     else None
                 ),
                 correction_accounting_policy=(
                     {"method_profile_ref": "method.energy.coverage.v1"}
-                    if label_version == "v4"
+                    if label_version in ("v4", "v5")
+                    else None
+                ),
+                uncertainty_policy=(
+                    {
+                        "method_profile_ref": "method.linear-uncertainty.v1",
+                        "basis_assumption": "uncorrelated_unit_variance_sources",
+                    }
+                    if label_version == "v5"
                     else None
                 ),
             ),

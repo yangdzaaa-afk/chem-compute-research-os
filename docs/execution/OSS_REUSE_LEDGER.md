@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+## OSS-0466 / TASK-0466 / 2026-11-02
+
+- Firecrawl检索`uncertainties Python correlated variables linear error propagation NIST law propagation uncertainty covariance`；读取NIST官方`https://physics.nist.gov/cuu/Uncertainty/combination.html`、uncertainties官方`https://uncertainties.readthedocs.io/en/latest/tech_guide.html`和`https://raw.githubusercontent.com/lmfit/uncertainties/master/LICENSE.txt`（BSD-3-Clause）。搜索结果中的论坛和PDF未作方法依据或下载；只使用官方标准/软件说明。
+- NIST以一阶Taylor敏感系数和协方差计算合成标准不确定度，只有不相关时才可省交叉项；近似正态及可靠标准差才支持约68%覆盖解释。uncertainties跟踪同一随机变量使相关差值可抵消，且说明非线性的一阶局限。它是成熟的一般自动微分/误差传播包，但本地固定表达式已有有限解析敏感系数，引入其对象图和新core依赖不能代替持久来源/单位/完整覆盖合同。
+- 选择NIST公式的窄来源绑定因子表示：调用者明确单位方差不相关基底，输入以带符号响应共享基底；先按源合并再fsum平方和/hypot。用Pydantic/标准库和现core门禁、原电化学函数/标签/冻结重放，无矩阵分解、自动求导、新依赖、代码复制/vendor或legacy。解析例与独立数值差分验证；未知不补零，不提供置信区间或真实科学校准。
+
 ## OSS-0465 / TASK-0465 / 2026-11-02
 
 - Firecrawl检索：`ASE thermochemistry electronic energy already included zero point energy entropy double counting documentation pymatgen GibbsComputedStructureEntry energy adjustment`；读取ASE官方热化学文档 `https://docs.ase-lib.org/ase/thermochemistry/thermochemistry.html` 和pymatgen固定版官方 `https://raw.githubusercontent.com/materialsproject/pymatgen/v2025.10.7/src/pymatgen/entries/compatibility.py`。

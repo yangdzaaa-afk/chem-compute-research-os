@@ -1,0 +1,41 @@
+profile_id: method.linear-uncertainty
+version: "1"
+contract_version: chem_compute.linear_uncertainty.v1
+engine_family: cross_engine
+task_type: first_order_standard_uncertainty
+intended_use: Propagate source-bound uncertainty declarations through the supported electrochemical reaction-energy expression.
+owner: Chem Compute project
+reviewer: Independent review of source covariance, uncertainty inputs, and method applicability remains required.
+software_assumptions:
+  - Current-source chem_compute_core.linear_uncertainty and electrochemical_uncertainty.
+  - Python math.fsum and math.hypot; no covariance matrix factorization or automatic differentiation.
+input_assumptions:
+  - Every actual energy contribution and each target/reference potential, pH, and temperature condition has exactly one binding.
+  - Bindings use the exact source and unit of the observed input, a review ref, and explicit estimated/exact/unknown status.
+  - Estimated terms give signed sensitivities times source standard deviations; source refs identify shared standardized latent variables.
+  - The caller explicitly declares all distinct source refs mutually uncorrelated with unit variance; shared refs encode correlation through signed response.
+  - Stoichiometry, electron/proton counts, and formula constants are exact coefficients. Supplied state/term energies and reservoir mean values are fixed with respect to T, U, and pH.
+parameters:
+  result: combined_standard_uncertainty
+  variance: sum_over_sources((sum_over_inputs(dG_dx * loading_x_source)) ** 2)
+  approximation: first_order
+  output_unit: eV
+  maximum_inputs_or_sources: 512
+  unknown_behavior: No numeric total; VASP label may be inspected as blocked, ML freeze/append rejects it.
+  exact_behavior: Zero declared input uncertainty, explicitly reviewed; never inferred from omission.
+validator_gates:
+  - Exact unique input coverage, exact source and unit, finite numerical sensitivity/loading, and exact source registry coverage.
+  - Recompute the supported formula's Jacobian from explicit inputs; no caller-supplied sensitivities are trusted.
+  - Recompute on ML freeze, restore, and append; bind policy, result, review, and source evidence in label content.
+  - uncertainty_result is metadata and cannot be a training feature.
+known_limitations:
+  - First-order Taylor propagation does not cover nonlinear/discontinuous behavior or non-Gaussian coverage without separate analysis.
+  - Basis independence, source covariance, standard deviations, and review references are caller declarations and are not authenticated.
+  - Unknown inputs yield no combined numeric standard uncertainty; exact is a reviewed modeling assumption.
+  - Does not estimate DFT or correction error, differentiate structure/energy calculations, infer uncertainty from replicate calculations, or calibrate intervals.
+  - Temperature only differentiates the explicit CHE condition shift; T-dependence of supplied state/thermal/reservoir energies is not included.
+  - Electrochemical counts and stoichiometry coefficient uncertainties are not modeled.
+  - Synthetic engineering evidence does not qualify real calculations, trained models, confidence coverage, or scientific claims.
+citation_refs:
+  - https://physics.nist.gov/cuu/Uncertainty/combination.html
+  - https://uncertainties.readthedocs.io/en/latest/tech_guide.html

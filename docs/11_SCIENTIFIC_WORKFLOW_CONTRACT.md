@@ -130,6 +130,41 @@ deliberately assigned to the same physics. These require independent method
 and source review. Uncertainty propagation and real scientific validation
 remain separate acceptance requirements.
 
+### First-order uncertainty and v5 labels
+
+The explicit profile `docs/method_profiles/linear_uncertainty_v1.yaml` carries
+source-bound standard uncertainty into v5 reaction labels. Every supplied
+state energy/correction, reaction correction, baseline reservoir energy and
+target/reference potential, pH and temperature condition must be declared as
+estimated, explicitly exact, or unknown, with exact source and unit. Unknown is
+not zero: the engineering label has no numeric combined uncertainty and a
+blocking gate; ML freeze/restore/append reject it.
+
+Estimated inputs express signed response to named standardized latent sources.
+The caller declares distinct source refs mutually uncorrelated with unit
+variance; a shared ref represents shared uncertainty. The implementation first
+sums each source's signed `dG/dx * loading` response across the reaction, then
+combines source responses in quadrature. This preserves exact common-error
+cancellation and reinforcement. It never assumes independence between two
+inputs that share a ref and never infers a distribution from omission.
+
+The supported Jacobian analytically differentiates the current CHE condition
+shift with respect to potential, pH, and temperature, and uses reaction
+coefficients for supplied state/correction and reservoir energy uncertainties.
+It preserves the nominal reaction-energy arithmetic. Selecting `uncertainty`
+requires the v4 coverage declaration and five explicit condition source refs;
+it produces v5 with a matching ML `uncertainty_policy`. The uncertainty result
+is provenance metadata, not a training feature. Older v1-v4 fields and hashes
+remain unchanged when uncertainty is not selected.
+
+This is first-order standard uncertainty only, not a calibrated confidence
+interval. Source estimates, covariance basis, exact declarations and reviews
+are not authenticated. The formula holds supplied state/thermal/reservoir mean
+energies fixed against condition changes; it does not estimate DFT errors,
+model temperature dependence of those energies, handle nonlinear distributions,
+or validate a real scientific result. Cross-program free-energy/statistical
+claims still require independent review.
+
 ## Scientific decision admission
 
 `chem_compute_campaign.scientific_decision.v1` is the campaign-owned contract between selected workflow scoring and ResearchDecisionPackage compilation.

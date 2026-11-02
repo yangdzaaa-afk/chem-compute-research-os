@@ -19,6 +19,7 @@ from chem_compute_core.electrochemical_bookkeeping import (
     evaluate_electrochemical_bookkeeping,
     evaluate_electrochemical_correction_accounting,
 )
+from chem_compute_core.electrochemical_uncertainty import evaluate_electrochemical_uncertainty
 from chem_compute_core.electrochemistry import (
     ElectrochemicalReservoirConvention,
     electrochemical_reservoir_corrections,
@@ -27,6 +28,7 @@ from chem_compute_core.energy_corrections import (
     EnergyCorrectionAccountingPolicy,
     EnergyCorrectionAccountingSpec,
 )
+from chem_compute_core.linear_uncertainty import LinearUncertaintyPolicy, LinearUncertaintySpec
 from chem_compute_core.reaction_bookkeeping import ReactionBookkeepingPolicy
 from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
 
@@ -51,6 +53,7 @@ METADATA_COLUMNS = frozenset(
         "reaction_bookkeeping_result",
         "baseline_reservoir_energy_ev",
         "correction_accounting_result",
+        "uncertainty_result",
     }
 )
 NUMERIC_COLUMNS = (
@@ -108,6 +111,7 @@ class ElectrochemicalDatasetPolicy(BaseModel):
     allow_legacy_v1_replay: bool = False
     reaction_bookkeeping_policy: ReactionBookkeepingPolicy | None = None
     correction_accounting_policy: EnergyCorrectionAccountingPolicy | None = None
+    uncertainty_policy: LinearUncertaintyPolicy | None = None
 
     @model_serializer(mode="wrap")
     def omit_absent_bookkeeping_policy(self, handler):
@@ -116,6 +120,8 @@ class ElectrochemicalDatasetPolicy(BaseModel):
             payload.pop("reaction_bookkeeping_policy", None)
         if self.correction_accounting_policy is None:
             payload.pop("correction_accounting_policy", None)
+        if self.uncertainty_policy is None:
+            payload.pop("uncertainty_policy", None)
         return payload
 
     @model_validator(mode="after")
@@ -131,6 +137,8 @@ class ElectrochemicalDatasetPolicy(BaseModel):
             and self.reaction_bookkeeping_policy is None
         ):
             raise ValueError("correction accounting policy requires a reaction bookkeeping policy")
+        if self.uncertainty_policy is not None and self.correction_accounting_policy is None:
+            raise ValueError("uncertainty policy requires a correction accounting policy")
         for name in ("method_profile_ref", "potential_reference_ref", "ph_reference_ref"):
             _ref(getattr(self, name), name)
         _refs(self.reference_state_refs, "reference_state_refs")
@@ -291,7 +299,17 @@ def _validate_row(
     if not isinstance(inputs, dict):
         raise ValueError("electrochemical derivation_inputs must be an object")
     version = row.get("dataset_row_contract_version")
-    correction_version = version == "chem_compute_vasp.electrochemical_dataset_row.v4"
+    uncertainty_version = version == "chem_compute_vasp.electrochemical_dataset_row.v5"
+    if not uncertainty_version and (
+        policy.uncertainty_policy is not None
+        or "uncertainty" in inputs
+        or row.get("uncertainty_result") not in (None, "")
+    ):
+        raise ValueError("electrochemical uncertainty requires v5 inputs, rows and policy")
+    correction_version = version in (
+        "chem_compute_vasp.electrochemical_dataset_row.v4",
+        "chem_compute_vasp.electrochemical_dataset_row.v5",
+    )
     if not correction_version and (
         policy.correction_accounting_policy is not None
         or "correction_accounting" in inputs
@@ -303,6 +321,7 @@ def _validate_row(
     bookkeeping_version = version in (
         "chem_compute_vasp.electrochemical_dataset_row.v3",
         "chem_compute_vasp.electrochemical_dataset_row.v4",
+        "chem_compute_vasp.electrochemical_dataset_row.v5",
     )
     if not bookkeeping_version and (
         policy.reaction_bookkeeping_policy is not None
@@ -322,6 +341,7 @@ def _validate_row(
         "chem_compute_vasp.electrochemical_dataset_row.v2",
         "chem_compute_vasp.electrochemical_dataset_row.v3",
         "chem_compute_vasp.electrochemical_dataset_row.v4",
+        "chem_compute_vasp.electrochemical_dataset_row.v5",
     ):
         if policy.reservoir_convention is None or policy.allow_legacy_v1_replay:
             raise ValueError(
@@ -337,6 +357,8 @@ def _validate_row(
             raise ValueError(
                 "electrochemical v4 labels require explicit correction accounting policy"
             )
+        if uncertainty_version and policy.uncertainty_policy is None:
+            raise ValueError("electrochemical v5 labels require explicit uncertainty policy")
     else:
         raise ValueError("electrochemical dataset row contract version mismatch")
     if _hash(inputs) != row.get("input_sha256"):
@@ -382,6 +404,7 @@ def _validate_row(
         raise ValueError("electrochemical stoichiometry state binding mismatch")
     bookkeeping = None
     correction_accounting = None
+    uncertainty = None
     reservoir_sources: set[str] = set()
     if bookkeeping_version:
         spec = ElectrochemicalBookkeepingSpec.model_validate(inputs.get("reaction_bookkeeping"))
@@ -452,6 +475,25 @@ def _validate_row(
                 mode="json"
             ):
                 raise ValueError("electrochemical correction accounting result differs from replay")
+            if uncertainty_version:
+                uncertainty_spec = LinearUncertaintySpec.model_validate(inputs.get("uncertainty"))
+                declared_policy = LinearUncertaintyPolicy.model_validate(
+                    {
+                        name: getattr(uncertainty_spec, name)
+                        for name in LinearUncertaintyPolicy.model_fields
+                    }
+                )
+                if declared_policy != policy.uncertainty_policy:
+                    raise ValueError("electrochemical uncertainty method differs from policy")
+                uncertainty = evaluate_electrochemical_uncertainty(
+                    uncertainty_spec, derivation_inputs=inputs
+                )
+                if uncertainty.gate.status != "pass":
+                    raise ValueError(
+                        "electrochemical uncertainty_input_unknown blocks frozen labels"
+                    )
+                if _json(row, "uncertainty_result") != uncertainty.model_dump(mode="json"):
+                    raise ValueError("electrochemical uncertainty result differs from replay")
     expected_target = _rederive_reaction_free_energy(
         inputs,
         state_refs=tuple(state.get("state_ref") for state in states),
@@ -471,6 +513,8 @@ def _validate_row(
         required_evidence.update(bookkeeping.gate.evidence_refs)
     if correction_accounting:
         required_evidence.update(correction_accounting.gate.evidence_refs)
+    if uncertainty:
+        required_evidence.update(uncertainty.gate.evidence_refs)
     for state in states:
         if any(
             state.get(name) != "pass"
@@ -514,6 +558,8 @@ def _validate_row(
         label_content["baseline_reservoir_energy_ev"] = float(row["baseline_reservoir_energy_ev"])
     if correction_accounting:
         label_content["correction_accounting_result"] = _json(row, "correction_accounting_result")
+    if uncertainty:
+        label_content["uncertainty_result"] = _json(row, "uncertainty_result")
     if _hash(label_content) != row.get("label_sha256"):
         raise ValueError("electrochemical label_sha256 mismatch: label content changed")
     return DatasetLabelProvenance(
