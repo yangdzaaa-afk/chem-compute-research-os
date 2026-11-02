@@ -2454,6 +2454,7 @@ class ParserReceipt(BaseModel):
         parsed_result: ParsedResult,
         canonical_execution_context: CanonicalExecutionContext | None = None,
         artifact_refs: list[DomainRef] | tuple[DomainRef, ...],
+        source_artifacts: list[ArtifactReceipt] | tuple[ArtifactReceipt, ...] | None = None,
         evidence_ref: DomainRef,
         gate_ref: DomainRef,
         provenance_ref: DomainRef,
@@ -2463,6 +2464,55 @@ class ParserReceipt(BaseModel):
         limitations: list[str] | tuple[str, ...],
     ) -> ParserReceipt:
         result_payload = parsed_result.model_dump(mode="json")
+        if source_artifacts is not None:
+            if not isinstance(source_artifacts, (list, tuple)):
+                raise ValueError("parser source artifacts must be receipt sequences")
+            source_facts = []
+            for artifact in source_artifacts:
+                if (
+                    not isinstance(artifact, ArtifactReceipt)
+                    or not isinstance(artifact.artifact_id, str)
+                    or not artifact.artifact_id.strip()
+                ):
+                    raise ValueError("parser source artifacts require valid receipt IDs")
+                if (
+                    not isinstance(artifact.sha256, str)
+                    or len(artifact.sha256) != 64
+                    or any(
+                        character not in "0123456789abcdefABCDEF" for character in artifact.sha256
+                    )
+                ):
+                    raise ValueError("parser source artifact SHA-256 must be 64 hexadecimal digits")
+                if type(artifact.byte_size) is not int or artifact.byte_size < 0:
+                    raise ValueError(
+                        "parser source artifact byte size must be a nonnegative integer"
+                    )
+                source_facts.append(
+                    {
+                        "artifact_id": artifact.artifact_id,
+                        "sha256": artifact.sha256.lower(),
+                        "byte_size": artifact.byte_size,
+                    }
+                )
+            source_ids = [fact["artifact_id"] for fact in source_facts]
+            if not source_ids or len(source_ids) != len(set(source_ids)):
+                raise ValueError("parser source artifact IDs must be nonempty and unique")
+            if any(
+                not isinstance(ref, DomainRef)
+                or ref.ref_type != "artifact"
+                or not isinstance(ref.ref_id, str)
+                for ref in artifact_refs
+            ) or any(not isinstance(ref, str) for ref in parsed_result.artifact_refs):
+                raise ValueError("parser source artifact references must identify artifacts")
+            if sorted(ref.ref_id for ref in artifact_refs) != sorted(source_ids) or sorted(
+                parsed_result.artifact_refs
+            ) != sorted(source_ids):
+                raise ValueError(
+                    "parser source artifact IDs must match both artifact reference lists"
+                )
+            result_payload["source_artifacts"] = sorted(
+                source_facts, key=lambda fact: fact["artifact_id"]
+            )
         task_ref = DomainRef(ref_id=parsed_result.task_id, ref_type="calculation_task")
         if canonical_execution_context is not None:
             if canonical_execution_context.task_ref.ref_id != parsed_result.task_id:

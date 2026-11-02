@@ -1,5 +1,18 @@
 # Chem Compute MCP Servers
 
+## 四引擎来源绑定解析与工程评估 / TASK-0212
+
+现有解析入口 `chem_compute_real_run_parse` 和评估入口 `chem_compute_real_run_qualify` 可显式传 `parser="canonical"` 与 `canonical_input`。该对象包含 `backend`、`sources`，无持久上下文的日常调用还须给出 `task_id`。来源是完整产物回执：`artifact_id`、本机绝对路径或 `file:///` URI、64 位小写 `sha256`、非负整数 `byte_size`、`media_type`、`role`、`producing_run_id`；拒绝额外执行上下文字段。读取有单文件 128 MB 上限，拒绝符号链接，并在解析前后核对来源字节。
+
+- VASP 后端 `vasp_output_replay` 需要 `OUTCAR`、`vasprun.xml`、`CONTCAR` 三个 `raw_output` 来源。
+- Gaussian 后端 `gaussian_log_replay` 需要一个 `raw_output` 或 `log` 来源。
+- MD 后端 `md_metrics_replay` 需要一个 `raw_output` 或 `analysis_result` 指标 JSON；仍使用已有工程夹具单位合同。
+- ML 后端 `ml_external_evaluation` 需要一个 `input` 数据集和一个 `analysis_result` 评估 JSON。数据集摘要须与评估记录一致；可读取二进制数据集，但不运行模型。
+
+日常模式 `assist` 和 `reproducible` 可不经研究权威调用，返回无持久执行链的工程结果。受控模式 `controlled` 从现有持久记录取得任务、提交、运行和引擎身份，要求来源在已收集产物引用中，不能从调用方输入补造身份。解析仅推进解析阶段；评估重读同一来源并核对已保存解析回执后才追加资格引用。源文件摘要和大小进入解析身份，ML 另绑定完整评估包内容。成功阶段的相同请求重试重新核对内容、保留原历史；内容不一致的重试拒绝且保留原成功记录。`execute=false` 不读文件、不调用解析器、不创建或修改执行记录；受控预览须已有对应执行记录。
+
+返回 `status="ok"` 表示工程解析或评估记录完成，须另读 `parser_status` 和 `qualification_status`；领域质量门可能仍为阻断。完整领域结果在 `parser_package`。这些后端不证明真实引擎执行、原始收集回执发行者身份或独立科学资格，始终禁止科学声明、发布和能力晋升。当前 Gaussian 解析摘要包含来源 URI，同内容迁移路径后不能继续使用旧解析身份，应保持原路径。
+
 ## 父任务进展后恢复原状态组入队 / TASK-0423
 
 原ml_train_enqueue_vasp_states保留同一请求和操作格式。已有原规范入队意图时，先核对完整请求/计划/操作/所有任务规格，再重验原排名、来源和全部结构输入；父任务或已存在状态进展不再触发首次规划，恢复只补缺失任务，不重置已有进度。找不到原意图仍必须通过首次规划；意图被改写、换范围或换请求均不能收养旧组。

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import pytest
 from chem_compute_core.contracts import (
+    ArtifactReceipt,
     ComputeAuthorization,
     EngineFamily,
     EvidenceLevel,
@@ -64,6 +65,181 @@ def _parser_receipt() -> ParserReceipt:
         status=GateStatus.PASS,
         limitations=["fixture replay only"],
     )
+
+
+def _source_receipt_arguments() -> dict[str, object]:
+    return {
+        "engine": EngineFamily.VASP,
+        "parsed_result": ParsedResult(
+            task_id="task-1",
+            parser_id="fixture.source-binding",
+            data={"energy": -1.0},
+            artifact_refs=["artifact-1", "artifact-2"],
+        ),
+        "artifact_refs": (_ref("artifact-1", "artifact"), _ref("artifact-2", "artifact")),
+        "evidence_ref": _ref("evidence-1", "evidence_record"),
+        "gate_ref": _ref("gate-1", "gate_result"),
+        "provenance_ref": _ref("provenance-1", "provenance_event"),
+        "evidence_level": EvidenceLevel.PARSER_REPLAY,
+        "claim_eligibility_ceiling": ClaimEligibility.ENGINEERING_VALIDATION,
+        "status": GateStatus.PASS,
+        "limitations": ["fixture replay only"],
+    }
+
+
+def _source_artifacts() -> list[ArtifactReceipt]:
+    return [
+        ArtifactReceipt(
+            artifact_id=f"artifact-{index}",
+            uri=f"fixture://source-{index}",
+            sha256=character * 64,
+            byte_size=byte_size,
+            media_type="text/plain",
+            role="raw_output",
+        )
+        for index, character, byte_size in ((1, "a", 100), (2, "b", 50))
+    ]
+
+
+@pytest.mark.parametrize(("field", "value"), [("sha256", "c" * 64), ("byte_size", 101)])
+def test_parser_receipt_source_bytes_change_result_and_receipt_refs(field, value) -> None:
+    sources = _source_artifacts()
+    original = ParserReceipt.from_parsed_result(
+        **_source_receipt_arguments(), source_artifacts=sources
+    )
+    changed_sources = [sources[0].model_copy(update={field: value}), sources[1]]
+    changed = ParserReceipt.from_parsed_result(
+        **_source_receipt_arguments(), source_artifacts=changed_sources
+    )
+
+    assert changed.parsed_result_ref != original.parsed_result_ref
+    assert changed.ref() != original.ref()
+    assert (
+        set(original.model_dump()) == set(changed.model_dump()) == set(ParserReceipt.model_fields)
+    )
+    assert "source_artifacts" not in original.model_dump()
+    assert ParserReceipt.model_validate_json(original.model_dump_json()) == original
+
+
+def test_parser_receipt_source_binding_is_order_and_location_independent() -> None:
+    sources = _source_artifacts()
+    original = ParserReceipt.from_parsed_result(
+        **_source_receipt_arguments(), source_artifacts=sources
+    )
+    reordered_and_moved = ParserReceipt.from_parsed_result(
+        **_source_receipt_arguments(),
+        source_artifacts=tuple(
+            source.model_copy(update={"uri": f"/collected/{source.artifact_id}"})
+            for source in reversed(sources)
+        ),
+    )
+    uppercase_hashes = ParserReceipt.from_parsed_result(
+        **_source_receipt_arguments(),
+        source_artifacts=[
+            source.model_copy(update={"sha256": source.sha256.upper()}) for source in sources
+        ],
+    )
+
+    assert original == reordered_and_moved == uppercase_hashes
+
+
+def test_parser_receipt_without_sources_retains_original_identity() -> None:
+    original = ParserReceipt.from_parsed_result(**_source_receipt_arguments())
+    explicit_none = ParserReceipt.from_parsed_result(
+        **_source_receipt_arguments(), source_artifacts=None
+    )
+
+    assert original == explicit_none
+    assert original.parsed_result_ref.ref_id == (
+        "parsed-result.a8f314583a4eba140a0c5808b78b394f4ba6b4e6cd883ccfa6b128a2c22fb718"
+    )
+    assert original.receipt_id == (
+        "parser-receipt.c557c47a2b095e0ad802299df077131e76602e9ab7c60a222157d4a909d1eca4"
+    )
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("sha256", "a" * 63),
+        ("sha256", "a" * 65),
+        ("sha256", "z" * 64),
+        ("sha256", None),
+        ("byte_size", -1),
+        ("byte_size", True),
+        ("byte_size", 100.0),
+        ("byte_size", "100"),
+        ("byte_size", None),
+        ("artifact_id", ""),
+        ("artifact_id", " "),
+    ],
+)
+def test_parser_receipt_source_binding_rejects_invalid_source_facts(field, value) -> None:
+    sources = _source_artifacts()
+    sources[0] = sources[0].model_copy(update={field: value})
+
+    with pytest.raises(ValueError, match="source artifact"):
+        ParserReceipt.from_parsed_result(**_source_receipt_arguments(), source_artifacts=sources)
+
+
+@pytest.mark.parametrize(
+    "binding_error",
+    [
+        "empty_sources",
+        "duplicate_sources",
+        "extra_source",
+        "missing_source",
+        "source_id_drift",
+        "source_not_receipt",
+        "missing_refs",
+        "extra_refs",
+        "duplicate_refs",
+        "wrong_ref_type",
+        "missing_parsed_refs",
+        "extra_parsed_refs",
+        "duplicate_parsed_refs",
+    ],
+)
+def test_parser_receipt_source_binding_rejects_mismatched_artifact_sets(binding_error) -> None:
+    arguments = _source_receipt_arguments()
+    sources = _source_artifacts()
+    if binding_error == "empty_sources":
+        sources = []
+    elif binding_error == "duplicate_sources":
+        sources.append(sources[0])
+    elif binding_error == "extra_source":
+        sources.append(sources[0].model_copy(update={"artifact_id": "artifact-extra"}))
+    elif binding_error == "missing_source":
+        sources.pop()
+    elif binding_error == "source_id_drift":
+        sources[0] = sources[0].model_copy(update={"artifact_id": "artifact-other"})
+    elif binding_error == "source_not_receipt":
+        sources[0] = sources[0].model_dump()
+    elif binding_error == "missing_refs":
+        arguments["artifact_refs"] = arguments["artifact_refs"][:1]
+    elif binding_error == "extra_refs":
+        arguments["artifact_refs"] += (_ref("artifact-extra", "artifact"),)
+    elif binding_error == "duplicate_refs":
+        arguments["artifact_refs"] += (arguments["artifact_refs"][0],)
+    elif binding_error == "wrong_ref_type":
+        arguments["artifact_refs"] = (
+            _ref("artifact-1", "parsed_result"),
+            _ref("artifact-2", "artifact"),
+        )
+    else:
+        parsed_refs = list(arguments["parsed_result"].artifact_refs)
+        if binding_error == "missing_parsed_refs":
+            parsed_refs.pop()
+        elif binding_error == "extra_parsed_refs":
+            parsed_refs.append("artifact-extra")
+        else:
+            parsed_refs.append(parsed_refs[0])
+        arguments["parsed_result"] = arguments["parsed_result"].model_copy(
+            update={"artifact_refs": parsed_refs}
+        )
+
+    with pytest.raises(ValueError, match="source artifact"):
+        ParserReceipt.from_parsed_result(**arguments, source_artifacts=sources)
 
 
 def test_canonical_execution_chain_is_content_addressed_and_stageable() -> None:

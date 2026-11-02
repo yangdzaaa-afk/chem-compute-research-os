@@ -18,6 +18,8 @@ INTERNAL_REVIEW ceiling. External release requires independent experimental vali
 
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 from typing import Any, Literal
 
@@ -468,6 +470,7 @@ def parse_external_evaluation_package(
     task_id: str,
     artifact: ArtifactReceipt,
     evaluation: ExternalEvaluationPackage,
+    evaluation_artifact: ArtifactReceipt | None = None,
     canonical_execution_context: CanonicalExecutionContext | None = None,
     run_handle: RunHandle | None = None,
 ) -> MlExternalEvaluationParsedPackage:
@@ -490,12 +493,37 @@ def parse_external_evaluation_package(
     dataset_artifact_ids = {item.dataset_artifact_ref for item in evaluation.evaluation_datasets}
     if artifact.artifact_id not in dataset_artifact_ids:
         raise ValueError("ML evaluation artifact must be referenced by an evaluation dataset")
+    matching_datasets = [
+        item
+        for item in evaluation.evaluation_datasets
+        if item.dataset_artifact_ref == artifact.artifact_id
+    ]
+    if len(matching_datasets) != 1 or (
+        matching_datasets[0].content_hash_algorithm != "sha256"
+        or matching_datasets[0].content_hash != artifact.sha256
+    ):
+        raise ValueError("ML evaluation dataset hash must match the source artifact")
+    source_artifacts = [artifact]
+    if evaluation_artifact is not None:
+        source_artifacts.append(evaluation_artifact)
+    artifact_ids = [item.artifact_id for item in source_artifacts]
+    artifact_refs = [DomainRef(ref_id=item, ref_type="artifact") for item in artifact_ids]
+    evaluation_sha256 = hashlib.sha256(
+        json.dumps(
+            evaluation.model_dump(mode="json"),
+            sort_keys=True,
+            ensure_ascii=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        ).encode("utf-8")
+    ).hexdigest()
 
     parsed_result = ParsedResult(
         task_id=task_id,
         parser_id="ml.external_evaluation.package_parser.v1",
         data={
             "evaluation_package_id": evaluation.evaluation_package_id,
+            "evaluation_package_sha256": evaluation_sha256,
             "model_registry_package_ref": evaluation.model_registry_package_ref,
             "dataset_count": len(evaluation.evaluation_datasets),
             "metric_count": len(evaluation.evaluation_metrics),
@@ -504,7 +532,7 @@ def parse_external_evaluation_package(
             "evidence_level": evaluation.evidence_level.value,
             "claim_eligibility_ceiling": evaluation.claim_eligibility_ceiling.value,
         },
-        artifact_refs=[artifact.artifact_id],
+        artifact_refs=artifact_ids,
     )
     gate_status = GateStatus.PASS if not evaluation.blockers else GateStatus.BLOCKED
     gate = GateResult(
@@ -516,7 +544,7 @@ def parse_external_evaluation_package(
             if gate_status == GateStatus.PASS
             else "ML external evaluation package carries unresolved validation blockers."
         ),
-        evidence_refs=[artifact.artifact_id],
+        evidence_refs=artifact_ids,
         blockers=list(evaluation.blockers),
         recommendations=list(evaluation.next_actions),
     )
@@ -524,7 +552,7 @@ def parse_external_evaluation_package(
         event_id=f"provenance.{task_id}.ml-external-evaluation.package-parse",
         kind=ProvenanceEventKind.RESULT_PARSED,
         task_ref=DomainRef(ref_id=task_id, ref_type="calculation_task"),
-        artifact_refs=[DomainRef(ref_id=artifact.artifact_id, ref_type="artifact")],
+        artifact_refs=artifact_refs,
         gate_refs=[DomainRef(ref_id=gate.gate_id, ref_type="gate_result")],
         metadata={
             "parser_id": parsed_result.parser_id,
@@ -537,8 +565,8 @@ def parse_external_evaluation_package(
         evidence_id=f"evidence.{task_id}.ml-external-evaluation.package-parse",
         level=evaluation.evidence_level,
         claim_eligibility=evaluation.claim_eligibility_ceiling,
-        artifact_refs=[DomainRef(ref_id=artifact.artifact_id, ref_type="artifact")],
-        artifact_roles=[artifact.role],
+        artifact_refs=artifact_refs,
+        artifact_roles=[item.role for item in source_artifacts],
         gate_refs=[DomainRef(ref_id=gate.gate_id, ref_type="gate_result")],
         gate_statuses=[gate.status],
         provenance_event_refs=[DomainRef(ref_id=provenance.event_id, ref_type="provenance_event")],
@@ -556,7 +584,8 @@ def parse_external_evaluation_package(
         engine=EngineFamily.ML,
         parsed_result=parsed_result,
         canonical_execution_context=canonical_execution_context,
-        artifact_refs=[DomainRef(ref_id=artifact.artifact_id, ref_type="artifact")],
+        artifact_refs=artifact_refs,
+        source_artifacts=source_artifacts,
         evidence_ref=evidence.ref(),
         gate_ref=DomainRef(ref_id=gate.gate_id, ref_type="gate_result"),
         provenance_ref=DomainRef(ref_id=provenance.event_id, ref_type="provenance_event"),

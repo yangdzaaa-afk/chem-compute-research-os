@@ -26,6 +26,7 @@ from typing import Any
 import anyio
 import jsonschema
 import yaml
+from canonical_parsing import canonical_parser_schema, parse_canonical_result
 from chem_compute_core.contracts import CanonicalExecutionChain, DomainRef
 from chem_compute_core.execution_lifecycle import (
     ExecutionActionKind,
@@ -90,12 +91,14 @@ from execution_authority import (
     DECISION_CONTEXT_FIELDS,
     active_decision_authority_receipt,
     active_decision_context,
+    active_execution_attempt,
     authority_error,
     configure_decision_authority_resolver,
     configure_task_authority_resolver,
     configured_decision_authority_resolver,
     configured_task_authority_resolver,
     decision_authority_scope,
+    execution_attempt_scope,
     execution_authority_required,
     internal_execution_scope,
     internal_execution_scope_active,
@@ -1015,6 +1018,7 @@ def _prepare_execution_lifecycle(
     authority_receipt: JsonDict | None,
     binding: object,
     canonical_tool: str,
+    read_only: bool = False,
 ) -> tuple[dict[str, object] | None, JsonDict | None]:
     if not isinstance(context, dict) or not isinstance(authority_receipt, dict):
         return None, {
@@ -1137,6 +1141,12 @@ def _prepare_execution_lifecycle(
     current = task_authority.read_execution_attempt(attempt_ref.ref_id)
     history = task_authority.read_execution_attempt_history(attempt_ref.ref_id)
     if current is None:
+        if read_only:
+            return None, {
+                "code": "execution_lifecycle_preview_attempt_required",
+                "message": "Canonical parser preview requires an existing execution attempt.",
+                "details": {"attempt_ref": attempt_ref.ref_id, "execution_record_created": False},
+            }
         prepared = ExecutionAttemptRecord.issue(
             **base,
             action_kind=ExecutionActionKind.PREPARE,
@@ -1203,6 +1213,7 @@ def _prepare_execution_lifecycle(
         "action_kind": action_kind,
         "target_stage": target_stage,
         "canonical_tool": canonical_tool,
+        "read_only": read_only,
     }, None
 
 
@@ -1215,6 +1226,21 @@ def _record_execution_lifecycle(
     current = state["current"]
     if not isinstance(current, ExecutionAttemptRecord):
         raise ValueError("execution lifecycle current record is missing")
+    if state.get("read_only") is True:
+        return {
+            "status": (
+                "idempotent_replay"
+                if state.get("replay") is True and mcp_business_result_status(payload) == "ok"
+                else "replay_rejected"
+                if state.get("replay") is True
+                else "preview"
+            ),
+            "revision": int(state["history_revision"]),
+            "stage": current.stage.value,
+            "attempt_ref": current.attempt_ref.ref_id,
+            "task_node_ref": current.task_node_ref.ref_id,
+            "execution_record_created": False,
+        }
     binding = state["binding"]
     if not isinstance(binding, dict):
         raise ValueError("execution lifecycle binding is missing")
@@ -1351,6 +1377,28 @@ def _record_execution_lifecycle(
         raise ValueError("execution lifecycle result did not provide a qualification reference")
     failure_ref = _lifecycle_ref(binding.get("failure_ref"), default_type="failure_event")
     failure_text = failure_reason or str(binding.get("failure_reason") or "").strip() or None
+    if failure_text is None and actual_kind in {
+        ExecutionActionKind.BLOCK,
+        ExecutionActionKind.FAIL,
+    }:
+        result_payloads = [payload]
+        if isinstance(payload, dict) and isinstance(payload.get("result"), dict):
+            result_payloads.append(payload["result"])
+        reasons = []
+        for result_payload in result_payloads:
+            if not isinstance(result_payload, dict):
+                continue
+            reason = result_payload.get("failure_reason")
+            if isinstance(reason, str) and reason.strip():
+                reasons.append(reason.strip())
+            blockers = result_payload.get("blockers")
+            if isinstance(blockers, list):
+                reasons.extend(
+                    item.strip() for item in blockers if isinstance(item, str) and item.strip()
+                )
+        failure_text = "; ".join(dict.fromkeys(reasons)) or (
+            f"MCP handler reported a {result_status} result."
+        )
     record_values: dict[str, object] = {
         **state["base"],
         "action_kind": actual_kind,
@@ -1542,6 +1590,12 @@ def invoke_mcp_tool(
                 authority_receipt=authority_receipt,
                 binding=execution_binding,
                 canonical_tool=canonical_tool,
+                read_only=(
+                    canonical_tool
+                    in {"chem_compute_real_run_parse", "chem_compute_real_run_qualify"}
+                    and arguments.get("parser") == "canonical"
+                    and arguments.get("execute") is False
+                ),
             )
         except Exception as exc:
             return _lifecycle_error_outcome(
@@ -1570,10 +1624,26 @@ def invoke_mcp_tool(
                     "execution_binding_generated": execution_binding_generated,
                 },
             )
+        if (
+            lifecycle_state is not None
+            and canonical_tool in {"chem_compute_real_run_parse", "chem_compute_real_run_qualify"}
+            and arguments.get("parser") == "canonical"
+            and arguments.get("execute") is not False
+            and lifecycle_state["current"].stage == lifecycle_state["target_stage"]
+        ):
+            lifecycle_state["read_only"] = True
+            lifecycle_state["replay"] = True
     try:
         with (
             execution_mode_scope(execution_mode),
             decision_authority_scope(effective_decision_context, authority_receipt),
+            execution_attempt_scope(
+                lifecycle_state["current"]
+                if lifecycle_state is not None
+                else active_execution_attempt()
+                if internal_execution_scope_active()
+                else None
+            ),
             project_authorization_scope(optional_string(arguments.get("project_root"))),
         ):
             handler_arguments = dict(arguments)
@@ -2602,13 +2672,14 @@ def compute_router_tools() -> list[ToolSpec]:
         ToolSpec(
             name="chem_compute_real_run_parse",
             description=(
-                "Route VASP or Gaussian output parsing through existing parser tools without "
-                "treating parser success as scientific success."
+                "Parse outputs with existing parser tools or explicitly select canonical "
+                "four-engine engineering parsing with verified local source receipts."
             ),
             input_schema=object_schema(
                 {
                     "engine": {"type": "string"},
                     "parser": {"type": "string"},
+                    "canonical_input": canonical_parser_schema(),
                     "path": {"type": "string"},
                     "log_text": {"type": "string"},
                     "max_bytes": {"type": "integer"},
@@ -2621,12 +2692,14 @@ def compute_router_tools() -> list[ToolSpec]:
         ToolSpec(
             name="chem_compute_real_run_qualify",
             description=(
-                "Route VASP or Gaussian result qualification through existing gate tools while "
-                "keeping qualification separate from claim release."
+                "Assess results through existing gates or canonical four-engine engineering "
+                "assessment bound to the persisted parser receipt; claims remain prohibited."
             ),
             input_schema=object_schema(
                 {
                     "engine": {"type": "string"},
+                    "parser": {"type": "string"},
+                    "canonical_input": canonical_parser_schema(),
                     "task_family": {"type": "string"},
                     "workdir": {"type": "string"},
                     "gate_tool": {"type": "string"},
@@ -10007,6 +10080,12 @@ def lifecycle_parse_missing_input_response(
 
 def chem_compute_real_run_parse(arguments: JsonDict) -> JsonDict:
     engine = normalize_engine_name(arguments.get("engine"))
+    if arguments.get("parser") == "canonical":
+        return parse_canonical_result(
+            engine=engine,
+            payload=arguments.get("canonical_input"),
+            execute=arguments.get("execute", True),
+        )
     if engine == "gaussian":
         server = "gaussian"
         tool, backend, backend_detail = gaussian_parse_tool_selection(arguments.get("parser"))
@@ -10128,6 +10207,13 @@ def gaussian_gate_tool_for_family(task_family: str) -> str:
 
 def chem_compute_real_run_qualify(arguments: JsonDict) -> JsonDict:
     engine = normalize_engine_name(arguments.get("engine"))
+    if arguments.get("parser") == "canonical":
+        return parse_canonical_result(
+            engine=engine,
+            payload=arguments.get("canonical_input"),
+            action="qualification",
+            execute=arguments.get("execute", True),
+        )
     task_family = optional_string(arguments.get("task_family")) or "static"
     gate_args = dict(arguments.get("gate_arguments") or {})
     if engine == "vasp":

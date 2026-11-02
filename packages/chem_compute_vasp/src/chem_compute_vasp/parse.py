@@ -125,6 +125,7 @@ def parse_vasp_oszicar_fixture(
         parsed_result=replay.parsed_result,
         canonical_execution_context=canonical_execution_context,
         artifact_refs=[artifact_ref],
+        source_artifacts=[artifact],
         evidence_ref=replay.evidence_record.ref(),
         gate_ref=DomainRef(ref_id=replay.gate_result.gate_id, ref_type="gate_result"),
         provenance_ref=DomainRef(
@@ -279,6 +280,7 @@ def parse_vasp_output_fixture_bundle(
             for artifact in artifact_receipts
         ],
         evidence_ref=evidence.ref(),
+        source_artifacts=artifact_receipts,
         gate_ref=DomainRef(ref_id=gate.gate_id, ref_type="gate_result"),
         provenance_ref=DomainRef(ref_id=provenance.event_id, ref_type="provenance_event"),
         evidence_level=evidence.level,
@@ -531,6 +533,7 @@ def parse_vasp_real_output_directory(
             canonical_execution_context=canonical_execution_context,
             artifact_refs=[DomainRef(ref_id=item, ref_type="artifact") for item in artifact_refs],
             evidence_ref=evidence.ref(),
+            source_artifacts=artifacts,
             gate_ref=DomainRef(ref_id=gate.gate_id, ref_type="gate_result"),
             provenance_ref=DomainRef(ref_id=provenance.event_id, ref_type="provenance_event"),
             evidence_level=evidence_level,

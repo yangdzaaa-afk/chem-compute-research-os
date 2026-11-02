@@ -8,6 +8,7 @@ from contextvars import ContextVar
 from copy import deepcopy
 from typing import Any
 
+from chem_compute_core.execution_lifecycle import ExecutionAttemptRecord
 from chem_compute_core.execution_mode import (
     ExecutionMode,
     configured_execution_mode,
@@ -82,6 +83,9 @@ _ACTIVE_DECISION_CONTEXT: ContextVar[object | None] = ContextVar(
 )
 _ACTIVE_DECISION_AUTHORITY_RECEIPT: ContextVar[JsonDict | None] = ContextVar(
     "chem_compute_active_decision_authority_receipt", default=None
+)
+_ACTIVE_EXECUTION_ATTEMPT: ContextVar[ExecutionAttemptRecord | None] = ContextVar(
+    "chem_compute_active_execution_attempt", default=None
 )
 _INTERNAL_EXECUTION_SCOPE: ContextVar[bool] = ContextVar(
     "chem_compute_internal_execution_scope", default=False
@@ -433,6 +437,29 @@ def active_decision_context() -> object | None:
 def active_decision_authority_receipt() -> JsonDict | None:
     receipt = _ACTIVE_DECISION_AUTHORITY_RECEIPT.get()
     return deepcopy(receipt) if receipt is not None else None
+
+
+def _execution_attempt_snapshot(attempt: ExecutionAttemptRecord) -> ExecutionAttemptRecord:
+    if not isinstance(attempt, ExecutionAttemptRecord):
+        raise TypeError("execution attempt scope requires an ExecutionAttemptRecord")
+    return ExecutionAttemptRecord.model_validate(attempt.model_dump(mode="python"))
+
+
+def active_execution_attempt() -> ExecutionAttemptRecord | None:
+    """Return a validated copy of the router's current durable execution record."""
+    attempt = _ACTIVE_EXECUTION_ATTEMPT.get()
+    return _execution_attempt_snapshot(attempt) if attempt is not None else None
+
+
+@contextmanager
+def execution_attempt_scope(attempt: ExecutionAttemptRecord | None):
+    """Expose one router-verified record without sharing mutable nested refs."""
+    snapshot = _execution_attempt_snapshot(attempt) if attempt is not None else None
+    token = _ACTIVE_EXECUTION_ATTEMPT.set(snapshot)
+    try:
+        yield
+    finally:
+        _ACTIVE_EXECUTION_ATTEMPT.reset(token)
 
 
 def internal_execution_scope_active() -> bool:

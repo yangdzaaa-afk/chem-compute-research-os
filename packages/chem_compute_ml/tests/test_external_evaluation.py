@@ -608,7 +608,7 @@ def test_external_evaluation_binds_canonical_parser_and_qualification_chain(task
     artifact = ArtifactReceipt(
         artifact_id="artifact.ml.external.chain",
         uri="fixture://ml-external-chain.json",
-        sha256="c" * 64,
+        sha256="b" * 64,
         byte_size=128,
         media_type="application/json",
         role=ArtifactRole.RAW_OUTPUT,
@@ -661,3 +661,78 @@ def test_external_evaluation_binds_canonical_parser_and_qualification_chain(task
     )
     assert fixture_replay.parser_receipt.canonical_execution_context is None
     assert fixture_replay.canonical_execution_chain is None
+
+
+def test_external_evaluation_parser_binds_metric_values_and_source_bytes():
+    dataset = ExternalEvaluationDatasetRecord(
+        dataset_id="dataset.source-binding",
+        dataset_source_ref="doi:10.1000/source-binding",
+        dataset_artifact_ref="artifact.dataset.source-binding",
+        content_hash="a" * 64,
+        row_count=100,
+        feature_schema_hash="schema.source-binding",
+        split_name="external_test",
+        contamination_check_refs=["check.source-binding"],
+        provenance_refs=["provenance.source-binding"],
+    )
+    metric = ExternalEvaluationMetricRecord(
+        metric_id="metric.source-binding",
+        metric_name="accuracy",
+        split_name="external_test",
+        observed_value=0.85,
+        evaluation_protocol_ref="protocol.source-binding",
+        source_refs=["source.source-binding"],
+    )
+    artifact = ArtifactReceipt(
+        artifact_id=dataset.dataset_artifact_ref,
+        uri="fixture://dataset.bin",
+        sha256=dataset.content_hash,
+        byte_size=128,
+        media_type="application/octet-stream",
+        role=ArtifactRole.INPUT,
+    )
+    evaluation_source = ArtifactReceipt(
+        artifact_id="artifact.evaluation.source-binding",
+        uri="fixture://evaluation.json",
+        sha256="b" * 64,
+        byte_size=1024,
+        media_type="application/json",
+        role=ArtifactRole.ANALYSIS_RESULT,
+    )
+
+    def parse(value, source=None):
+        evaluation = build_external_evaluation_package(
+            model_registry_package_ref="model.source-binding",
+            evaluation_datasets=[dataset],
+            evaluation_metrics=[metric.model_copy(update={"observed_value": value})],
+        )
+        return parse_external_evaluation_package(
+            task_id="task.source-binding",
+            artifact=artifact,
+            evaluation=evaluation,
+            **({"evaluation_artifact": source} if source is not None else {}),
+        )
+
+    first = parse(0.85)
+    assert parse(0.84).parser_receipt.ref() != first.parser_receipt.ref()
+    bound = parse(0.85, evaluation_source)
+    assert bound.parsed_result.artifact_refs == [
+        artifact.artifact_id,
+        evaluation_source.artifact_id,
+    ]
+    assert len(bound.evidence_record.artifact_refs) == 2
+    assert (
+        parse(0.85, evaluation_source.model_copy(update={"sha256": "c" * 64})).parser_receipt.ref()
+        != bound.parser_receipt.ref()
+    )
+
+    with pytest.raises(ValueError, match=r"dataset.*hash"):
+        parse_external_evaluation_package(
+            task_id="task.source-binding",
+            artifact=artifact.model_copy(update={"sha256": "d" * 64}),
+            evaluation=build_external_evaluation_package(
+                model_registry_package_ref="model.source-binding",
+                evaluation_datasets=[dataset],
+                evaluation_metrics=[metric],
+            ),
+        )

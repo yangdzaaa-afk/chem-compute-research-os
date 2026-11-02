@@ -1,5 +1,16 @@
 # Test Evidence
 
+## TEST-1072 / TASK-0212 / 2026-11-03
+
+- 当前源码和受管 Python `/Users/yangz/Python/environments/main-py312/bin/python`，统一使用 `tools/run_focused_tests.py --no-install --pytest-target /Users/yangz/Python/validation/parser-chain-20261103/pytest-target`，`PYTHONDONTWRITEBYTECODE=1`、`-q -p no:cacheprovider`。本检查点主要 XML/临时目录均在外部 `/Users/yangz/Python/validation/canonical-router-20261103/`；早期模块烟测及来源专项 XML 在外部 `parser-chain-20261103/`，没有真实执行记录落入仓库。
+- 来源绑定 RED/GREEN：`source-byte-red.xml` 28 failed，旧核心入口缺 `source_artifacts`；实现后完整执行链文件 `source-byte-green.xml` 54 passed。`ml-source-red.xml` 1 failed，实际指标从 0.85 变为 0.84 却生成相同解析回执；绑定完整评估包后通过，最终 ML 包回归包含此用例。请求作用域 `attempt-scope-red.xml` 8 failed，新增 API 后 `attempt-scope-final.xml` 8 passed。源文件字节变化、SHA/大小/引用集合、旧核心摘要兼容、嵌套/异常/异步隔离均覆盖。
+- 真实 MCP/SQLite：初轮 `mcp-red-focused.xml` 4 passed/16 failed，四引擎正例已通过，阻断反例暴露原始原因缺失导致持久化错误；修复后通过。后续只读预览与完成阶段重试由审查发现、先修复再加测试，直接 GREEN，不声称这部分有修复前 RED。最终新路由文件 64 项：实际文件→领域解析器→真实 `invoke_mcp_tool`→SQLite 解析/资格→resolver 重建；未收集来源、缺提交身份、引擎错配、来源变化、预览无文件读取/无历史写入、成功重试和变化重试均覆盖。日常来源专项 81 项覆盖四引擎/两模式、路径/角色/摘要/符号链接拒绝、ML 二进制数据集，以及解析期间源变化后不返回回执。
+- 最终路由相关 `router-closeout.xml`：**527 passed in 29.05s**。选择 core 的 `test_canonical_execution_chain.py`、`test_execution_attempt_scope.py`、`test_canonical_parser_sources.py`、`test_canonical_parser_mcp.py`、`test_project_mcp_router.py`、`test_runner_lifecycle_binding.py`，以及 ops 的 `test_persistent_task_authority.py`。XML 核对新来源/路由两文件分别为 81/64 项，未使用替换领域解析器的 mock 作为新路由闭环证据。
+- 四引擎包收尾 `engines-closeout.xml`：明确选择 `packages/chem_compute_gaussian/tests packages/chem_compute_md/tests packages/chem_compute_ml/tests packages/chem_compute_vasp/tests`，**2594 passed in 124.14s**，199 条第三方弃用/拟合提示。此前原生解析聚焦 58 passed，包含于此轮，不重复累加。初次手写选择器误用不存在的 `test_parse.py`，退出 4、未收集测试；查找实际文件后纠正。
+- 核心包扩大检查选择 `packages/chem_compute_core/tests -m 'not real_compute and not integration' --maxfail=3 --tb=short`；已出现两项历史证据缺失后，只向本轮精确 pytest PID 59574 发送 SIGINT，中止并保留 `core-closeout.xml`：**963 passed, 2 failed, 4 warnings in 187.57s，exit 2**，未完成全核心包。失败均为原 `test_authorization_evidence_integrity.py` 读取不存在的 TASK-0183/TASK-0187 历史执行 JSONL；该测试与 HEAD 无差异，与 TEST-1066/既有记录相同。没有创建历史证据、放宽断言或将中止报告为全绿。
+- 13 个触及 Python 文件 Ruff check、format check、外部 `PYTHONPYCACHEPREFIX` 下编译、`tools/verify_repo_contracts.py`（`[OK] repository contracts verified`）、触及文件文字检查及 `git diff --check` 通过。Ruff 仅对 `contracts.py` 原有且与 HEAD 逐条相同的 9 条 `UP037` 设置文件限定例外。一次新增测试正则和路由格式检查问题均已修正，不扩展格式化范围。
+- 证据上限：当前源码、本地快照/夹具与临时 SQLite；四引擎产品处理器已接入显式工程 replay/evaluation 后端，但不证明真实引擎运行、初次收集摘要/来源回执发行者、共享生产权威、独立科学资格、claim release 或能力晋升。Gaussian 来源 URI 仍影响解析身份，迁移路径需新解析身份。无远端、安装同步、新依赖或 legacy 复用；总体目标继续进行。
+
 ## TEST-1071 / TASK-0212 / 2026-11-03
 
 - 受管 Python `/Users/yangz/Python/environments/main-py312/bin/python`，当前仓库源码，经 `tools/run_focused_tests.py --no-install --pytest-target /Users/yangz/Python/validation/parser-chain-20261103/pytest-target` 运行；`PYTHONDONTWRITEBYTECODE=1`、`-q -p no:cacheprovider`，临时目录与 XML 均在外部 `/Users/yangz/Python/validation/parser-chain-20261103/`。

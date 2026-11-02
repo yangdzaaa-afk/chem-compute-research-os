@@ -1,5 +1,13 @@
 # OSS Reuse Ledger
 
+## OSS-1072 / TASK-0212 / 2026-11-03
+
+- 功能：把持久执行记录的可信身份通过请求作用域交给现有四引擎解析器，并接入当前 MCP 解析/工程评估阶段。
+- Firecrawl 检索 `site:docs.python.org/3/library/contextvars.html ContextVar token reset contextmanager`，读取官方 Python 3.12 文档 `https://docs.python.org/3.12/library/contextvars.html`。官方说明 ContextVar 应在模块顶层创建，set 返回 token，finally 中 reset 可恢复之前上下文；异步任务原生隔离。使用兼容 Python 3.12 的显式 set/reset，不采用 Python 3.14 新增的 token 上下文管理器语法。
+- 选择：沿用现有 `execution_authority` 的请求作用域风格、核心执行/解析回执、ops 持久 authority、四个领域解析器与 `verified_output_snapshot`。新代码仅做既有模型验证、来源检查、引擎入口适配和阶段投影。JSON Schema 只能提供形状检查；外部 workflow/context 框架不能替代当前持久身份绑定，新增依赖没有必要。
+- 许可/边界：Python 标准库官方行为参考及既有 Pydantic（MIT），未复制外部代码、检查 legacy、改变依赖或锁文件。现有 Gaussian/MD/VASP replay 和 ML 结构评估保持原证据上限；不新建科学默认、runner、artifact store 或 provenance store。
+- 验证计划：TEST-1072 记录四引擎实际解析调用、原 SQLite 阶段推进/重建、来源漂移与上下文隔离反例。仅本地源码验证，不晋升能力。
+
 ## OSS-1071 / TASK-0212 / 2026-11-03
 
 - 需求：将已生成的解析/资格回执绑定到既有规范执行身份，并让 MCP 负载进入持久记录前执行模型与跨阶段一致性校验。

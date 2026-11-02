@@ -122,6 +122,7 @@ def parse_gaussian_log_fixture(
         canonical_execution_context=canonical_execution_context,
         artifact_refs=[DomainRef(ref_id=artifact.artifact_id, ref_type="artifact")],
         evidence_ref=evidence.ref(),
+        source_artifacts=[artifact],
         gate_ref=DomainRef(ref_id=gate.gate_id, ref_type="gate_result"),
         provenance_ref=DomainRef(ref_id=provenance.event_id, ref_type="provenance_event"),
         evidence_level=evidence.level,
