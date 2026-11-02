@@ -732,6 +732,74 @@ def test_vasp_rendering_consumes_authoritative_energy_cutoff_parameter() -> None
         VaspInputRenderingRequest.model_validate(payload)
 
 
+@pytest.mark.parametrize(
+    ("functional", "gga_tag"),
+    [("PBE", "PE"), ("PBEsol", "PS"), ("RPBE", "RP"), ("revPBE", "RE")],
+)
+def test_vasp_rendering_maps_authoritative_exchange_correlation(
+    functional: str, gga_tag: str
+) -> None:
+    payload = _input_rendering_request().model_dump(mode="python")
+    payload["incar_tags"] = {}
+    payload["kpoints"] = None
+    payload["decision_context"] = _decision_context(
+        parameter_values={
+            "parameter.vasp.exchange_correlation": functional,
+            "parameter.vasp.kpoints": {
+                "mode": "gamma",
+                "mesh": [3, 3, 1],
+                "shift": [0.0, 0.0, 0.0],
+            },
+        }
+    )
+
+    request = VaspInputRenderingRequest.model_validate(payload)
+    receipt = render_vasp_input_bundle(request)
+    rendered = {item.relative_path: item.content for item in receipt.rendered_files}
+
+    assert request.incar_tags == {"GGA": gga_tag}
+    assert f"GGA = {gga_tag}" in rendered["INCAR"]
+
+
+@pytest.mark.parametrize("functional", ["HSE06", "PBE0", "SCAN", "r2SCAN", "", 42])
+def test_vasp_rendering_rejects_unsupported_exchange_correlation(functional: object) -> None:
+    payload = _input_rendering_request().model_dump(mode="python")
+    payload["incar_tags"] = {}
+    payload["kpoints"] = None
+    payload["decision_context"] = _decision_context(
+        parameter_values={
+            "parameter.vasp.exchange_correlation": functional,
+            "parameter.vasp.kpoints": {
+                "mode": "gamma",
+                "mesh": [3, 3, 1],
+                "shift": [0.0, 0.0, 0.0],
+            },
+        }
+    )
+
+    with pytest.raises(ValidationError, match="unsupported VASP exchange-correlation decision"):
+        VaspInputRenderingRequest.model_validate(payload)
+
+
+def test_vasp_rendering_rejects_caller_exchange_correlation_override() -> None:
+    payload = _input_rendering_request().model_dump(mode="python")
+    payload["incar_tags"] = {"GGA": "PS"}
+    payload["kpoints"] = None
+    payload["decision_context"] = _decision_context(
+        parameter_values={
+            "parameter.vasp.exchange_correlation": "PBE",
+            "parameter.vasp.kpoints": {
+                "mode": "gamma",
+                "mesh": [3, 3, 1],
+                "shift": [0.0, 0.0, 0.0],
+            },
+        }
+    )
+
+    with pytest.raises(ValidationError, match=r"INCAR tags do not match authoritative.*GGA"):
+        VaspInputRenderingRequest.model_validate(payload)
+
+
 def test_vasp_rendering_consumes_authoritative_kpoints_parameter() -> None:
     payload = _input_rendering_request().model_dump(mode="python")
     payload["incar_tags"] = {}

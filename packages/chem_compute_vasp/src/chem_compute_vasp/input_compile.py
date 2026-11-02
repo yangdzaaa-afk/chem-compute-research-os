@@ -1524,6 +1524,7 @@ def _authoritative_vasp_input_values(
     kpoints: VaspKpointsSpec | None = None
     unsupported: list[str] = []
     direct_incar = ("vasp.incar.", "incar.")
+    gga_functionals = {"pbe": "PE", "pbesol": "PS", "rpbe": "RP", "revpbe": "RE"}
     parameter_tags = {
         "parameter.vasp.energy_cutoff": "ENCUT",
         "parameter.vasp.neb_images": "IMAGES",
@@ -1534,6 +1535,12 @@ def _authoritative_vasp_input_values(
             tag = key.removeprefix("vasp.incar.").removeprefix("incar.").upper()
         elif key in parameter_tags:
             tag = parameter_tags[key]
+        elif key == "parameter.vasp.exchange_correlation":
+            functional = value.strip().casefold() if isinstance(value, str) else ""
+            gga_tag = gga_functionals.get(functional)
+            if gga_tag is None:
+                raise ValueError(f"unsupported VASP exchange-correlation decision: {value!r}")
+            tag, value = "GGA", gga_tag
         elif key == "parameter.vasp.kpoints":
             kpoints = VaspKpointsSpec.model_validate(value)
             continue

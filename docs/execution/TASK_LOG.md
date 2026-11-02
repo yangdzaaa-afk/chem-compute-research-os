@@ -5418,8 +5418,16 @@ TEST-0900：22核心回归、较广62通过及补依赖后Packmol1通过；4项�
 
 - Status: completed as a no-real-compute VASP input contract repair. Byte rendering requires resolved scientific decisions, binds the selected canonical structure to ModelingDecision, and derives supported `ENCUT`, `KPOINTS`, `IMAGES`, and `SPRING` values from the resolved ParameterDecisionSet; conflicting caller values fail, and unmapped authoritative values block compilation.
 - Outcome: omitting caller INCAR/KPOINTS values allows the compiler to generate them from the decision payload. The decision-bound manifest continues to cover each exact rendered file byte and the verified decision context.
-- Boundary: exchange-correlation and slab-vacuum decisions remain unmapped and are rejected. POTCAR bytes, final materialization/readback, authorized calculation, parser/qualification continuity, scientific validation, claim release, and production promotion remain open.
+- Boundary: slab-vacuum decisions remain unmapped and are rejected. POTCAR bytes, final materialization/readback, authorized calculation, parser/qualification continuity, scientific validation, claim release, and production promotion remain open.
 - Validation: VASP `test_input_preview_compile.py` (`32 passed`), touched Ruff/compile, repository contracts, and diff check recorded in the commit.
+
+## TASK-0212 VASP exchange-correlation decision mapping checkpoint
+
+- Status: completed as a local no-compute input-mapping checkpoint. Resolved scalar PBE, PBEsol, RPBE, and revPBE decisions now produce their documented VASP `GGA` tags (`PE`, `PS`, `RP`, `RE`) in rendered INCAR bytes.
+- Outcome: unsupported, hybrid, meta-GGA, empty, or non-string values fail closed, and a caller-provided conflicting `GGA` tag is rejected before rendering. The authoritative decision context remains bound to the compiled input.
+- Reuse: applied the official VASP GGA mapping table through the existing VASP decision adapter and renderer; no dependency, legacy code, or scientific default was added.
+- Boundary: slab vacuum remains unmapped because it is a geometry/lattice decision requiring a distinct contract. This checkpoint does not define hybrid/meta-GGA compositions, VASP-version gates, POTCAR compatibility, dipole correction, real calculation validation, claims, or promotion.
+- Validation: `test_input_preview_compile.py` (47 passed), Ruff lint and format checks, Python compilation, and `tools/verify_repo_contracts.py` passed; final whitespace validation uses `git diff --check`. No real-compute or remote validation was performed.
 
 ## TASK-0212 Gaussian authoritative parameter consumption checkpoint
 
