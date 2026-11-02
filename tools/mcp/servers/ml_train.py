@@ -58,6 +58,7 @@ from servers.ml_state_submission import tools as state_submission_tools
 from servers.ml_training_manifest import tools as training_manifest_tools
 from servers.ml_training_publication import tools as training_publication_tools
 from servers.ml_vasp_preparation import tools as vasp_preparation_tools
+from servers.parser_checkpoint_inspection import parser_checkpoint_inspection_tool
 
 MAIN_PYTHON = str(B_DRIVE_MAIN_PYTHON)
 
@@ -82,6 +83,16 @@ def tools() -> list[ToolSpec]:
         *state_artifact_archive_tools(),
         *state_artifact_materialization_tools(),
         *materialized_state_collection_tools(),
+        parser_checkpoint_inspection_tool(
+            name="ml_train_inspect_vasp_parser_checkpoint",
+            expected_schema_version="chem.compute.ml.vasp-parser-checkpoint.v1",
+            description=(
+                "Inspect a caller-retained ML seven-file VASP parser checkpoint entirely in memory. "
+                "Accept only the checkpoint envelope; do not provide project, path, database, "
+                "evidence, submission or source locator fields. This validates integrity only "
+                "and does not authenticate source issuance, reread files, reparse, train or qualify science."
+            ),
+        ),
         *state_recovery_tools(),
         *state_submission_tools(),
         ToolSpec(

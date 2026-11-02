@@ -92,6 +92,7 @@ from servers.authorization import (
     resolve_bound_ticket,
     validate_authorization_ticket_scope,
 )
+from servers.parser_checkpoint_inspection import parser_checkpoint_inspection_tool
 from servers.vasp_daily_publication import tools as vasp_daily_publication_tools
 from servers.vasp_electrochemistry_tools import tools as vasp_electrochemistry_tools
 from servers.vasp_modeling_tools import vasp_modeling_tools
@@ -273,6 +274,16 @@ def tools() -> list[ToolSpec]:
         *vasp_electrochemistry_tools(),
         *vasp_modeling_tools(),
         *vasp_submission_output_tools(),
+        parser_checkpoint_inspection_tool(
+            name="vasp_submission_inspect_parser_checkpoint",
+            expected_schema_version="chem.compute.vasp-submission-parser-checkpoint.v2",
+            description=(
+                "Inspect a caller-retained VASP materialized parser checkpoint entirely in memory. "
+                "Accept only the checkpoint envelope; do not provide project, path, database, "
+                "evidence, submission or source locator fields. This validates integrity only "
+                "and does not authenticate source issuance, reread files, reparse or qualify science."
+            ),
+        ),
         *vasp_submission_archive_tools(),
         *vasp_submission_materialization_tools(),
         ToolSpec(

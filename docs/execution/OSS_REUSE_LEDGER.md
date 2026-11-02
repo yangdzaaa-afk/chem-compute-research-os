@@ -1,5 +1,12 @@
 # OSS Reuse Ledger
 
+## OSS-1082 / TASK-0212 / 2026-11-03
+
+- 功能：通过标准 MCP 只读工具检查已保存的 ML/VASP parser checkpoint，修复 VASP 检查点保存可执行来源定位内容的问题。
+- 检索：`Pydantic model_json_schema $defs official`；首个 MCP/Pydantic 合并检索无相关结果，随后分别读官方 [MCP tools](https://modelcontextprotocol.io/specification/2025-06-18/server/tools) 和 [Pydantic JSON Schema](https://docs.pydantic.dev/latest/concepts/json_schema/)。前者确认输入/输出 JSON Schema 与只读提示的协议边界，后者确认模型 schema 生成及根相对 `$defs` 引用。提示本身不是权限保证，纯内存与无权威/生命周期访问由测试验证。
+- 选择：复用原严格 checkpoint 模型、ParserReceipt、core canonical digest、ToolSpec、现有 JSON Schema validator 和 router；以现有 Pydantic（MIT）生成精确结构，提升嵌套定义至根并独立复制。官方 MCP SDK 已在现有入口使用，不再增加 SDK、schema、存储或工作流依赖。AiiDA、DVC、MLflow 和科学 parser 不解决这一纯内存适配边界；无需检查或复用 legacy。
+- 无依赖/锁文件/vendor/第三方源码复制或科学默认变化。VASP 检查点显式升 v2、旧 v1 拒绝；原解析摘要不变。该 envelope 仅验证内部一致性，不提供来源发行认证、路径读取、执行授权或长期离线恢复；验证统一见 TEST-1082。
+
 ## OSS-1081 / TASK-0212 / 2026-11-03
 
 - 功能：为 ML 七文件物化 VASP 解析结果生成可由调用方保存的只读完整性检查点，并在无文件 I/O 的情况下检查其一致性。

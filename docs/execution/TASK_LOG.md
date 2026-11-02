@@ -1,5 +1,11 @@
 # Task Log
 
+## TASK-0212 保存的解析检查点标准只读检查 / 2026-11-03
+
+- ML七文件与原提交VASP解析检查点现在可通过标准MCP工具发现和检查；严格参数只含检查点，模型生成输入/输出结构并绑定固定文件集合。三模式均只核内存，不读研究权威、不创建执行生命周期；仅两个精确工具名进入只读分类。
+- 修复VASP检查点保存完整来源请求的问题：新v2只保留三个稳定重放身份字段，旧v1拒绝；原可执行重放请求仍在原解析响应中，实际解析摘要合同不变。两模型递归拒绝路径/定位字段，合法artifact URI provenance保留且不解引用。复用选择统一见OSS-1082，无新依赖、legacy或科学默认。
+- TEST-1082记录最终74项聚焦验证和1项实际本地解析链回归，含独立stdio调用、schema与内存/权限边界、旧版本和篡改拒绝；相关静态/编译、合同和文本检查通过。完整性envelope可被重写所有事实与摘要，不认证发行者。无真实计算/远端/共享写入/安装同步或晋升；来源认证、持久目录续接和长期离线恢复仍开放，任务继续进行。
+
 ## TASK-0212 ML 七文件物化 VASP 解析检查点 / 2026-11-03
 
 - ML 物化解析成功响应现在附带版本化、内容寻址的 `parser_checkpoint`。检查点保存七份 materialization receipt ID 及 checkpoint/receipt 摘要、原始收集摘要、解析 package、`ParserReceipt`/ref、原始 `parse_sha256` 和无路径 `stable_parse_identity_sha256`；临时 `output_directory`、`checkpoint_path`、`receipt_path` 及递归 `*_path` 字段不会进入稳定对象。

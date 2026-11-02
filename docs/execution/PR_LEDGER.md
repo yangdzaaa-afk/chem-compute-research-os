@@ -1,5 +1,11 @@
 # PR Ledger
 
+## INIT-0565 / TASK-0212 / 2026-11-03
+
+| 变更 | 验证 | 复用与兼容 | 边界 |
+| --- | --- | --- | --- |
+| 为保存的ML/VASP解析检查点新增标准只读MCP检查；发布模型生成结构与固定文件集合约束，三模式不触发研究权威/生命周期；修复VASP完整来源请求泄露及嵌套路径/定位字段接纳 | TEST-1082：74项聚焦验证、1项实际本地解析链回归；触及文件Ruff/编译、合同、文本/diff检查通过 | OSS-1082：复用现有模型、ParserReceipt、canonical digest、ToolSpec、JSON Schema validator与router；无新依赖/legacy；VASP checkpoint升v2并拒绝旧v1，原parse摘要不变，ML仍v1 | 内部一致性检查，不认证来源发行；没有真实引擎/远端/共享写入/安装同步/科学资格/晋升；持久目录续接与长期离线恢复仍开放 |
+
 ## INIT-0564 / TASK-0212 / 2026-11-03
 
 | change | evidence | reuse / compatibility | boundary |

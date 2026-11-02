@@ -141,6 +141,34 @@ def test_inspect_rejects_path_locator_even_when_checkpoint_hash_is_recomputed():
         inspect_ml_vasp_parser_checkpoint(value)
 
 
+@pytest.mark.parametrize("locator_key", ["source_locator", "submission_locator"])
+def test_issuance_rejects_nested_locator(locator_key):
+    source = _result()
+    source["parser_package"]["nested"] = [{locator_key: "/private/caller/source"}]
+    with pytest.raises(ValueError, match="path locators"):
+        issue_ml_vasp_parser_checkpoint(source)
+
+
+@pytest.mark.parametrize("locator_key", ["source_locator", "submission_locator"])
+def test_inspection_rejects_nested_locator_even_after_hash_recompute(locator_key):
+    value = issue_ml_vasp_parser_checkpoint(_result()).model_dump(mode="json")
+    value["parser_package"]["nested"] = [{locator_key: "/private/caller/source"}]
+    value["parser_package_sha256"] = digest(value["parser_package"])
+    value["checkpoint_sha256"] = digest(
+        {key: item for key, item in value.items() if key != "checkpoint_sha256"}
+    )
+    with pytest.raises(ValueError, match="path locators"):
+        inspect_ml_vasp_parser_checkpoint(value)
+
+
+def test_checkpoint_retains_artifact_uri_provenance():
+    source = _result()
+    source["parser_package"]["provenance_event"]["source_uri"] = "artifact://original/OUTCAR"
+    checked = issue_ml_vasp_parser_checkpoint(source)
+    assert checked.parser_package["provenance_event"]["source_uri"] == "artifact://original/OUTCAR"
+    assert inspect_ml_vasp_parser_checkpoint(checked.model_dump(mode="json")) == checked
+
+
 def test_checkpoint_helpers_do_not_open_files(monkeypatch):
     import builtins
 

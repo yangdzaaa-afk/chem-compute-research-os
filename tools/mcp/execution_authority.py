@@ -168,7 +168,15 @@ _EXECUTION_MARKERS = (
     "run_tool",
     "run_python_env",
 )
-_READ_ONLY_TOOL_NAMES = frozenset({"ml_train_profile", "vasp_restart_plan", "prepare_vasp_restart"})
+_READ_ONLY_TOOL_NAMES = frozenset(
+    {
+        "ml_train_profile",
+        "vasp_restart_plan",
+        "prepare_vasp_restart",
+        "ml_train_inspect_vasp_parser_checkpoint",
+        "vasp_submission_inspect_parser_checkpoint",
+    }
+)
 _READ_ONLY_MARKERS = (
     "profile",
     "select",

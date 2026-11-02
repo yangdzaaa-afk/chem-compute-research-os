@@ -19,6 +19,7 @@ from servers.vasp_submission_parser_checkpoint import (  # noqa: E402
     inspect_vasp_parser_checkpoint,
     issue_vasp_parser_checkpoint,
     parse_identity,
+    stable_parser_package,
 )
 
 FILES = ("OUTCAR", "vasprun.xml", "CONTCAR", "POSCAR")
@@ -88,7 +89,85 @@ def test_issue_and_inspect_are_stable_across_observation_timestamps():
     first = issue_vasp_parser_checkpoint(_result(occurred_at="2026-11-03T00:00:00Z"))
     second = issue_vasp_parser_checkpoint(_result(occurred_at="2026-11-03T00:00:01Z"))
     assert first == second
+    assert first.schema_version == "chem.compute.vasp-submission-parser-checkpoint.v2"
     assert inspect_vasp_parser_checkpoint(first.model_dump(mode="json")) == first
+    assert first.replay_request == {
+        "parse_source": "materialized",
+        "expected_parse_sha256": first.parse_sha256,
+        "materialized_source_sha256": first.materialized_source_sha256,
+    }
+
+
+def test_checkpoint_strips_paths_and_rejects_replay_tampering_after_hash_recompute():
+    source = _result()
+    source["parser_package"]["output_directory"] = "/private/parser-snapshot"
+    source["replay_request"]["submission"] = {
+        "submission_locator": "/private/project/submission.json"
+    }
+    checkpoint = issue_vasp_parser_checkpoint(source)
+    assert "output_directory" not in checkpoint.parser_package
+    assert "submission" not in checkpoint.replay_request
+    value = checkpoint.model_dump(mode="json")
+    value["replay_request"]["expected_parse_sha256"] = "0" * 64
+    value["checkpoint_sha256"] = digest(
+        {key: item for key, item in value.items() if key != "checkpoint_sha256"}
+    )
+    with pytest.raises(ValueError, match="replay hash"):
+        inspect_vasp_parser_checkpoint(value)
+
+
+def test_checkpoint_rejects_nested_path_even_after_hash_recompute():
+    value = issue_vasp_parser_checkpoint(_result()).model_dump(mode="json")
+    value["parser_package"]["nested"] = {"parser_output_path": "/private/caller/path"}
+    value["checkpoint_sha256"] = digest(
+        {key: item for key, item in value.items() if key != "checkpoint_sha256"}
+    )
+    with pytest.raises(ValueError, match="path locators"):
+        inspect_vasp_parser_checkpoint(value)
+
+
+@pytest.mark.parametrize("locator_key", ["source_locator", "submission_locator"])
+def test_issuance_rejects_nested_locator(locator_key):
+    source = _result()
+    source["parser_package"]["nested"] = [{locator_key: "/private/caller/source"}]
+    with pytest.raises(ValueError, match="path locators"):
+        issue_vasp_parser_checkpoint(source)
+
+
+@pytest.mark.parametrize("locator_key", ["source_locator", "submission_locator"])
+def test_inspection_rejects_nested_locator_even_after_hash_recompute(locator_key):
+    value = issue_vasp_parser_checkpoint(_result()).model_dump(mode="json")
+    value["parser_package"]["nested"] = [{locator_key: "/private/caller/source"}]
+    value["checkpoint_sha256"] = digest(
+        {key: item for key, item in value.items() if key != "checkpoint_sha256"}
+    )
+    with pytest.raises(ValueError, match="path locators"):
+        inspect_vasp_parser_checkpoint(value)
+
+
+def test_checkpoint_retains_artifact_uri_provenance():
+    source = _result()
+    source["parser_package"]["provenance_event"]["source_uri"] = "artifact://original/OUTCAR"
+    source["parse_sha256"] = parse_identity(
+        source_sha256=source["source_sha256"],
+        collection_sha256=source["collection_sha256"],
+        parser_package=stable_parser_package(source["parser_package"]),
+        materialized_source_sha256=source["materialized_source_sha256"],
+    )
+    source["replay_request"]["expected_parse_sha256"] = source["parse_sha256"]
+    checked = issue_vasp_parser_checkpoint(source)
+    assert checked.parser_package["provenance_event"]["source_uri"] == "artifact://original/OUTCAR"
+    assert inspect_vasp_parser_checkpoint(checked.model_dump(mode="json")) == checked
+
+
+def test_inspection_refuses_previous_v1_schema_even_with_recomputed_hash():
+    value = issue_vasp_parser_checkpoint(_result()).model_dump(mode="json")
+    value["schema_version"] = "chem.compute.vasp-submission-parser-checkpoint.v1"
+    value["checkpoint_sha256"] = digest(
+        {key: item for key, item in value.items() if key != "checkpoint_sha256"}
+    )
+    with pytest.raises(ValueError):
+        inspect_vasp_parser_checkpoint(value)
 
 
 @pytest.mark.parametrize(

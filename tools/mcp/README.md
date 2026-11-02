@@ -1,5 +1,13 @@
 # Chem Compute MCP Servers
 
+## 保存的解析检查点只读检查 / TASK-0212
+
+ML 七文件解析检查工具 `ml_train_inspect_vasp_parser_checkpoint` 和原提交解析检查工具 `vasp_submission_inspect_parser_checkpoint` 只接受 `{"checkpoint": <原解析响应中的 parser_checkpoint>}`。统一路由分别选择 `server="ml-train"` 和 `server="vasp"`；三个运行模式均只在内存核对模型、解析回执和绑定摘要，不需要项目、数据库、文件路径、研究决策或执行绑定，不创建执行记录。输入与输出结构由原检查点模型生成，发现接口会给出完整字段和引用定义。
+
+VASP 检查点使用 v2：保存的 `replay_request` 只含 `parse_source`、`expected_parse_sha256` 和 `materialized_source_sha256`，完整可执行请求仍在原解析响应中。旧 v1 可能带来源定位信息，因此拒绝；应通过原合法物化解析取得新版，不能直接更改版本或重算哈希迁移。实际 `parse_sha256` 合同不变，ML 检查点仍用 v1。两模型递归拒绝路径及 `*_locator` 字段，合法产物 URI 作为来源描述保留且不会被读取。
+
+成功响应返回 `status="inspected"`、已检查的 `parser_checkpoint`、`side_effects_executed=false`、`source_issuance_authenticated=false` 和 `qualification_ceiling="engineering_validation_only"`。这只检查提交内容内部一致性；所有事实与所有摘要一起改写仍可构造自洽内容。它不认证来源发行者、不重读产物、不重新解析、不授予读取或执行权限，也不实现长期离线恢复或科学资格认定。
+
 ## 原收集与物化记录接真实 VASP 解析 / TASK-0212
 
 日常只读工具 `ml_train_parse_materialized_vasp_state` 消费既有固定 VASP 状态的检查请求、运行配置及其摘要、原收集摘要、七份物化记录引用和 `max_total_bytes`；不需要能量选择或研究决策上下文。请求形状沿用 `ml_train_prepare_materialized_state_collection` 的来源部分，删除 `energy_selection` 和 `expected_recovery_sha256`。调用方不能传替代运行标识、产物清单或文件映射。

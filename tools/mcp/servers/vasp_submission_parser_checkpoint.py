@@ -16,7 +16,7 @@ from chem_compute_core.durable_state import durable_state_payload_sha256 as dige
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 _FILES = ("OUTCAR", "vasprun.xml", "CONTCAR", "POSCAR")
-_VERSION = "chem.compute.vasp-submission-parser-checkpoint.v1"
+_VERSION = "chem.compute.vasp-submission-parser-checkpoint.v2"
 _REF_FIELDS = {
     "materialization_id",
     "record_sha256",
@@ -57,8 +57,24 @@ class VaspParserCheckpoint(BaseModel):
     parser_receipt: dict[str, Any]
     parser_receipt_ref: dict[str, Any]
     parse_sha256: str = Field(pattern="^[0-9a-f]{64}$")
-    materialization_refs: dict[str, VaspMaterializationRef]
-    replay_request: dict[str, Any]
+    materialization_refs: dict[str, VaspMaterializationRef] = Field(
+        json_schema_extra={"required": list(_FILES), "propertyNames": {"enum": list(_FILES)}}
+    )
+    replay_request: dict[str, Any] = Field(
+        json_schema_extra={
+            "properties": {
+                "parse_source": {"const": "materialized"},
+                "expected_parse_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+                "materialized_source_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+            },
+            "required": [
+                "parse_source",
+                "expected_parse_sha256",
+                "materialized_source_sha256",
+            ],
+            "additionalProperties": False,
+        }
+    )
     checkpoint_sha256: str = Field(pattern="^[0-9a-f]{64}$")
 
     @model_validator(mode="after")
@@ -95,6 +111,7 @@ class VaspParserCheckpoint(BaseModel):
                 raise ValueError("VASP parser checkpoint file identity invalid")
         if self.parser_package.get("output_directory") is not None:
             raise ValueError("VASP parser checkpoint cannot retain a temporary output directory")
+        _reject_path_keys(self.parser_package)
         receipt = ParserReceipt.model_validate_json(
             json.dumps(self.parser_receipt, ensure_ascii=True), strict=True
         )
@@ -102,10 +119,13 @@ class VaspParserCheckpoint(BaseModel):
             raise ValueError("VASP parser checkpoint receipt does not match parser package")
         if self.parser_receipt_ref != receipt.ref().model_dump(mode="json"):
             raise ValueError("VASP parser checkpoint receipt reference mismatch")
-        if self.replay_request.get("expected_parse_sha256") != self.parse_sha256:
+        expected_replay = {
+            "parse_source": "materialized",
+            "expected_parse_sha256": self.parse_sha256,
+            "materialized_source_sha256": self.materialized_source_sha256,
+        }
+        if self.replay_request != expected_replay:
             raise ValueError("VASP parser checkpoint replay hash mismatch")
-        if self.replay_request.get("parse_source") != "materialized":
-            raise ValueError("VASP parser checkpoint replay must use materialized parsing")
         expected_parse = parse_identity(
             source_sha256=self.source_sha256,
             collection_sha256=self.collection_sha256,
@@ -121,14 +141,55 @@ class VaspParserCheckpoint(BaseModel):
 
 
 def stable_parser_package(parser_package: dict[str, Any]) -> dict[str, Any]:
-    """Remove the observation timestamp while retaining all parser facts."""
+    """Remove observation time and temporary paths while retaining parser facts."""
     if not isinstance(parser_package, dict):
         raise ValueError("VASP parser checkpoint parser package must be an object")
     value = deepcopy(parser_package)
+    value.pop("output_directory", None)
     provenance = value.get("provenance_event")
     if isinstance(provenance, dict):
         provenance.pop("occurred_at", None)
+    _reject_path_keys(value)
     return value
+
+
+def _reject_path_keys(value: Any) -> None:
+    if isinstance(value, dict):
+        for key, child in value.items():
+            if key in {
+                "output_directory",
+                "project_root",
+                "evidence_root",
+                "state_database",
+                "checkpoint_path",
+                "receipt_path",
+                "local_path",
+            } or key.endswith(("_path", "_locator")):
+                raise ValueError("VASP parser checkpoint cannot contain path locators")
+            _reject_path_keys(child)
+    elif isinstance(value, (list, tuple)):
+        for child in value:
+            _reject_path_keys(child)
+
+
+def stable_replay_request(
+    replay_request: dict[str, Any],
+    *,
+    parse_sha256: str,
+    materialized_source_sha256: str,
+) -> dict[str, str]:
+    """Reduce a full parser request to its path-free checkpoint identity."""
+    if not isinstance(replay_request, dict):
+        raise ValueError("VASP parser checkpoint replay request must be an object")
+    if replay_request.get("parse_source") != "materialized":
+        raise ValueError("VASP parser checkpoint replay must use materialized parsing")
+    if replay_request.get("expected_parse_sha256") != parse_sha256:
+        raise ValueError("VASP parser checkpoint replay hash mismatch")
+    return {
+        "parse_source": "materialized",
+        "expected_parse_sha256": parse_sha256,
+        "materialized_source_sha256": materialized_source_sha256,
+    }
 
 
 def parse_identity(
@@ -169,6 +230,11 @@ def issue_vasp_parser_checkpoint(result: dict[str, Any]) -> VaspParserCheckpoint
     if any(key not in result for key in required):
         raise ValueError("VASP parser checkpoint source result is incomplete")
     package = stable_parser_package(result["parser_package"])
+    replay_request = stable_replay_request(
+        result["replay_request"],
+        parse_sha256=result["parse_sha256"],
+        materialized_source_sha256=result["materialized_source_sha256"],
+    )
     payload = {
         "schema_version": _VERSION,
         "source_sha256": result["source_sha256"],
@@ -179,7 +245,7 @@ def issue_vasp_parser_checkpoint(result: dict[str, Any]) -> VaspParserCheckpoint
         "parser_receipt_ref": result["parser_receipt_ref"],
         "parse_sha256": result["parse_sha256"],
         "materialization_refs": result["materialization_refs"],
-        "replay_request": result["replay_request"],
+        "replay_request": replay_request,
     }
     payload["checkpoint_sha256"] = digest(payload)
     return VaspParserCheckpoint.model_validate(payload, strict=True)
@@ -196,4 +262,5 @@ __all__ = [
     "issue_vasp_parser_checkpoint",
     "parse_identity",
     "stable_parser_package",
+    "stable_replay_request",
 ]

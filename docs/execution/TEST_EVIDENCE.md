@@ -1,5 +1,13 @@
 # Test Evidence
 
+## TEST-1082 / TASK-0212 / 2026-11-03
+
+- 当前源码联合聚焦 **74 passed in 11.18s**：`test_parser_checkpoint_inspection_mcp.py`（30项）、`test_vasp_submission_parser_checkpoint.py` 与 `test_ml_vasp_parser_checkpoint.py`（合计34项），加 `test_project_mcp_router.py` 的 `test_execution_marker_takes_precedence_over_read_only_name_marker`、`test_compute_router_read_only_tool_does_not_require_decision_context`、`test_catalogued_execution_tools_require_persistent_authority`（合计10项）。经 `uv run --with typer --with boto3 --with botocore --with ase --with numpy --with scipy --with spglib --with qdrant-client --with pillow --with grpcio tools/run_focused_tests.py <上述选择器> -q` 执行，没有全库或安装运行时测试。
+- 覆盖两工具的标准发现及完整输入/输出 schema、根 `$defs` 解析、schema独立副本、固定文件集合缺失/新增/改名、VASP三字段重放限制；三个模式调用时禁用权威读取及生命周期入口仍通过。handler在禁止文件打开与 SQLite连接后仍可检查；错类型/版本、旧VASP v1、未知字段、定位注入与内部内容篡改被拒绝，合法artifact URI保留。一个当前源码 `compute` stdio进程实际完成工具发现及两工具的受控模式调用。
+- 最新代码实际解析回归命令沿用同一 `uv run --with ... tools/run_focused_tests.py` 前缀，选择 `packages/chem_compute_core/tests/test_vasp_submission_local_parse.py -k original_local_materializations_parse_replay_and_fail_closed_without_any_write -q`：**1 passed, 23 deselected in 198.16s**。验证真实临时本地四文件进入现有目录parser、日常两模式及统一入口、独立进程重放、摘要/检查点绑定、临时快照清理及禁止持久/远端写入。此前修复过程同一用例也曾通过；不重复累计。一次错误 `-k` 选择器仅取消选择全部用例，未作为通过证据。
+- 触及9份Python文件的 `uvx ruff check`、`uvx ruff format --check`、`uv run python -m compileall -q`，以及 `uv run python tools/verify_repo_contracts.py`、触及文件文本卫生和 `git diff --check` 均通过。早期MCP测试曾误用响应字段、以及未实际修改内容的篡改反例；均修正后由上述最终完整选择器覆盖。
+- 兼容边界：VASP检查点升v2，旧带完整来源请求的v1明确拒绝，原实际解析摘要合同不变；ML格式仍v1。仍仅候选工程验证：合成原来源/传输、真实本地临时文件与解析器，不证明真实引擎执行、来源发行认证、普通持久目录续接、长期离线恢复、共享权威、科学资格或生产晋升；不修改安装运行时或共享基础设施。
+
 ## TEST-1081 / TASK-0212 / 2026-11-03
 
 - ML 检查点专项 `packages/chem_compute_core/tests/test_ml_vasp_parser_checkpoint.py`：**13 passed**。覆盖七文件完整性、观察时间稳定、物化路径剥离、`ParserReceipt`/ref 绑定、路径字段拒绝、额外/缺失字段、检查点/解析摘要篡改、同步重算外层摘要仍拒绝，以及 helper 无文件 I/O。

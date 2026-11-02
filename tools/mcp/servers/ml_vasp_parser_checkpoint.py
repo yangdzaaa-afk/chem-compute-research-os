@@ -36,8 +36,12 @@ class MlVaspParserCheckpoint(BaseModel):
     source_identity_sha256: str = Field(pattern=_HEX)
     collection_sha256: str = Field(pattern=_HEX)
     recovery_identity_sha256: str = Field(pattern=_HEX)
-    materialization_receipt_ids: dict[str, str]
-    materialization_facts: dict[str, MlMaterializationFact]
+    materialization_receipt_ids: dict[str, str] = Field(
+        json_schema_extra={"required": list(_FILES), "propertyNames": {"enum": list(_FILES)}}
+    )
+    materialization_facts: dict[str, MlMaterializationFact] = Field(
+        json_schema_extra={"required": list(_FILES), "propertyNames": {"enum": list(_FILES)}}
+    )
     parser_package: dict[str, Any]
     parser_package_sha256: str = Field(pattern=_HEX)
     parser_receipt: dict[str, Any]
@@ -129,7 +133,7 @@ def _reject_path_keys(value: Any) -> None:
                 "checkpoint_path",
                 "receipt_path",
                 "local_path",
-            } or key.endswith("_path"):
+            } or key.endswith(("_path", "_locator")):
                 raise ValueError("ML VASP parser checkpoint cannot contain path locators")
             _reject_path_keys(child)
     elif isinstance(value, (list, tuple)):

@@ -1,5 +1,12 @@
 # Interface Registry
 
+## 保存的解析检查点只读检查 / TASK-0212
+
+- 新增标准工具 `ml_train_inspect_vasp_parser_checkpoint`（`server=ml-train`）与 `vasp_submission_inspect_parser_checkpoint`（`server=vasp`）。参数严格为 `{checkpoint}`；分别只接纳 ML v1、VASP v2 检查点。模型生成完整输入/输出结构，嵌套定义提升至工具结构根；额外参数、错误版本、错误类型、未知 envelope 字段和内部身份不一致均拒绝。
+- 工具在 `assist`、`reproducible`、`controlled` 均为纯内存只读操作，明确声明只读、幂等、无破坏和无外部交互。仅将这两个精确工具名列入只读分类，不放宽其他训练/执行工具的权限；不解析研究权威、不创建生命周期、不接受项目/数据库/证据根或来源定位覆盖。
+- 成功返回 `status=inspected`、`schema_version`、`checkpoint_sha256`、`parser_checkpoint`、`side_effects_executed=false`、`source_issuance_authenticated=false`、`qualification_ceiling=engineering_validation_only`。它检查可重算哈希绑定的内部一致性，不构成来源认证，不能防止所有事实与所有摘要一同重写。
+- VASP checkpoint v2 修复旧 v1 保存完整 `submission_locator` 的问题，重放内容限三个稳定身份字段；旧 v1 明确拒绝，须由原合法物化解析重新取得 v2。原解析摘要合同和原解析响应的完整重放请求保持。ML checkpoint v1 保持；两模型递归拒绝路径/定位字段，合法 artifact URI provenance 保留且不解引用。无持久续接、长期离线恢复、计算或科学资格扩展。
+
 ## 原服务提交产物实际解析 / TASK-0212
 
 - 工具 `vasp_submission_outputs` 新增 `operation=parse`，必须提供 `expected_source_sha256`、`expected_collection_sha256`、0..8MiB 严格整数 `max_bytes`、0..32MiB 严格整数 `max_total_parser_bytes`。沿用原完整 `artifact_names` 顺序与 `max_transfer_bytes`，仅从已保存清单取根目录四文件，不自动提交、查询或重收集。
