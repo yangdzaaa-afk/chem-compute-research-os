@@ -150,6 +150,17 @@ DEFAULT_LEGACY_ROOT = Path(
 DEFAULT_AUDIT_ROOT = DEFAULT_DESIGN_ROOT / "07_附录" / "08_本机_远端_Codex工具能力审计_2026-06-22"
 DEFAULT_PROVIDER = "siliconflow"
 DEFAULT_MODEL = "Qwen/Qwen3-VL-Embedding-8B"
+VASP_COLLECT_DEFAULT_ARTIFACTS = [
+    "OUTCAR",
+    "OSZICAR",
+    "CONTCAR",
+    "vasprun.xml",
+    "vasp.err",
+    "XDATCAR",
+    "DOSCAR",
+    "EIGENVAL",
+    "PROCAR",
+]
 GAUSSIAN_COLLECT_DEFAULT_ARTIFACTS = [
     "*.log",
     "*.out",
@@ -19937,24 +19948,80 @@ def _collect_vasp_artifacts_after_authorization(
     )
 
 
+def _check_new_collection_manifest(path: Path, artifact_paths: Iterable[Path]) -> None:
+    assert_no_reparse_path(Path(path.anchor), path)
+    if path.exists() or path.is_symlink():
+        raise FileExistsError(f"cannot replace existing collection manifest: {path}")
+    if any(
+        path.is_relative_to(artifact) or artifact.is_relative_to(path)
+        for artifact in artifact_paths
+    ):
+        raise ValueError("collection manifest conflicts with an artifact path")
+
+
+def _copy_local_collection_entries(
+    entries: Iterable[tuple[Path, Path]],
+    *,
+    source_root: Path,
+    destination_root: Path,
+    reserved_paths: tuple[Path, ...] = (),
+) -> None:
+    targets: dict[Path, Path] = {}
+    directories: set[Path] = set()
+    for source, destination in entries:
+        source.relative_to(source_root)
+        destination.relative_to(destination_root)
+        assert_no_reparse_path(source_root, source)
+        if source.is_dir() and destination.is_relative_to(source):
+            raise ValueError("collection destination is inside its source directory")
+        candidates = [source, *source.rglob("*")] if source.is_dir() else [source]
+        for item in candidates:
+            assert_no_reparse_path(source_root, item)
+            if not item.is_file() and not item.is_dir():
+                raise ValueError("collection source must be a regular file or directory")
+            target = destination if item == source else destination / item.relative_to(source)
+            if target == item:
+                raise ValueError("collection source and destination are the same")
+            if target in targets and targets[target] != item:
+                raise ValueError("different collection sources map to one destination")
+            targets[target] = item
+            if item.is_dir():
+                directories.add(target)
+            directories.update(
+                parent
+                for parent in target.parents
+                if parent != destination_root and parent.is_relative_to(destination_root)
+            )
+    if any(path in targets and not targets[path].is_dir() for path in directories):
+        raise ValueError("collection file conflicts with a directory path")
+    for path in reserved_paths:
+        _check_new_collection_manifest(path, targets)
+    for target in targets:
+        assert_no_reparse_path(destination_root, target)
+        if target.exists() or target.is_symlink():
+            raise FileExistsError(f"cannot replace existing collection destination: {target}")
+    for path in directories:
+        assert_no_reparse_path(destination_root, path)
+        if path.exists() and not path.is_dir():
+            raise FileExistsError(f"collection parent is not a directory: {path}")
+    destination_root.mkdir(parents=True, exist_ok=True)
+    for path in sorted(directories, key=lambda item: (len(item.parts), item.parts)):
+        assert_no_reparse_path(destination_root, path)
+        path.mkdir(exist_ok=True)
+    for target, source in targets.items():
+        if source.is_dir():
+            continue
+        assert_no_reparse_path(source_root, source)
+        assert_no_reparse_path(destination_root, target)
+        _copy_new_download_file(str(source), str(target))
+
+
 def remote_collect_vasp_artifacts(arguments: JsonDict) -> JsonDict:
     backend = str(arguments.get("backend") or "remote").lower()
     remote_workdir = str(arguments["remote_workdir"])
     local_dir = Path(str(arguments["local_dir"])).resolve()
     artifact_names = [
-        str(name)
-        for name in arguments.get("artifact_names")
-        or [
-            "OUTCAR",
-            "OSZICAR",
-            "CONTCAR",
-            "vasprun.xml",
-            "vasp.err",
-            "XDATCAR",
-            "DOSCAR",
-            "EIGENVAL",
-            "PROCAR",
-        ]
+        str(name) for name in arguments.get("artifact_names") or VASP_COLLECT_DEFAULT_ARTIFACTS
     ]
     if any(invalid_remote_artifact_pattern(name) for name in artifact_names):
         return remote_policy_block(
@@ -20056,32 +20123,50 @@ def remote_collect_vasp_artifacts(arguments: JsonDict) -> JsonDict:
     if backend == "local":
         source = Path(remote_workdir).resolve()
         artifacts = []
+        present: dict[str, bool] = {}
+        try:
+            for name in artifact_names:
+                assert_no_reparse_path(source, source / name)
+                present[name] = (source / name).exists()
+            _copy_local_collection_entries(
+                ((source / name, local_dir / name) for name in artifact_names if present[name]),
+                source_root=source,
+                destination_root=local_dir,
+            )
+        except (OSError, ValueError) as exc:
+            return {
+                "status": "failed",
+                "backend": backend,
+                "blockers": [
+                    "local_destination_exists"
+                    if isinstance(exc, FileExistsError)
+                    else "local_collection_failed"
+                ],
+                "collection_error": type(exc).__name__,
+                "remote_workdir": str(source),
+                "local_dir": str(local_dir),
+                "artifacts": [],
+            }
         for name in artifact_names:
             src = source / name
             dst = local_dir / name
-            exists = src.exists()
-            if exists:
-                if src.is_dir():
-                    if dst.exists():
-                        shutil.rmtree(dst)
-                    shutil.copytree(src, dst)
-                else:
-                    shutil.copy2(src, dst)
+            exists = present[name] and dst.exists()
             artifacts.append(
                 {
                     "name": name,
                     "source": str(src),
                     "path": str(dst),
-                    "exists": dst.exists(),
-                    "sha256": file_sha256(dst) if dst.exists() and dst.is_file() else None,
+                    "exists": exists,
+                    "sha256": file_sha256(dst) if exists and dst.is_file() else None,
                 }
             )
         return {
-            "status": "ok",
+            "status": "ok" if any(present.values()) else "failed",
             "backend": backend,
             "remote_workdir": str(source),
             "local_dir": str(local_dir),
             "artifacts": artifacts,
+            "blockers": [] if any(present.values()) else ["missing_outputs"],
         }
     archive = local_dir / "remote_vasp_artifacts.tgz"
     remote_temp_dir = remote_workdir
@@ -20376,9 +20461,10 @@ def transfer_collect_task_artifacts_with_hash(arguments: JsonDict) -> JsonDict:
     backend = str(arguments.get("backend") or "remote").lower()
     source_dir = str(arguments["source_dir"])
     local_dir = Path(str(arguments["local_dir"])).resolve()
-    manifest_path = Path(
-        str(arguments.get("manifest_path") or local_dir / "artifact_manifest.json")
-    ).resolve()
+    requested_manifest_path = Path(
+        os.path.abspath(str(arguments.get("manifest_path") or local_dir / "artifact_manifest.json"))
+    )
+    manifest_path = requested_manifest_path.resolve()
     artifact_names = [str(name) for name in arguments.get("artifact_names") or []]
     timeout_seconds = int(arguments.get("timeout_seconds") or 600)
     resources = dict(arguments.get("resources") or {})
@@ -20410,6 +20496,25 @@ def transfer_collect_task_artifacts_with_hash(arguments: JsonDict) -> JsonDict:
             return block
     else:
         authorization = {"status": "not_applicable", "mode": "local"}
+    try:
+        effective_artifact_paths = (
+            local_dir / posixpath.normpath(name.replace("\\", "/"))
+            for name in artifact_names or VASP_COLLECT_DEFAULT_ARTIFACTS
+        )
+        _check_new_collection_manifest(requested_manifest_path, effective_artifact_paths)
+    except (OSError, ValueError) as exc:
+        return {
+            "status": "BLOCK",
+            "blockers": [
+                "local_destination_exists"
+                if isinstance(exc, FileExistsError)
+                else "collection_manifest_conflict"
+            ],
+            "publication_error": type(exc).__name__,
+            "authorization": authorization,
+            "artifacts": [],
+            "can_promote_to_success": False,
+        }
     collect_arguments = {
         "backend": backend,
         "target": target,
@@ -20458,7 +20563,7 @@ def transfer_collect_task_artifacts_with_hash(arguments: JsonDict) -> JsonDict:
     remote_source_dir = str(collected.get("remote_workdir") or source_dir)
     for item in collected.get("artifacts", []):
         path = Path(str(item["path"]))
-        if path.exists() and path.is_file():
+        if item.get("exists") is not False and path.exists() and path.is_file():
             local_sha256 = file_sha256(path)
             remote_sha256 = None
             if backend != "local":
@@ -20512,8 +20617,25 @@ def transfer_collect_task_artifacts_with_hash(arguments: JsonDict) -> JsonDict:
         "artifacts": artifacts,
         "remote_hashes": remote_hashes,
     }
-    manifest_path.parent.mkdir(parents=True, exist_ok=True)
-    write_text_lf(manifest_path, json.dumps(manifest, indent=2))
+    try:
+        _check_new_collection_manifest(
+            requested_manifest_path, (Path(str(item["path"])) for item in artifacts)
+        )
+        publish_new_bytes(manifest_path, json.dumps(manifest, indent=2).encode("utf-8"))
+    except (OSError, ValueError) as exc:
+        return {
+            "status": "BLOCK",
+            "blockers": [
+                "local_destination_exists"
+                if isinstance(exc, FileExistsError)
+                else "collection_manifest_publish_failed"
+            ],
+            "publication_error": type(exc).__name__,
+            "artifacts": [],
+            "collect_result": collected,
+            "authorization": authorization,
+            "can_promote_to_success": False,
+        }
     return {
         "status": "ok",
         "manifest_path": str(manifest_path),
@@ -21306,37 +21428,65 @@ def collect_named_or_glob_artifacts(
         source = Path(source_dir).resolve()
         artifacts = []
         blockers = []
-        if not source.exists() or not source.is_dir():
-            blockers.append("source_dir_missing")
-        else:
-            for pattern in artifact_names:
-                globber = source.rglob if recursive else source.glob
-                matches = (
-                    list(globber(pattern))
-                    if any(ch in pattern for ch in "*?[]")
-                    else [source / pattern]
+        manifest_path = local_dir / manifest_name
+        planned: dict[Path, tuple[Path, str, bool]] = {}
+        try:
+            _check_new_collection_manifest(manifest_path, ())
+            if not source.exists() or not source.is_dir():
+                blockers.append("source_dir_missing")
+            else:
+                for pattern in artifact_names:
+                    globber = source.rglob if recursive else source.glob
+                    matches = (
+                        list(globber(pattern))
+                        if any(ch in pattern for ch in "*?[]")
+                        else [source / pattern]
+                    )
+                    for src in matches:
+                        assert_no_reparse_path(source, src)
+                        relative_source = src.relative_to(source).as_posix()
+                        dst = local_dir / relative_source if recursive else local_dir / src.name
+                        if dst in planned and planned[dst][0] != src:
+                            raise ValueError("different collection sources map to one destination")
+                        planned[dst] = (src, relative_source, src.is_file())
+            _check_new_collection_manifest(manifest_path, planned)
+            _copy_local_collection_entries(
+                ((src, dst) for dst, (src, _, present) in planned.items() if present),
+                source_root=source,
+                destination_root=local_dir,
+                reserved_paths=(manifest_path,),
+            )
+            for dst, (src, relative_source, present) in planned.items():
+                exists = present and dst.is_file()
+                artifacts.append(
+                    {
+                        "name": src.name,
+                        "role": gaussian_artifact_role(src.name),
+                        "source": str(src),
+                        "relative_source": relative_source,
+                        "path": str(dst),
+                        "exists": exists,
+                        "sha256": file_sha256(dst) if exists else None,
+                    }
                 )
-                for src in matches:
-                    relative_source = (
-                        src.relative_to(source).as_posix()
-                        if src.exists()
-                        else str(Path(pattern).as_posix())
-                    )
-                    dst = local_dir / relative_source if recursive else local_dir / src.name
-                    if src.exists() and src.is_file():
-                        dst.parent.mkdir(parents=True, exist_ok=True)
-                        shutil.copy2(src, dst)
-                    artifacts.append(
-                        {
-                            "name": src.name,
-                            "role": gaussian_artifact_role(src.name),
-                            "source": str(src),
-                            "relative_source": relative_source,
-                            "path": str(dst),
-                            "exists": dst.exists(),
-                            "sha256": file_sha256(dst) if dst.exists() and dst.is_file() else None,
-                        }
-                    )
+        except (OSError, ValueError) as exc:
+            return gaussian_remote_boundary(
+                {
+                    "backend": backend,
+                    "source_dir": str(source),
+                    "local_dir": str(local_dir),
+                    "recursive": recursive,
+                    "artifacts": [],
+                    "blockers": [
+                        "local_destination_exists"
+                        if isinstance(exc, FileExistsError)
+                        else "local_collection_failed"
+                    ],
+                    "collection_error": type(exc).__name__,
+                },
+                status="BLOCK",
+                side_effect_level="P2_local_file_write",
+            )
         if not any(bool(artifact.get("exists")) for artifact in artifacts):
             blockers.append("missing_outputs")
         manifest = {
@@ -21346,8 +21496,23 @@ def collect_named_or_glob_artifacts(
             "recursive": recursive,
             "artifacts": artifacts,
         }
-        manifest_path = local_dir / manifest_name
-        write_text_lf(manifest_path, json.dumps(manifest, indent=2))
+        try:
+            publish_new_bytes(manifest_path, json.dumps(manifest, indent=2).encode("utf-8"))
+        except OSError as exc:
+            return gaussian_remote_boundary(
+                {
+                    **manifest,
+                    "artifacts": [],
+                    "blockers": [
+                        "local_destination_exists"
+                        if isinstance(exc, FileExistsError)
+                        else "collection_manifest_publish_failed"
+                    ],
+                    "publication_error": type(exc).__name__,
+                },
+                status="BLOCK",
+                side_effect_level="P2_local_file_write",
+            )
         return gaussian_remote_boundary(
             {
                 **manifest,
