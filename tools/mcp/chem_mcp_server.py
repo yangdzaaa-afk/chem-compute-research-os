@@ -2847,8 +2847,11 @@ def compute_router_tools() -> list[ToolSpec]:
                 "Parse outputs with existing parser tools or explicitly select canonical "
                 "four-engine engineering parsing with verified local source receipts. "
                 "Select parser=vasp_submission with submission_output for actual directory "
-                "parsing of pinned original service outputs; this remote path previews by "
-                "default and requires explicit execute=true and bounded byte budgets."
+                "parsing of pinned original service outputs; select remote bytes (default) or "
+                "four pinned completed local materializations. Both preview by default and "
+                "require explicit execute=true and bounded byte budgets. Local source recovery "
+                "uses read-only history/files without transport or current write-ticket issuance; "
+                "parsing uses a private temporary external snapshot."
             ),
             input_schema={
                 **object_schema(

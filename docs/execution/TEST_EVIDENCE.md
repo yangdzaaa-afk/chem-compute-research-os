@@ -1,5 +1,13 @@
 # Test Evidence
 
+## TEST-1079 / TASK-0212 / 2026-11-03
+
+- 本轮使用 `uv run` 临时环境补齐测试所需的 `boto3`、`botocore`、`grpcio`、`qdrant-client`、`pillow`、`ase`、`numpy`、`scipy` 和 `spglib`，通过 `tools/run_focused_tests.py` 运行；未同步安装运行时，未在仓库内写入真实执行证据。
+- 新增本地来源 helper 专项：`test_vasp_submission_materialized_source.py` **12 passed in 72.54s**。验证固定数据库只读打开、四份最新物化/归档记录、共同目录与文件身份、预算、来源/收集摘要和后续漂移拒绝；无 CAS、对象写入、远端命令或当前票据发行。
+- 本地解析 schema/拒绝边界：`test_vasp_submission_local_parse.py -k 'not original_local_materializations_parse_replay_and_fail_closed_without_any_write'` **23 passed in 0.93s**；真实四文件物化到实际 VASP parser 的 assist/reproducible、统一 `chem_compute_real_run_parse` 路由、独立源码进程重放和 parser exception 清理 **1 passed in 198.56s**。外部证据另见 `/Users/yangz/Python/validation/vasp-submission-local-parse-20261103/schema-final.xml`、`positive11.xml` 和 `helper-final.xml`。
+- 默认远端解析回归 `test_vasp_submission_output_parse.py` **37 passed in 221.53s**；本地 `parse_source=materialized` 是显式选择，未改变旧远端默认行为。触及文件的 `ruff format --check`、`ruff check` 和 `git diff --check` 通过。
+- 保持候选工程验证边界：没有真实 SSH/调度/VASP 计算、共享服务、安装同步、科学资格或生产晋升；签名配置和传输由测试隔离替身提供，真实后端仍需单独验收。
+
 ## TEST-1078 / TASK-0212 / 2026-11-03
 
 - 当前源码、受管 Python `/Users/yangz/Python/environments/main-py312/bin/python`；主代理最终运维包和相邻回归经 `tools/run_focused_tests.py --no-install --pytest-target /Users/yangz/Python/validation/vasp-submission-materialization-20261103/pytest-target`，使用外部 `--basetemp`/`--junitxml`、`PYTHONDONTWRITEBYTECODE=1` 和 `-p no:cacheprovider`。普通入口合成提交、SQLite、真实归档/文件、脚本、XML及主代理编译缓存也放该仓库外目录。

@@ -1,5 +1,11 @@
 # Capability Registry
 
+## 原提交本地物化可进入普通 VASP 解析 / TASK-0212
+
+- 候选工程边界新增显式 `parse_source=materialized`：从原固定数据库最新四份完成物化及归档记录恢复字节，绑定原始 artifact receipt、共享目录和设备/inode 身份，调用现有实际 VASP 目录 parser；普通远端解析仍是默认来源。
+- `materialized_source_sha256` 同时绑定四份物化记录摘要、归档记录/检查点、来源/收集摘要和目录身份；解析前后均只读重验历史与文件，调用方不能以路径、旧 receipt 或旧 checkpoint 替换最新事实。日常 assist/reproducible 不增加研究准入，controlled 入口拒绝该来源。
+- 成熟度保持 `candidate` / `engineering_validation_only`，验证见 TEST-1079。没有真实 SSH/调度/VASP 计算、共享状态/对象写入、科学资格或生产晋升；当前签名来源/运行配置、未知占用对账、长期离线恢复和共享生产权威仍开放。
+
 ## 原服务归档可安全物化为本地原文件 / TASK-0212
 
 - 新的普通入口从原固定库最新已确认归档恢复单份文件，以独立当前本地物化权限发布到明确既有证据目录；保持原产物/运行/角色及字节身份。同目录可顺序接收多个原文件，没有组事务或新增普通目录解析入口。

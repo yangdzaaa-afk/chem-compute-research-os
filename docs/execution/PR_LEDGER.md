@@ -1,5 +1,11 @@
 # PR Ledger
 
+## INIT-0562 / TASK-0212 / 2026-11-03
+
+| change | evidence | reuse / compatibility | boundary |
+|---|---|---|---|
+| 为普通 VASP 解析新增显式 `materialized` 来源：从最新归档/物化记录读取四份原文件，绑定原始 receipt 与目录身份，调用现有实际 parser，并在解析前后拒绝历史或文件漂移 | TEST-1079；helper 12 项、本地 schema 23 项、真实四文件集成与统一路由 1 项、默认远端解析 37 项；触及文件 Ruff/format/diff 检查通过 | OSS-1079；复用现有只读状态、归档/物化 reader、`PinnedOutputDirectory`、受限快照和 VASP parser；无新依赖、legacy、科学默认或旧远端默认变化 | 仍为 candidate 工程验证；无真实 SSH/调度/VASP、共享服务写入、科学资格、claim release 或能力晋升；当前签名来源/运行配置仍须有效 |
+
 ## INIT-0561 / TASK-0212 / 2026-11-03
 
 | change | evidence | reuse / compatibility | boundary |
