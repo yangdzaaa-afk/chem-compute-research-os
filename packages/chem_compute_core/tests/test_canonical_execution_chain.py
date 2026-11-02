@@ -8,6 +8,7 @@ from chem_compute_core.contracts import (
     ExecutionPackage,
     GateStatus,
     MaterializedInputBundle,
+    ParsedResult,
     RunHandle,
     RunnerQueueState,
     RunnerQueueStatus,
@@ -24,6 +25,7 @@ from chem_compute_core import (
     DomainRef,
     ParserReceipt,
     QualificationResult,
+    bind_parser_execution_chain,
 )
 
 
@@ -260,6 +262,252 @@ def test_canonical_execution_chain_binds_typed_receipts_and_qualification() -> N
     assert chain.parser_receipt_ref == parser_receipt.ref()
     assert chain.qualification_result_ref == qualification.ref()
     assert qualification.scientific_claims_permitted is False
+
+
+@pytest.mark.parametrize("task_ref_type", ["calculation_task", "task", "domain_task_plan"])
+def test_canonical_execution_context_and_chain_preserve_parser_task_refs(task_ref_type) -> None:
+    run_ref = _ref("run-1", "run")
+    context = CanonicalExecutionContext.issue(
+        research_decision_package_ref=_ref("rdp-1", "research_decision_package"),
+        task_graph_ref=_ref("graph-1", "task_graph"),
+        task_ref=_ref("task-plan-1", task_ref_type),
+        submission_request_ref=_ref("submit-1", "submission_request"),
+        run_ref=run_ref,
+    )
+
+    chain = context.bind_run(run_ref)
+
+    assert chain.task_ref == context.task_ref
+    assert chain.run_ref == context.run_ref
+    template = _parser_receipt()
+    result = ParsedResult(task_id="task-plan-1", parser_id="fixture-parser", data={})
+    receipt_arguments = {
+        "engine": template.engine,
+        "canonical_execution_context": context,
+        "artifact_refs": template.artifact_refs,
+        "evidence_ref": template.evidence_ref,
+        "gate_ref": template.gate_ref,
+        "provenance_ref": template.provenance_ref,
+        "evidence_level": template.evidence_level,
+        "claim_eligibility_ceiling": template.claim_eligibility_ceiling,
+        "status": template.status,
+        "limitations": template.limitations,
+    }
+    receipt = ParserReceipt.from_parsed_result(parsed_result=result, **receipt_arguments)
+    qualification = _qualification_result(receipt)
+    bound = bind_parser_execution_chain(
+        task_id=result.task_id,
+        parser_receipt=receipt,
+        qualification_result=qualification,
+        canonical_execution_context=context,
+    )
+    assert receipt.task_ref == qualification.task_ref == context.task_ref
+    assert bound == chain.bind_parser_receipt(receipt).bind_qualification_result(qualification)
+    assert ParserReceipt.model_validate_json(receipt.model_dump_json()) == receipt
+    assert QualificationResult.model_validate_json(qualification.model_dump_json()) == qualification
+    with pytest.raises(ValueError, match="task must match canonical execution context"):
+        ParserReceipt.from_parsed_result(
+            parsed_result=result.model_copy(update={"task_id": "other-task"}),
+            **receipt_arguments,
+        )
+
+
+def _qualification_result(parser_receipt: ParserReceipt) -> QualificationResult:
+    return QualificationResult.issue(
+        parser_receipt=parser_receipt,
+        qualification_gate_refs=[_ref("qualification-gate-1", "gate_result")],
+        evidence_ref=_ref("evidence-1", "evidence_record"),
+        evidence_level=EvidenceLevel.PARSER_REPLAY,
+        claim_eligibility_ceiling=ClaimEligibility.ENGINEERING_VALIDATION,
+        status=GateStatus.BLOCKED,
+        limitations=["authorized real compute required"],
+    )
+
+
+def test_bind_parser_execution_chain_appends_both_stages_to_run_handle() -> None:
+    parser_receipt = _parser_receipt()
+    qualification = _qualification_result(parser_receipt)
+    handle = RunHandle(
+        run_id="run-1",
+        task_id="task-1",
+        runner_profile_id="local.fake",
+        canonical_execution_context=parser_receipt.canonical_execution_context,
+        canonical_execution_chain=_chain(),
+    )
+
+    chain = bind_parser_execution_chain(
+        task_id="task-1",
+        parser_receipt=parser_receipt,
+        qualification_result=qualification,
+        run_handle=handle,
+    )
+
+    assert chain is not None
+    assert chain.parser_receipt_ref == parser_receipt.ref()
+    assert chain.qualification_result_ref == qualification.ref()
+
+
+def test_bind_parser_execution_chain_accepts_context_without_run_handle() -> None:
+    parser_receipt = _parser_receipt()
+
+    parser_only = bind_parser_execution_chain(
+        task_id="task-1",
+        parser_receipt=parser_receipt,
+        canonical_execution_context=parser_receipt.canonical_execution_context,
+    )
+    assert parser_only is not None
+    assert parser_only.parser_receipt_ref == parser_receipt.ref()
+    assert parser_only.qualification_result_ref is None
+
+    chain = bind_parser_execution_chain(
+        task_id="task-1",
+        parser_receipt=parser_receipt,
+        qualification_result=_qualification_result(parser_receipt),
+        canonical_execution_context=parser_receipt.canonical_execution_context,
+    )
+
+    assert chain is not None
+    assert chain.parser_receipt_ref == parser_receipt.ref()
+    assert chain.qualification_result_ref is not None
+
+
+def test_bind_parser_execution_chain_preserves_context_free_fixture_replay() -> None:
+    parser_receipt = ParserReceipt.issue(
+        engine=EngineFamily.VASP,
+        task_ref=_ref("task-1", "calculation_task"),
+        parsed_result_ref=_ref("parsed-1", "parsed_result"),
+        artifact_refs=[_ref("artifact-1", "artifact")],
+        evidence_ref=_ref("evidence-1", "evidence_record"),
+        gate_ref=_ref("gate-1", "gate_result"),
+        provenance_ref=_ref("provenance-1", "provenance_event"),
+        evidence_level=EvidenceLevel.PARSER_REPLAY,
+        claim_eligibility_ceiling=ClaimEligibility.ENGINEERING_VALIDATION,
+        status=GateStatus.PASS,
+        limitations=["fixture replay only"],
+    )
+    qualification = _qualification_result(parser_receipt)
+
+    assert (
+        bind_parser_execution_chain(
+            task_id="task-1",
+            parser_receipt=parser_receipt,
+            qualification_result=qualification,
+        )
+        is None
+    )
+
+
+def test_bind_parser_execution_chain_retains_base_chain_without_parser_receipt() -> None:
+    handle = RunHandle(
+        run_id="run-1",
+        task_id="task-1",
+        runner_profile_id="local.fake",
+        canonical_execution_chain=_chain(),
+    )
+
+    chain = bind_parser_execution_chain(task_id="task-1", parser_receipt=None, run_handle=handle)
+
+    assert chain == _chain()
+    assert chain.parser_receipt_ref is None
+    assert chain.qualification_result_ref is None
+    with pytest.raises(ValueError, match="requires a parser receipt"):
+        bind_parser_execution_chain(
+            task_id="task-1",
+            parser_receipt=None,
+            qualification_result=_qualification_result(_parser_receipt()),
+            run_handle=handle,
+        )
+
+
+def test_bind_parser_execution_chain_rejects_task_or_context_drift() -> None:
+    parser_receipt = _parser_receipt()
+    wrong_task = ParserReceipt.issue(
+        engine=EngineFamily.VASP,
+        task_ref=_ref("task-other", "calculation_task"),
+        canonical_execution_context=CanonicalExecutionContext.issue(
+            research_decision_package_ref=_ref("rdp-1", "research_decision_package"),
+            task_graph_ref=_ref("graph-1", "task_graph"),
+            task_ref=_ref("task-other", "calculation_task"),
+            submission_request_ref=_ref("submit-1", "submission_request"),
+            run_ref=_ref("run-1", "run"),
+        ),
+        parsed_result_ref=_ref("parsed-other", "parsed_result"),
+        artifact_refs=[_ref("artifact-1", "artifact")],
+        evidence_ref=_ref("evidence-1", "evidence_record"),
+        gate_ref=_ref("gate-1", "gate_result"),
+        provenance_ref=_ref("provenance-1", "provenance_event"),
+        evidence_level=EvidenceLevel.PARSER_REPLAY,
+        claim_eligibility_ceiling=ClaimEligibility.ENGINEERING_VALIDATION,
+        status=GateStatus.PASS,
+        limitations=["fixture replay only"],
+    )
+    drifted_context = parser_receipt.canonical_execution_context.model_copy(
+        update={"task_graph_ref": _ref("graph-other", "task_graph")}
+    )
+
+    with pytest.raises(ValueError, match="mismatch"):
+        bind_parser_execution_chain(task_id="task-1", parser_receipt=wrong_task)
+    with pytest.raises(ValueError, match="does not match"):
+        bind_parser_execution_chain(
+            task_id="task-1",
+            parser_receipt=parser_receipt,
+            canonical_execution_context=drifted_context,
+        )
+
+
+def test_bind_parser_execution_chain_is_idempotent_and_rejects_stage_rebinding() -> None:
+    parser_receipt = _parser_receipt()
+    qualification = _qualification_result(parser_receipt)
+    qualified_chain = (
+        _chain().bind_parser_receipt(parser_receipt).bind_qualification_result(qualification)
+    )
+    handle = RunHandle(
+        run_id="run-1",
+        task_id="task-1",
+        runner_profile_id="local.fake",
+        canonical_execution_context=parser_receipt.canonical_execution_context,
+        canonical_execution_chain=qualified_chain,
+    )
+
+    assert (
+        bind_parser_execution_chain(
+            task_id="task-1",
+            parser_receipt=parser_receipt,
+            qualification_result=qualification,
+            run_handle=handle,
+        )
+        == qualified_chain
+    )
+
+    other_receipt = ParserReceipt.issue(
+        engine=EngineFamily.VASP,
+        task_ref=parser_receipt.task_ref,
+        canonical_execution_context=parser_receipt.canonical_execution_context,
+        parsed_result_ref=_ref("parsed-other", "parsed_result"),
+        artifact_refs=list(parser_receipt.artifact_refs),
+        evidence_ref=parser_receipt.evidence_ref,
+        gate_ref=parser_receipt.gate_ref,
+        provenance_ref=parser_receipt.provenance_ref,
+        evidence_level=parser_receipt.evidence_level,
+        claim_eligibility_ceiling=parser_receipt.claim_eligibility_ceiling,
+        status=parser_receipt.status,
+        limitations=list(parser_receipt.limitations),
+    )
+    with pytest.raises(ValueError, match="already bound"):
+        bind_parser_execution_chain(
+            task_id="task-1", parser_receipt=other_receipt, run_handle=handle
+        )
+
+    other_qualification = qualification.model_copy(
+        update={"result_id": "qualification-result.other"}
+    )
+    with pytest.raises(ValueError, match="already bound"):
+        bind_parser_execution_chain(
+            task_id="task-1",
+            parser_receipt=parser_receipt,
+            qualification_result=other_qualification,
+            run_handle=handle,
+        )
 
 
 def test_qualification_result_rejects_ceiling_above_parser_receipt() -> None:

@@ -534,12 +534,12 @@ def test_vasp_parse_analyze_and_recovery_stay_fixture_bound() -> None:
     assert parsed_package.parser_quality_gate.status == GateStatus.PASS
     assert parsed_package.evidence_record.level == "parser_replay"
     assert parsed_package.claim_eligibility_ceiling == "engineering_validation"
+    assert parsed_package.canonical_execution_chain is None
     assert parsed_package.rejected_scientific_claims == [
         "adsorption_energy",
         "relaxed_structure_final",
         "published_scientific_conclusion",
     ]
-
     assert analysis.summary["claim_eligibility_ceiling"] == "engineering_validation"
     assert analysis.gate_results[0].status == GateStatus.BLOCKED
     assert "authorized_real_compute_required" in analysis.gate_results[0].blockers
@@ -550,6 +550,54 @@ def test_vasp_parse_analyze_and_recovery_stay_fixture_bound() -> None:
     assert recovery.gate_result is not None
     assert recovery.gate_result.status == GateStatus.BLOCKED
     assert "review_method_profile_before_retry" in recovery.actions
+
+
+@pytest.mark.parametrize("task_ref_type", ["calculation_task", "task", "domain_task_plan"])
+def test_vasp_oszicar_parser_binds_the_returned_canonical_execution_chain(
+    task_ref_type: str,
+) -> None:
+    task_id = "task.vasp.domain-chain.run"
+    context = core.CanonicalExecutionContext.issue(
+        research_decision_package_ref=DomainRef(
+            ref_id="rdp.vasp.domain-chain.run", ref_type="research_decision_package"
+        ),
+        task_graph_ref=DomainRef(ref_id="graph.vasp.domain-chain.run", ref_type="task_graph"),
+        task_ref=DomainRef(ref_id=task_id, ref_type=task_ref_type),
+        submission_request_ref=DomainRef(
+            ref_id="submit.vasp.domain-chain.run", ref_type="submission_request"
+        ),
+        run_ref=DomainRef(ref_id="run.vasp.domain-chain.run", ref_type="run"),
+    )
+    artifact = ArtifactReceipt(
+        artifact_id="artifact.fixture.oszicar.domain-chain.run",
+        uri=f"fixture://{OSZICAR_FIXTURE_PATH.name}",
+        sha256="c" * 64,
+        byte_size=OSZICAR_FIXTURE_PATH.stat().st_size,
+        media_type="text/plain",
+        role=ArtifactRole.RAW_OUTPUT,
+        producing_run_id="run.vasp.domain-chain.run",
+    )
+
+    package = vasp.parse_vasp_oszicar_fixture(
+        task_id=task_id,
+        artifact=artifact,
+        text=OSZICAR_FIXTURE_PATH.read_text(encoding="utf-8"),
+        run_handle=core.RunHandle(
+            run_id="run.vasp.domain-chain.run",
+            task_id=task_id,
+            runner_profile_id="local.fake",
+            canonical_execution_chain=context.bind_run(context.run_ref),
+        ),
+    )
+
+    assert package.parser_receipt.task_ref == context.task_ref
+    assert package.qualification_result.task_ref == context.task_ref
+    assert package.canonical_execution_chain is not None
+    assert package.canonical_execution_chain.parser_receipt_ref == package.parser_receipt.ref()
+    assert (
+        package.canonical_execution_chain.qualification_result_ref
+        == package.qualification_result.ref()
+    )
 
 
 def test_vasp_runner_submit_preflight_blocks_incomplete_final_inputs(tmp_path) -> None:

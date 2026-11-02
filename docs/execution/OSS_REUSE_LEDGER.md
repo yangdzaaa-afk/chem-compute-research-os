@@ -1,5 +1,13 @@
 # OSS Reuse Ledger
 
+## OSS-1071 / TASK-0212 / 2026-11-03
+
+- 需求：将已生成的解析/资格回执绑定到既有规范执行身份，并让 MCP 负载进入持久记录前执行模型与跨阶段一致性校验。
+- 检索与官方依据：本检查点前序通过 Firecrawl 检索 Pydantic `BaseModel model_validate`，读取官方模型验证 API：`https://pydantic.dev/docs/validation/latest/api/pydantic/base_model/`。`model_validate()` 复用当前 Pydantic 2 验证入口；跨来源相等与阶段顺序由当前项目合同约束。
+- 选择：复用现有 `CanonicalExecutionContext`、`CanonicalExecutionChain`、`ParserReceipt`、`QualificationResult`、`ExecutionAttemptRecord`、`PersistentTaskAuthority` 与 SQLite CAS 存储。引擎只负责其解析包；核心负责共同身份，ops 负责耐久性，MCP 只适配负载。
+- 其他候选：JSON Schema 能检查字段形状，不能代替持久阶段与前序引用相等约束；AiiDA/MLflow/DVC 会引入重复的溯源或实验存储体系。现有 Pydantic（MIT）与项目合同足以实现该窄边界；不新增依赖、锁文件、vendor、外部代码复制或 legacy 复用。
+- 验证与上限：TEST-1071。只验证本地解析包与持久适配，产品解析处理器接线、共享生产权威、科学后端与能力晋升仍未完成。
+
 ## OSS-1069 / TASK-0212 / 2026-11-03
 
 - 功能：批准 ML 编译输入的单文件本地物化、授权复核及精确回读。

@@ -2,6 +2,11 @@ from hashlib import sha256
 from pathlib import Path
 
 import pytest
+from chem_compute_core.contracts import (
+    CanonicalExecutionContext,
+    DomainRef,
+    RunHandle,
+)
 
 from chem_compute_vasp import (
     VaspRealAdsorptionAnalysisRequest,
@@ -17,9 +22,7 @@ def _write_run(root: Path, label: str, energy: float, *, converged: bool = True)
     run_dir = root / label
     run_dir.mkdir()
     outcar = (FIXTURE_DIRECTORY / "outcar_minimal_converged.txt").read_text(encoding="utf-8")
-    vasprun = (FIXTURE_DIRECTORY / "vasprun_minimal_converged.xml").read_text(
-        encoding="utf-8"
-    )
+    vasprun = (FIXTURE_DIRECTORY / "vasprun_minimal_converged.xml").read_text(encoding="utf-8")
     poscar = (FIXTURE_DIRECTORY / "contcar_minimal_converged.txt").read_bytes()
     contcar = (FIXTURE_DIRECTORY / "contcar_minimal_converged.txt").read_bytes()
     outcar = outcar.replace("-12.34560000", f"{energy:.8f}")
@@ -94,7 +97,9 @@ def test_real_output_parser_blocks_missing_required_file(tmp_path: Path) -> None
             task_id="task.vasp.real.missing",
             run_label="clean_slab",
             output_directory=package.output_directory,
-            expected_contcar_sha256=package.parsed_result.data["structure_hashes"]["contcar_sha256"],
+            expected_contcar_sha256=package.parsed_result.data["structure_hashes"][
+                "contcar_sha256"
+            ],
             expected_poscar_sha256=package.parsed_result.data["structure_hashes"]["poscar_sha256"],
             expected_atom_count=3,
             execution_evidence_ref="execution.missing",
@@ -121,6 +126,82 @@ def test_real_output_parser_blocks_structure_hash_mismatch(tmp_path: Path) -> No
 
     assert package.parser_quality_gate.status.value == "blocked"
     assert "contcar_hash_mismatch" in package.parser_quality_gate.blockers
+
+
+@pytest.mark.parametrize("task_ref_type", ["calculation_task", "task", "domain_task_plan"])
+def test_real_output_parser_returns_parser_only_canonical_execution_chain(
+    tmp_path: Path, task_ref_type: str
+) -> None:
+    run_dir = _write_run(tmp_path, "chain", -10.0)
+    task_id = "task.vasp.real.chain"
+    context = CanonicalExecutionContext.issue(
+        research_decision_package_ref=DomainRef(
+            ref_id="rdp.vasp.real.chain", ref_type="research_decision_package"
+        ),
+        task_graph_ref=DomainRef(ref_id="graph.vasp.real.chain", ref_type="task_graph"),
+        task_ref=DomainRef(ref_id=task_id, ref_type=task_ref_type),
+        submission_request_ref=DomainRef(
+            ref_id="submit.vasp.real.chain", ref_type="submission_request"
+        ),
+        run_ref=DomainRef(ref_id="run.vasp.real.chain", ref_type="run"),
+    )
+    package = parse_vasp_real_output_directory(
+        VaspRealOutputDirectoryRequest(
+            task_id=task_id,
+            run_label="chain",
+            output_directory=str(run_dir),
+            expected_contcar_sha256=sha256((run_dir / "CONTCAR").read_bytes()).hexdigest(),
+            expected_poscar_sha256=sha256((run_dir / "POSCAR").read_bytes()).hexdigest(),
+            expected_atom_count=3,
+            execution_evidence_ref="execution.vasp.real.chain",
+        ),
+        run_handle=RunHandle(
+            run_id="run.vasp.real.chain",
+            task_id=task_id,
+            runner_profile_id="local.fake",
+            canonical_execution_chain=context.bind_run(context.run_ref),
+        ),
+    )
+
+    assert package.parser_receipt is not None
+    assert package.parser_receipt.task_ref == context.task_ref
+    assert package.canonical_execution_chain is not None
+    assert package.canonical_execution_chain.parser_receipt_ref == package.parser_receipt.ref()
+    assert package.canonical_execution_chain.qualification_result_ref is None
+
+
+def test_real_output_parser_preserves_base_chain_when_parser_receipt_is_missing(
+    tmp_path: Path,
+) -> None:
+    task_id = "task.vasp.real.no-output"
+    context = CanonicalExecutionContext.issue(
+        research_decision_package_ref=DomainRef(
+            ref_id="rdp.vasp.real.no-output", ref_type="research_decision_package"
+        ),
+        task_graph_ref=DomainRef(ref_id="graph.vasp.real.no-output", ref_type="task_graph"),
+        task_ref=DomainRef(ref_id=task_id, ref_type="calculation_task"),
+        submission_request_ref=DomainRef(
+            ref_id="submit.vasp.real.no-output", ref_type="submission_request"
+        ),
+        run_ref=DomainRef(ref_id="run.vasp.real.no-output", ref_type="run"),
+    )
+    base_chain = context.bind_run(context.run_ref)
+    package = parse_vasp_real_output_directory(
+        VaspRealOutputDirectoryRequest(
+            task_id=task_id,
+            run_label="missing",
+            output_directory=str(tmp_path / "missing"),
+        ),
+        run_handle=RunHandle(
+            run_id="run.vasp.real.no-output",
+            task_id=task_id,
+            runner_profile_id="local.fake",
+            canonical_execution_chain=base_chain,
+        ),
+    )
+
+    assert package.parser_receipt is None
+    assert package.canonical_execution_chain == base_chain
 
 
 def test_real_output_analysis_blocks_unconverged_run(tmp_path: Path) -> None:

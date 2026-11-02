@@ -678,6 +678,7 @@ def test_md_trajectory_analysis_and_recovery_stay_fixture_bound() -> None:
         "diffusion_coefficient_candidate_cm2_s"
     ] == ["artifact.fixture.md.metrics.diffusion"]
     assert indexed.parser_receipt.task_ref.ref_id == indexed.parsed_result.task_id
+    assert indexed.canonical_execution_chain is None
     assert indexed.parser_receipt.parsed_result_ref.ref_type == "parsed_result"
     assert indexed.parser_receipt.claim_eligibility_ceiling.value == "engineering_validation"
     assert indexed.evidence_record.level == "parser_replay"
@@ -725,7 +726,12 @@ def test_md_trajectory_analysis_and_recovery_stay_fixture_bound() -> None:
     assert "increase_sampling_or_replicates_after_authorization" in recovery.actions
 
 
-def test_md_parser_qualification_preserves_canonical_execution_context() -> None:
+@pytest.mark.parametrize("identity_source", ["run_handle", "context"])
+@pytest.mark.parametrize("task_ref_type", ["calculation_task", "task", "domain_task_plan"])
+def test_md_parser_qualification_preserves_canonical_execution_context(
+    identity_source: str,
+    task_ref_type: str,
+) -> None:
     from chem_compute_core.contracts import CanonicalExecutionContext
 
     task_id = "task.md.diffusion.canonical-chain"
@@ -734,7 +740,7 @@ def test_md_parser_qualification_preserves_canonical_execution_context() -> None
             ref_id="rdp.md.diffusion.fixture", ref_type="research_decision_package"
         ),
         task_graph_ref=DomainRef(ref_id="graph.md.diffusion.fixture", ref_type="task_graph"),
-        task_ref=DomainRef(ref_id=task_id, ref_type="calculation_task"),
+        task_ref=DomainRef(ref_id=task_id, ref_type=task_ref_type),
         submission_request_ref=DomainRef(
             ref_id="submit.md.diffusion.fixture", ref_type="submission_request"
         ),
@@ -750,27 +756,34 @@ def test_md_parser_qualification_preserves_canonical_execution_context() -> None
         producing_run_id="run.md.diffusion.fixture",
     )
 
+    identity = (
+        {
+            "run_handle": RunHandle(
+                run_id="run.md.diffusion.fixture",
+                task_id=task_id,
+                runner_profile_id="local.fake",
+                canonical_execution_chain=context.bind_run(context.run_ref),
+            )
+        }
+        if identity_source == "run_handle"
+        else {"canonical_execution_context": context}
+    )
     indexed = md.index_md_trajectory_fixture(
         task_id=task_id,
         artifact=artifact,
         metrics_payload=_metrics_fixture_payload(),
-        run_handle=RunHandle(
-            run_id="run.md.diffusion.fixture",
-            task_id=task_id,
-            runner_profile_id="local.fake",
-            canonical_execution_chain=context.bind_run(context.run_ref),
-        ),
+        **identity,
     )
-    chain = context.bind_run(context.run_ref)
-    bound = chain.bind_parser_receipt(indexed.parser_receipt).bind_qualification_result(
-        indexed.qualification_result
-    )
-
     assert indexed.parser_receipt.canonical_execution_context == context
     assert indexed.qualification_result.canonical_execution_context == context
     assert indexed.parser_receipt.task_ref == context.task_ref
-    assert bound.parser_receipt_ref == indexed.parser_receipt.ref()
-    assert bound.qualification_result_ref == indexed.qualification_result.ref()
+    assert indexed.qualification_result.task_ref == context.task_ref
+    assert indexed.canonical_execution_chain is not None
+    assert indexed.canonical_execution_chain.parser_receipt_ref == indexed.parser_receipt.ref()
+    assert (
+        indexed.canonical_execution_chain.qualification_result_ref
+        == indexed.qualification_result.ref()
+    )
     assert indexed.qualification_result.scientific_claims_permitted is False
 
 

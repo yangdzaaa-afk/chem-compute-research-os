@@ -78,6 +78,7 @@ def test_vasp_output_fixture_parser_binds_energy_force_convergence_and_evidence(
     assert package.parser_receipt.task_ref.ref_id == package.parsed_result.task_id
     assert package.parser_receipt.parsed_result_ref.ref_type == "parsed_result"
     assert package.parser_receipt.evidence_level.value == "parser_replay"
+    assert package.canonical_execution_chain is None
     assert "scientific_conclusion" not in package.model_dump(mode="json")
 
 
@@ -157,6 +158,11 @@ def test_vasp_output_fixture_parser_inherits_run_handle_context() -> None:
 
     assert package.parser_receipt.canonical_execution_context == context
     assert package.qualification_result.canonical_execution_context == context
+    assert package.canonical_execution_chain.parser_receipt_ref == package.parser_receipt.ref()
+    assert (
+        package.canonical_execution_chain.qualification_result_ref
+        == package.qualification_result.ref()
+    )
 
 
 def test_vasp_fixture_analysis_retains_qualification_boundary_for_adsorption_energy() -> None:
@@ -195,25 +201,26 @@ def test_vasp_fixture_analysis_retains_qualification_boundary_for_adsorption_ene
     assert "authorized_real_compute_required" in analysis.gate_results[0].blockers
 
 
-def test_vasp_parser_qualification_binds_canonical_execution_chain() -> None:
+@pytest.mark.parametrize("task_ref_type", ["calculation_task", "task", "domain_task_plan"])
+def test_vasp_parser_qualification_binds_canonical_execution_chain(task_ref_type: str) -> None:
     context = CanonicalExecutionContext.issue(
         research_decision_package_ref=DomainRef(
             ref_id="rdp.vasp.fixture", ref_type="research_decision_package"
         ),
         task_graph_ref=DomainRef(ref_id="graph.vasp.fixture", ref_type="task_graph"),
-        task_ref=DomainRef(ref_id="task.vasp.output-fixture", ref_type="calculation_task"),
+        task_ref=DomainRef(ref_id="task.vasp.output-fixture", ref_type=task_ref_type),
         submission_request_ref=DomainRef(
             ref_id="submit.vasp.fixture", ref_type="submission_request"
         ),
         run_ref=DomainRef(ref_id="run.vasp.fixture", ref_type="run"),
     )
     package = parse_vasp_output_fixture_bundle(_request(), canonical_execution_context=context)
-    qualification = package.qualification_result
-    chain = context.bind_run(context.run_ref)
-    bound = chain.bind_parser_receipt(package.parser_receipt).bind_qualification_result(
-        qualification
+    assert package.parser_receipt.task_ref == context.task_ref
+    assert package.qualification_result.task_ref == context.task_ref
+    assert package.canonical_execution_chain is not None
+    assert package.canonical_execution_chain.parser_receipt_ref == package.parser_receipt.ref()
+    assert (
+        package.canonical_execution_chain.qualification_result_ref
+        == package.qualification_result.ref()
     )
-
-    assert bound.parser_receipt_ref == package.parser_receipt.ref()
-    assert bound.qualification_result_ref == qualification.ref()
-    assert qualification.scientific_claims_permitted is False
+    assert package.qualification_result.scientific_claims_permitted is False

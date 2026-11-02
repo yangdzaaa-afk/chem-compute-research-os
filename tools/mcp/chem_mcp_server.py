@@ -26,7 +26,7 @@ from typing import Any
 import anyio
 import jsonschema
 import yaml
-from chem_compute_core.contracts import DomainRef
+from chem_compute_core.contracts import CanonicalExecutionChain, DomainRef
 from chem_compute_core.execution_lifecycle import (
     ExecutionActionKind,
     ExecutionAttemptRecord,
@@ -941,6 +941,40 @@ def _lifecycle_payload_refs(
     return ()
 
 
+def _lifecycle_payload_execution_chain(payload: object) -> CanonicalExecutionChain | None:
+    chain = None
+    for source in _lifecycle_payload_sources(payload):
+        value = source.get("canonical_execution_chain")
+        if value is not None:
+            supplied = CanonicalExecutionChain.model_validate(value)
+            if chain is not None and supplied != chain:
+                raise ValueError("execution lifecycle payload canonical chains do not match")
+            chain = supplied
+    return chain
+
+
+def _lifecycle_bound_stage_ref(
+    *,
+    field_name: str,
+    default_type: str,
+    current_ref: DomainRef | None,
+    binding: JsonDict,
+    payload: object,
+) -> DomainRef | None:
+    ref = current_ref
+    for source in (binding, *_lifecycle_payload_sources(payload)):
+        value = source.get(field_name)
+        if value is None:
+            continue
+        supplied = _lifecycle_ref(value, default_type=default_type)
+        if supplied is None:
+            raise ValueError(f"execution lifecycle {field_name} is invalid")
+        if ref is not None and supplied != ref:
+            raise ValueError(f"execution lifecycle {field_name} does not match prior reference")
+        ref = supplied
+    return ref
+
+
 def _lifecycle_error_outcome(
     *,
     requested_tool: str,
@@ -1238,18 +1272,54 @@ def _record_execution_lifecycle(
         artifact_refs = _lifecycle_payload_refs(
             payload, ("artifact_refs", "artifact_ids"), default_type="artifact"
         )
-    parser_ref = current.parser_receipt_ref or _lifecycle_ref(
-        binding.get("parser_receipt_ref"), default_type="parser_receipt"
+    parser_ref = _lifecycle_bound_stage_ref(
+        field_name="parser_receipt_ref",
+        default_type="parser_receipt",
+        current_ref=current.parser_receipt_ref,
+        binding=binding,
+        payload=payload,
     )
-    parser_ref = parser_ref or _lifecycle_payload_ref(
-        payload, ("parser_receipt_ref",), default_type="parser_receipt"
+    qualification_ref = _lifecycle_bound_stage_ref(
+        field_name="qualification_result_ref",
+        default_type="qualification_result",
+        current_ref=current.qualification_result_ref,
+        binding=binding,
+        payload=payload,
     )
-    qualification_ref = current.qualification_result_ref or _lifecycle_ref(
-        binding.get("qualification_result_ref"), default_type="qualification_result"
-    )
-    qualification_ref = qualification_ref or _lifecycle_payload_ref(
-        payload, ("qualification_result_ref",), default_type="qualification_result"
-    )
+    supplied_chain = _lifecycle_payload_execution_chain(payload)
+    current_chain = current.canonical_execution_chain
+    if supplied_chain is not None:
+        if parser_ref is not None and supplied_chain.parser_receipt_ref != parser_ref:
+            raise ValueError("execution lifecycle parser ref does not match canonical chain")
+        if (
+            qualification_ref is not None
+            and supplied_chain.qualification_result_ref != qualification_ref
+        ):
+            raise ValueError("execution lifecycle qualification ref does not match canonical chain")
+        if current_chain is not None:
+            try:
+                expected_chain = current_chain.with_stage(
+                    parser_receipt_ref=supplied_chain.parser_receipt_ref,
+                    qualification_result_ref=supplied_chain.qualification_result_ref,
+                )
+            except ValueError as exc:
+                raise ValueError(
+                    "execution lifecycle canonical chain stage does not match prior record"
+                ) from exc
+            if supplied_chain != expected_chain:
+                raise ValueError(
+                    "execution lifecycle canonical execution identity does not match prior record"
+                )
+        canonical_chain = supplied_chain
+        parser_ref = parser_ref or canonical_chain.parser_receipt_ref
+        qualification_ref = qualification_ref or canonical_chain.qualification_result_ref
+    elif current_chain is not None:
+        canonical_chain = current_chain.with_stage(
+            parser_receipt_ref=parser_ref,
+            qualification_result_ref=qualification_ref,
+        )
+    else:
+        canonical_chain = None
     if (
         target_stage
         in {
@@ -1292,6 +1362,7 @@ def _record_execution_lifecycle(
         "artifact_refs": artifact_refs,
         "parser_receipt_ref": parser_ref,
         "qualification_result_ref": qualification_ref,
+        "canonical_execution_chain": canonical_chain,
         "failure_ref": failure_ref,
         "failure_reason": failure_text,
     }

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from chem_compute_core.contracts import (
     ArtifactReceipt,
+    CanonicalExecutionChain,
     CanonicalExecutionContext,
     ClaimEligibility,
     DomainRef,
@@ -17,6 +18,7 @@ from chem_compute_core.contracts import (
     QualificationResult,
     RunHandle,
     Severity,
+    bind_parser_execution_chain,
     resolve_parser_execution_context,
 )
 from pydantic import BaseModel, Field
@@ -31,6 +33,7 @@ class GaussianParsedOutputPackage(BaseModel):
     parsed_result: ParsedResult
     parser_receipt: ParserReceipt
     qualification_result: QualificationResult
+    canonical_execution_chain: CanonicalExecutionChain | None = None
     parser_quality_gate: GateResult
     provenance_event: ProvenanceEvent
     evidence_record: EvidenceRecord
@@ -135,10 +138,18 @@ def parse_gaussian_log_fixture(
         status=gate.status,
         limitations=[*evidence.limitations, "scientific qualification was not performed"],
     )
+    canonical_execution_chain = bind_parser_execution_chain(
+        task_id=task_id,
+        parser_receipt=parser_receipt,
+        qualification_result=qualification_result,
+        run_handle=run_handle,
+        canonical_execution_context=canonical_execution_context,
+    )
     return GaussianParsedOutputPackage(
         parsed_result=parsed_result,
         parser_receipt=parser_receipt,
         qualification_result=qualification_result,
+        canonical_execution_chain=canonical_execution_chain,
         parser_quality_gate=gate,
         provenance_event=provenance,
         evidence_record=evidence,

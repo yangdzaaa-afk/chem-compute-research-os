@@ -23,6 +23,7 @@ from typing import Any, Literal
 
 from chem_compute_core.contracts import (
     ArtifactReceipt,
+    CanonicalExecutionChain,
     CanonicalExecutionContext,
     ClaimEligibility,
     DomainRef,
@@ -40,6 +41,7 @@ from chem_compute_core.contracts import (
     QuantityKind,
     RunHandle,
     Severity,
+    bind_parser_execution_chain,
     resolve_parser_execution_context,
 )
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -458,6 +460,7 @@ class MlExternalEvaluationParsedPackage(BaseModel):
     evidence_record: EvidenceRecord
     parser_receipt: ParserReceipt
     qualification_result: QualificationResult
+    canonical_execution_chain: CanonicalExecutionChain | None = None
 
 
 def parse_external_evaluation_package(
@@ -583,6 +586,13 @@ def parse_external_evaluation_package(
         status=gate_status,
         limitations=[*evidence.limitations, "scientific qualification was not performed"],
     )
+    canonical_execution_chain = bind_parser_execution_chain(
+        task_id=task_id,
+        parser_receipt=parser_receipt,
+        qualification_result=qualification,
+        run_handle=run_handle,
+        canonical_execution_context=canonical_execution_context,
+    )
     return MlExternalEvaluationParsedPackage(
         parsed_result=parsed_result,
         parser_quality_gate=gate,
@@ -590,6 +600,7 @@ def parse_external_evaluation_package(
         evidence_record=evidence,
         parser_receipt=parser_receipt,
         qualification_result=qualification,
+        canonical_execution_chain=canonical_execution_chain,
     )
 
 

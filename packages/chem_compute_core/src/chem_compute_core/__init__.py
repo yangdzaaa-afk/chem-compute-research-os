@@ -112,6 +112,7 @@ from chem_compute_core.contracts import (
     StructureUnitConversion,
     TopologyDescriptor,
     TopologyReviewPacket,
+    bind_parser_execution_chain,
     resolve_parser_execution_context,
     scientific_decision_content_sha256,
 )
@@ -1065,6 +1066,7 @@ __all__ = [
     "apply_campaign_ledger_transition",
     "assemble_evidence_package",
     "audit_lifecycle_state_event_contracts",
+    "bind_parser_execution_chain",
     "build_approval_request",
     "build_artifact_receipt",
     "build_authorization_evidence_receipt",

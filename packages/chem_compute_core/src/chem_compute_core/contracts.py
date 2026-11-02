@@ -1532,7 +1532,7 @@ class CanonicalExecutionContext(BaseModel):
         expected_types = {
             "research_decision_package_ref": {"research_decision_package", "rdp"},
             "task_graph_ref": {"task_graph"},
-            "task_ref": {"calculation_task", "task"},
+            "task_ref": {"calculation_task", "task", "domain_task_plan"},
             "submission_request_ref": {"submission_request", "runner_submit_request"},
         }
         for field_name, allowed_types in expected_types.items():
@@ -1613,7 +1613,7 @@ class CanonicalExecutionChain(BaseModel):
         expected_types = {
             "research_decision_package_ref": {"research_decision_package", "rdp"},
             "task_graph_ref": {"task_graph"},
-            "task_ref": {"calculation_task", "task"},
+            "task_ref": {"calculation_task", "task", "domain_task_plan"},
             "submission_request_ref": {"submission_request", "runner_submit_request"},
             "run_ref": {"run", "run_handle"},
         }
@@ -1785,6 +1785,77 @@ def resolve_parser_execution_context(
     if resolved is not None and resolved != handle_context:
         raise ValueError("parser execution chain mismatch")
     return handle_context
+
+
+def bind_parser_execution_chain(
+    *,
+    task_id: str,
+    parser_receipt: ParserReceipt | None,
+    qualification_result: QualificationResult | None = None,
+    run_handle: RunHandle | None = None,
+    canonical_execution_context: CanonicalExecutionContext | None = None,
+) -> CanonicalExecutionChain | None:
+    """Append parser and optional qualification refs to the execution identity.
+
+    Fixture replay without a canonical context remains supported. When identity
+    is available, all stage refs are validated against the same task, run and
+    context before a new immutable chain is returned.
+    """
+    if not task_id.strip():
+        raise ValueError("parser execution chain mismatch")
+    if parser_receipt is None and qualification_result is not None:
+        raise ValueError("qualification result requires a parser receipt")
+    if parser_receipt is not None and parser_receipt.task_ref.ref_id != task_id:
+        raise ValueError("parser execution chain mismatch")
+
+    resolved = resolve_parser_execution_context(
+        task_id=task_id,
+        run_handle=run_handle,
+        canonical_execution_context=(
+            canonical_execution_context
+            or (parser_receipt.canonical_execution_context if parser_receipt is not None else None)
+        ),
+    )
+    if parser_receipt is not None and parser_receipt.canonical_execution_context != resolved:
+        raise ValueError(
+            "parser receipt canonical execution context does not match resolved context"
+        )
+
+    if (
+        qualification_result is not None
+        and parser_receipt is not None
+        and (
+            qualification_result.task_ref != parser_receipt.task_ref
+            or qualification_result.parser_receipt_ref != parser_receipt.ref()
+            or qualification_result.engine != parser_receipt.engine
+            or qualification_result.canonical_execution_context
+            != parser_receipt.canonical_execution_context
+        )
+    ):
+        raise ValueError("qualification result does not match parser receipt")
+
+    chain = None
+    if run_handle is not None:
+        chain = run_handle.canonical_execution_chain
+        if chain is None:
+            if resolved is None or resolved.run_ref is None:
+                raise ValueError("parser execution chain mismatch")
+            chain = resolved.bind_run(resolved.run_ref)
+    elif resolved is not None:
+        if resolved.run_ref is None:
+            raise ValueError("parser execution chain mismatch")
+        chain = resolved.bind_run(resolved.run_ref)
+
+    if chain is None:
+        return None
+
+    if parser_receipt is None:
+        return chain
+
+    chain = chain.bind_parser_receipt(parser_receipt)
+    if qualification_result is not None:
+        chain = chain.bind_qualification_result(qualification_result)
+    return chain
 
 
 class RunObservation(BaseModel):
@@ -2346,7 +2417,7 @@ class ParserReceipt(BaseModel):
 
     @model_validator(mode="after")
     def validate_receipt(self) -> ParserReceipt:
-        if self.task_ref.ref_type not in {"calculation_task", "task"}:
+        if self.task_ref.ref_type not in {"calculation_task", "task", "domain_task_plan"}:
             raise ValueError("parser receipt task_ref must refer to a calculation task")
         if self.canonical_execution_context is not None:
             if self.canonical_execution_context.run_ref is None:
@@ -2392,9 +2463,14 @@ class ParserReceipt(BaseModel):
         limitations: list[str] | tuple[str, ...],
     ) -> ParserReceipt:
         result_payload = parsed_result.model_dump(mode="json")
+        task_ref = DomainRef(ref_id=parsed_result.task_id, ref_type="calculation_task")
+        if canonical_execution_context is not None:
+            if canonical_execution_context.task_ref.ref_id != parsed_result.task_id:
+                raise ValueError("parser receipt task must match canonical execution context")
+            task_ref = canonical_execution_context.task_ref
         return cls.issue(
             engine=engine,
-            task_ref=DomainRef(ref_id=parsed_result.task_id, ref_type="calculation_task"),
+            task_ref=task_ref,
             canonical_execution_context=canonical_execution_context,
             parsed_result_ref=DomainRef(
                 ref_id="parsed-result." + _canonical_payload_sha256(result_payload),
@@ -2473,7 +2549,7 @@ class QualificationResult(BaseModel):
 
     @model_validator(mode="after")
     def validate_result(self) -> QualificationResult:
-        if self.task_ref.ref_type not in {"calculation_task", "task"}:
+        if self.task_ref.ref_type not in {"calculation_task", "task", "domain_task_plan"}:
             raise ValueError("qualification task_ref must refer to a calculation task")
         if self.canonical_execution_context is not None:
             if self.canonical_execution_context.run_ref is None:

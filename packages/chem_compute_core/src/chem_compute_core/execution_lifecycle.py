@@ -243,11 +243,30 @@ class ExecutionAttemptRecord(BaseModel):
             and self.parser_receipt_ref is None
         ):
             raise ValueError("parse and qualification stages require parser_receipt_ref")
+        if self.parser_receipt_ref is not None and self.stage not in {
+            ExecutionLifecycleStage.PARSED,
+            ExecutionLifecycleStage.QUALIFIED,
+            ExecutionLifecycleStage.FAILED,
+            ExecutionLifecycleStage.BLOCKED,
+        }:
+            raise ValueError("parser receipt cannot be bound before the parsed stage")
+        if (
+            self.parser_receipt_ref is not None
+            and self.stage in {ExecutionLifecycleStage.FAILED, ExecutionLifecycleStage.BLOCKED}
+            and self.previous_stage
+            not in {ExecutionLifecycleStage.COLLECTED, ExecutionLifecycleStage.PARSED}
+        ):
+            raise ValueError("parser receipt cannot be bound before the parsed stage")
         if (
             self.stage == ExecutionLifecycleStage.QUALIFIED
             and self.qualification_result_ref is None
         ):
             raise ValueError("qualification stage requires qualification_result_ref")
+        if (
+            self.qualification_result_ref is not None
+            and self.stage != ExecutionLifecycleStage.QUALIFIED
+        ):
+            raise ValueError("qualification result can only be bound at the qualified stage")
         if (
             self.stage
             in {
@@ -277,20 +296,15 @@ class ExecutionAttemptRecord(BaseModel):
         chain = self.canonical_execution_chain
         if chain is not None:
             if (
-                chain.task_graph_ref != self.task_graph_ref
+                chain.research_decision_package_ref != self.decision_package_ref
+                or chain.task_graph_ref != self.task_graph_ref
                 or chain.task_ref != self.task_ref
                 or chain.run_ref != self.run_ref
             ):
                 raise ValueError("canonical execution chain does not match execution attempt")
-            if (
-                self.parser_receipt_ref is not None
-                and chain.parser_receipt_ref != self.parser_receipt_ref
-            ):
+            if chain.parser_receipt_ref != self.parser_receipt_ref:
                 raise ValueError("canonical execution chain parser ref does not match attempt")
-            if (
-                self.qualification_result_ref is not None
-                and chain.qualification_result_ref != self.qualification_result_ref
-            ):
+            if chain.qualification_result_ref != self.qualification_result_ref:
                 raise ValueError(
                     "canonical execution chain qualification ref does not match attempt"
                 )

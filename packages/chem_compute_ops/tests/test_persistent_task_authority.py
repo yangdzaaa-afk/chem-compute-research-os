@@ -23,6 +23,7 @@ from chem_compute_ops.task_center import (
 )
 
 from chem_compute_core import (
+    CanonicalExecutionChain,
     DomainRef,
     ExecutionActionKind,
     ExecutionAttemptRecord,
@@ -621,6 +622,88 @@ def test_execution_attempt_rejects_node_drift_and_out_of_order_stage(tmp_path) -
                     ),
                 }
             )
+        )
+    run_ref = DomainRef(ref_id="run.r03.bound", ref_type="run")
+    parser_ref = DomainRef(ref_id="parser.r03.bound", ref_type="parser_receipt")
+    base_chain = CanonicalExecutionChain.issue(
+        research_decision_package_ref=common["decision_package_ref"],
+        task_graph_ref=common["task_graph_ref"],
+        task_ref=common["task_ref"],
+        submission_request_ref=DomainRef(ref_id="submit.r03.bound", ref_type="submission_request"),
+        run_ref=run_ref,
+    )
+    early_parse_chain = base_chain.with_stage(parser_receipt_ref=parser_ref)
+    for previous_stage in (
+        ExecutionLifecycleStage.PREPARED,
+        ExecutionLifecycleStage.SUBMITTED,
+        ExecutionLifecycleStage.OBSERVED,
+    ):
+        for action_kind, stage in (
+            (ExecutionActionKind.FAIL, ExecutionLifecycleStage.FAILED),
+            (ExecutionActionKind.BLOCK, ExecutionLifecycleStage.BLOCKED),
+        ):
+            with pytest.raises(ValueError, match="cannot be bound before the parsed stage"):
+                ExecutionAttemptRecord.issue(
+                    **common,
+                    action_kind=action_kind,
+                    action_id="action.r03.fixture.early-terminal-parser",
+                    idempotency_key="action.r03.fixture.early-terminal-parser",
+                    previous_stage=previous_stage,
+                    stage=stage,
+                    run_ref=run_ref,
+                    parser_receipt_ref=parser_ref,
+                    canonical_execution_chain=early_parse_chain,
+                    failure_reason="failed before output collection",
+                )
+    for previous_stage in (ExecutionLifecycleStage.COLLECTED, ExecutionLifecycleStage.PARSED):
+        for action_kind, stage in (
+            (ExecutionActionKind.FAIL, ExecutionLifecycleStage.FAILED),
+            (ExecutionActionKind.BLOCK, ExecutionLifecycleStage.BLOCKED),
+        ):
+            failed = ExecutionAttemptRecord.issue(
+                **common,
+                action_kind=action_kind,
+                action_id="action.r03.fixture.terminal-parser",
+                idempotency_key="action.r03.fixture.terminal-parser",
+                previous_stage=previous_stage,
+                stage=stage,
+                run_ref=run_ref,
+                artifact_refs=(DomainRef(ref_id="artifact.r03.bound", ref_type="artifact"),),
+                parser_receipt_ref=parser_ref,
+                canonical_execution_chain=early_parse_chain,
+                failure_reason="output parsing or qualification blocked",
+            )
+            assert failed.parser_receipt_ref == parser_ref
+    with pytest.raises(ValueError, match="cannot be bound before the parsed stage"):
+        ExecutionAttemptRecord.issue(
+            **common,
+            action_kind=ExecutionActionKind.SUBMIT,
+            action_id="action.r03.fixture.early-parser",
+            idempotency_key="action.r03.fixture.early-parser",
+            previous_stage=ExecutionLifecycleStage.PREPARED,
+            stage=ExecutionLifecycleStage.SUBMITTED,
+            run_ref=run_ref,
+            parser_receipt_ref=parser_ref,
+            canonical_execution_chain=early_parse_chain,
+        )
+    early_qualification_chain = early_parse_chain.with_stage(
+        qualification_result_ref=DomainRef(
+            ref_id="qualification.r03.early", ref_type="qualification_result"
+        )
+    )
+    with pytest.raises(ValueError, match="only be bound at the qualified stage"):
+        ExecutionAttemptRecord.issue(
+            **common,
+            action_kind=ExecutionActionKind.PARSE,
+            action_id="action.r03.fixture.early-qualification",
+            idempotency_key="action.r03.fixture.early-qualification",
+            previous_stage=ExecutionLifecycleStage.COLLECTED,
+            stage=ExecutionLifecycleStage.PARSED,
+            run_ref=run_ref,
+            artifact_refs=(DomainRef(ref_id="artifact.r03.bound", ref_type="artifact"),),
+            parser_receipt_ref=parser_ref,
+            qualification_result_ref=early_qualification_chain.qualification_result_ref,
+            canonical_execution_chain=early_qualification_chain,
         )
     forged = common | {
         "task_node_ref": DomainRef(ref_id="qualification_boundary", ref_type="task_node"),

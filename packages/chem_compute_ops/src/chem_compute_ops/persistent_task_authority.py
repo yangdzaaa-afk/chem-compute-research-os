@@ -925,6 +925,40 @@ class PersistentTaskAuthority:
             raise PersistentTaskAuthorityIntegrityError(
                 "execution attempt qualification result cannot drift"
             )
+        if current.canonical_execution_chain is not None:
+            updated_chain = updated.canonical_execution_chain
+            if updated_chain is None:
+                raise PersistentTaskAuthorityIntegrityError(
+                    "execution attempt canonical execution chain cannot be removed"
+                )
+            current_chain = current.canonical_execution_chain
+            stable_chain_fields = (
+                "research_decision_package_ref",
+                "task_graph_ref",
+                "task_ref",
+                "submission_request_ref",
+                "run_ref",
+            )
+            if any(
+                getattr(current_chain, field_name) != getattr(updated_chain, field_name)
+                for field_name in stable_chain_fields
+            ):
+                raise PersistentTaskAuthorityIntegrityError(
+                    "execution attempt canonical execution identity cannot drift"
+                )
+            try:
+                expected_chain = current_chain.with_stage(
+                    parser_receipt_ref=updated_chain.parser_receipt_ref,
+                    qualification_result_ref=updated_chain.qualification_result_ref,
+                )
+            except ValueError as exc:
+                raise PersistentTaskAuthorityIntegrityError(
+                    "execution attempt canonical execution stages cannot drift"
+                ) from exc
+            if updated_chain != expected_chain:
+                raise PersistentTaskAuthorityIntegrityError(
+                    "execution attempt canonical execution stages cannot be removed"
+                )
         if (
             current.stage
             in {

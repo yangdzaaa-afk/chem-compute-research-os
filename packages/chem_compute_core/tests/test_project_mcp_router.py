@@ -1450,6 +1450,7 @@ def test_compute_router_reads_real_sqlite_authority_after_resolver_rebuild(
         compile_campaign_spec_from_research_decision,
         compile_task_graph_from_research_decision,
     )
+    from chem_compute_core.execution_lifecycle import ExecutionLifecycleStage
     from chem_compute_core.state_center import (
         StateTransitionRequest,
         build_state_explanation,
@@ -1460,7 +1461,7 @@ def test_compute_router_reads_real_sqlite_authority_after_resolver_rebuild(
         admit_task_graph_to_task_center,
     )
 
-    from chem_compute_core import SideEffectLevel
+    from chem_compute_core import CanonicalExecutionChain, DomainRef, SideEffectLevel
     from chem_compute_ops import (
         DecisionAuthorityResolver,
         PersistentTaskAuthority,
@@ -1651,8 +1652,10 @@ def test_compute_router_reads_real_sqlite_authority_after_resolver_rebuild(
         assert rebuilt_decisions.store is resolver.store
 
         calls: list[dict[str, object]] = []
+        chain_ref_drift: str | None = None
 
         def handler(arguments: dict[str, object]) -> dict[str, object]:
+            nonlocal chain_ref_drift
             receipt = execution_authority.active_decision_authority_receipt()
             assert receipt is not None
             receipt["decision_consumption"]["method_decision"]["decision_ref"] = "tampered-copy"
@@ -1664,7 +1667,64 @@ def test_compute_router_reads_real_sqlite_authority_after_resolver_rebuild(
             )
             receipt = fresh_receipt
             calls.append({"arguments": arguments, "authority_receipt": receipt})
-            return {
+            current_attempt = resolver.task_authority.read_execution_attempt(
+                "attempt.router.sqlite"
+            )
+            assert current_attempt is not None
+            parser_ref = None
+            qualification_ref = None
+            canonical_chain = None
+            if current_attempt.stage == ExecutionLifecycleStage.COLLECTED:
+                parser_ref = DomainRef(
+                    ref_id=(
+                        "parser.drift" if chain_ref_drift == "parser" else "parser.router.sqlite"
+                    ),
+                    ref_type="parser_receipt",
+                )
+                canonical_chain = CanonicalExecutionChain.issue(
+                    research_decision_package_ref=current_attempt.decision_package_ref,
+                    task_graph_ref=current_attempt.task_graph_ref,
+                    task_ref=current_attempt.task_ref,
+                    submission_request_ref=DomainRef(
+                        ref_id="submission.router.sqlite", ref_type="submission_request"
+                    ),
+                    run_ref=current_attempt.run_ref,
+                    parser_receipt_ref=DomainRef(
+                        ref_id="parser.router.sqlite", ref_type="parser_receipt"
+                    ),
+                )
+            elif current_attempt.stage == ExecutionLifecycleStage.PARSED:
+                parser_ref = DomainRef(
+                    ref_id=(
+                        "parser.drift"
+                        if chain_ref_drift == "persisted_parser"
+                        else "parser.router.sqlite"
+                    ),
+                    ref_type="parser_receipt",
+                )
+                qualification_ref = DomainRef(
+                    ref_id=(
+                        "qualification.drift"
+                        if chain_ref_drift == "qualification"
+                        else "qualification.router.sqlite"
+                    ),
+                    ref_type="qualification_result",
+                )
+                canonical_chain = CanonicalExecutionChain.issue(
+                    research_decision_package_ref=current_attempt.decision_package_ref,
+                    task_graph_ref=current_attempt.task_graph_ref,
+                    task_ref=current_attempt.task_ref,
+                    submission_request_ref=DomainRef(
+                        ref_id="submission.router.sqlite", ref_type="submission_request"
+                    ),
+                    run_ref=current_attempt.run_ref,
+                    parser_receipt_ref=current_attempt.parser_receipt_ref,
+                    qualification_result_ref=DomainRef(
+                        ref_id="qualification.router.sqlite",
+                        ref_type="qualification_result",
+                    ),
+                )
+            result = {
                 "status": "ok",
                 "run_ref": {"ref_id": "run.router.sqlite", "ref_type": "run"},
                 "scheduler_job_ref": {
@@ -1672,15 +1732,35 @@ def test_compute_router_reads_real_sqlite_authority_after_resolver_rebuild(
                     "ref_type": "scheduler_job",
                 },
                 "artifact_refs": [{"ref_id": "artifact.router.sqlite", "ref_type": "artifact"}],
-                "parser_receipt_ref": {
-                    "ref_id": "parser.router.sqlite",
-                    "ref_type": "parser_receipt",
-                },
-                "qualification_result_ref": {
-                    "ref_id": "qualification.router.sqlite",
-                    "ref_type": "qualification_result",
-                },
             }
+            if parser_ref is not None:
+                result["parser_receipt_ref"] = parser_ref.model_dump(mode="json")
+            if qualification_ref is not None:
+                result["qualification_result_ref"] = qualification_ref.model_dump(mode="json")
+            if canonical_chain is not None:
+                result["canonical_execution_chain"] = canonical_chain.model_dump(mode="json")
+                if chain_ref_drift == "nested_chain":
+                    result["result"] = {
+                        "canonical_execution_chain": CanonicalExecutionChain.issue(
+                            research_decision_package_ref=canonical_chain.research_decision_package_ref,
+                            task_graph_ref=canonical_chain.task_graph_ref,
+                            task_ref=canonical_chain.task_ref,
+                            submission_request_ref=DomainRef(
+                                ref_id="submission.drift", ref_type="submission_request"
+                            ),
+                            run_ref=canonical_chain.run_ref,
+                            parser_receipt_ref=canonical_chain.parser_receipt_ref,
+                            qualification_result_ref=canonical_chain.qualification_result_ref,
+                        ).model_dump(mode="json")
+                    }
+                elif chain_ref_drift == "nested_parser":
+                    result["result"] = {
+                        "parser_receipt_ref": {
+                            "ref_id": "parser.drift",
+                            "ref_type": "parser_receipt",
+                        }
+                    }
+            return result
 
         tool = mcp_server.ToolSpec(
             name="remote_run_command",
@@ -1792,7 +1872,8 @@ def test_compute_router_reads_real_sqlite_authority_after_resolver_rebuild(
             "input_refs": [{"ref_id": "input.router.sqlite", "ref_type": "artifact"}],
             "input_sha256": "1" * 64,
         }
-        for action_kind in ("submit", "observe", "collect", "parse", "qualification"):
+
+        def advance_lifecycle(action_kind: str) -> dict[str, object]:
             advanced = mcp_server.chem_compute_call_tool(
                 {
                     "server": "remote-cluster",
@@ -1805,23 +1886,97 @@ def test_compute_router_reads_real_sqlite_authority_after_resolver_rebuild(
                     },
                 }
             )
+            return advanced
+
+        for action_kind in ("submit", "observe", "collect"):
+            advanced = advance_lifecycle(action_kind)
             assert advanced["status"] == "ok", advanced
             assert advanced["handler_executed"] is True, advanced
 
-        assert [
-            item.stage.value
-            for item in resolver.task_authority.read_execution_attempt_history(
+        chain_ref_drift = "parser"
+        rejected_parse = advance_lifecycle("parse")
+        assert rejected_parse["status"] == "error"
+        assert rejected_parse["handler_executed"] is True
+        assert rejected_parse["error"]["code"] == "execution_lifecycle_persist_failed", (
+            rejected_parse
+        )
+        assert resolver.task_authority.read_execution_attempt("attempt.router.sqlite").stage == (
+            ExecutionLifecycleStage.COLLECTED
+        )
+
+        for drift in ("nested_chain", "nested_parser"):
+            chain_ref_drift = drift
+            rejected_nested = advance_lifecycle("parse")
+            assert rejected_nested["status"] == "error", rejected_nested
+            assert rejected_nested["error"]["code"] == "execution_lifecycle_persist_failed"
+            assert resolver.task_authority.read_execution_attempt(
                 "attempt.router.sqlite"
-            )
-        ] == ["prepared", "submitted", "observed", "collected", "parsed", "qualified"]
+            ).stage == (ExecutionLifecycleStage.COLLECTED)
+
+        chain_ref_drift = None
+        parsed = advance_lifecycle("parse")
+        assert parsed["status"] == "ok", parsed
+        assert parsed["handler_executed"] is True, parsed
+
+        for drift in ("qualification", "persisted_parser"):
+            chain_ref_drift = drift
+            rejected_qualification = advance_lifecycle("qualification")
+            assert rejected_qualification["status"] == "error", rejected_qualification
+            assert rejected_qualification["handler_executed"] is True
+            assert rejected_qualification["error"]["code"] == "execution_lifecycle_persist_failed"
+            assert resolver.task_authority.read_execution_attempt(
+                "attempt.router.sqlite"
+            ).stage == (ExecutionLifecycleStage.PARSED)
+
+        chain_ref_drift = None
+        qualified = advance_lifecycle("qualification")
+        assert qualified["status"] == "ok", qualified
+        assert qualified["handler_executed"] is True, qualified
+
+        attempt_history = resolver.task_authority.read_execution_attempt_history(
+            "attempt.router.sqlite"
+        )
+        assert [item.stage.value for item in attempt_history] == [
+            "prepared",
+            "submitted",
+            "observed",
+            "collected",
+            "parsed",
+            "qualified",
+        ]
+        assert attempt_history[-2].canonical_execution_chain is not None
+        assert attempt_history[-2].canonical_execution_chain.parser_receipt_ref == (
+            attempt_history[-2].parser_receipt_ref
+        )
+        assert attempt_history[-2].canonical_execution_chain.qualification_result_ref is None
+        assert attempt_history[-1].canonical_execution_chain is not None
+        assert attempt_history[-1].canonical_execution_chain.parser_receipt_ref == (
+            attempt_history[-1].parser_receipt_ref
+        )
+        assert attempt_history[-1].canonical_execution_chain.qualification_result_ref == (
+            attempt_history[-1].qualification_result_ref
+        )
         restarted_authority = PersistentTaskAuthority(
             store=SqliteDurableStateStore(database_path=database_path)
         )
-        assert [
-            item.stage.value
-            for item in restarted_authority.read_execution_attempt_history("attempt.router.sqlite")
-        ] == ["prepared", "submitted", "observed", "collected", "parsed", "qualified"]
-        assert len(calls) == 7
+        restarted_history = restarted_authority.read_execution_attempt_history(
+            "attempt.router.sqlite"
+        )
+        assert [item.stage.value for item in restarted_history] == [
+            "prepared",
+            "submitted",
+            "observed",
+            "collected",
+            "parsed",
+            "qualified",
+        ]
+        assert restarted_history[-2].canonical_execution_chain == (
+            attempt_history[-2].canonical_execution_chain
+        )
+        assert restarted_history[-1].canonical_execution_chain == (
+            attempt_history[-1].canonical_execution_chain
+        )
+        assert len(calls) == 12
         consumption = calls[0]["authority_receipt"]["decision_consumption"]
         assert consumption["research_decision_package"]["decision_ref"] == (
             package.research_decision_package_id
@@ -1843,7 +1998,7 @@ def test_compute_router_reads_real_sqlite_authority_after_resolver_rebuild(
         assert rejected_node["status"] == "error"
         assert rejected_node["handler_executed"] is False
         assert rejected_node["error"]["code"] == "decision_authority_unresolved"
-        assert len(calls) == 7
+        assert len(calls) == 12
 
         rebuilt_decisions.revoke(
             decision_kind="method_decision",
@@ -1853,7 +2008,7 @@ def test_compute_router_reads_real_sqlite_authority_after_resolver_rebuild(
             expected_store_revision=1,
         )
         assert accepted["handler_executed"] is True
-        assert len(calls) == 7
+        assert len(calls) == 12
 
         rejected = mcp_server.chem_compute_call_tool(
             {
@@ -1866,7 +2021,7 @@ def test_compute_router_reads_real_sqlite_authority_after_resolver_rebuild(
         assert rejected["status"] == "error"
         assert rejected["handler_executed"] is False
         assert rejected["error"]["code"] == "decision_authority_unresolved"
-        assert len(calls) == 7
+        assert len(calls) == 12
     finally:
         mcp_server.configure_decision_authority_resolver(None)
         mcp_server.configure_task_authority_resolver(None)

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from chem_compute_core.contracts import (
     ArtifactReceipt,
     ArtifactRole,
@@ -58,6 +59,7 @@ def test_gaussian_log_parser_extracts_route_frequencies_and_thermochemistry() ->
     assert package.parser_receipt.task_ref.ref_id == package.parsed_result.task_id
     assert package.parser_receipt.parsed_result_ref.ref_type == "parsed_result"
     assert package.parser_receipt.claim_eligibility_ceiling.value == "engineering_validation"
+    assert package.canonical_execution_chain is None
     assert package.evidence_record.metadata["failure_class"] == "none"
 
     assert analysis.summary["thermochemistry_available"] is True
@@ -91,14 +93,17 @@ def test_gaussian_log_parser_binds_error_termination_to_evidence() -> None:
     )
 
 
-def test_gaussian_parser_qualification_binds_canonical_execution_chain() -> None:
+@pytest.mark.parametrize("task_ref_type", ["calculation_task", "task", "domain_task_plan"])
+def test_gaussian_parser_qualification_binds_canonical_execution_chain(
+    task_ref_type: str,
+) -> None:
     artifact = _artifact(THERMO_LOG, "artifact.fixture.gaussian-chain")
     context = CanonicalExecutionContext.issue(
         research_decision_package_ref=DomainRef(
             ref_id="rdp.gaussian.fixture", ref_type="research_decision_package"
         ),
         task_graph_ref=DomainRef(ref_id="graph.gaussian.fixture", ref_type="task_graph"),
-        task_ref=DomainRef(ref_id="task.gaussian.chain.fixture", ref_type="calculation_task"),
+        task_ref=DomainRef(ref_id="task.gaussian.chain.fixture", ref_type=task_ref_type),
         submission_request_ref=DomainRef(
             ref_id="submit.gaussian.fixture", ref_type="submission_request"
         ),
@@ -115,12 +120,11 @@ def test_gaussian_parser_qualification_binds_canonical_execution_chain() -> None
             canonical_execution_chain=context.bind_run(context.run_ref),
         ),
     )
-    qualification = package.qualification_result
-    chain = context.bind_run(context.run_ref)
-    bound = chain.bind_parser_receipt(package.parser_receipt).bind_qualification_result(
-        qualification
-    )
+    chain = package.canonical_execution_chain
 
-    assert bound.parser_receipt_ref == package.parser_receipt.ref()
-    assert bound.qualification_result_ref == qualification.ref()
-    assert qualification.scientific_claims_permitted is False
+    assert package.parser_receipt.task_ref == context.task_ref
+    assert package.qualification_result.task_ref == context.task_ref
+    assert chain is not None
+    assert chain.parser_receipt_ref == package.parser_receipt.ref()
+    assert chain.qualification_result_ref == package.qualification_result.ref()
+    assert package.qualification_result.scientific_claims_permitted is False

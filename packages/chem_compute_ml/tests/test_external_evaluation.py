@@ -579,7 +579,8 @@ def test_external_evaluation_integration_with_model_registry():
     assert package.evaluation_package_id.startswith(f"ext_eval.{model_registry_ref}")
 
 
-def test_external_evaluation_binds_canonical_parser_and_qualification_chain():
+@pytest.mark.parametrize("task_ref_type", ["calculation_task", "task", "domain_task_plan"])
+def test_external_evaluation_binds_canonical_parser_and_qualification_chain(task_ref_type: str):
     dataset = ExternalEvaluationDatasetRecord(
         dataset_id="ext_chain_001",
         dataset_source_ref="doi:10.1000/chain-dataset",
@@ -618,7 +619,7 @@ def test_external_evaluation_binds_canonical_parser_and_qualification_chain():
             ref_id="rdp.ml.external.chain", ref_type="research_decision_package"
         ),
         task_graph_ref=DomainRef(ref_id="graph.ml.external.chain", ref_type="task_graph"),
-        task_ref=DomainRef(ref_id="task.ml.external.chain", ref_type="calculation_task"),
+        task_ref=DomainRef(ref_id="task.ml.external.chain", ref_type=task_ref_type),
         submission_request_ref=DomainRef(
             ref_id="submit.ml.external.chain", ref_type="submission_request"
         ),
@@ -641,6 +642,22 @@ def test_external_evaluation_binds_canonical_parser_and_qualification_chain():
     )
 
     assert parsed.parser_receipt.engine.value == "ml"
+    assert parsed.parser_receipt.task_ref == context.task_ref
+    assert parsed.qualification_result.task_ref == context.task_ref
     assert parsed.qualification_result.claim_eligibility_ceiling == ClaimEligibility.INTERNAL_REVIEW
     assert parsed.qualification_result.scientific_claims_permitted is False
-    assert bound.qualification_result_ref == parsed.qualification_result.ref()
+    assert parsed.canonical_execution_chain is not None
+    assert parsed.canonical_execution_chain == bound
+    assert parsed.canonical_execution_chain.parser_receipt_ref == parsed.parser_receipt.ref()
+    assert (
+        parsed.canonical_execution_chain.qualification_result_ref
+        == parsed.qualification_result.ref()
+    )
+
+    fixture_replay = parse_external_evaluation_package(
+        task_id="task.ml.external.fixture-replay",
+        artifact=artifact,
+        evaluation=evaluation,
+    )
+    assert fixture_replay.parser_receipt.canonical_execution_context is None
+    assert fixture_replay.canonical_execution_chain is None

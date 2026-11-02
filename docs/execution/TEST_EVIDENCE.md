@@ -1,5 +1,14 @@
 # Test Evidence
 
+## TEST-1071 / TASK-0212 / 2026-11-03
+
+- 受管 Python `/Users/yangz/Python/environments/main-py312/bin/python`，当前仓库源码，经 `tools/run_focused_tests.py --no-install --pytest-target /Users/yangz/Python/validation/parser-chain-20261103/pytest-target` 运行；`PYTHONDONTWRITEBYTECODE=1`、`-q -p no:cacheprovider`，临时目录与 XML 均在外部 `/Users/yangz/Python/validation/parser-chain-20261103/`。
+- 最终相关回归 `final-expanded.xml`：**472 passed in 23.23s**。选择 core 的 `test_canonical_execution_chain.py`、`test_project_mcp_router.py`、`test_runner_lifecycle_binding.py`，ops 的 `test_persistent_task_authority.py`，VASP 的 `test_domain_chain_preview.py`、`test_output_fixture_parse.py`、`test_real_adsorption_outputs.py`，Gaussian 的 `test_parse_thermochemistry.py`，MD 的 `test_domain_chain_preview.py` 与 ML 的 `test_external_evaluation.py`。覆盖四引擎解析包的上下文绑定、无上下文重放、解析/资格回执一致性、执行链追加与重绑定拒绝，以及 SQLite 生命周期完整阶段顺序、错误引用拒绝和 authority 重建读回。此前相同文件选择器 `final-focused.xml` 为 456 通过，扩展任务类型参数后重跑；不累加重叠计数，不声称完整六包通过。
+- 审查 RED：`review-red.xml` **1 failed**，顶层/内层链冲突被错误接受；`stage-red.xml` **1 failed**，准备后失败仍可过早携带解析回执。新增拒绝覆盖还包括资格阶段的旧解析引用掩盖新冲突、顶层/内层独立引用冲突，以及六种早期失败/阻断组合；保留收集后/解析后失败回执。首次 RED 运行因外部父目录尚未创建报 setup error，不算产品 RED；修复后初轮 GREEN 因新增调用后旧计数断言未同步报告 **1 failed, 1 passed**，更新断言后纳入最终 456 项通过。
+- 任务类型反例 `task-ref-red.xml` **2 failed, 1 passed**：`task` 与 `domain_task_plan` 上下文均被错误改写成 `calculation_task`。修复核心回执构造器后，核心执行链 26 项通过；四引擎六个函数对三种任务类型的聚焦测试 21 项通过（MD 含两种身份入口），均包含于最终 472 项。回执 JSON 重建与不同任务 ID 拒绝同时覆盖。
+- 18 个触及 Python 文件 Ruff check（仅对 `contracts.py` 限定 `UP037` 例外）、format check、外部缓存目录下 compileall、`tools/verify_repo_contracts.py`（`[OK] repository contracts verified`）、触及文件文字与 `git diff --check` 通过。完整 Ruff 的 9 条 `UP037` 注解告警逐条与 `git show HEAD:packages/chem_compute_core/src/chem_compute_core/contracts.py` 基线一致；本轮两条测试循环告警已修复。最终两项审查回归另有 `final-review.xml` **2 passed**，纳入同一相关选择器，不累加计数。
+- 证据上限：本地解析重放、合成 MCP handler 和临时 SQLite；不代表产品 MCP 解析 handler 已接通这些规范解析入口，不代表真实引擎运行、共享生产权威、独立科学资格、claim release 或能力晋升。无远端、安装同步或新依赖；未使用仓库 `.venv` 或系统 Python 3.9 作为证据。
+
 ## TEST-1070 / TASK-0212 / 2026-11-03
 
 - 当前源码聚焦命令：`/Users/yangz/Python/environments/main-py312/bin/python tools/run_focused_tests.py --no-install --pytest-target /tmp/chem-md-materialization-clock-pytest packages/chem_compute_md/tests/test_domain_chain_preview.py packages/chem_compute_md/tests/test_protocol_materialize.py -q -p no:cacheprovider`：**71 passed**。

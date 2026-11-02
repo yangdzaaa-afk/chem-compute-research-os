@@ -9,6 +9,7 @@ from pathlib import Path
 from chem_compute_core.contracts import (
     ArtifactReceipt,
     ArtifactRole,
+    CanonicalExecutionChain,
     CanonicalExecutionContext,
     ClaimEligibility,
     DomainRef,
@@ -24,6 +25,7 @@ from chem_compute_core.contracts import (
     QualificationResult,
     RunHandle,
     Severity,
+    bind_parser_execution_chain,
     resolve_parser_execution_context,
 )
 from pydantic import BaseModel, Field
@@ -69,6 +71,7 @@ class VaspRealOutputPackage(BaseModel):
     output_directory: str
     parsed_result: ParsedResult
     parser_receipt: ParserReceipt | None = None
+    canonical_execution_chain: CanonicalExecutionChain | None = None
     parser_quality_gate: GateResult
     provenance_event: ProvenanceEvent
     evidence_record: EvidenceRecord | None = None
@@ -81,6 +84,7 @@ class VaspParsedOutputPackage(BaseModel):
     parsed_result: ParsedResult
     parser_receipt: ParserReceipt
     qualification_result: QualificationResult
+    canonical_execution_chain: CanonicalExecutionChain | None = None
     parser_quality_gate: GateResult
     provenance_event: ProvenanceEvent
     evidence_record: EvidenceRecord
@@ -132,22 +136,30 @@ def parse_vasp_oszicar_fixture(
         status=replay.gate_result.status,
         limitations=replay.evidence_record.limitations,
     )
+    qualification_result = QualificationResult.issue(
+        parser_receipt=parser_receipt,
+        qualification_gate_refs=[
+            DomainRef(ref_id=replay.gate_result.gate_id, ref_type="gate_result")
+        ],
+        evidence_ref=replay.evidence_record.ref(),
+        evidence_level=replay.evidence_record.level,
+        claim_eligibility_ceiling=replay.evidence_record.claim_eligibility,
+        status=replay.gate_result.status,
+        limitations=[
+            *replay.evidence_record.limitations,
+            "scientific qualification was not performed",
+        ],
+    )
     return VaspParsedOutputPackage(
         parsed_result=replay.parsed_result,
         parser_receipt=parser_receipt,
-        qualification_result=QualificationResult.issue(
+        qualification_result=qualification_result,
+        canonical_execution_chain=bind_parser_execution_chain(
+            task_id=task_id,
             parser_receipt=parser_receipt,
-            qualification_gate_refs=[
-                DomainRef(ref_id=replay.gate_result.gate_id, ref_type="gate_result")
-            ],
-            evidence_ref=replay.evidence_record.ref(),
-            evidence_level=replay.evidence_record.level,
-            claim_eligibility_ceiling=replay.evidence_record.claim_eligibility,
-            status=replay.gate_result.status,
-            limitations=[
-                *replay.evidence_record.limitations,
-                "scientific qualification was not performed",
-            ],
+            qualification_result=qualification_result,
+            run_handle=run_handle,
+            canonical_execution_context=canonical_execution_context,
         ),
         parser_quality_gate=replay.gate_result,
         provenance_event=replay.provenance_event,
@@ -283,10 +295,18 @@ def parse_vasp_output_fixture_bundle(
         status=gate.status,
         limitations=[*evidence.limitations, "scientific qualification was not performed"],
     )
+    canonical_execution_chain = bind_parser_execution_chain(
+        task_id=request.task_id,
+        parser_receipt=parser_receipt,
+        qualification_result=qualification_result,
+        run_handle=run_handle,
+        canonical_execution_context=canonical_execution_context,
+    )
     return VaspParsedOutputPackage(
         parsed_result=parsed_result,
         parser_receipt=parser_receipt,
         qualification_result=qualification_result,
+        canonical_execution_chain=canonical_execution_chain,
         parser_quality_gate=gate,
         provenance_event=provenance,
         evidence_record=evidence,
@@ -521,12 +541,19 @@ def parse_vasp_real_output_directory(
         if evidence is not None
         else None
     )
+    canonical_execution_chain = bind_parser_execution_chain(
+        task_id=request.task_id,
+        parser_receipt=parser_receipt,
+        run_handle=run_handle,
+        canonical_execution_context=canonical_execution_context,
+    )
     return VaspRealOutputPackage(
         task_id=request.task_id,
         run_label=request.run_label,
         output_directory=str(root),
         parsed_result=parsed_result,
         parser_receipt=parser_receipt,
+        canonical_execution_chain=canonical_execution_chain,
         parser_quality_gate=gate,
         provenance_event=provenance,
         evidence_record=evidence,
