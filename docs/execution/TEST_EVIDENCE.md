@@ -1,5 +1,12 @@
 # Test Evidence
 
+## TEST-1069 / TASK-0212 / 2026-11-03
+
+- 当前源码专项命令：`/Users/yangz/Python/environments/main-py312/bin/python tools/run_focused_tests.py --no-install --pytest-target /tmp/chem-ml-input-materialization-pytest packages/chem_compute_ml/tests/test_domain_chain_preview.py -k ml_input_bytes -q -p no:cacheprovider`：**30 passed, 38 deselected**。首批新增测试直接 GREEN；审查补出的两个重复引用用例先出现 **2 failed**，修复回执去重语义后通过，不声称整项功能有实现前 RED。
+- 覆盖：批准字节精确物化/回读、同一暂存文件身份、准确字节预算、完整核心授权回执及 ML 回执 JSON 重建；审批/票据缺失和审批后内容漂移；过期/命令/动作/profile/环境/P0拒绝；缺失、负数、NaN、inf 和超大整数预算；目录声明不匹配、缺失/符号链接/重命名/替换；已有文件/重复发布不覆盖；发布前授权到期/时钟倒退/无时区时间；内容/同内容新 inode 漂移保留最终文件；只读授权回执反序列化拒绝。成功递增时钟用例证明回执时间取发布前最后复核值。
+- 包级收尾：同一 focused runner 去掉 `-k` 并选择 `packages/chem_compute_ml/tests -q -p no:cacheprovider`：**1506 passed in 20.41s**（包含上述专项，不重复累加）。四个触及 Python 文件 Ruff check/format check、外部 `PYTHONPYCACHEPREFIX` 下 compileall、`tools/verify_repo_contracts.py`（`[OK] repository contracts verified`）和 `git diff --check` 全部通过。
+- 环境边界：托管 Python 3.12 和当前源码；仅 pytest 临时目录，无依赖安装、环境同步、训练/评估、模型注册、runner、远端、共享权威或科学资格。任务上下文工具确认默认 Windows 设计树不在本机、代码图相对 HEAD 过期；未重建索引/刷新环境，按现有任务记录和原始源码完成有界切片。
+
 ## TEST-0939 / TASK-0212 / 2026-11-03
 
 - Focused current-source validation: `/Users/yangz/Python/environments/main-py312/bin/pytest packages/chem_compute_md/tests/test_protocol_materialize.py packages/chem_compute_md/tests/test_domain_chain_preview.py -q` — **62 passed**.

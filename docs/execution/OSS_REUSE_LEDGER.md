@@ -1,5 +1,13 @@
 # OSS Reuse Ledger
 
+## OSS-1069 / TASK-0212 / 2026-11-03
+
+- 功能：批准 ML 编译输入的单文件本地物化、授权复核及精确回读。
+- 检索/来源：Firecrawl 检索 `site:docs.python.org/3/library/os.html dir_fd follow_symlinks os.link`，读取官方 `https://docs.python.org/3/library/os.html#files-and-directories`；确认相对目录描述符、符号链接处理及平台支持查询。搜索反馈已成功提交。当前内部候选为 core `PinnedOutputDirectory`、`publish_new_bytes`、`evaluate_authorization_ticket_for_side_effect` 和 ML 原有审批/编译器。
+- 选择：直接复用核心票据、内容寻址授权回执与文件工具；ML 只适配批准输入的编译、作用域和回读。MLflow/DVC 的实验追踪/数据版本机制不提供本项目的最终输入审批及有界独占写入合同，加入它们不能关闭此字节边，无须引入科学训练或存储依赖。
+- 许可/依赖：仅 Python 标准库官方行为参考及现有项目代码，无复制/vendor、legacy 检查、依赖/锁文件变化。保留不支持目录描述符的平台拒绝路径，不提供较弱的复制降级。
+- 验证与边界：TEST-1069；合成决策与临时目录，不执行训练/评估/远端。文件回执不是持久 artifact/provenance 或票据签发来源证明，不晋升能力。
+
 ## OSS-0939 / TASK-0212 / 2026-11-03
 
 - Feature: approved MD decision-bound protocol-byte materialization with local authorization and exact readback.

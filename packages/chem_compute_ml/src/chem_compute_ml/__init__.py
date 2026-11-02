@@ -55,6 +55,13 @@ from chem_compute_ml.external_evaluation import (
     parse_external_evaluation_package,
 )
 from chem_compute_ml.final_input_approval import validate_ml_final_input_approval
+from chem_compute_ml.input_materialization import (
+    MlInputByteMaterializationAdmission,
+    MlInputByteMaterializationReceipt,
+    MlInputByteMaterializationRequest,
+    build_ml_input_byte_materialization_admission,
+    materialize_ml_input_bytes,
+)
 from chem_compute_ml.input_objects import (
     MlInputObjectPreview,
     MlInputObjectPreviewRequest,
@@ -193,6 +200,9 @@ __all__ = [
     "MlDatasetUpdateRequest",
     "MlExternalEvaluationParsedPackage",
     "MlForbiddenSideEffectError",
+    "MlInputByteMaterializationAdmission",
+    "MlInputByteMaterializationReceipt",
+    "MlInputByteMaterializationRequest",
     "MlInputObjectPreview",
     "MlInputObjectPreviewRequest",
     "MlKnownLabelExclusion",
@@ -254,6 +264,7 @@ __all__ = [
     "append_electrochemical_labels",
     "audit_ml_production_readiness",
     "build_ml_active_learning_bridge",
+    "build_ml_input_byte_materialization_admission",
     "build_ml_interval_calibration_evidence",
     "build_ml_ranking_snapshot",
     "canonical_ml_random_forest_archive_bytes",
@@ -272,6 +283,7 @@ __all__ = [
     "infer_ml_random_forest_candidates",
     "load_ml_training_manifest",
     "materialize_ml_dataset_update",
+    "materialize_ml_input_bytes",
     "parse_external_evaluation_package",
     "persist_ml_active_learning_bridge",
     "prepare_ml_dataset_update",

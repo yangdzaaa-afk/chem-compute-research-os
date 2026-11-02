@@ -1,10 +1,18 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
 import pytest
+from chem_compute_core.authorization import (
+    AuthorizationEvidenceReceiptModel,
+    AuthorizationTicketModel,
+    SideEffectLevel,
+    evaluate_authorization_ticket_for_side_effect,
+)
 from chem_compute_core.contracts import (
     DomainRef,
     FailureRecord,
@@ -14,6 +22,8 @@ from chem_compute_core.contracts import (
     ScientificDecisionContext,
     scientific_decision_content_sha256,
 )
+from chem_compute_core.file_output import PinnedOutputDirectory
+from chem_compute_ml.input_objects import compiled_ml_input_bytes
 from pydantic import ValidationError
 
 import chem_compute_core as core
@@ -1052,3 +1062,399 @@ def test_ml_compiled_input_bytes_bind_full_scientific_decision_consumption() -> 
     assert original_manifest is not None
     assert changed_manifest is not None
     assert original_manifest.files[0].content_sha256 != changed_manifest.files[0].content_sha256
+
+
+_ML_MATERIALIZATION_NOW = datetime(2026, 11, 3, 12, 0, tzinfo=UTC)
+
+
+def _ml_byte_materialization_request(tmp_path: Path) -> ml.MlInputByteMaterializationRequest:
+    preview = _decision_bound_input_preview()
+    content = compiled_ml_input_bytes(preview)
+    workdir = tmp_path.resolve() / "approved-ml-input"
+    workdir.mkdir()
+    return ml.MlInputByteMaterializationRequest(
+        materialization_id="ml-materialization.fixture",
+        input_preview=preview,
+        final_input_approval_decision=_final_input_approval(preview),
+        authorization_ticket=AuthorizationTicketModel(
+            authorization_ticket_id="TEST-AUTH-ML-INPUT-MATERIALIZATION",
+            approval_decision_ref="approval.ml-materialization.fixture",
+            side_effect_level=SideEffectLevel.P1,
+            allowed_actions=["ml.input.materialize"],
+            runner_profile_refs=["runner.ml.local.fixture"],
+            allowed_commands=["ml.input.materialize"],
+            resource_limits={"storage_bytes": len(content)},
+            target_environment="local",
+            stop_conditions=["temporary pytest directory only"],
+            expires_at=_ML_MATERIALIZATION_NOW + timedelta(minutes=1),
+        ),
+        operator="fixture-operator",
+        purpose="materialize one approved local ML input fixture",
+        runner_profile_ref="runner.ml.local.fixture",
+        workdir=workdir,
+        authorized_workdir=workdir,
+    )
+
+
+def test_ml_input_bytes_materialize_and_read_back_exactly(tmp_path: Path) -> None:
+    request = _ml_byte_materialization_request(tmp_path)
+    expected = compiled_ml_input_bytes(request.input_preview)
+
+    admission = ml.build_ml_input_byte_materialization_admission(
+        request, now=_ML_MATERIALIZATION_NOW
+    )
+    assert admission.materialization_permitted is True
+    assert not admission.blockers
+    assert list(request.workdir.iterdir()) == []
+    times = iter(_ML_MATERIALIZATION_NOW + timedelta(seconds=i) for i in range(3))
+    receipt = ml.materialize_ml_input_bytes(request, clock=lambda: next(times))
+    payload = (request.workdir / "ml-input-preview.json").read_bytes()
+
+    assert payload == expected
+    assert receipt.input_preview_ref == request.input_preview.preview_id
+    assert receipt.relative_path == "ml-input-preview.json"
+    assert receipt.workdir == request.workdir
+    assert receipt.byte_size == len(payload)
+    assert receipt.content_sha256 == sha256(payload).hexdigest()
+    assert (
+        receipt.manifest_sha256
+        == request.input_preview.decision_bound_input_manifest.manifest_sha256
+    )
+    assert receipt.final_input_approval_ref == request.final_input_approval_decision.ref()
+    assert receipt.authorized_at == _ML_MATERIALIZATION_NOW + timedelta(seconds=2)
+    assert receipt.gates and all(gate.status == GateStatus.PASS for gate in receipt.gates)
+    assert receipt.training_or_evaluation_executed is False
+    assert receipt.registry_promotion_permitted is False
+    assert receipt.runner_dispatch_permitted is False
+    authorization = receipt.authorization_receipt
+    assert isinstance(authorization, AuthorizationEvidenceReceiptModel)
+    assert authorization.authorization_status == "approved"
+    assert (
+        authorization.authorization_ticket_ref
+        == request.authorization_ticket.authorization_ticket_id
+    )
+    assert authorization.action == authorization.command == "ml.input.materialize"
+    assert authorization.target_environment == "local"
+    assert authorization.runner_profile_ref == request.runner_profile_ref
+    assert authorization.operator == request.operator
+    assert authorization.purpose == request.purpose
+    assert authorization.requested_resources == {"storage_bytes": len(expected)}
+    assert (
+        AuthorizationEvidenceReceiptModel.model_validate_json(authorization.model_dump_json())
+        == authorization
+    )
+    assert (
+        ml.MlInputByteMaterializationReceipt.model_validate_json(receipt.model_dump_json())
+        == receipt
+    )
+
+
+@pytest.mark.parametrize("missing", ["final_input_approval_decision", "authorization_ticket"])
+def test_ml_input_bytes_require_approval_and_ticket_without_writing(
+    tmp_path: Path, missing: str
+) -> None:
+    request = _ml_byte_materialization_request(tmp_path).model_copy(update={missing: None})
+
+    admission = ml.build_ml_input_byte_materialization_admission(
+        request, now=_ML_MATERIALIZATION_NOW
+    )
+    assert admission.materialization_permitted is False
+    assert admission.blockers
+    with pytest.raises(ValueError):
+        ml.materialize_ml_input_bytes(request, clock=lambda: _ML_MATERIALIZATION_NOW)
+    assert list(request.workdir.iterdir()) == []
+
+
+def test_ml_input_bytes_reject_post_approval_preview_drift_without_writing(
+    tmp_path: Path,
+) -> None:
+    request = _ml_byte_materialization_request(tmp_path)
+    request = request.model_copy(
+        update={
+            "input_preview": request.input_preview.model_copy(
+                update={"target_spec": {"column": "other"}}
+            )
+        }
+    )
+
+    admission = ml.build_ml_input_byte_materialization_admission(
+        request, now=_ML_MATERIALIZATION_NOW
+    )
+    assert admission.materialization_permitted is False
+    assert admission.blockers
+    with pytest.raises(ValueError):
+        ml.materialize_ml_input_bytes(request, clock=lambda: _ML_MATERIALIZATION_NOW)
+    assert list(request.workdir.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    "scope",
+    ["expired", "command", "action", "profile", "environment", "read-only", "budget"],
+)
+def test_ml_input_bytes_reject_out_of_scope_authorization_without_writing(
+    tmp_path: Path, scope: str
+) -> None:
+    request = _ml_byte_materialization_request(tmp_path)
+    updates = {
+        "expired": {"expires_at": _ML_MATERIALIZATION_NOW},
+        "command": {"allowed_commands": ["ml.input.preview"]},
+        "action": {"allowed_actions": ["ml.input.preview"]},
+        "profile": {"runner_profile_refs": ["runner.ml.other.fixture"]},
+        "environment": {"target_environment": "remote"},
+        "read-only": {"side_effect_level": SideEffectLevel.P0},
+        "budget": {
+            "resource_limits": {
+                "storage_bytes": len(compiled_ml_input_bytes(request.input_preview)) - 1
+            }
+        },
+    }
+    request = request.model_copy(
+        update={
+            "authorization_ticket": request.authorization_ticket.model_copy(update=updates[scope])
+        }
+    )
+
+    admission = ml.build_ml_input_byte_materialization_admission(
+        request, now=_ML_MATERIALIZATION_NOW
+    )
+    assert admission.materialization_permitted is False
+    assert admission.blockers
+    with pytest.raises(ValueError):
+        ml.materialize_ml_input_bytes(request, clock=lambda: _ML_MATERIALIZATION_NOW)
+    assert list(request.workdir.iterdir()) == []
+
+
+def test_ml_input_bytes_reject_directory_scope_mismatch_without_writing(tmp_path: Path) -> None:
+    request = _ml_byte_materialization_request(tmp_path)
+    other = tmp_path.resolve() / "other-authorized-directory"
+    other.mkdir()
+    request = request.model_copy(update={"authorized_workdir": other})
+
+    admission = ml.build_ml_input_byte_materialization_admission(
+        request, now=_ML_MATERIALIZATION_NOW
+    )
+    assert admission.materialization_permitted is False
+    assert admission.blockers
+    with pytest.raises(ValueError):
+        ml.materialize_ml_input_bytes(request, clock=lambda: _ML_MATERIALIZATION_NOW)
+    assert list(request.workdir.iterdir()) == list(other.iterdir()) == []
+
+
+@pytest.mark.parametrize("directory_kind", ["missing", "symlink"])
+def test_ml_input_bytes_require_existing_unlinked_directory(
+    tmp_path: Path, directory_kind: str
+) -> None:
+    request = _ml_byte_materialization_request(tmp_path)
+    directory = tmp_path.resolve() / "selected-directory"
+    if directory_kind == "symlink":
+        try:
+            directory.symlink_to(request.workdir, target_is_directory=True)
+        except (NotImplementedError, OSError) as error:
+            pytest.skip(f"directory symlinks unavailable: {error}")
+    request = request.model_copy(update={"workdir": directory, "authorized_workdir": directory})
+
+    admission = ml.build_ml_input_byte_materialization_admission(
+        request, now=_ML_MATERIALIZATION_NOW
+    )
+    assert admission.materialization_permitted is False
+    assert admission.blockers
+    with pytest.raises(ValueError):
+        ml.materialize_ml_input_bytes(request, clock=lambda: _ML_MATERIALIZATION_NOW)
+    assert not (directory / "ml-input-preview.json").exists()
+    if directory_kind == "missing":
+        assert not directory.exists()
+
+
+def test_ml_input_bytes_never_overwrite_existing_file_or_repeat_publication(tmp_path: Path) -> None:
+    request = _ml_byte_materialization_request(tmp_path)
+    target = request.workdir / "ml-input-preview.json"
+    ml.materialize_ml_input_bytes(request, clock=lambda: _ML_MATERIALIZATION_NOW)
+    original = target.read_bytes()
+
+    with pytest.raises(ValueError):
+        ml.materialize_ml_input_bytes(request, clock=lambda: _ML_MATERIALIZATION_NOW)
+    assert target.read_bytes() == original
+
+    target.write_bytes(b"existing user input")
+    with pytest.raises(ValueError):
+        ml.materialize_ml_input_bytes(request, clock=lambda: _ML_MATERIALIZATION_NOW)
+    assert target.read_bytes() == b"existing user input"
+
+
+@pytest.mark.parametrize("clock_failure", ["expired", "backwards"])
+def test_ml_input_bytes_recheck_authorization_before_publication(
+    tmp_path: Path, clock_failure: str
+) -> None:
+    request = _ml_byte_materialization_request(tmp_path)
+    calls: list[datetime] = []
+
+    def clock() -> datetime:
+        value = _ML_MATERIALIZATION_NOW
+        if len(calls) >= 2:
+            value += timedelta(minutes=2) if clock_failure == "expired" else -timedelta(seconds=1)
+        calls.append(value)
+        return value
+
+    with pytest.raises(ValueError):
+        ml.materialize_ml_input_bytes(request, clock=clock)
+    assert len(calls) >= 3
+    assert not (request.workdir / "ml-input-preview.json").exists()
+
+
+def test_ml_input_bytes_reject_readback_drift_and_preserve_published_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    request = _ml_byte_materialization_request(tmp_path)
+    expected = compiled_ml_input_bytes(request.input_preview)
+    original_read = PinnedOutputDirectory.read_bytes
+
+    def changed_read(self, filename: str, *, max_bytes: int):
+        content, identity = original_read(self, filename, max_bytes=max_bytes)
+        return b"X" + content[1:], identity
+
+    monkeypatch.setattr(PinnedOutputDirectory, "read_bytes", changed_read)
+    with pytest.raises(ValueError, match="readback"):
+        ml.materialize_ml_input_bytes(request, clock=lambda: _ML_MATERIALIZATION_NOW)
+    assert (request.workdir / "ml-input-preview.json").read_bytes() == expected
+
+
+@pytest.mark.parametrize("storage_budget", [None, -1, float("nan"), float("inf"), 10**400])
+def test_ml_input_bytes_reject_invalid_storage_budget_without_writing(
+    tmp_path: Path, storage_budget: int | float | None
+) -> None:
+    request = _ml_byte_materialization_request(tmp_path)
+    limits = {} if storage_budget is None else {"storage_bytes": storage_budget}
+    request = request.model_copy(
+        update={
+            "authorization_ticket": request.authorization_ticket.model_copy(
+                update={"resource_limits": limits}
+            )
+        }
+    )
+
+    admission = ml.build_ml_input_byte_materialization_admission(
+        request, now=_ML_MATERIALIZATION_NOW
+    )
+    assert admission.materialization_permitted is False
+    assert admission.blockers
+    with pytest.raises(ValueError):
+        ml.materialize_ml_input_bytes(request, clock=lambda: _ML_MATERIALIZATION_NOW)
+    assert list(request.workdir.iterdir()) == []
+
+
+@pytest.mark.parametrize("naive_sample", [0, 2])
+def test_ml_input_bytes_require_aware_clock_before_writing(
+    tmp_path: Path, naive_sample: int
+) -> None:
+    request = _ml_byte_materialization_request(tmp_path)
+    calls = []
+
+    def clock() -> datetime:
+        value = _ML_MATERIALIZATION_NOW
+        if len(calls) == naive_sample:
+            value = value.replace(tzinfo=None)
+        calls.append(value)
+        return value
+
+    with pytest.raises(ValueError, match="aware"):
+        ml.materialize_ml_input_bytes(request, clock=clock)
+    assert not (request.workdir / "ml-input-preview.json").exists()
+
+
+def test_ml_input_bytes_reject_same_content_replacement_file_identity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    request = _ml_byte_materialization_request(tmp_path)
+    expected = compiled_ml_input_bytes(request.input_preview)
+    original_read = PinnedOutputDirectory.read_bytes
+    retained = request.workdir / "retained-original.json"
+
+    def replaced_read(self, filename: str, *, max_bytes: int):
+        path = self.path / filename
+        path.rename(retained)
+        path.write_bytes(expected)
+        assert path.stat().st_ino != retained.stat().st_ino
+        return original_read(self, filename, max_bytes=max_bytes)
+
+    monkeypatch.setattr(PinnedOutputDirectory, "read_bytes", replaced_read)
+    with pytest.raises(ValueError, match="readback"):
+        ml.materialize_ml_input_bytes(request, clock=lambda: _ML_MATERIALIZATION_NOW)
+    assert (
+        (request.workdir / "ml-input-preview.json").read_bytes()
+        == retained.read_bytes()
+        == expected
+    )
+
+
+def test_ml_input_bytes_reject_replaced_output_directory_before_publication(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import chem_compute_ml.input_materialization as materialization
+
+    request = _ml_byte_materialization_request(tmp_path)
+    pinned_path = tmp_path.resolve() / "renamed-approved-directory"
+    original_publish = materialization.publish_new_bytes
+
+    def swapped_directory_publish(path, data, **kwargs):
+        request.workdir.rename(pinned_path)
+        request.workdir.mkdir()
+        (request.workdir / "user-file.txt").write_text("preserve replacement directory")
+        return original_publish(path, data, **kwargs)
+
+    monkeypatch.setattr(materialization, "publish_new_bytes", swapped_directory_publish)
+    with pytest.raises(ValueError, match="directory"):
+        ml.materialize_ml_input_bytes(request, clock=lambda: _ML_MATERIALIZATION_NOW)
+    assert not (request.workdir / "ml-input-preview.json").exists()
+    assert not (pinned_path / "ml-input-preview.json").exists()
+    assert (request.workdir / "user-file.txt").read_text() == "preserve replacement directory"
+
+
+@pytest.mark.parametrize("identity", ["preview", "approval"])
+def test_ml_input_bytes_preserve_core_authority_ref_deduplication(
+    tmp_path: Path, identity: str
+) -> None:
+    request = _ml_byte_materialization_request(tmp_path)
+    materialization_id = (
+        request.input_preview.preview_id
+        if identity == "preview"
+        else request.final_input_approval_decision.approval_id
+    )
+    request = request.model_copy(update={"materialization_id": materialization_id})
+
+    receipt = ml.materialize_ml_input_bytes(request, clock=lambda: _ML_MATERIALIZATION_NOW)
+
+    assert receipt.authorization_receipt.authoritative_refs == list(
+        dict.fromkeys(
+            [
+                materialization_id,
+                request.input_preview.preview_id,
+                request.final_input_approval_decision.approval_id,
+            ]
+        )
+    )
+    assert (request.workdir / receipt.relative_path).read_bytes() == compiled_ml_input_bytes(
+        request.input_preview
+    )
+
+
+def test_ml_input_bytes_receipt_rejects_read_only_authorization_evidence(tmp_path: Path) -> None:
+    request = _ml_byte_materialization_request(tmp_path)
+    receipt = ml.materialize_ml_input_bytes(request, clock=lambda: _ML_MATERIALIZATION_NOW)
+    read_only = evaluate_authorization_ticket_for_side_effect(
+        request.authorization_ticket.model_copy(update={"side_effect_level": SideEffectLevel.P0}),
+        action="ml.input.materialize",
+        target_environment="local",
+        operator=request.operator,
+        purpose=request.purpose,
+        authoritative_refs=receipt.authorization_receipt.authoritative_refs,
+        runner_profile_ref=request.runner_profile_ref,
+        command="ml.input.materialize",
+        requested_resources={"storage_bytes": receipt.byte_size},
+        now=receipt.authorized_at,
+    )
+    assert read_only.gate.status == GateStatus.PASS
+    payload = receipt.model_dump(mode="json")
+    payload["authorization_receipt"] = read_only.receipt.model_dump(mode="json")
+
+    with pytest.raises(ValidationError, match="authorization binding"):
+        ml.MlInputByteMaterializationReceipt.model_validate_json(json.dumps(payload))

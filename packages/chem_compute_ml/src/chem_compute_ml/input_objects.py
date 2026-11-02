@@ -272,44 +272,52 @@ def _compiled_input_bytes(request: MlInputObjectPreviewRequest) -> bytes:
 def decision_bound_manifest_for_preview(
     preview: MlInputObjectPreview,
 ) -> DecisionBoundInputManifest:
+    preview = MlInputObjectPreview.model_validate(preview.model_dump(mode="python"))
+    content = compiled_ml_input_bytes(preview)
+    return issue_decision_bound_input_manifest(
+        engine_family=EngineFamily.ML,
+        candidate_ref=preview.preview_id,
+        decision_context=preview.decision_bound_input_manifest.decision_context,
+        files=(
+            compiled_input_file_binding(
+                relative_path="ml-input-preview.json",
+                role="ml_compiled_input_object",
+                content=content,
+            ),
+        ),
+    )
+
+
+def compiled_ml_input_bytes(preview: MlInputObjectPreview) -> bytes:
+    """Recompile the exact controlled input bytes consumed by final approval."""
+    preview = MlInputObjectPreview.model_validate(preview.model_dump(mode="python"))
     if preview.execution_mode is not ExecutionMode.CONTROLLED:
         raise MlQualificationBoundaryError("decision-bound manifest requires controlled ML preview")
     manifest = preview.decision_bound_input_manifest
     if manifest is None:
         raise MlQualificationBoundaryError("ML decision-bound input manifest is required")
-    return issue_decision_bound_input_manifest(
-        engine_family=EngineFamily.ML,
-        candidate_ref=preview.preview_id,
-        decision_context=manifest.decision_context,
-        files=(
-            compiled_input_file_binding(
-                relative_path="ml-input-preview.json",
-                role="ml_compiled_input_object",
-                content=_compiled_input_bytes(
-                    MlInputObjectPreviewRequest(
-                        request_id=preview.request_id,
-                        execution_mode=preview.execution_mode,
-                        research_decision_package_ref=preview.research_decision_package_ref,
-                        research_question_ref=preview.research_question_ref,
-                        task_graph_ref=preview.task_graph_ref,
-                        task_family_decision=preview.task_family,
-                        canonical_object_ref=preview.canonical_object_ref,
-                        coordinate_set_ref=preview.coordinate_set_ref,
-                        method_decision_ref=preview.method_decision_ref,
-                        modeling_decision_ref=preview.modeling_decision_ref,
-                        parameter_decision_set_refs=preview.parameter_decision_set_refs,
-                        method_profile_ref=preview.method_profile_ref,
-                        method_profile_sha256=preview.method_profile_sha256,
-                        dataset_snapshot=preview.dataset_snapshot,
-                        target_spec=preview.target_spec,
-                        feature_spec=preview.feature_spec,
-                        split_spec=preview.split_spec,
-                        benchmark_suite_ref=preview.benchmark_suite_ref,
-                        decision_context=manifest.decision_context,
-                    )
-                ),
-            ),
-        ),
+    return _compiled_input_bytes(
+        MlInputObjectPreviewRequest(
+            request_id=preview.request_id,
+            execution_mode=preview.execution_mode,
+            research_decision_package_ref=preview.research_decision_package_ref,
+            research_question_ref=preview.research_question_ref,
+            task_graph_ref=preview.task_graph_ref,
+            task_family_decision=preview.task_family,
+            canonical_object_ref=preview.canonical_object_ref,
+            coordinate_set_ref=preview.coordinate_set_ref,
+            method_decision_ref=preview.method_decision_ref,
+            modeling_decision_ref=preview.modeling_decision_ref,
+            parameter_decision_set_refs=preview.parameter_decision_set_refs,
+            method_profile_ref=preview.method_profile_ref,
+            method_profile_sha256=preview.method_profile_sha256,
+            dataset_snapshot=preview.dataset_snapshot,
+            target_spec=preview.target_spec,
+            feature_spec=preview.feature_spec,
+            split_spec=preview.split_spec,
+            benchmark_suite_ref=preview.benchmark_suite_ref,
+            decision_context=manifest.decision_context,
+        )
     )
 
 
