@@ -1559,9 +1559,12 @@ def build_vasp_submission_service(
         retention_days=settings.retention_days,
         attestation_validity_seconds=settings.attestation_validity_seconds,
     )
+    state_store = SqliteDurableStateStore(database_path=state_root / "state.sqlite3")
     runner = SshSlurmRunner(
         transport_profile=settings.transport_profile,
         executor=executor,
+        state_store=state_store,
+        state_namespace="vasp_submission",
     )
     isolation_verifier = Ed25519ProductionIsolationVerifier(
         verifier_ref=settings.production_isolation_verifier_ref,
@@ -1585,7 +1588,7 @@ def build_vasp_submission_service(
         runner=runner,
         evidence_writer=evidence_writer,
         production_isolation_verifier=isolation_verifier,
-        state_store=SqliteDurableStateStore(database_path=state_root / "state.sqlite3"),
+        state_store=state_store,
         job_start_verifier=job_start_verifier,
     )
 

@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import json
+import os
+import sqlite3
+import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -356,6 +359,9 @@ def test_build_vasp_submission_service_composes_project_local_runtime(
     assert service_kwargs["resolver"] is resolver
     assert service_kwargs["staging"] is captured["ProductionSubmissionStagingSession"][2]
     assert service_kwargs["state_store"] is captured["SqliteDurableStateStore"][2]
+    runner_kwargs = captured["SshSlurmRunner"][1]
+    assert runner_kwargs["state_store"] is service_kwargs["state_store"]
+    assert runner_kwargs["state_namespace"] == "vasp_submission"
     assert service_kwargs["job_start_verifier"] is captured["RemoteJobStartManifestVerifier"][2]
     assert service_kwargs["evidence_writer"].store is store
     assert captured["S3ArtifactStoreAdapter"][1]["secret_resolver"] is secret_resolver
@@ -431,6 +437,292 @@ def test_build_vasp_submission_service_composes_project_local_runtime(
     ):
         factory.build_vasp_submission_service(request)
     assert captured == {}
+
+
+def _build_native_runner_service(monkeypatch, settings, project_root, executor):
+    """Keep the factory, service, runner and SQLite real; replace external bootstrap ports."""
+    source = project_root / "materialized-input"
+    source.mkdir(parents=True, exist_ok=True)
+    request = VaspSubmissionLocatorRequest(
+        request_id="request.native-runner-restart",
+        submission_locator=str(source),
+        submission_ref=DomainRef(ref_id="submission.native-runner-restart", ref_type="submission"),
+    )
+    from packages.chem_compute_ops.tests.test_ssh_slurm_runner import _authorization
+
+    profile = settings.transport_profile
+    resolved = SimpleNamespace(
+        campaign_id="campaign.native-runner-restart",
+        task_key="task.native-runner-restart",
+        source_locator=source,
+        source_ref=request.submission_ref,
+        expected_local_manifest=SimpleNamespace(content_sha256="b" * 64),
+        remote_namespace="native-runner-restart",
+        authorization=_authorization(runner_profile=profile.profile_id),
+        runner_profile_ref=profile.profile_id,
+        ticket_runner_profile_ref=profile.profile_id,
+        production_isolation_requirement=object(),
+    )
+    authority = SimpleNamespace(
+        project_root=project_root,
+        store=object(),
+        resolver=object(),
+        resolved_ref=DomainRef(ref_id="resolved.native-runner-restart", ref_type="resolved"),
+        resolved=resolved,
+    )
+    monkeypatch.setattr(factory, "_load_structure_review_runtime", lambda: (object(), object()))
+    monkeypatch.setattr(
+        factory, "load_signed_runtime_config", lambda *a, **kw: SimpleNamespace(settings=settings)
+    )
+    monkeypatch.setattr(factory, "_validate_installed_runtime", lambda *a, **kw: None)
+    monkeypatch.setattr(
+        factory, "_resolve_project_submission_authority", lambda *a, **kw: authority
+    )
+    monkeypatch.setattr(factory, "_load_production_identity", lambda *a, **kw: object())
+    monkeypatch.setattr(factory, "_load_object_store_secret_resolver", lambda *a, **kw: object())
+    monkeypatch.setattr(
+        factory, "_staged_manifest", lambda *a, **kw: SimpleNamespace(content_sha256="c" * 64)
+    )
+    monkeypatch.setattr(factory, "load_signed_runtime_profile_index", lambda *a, **kw: object())
+    monkeypatch.setattr(factory, "select_vasp_submission_runtime_profile", lambda *a, **kw: None)
+    monkeypatch.setattr(factory, "_validate_submission_bindings", lambda *a, **kw: None)
+    monkeypatch.setattr(factory, "OpenSshRemoteCommandExecutor", lambda *a, **kw: executor)
+    monkeypatch.setattr(
+        factory, "ProductionSubmissionStagingContextV1", lambda **kw: SimpleNamespace(**kw)
+    )
+    for name in (
+        "OpenSshScpUploader",
+        "S3ArtifactStoreAdapter",
+        "S3RetainedSubmissionObjectStore",
+        "ProductionSubmissionStagingSession",
+        "Ed25519ProductionIsolationVerifier",
+    ):
+        monkeypatch.setattr(factory, name, lambda *a, **kw: SimpleNamespace())
+    monkeypatch.setattr(
+        factory,
+        "RemoteJobStartManifestVerifier",
+        lambda *a, **kw: SimpleNamespace(
+            verifier_ref=settings.job_start_verifier_ref,
+            verify=lambda *a, **kw: pytest.fail("job start invoked"),
+        ),
+    )
+    return factory.build_vasp_submission_service(request)
+
+
+def _native_runner_settings(tmp_path):
+    from packages.chem_compute_ops.tests.test_ssh_slurm_runner import _transport_profile
+
+    settings = _settings(tmp_path)
+    values = {
+        name: getattr(settings, name)
+        for name in type(settings).model_fields
+        if name not in {"schema_version", "config_id", "runtime_fingerprint_sha256"}
+    }
+    values["transport_profile"] = _transport_profile(
+        ssh_executable=settings.transport_profile.ssh_executable
+    )
+    return factory.VaspSubmissionRuntimeSettings.issue(**values)
+
+
+def test_factory_native_runner_retains_submission_after_service_reconstruction(
+    tmp_path, monkeypatch
+):
+    from chem_compute_core.contracts import RunnerPollRequest, RunnerQueueState
+    from chem_compute_ops.sqlite_durable_state_store import SqliteDurableStateStore
+    from chem_compute_ops.ssh_slurm_runner import RemoteCommandResult, SshSlurmRunner
+    from packages.chem_compute_ops.tests.test_ssh_slurm_runner import (
+        RecordingRemoteExecutor,
+        _authorization,
+        _request,
+    )
+
+    settings = _native_runner_settings(tmp_path)
+    project_root = tmp_path / "calculation-project"
+    submitted_executor = RecordingRemoteExecutor(
+        [RemoteCommandResult(0, "Submitted batch job 123\n")], settings.transport_profile
+    )
+    first = _build_native_runner_service(monkeypatch, settings, project_root, submitted_executor)
+    assert type(first._runner) is SshSlurmRunner
+    assert type(first._state_store) is SqliteDurableStateStore
+    authorization = _authorization()
+    request = _request(project_root, authorization)
+    submitted = first._runner.submit(request)
+    assert submitted.run_handle is not None, submitted
+    restarted_executor = RecordingRemoteExecutor(
+        [RemoteCommandResult(0, "RUNNING\n")], settings.transport_profile
+    )
+    restarted = _build_native_runner_service(
+        monkeypatch, settings, project_root, restarted_executor
+    )
+    observed = restarted._runner.poll(
+        RunnerPollRequest(run_handle=submitted.run_handle, authorization=authorization)
+    )
+    assert observed.state is RunnerQueueState.RUNNING
+    assert restarted._runner._state_store is restarted._state_store
+    assert len(submitted_executor.calls) == len(restarted_executor.calls) == 1
+    assert restarted_executor.calls[0][2][0] == "squeue"
+
+
+def test_factory_native_runner_collects_and_replays_in_fresh_source_processes(
+    tmp_path, monkeypatch
+):
+    from chem_compute_core.contracts import (
+        ArtifactRole,
+        CollectionPackage,
+        RunnerArtifactCollectionRequest,
+    )
+    from chem_compute_ops.ssh_slurm_runner import RemoteCommandResult
+    from packages.chem_compute_ops.tests.test_ssh_slurm_runner import (
+        RecordingRemoteExecutor,
+        _authorization,
+        _request,
+    )
+
+    settings = _native_runner_settings(tmp_path)
+    project_root = tmp_path / "calculation-project"
+    executor = RecordingRemoteExecutor(
+        [RemoteCommandResult(0, "Submitted batch job 123\n")], settings.transport_profile
+    )
+    service = _build_native_runner_service(monkeypatch, settings, project_root, executor)
+    authorization = _authorization()
+    request = _request(project_root, authorization)
+    submitted = service._runner.submit(request)
+    assert submitted.run_handle is not None, submitted
+    names = ("OUTCAR", "vasprun.xml", "CONTCAR", "POSCAR", "INCAR", "KPOINTS", "POTCAR")
+    roles = {
+        name: ArtifactRole.RAW_OUTPUT if name in names[:3] else ArtifactRole.RENDERED_INPUT
+        for name in names
+    }
+    collection_request = RunnerArtifactCollectionRequest(
+        request_id="collection.native-factory-restart",
+        run_handle=submitted.run_handle,
+        authorization=authorization,
+        collection_package=CollectionPackage(
+            collection_package_id="collection-package.native-factory-restart",
+            execution_attempt_ref=DomainRef(ref_id=submitted.run_handle.run_id, ref_type="run"),
+            source_locations=[
+                f"ssh://{settings.transport_profile.ssh_target}"
+                f"{request.remote_execution_binding.remote_workdir}"
+            ],
+            artifact_role_plan=roles,
+            sensitive_scan_required=True,
+            max_transfer_bytes=4096,
+            expected_required_files=list(names),
+            missing_file_policy="block collection",
+        ),
+    )
+    payload_path = tmp_path / "native-restart.json"
+    payload_path.write_text(
+        json.dumps(
+            {
+                "settings": settings.model_dump(mode="json"),
+                "project_root": str(project_root),
+                "submit": request.model_dump(mode="json"),
+                "collection": collection_request.model_dump(mode="json"),
+                "submitted": submitted.model_dump(mode="json"),
+                "manifest": json.dumps(
+                    {
+                        "schema_version": "chem.compute.remote-artifact-manifest.v1",
+                        "artifacts": [
+                            {
+                                "filename": name,
+                                "sha256": sha256(name.encode()).hexdigest(),
+                                "byte_size": len(name),
+                            }
+                            for name in names
+                        ],
+                    }
+                ),
+            }
+        )
+    )
+    script = tmp_path / "native-restart.py"
+    script.write_text("""import json,sys,subprocess
+from pathlib import Path
+sys.path.insert(0,sys.argv[2])
+sys.path.insert(0,str(Path(sys.argv[2]).parents[2]))
+import pytest
+from test_vasp_submission_factory import _build_native_runner_service,factory
+from chem_compute_core.contracts import RunnerArtifactCollectionRequest,RunnerSubmitRequest,RunnerPollRequest
+from chem_compute_ops.ssh_slurm_runner import RemoteCommandResult
+from packages.chem_compute_ops.tests.test_ssh_slurm_runner import RecordingRemoteExecutor
+def forbidden(*a,**kw): raise AssertionError('factory recovery invoked a process or SSH')
+subprocess.run=forbidden
+payload=json.loads(Path(sys.argv[1]).read_text())
+settings=factory.VaspSubmissionRuntimeSettings.model_validate(payload['settings'])
+project=Path(payload['project_root']);operation=sys.argv[3]
+request=RunnerSubmitRequest.model_validate(payload['submit'])
+collection=RunnerArtifactCollectionRequest.model_validate(payload['collection'])
+responses=[RemoteCommandResult(0,'COMPLETED\\n'),RemoteCommandResult(0,payload['manifest'])] if operation=='collect' else []
+executor=RecordingRemoteExecutor(responses,settings.transport_profile)
+service=_build_native_runner_service(pytest.MonkeyPatch(),settings,project,executor)
+runner=service._runner
+assert runner._state_store is service._state_store
+assert runner._state_namespace=='vasp_submission'
+database=project/'.chem-compute/vasp-submission/state.sqlite3'
+before=database.read_bytes()
+if operation=='collect':
+    observed=runner.poll(RunnerPollRequest(run_handle=collection.run_handle,authorization=request.authorization))
+    result=runner.collect_artifacts(collection)
+    output={'collection':result.model_dump(mode='json'),'state':observed.state.value}
+elif operation=='read':
+    result=runner.read_artifact_collection(collection)
+    assert runner.submit(request).model_dump(mode='json')==payload['submitted']
+    assert before==database.read_bytes()
+    output={'collection':result.model_dump(mode='json')}
+else:
+    try:
+        runner.read_artifact_collection(collection)
+    except ValueError as error:
+        assert 'accepted submission not found' in str(error)
+    else:
+        raise AssertionError('missing runner history was reconstructed')
+    assert before==database.read_bytes()
+    output={'missing_history_refused':True}
+print(json.dumps({**output,'calls':[c[2][0] for c in executor.calls]}))
+""")
+
+    def child(operation):
+        completed = subprocess.run(
+            [sys.executable, str(script), str(payload_path), str(Path(__file__).parent), operation],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
+        )
+        assert completed.returncode == 0, completed.stderr
+        return json.loads(completed.stdout)
+
+    collected = child("collect")
+    assert collected["state"] == "completed"
+    assert collected["calls"] == ["squeue", "python3"]
+    artifacts = collected["collection"]["artifact_bundle"]["artifacts"]
+    assert collected["collection"]["artifact_bundle"]["run_id"] == submitted.run_handle.run_id
+    assert len(artifacts) == len(names)
+    for name, artifact in zip(names, artifacts, strict=True):
+        assert artifact["artifact_id"] == f"artifact.{submitted.run_handle.run_id}.{name}"
+        assert (
+            artifact["uri"] == f"ssh://{settings.transport_profile.ssh_target}"
+            f"{request.remote_execution_binding.remote_workdir}/{name}"
+        )
+        assert artifact["sha256"] == sha256(name.encode()).hexdigest()
+        assert artifact["byte_size"] == len(name)
+        assert artifact["producing_run_id"] == submitted.run_handle.run_id
+        assert artifact["role"] == roles[name].value
+    historical = child("read")
+    assert historical["collection"] == collected["collection"]
+    assert historical["calls"] == []
+    database = project_root / ".chem-compute" / "vasp-submission" / "state.sqlite3"
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            "DELETE FROM durable_state_records WHERE scope LIKE 'ops.ssh_slurm_runs.%'"
+        )
+        connection.execute(
+            "DELETE FROM durable_state_record_history WHERE scope LIKE 'ops.ssh_slurm_runs.%'"
+        )
+    missing = child("missing")
+    assert missing == {"missing_history_refused": True, "calls": []}
+    assert len(executor.calls) == 1 and executor.calls[0][2][0] == "sbatch"
 
 
 def test_signed_runtime_profile_index_keeps_heterogeneous_requests_isolated(
