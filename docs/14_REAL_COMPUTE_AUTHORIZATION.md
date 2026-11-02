@@ -1,5 +1,33 @@
 # 14 Real Compute Authorization
 
+## Ordinary original-submission archive authority / TASK-0212
+
+`vasp_submission_archive` is a daily `assist`/`reproducible` operation over an
+original signed submission and saved collection, independent of research
+admission. New local archival requires current project scope for target `local`,
+operation `archive`, engine `vasp`, the exact store profile, original filename
+and its `.archive.json` descriptor. Existing collect/read permission does not
+grant this write. The existing issuer derives an `object_store.write` ticket
+whose exact JSON command binds source, collection, filename and destination;
+the command is data and is never executed. The explicit environment evidence
+root must equal the accepted original external scope. Current parent, command,
+profile, artifact scope, finite storage budget and original source are checked
+around actual writes. Internal ticket issuance attempts are reported separately
+from byte transport, archive database writes and object writes.
+
+The original fixed submission database retains latest progress and unique owner
+claims through the existing compare-and-set port; callers cannot redirect it or
+replace it with older checkpoints. Current authority permits this bounded local
+execution journal. A known-error cleanup only releases the claim already owned
+by that invocation, without object writes or adoption of unconfirmed progress;
+unknown checkpoint replies or pending objects never trigger automatic cleanup,
+retry or takeover. Confirmed raw-prefix continuation needs current archive
+authority, but completed replay and explicit inspection need no current archive
+write lease and never issue tickets or open the database writable. Historical
+admission is checked at original receipt time. Current signed source/runtime
+validity is still required; this capability neither renews original authority
+nor grants materialization, submission, cleanup or scientific qualification.
+
 ## 原物化暂存别名的显式清理 / TASK-0457
 
 `plan_materialization_staging_cleanup` 是仅读计划入口：它只接受已有的

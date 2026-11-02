@@ -1628,6 +1628,9 @@ class VaspSubmissionOutputSource:
     authorization: ComputeAuthorization
     runner: SshSlurmRunner
     source_sha256: str
+    project_root: Path | None = None
+    state_database: Path | None = None
+    evidence_root: Path | None = None
 
 
 def build_vasp_submission_output_source(
@@ -1652,7 +1655,7 @@ def build_vasp_submission_output_source(
     database = authority.project_root / ".chem-compute" / "vasp-submission" / "state.sqlite3"
     # Execution requires the configured external evidence scope even for bytes
     # that remain in memory. No recovery may redirect into source/install roots.
-    configured_authorization_context(
+    output_context = configured_authorization_context(
         {"project_root": str(authority.project_root)}, create_directories=False
     )
     assert_outside_runtime_roots(database)
@@ -1755,6 +1758,9 @@ def build_vasp_submission_output_source(
         authorization=authority.resolved.authorization.model_copy(deep=True),
         runner=runner,
         source_sha256=source_sha256,
+        project_root=authority.project_root,
+        state_database=database,
+        evidence_root=Path(output_context["evidence_root"]),
     )
 
 

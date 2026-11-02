@@ -1,5 +1,42 @@
 # 08 Artifact and Provenance Contract
 
+## Ordinary original-submission durable archive / TASK-0212
+
+The daily `vasp_submission_archive` tool archives one file from the original
+signed VASP service submission and its already saved native collection. Its
+`archive` operation requires exact source/collection pins, the original full
+collection plan, a filename, strict `max_bytes` (0..8 MiB), strict
+`max_total_archive_bytes` (0..16 MiB), an immutable local destination and an
+independent current local/archive project lease. The issuer derives the exact
+internal ticket; callers cannot supply tickets, transport, run identity,
+database paths or checkpoints. Preview does not read sources or create records.
+
+Progress uses the existing durable state store in the original fixed submission
+database, with schema `chem_compute_ops.durable_artifact_archive.v1` and scope
+`ops.artifact_archives.vasp_submission`. The stable `archive_id` binds physical
+base location, namespace and object key independently of mutable request metadata.
+Unique ownership is acquired by a confirmed compare-and-set before byte transfer.
+Each pending/confirmed checkpoint is durably read back; actual writes recheck
+the latest owner/revision, current permission and original source. An active
+claim, unknown write or uncertain state commit stops without automatic takeover,
+adoption or reissue. A known failure with no pending write can release only its
+own claim; failed cleanup confirmation stays uncertain.
+
+Raw bytes, original receipts, historical admission and the provenance descriptor
+reuse the existing archival and ArtifactStore readers. A confirmed inactive raw
+prefix resumes only the descriptor under current write permission and cumulative
+payload budget, without another remote read. The `inspect` operation accepts an
+original `archive_id`; completed archive replay also opens the database read-only
+and issues no ticket, transport, object write or state write. Current archive
+lease expiry does not invalidate historical admission. Current signed original
+source/runtime/profile and source/collection pins remain necessary.
+
+The total budget counts raw plus descriptor payload, including a confirmed raw
+prefix; records, manifests and filesystem overhead are outside that payload cap.
+This is local engineering recovery, without a cross-store transaction, malicious
+owner/wholesale-history rollback protection, abandoned-claim reconciliation,
+materialized parser directory, expired-source recovery or scientific promotion.
+
 ## 原物化暂存别名清理与恢复 / TASK-0457
 
 物化发布在最终文件 hard-link 已建立、暂存名尚未 unlink 时，会留下同一 inode 的

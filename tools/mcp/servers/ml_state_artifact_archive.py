@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 import json
-import math
 import os
 from contextlib import suppress
 
-from chem_compute_core.authorization import AuthorizationTicketModel
 from chem_compute_core.durable_state import durable_state_payload_sha256 as sha
 from chem_compute_core.execution_mode import (
     ExecutionMode,
@@ -28,6 +26,10 @@ from chem_mcp_shared import ToolSpec
 from jsonschema import Draft202012Validator
 
 from servers import authorization as auth
+from servers.local_artifact_authority import (
+    archive_destination,
+    current_local_artifact_authority,
+)
 from servers.ml_state_artifact_read import _issue_byte_ticket, _load_source
 from servers.ml_state_artifact_read import _schema as read_schema
 from servers.ml_state_lifecycle import ProjectLeaseFixedStateLifecycleAuthorizationResolver
@@ -154,20 +156,7 @@ def _source_key(payload):
 
 def _destination(value, evidence):
     destination = SshSlurmArtifactArchiveDestination.model_validate_json(json.dumps(value))
-    profile, policy = destination.profile, destination.namespace_policy
-    if (
-        profile.backend.value != "local_file"
-        or profile.target_environment != "local"
-        or policy.overwrite_allowed
-        or not policy.content_addressed_required
-    ):
-        raise ValueError("original-state archive requires an immutable local store")
-    if not math.isfinite(profile.max_storage_mb):
-        raise ValueError("archive store budget must be finite")
-    base = _path([evidence], profile.base_uri.removeprefix("file://"))
-    if base == evidence:
-        raise ValueError("archive store must be a dedicated evidence child")
-    return destination, base
+    return archive_destination(destination, evidence)
 
 
 def _archive_command(payload, destination):
@@ -200,70 +189,15 @@ def _archive_authority(context, ticket_path, *, destination, filename, command):
 
 
 def _local_authority(context, ticket_path, *, action, operation, profile_id, files, command):
-    """Project current-parent projection shared by local archive and materialization."""
-    ticket, lease, lease_path, observed = auth.read_current_project_operation_ticket(
-        context, ticket_path
-    )
-    scope = auth.validate_project_operation_projection(
-        ticket,
-        lease,
-        project_root=context["project_root"],
+    return current_local_artifact_authority(
+        context,
+        ticket_path,
         action=action,
         operation=operation,
-        engine="vasp",
+        profile_id=profile_id,
+        files=files,
+        command=command,
     )
-    checked = auth.validate_project_lease_scope(
-        {**context, "lease_path": str(lease_path)},
-        target="local",
-        engine="vasp",
-        operation=operation,
-    )
-    allowed = lease.get("expected_artifacts")
-    expected_id = auth.project_operation_ticket_id(
-        lease_id=lease["authorization_id"],
-        lease_sha256=ticket["project_lease_sha256"],
-        action=action,
-        operation=operation,
-        target="local",
-        remote_paths=[],
-        expected_artifacts=files,
-        command_candidates=[command],
-    )
-    if (
-        checked.get("status") != "authorized"
-        or profile_id not in scope["runner_profile_refs"]
-        or type(allowed) is not list
-        or any(type(x) is not str for x in allowed)
-        or ("*" not in allowed and not set(files).issubset(allowed))
-        or ticket.get("authorization_id") != expected_id
-        or ticket.get("target") != "local"
-        or ticket.get("remote_paths") != []
-        or ticket.get("expected_artifacts") != files
-        or ticket.get("allowed_commands")
-        != auth.project_operation_allowed_commands(
-            action=action, operation=operation, command_candidates=[command]
-        )
-    ):
-        raise ValueError("current exact local operation authority denied")
-    budget = math.floor(scope["resource_limits"]["max_storage_gb"] * 1024**3)
-    projected = AuthorizationTicketModel(
-        authorization_ticket_id=expected_id,
-        approval_decision_ref="project_lease:"
-        + lease["authorization_id"]
-        + ":"
-        + ticket["project_lease_sha256"],
-        side_effect_level="P3",
-        allowed_actions=[action],
-        runner_profile_refs=[profile_id],
-        allowed_commands=[command],
-        resource_limits={"storage_bytes": budget},
-        target_environment="local",
-        stop_conditions=[lease["stop_condition"]],
-        expires_at=ticket["expires_at"],
-    )
-    if auth.read_current_project_operation_ticket(context, ticket_path)[3] != observed:
-        raise ValueError("current archive authority changed during resolution")
-    return projected, budget
 
 
 class _OriginalRunner:

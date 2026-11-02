@@ -1,5 +1,18 @@
 # Test Evidence
 
+## TEST-1077 / TASK-0212 / 2026-11-03
+
+- 当前源码、受管 Python `/Users/yangz/Python/environments/main-py312/bin/python`，收尾 pytest 经 `tools/run_focused_tests.py --no-install --pytest-target /Users/yangz/Python/validation/vasp-submission-archive-20261103/pytest-target`；主代理使用 `PYTHONDONTWRITEBYTECODE=1`、`-q -p no:cacheprovider` 和独立外部 `--basetemp`/`--junitxml`。XML、合成项目/SQLite、本地真实对象、编译缓存及只读配置探测均在外部 `/Users/yangz/Python/validation/vasp-submission-archive-20261103/`，不在源码仓库生成真实执行证据。
+- 缺入口 RED：`red-archive.xml` 为普通工具缺模块的 **1 failed**，`ops-red.xml` 为持久执行器缺模块的 **1 collection error**。真实联调初次 `positive.xml` 的 **1 failed** 来自测试把目的地放机器根而非原项目证据范围，已仅纠正夹具。初版重复来源核验下，`positive-scoped.xml` 通过1项后仅中断本任务的精确 pytest 进程，退出2，不算整套通过；随后去掉内部历史/对象只读步骤的重复全量核验，保留传输、状态推进、实际写入与返回边界守卫。
+- 持久执行器专项最初与既有归档回归 `ops-final.xml` **85 passed in 2.89s**，其中24项新增；覆盖真实本地字节/说明读回、同目标稳定键、唯一 owner CAS、幂等回执不能授予写权、两实例竞争、检查点提交前/后回复丢失、pending/active不接管、检查点后及实际写后归属漂移、已确认原字节续写说明。最终审查再补“完成重放仍受本次更小读取预算约束”：`ops-budget-red.xml` **1 failed** → `ops-budget-final.xml` **25 passed in 1.63s**，强制 guard/CAS 调用即失败，并核对运输、对象和原状态不变。
+- 新普通入口 `packages/chem_compute_core/tests/test_vasp_submission_archive.py` 最终收集62项，每项均有通过证据：`green-archive.xml` **24 passed / 1 failed in 329.34s**，失败是运行前加载的旧 inspect ID 样例；`final-cases.xml` **4 passed / 1 failed in 55.60s**，失败是发现性测试把真实 `build_tools` 字典误当列表。这两处测试已修正，最终 `final-schema.xml` **39 passed / 23 deselected in 1.27s**；主代理解析上述三份 XML，成功用例去重并集为 **62**，不将中间失败记为全绿或累加重叠项。
+- 这62项验证两日常模式真实保存原字节、来源说明及各自元数据；原产物/运行/角色和原提交/收集历史不变；独立当前归档权限、严格8/16 MiB预算和来源/计划/文件反例；字节后来源漂移/撤权及两种实际对象写入后回复丢失不重发。归档权限过期或删除后，完成 inspect/execute 重放明确禁止可写 SQLite 构造、发行票据、对象写入及传输；独立源码进程恢复禁止 CAS/store.write/远程命令。另含真实工具发现、两种完整路由预览、调用方可信字段/旧检查点注入拒绝。内部票据发行后的精确权限拒绝允许新增真实内部票据，但要求原文件/状态不变、零对象与零传输，不能伪报完全无写入。
+- 最终审查发现普通机器级证据根会被与项目子目录直接比较而误拒：`machine-base-red.xml` **1 failed in 7.53s**。最小修复为要求环境显式存在，再复用原目录解析器比对项目范围；机器根正例已在 `final-cases.xml` 通过，未放宽证据目录或链接保护。
+- 运维包最终完整选择 `packages/chem_compute_ops/tests`：`ops-budget-closeout.xml` **1108 passed / 5 skipped in 32.20s**，包括全部25项新增；跳过为独立 PostgreSQL/Qdrant/MinIO/Redis配置缺失，三条 warning 来自既有恶意类型注入。早先 `ops-closeout.xml` **1107 passed / 5 skipped** 被最终预算修复后的包级结果覆盖，不重复累加。无真实共享服务验收。
+- 直接受影响旧入口回归选择 core 的 `test_fixed_state_artifact_archive_mcp.py`、`test_vasp_submission_outputs.py`、`test_vasp_submission_output_parse.py`、`test_vasp_submission_parse_router.py` 和 `test_vasp_submission_factory.py`：`adjacent.xml` **173 passed in 610.48s**。验证共享校验提取后的原 ML 归档、原提交/收集/字节、实际目录解析、原统一路由和来源构造兼容；未跑全核心历史证据套件或相邻引擎包。
+- 八份触及 Python 的 Ruff check/format、外部 `PYTHONPYCACHEPREFIX` 下 `compileall`、`tools/verify_repo_contracts.py` 均通过。额外只读包级静态探测保留既有失败：`ruff check packages/chem_compute_ops` 为 `test_decision_authority.py` 的1条 `I001`；`ruff format --check packages/chem_compute_ops` 提示27份旧文件。`git diff --exit-code HEAD -- packages/chem_compute_ops` 为0，确认包中已有跟踪文件与基线完全一致；本次两份新文件检查通过。未全库格式化或修补范围外文件，不声称整包静态全绿。
+- 当前源码 `probe_runtime.py` / `runtime-availability.json` 确认新工具可发现，内层远端配置为 `needs_configuration`，SSH target/remote root为空、签名VASP运行配置不存在，未执行远端命令。实际本地文件/SQLite支持工程恢复；配置/签名装载与运输在集成测试中为替身，不能证明部署发行者或真实VASP。当前原签名来源仍须有效；无安装同步、真实计算、共享写入、科学默认变化、独立科学资格、claim release或能力晋升。
+
 ## TEST-1076 / TASK-0212 / 2026-11-03
 
 - 全部 pytest 使用受管 Python `/Users/yangz/Python/environments/main-py312/bin/python` 与 `tools/run_focused_tests.py --no-install --pytest-target /Users/yangz/Python/validation/vasp-submission-parse-20261103/pytest-target`，设置 `PYTHONDONTWRITEBYTECODE=1`，独立外部 `--basetemp`/`--junitxml`；证据根 `/Users/yangz/Python/validation/vasp-submission-parse-20261103/`。标准收尾使用 `-q -p no:cacheprovider`；解析专项另以 `-x` 首错停止。无安装同步、真实 SSH/调度/引擎、共享存储写入或能力晋升。

@@ -1,5 +1,11 @@
 # PR Ledger
 
+## INIT-0560 / TASK-0212 / 2026-11-03
+
+| Change | Validation | Reuse / compatibility | Remaining boundary |
+|---|---|---|---|
+| 普通原提交单文件及来源说明持久归档；原固定库保存最新检查点/独占写权，未知写入停止，已确认前缀接续、完成仅读和独立进程恢复；复用共享本地权限核验 | TEST-1077；实际本地对象/元数据、原历史不变、当前权限/预算/漂移/回复丢失/并发反例、直接相关回归和静态/契约检查 | OSS-1077；复用原归档、ArtifactStore、SQLite CAS及项目发行器，无新依赖/legacy/科学默认；原ML入口保持 | 当前原签名来源须有效；无物化/长期离线恢复/未知占用自动对账、真实后端验收、科学或生产晋升；本地提交不推送 |
+
 ## INIT-0559 / TASK-0212 / 2026-11-03
 
 | Change | Validation | Reuse / compatibility | Remaining boundary |

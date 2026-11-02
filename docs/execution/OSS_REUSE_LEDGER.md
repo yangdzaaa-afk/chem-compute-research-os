@@ -1,5 +1,13 @@
 # OSS Reuse Ledger
 
+## OSS-1077 / TASK-0212 / 2026-11-03
+
+- 功能：普通原服务结果经独立当前本地归档权限写入原字节与来源说明，原固定状态库保存最新进度及并发写入归属，完成后仅读恢复。
+- Firecrawl 检索 `site.docs.aws.amazon.com Amazon S3 PutObject If-None-Match 412 409 ConditionalRequestConflict`，读取官方 [PutObject](https://docs.aws.amazon.com/AmazonS3/latest/API/API_PutObject.html)，并比较 [条件写入](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html) 关于仅不存在时创建及竞争失败的行为。外部资料仅作不可覆盖存储语义参考；不将明确失败的重试建议泛化成回复未知后的自动重发，不引入 S3 服务或新依赖、不复制外部代码。
+- 选择当前核心 `DurableStateStorePort`、`ArtifactStore`、授权/回执合同，以及运维包既有 SQLite CAS、本地不可变存储、原字节归档与历史读回。仅增加持久最新状态/所有权编排；原 ML 入口的本地范围和当前授权检查提为共享适配器，普通来源不依赖 ML 队列或私有执行模块。
+- 比较更重的 AiiDA/Temporal/工作流框架只会重复现有状态与存储权威；既有框架比较沿用 OSS-1075，本轮不采用、不重新调查其部署。Python 标准库及当前 Pydantic/项目依赖足够，锁文件/第三方许可无变化；无 legacy 检查、移植、vendor 或安装同步。
+- 验证统一见 TEST-1077。真实本地文件与 SQLite 及故障注入仅支持工程候选；共享后端、恶意所有者重写历史、跨存储事务、未知写入对账、物化与科学/生产资格未关闭。
+
 ## OSS-1076 / TASK-0212 / 2026-11-03
 
 - 功能：普通原服务提交的既有收集记录，经当前授权的四次有界字节读取，进入实际 VASP 目录解析器；私有快照位于已验证的外部证据根并自动清理。
