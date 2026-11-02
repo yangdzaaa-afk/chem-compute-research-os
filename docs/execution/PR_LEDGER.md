@@ -1,5 +1,11 @@
 # PR Ledger
 
+## INIT-0561 / TASK-0212 / 2026-11-03
+
+| change | evidence | reuse / compatibility | boundary |
+|---|---|---|---|
+| 普通原归档安全发布原文件名；固定库持久保存独占占用、发布前准备和完成回执，未知发布停止，完成仅读恢复 | TEST-1078；真实临时文件/SQLite、权限/预算/路径/来源反例及回复丢失不重发、当前源码和直接相关回归 | OSS-1078；复用既有物化/核心发布及授权，无新依赖/legacy/科学默认；原入口兼容 | 当前原来源须有效；无自动未知状态对账、普通目录解析新路由、离线恢复、真实后端或科学/生产晋升；本地提交不推送 |
+
 ## INIT-0560 / TASK-0212 / 2026-11-03
 
 | Change | Validation | Reuse / compatibility | Remaining boundary |

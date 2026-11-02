@@ -1,5 +1,32 @@
 # 14 Real Compute Authorization
 
+## Ordinary original-submission local materialization authority / TASK-0212
+
+`vasp_submission_materialization` operates in daily `assist`/`reproducible` mode
+without research admission. A new file needs independent current project scope
+for target `local`, operation `materialize`, engine `vasp`, profile
+`ops.artifact_materialization.v1` and the exact original filename. Archive or
+collection authority does not grant this publication. The existing issuer derives
+an `artifact.materialize` ticket whose exact JSON command binds the physical
+destination directory, filename and complete original artifact receipt. The
+command is data and is never executed. Current parent/revocation, command, profile,
+file scope, finite storage budget and original source/archive are rechecked before
+and after publication. The explicitly configured environment evidence root is
+resolved through the existing project context and must match the original scope.
+
+The same bounded authority covers the original fixed database's exclusive claim,
+pre-publication preparation and verified final receipt. It cannot redirect state,
+adopt existing files, take over abandoned claims, clear an uncertain publication
+or delete staging/final files. Known-error cleanup only releases that invocation's
+own confirmed unprepared claim. A latest active/prepared state remains locked for
+explicit future reconciliation; a completion actually committed before a lost
+reply may only be recovered through verified read-only history. Completed replay
+and inspection
+need no current materialization write lease, issue no ticket and open no writable
+database; historical write admission is evaluated at its original receipt time.
+Current signed original runtime/source still must be valid. No computation,
+scientific qualification, shared-infrastructure permission or promotion is granted.
+
 ## Ordinary original-submission archive authority / TASK-0212
 
 `vasp_submission_archive` is a daily `assist`/`reproducible` operation over an

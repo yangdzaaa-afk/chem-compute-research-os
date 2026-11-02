@@ -1,5 +1,17 @@
 # Test Evidence
 
+## TEST-1078 / TASK-0212 / 2026-11-03
+
+- 当前源码、受管 Python `/Users/yangz/Python/environments/main-py312/bin/python`；主代理最终运维包和相邻回归经 `tools/run_focused_tests.py --no-install --pytest-target /Users/yangz/Python/validation/vasp-submission-materialization-20261103/pytest-target`，使用外部 `--basetemp`/`--junitxml`、`PYTHONDONTWRITEBYTECODE=1` 和 `-p no:cacheprovider`。普通入口合成提交、SQLite、真实归档/文件、脚本、XML及主代理编译缓存也放该仓库外目录。
+- 实现前失败：普通入口 `red-materialization.xml` **1 failed**，持久包装 `ops-red.xml` **1 collection error**，均为缺新模块。首真实正例 `positive.xml` **1 passed in 37.99s**。初次全入口 `green-materialization.xml` **3 passed / 1 failed in 104.35s**：失败为测试把文件读取可更新的 atime 误当作不可变身份；只修测试为内容及 dev/inode/mode/size/mtime_ns/ctime_ns，未放松生产检查。
+- 最终新入口 `test_vasp_submission_materialization.py` 的 **39 个 distinct 用例全部通过**，由互斥选择器组成：`schema.xml` **26 passed / 13 deselected**；`final-readonly.xml` **3 passed / 36 deselected in 136.58s**；`green-materialization-rest.xml` **10 passed / 29 deselected in 418.42s**。主代理解析 JUnit 核对成功用例去重并集为39，记录在 `junit-summary.json`；不将初次失败算作通过，也不累加重复正例。
+- 新入口覆盖两日常模式真实原归档到原文件名发布、保留无关文件与原字节/运行/角色；同目录四份真实原文件完成后进入实际目录解析器，保持原产物回执，无新增传输或对象写入。严格参数/8MiB预算/完整原计划/来源、收集与归档检查点固定值、独立当前本地权限、路径/存储分离、已有普通文件/目录/链接含断链、原归档 active 状态均有拒绝反例。
+- 删除当前归档与物化 lease 后，完成 inspect/execute 重放明确禁止票据发行、可写 SQLite 构造、CAS、对象写入、远端命令及 `os.link`；同一进程及独立当前源码子进程恢复精确持久记录和原回执，文件快照不变。预算降低、不同内容或同内容新 inode 均拒绝并保持当前 `local_file_verified=False`。准备后来源/权限/归档漂移停止；实际 link 后回复丢失保留原准备、active/pending与真实最终文件，后续调用不重发、不采用或清理，异常原文不泄漏。
+- 持久包装 `test_durable_artifact_materialization.py` 最终专项 `ops-final.xml` **32 passed in 2.68s**；早先新增29项与原物化/守卫/对账为 `ops-focused.xml` **127 passed in 6.47s**。这两次子代理诊断运行仅把 XML 明确放仓库外，使用 runner 默认 `work/pytest-target`、系统默认 pytest 临时目录，并未禁止字节码/pytest缓存；不能声称这两次所有缓存均在外部，也未删除无法确认归属的既有缓存。主代理随后外部配置的完整运维包覆盖最终全部32项。用例覆盖三次状态提交前/后回复丢失、唯一 owner CAS、幂等回执无写权、两实例竞争、准备前/后/实际发布后外部夺权、准备后撤权、已知未准备失败只释放本人占用、完成授权缺失/过期及更小预算零写入、重哈希准备/回执身份替换拒绝。
+- 运维包最终命令选择 `packages/chem_compute_ops/tests`：`ops-closeout.xml` **1140 passed / 5 skipped in 32.10s**，包括全部32项新增；跳过仅因 PostgreSQL/Qdrant/MinIO/Redis 隔离配置缺失，3条 warning 来自既有恶意类型注入。直接相关旧入口选择 `test_fixed_state_artifact_materialization_mcp.py` 全文件，及 `test_vasp_submission_archive.py` 的工具发现/完整路由预览：`adjacent.xml` **87 passed in 513.06s**。未跑全核心或相邻引擎套件。
+- 五份触及 Python 的 Ruff check/format及外部 `PYTHONPYCACHEPREFIX` 编译通过；仓库契约、任务文件文字检查和 diff 检查通过。只读整包静态保留原有基线：`test_decision_authority.py` 的1条 I001及27份旧文件格式提示；提交前 `git diff --exit-code HEAD -- packages/chem_compute_ops` 为0，已有跟踪文件未改，新两文件单独检查通过。没有全包格式化或范围外修复，不声称整包静态全绿。
+- 当前源码探测 `probe_runtime.py` / `runtime-availability.json`：新工具与归档工具均可发现；签名运行配置不存在，远端配置为 `needs_configuration`，SSH target/root为空。没有真实 SSH/调度/引擎/共享服务写入或安装同步。来源配置/签名装载及运输为隔离替身；本地文件/SQLite证明工程接续，不证明发行者认证或真实科学后端。当前原签名来源仍须有效；未知占用显式对账、普通持久目录解析新路由、长期离线恢复、科学资格和能力晋升仍开放。OSS-1078记录官方发布行为查证与复用决定；仓库外 `closeout-receipt.json` 绑定最终提交及真实结果。
+
 ## TEST-1077 / TASK-0212 / 2026-11-03
 
 - 当前源码、受管 Python `/Users/yangz/Python/environments/main-py312/bin/python`，收尾 pytest 经 `tools/run_focused_tests.py --no-install --pytest-target /Users/yangz/Python/validation/vasp-submission-archive-20261103/pytest-target`；主代理使用 `PYTHONDONTWRITEBYTECODE=1`、`-q -p no:cacheprovider` 和独立外部 `--basetemp`/`--junitxml`。XML、合成项目/SQLite、本地真实对象、编译缓存及只读配置探测均在外部 `/Users/yangz/Python/validation/vasp-submission-archive-20261103/`，不在源码仓库生成真实执行证据。

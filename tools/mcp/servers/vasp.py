@@ -97,6 +97,7 @@ from servers.vasp_electrochemistry_tools import tools as vasp_electrochemistry_t
 from servers.vasp_modeling_tools import vasp_modeling_tools
 from servers.vasp_remote_audit import remote_path_name, safe_snapshot_dir_name
 from servers.vasp_submission_archive import tools as vasp_submission_archive_tools
+from servers.vasp_submission_materialization import tools as vasp_submission_materialization_tools
 from servers.vasp_submission_outputs import tools as vasp_submission_output_tools
 
 WINDOWS_PATHS = os.name == "nt"
@@ -273,6 +274,7 @@ def tools() -> list[ToolSpec]:
         *vasp_modeling_tools(),
         *vasp_submission_output_tools(),
         *vasp_submission_archive_tools(),
+        *vasp_submission_materialization_tools(),
         ToolSpec(
             name="vasp_profile",
             description="Return audited VASP, parser, and helper-tool availability.",

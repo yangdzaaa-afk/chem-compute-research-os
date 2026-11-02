@@ -1,5 +1,43 @@
 # 08 Artifact and Provenance Contract
 
+## Ordinary original-submission durable local materialization / TASK-0212
+
+The daily `vasp_submission_materialization` tool consumes the latest confirmed
+`vasp_submission_archive` record in the original fixed submission database. It
+requires the original submission locator, full saved collection plan, exact
+source/collection/archive-checkpoint pins, original filename and strict per-file
+`max_bytes` (0..8 MiB). It accepts no caller checkpoint, preparation, receipt,
+database path, transport configuration or run identity. Preview performs no I/O.
+
+New publication uses independent current local/materialize/vasp authority and an
+explicit existing dedicated directory within the original external evidence
+scope, separate from archive storage. It never creates directories or overwrites
+or adopts an existing name. The existing exclusive publisher and pinned-directory
+reader preserve original bytes, artifact/run/role and file identity. Multiple
+original filenames may share a directory; this is no multi-file transaction.
+
+Schema `chem_compute_ops.durable_artifact_materialization.v1` uses scope
+`ops.artifact_materializations.vasp_submission` in the original database. The
+stable `materialization_id` binds physical directory and original filename,
+independently of source, archive, ticket, operator, purpose or budgets. Unique
+owner acquisition requires actual compare-and-set creation/update and exact
+latest readback. A synchronous preparation callback persists the complete original
+preparation and `publication_pending` before final publication; current source,
+archive, authority and latest owner/revision are checked around this boundary.
+The verified final receipt is durably confirmed before completion is reported.
+
+Active claims, prepared publications and uncertain state writes are not taken
+over or retried. Only an invocation's own confirmed claim with no preparation can
+be released after a known failure. Inspection reports latest pending state without
+adopting a file. Completed replay/inspection recheck the original historical
+receipt, bytes and full identity using only read-only database/object/file access;
+no ticket issuance, transport, object write or publication is permitted. A smaller
+current byte budget is still enforced. Current signed source/runtime validity
+remains necessary. Explicit reconciliation/cleanup, expired-source offline
+recovery, ordinary directory-parser routing and scientific promotion are separate
+boundaries. This is engineering recovery, not malicious-owner/whole-history
+rollback protection or a cross-store/power-loss transaction.
+
 ## Ordinary original-submission durable archive / TASK-0212
 
 The daily `vasp_submission_archive` tool archives one file from the original
