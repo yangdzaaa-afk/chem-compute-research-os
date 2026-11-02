@@ -1,5 +1,11 @@
 # Task Log
 
+## TASK-0212 ML 七文件物化 VASP 解析检查点 / 2026-11-03
+
+- ML 物化解析成功响应现在附带版本化、内容寻址的 `parser_checkpoint`。检查点保存七份 materialization receipt ID 及 checkpoint/receipt 摘要、原始收集摘要、解析 package、`ParserReceipt`/ref、原始 `parse_sha256` 和无路径 `stable_parse_identity_sha256`；临时 `output_directory`、`checkpoint_path`、`receipt_path` 及递归 `*_path` 字段不会进入稳定对象。
+- `issue_ml_vasp_parser_checkpoint` 与 `inspect_ml_vasp_parser_checkpoint` 只做纯内存严格校验：重建 source/recovery/stable parse identity 和 checkpoint 摘要，拒绝缺失/额外字段、receipt/ref 漂移、路径注入、解析摘要替换和同步重算外层摘要的篡改。它们不打开数据库、不读取文件、不调用 parser/runner、不发行权限，也不把 caller 保存的 checkpoint 当作来源认证。
+- 验证见 TEST-1081：检查点专项 13 项通过，ML 物化解析联合回归 28 项通过，真实七文件 parser 接线 2 项通过；能力仍为 `candidate / engineering_validation_only`。普通持久目录解析接续、持久 parser 状态、长期离线恢复、真实后端、科学资格和生产晋升仍开放。
+
 ## TASK-0212 原提交物化解析检查点 / 2026-11-03
 
 - 本地物化解析成功响应现在附带版本化、内容寻址的 `parser_checkpoint`。检查点只封装已完成的 parser package、四份物化/归档身份、来源与收集摘要、回放请求和工程验证边界；解析观察时间不进入稳定摘要，临时输出目录不会被保存。

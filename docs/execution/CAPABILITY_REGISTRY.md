@@ -1,5 +1,11 @@
 # Capability Registry
 
+## ML 七文件物化 VASP 解析可保存只读完整性检查点 / TASK-0212
+
+- 候选工程边界新增 `parser_checkpoint`：绑定 ML 七文件物化回执 ID、各自 checkpoint/receipt 摘要、原始收集摘要、解析 package、`ParserReceipt`/ref、原始 `parse_sha256` 和无路径 `stable_parse_identity_sha256`。检查点会剥离临时输出目录并拒绝递归路径定位字段。
+- `issue` 与 `inspect` 只处理内存对象，严格拒绝缺失/额外字段、receipt/ref 漂移、解析摘要替换、路径注入和篡改后的自洽外层哈希；不会读取文件、SQLite、runner 或授权系统。物化解析成功结果附带该 envelope，原有 replay digest 合同保持不变。
+- 成熟度保持 `candidate` / `engineering_validation_only`，验证见 TEST-1081。它不是来源发行者认证、持久 parser 状态库、普通持久目录接续或长期离线恢复；真实训练/计算、科学资格、claim release 和生产晋升仍开放。
+
 ## 原提交物化解析可保存只读完整性检查点 / TASK-0212
 
 - 候选工程边界新增 `parser_checkpoint`：完整绑定 `parser_package`、`ParserReceipt`/ref、稳定 `parse_sha256`、来源/收集摘要和四份物化/归档/目录/文件身份；检查器只做严格模型与摘要重建，不访问文件、SQLite、runner 或授权系统。

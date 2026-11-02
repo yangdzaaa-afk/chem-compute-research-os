@@ -361,7 +361,7 @@ def _process(arguments, *, parse=False):
             digest = sha({**identity, "parser_package": stable_package})
             if payload.get("expected_parse_sha256", digest) != digest:
                 raise ValueError("materialized state parse differs from saved result")
-            return result(
+            parsed = result(
                 status="ok",
                 blockers=[],
                 **identity,
@@ -376,6 +376,12 @@ def _process(arguments, *, parse=False):
                 published_inputs_verified=True,
                 queue_binding_verified=True,
             )
+            from servers.ml_vasp_parser_checkpoint import issue_ml_vasp_parser_checkpoint
+
+            parsed["parser_checkpoint"] = issue_ml_vasp_parser_checkpoint(parsed).model_dump(
+                mode="json"
+            )
+            return parsed
         context = {
             "task_id": spec.task_id,
             "run_id": handle.run_id,

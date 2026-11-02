@@ -124,6 +124,17 @@ def test_original_materializations_reach_real_parser_without_research_or_energy_
     assert not value["side_effects_executed"] and not value["review_gates_created"]
     assert not value["queue_mutation_performed"] and not value["runner_dispatch_permitted"]
     assert value["replay_request"]["expected_parse_sha256"] == value["parse_sha256"]
+    from servers.ml_vasp_parser_checkpoint import inspect_ml_vasp_parser_checkpoint
+
+    checkpoint = inspect_ml_vasp_parser_checkpoint(value["parser_checkpoint"])
+    assert checkpoint.parse_sha256 == value["parse_sha256"]
+    assert checkpoint.collection_sha256 == value["original_collection_sha256"]
+    assert set(checkpoint.materialization_receipt_ids) == set(PARSED_FILES) | {
+        "INCAR",
+        "KPOINTS",
+        "POTCAR",
+    }
+    assert "output_directory" not in checkpoint.parser_package
     again = parse(c, value["replay_request"])
     assert again["result_status"] == "ok", again
     assert stable_observation(again["result"]) == stable_observation(value)

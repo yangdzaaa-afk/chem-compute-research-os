@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+## OSS-1081 / TASK-0212 / 2026-11-03
+
+- 功能：为 ML 七文件物化 VASP 解析结果生成可由调用方保存的只读完整性检查点，并在无文件 I/O 的情况下检查其一致性。
+- 选择复用现有 `ParserReceipt`、Pydantic 严格模型、项目 canonical SHA-256、ML 物化回执/收集摘要和既有 parser package；新增无路径稳定解析身份只解决结果 envelope 的完整性，不引入第二套持久 checkpoint、来源定位器或离线存储。AiiDA、DVC、MLflow、pymatgen/ASE 解析接口与 legacy 工具均不适用于该边界。
+- 无第三方依赖、锁文件、vendor、legacy 代码或科学默认变化。检查点不认证来源发行者、不续签权限、不重解析、不替代固定 SQLite/物化记录，也不声称长期离线恢复；验证与边界见 TEST-1081。
+
 ## OSS-1080 / TASK-0212 / 2026-11-03
 
 - 功能：为已完成的本地物化 VASP 解析生成可由调用方保存的只读完整性检查点，并在不访问文件或状态库的情况下检查其一致性。

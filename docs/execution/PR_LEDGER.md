@@ -1,5 +1,11 @@
 # PR Ledger
 
+## INIT-0564 / TASK-0212 / 2026-11-03
+
+| change | evidence | reuse / compatibility | boundary |
+|---|---|---|---|
+| 为 ML 七文件物化 VASP 解析结果增加只读 `parser_checkpoint` envelope；绑定七份物化事实、收集摘要、parser package、`ParserReceipt`/ref、原始 `parse_sha256` 与无路径稳定解析身份，剥离临时目录并接入解析成功响应 | TEST-1081；检查点专项 13 passed，物化解析联合回归 28 passed，真实 parser 接线 2 passed；Ruff、编译、diff 检查通过 | OSS-1081；复用现有 parser receipt、canonical SHA-256、ML 物化回执和 Pydantic 严格校验；无新依赖、legacy、科学默认、远程或持久写入；原 ML replay digest 保持兼容 | 这是调用方可保存的工程完整性 envelope，不是来源认证、持久 parser 状态库、普通持久目录接续或长期离线恢复；真实训练/计算、科学资格、claim release 和生产晋升仍需单独验收 |
+
 ## INIT-0563 / TASK-0212 / 2026-11-03
 
 | change | evidence | reuse / compatibility | boundary |

@@ -1,5 +1,12 @@
 # Test Evidence
 
+## TEST-1081 / TASK-0212 / 2026-11-03
+
+- ML 检查点专项 `packages/chem_compute_core/tests/test_ml_vasp_parser_checkpoint.py`：**13 passed**。覆盖七文件完整性、观察时间稳定、物化路径剥离、`ParserReceipt`/ref 绑定、路径字段拒绝、额外/缺失字段、检查点/解析摘要篡改、同步重算外层摘要仍拒绝，以及 helper 无文件 I/O。
+- 物化解析回归 `packages/chem_compute_core/tests/test_materialized_state_parser_mcp.py` 与上述检查点专项联合选择器：**28 passed in 377.28s**；另有真实七文件 parser 接线专项 **2 passed in 65.55s**。解析成功响应中的 checkpoint 可独立 inspect，七份 materialization receipt IDs、收集摘要和稳定解析身份均能重建；观察时间与临时路径不进入 checkpoint 稳定身份。
+- 触及文件 `uvx ruff check`、`uvx ruff format --check`、`compileall` 和 `git diff --check` 通过。首次联合选择器因临时环境缺 `typer` 在收集阶段中止，补齐临时依赖后完整通过；未同步安装运行时，未执行远端/真实计算或持久写入。
+- 证据上限仍为 `candidate / engineering_validation_only`：检查点是调用方保存的完整性 envelope，不是持久数据库 checkpoint、来源发行者认证、普通持久目录接续、长期离线恢复、科学资格或生产晋升。
+
 ## TEST-1080 / TASK-0212 / 2026-11-03
 
 - 新增 `test_vasp_submission_parser_checkpoint.py`：**8 passed**。覆盖解析结果发行、观察时间稳定性、`ParserReceipt`/ref 绑定、四份物化引用、检查点/解析摘要篡改、缺失/额外字段和 helper 无文件 I/O。
