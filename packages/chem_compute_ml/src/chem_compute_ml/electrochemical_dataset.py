@@ -14,6 +14,10 @@ import json
 import math
 from typing import Any
 
+from chem_compute_core.electrochemistry import (
+    ElectrochemicalReservoirConvention,
+    electrochemical_reservoir_corrections,
+)
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 TARGET_COLUMN = "reaction_free_energy_ev"
@@ -87,9 +91,13 @@ class ElectrochemicalDatasetPolicy(BaseModel):
     reference_state_refs: tuple[str, ...] = Field(min_length=1)
     potential_reference_ref: str
     ph_reference_ref: str
+    reservoir_convention: ElectrochemicalReservoirConvention | None = None
+    allow_legacy_v1_replay: bool = False
 
     @model_validator(mode="after")
     def validate_references(self) -> ElectrochemicalDatasetPolicy:
+        if self.allow_legacy_v1_replay and self.reservoir_convention is not None:
+            raise ValueError("legacy v1 replay cannot select a v2 reservoir_convention")
         for name in ("method_profile_ref", "potential_reference_ref", "ph_reference_ref"):
             _ref(getattr(self, name), name)
         _refs(self.reference_state_refs, "reference_state_refs")
@@ -140,7 +148,7 @@ def _rederive_reaction_free_energy(
     state_refs: tuple[str, ...],
     stoichiometry: dict[str, Any],
 ) -> float:
-    """Replay the v1 label arithmetic from the serialized derivation inputs.
+    """Replay versioned label arithmetic from the serialized derivation inputs.
 
     This is a schema-level consistency check, rather than a second scientific
     implementation: the policy, gate, source, and reference checks remain the
@@ -199,8 +207,22 @@ def _rederive_reaction_free_energy(
     temperature = _finite_number(inputs.get("temperature_k"), "temperature_k")
     if temperature <= 0:
         raise ValueError("electrochemical temperature_k must be positive")
-    potential_correction = -electrons * (potential - potential_reference)
-    ph_correction = protons * _BOLTZMANN_EV_PER_K * temperature * _LN_10 * (ph - ph_reference)
+    if inputs.get("reservoir_convention") is None:
+        potential_correction = -electrons * (potential - potential_reference)
+        ph_correction = protons * _BOLTZMANN_EV_PER_K * temperature * _LN_10 * (ph - ph_reference)
+    else:
+        potential_correction, ph_correction = electrochemical_reservoir_corrections(
+            convention=ElectrochemicalReservoirConvention.model_validate(
+                inputs["reservoir_convention"]
+            ),
+            electrons_consumed=electrons,
+            protons_consumed=protons,
+            potential_v=potential,
+            potential_reference_v=potential_reference,
+            ph=ph,
+            ph_reference=ph_reference,
+            temperature_k=temperature,
+        )
     return (
         state_energy_sum + state_correction + edge_correction + potential_correction + ph_correction
     )
@@ -228,14 +250,26 @@ def _validate_row(
     policy: ElectrochemicalDatasetPolicy,
     source_refs: tuple[str, ...],
 ) -> DatasetLabelProvenance:
-    if (
-        row.get("dataset_row_contract_version")
-        != "chem_compute_vasp.electrochemical_dataset_row.v1"
-    ):
-        raise ValueError("electrochemical dataset row contract version mismatch")
     inputs = _json(row, "derivation_inputs")
     if not isinstance(inputs, dict):
         raise ValueError("electrochemical derivation_inputs must be an object")
+    version = row.get("dataset_row_contract_version")
+    if version == "chem_compute_vasp.electrochemical_dataset_row.v1":
+        if not policy.allow_legacy_v1_replay or policy.reservoir_convention is not None:
+            raise ValueError("electrochemical v1 labels require explicit legacy replay policy")
+        if "reservoir_convention" in inputs:
+            raise ValueError("electrochemical v1 inputs cannot contain reservoir_convention")
+    elif version == "chem_compute_vasp.electrochemical_dataset_row.v2":
+        if policy.reservoir_convention is None or policy.allow_legacy_v1_replay:
+            raise ValueError(
+                "electrochemical v2 labels require explicit reservoir_convention policy"
+            )
+        if inputs.get("reservoir_convention") != policy.reservoir_convention.model_dump(
+            mode="json"
+        ):
+            raise ValueError("electrochemical reservoir_convention differs from policy")
+    else:
+        raise ValueError("electrochemical dataset row contract version mismatch")
     if _hash(inputs) != row.get("input_sha256"):
         raise ValueError("electrochemical input_sha256 mismatch")
     if row.get("qualification_ceiling") != "engineering_validation":

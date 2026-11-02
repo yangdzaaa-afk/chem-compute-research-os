@@ -1,0 +1,43 @@
+profile_id: method.electrochemistry.ideal-reservoir
+version: "2"
+contract_version: chem_compute.electrochemical_reservoir.v2
+engine_family: cross_engine
+task_type: reaction_free_energy_condition_shift
+intended_use: Explicit ideal proton/electron reservoir shifts relative to a supplied baseline.
+owner: Chem Compute project
+reviewer: Independent scientific review remains required for project use.
+software_assumptions:
+  - Current-source chem_compute_core.electrochemistry with Python math and Pydantic.
+input_assumptions:
+  - Products-minus-reactants state energies and correction terms already include the declared baseline reservoir reference energies exactly once.
+  - Counts are nonnegative particles consumed per reaction as written, with independently supplied proton and electron counts.
+  - Both endpoint voltages declare SHE or RHE explicitly; the reference voltage belongs to ph_reference.
+  - Both endpoint reservoirs share the explicit temperature_k; pH is negative log10 hydrogen-ion activity.
+  - Arbitrary potential_reference_ref strings are provenance only and never determine a voltage scale.
+parameters:
+  boltzmann_ev_per_k: 8.617333262145e-5
+  electron_chemical_potential_shift_ev: -delta_U_SHE
+  proton_chemical_potential_shift_ev: -k_B*T*ln(10)*delta_pH
+  she_from_rhe_v: U_RHE - k_B*T*ln(10)*pH/e
+  electron_reaction_shift_ev: n_e*(U_target_SHE-U_baseline_SHE)
+  proton_reaction_shift_ev: n_H*k_B*T*ln(10)*(pH-pH_reference)
+  same_rhe_scale_total_ev: n_e*delta_U_RHE + (n_H-n_e)*k_B*T*ln(10)*delta_pH
+  units: Positive elementary charge is absorbed by eV per electron per volt.
+convergence_criteria:
+  - Finite numeric conditions, nonnegative counts, positive temperature and finite shifts.
+  - Reference, identity, convergence and method applicability evidence remain caller-owned and separately reviewed.
+validator_gates:
+  - Revalidate copied conventions and requests; reject unknown scales/versions.
+  - Label derivation requires explicit v2 reservoir_convention by default.
+  - ML freeze requires exact producer/policy convention equality and target replay within 1e-12 absolute/relative tolerance.
+  - Legacy v1 replay requires explicit opt-in and cannot mix with v2 rows in one frozen dataset.
+known_limitations:
+  - This is a condition shift, not a complete free-energy reference construction or proof of mass/charge balance.
+  - State and edge corrections must not independently include the same condition-dependent electron/proton terms.
+  - Does not compute double-layer, field, capacitance, solvation, finite-coverage, pKa or standard-state corrections.
+  - Does not support other reference electrodes, changing endpoint temperatures or signed net production counts.
+  - Tests use synthetic states and fixtures; no real DFT, training, scientific qualification or production promotion follows.
+citation_refs:
+  - https://doi.org/10.1021/jp047349j
+  - https://catmap.readthedocs.io/en/latest/topics/electrochemistry.html
+  - https://raw.githubusercontent.com/materialsproject/pymatgen/v2025.10.7/src/pymatgen/analysis/pourbaix_diagram.py

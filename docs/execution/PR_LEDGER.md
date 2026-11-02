@@ -1,5 +1,11 @@
 # PR Ledger
 
+## INIT-0554 / TASK-0463 / 2026-11-02
+
+| Change | Validation | Reuse / compatibility | Remaining boundary |
+|---|---|---|---|
+| 公共储库条件修正贯通 VASP v2 标签和 ML 冻结，修复正耗电子反应的电位方向，显式目标/基准 SHE/RHE 防 pH 双计；历史 v1 仅显式重放保留值/摘要，拒绝新旧混用 | TEST-1065：最终专项118、源码工具75、VASP/ML包2036通过；跨模块首轮406通过/3旧夹具失败，修正后原3项通过；14文件静态/格式/编译、仓库契约和diff通过 | OSS-0463：Pydantic/标准库/core纯函数，pymatgen MIT行为及CatMAP官方文档参照，无依赖/vendor/legacy；旧数据/模型不静默升级 | 仅合成工程验收；不构造绝对储库或证明守恒/参考态/DFT收敛，不产生真实项目DFT/训练、远端或科学/生产资格；本地提交不推送 |
+
 ## INIT-0553 / TASK-0462 / 2026-10-30
 
 | Change | Validation | Reuse / compatibility | Remaining boundary |

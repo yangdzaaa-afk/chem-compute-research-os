@@ -1,5 +1,14 @@
 # Test Evidence
 
+## TEST-1065 / TASK-0463 / 2026-11-02
+
+- 原提交 `8c617a3491bf5c61bb0ed0d8e8c4ea79a09736ed` 工作区干净；通过当前源码和外部 `test_acceptance_potential_response.py` 重现 RED：一电子还原边电位0→−0.6 V、相同pH，自由能增加 `0.6000000000000001 eV`。新公共模块首轮因缺实现收集失败属于预期RED。新增测试首轮存在测试模块导入失败、历史JSON经JS规范化丢失浮点字面量导致两个摘要失败，已用现有runpy夹具模式和原始历史JSON字节修正；没有改哈希标准或容差掩盖失败。
+- 最终窄命令：主Python运行 `tools/run_focused_tests.py --pytest-target /Users/yangz/Python/validation/chem-electrochem-20261102-TASK-0463/pytest-target --no-install`，选择 core `test_electrochemical_reservoir.py`、VASP `test_electrochemical_labels.py`、ML `test_electrochemical_reservoir_versions.py` 和原外部探针，配 `-q -p no:cacheprovider --basetemp .../final-focused --junitxml=.../final-focused.xml`：**118 passed**。覆盖四种目标/基准标尺、独立斜率、非零基准、多温度、非等量/零计量、非有限/非法值、v1固定夹具值/两级摘要、v2 CSV重放、目标/约定重哈希篡改、降级与混用拒绝、追加失败无输出文件。
+- 两包命令：同一focused runner选择 `packages/chem_compute_vasp/tests packages/chem_compute_ml/tests -q -m 'not real_compute' -p no:cacheprovider`，外部 `packages-basetemp/packages.xml`：**2036 passed, 201 warnings in 143.95s**。警告来自现有spglib/ASE/pyxtal依赖和既有弹性拟合提示。此轮收集后补充的2个历史篡改用例在最终118项验收，未重复两包，计数不能相加。
+- 跨模块命令选择 VASP `test_collected_electrochemical_states.py`、core `test_vasp_electrochemistry_mcp.py/test_ml_dataset_mcp.py/test_ml_label_update_mcp.py/test_ml_collected_feedback_mcp.py/test_ml_round_preparation_mcp.py/test_materialized_collection_feedback_mcp.py/test_ml_state_collection_mcp.py/test_ml_external_state_collection_mcp.py` 与campaign `test_ml_proposal_queue_binding.py`，外部 `integration/integration.xml`：**406 passed / 3 failed in 594.90s**。三项均为旧 `_reaction_json` 未携带新约定，导致日常两模式与源码stdio生成被正确拒绝；补显式约定后该工具文件 **75 passed in 31.00s**，包含3项新增的RHE/缺约定反例。随后只重跑原两个测试函数（两模式展开3项），外部 `corrected-failures/corrected-failures.xml`：**3 passed in 4.85s**。没有重复594.90秒全组，也没有把原失败结果写成全绿。
+- 14个触及Python文件的 Ruff check、Ruff format check、外部 `PYTHONPYCACHEPREFIX` compileall、`tools/verify_repo_contracts.py`、`git diff --check` 全通过；完整静态命令/输出保存在外部 `static-results.json`。两包命令、日志、版本及结果在 `packages-command.json/packages.log/packages-result.json`，所有缓存/临时/收据在 `/Users/yangz/Python/validation/chem-electrochem-20261102-TASK-0463/`。未安装依赖，未改环境/MCP/全局配置/hooks。
+- 证据仅为当前源码、合成对象/CSV/估计器、临时本地文件和假运行器，未做本课题真实DFT/训练、远端smoke、执行授权或用户数据迁移，不认证绝对参考储库、质量/电荷守恒或科学资格，不晋升能力。
+
 ## TEST-1064 / TASK-0462 / 2026-10-30
 
 - 电化学数据集专项：`tools/run_focused_tests.py --python /Users/yangz/Python/environments/main-py312/bin/python --pytest-target /Users/yangz/Python/validation/chem-development-20261030/TASK-0462/pytest-target --no-install packages/chem_compute_ml/tests/test_electrochemical_dataset.py -q -p no:cacheprovider --basetemp /Users/yangz/Python/validation/chem-development-20261030/TASK-0462/focused-basetemp`：**38 passed**。新增回归把 `reaction_free_energy_ev` 替换后同步重算 `label_sha256`，确认冻结按 `derivation_inputs` 重算并拒绝；有效标签冻结和既有来源、参考态、结构/分组、更新回归保持通过。

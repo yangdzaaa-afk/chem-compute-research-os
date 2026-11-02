@@ -12,6 +12,10 @@ import json
 import math
 from typing import Literal
 
+from chem_compute_core.electrochemistry import (
+    ElectrochemicalReservoirConvention,
+    electrochemical_reservoir_corrections,
+)
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from chem_compute_vasp.modeling.common import ModelingRequestBase
@@ -72,8 +76,9 @@ class ElectrochemicalReactionRequest(ModelingRequestBase):
     """Inputs for a configurable reaction-edge free-energy derivation.
 
     ``protons_consumed`` and ``electrons_consumed`` are positive counts for
-    particles consumed by the reaction. Relative to explicit references, the
-    CHE corrections are ``-n_e delta_U`` and ``+n_H kT ln(10) delta_pH``.
+    particles consumed by the reaction. The v2 reservoir convention uses
+    ``+n_e delta_U_SHE`` and ``+n_H kT ln(10) delta_pH``. A missing convention
+    identifies historical v1 inputs, which require explicit legacy replay.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -93,6 +98,7 @@ class ElectrochemicalReactionRequest(ModelingRequestBase):
     ph_reference_ref: str = Field(min_length=1)
     temperature_k: float = Field(default=298.15, gt=0)
     correction_terms: tuple[ElectrochemicalCorrection, ...] = ()
+    reservoir_convention: ElectrochemicalReservoirConvention | None = None
 
     @field_validator("stoichiometry")
     @classmethod
@@ -115,6 +121,8 @@ class ElectrochemicalReactionRequest(ModelingRequestBase):
         "ph",
         "ph_reference",
         "temperature_k",
+        "protons_consumed",
+        "electrons_consumed",
     )
     @classmethod
     def require_finite_conditions(cls, value: float) -> float:
@@ -159,9 +167,10 @@ class ElectrochemicalReactionLabel(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    contract_version: Literal["chem_compute_vasp.electrochemical_reaction_label.v1"] = (
-        "chem_compute_vasp.electrochemical_reaction_label.v1"
-    )
+    contract_version: Literal[
+        "chem_compute_vasp.electrochemical_reaction_label.v1",
+        "chem_compute_vasp.electrochemical_reaction_label.v2",
+    ] = "chem_compute_vasp.electrochemical_reaction_label.v1"
     edge_ref: str
     method_profile_ref: str
     state_refs: tuple[str, ...]
@@ -192,7 +201,9 @@ class ElectrochemicalReactionLabel(BaseModel):
     def as_dataset_row(self) -> dict[str, object]:
         """Return scalar features/target while retaining source identity fields."""
         row = {
-            "dataset_row_contract_version": "chem_compute_vasp.electrochemical_dataset_row.v1",
+            "dataset_row_contract_version": self.contract_version.replace(
+                "electrochemical_reaction_label", "electrochemical_dataset_row"
+            ),
             "reaction_edge_ref": self.edge_ref,
             "derivation_inputs": self.derivation_inputs,
             "structure_identity_refs": sorted(
@@ -225,10 +236,18 @@ class ElectrochemicalReactionLabel(BaseModel):
 
 def derive_electrochemical_reaction_label(
     request: ElectrochemicalReactionRequest,
+    *,
+    allow_legacy_v1_replay: bool = False,
 ) -> ElectrochemicalReactionLabel:
     """Derive ``G`` for a reaction edge using explicit CHE and correction inputs."""
 
+    request = ElectrochemicalReactionRequest.model_validate(request.model_dump(mode="python"))
     request.validate_decisions()
+    legacy = request.reservoir_convention is None
+    if legacy and not allow_legacy_v1_replay:
+        raise ValueError(
+            "explicit reservoir_convention required; v1 requires allow_legacy_v1_replay"
+        )
     states = {state.state_ref: state for state in request.states}
     state_energy_sum = sum(
         request.stoichiometry[state_ref] * states[state_ref].total_energy_ev for state_ref in states
@@ -239,22 +258,37 @@ def derive_electrochemical_reaction_label(
         for state_ref in states
     )
     edge_correction = sum(term.energy_ev for term in request.correction_terms)
-    potential_correction = -request.electrons_consumed * (
-        request.potential_v - request.potential_reference_v
-    )
-    ph_correction = (
-        request.protons_consumed
-        * 8.617333262145e-5
-        * request.temperature_k
-        * math.log(10.0)
-        * (request.ph - request.ph_reference)
-    )
+    if legacy:
+        potential_correction = -request.electrons_consumed * (
+            request.potential_v - request.potential_reference_v
+        )
+        ph_correction = (
+            request.protons_consumed
+            * 8.617333262145e-5
+            * request.temperature_k
+            * math.log(10.0)
+            * (request.ph - request.ph_reference)
+        )
+    else:
+        potential_correction, ph_correction = electrochemical_reservoir_corrections(
+            convention=request.reservoir_convention,
+            electrons_consumed=request.electrons_consumed,
+            protons_consumed=request.protons_consumed,
+            potential_v=request.potential_v,
+            potential_reference_v=request.potential_reference_v,
+            ph=request.ph,
+            ph_reference=request.ph_reference,
+            temperature_k=request.temperature_k,
+        )
     reaction_free_energy = (
         state_energy_sum + state_correction + edge_correction + potential_correction + ph_correction
     )
     payload = request.model_dump(mode="json", exclude={"decision_context"})
+    if legacy:
+        payload.pop("reservoir_convention")
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return ElectrochemicalReactionLabel(
+        contract_version=f"chem_compute_vasp.electrochemical_reaction_label.v{1 if legacy else 2}",
         edge_ref=request.edge_ref,
         method_profile_ref=request.method_profile_ref,
         state_refs=tuple(sorted(states)),

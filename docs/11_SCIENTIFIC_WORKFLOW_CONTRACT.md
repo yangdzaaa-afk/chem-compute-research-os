@@ -21,6 +21,44 @@ A method profile is a versioned scientific configuration. It must include:
 - recommended citations or documentation sources
 - owner/reviewer
 
+### Electrochemical reservoir convention v2
+
+The versioned condition-shift profile is
+`docs/method_profiles/electrochemical_ideal_reservoir_v2.yaml`, implemented by
+`chem_compute_core.electrochemistry`. It is independent of element, species,
+reaction network and engine. The electronic-state method profile remains a
+separate authority: choosing a reservoir convention does not qualify energies.
+
+With positive consumed counts and products-minus-reactants energies, reservoir
+subtraction gives `+n_e delta_U_SHE + n_H kBT ln(10) delta_pH`. Both target and
+baseline voltages must declare their scale independently. Convert each RHE
+voltage using its own pH and the shared temperature:
+`U_SHE = U_RHE - kBT ln(10) pH / e`. Equal H+/e- counts then have no explicit pH
+dependence at fixed RHE voltage; unequal counts retain the residual. Zero counts
+add no potential/pH dependence. References are opaque provenance IDs; their
+names cannot supply a missing scale. State energies and correction terms must
+already represent the declared baseline reservoirs and must count those terms
+exactly once. This API does not construct an absolute electron/proton reference.
+
+New reaction labels and dataset rows use v2 with a hash-bound
+`reservoir_convention`. ML policy must declare the exact same convention, so
+raw potential features cannot silently mix reference scales. The old v1
+`-n_e delta_U` formula is known to reverse the consumed-electron response. It is
+retained solely for explicit historical reproduction using
+`allow_legacy_v1_replay=True`; its original inputs, values and hashes remain
+unchanged. Normal label derivation and default ML freezing refuse unversioned
+legacy inputs/rows. Legacy policy and v2 convention cannot be selected together.
+
+Historical label objects remain readable. A historical frozen dataset/model is
+not v2 evidence: explicitly review the baseline reservoirs, derive new v2
+labels, freeze a new dataset and revalidate downstream models/ranking before
+scientific reuse. Never relabel a v1 row, overwrite old CSV/model artifacts or
+silently reinterpret an old snapshot. Old snapshots without a convention can be
+inspected, but re-freezing/consumption requires an explicit historical replay
+policy or a new v2 dataset; changed policy invalidates old snapshot bindings.
+This is arithmetic/reference consistency at an engineering ceiling, not project
+scientific qualification or execution authorization.
+
 ## Scientific decision admission
 
 `chem_compute_campaign.scientific_decision.v1` is the campaign-owned contract between selected workflow scoring and ResearchDecisionPackage compilation.

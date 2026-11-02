@@ -42,6 +42,7 @@ def _row(edge: str = "edge.1") -> dict[str, object]:
     return {
         **derive_electrochemical_reaction_label(
             ElectrochemicalReactionRequest(
+                reservoir_convention={"potential_scale": "RHE", "potential_reference_scale": "RHE"},
                 request_id=f"request.{edge}",
                 edge_ref=edge,
                 stoichiometry={states[0].state_ref: -1.0, states[1].state_ref: 1.0},
@@ -93,6 +94,7 @@ def _request(tmp_path: Path, rows: list[dict[str, object]]) -> DatasetFreezeRequ
             source_refs=("source.features",),
         ),
         electrochemical_policy=ElectrochemicalDatasetPolicy(
+            reservoir_convention={"potential_scale": "RHE", "potential_reference_scale": "RHE"},
             method_profile_ref="method.surface.v1",
             reference_state_refs=("reference.che.v1",),
             potential_reference_ref="reference.rhe.v1",

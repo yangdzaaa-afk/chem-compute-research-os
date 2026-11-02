@@ -211,6 +211,7 @@ def test_electrochemical_export_provenance_survives_json_tool_boundary(
     )
     row = derive_electrochemical_reaction_label(
         ElectrochemicalReactionRequest(
+            reservoir_convention={"potential_scale": "RHE", "potential_reference_scale": "RHE"},
             request_id="label.fixture",
             edge_ref="reaction.fixture",
             stoichiometry={"state.0": -1.0, "state.1": 1.0},
@@ -242,6 +243,12 @@ def test_electrochemical_export_provenance_survives_json_tool_boundary(
         }
     )
     dataset_request["electrochemical_policy"] = {
+        "reservoir_convention": {
+            "version": "chem_compute.electrochemical_reservoir.v2",
+            "potential_scale": "RHE",
+            "potential_reference_scale": "RHE",
+        },
+        "allow_legacy_v1_replay": False,
         "method_profile_ref": "method.surface.fixture",
         "reference_state_refs": ["reference.che.fixture"],
         "potential_reference_ref": "reference.rhe.fixture",

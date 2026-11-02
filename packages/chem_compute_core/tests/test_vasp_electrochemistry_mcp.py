@@ -71,6 +71,7 @@ def _reaction_json(receipts):
     # The router test loader refreshes domain modules. Cross that boundary with
     # JSON, not stale class instances captured by a runpy helper.
     return {
+        "reservoir_convention": {"potential_scale": "SHE", "potential_reference_scale": "SHE"},
         "request_id": "request.collected",
         "edge_ref": "edge.collected",
         "stoichiometry": {"reactant": -1.0, "product": 1.0},
@@ -112,6 +113,41 @@ def test_discovery_has_full_schemas_and_readonly_annotations():
             "idempotentHint": True,
             "openWorldHint": False,
         }
+
+
+@pytest.mark.parametrize("mode", ["assist", "reproducible"])
+def test_collected_tool_uses_rhe_reservoir_without_double_ph(tmp_path, requests, mode):
+    payload = _payloads(tmp_path, requests)["derive_label"]
+    payload["request"].update(
+        reservoir_convention={"potential_scale": "RHE", "potential_reference_scale": "RHE"},
+        electrons_consumed=1,
+        protons_consumed=1,
+        potential_v=0.0,
+        potential_reference_v=0.0,
+        ph=1.0,
+        ph_reference=1.0,
+    )
+    base = _unwrap(_call(tmp_path, "derive_label", payload, mode))
+    payload["request"]["potential_v"] = -0.6
+    lower = _unwrap(_call(tmp_path, "derive_label", payload, mode))
+    payload["request"]["ph"] = 8.0
+    shifted = _unwrap(_call(tmp_path, "derive_label", payload, mode))
+    assert lower["dataset_row"]["reaction_free_energy_ev"] - base["dataset_row"][
+        "reaction_free_energy_ev"
+    ] == pytest.approx(-0.6)
+    assert shifted["dataset_row"]["reaction_free_energy_ev"] == pytest.approx(
+        lower["dataset_row"]["reaction_free_energy_ev"]
+    )
+    assert shifted["dataset_row"]["dataset_row_contract_version"].endswith(".v2")
+    assert shifted["side_effects_executed"] is False
+
+
+def test_collected_tool_refuses_unversioned_legacy_derivation(tmp_path, requests):
+    payload = _payloads(tmp_path, requests)["derive_label"]
+    payload["request"].pop("reservoir_convention")
+    response = _call(tmp_path, "derive_label", payload)
+    assert response["result_status"] == "blocked", response
+    assert response["result"]["side_effects_executed"] is False
 
 
 @pytest.mark.parametrize("mode", ["assist", "reproducible"])
@@ -449,6 +485,7 @@ def test_current_source_stdio_readback_label_and_ml_freeze(tmp_path, requests):
                 source_refs=("source.features",),
             ),
             electrochemical_policy=ElectrochemicalDatasetPolicy(
+                reservoir_convention={"potential_scale": "SHE", "potential_reference_scale": "SHE"},
                 method_profile_ref="method.synthetic.v1",
                 reference_state_refs=("reference.synthetic.v1",),
                 potential_reference_ref="potential.synthetic",

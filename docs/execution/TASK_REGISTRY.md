@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0463 通用电化学储库约定版本化与标签重放修复
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0463 | 修复耗电子反应边的电位方向；显式建模目标/基准 SHE、RHE 标尺，避免 pH 双计；公共算术贯通新 v2 标签与 ML 冻结，历史 v1 仅显式重放且保留原摘要 | codex | completed | L2_capability_slice | readiness/TASK-0463.md；TEST-1065：最终储库/标签/历史/冻结与原探针 118 passed，源码工具 75 passed，VASP+ML 包 2036 passed；跨模块首轮406 passed/3旧夹具失败，补显式约定后原3项通过；静态/编译/仓库契约/diff通过；仅合成工程验证，历史须明确重放或重建，无真实项目计算/训练/远端或晋升 |
+
 ## TASK-0462 电化学标签目标值与推导输入一致性冻结校验
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

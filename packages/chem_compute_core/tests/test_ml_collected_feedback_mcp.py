@@ -96,6 +96,7 @@ def collected_feedback_case(tmp_path):
                 lambda p, refs=artifact_refs: p.update(produced_evidence_refs=list(refs)),
             )
     reaction = modeling.ElectrochemicalReactionRequest(
+        reservoir_convention={"potential_scale": "RHE", "potential_reference_scale": "RHE"},
         request_id="request.edge.next.collected",
         edge_ref="edge.next",
         stoichiometry={receipts[0].state.state_ref: -1.0, receipts[1].state.state_ref: 1.0},

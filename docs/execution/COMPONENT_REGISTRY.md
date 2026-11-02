@@ -1,5 +1,12 @@
 # Component Registry
 
+## 通用电化学储库修正 / TASK-0463
+
+- core 拥有 `electrochemistry.py` 的版本化储库模型与无副作用条件修正，VASP 标签生成及 ML
+  数据集重放复用同一公共实现；不含体系、元素、反应网络或引擎输入逻辑，不新增执行/存储基础设施。
+- 历史 v1 算术隔离于显式重放路径；新 v2 采用明确 SHE/RHE 和耗用计量，工程验收不能替代
+  参考态、质量/电荷守恒、DFT 收敛或模型科学资格。
+
 ## 原队列来源绑定独立当前操作权限 / TASK-0431
 
 - core新显式绑定模型复用原AuthorizationTicketModel/权限评估；原内存/SQLite队列和dispatcher的受信任解析器接受精确来源绑定的当前票据。tools/mcp具体发布物化复用原票据投影与远端配置门，campaign原adapter/journal保存和恢复完整绑定，不新增权限发行、队列、执行或存储系统。

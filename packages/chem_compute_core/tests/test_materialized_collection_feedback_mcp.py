@@ -158,6 +158,7 @@ def _materialized_pair(
 
 def _collected_update_request(project, first, receipts, base):
     reaction = modeling.ElectrochemicalReactionRequest(
+        reservoir_convention={"potential_scale": "RHE", "potential_reference_scale": "RHE"},
         request_id="request.original.materialized",
         edge_ref="reaction.A",
         stoichiometry={receipts[0].state.state_ref: -1.0, receipts[1].state.state_ref: 1.0},

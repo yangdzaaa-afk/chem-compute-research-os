@@ -375,6 +375,7 @@ def test_recomputed_receipt_hash_cannot_hide_forged_derivation(tmp_path, change)
 
 def _reaction(receipts):
     return modeling.ElectrochemicalReactionRequest(
+        reservoir_convention={"potential_scale": "SHE", "potential_reference_scale": "SHE"},
         request_id="request.collected",
         edge_ref="edge.collected",
         stoichiometry={"reactant": -1.0, "product": 1.0},
@@ -433,6 +434,7 @@ def test_reparsed_states_produce_label_consumed_by_existing_dataset_freeze(tmp_p
                 source_refs=("source.features",),
             ),
             electrochemical_policy=ElectrochemicalDatasetPolicy(
+                reservoir_convention={"potential_scale": "SHE", "potential_reference_scale": "SHE"},
                 method_profile_ref="method.synthetic.v1",
                 reference_state_refs=("reference.synthetic.v1",),
                 potential_reference_ref="potential.synthetic",

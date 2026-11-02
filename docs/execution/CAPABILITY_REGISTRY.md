@@ -708,7 +708,9 @@ TEST-0944 的数据冻结专项 9 项测试、静态检查、仓库契约和 dif
 
 ## VASP 电化学 reaction edge 通用热力学标签 / TASK-0342 / 2026-10-28
 
-`capability.vasp.electrochemical_reaction_labels` 提供版本化 `chem_compute_vasp.electrochemical_reaction_label.v1`。它消费已绑定的状态能量、来源、收敛门、结构身份门、method profile 和 reference states，按显式 stoichiometry 聚合状态/校正项，并使用相对参考电位与参考 pH 的可配置 `-ne delta_U`、`+nH kBT ln(10) delta_pH` 修正；输出保留来源/门禁/参考态集合、输入 SHA-256、校正分项和 ML 可消费的数据行投影。
+`capability.vasp.electrochemical_reaction_labels` 当前由 TASK-0463 修正为 v2：复用 core 公共储库约定，消费已绑定的状态能量、来源、收敛门、结构身份门、method profile 和 reference states，按显式 stoichiometry 聚合状态/校正项；电子/质子储库相对修正为 `+ne delta_U_SHE`、`+nH kBT ln(10) delta_pH`。目标和基准均显式声明 SHE/RHE，分别按其 pH 转换，等量 H+/e- 在固定 RHE 电位下不重复加 Nernst pH 项。输出保留来源/门禁/参考态、输入 SHA-256、校正分项和 ML 可消费 v2 数据行；冻结必须匹配策略中的同一储库约定并重放目标。
+
+历史 v1 的 `-ne delta_U` 与正耗电子定义冲突，不能用作当前科学验收依据。历史对象可读、原公式/摘要仅显式历史重放保留；默认推导/冻结拒绝无约定的旧输入/行，新旧版本不可混合。旧数据集和模型不会静默升级，科学复用前须明确审查参考储库并重建 v2 标签/数据和下游验证；能力成熟度不变。
 
 能力成熟度为 `candidate` / `engineering_validation_only`。TEST-0943 的专项 8 项测试与 VASP local modeling 21 项回归通过。该能力不解析新计算、不执行收敛或参考态科学判定、不接 runner/queue/持久证据存储、不训练或验证 ML 模型，不提升 scientific claim、claim release 或 production promotion；真实输出回放、校正方法基准、反应网络一致性和跨引擎闭环仍开放。
 

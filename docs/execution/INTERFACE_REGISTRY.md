@@ -1,5 +1,18 @@
 # Interface Registry
 
+## 电化学储库版本与历史重放 / TASK-0463
+
+- 公共 `chem_compute_core.electrochemistry` 提供 `ElectrochemicalReservoirConvention`
+  与纯函数 `electrochemical_reservoir_corrections`；固定 v2 约定、独立目标/基准 SHE/RHE
+  标尺、显式温度和非负耗用计量，返回相对基准的电子/质子反应自由能修正（eV）。
+- VASP `ElectrochemicalReactionRequest.reservoir_convention` 绑定该公共模型；新生成标签与
+  数据行为 v2。空约定仅为旧请求可读，推导默认拒绝，只有直接 API 显式
+  `allow_legacy_v1_replay=True` 可按原 v1 公式和原摘要重放；收集/MCP 生成主路径不提供旧公式开关。
+- ML `ElectrochemicalDatasetPolicy` 增加同名约定与默认 false 的历史重放开关，冻结前校验
+  版本/约定相等、原输入/行摘要和目标重放，拒绝新旧混用。旧快照仅读不自动迁移；重新冻结须
+  显式历史策略或重建 v2 数据集，旧模型不能据此宣称满足新约定。
+- 无执行、存储、远端或依赖变化。方法依据及限制见 `docs/method_profiles/electrochemical_ideal_reservoir_v2.yaml`。
+
 ## 原物化暂存别名清理与恢复 / TASK-0457
 
 - `chem_compute_ops.materialization_staging_cleanup` 提供

@@ -1,0 +1,124 @@
+{
+  "contract_version": "chem_compute_vasp.electrochemical_reaction_label.v1",
+  "edge_ref": "edge.surface-reduction-1",
+  "method_profile_ref": "method.vasp.surface_adsorption.v1",
+  "state_refs": [
+    "state.product",
+    "state.reactant"
+  ],
+  "reference_state_refs": [
+    "ref.che.1"
+  ],
+  "evidence_refs": [
+    "artifact.state.product",
+    "artifact.state.reactant",
+    "edge.corr",
+    "gate.convergence.state.product",
+    "gate.convergence.state.reactant",
+    "gate.structure.state.product",
+    "gate.structure.state.reactant",
+    "pass",
+    "ph.standard.1",
+    "potential.rhe.1",
+    "ref.che.1",
+    "solv.r",
+    "structure.state.product",
+    "structure.state.reactant",
+    "therm.p"
+  ],
+  "stoichiometry": {
+    "state.reactant": -1.0,
+    "state.product": 1.0
+  },
+  "potential_v": 0.5,
+  "potential_reference_v": 0.2,
+  "potential_reference_ref": "potential.rhe.1",
+  "ph": 7.0,
+  "ph_reference": 1.0,
+  "ph_reference_ref": "ph.standard.1",
+  "temperature_k": 298.15,
+  "state_energy_sum_ev": 2.0,
+  "state_correction_ev": 0.1,
+  "edge_correction_ev": 0.3,
+  "potential_correction_ev": -0.6,
+  "ph_correction_ev": 0.35495609810868667,
+  "reaction_free_energy_ev": 2.1549560981086864,
+  "input_sha256": "5dba7815bdc8d365a9bf48758501a951807b72c27996d69b2bdc103aef180b87",
+  "derivation_inputs": {
+    "request_id": "electrochem-1",
+    "edge_ref": "edge.surface-reduction-1",
+    "stoichiometry": {
+      "state.reactant": -1.0,
+      "state.product": 1.0
+    },
+    "states": [
+      {
+        "state_ref": "state.reactant",
+        "total_energy_ev": -10.0,
+        "structure_identity_ref": "structure.state.reactant",
+        "energy_source_ref": "artifact.state.reactant",
+        "method_profile_ref": "method.vasp.surface_adsorption.v1",
+        "convergence_gate_ref": "gate.convergence.state.reactant",
+        "convergence_gate_status": "pass",
+        "structure_identity_gate_ref": "gate.structure.state.reactant",
+        "structure_identity_gate_status": "pass",
+        "reference_state_refs": [
+          "ref.che.1"
+        ],
+        "correction_terms": [
+          {
+            "correction_kind": "solvation",
+            "energy_ev": 0.1,
+            "evidence_ref": "solv.r"
+          }
+        ]
+      },
+      {
+        "state_ref": "state.product",
+        "total_energy_ev": -8.0,
+        "structure_identity_ref": "structure.state.product",
+        "energy_source_ref": "artifact.state.product",
+        "method_profile_ref": "method.vasp.surface_adsorption.v1",
+        "convergence_gate_ref": "gate.convergence.state.product",
+        "convergence_gate_status": "pass",
+        "structure_identity_gate_ref": "gate.structure.state.product",
+        "structure_identity_gate_status": "pass",
+        "reference_state_refs": [
+          "ref.che.1"
+        ],
+        "correction_terms": [
+          {
+            "correction_kind": "thermal",
+            "energy_ev": 0.2,
+            "evidence_ref": "therm.p"
+          }
+        ]
+      }
+    ],
+    "method_profile_ref": "method.vasp.surface_adsorption.v1",
+    "reference_state_refs": [
+      "ref.che.1"
+    ],
+    "protons_consumed": 1.0,
+    "electrons_consumed": 2.0,
+    "potential_v": 0.5,
+    "potential_reference_v": 0.2,
+    "potential_reference_ref": "potential.rhe.1",
+    "ph": 7.0,
+    "ph_reference": 1.0,
+    "ph_reference_ref": "ph.standard.1",
+    "temperature_k": 298.15,
+    "correction_terms": [
+      {
+        "correction_kind": "solvent_interface",
+        "energy_ev": 0.3,
+        "evidence_ref": "edge.corr"
+      }
+    ]
+  },
+  "qualification_ceiling": "engineering_validation",
+  "warnings": [
+    "electrochemical_label_requires_independent_convergence_and_reference_review",
+    "label_is_not_a_scientific_claim_or_model_validation"
+  ]
+}

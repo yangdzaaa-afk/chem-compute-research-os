@@ -135,6 +135,7 @@ def test_external_publications_reach_reaction_label_and_grouped_freeze(external_
         receipts.append(receipt)
         publication_refs.add(receipt.request.input_binding.publication_binding_ref)
     reaction = modeling.ElectrochemicalReactionRequest(
+        reservoir_convention={"potential_scale": "SHE", "potential_reference_scale": "SHE"},
         request_id="reaction.external.published",
         edge_ref=case.state_admission["plan_request"]["expected_plan"]["reaction_edge_ref"],
         stoichiometry={
@@ -179,6 +180,7 @@ def test_external_publications_reach_reaction_label_and_grouped_freeze(external_
                 source_refs=("source.synthetic",),
             ),
             electrochemical_policy=ml.ElectrochemicalDatasetPolicy(
+                reservoir_convention=reaction.reservoir_convention,
                 method_profile_ref=reaction.method_profile_ref,
                 reference_state_refs=reaction.reference_state_refs,
                 potential_reference_ref=reaction.potential_reference_ref,

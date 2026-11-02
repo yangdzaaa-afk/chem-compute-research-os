@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 from chem_compute_vasp.modeling import (
     ElectrochemicalCorrection,
+    ElectrochemicalReactionLabel,
     ElectrochemicalReactionRequest,
     QualifiedEnergyState,
     derive_electrochemical_reaction_label,
@@ -68,6 +71,7 @@ def _request(**updates: object) -> ElectrochemicalReactionRequest:
         "ph": 7.0,
         "ph_reference": 1.0,
         "ph_reference_ref": "ph.standard.1",
+        "reservoir_convention": {"potential_scale": "RHE", "potential_reference_scale": "RHE"},
         "temperature_k": 298.15,
         "correction_terms": (
             ElectrochemicalCorrection(
@@ -85,14 +89,13 @@ def test_reaction_edge_label_combines_energy_corrections_and_che_terms() -> None
     assert label.state_energy_sum_ev == pytest.approx(2.0)
     assert label.state_correction_ev == pytest.approx(0.1)
     assert label.edge_correction_ev == pytest.approx(0.3)
-    assert label.potential_correction_ev == pytest.approx(-0.6)
+    nernst = 8.617333262145e-5 * 298.15 * 2.302585092994046
+    assert label.potential_correction_ev == pytest.approx(0.6 - 2 * nernst * 6)
     assert label.ph_correction_ev == pytest.approx(
         8.617333262145e-5 * 298.15 * 2.302585092994046 * 6.0
     )
-    assert label.reaction_free_energy_ev == pytest.approx(
-        2.0 + 0.1 + 0.3 - 0.6 + label.ph_correction_ev
-    )
-    assert label.contract_version == "chem_compute_vasp.electrochemical_reaction_label.v1"
+    assert label.reaction_free_energy_ev == pytest.approx(2.0 + 0.1 + 0.3 + 0.6 - nernst * 6)
+    assert label.contract_version == "chem_compute_vasp.electrochemical_reaction_label.v2"
     assert label.qualification_ceiling == "engineering_validation"
     assert "not_a_scientific_claim" in " ".join(label.warnings)
     assert label.as_dataset_row()["reaction_edge_ref"] == label.edge_ref
@@ -156,3 +159,51 @@ def test_non_finite_correction_is_rejected() -> None:
         ElectrochemicalCorrection(
             correction_kind="solvation", energy_ev=float("nan"), evidence_ref="corr.1"
         )
+
+
+def test_fixed_pre_v2_label_replays_with_original_target_and_hashes():
+    original = ElectrochemicalReactionLabel.model_validate_json(
+        (Path(__file__).parent / "fixtures/electrochemical_label_v1.json").read_text()
+    )
+    request = ElectrochemicalReactionRequest.model_validate(original.derivation_inputs)
+    with pytest.raises(ValueError, match="explicit reservoir_convention"):
+        derive_electrochemical_reaction_label(request)
+    replayed = derive_electrochemical_reaction_label(request, allow_legacy_v1_replay=True)
+    assert replayed == original
+    assert replayed.as_dataset_row() == original.as_dataset_row()
+    assert (
+        original.as_dataset_row()["label_sha256"]
+        == "cd6a90a3a807eee59744b92ccc4cc506b2d3c80616d144c46819af6bf92c13c9"
+    )
+    assert (
+        replayed.input_sha256 == "5dba7815bdc8d365a9bf48758501a951807b72c27996d69b2bdc103aef180b87"
+    )
+
+
+def test_v2_json_roundtrip_binds_convention_and_changes_legacy_identity():
+    request = _request()
+    label = derive_electrochemical_reaction_label(request)
+    restored = ElectrochemicalReactionRequest.model_validate_json(request.model_dump_json())
+    assert derive_electrochemical_reaction_label(restored) == label
+    assert label.as_dataset_row()["dataset_row_contract_version"].endswith(".v2")
+    legacy = derive_electrochemical_reaction_label(
+        request.model_copy(update={"reservoir_convention": None}), allow_legacy_v1_replay=True
+    )
+    assert legacy.input_sha256 != label.input_sha256
+    assert legacy.reaction_free_energy_ev != label.reaction_free_energy_ev
+    assert legacy.as_dataset_row()["label_sha256"] != label.as_dataset_row()["label_sha256"]
+
+
+def test_copied_invalid_reservoir_is_revalidated_before_derivation():
+    request = _request()
+    invalid = request.reservoir_convention.model_copy(update={"potential_scale": "unknown"})
+    with pytest.raises(ValueError):
+        derive_electrochemical_reaction_label(
+            request.model_copy(update={"reservoir_convention": invalid})
+        )
+
+
+@pytest.mark.parametrize("name", ["protons_consumed", "electrons_consumed"])
+def test_non_finite_particle_counts_are_rejected(name):
+    with pytest.raises(ValueError, match="finite"):
+        _request(**{name: float("inf")})

@@ -1,5 +1,16 @@
 # OSS Reuse Ledger
 
+## OSS-0463 / TASK-0463 / 2026-11-02
+
+- 功能：修复正耗电子计量与电位响应的符号冲突，显式处理目标/基准 SHE、RHE 储库转换和 pH，统一标签生成与 ML 重放，并隔离历史 v1。
+- Firecrawl 检索词：`pymatgen PourbaixEntry energy potential pH nPhi npH computational hydrogen electrode electrons consumed`；`Norskov origin overpotential oxygen reduction fuel cell 2004 computational hydrogen electrode eU pH free energy`；`site.catmap.readthedocs.io RHE SHE pH electrochemical thermodynamics`。原方法论文 DOI `10.1021/jp047349j` 的出版页可读摘要、正文付费，未声称读到全文，未下载任何论文 PDF。
+- 官方行为参照：pymatgen v2025.10.7 `PourbaixEntry.energy_at_conditions` 使用 `energy + npH*PREFAC*pH + nPhi*V`，并明确基准为 SHE/pH=0；不能把其元素组成自动推导的计量或 Pourbaix 相图直接当作本项目显式反应边储库。源码 https://raw.githubusercontent.com/materialsproject/pymatgen/v2025.10.7/src/pymatgen/analysis/pourbaix_diagram.py ，许可证 https://raw.githubusercontent.com/materialsproject/pymatgen/v2025.10.7/LICENSE 已核对为 MIT。
+- 官方储库说明：https://catmap.readthedocs.io/en/latest/topics/electrochemistry.html 区分 RHE 的质子电子对与 SHE 的电子储库、要求还原/氧化反应将储库放在对应反应侧，并给出两种表示等价的示例路径。仅参考文档定义，不复制实现；仓库根 LICENSE 请求返回 404，许可证未确认，禁止据此复制/引入该代码。
+- 选择：复用当前 core/Pydantic 合同与标准库 math/json/hashlib，在 core 增加只处理条件差的公共纯函数；VASP 和 ML 共用 v2 公式，原 v1 原序算术仅保留在显式历史重放。没有新依赖、vendor、第三方源码复制、NOTICE 修改或 legacy 包检查/移植。
+- 拒绝：直接引入 CatMAP 会引入物种命名/微观动力学约定且许可证未确认；直接调用 pymatgen PourbaixEntry 会强加材料组成与相图参考基准，无法表达现有显式反应边、非零基准条件、独立目标/基准标尺和历史摘要。这些框架不能替代本项目来源/方法/冻结边界。
+- 验收：独立储库斜率、四种标尺表示等价、非等量/零计量、多温度、已复制对象重校验、v1 固定夹具原值/摘要、v2 非零条件 CSV 重放、重哈希篡改/版本混用和源码工具拒绝旧无约定生成。
+- 剩余风险：不构造绝对储库能量，不认证参考态、收敛、质量/电荷守恒或外部工件；旧数据/模型需显式重新审查和重建，不产生真实项目 DFT/训练、科学资格或生产晋升证据。
+
 ## OSS-0462 / TASK-0462 / 2026-10-30
 
 - 功能：在 ML 电化学数据集冻结边界重新播放生产端已版本化的 reaction label 算术，拒绝摘要自洽但 `reaction_free_energy_ev` 被替换的标签。
