@@ -1,5 +1,12 @@
 # Test Evidence
 
+## TEST-1070 / TASK-0212 / 2026-11-03
+
+- 当前源码聚焦命令：`/Users/yangz/Python/environments/main-py312/bin/python tools/run_focused_tests.py --no-install --pytest-target /tmp/chem-md-materialization-clock-pytest packages/chem_compute_md/tests/test_domain_chain_preview.py packages/chem_compute_md/tests/test_protocol_materialize.py -q -p no:cacheprovider`：**71 passed**。
+- 新增覆盖：递增时钟回执时间绑定最后一次发布前授权；授权在暂存前/发布前到期；任一阶段时间无时区或倒退；拒绝后没有最终文件/残留暂存文件；目录路径被替换时拒绝并保留替换目录中的用户文件；相同内容换成新 inode 时读回拒绝并保留文件。
+- 触及文件 Ruff check/format、外部 `PYTHONPYCACHEPREFIX` 下 Python compileall、`tools/verify_repo_contracts.py`（`[OK] repository contracts verified`）与 `git diff --check` 通过。初次静态检查因 pytest `match` 正则需 raw string 报告失败，按 Ruff 建议修正后全绿。
+- 仅本地 pytest 临时目录与合成授权；不证明远程、共享权威或科学资格，没有调用 MD/其他引擎、runner 或调度器。
+
 ## TEST-1069 / TASK-0212 / 2026-11-03
 
 - 当前源码专项命令：`/Users/yangz/Python/environments/main-py312/bin/python tools/run_focused_tests.py --no-install --pytest-target /tmp/chem-ml-input-materialization-pytest packages/chem_compute_ml/tests/test_domain_chain_preview.py -k ml_input_bytes -q -p no:cacheprovider`：**30 passed, 38 deselected**。首批新增测试直接 GREEN；审查补出的两个重复引用用例先出现 **2 failed**，修复回执去重语义后通过，不声称整项功能有实现前 RED。

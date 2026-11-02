@@ -8,6 +8,7 @@ final input approval gates pass.
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
@@ -461,7 +462,7 @@ def build_md_protocol_byte_materialization_admission(
 def materialize_md_protocol_bytes(
     request: MdProtocolByteMaterializationRequest,
     *,
-    now: datetime | None = None,
+    clock: Callable[[], datetime] | None = None,
 ) -> MdProtocolByteMaterializationReceipt:
     """Write and read back one approved MD protocol file in an authorized directory.
 
@@ -473,9 +474,26 @@ def materialize_md_protocol_bytes(
     checked_request = MdProtocolByteMaterializationRequest.model_validate(
         request.model_dump(mode="python")
     )
+    current_time = clock or (lambda: datetime.now(UTC))
+    last_time: datetime | None = None
+
+    def sample_time() -> datetime:
+        nonlocal last_time
+        value = current_time()
+        if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
+            raise MdQualificationBoundaryError(
+                "MD materialization clock requires an aware datetime"
+            )
+        value = value.astimezone(UTC)
+        if last_time is not None and value < last_time:
+            raise MdQualificationBoundaryError("MD materialization clock moved backwards")
+        last_time = value
+        return value
+
+    admission_time = sample_time()
     admission = build_md_protocol_byte_materialization_admission(
         checked_request,
-        now=now,
+        now=admission_time,
     )
     if not admission.materialization_permitted:
         raise MdQualificationBoundaryError(
@@ -509,30 +527,39 @@ def materialize_md_protocol_bytes(
         raise MdQualificationBoundaryError("MD protocol byte binding changed before write")
 
     target = _absolute_without_resolving(checked_request.workdir)
-    authorization_gates: list[GateResult] = []
+    authorization_checks: list[tuple[GateResult, datetime]] = []
+    staged_identity: tuple[int, ...] | None = None
 
-    def revalidate_before_publish(_staging_name: str, _identity: tuple[int, ...]) -> None:
-        current_gate = _authorization_gate(
+    def authorize_current() -> tuple[GateResult, datetime]:
+        checked_at = sample_time()
+        gate = _authorization_gate(
             checked_request.authorization,
             checked_request.protocol_preview,
-            now=now,
+            now=checked_at,
         )
-        authorization_gates.append(current_gate)
-        if current_gate.status != GateStatus.PASS:
+        if gate.status != GateStatus.PASS:
             raise MdQualificationBoundaryError(
-                "MD protocol byte materialization authorization failed before publish: "
-                + ", ".join(current_gate.blockers)
+                "MD protocol byte materialization authorization failed: " + ", ".join(gate.blockers)
             )
+        return gate, checked_at
+
+    def revalidate_before_publish(_staging_name: str, identity: tuple[int, ...]) -> None:
+        nonlocal staged_identity
+        directory.verify()
+        authorization_checks.append(authorize_current())
+        staged_identity = identity
 
     try:
         with PinnedOutputDirectory(target) as directory:
+            directory.verify()
+            authorize_current()
             written = publish_new_bytes(
                 Path(_MD_PROTOCOL_FILENAME),
                 protocol_bytes,
                 parent_fd=directory.fd,
                 on_staged=revalidate_before_publish,
             )
-            readback, _identity = directory.read_bytes(
+            readback, readback_identity = directory.read_bytes(
                 _MD_PROTOCOL_FILENAME,
                 max_bytes=len(protocol_bytes),
             )
@@ -549,12 +576,17 @@ def materialize_md_protocol_bytes(
     readback_sha256 = sha256(readback).hexdigest()
     if written != len(protocol_bytes) or len(readback) != len(protocol_bytes):
         raise MdQualificationBoundaryError("MD protocol materialization byte length mismatch")
-    if readback_sha256 != actual_sha256 or readback != protocol_bytes:
+    if (
+        readback_sha256 != actual_sha256
+        or readback != protocol_bytes
+        or not authorization_checks
+        or staged_identity is None
+        or readback_identity[:2] != staged_identity[:2]
+    ):
         raise MdQualificationBoundaryError("MD protocol materialization readback mismatch")
 
     final_input_gate, _initial_authorization_gate, filesystem_gate = admission.gates
-    authorization_gate = authorization_gates[0]
-    authorized_at = _utc_timestamp(now)
+    authorization_gate, authorized_at = authorization_checks[-1]
     authorization_receipt = build_compute_authorization_evidence_receipt(
         checked_request.authorization,
         gate=authorization_gate,

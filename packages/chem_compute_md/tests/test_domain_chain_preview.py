@@ -24,6 +24,7 @@ from chem_compute_core.contracts import (
     TopologyReviewPacket,
     scientific_decision_content_sha256,
 )
+from chem_compute_core.file_output import PinnedOutputDirectory
 
 import chem_compute_core as core
 import chem_compute_md as md
@@ -1036,6 +1037,110 @@ def test_md_protocol_bytes_materialize_and_read_back_exactly(tmp_path: Path) -> 
     assert receipt.readback_gate.status == GateStatus.PASS
     assert receipt.authorization_receipt_ref.ref_type == "authorization_receipt"
     assert receipt.runner_dispatch_permitted is False
+
+
+def test_md_protocol_bytes_rechecks_authorization_at_publication_time(tmp_path: Path) -> None:
+    request = _byte_materialization_request(tmp_path)
+    expiry = request.authorization.expires_at
+    start = expiry - timedelta(seconds=30)
+    samples = iter((start, start + timedelta(seconds=1), start + timedelta(seconds=2)))
+    receipt = md.materialize_md_protocol_bytes(request, clock=lambda: next(samples))
+
+    assert receipt.authorized_at == start + timedelta(seconds=2)
+    assert receipt.authorization_gate.status == GateStatus.PASS
+    assert (request.workdir / receipt.relative_path).read_bytes() == md.compiled_md_protocol_bytes(
+        request.system_preview, request.protocol_preview
+    )
+
+
+@pytest.mark.parametrize("expired_at", ["before_staging", "before_publish"])
+def test_md_protocol_bytes_rejects_ticket_expiring_during_publication(
+    tmp_path: Path, expired_at: str
+) -> None:
+    request = _byte_materialization_request(tmp_path)
+    expires_at = request.authorization.expires_at
+    start = expires_at - timedelta(seconds=1)
+    if expired_at == "before_staging":
+        samples = (start, expires_at)
+    else:
+        samples = (start, start + timedelta(milliseconds=500), expires_at)
+    clock_values = iter(samples)
+
+    with pytest.raises(md.MdQualificationBoundaryError, match="expired"):
+        md.materialize_md_protocol_bytes(request, clock=lambda: next(clock_values))
+
+    assert not (request.workdir / "md-protocol-preview.json").exists()
+    assert not any(path.name.startswith(".chem-publish-") for path in request.workdir.iterdir())
+
+
+@pytest.mark.parametrize("invalid_sample", ["before_staging", "before_publish"])
+@pytest.mark.parametrize("violation", ["naive", "backwards"])
+def test_md_protocol_bytes_requires_monotonic_aware_clock(
+    tmp_path: Path, invalid_sample: str, violation: str
+) -> None:
+    request = _byte_materialization_request(tmp_path)
+    base = request.authorization.expires_at - timedelta(minutes=1)
+    bad_index = 1 if invalid_sample == "before_staging" else 2
+    values = [base, base + timedelta(seconds=1), base + timedelta(seconds=2)]
+    values[bad_index] = (
+        values[bad_index].replace(tzinfo=None)
+        if violation == "naive"
+        else base - timedelta(seconds=1)
+    )
+    samples = iter(values)
+
+    with pytest.raises(md.MdQualificationBoundaryError, match=r"aware|backwards"):
+        md.materialize_md_protocol_bytes(request, clock=lambda: next(samples))
+
+    assert not (request.workdir / "md-protocol-preview.json").exists()
+    assert not any(path.name.startswith(".chem-publish-") for path in request.workdir.iterdir())
+
+
+def test_md_protocol_bytes_rejects_same_content_replaced_file_identity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    request = _byte_materialization_request(tmp_path)
+    expected = md.compiled_md_protocol_bytes(request.system_preview, request.protocol_preview)
+    retained = request.workdir / "retained-original.json"
+    original_read = PinnedOutputDirectory.read_bytes
+
+    def replace_before_read(self, filename: str, *, max_bytes: int):
+        path = self.path / filename
+        path.rename(retained)
+        path.write_bytes(expected)
+        assert path.stat().st_ino != retained.stat().st_ino
+        return original_read(self, filename, max_bytes=max_bytes)
+
+    monkeypatch.setattr(PinnedOutputDirectory, "read_bytes", replace_before_read)
+    with pytest.raises(md.MdQualificationBoundaryError, match="readback"):
+        md.materialize_md_protocol_bytes(request)
+
+    assert (request.workdir / "md-protocol-preview.json").read_bytes() == expected
+    assert retained.read_bytes() == expected
+
+
+def test_md_protocol_bytes_rejects_replaced_directory_before_publication(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import chem_compute_md.protocol_materialize as materialization
+
+    request = _byte_materialization_request(tmp_path)
+    pinned_path = tmp_path / "renamed-approved-directory"
+    original_publish = materialization.publish_new_bytes
+
+    def replace_directory(path, data, **kwargs):
+        request.workdir.rename(pinned_path)
+        request.workdir.mkdir()
+        (request.workdir / "user-file.txt").write_text("preserve replacement directory")
+        return original_publish(path, data, **kwargs)
+
+    monkeypatch.setattr(materialization, "publish_new_bytes", replace_directory)
+    with pytest.raises(md.MdQualificationBoundaryError, match="directory"):
+        md.materialize_md_protocol_bytes(request)
+
+    assert not (request.workdir / "md-protocol-preview.json").exists()
+    assert not (pinned_path / "md-protocol-preview.json").exists()
+    assert (request.workdir / "user-file.txt").read_text() == "preserve replacement directory"
 
 
 def test_md_protocol_bytes_reject_approval_content_drift_without_writing(
