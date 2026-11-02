@@ -1,5 +1,14 @@
 # Test Evidence
 
+## TEST-1066 / TASK-0464 / 2026-11-02
+
+- 起点 `a13914669a1bde6a810f2dc393dfb954ee42a8bc` 干净。初始3个守恒/基准能量用例因缺少公共模块收集失败（预期RED）；实现后3通过，初轮相关125通过。新专项后扩为64项通过，末尾增加的容差/可选依赖两项在最终消费者验收；不将重叠轮次累加。ML首轮17通过有17条因测试构造未验证嵌套dict产生的序列化警告，改为真实策略模型后最终无该警告。
+- 所有pytest经现有 `tools/run_focused_tests.py --python /Users/yangz/Python/environments/main-py312/bin/python --pytest-target /Users/yangz/Python/validation/chem-reaction-20261102-TASK-0464/pytest-target --no-install`，配 `PYTHONDONTWRITEBYTECODE=1`、`-q -p no:cacheprovider`、外部唯一 `--basetemp` / `--junitxml`。新记账与源码VASP工具首轮 `source-tool.xml`：138通过。最终 `final-consumers.log/.xml`：**374 passed in 63.06s**，明确选择core的 `test_reaction_bookkeeping.py test_electrochemical_reservoir.py test_vasp_electrochemistry_mcp.py test_collected_read_scope_mcp.py test_ml_dataset_mcp.py test_ml_label_update_mcp.py test_ml_collected_feedback_mcp.py`、VASP的 `test_reaction_bookkeeping_labels.py`、ML的 `test_reaction_bookkeeping_dataset.py`。覆盖中性化学、同组成不同能量状态、Cu离子还原、Pt-H表面反应、固定分子储库、分数计量、非法元素/计量/容差、元素/电荷独立失败、精确条件/身份/参考/角色绑定、JSON/CSV冻结恢复与追加前置拒绝、重哈希替换及旧版本混用。
+- 两包选择 `packages/chem_compute_vasp/tests packages/chem_compute_ml/tests`，`engine-packages.log/.xml`：**2075 passed, 199 warnings in 117.72s**。警告为现有spglib/ASE/pyxtal依赖和拟合提示；没有真实项目训练或计算。独立外部 `baseline_probe.py` 从Git读取a139146生产源码执行，v2完整标签JSON与数据行逐项等于当前结果；输入摘要 `027a42e191bc3830d2d5bc054a91551256a9b10041d59cb483d2032abfaf5aaa`、行摘要 `96c81a40c6422a72f1fd98df2c4a577cb68d67cdc28bdb6157b6b408e010c799` 已固定测试；既有v1历史固定夹具也在两包回归通过。
+- core全包选择 `packages/chem_compute_core/tests -m 'not real_compute and not integration'`，出现失败后仅向本轮pytest进程45733发送SIGINT以收集诊断，`core-package.log/.xml`保留 **749 passed, 4 failed, 4 warnings in 154.48s**，exit2，未跑完整包。两项 `test_collected_read_scope_mcp.py` 旧反应夹具遗漏TASK-0463要求的标尺，补显式RHE后在最终374项通过；另两项 `test_authorization_evidence_integrity.py` 仅读测试依赖仓库内不存在的TASK-0183/0187历史execution JSONL，HEAD树也无这两文件，本轮未改该测试/授权行为、不伪造执行记录。此基线失败保留，**不声称完整core全绿**，不重复广域回归。
+- 触及9个Python文件Ruff check/format check、外部 `PYTHONPYCACHEPREFIX` compileall、方法YAML解析、`tools/verify_repo_contracts.py`及diff检查通过；最初8文件结果在 `static-results.json`，新增旧夹具文件单独静态/编译通过。日志、XML、原始命令、源文件摘要与汇总在 `/Users/yangz/Python/validation/chem-reaction-20261102-TASK-0464/`；`collect_verification.py`生成 `verification-receipt.json`。未安装依赖、未同步MCP/改全局或hooks，所有临时数据在仓库外。
+- 仅当前源码、合成状态/能量/CSV及外部临时文件的工程一致性验收，不认证实际组成/电荷/化学势或科学参考态，不证明校正一次计数、误差传播、DFT收敛或模型科学有效性，不产生真实计算/远端/用户数据修改或生产晋升；本轮本地提交、不推送，整体目标active。
+
 ## TEST-1065 / TASK-0463 / 2026-11-02
 
 - 原提交 `8c617a3491bf5c61bb0ed0d8e8c4ea79a09736ed` 工作区干净；通过当前源码和外部 `test_acceptance_potential_response.py` 重现 RED：一电子还原边电位0→−0.6 V、相同pH，自由能增加 `0.6000000000000001 eV`。新公共模块首轮因缺实现收集失败属于预期RED。新增测试首轮存在测试模块导入失败、历史JSON经JS规范化丢失浮点字面量导致两个摘要失败，已用现有runpy夹具模式和原始历史JSON字节修正；没有改哈希标准或容差掩盖失败。

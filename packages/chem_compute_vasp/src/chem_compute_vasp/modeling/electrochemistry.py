@@ -12,11 +12,23 @@ import json
 import math
 from typing import Literal
 
+from chem_compute_core.electrochemical_bookkeeping import (
+    ElectrochemicalBookkeepingSpec,
+    evaluate_electrochemical_bookkeeping,
+)
 from chem_compute_core.electrochemistry import (
     ElectrochemicalReservoirConvention,
     electrochemical_reservoir_corrections,
 )
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from chem_compute_core.reaction_bookkeeping import ReactionBookkeepingResult
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
 from chem_compute_vasp.modeling.common import ModelingRequestBase
 
@@ -79,6 +91,8 @@ class ElectrochemicalReactionRequest(ModelingRequestBase):
     particles consumed by the reaction. The v2 reservoir convention uses
     ``+n_e delta_U_SHE`` and ``+n_H kT ln(10) delta_pH``. A missing convention
     identifies historical v1 inputs, which require explicit legacy replay.
+    Selecting reaction_bookkeeping explicitly adds baseline reservoirs and
+    conservation checks under v3; v2 retains its baseline-inclusive convention.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -99,6 +113,7 @@ class ElectrochemicalReactionRequest(ModelingRequestBase):
     temperature_k: float = Field(default=298.15, gt=0)
     correction_terms: tuple[ElectrochemicalCorrection, ...] = ()
     reservoir_convention: ElectrochemicalReservoirConvention | None = None
+    reaction_bookkeeping: ElectrochemicalBookkeepingSpec | None = None
 
     @field_validator("stoichiometry")
     @classmethod
@@ -170,6 +185,7 @@ class ElectrochemicalReactionLabel(BaseModel):
     contract_version: Literal[
         "chem_compute_vasp.electrochemical_reaction_label.v1",
         "chem_compute_vasp.electrochemical_reaction_label.v2",
+        "chem_compute_vasp.electrochemical_reaction_label.v3",
     ] = "chem_compute_vasp.electrochemical_reaction_label.v1"
     edge_ref: str
     method_profile_ref: str
@@ -190,6 +206,8 @@ class ElectrochemicalReactionLabel(BaseModel):
     potential_correction_ev: float
     ph_correction_ev: float
     reaction_free_energy_ev: float
+    baseline_reservoir_energy_ev: float | None = None
+    reaction_bookkeeping_result: ReactionBookkeepingResult | None = None
     input_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     derivation_inputs: dict[str, object] = Field(default_factory=dict)
     qualification_ceiling: str = "engineering_validation"
@@ -197,6 +215,31 @@ class ElectrochemicalReactionLabel(BaseModel):
         "electrochemical_label_requires_independent_convergence_and_reference_review",
         "label_is_not_a_scientific_claim_or_model_validation",
     )
+
+    @model_validator(mode="after")
+    def require_versioned_bookkeeping(self):
+        if self.contract_version.endswith(".v3"):
+            if (
+                self.reaction_bookkeeping_result is None
+                or self.baseline_reservoir_energy_ev is None
+            ):
+                raise ValueError(
+                    "v3 labels require bookkeeping result and baseline reservoir energy"
+                )
+        elif (
+            self.reaction_bookkeeping_result is not None
+            or self.baseline_reservoir_energy_ev is not None
+        ):
+            raise ValueError("bookkeeping fields require a v3 label")
+        return self
+
+    @model_serializer(mode="wrap")
+    def omit_absent_bookkeeping(self, handler):
+        payload = handler(self)
+        if self.reaction_bookkeeping_result is None:
+            payload.pop("reaction_bookkeeping_result", None)
+            payload.pop("baseline_reservoir_energy_ev", None)
+        return payload
 
     def as_dataset_row(self) -> dict[str, object]:
         """Return scalar features/target while retaining source identity fields."""
@@ -228,6 +271,11 @@ class ElectrochemicalReactionLabel(BaseModel):
             "input_sha256": self.input_sha256,
             "qualification_ceiling": self.qualification_ceiling,
         }
+        if self.reaction_bookkeeping_result is not None:
+            row["baseline_reservoir_energy_ev"] = self.baseline_reservoir_energy_ev
+            row["reaction_bookkeeping_result"] = self.reaction_bookkeeping_result.model_dump(
+                mode="json"
+            )
         row["label_sha256"] = hashlib.sha256(
             json.dumps(row, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
         ).hexdigest()
@@ -247,6 +295,27 @@ def derive_electrochemical_reaction_label(
     if legacy and not allow_legacy_v1_replay:
         raise ValueError(
             "explicit reservoir_convention required; v1 requires allow_legacy_v1_replay"
+        )
+    bookkeeping = None
+    if request.reaction_bookkeeping is not None:
+        if legacy:
+            raise ValueError("reaction bookkeeping requires an explicit reservoir_convention")
+        bookkeeping = evaluate_electrochemical_bookkeeping(
+            request.reaction_bookkeeping,
+            stoichiometry=request.stoichiometry,
+            state_bindings={
+                state.state_ref: (state.structure_identity_ref, state.structure_identity_gate_ref)
+                for state in request.states
+            },
+            reference_state_refs=request.reference_state_refs,
+            convention=request.reservoir_convention,
+            temperature_k=request.temperature_k,
+            potential_reference_v=request.potential_reference_v,
+            potential_reference_ref=request.potential_reference_ref,
+            ph_reference=request.ph_reference,
+            ph_reference_ref=request.ph_reference_ref,
+            electrons_consumed=request.electrons_consumed,
+            protons_consumed=request.protons_consumed,
         )
     states = {state.state_ref: state for state in request.states}
     state_energy_sum = sum(
@@ -283,12 +352,18 @@ def derive_electrochemical_reaction_label(
     reaction_free_energy = (
         state_energy_sum + state_correction + edge_correction + potential_correction + ph_correction
     )
+    if bookkeeping is not None:
+        reaction_free_energy += bookkeeping.baseline_reservoir_energy_ev
+    if not math.isfinite(reaction_free_energy):
+        raise ValueError("reaction free energy must remain finite")
     payload = request.model_dump(mode="json", exclude={"decision_context"})
+    if bookkeeping is None:
+        payload.pop("reaction_bookkeeping")
     if legacy:
         payload.pop("reservoir_convention")
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return ElectrochemicalReactionLabel(
-        contract_version=f"chem_compute_vasp.electrochemical_reaction_label.v{1 if legacy else 2}",
+        contract_version=f"chem_compute_vasp.electrochemical_reaction_label.v{3 if bookkeeping else (1 if legacy else 2)}",
         edge_ref=request.edge_ref,
         method_profile_ref=request.method_profile_ref,
         state_refs=tuple(sorted(states)),
@@ -319,6 +394,7 @@ def derive_electrochemical_reaction_label(
                 }
                 | {term.evidence_ref for term in request.correction_terms}
                 | {request.potential_reference_ref, request.ph_reference_ref}
+                | (set(bookkeeping.gate.evidence_refs) if bookkeeping else set())
             )
         ),
         state_energy_sum_ev=state_energy_sum,
@@ -327,6 +403,10 @@ def derive_electrochemical_reaction_label(
         potential_correction_ev=potential_correction,
         ph_correction_ev=ph_correction,
         reaction_free_energy_ev=reaction_free_energy,
+        baseline_reservoir_energy_ev=(
+            bookkeeping.baseline_reservoir_energy_ev if bookkeeping else None
+        ),
+        reaction_bookkeeping_result=bookkeeping,
         input_sha256=hashlib.sha256(encoded).hexdigest(),
         derivation_inputs=payload,
     )

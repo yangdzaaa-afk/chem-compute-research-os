@@ -1,0 +1,46 @@
+profile_id: method.reaction.bookkeeping
+version: "1"
+contract_version: chem_compute.reaction_bookkeeping.v1
+engine_family: cross_engine
+task_type: explicit_reaction_balance_and_baseline_energy
+intended_use: Check an explicitly written reaction and account for supplied reservoir energies.
+owner: Chem Compute project
+reviewer: Independent scientific review remains required for project use.
+software_assumptions:
+  - Current-source core reaction_bookkeeping and electrochemical_bookkeeping, Pydantic and Python math.fsum.
+  - Existing optional pymatgen structure dependency for canonical element validation; no automatic dependency installation.
+input_assumptions:
+  - Products have positive coefficients; reactants have negative coefficients, per reaction as written.
+  - Element counts and charge in positive elementary-charge units are explicit reviewed declarations for each species.
+  - State species refs bind exact structure identity and structure review refs; no composition-key merging.
+  - Each reservoir supplies chemical potential in eV per declared species, source, identity, review and reference-state refs.
+  - Explicit baseline reservoir terms are excluded from state/edge energies and corrections; the caller declares this convention.
+  - All chemical potentials refer to the exact common baseline temperature, pH, voltage and voltage scale.
+parameters:
+  element_residual: sum_i(nu_i * element_count_i) including reservoirs
+  charge_residual_e: sum_i(nu_i * charge_e_i) including reservoirs
+  baseline_reservoir_energy_ev: sum_reservoirs(nu_i * chemical_potential_ev_i)
+  total_reaction_energy_ev: state_and_correction_sum + baseline_reservoir_energy_ev + v2_condition_shifts
+  balance_tolerance: Caller-selected positive absolute tolerance no larger than 1e-8, bound by the dataset policy.
+  aggregation: math.fsum for bookkeeping; no rounding or automatic balancing.
+convergence_criteria:
+  - Every elemental residual and total charge residual must be within the explicit absolute tolerance.
+  - Numeric inputs and sums remain finite; states and reservoirs are unique and disjoint.
+validator_gates:
+  - Canonical element identities and positive finite element counts, separate charge conservation.
+  - Electron role has empty composition and charge -1; proton role has H1 and charge +1.
+  - At most one reservoir for each electron/proton role; signed coefficients equal negative consumed counts.
+  - Reservoir references are covered by reaction reference_state_refs; ML source_refs cover their energy sources.
+  - v3 generation and ML freeze/restore/append replay the same identity, baseline, count, conservation and energy checks.
+  - v1/v2 hashes and arithmetic stay unchanged; bookkeeping policy cannot mix with v1/v2 rows.
+known_limitations:
+  - Declaration consistency does not authenticate artifacts or prove the supplied composition, charge, chemical potential or reference review physically correct.
+  - Does not infer composition from POSCAR comments, POTCAR, formula strings or engine output; does not automatically balance reactions.
+  - Does not construct absolute electron/proton chemical potentials or enforce a particular electrochemical gauge.
+  - Fixed reservoirs are held at the supplied chemical potentials; activity, pressure and solvent corrections are caller-owned.
+  - Does not detect all duplicate physics hidden inside opaque state/edge corrections; uncertainty propagation remains separate work.
+  - Synthetic tests do not establish DFT convergence, trained-model validity, scientific qualification or production promotion.
+citation_refs:
+  - https://pymatgen.org/pymatgen.core.html
+  - https://raw.githubusercontent.com/materialsproject/pymatgen/v2025.10.7/src/pymatgen/analysis/reaction_calculator.py
+  - https://raw.githubusercontent.com/materialsproject/pymatgen/v2025.10.7/LICENSE

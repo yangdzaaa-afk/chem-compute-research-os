@@ -1,5 +1,13 @@
 # Interface Registry
 
+## 显式反应记账与 v3 标签 / TASK-0464
+
+- 公共通用接口 `chem_compute_core.reaction_bookkeeping` 提供物种、储库、策略、输入、残差/门禁结果及 `evaluate_reaction_bookkeeping`；元素/电荷按原计量检查，基准能量为 `sum(nu * mu)`，不自动配平。绝对容差必须明确、为正且不大于 1e-8。
+- 公共电化学适配 `chem_compute_core.electrochemical_bookkeeping` 绑定共同基准温度/pH/电位/标尺/引用、状态身份与审查引用、电子/质子角色及耗用计数，要求明确声明储库能量未包含于状态/边能量。
+- `ElectrochemicalReactionRequest.reaction_bookkeeping` 非空时生成 `.electrochemical_reaction_label.v3` / `.electrochemical_dataset_row.v3`，增加独立 `baseline_reservoir_energy_ev`、`reaction_bookkeeping_result`，完整输入参与摘要。无新输入的 v1/v2 派生及标签/行序列化省略新增空字段，保留历史摘要和公式。
+- 冻结策略 `ElectrochemicalDatasetPolicy.reaction_bookkeeping_policy` 必须显式匹配方法、版本和容差；v3 数据重算身份、条件、计数、残差、储库能量、结果及目标，要求储库来源受数据集绑定，禁止记账结果作为训练特征，拒绝与 v1/v2 混用。冻结/恢复/追加复用同一入口；不迁移旧数据/模型。
+- 无远端、环境、依赖安装或权限变化；科学边界见 `docs/method_profiles/reaction_bookkeeping_v1.yaml`。
+
 ## 电化学储库版本与历史重放 / TASK-0463
 
 - 公共 `chem_compute_core.electrochemistry` 提供 `ElectrochemicalReservoirConvention`

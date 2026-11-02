@@ -14,11 +14,16 @@ import json
 import math
 from typing import Any
 
+from chem_compute_core.electrochemical_bookkeeping import (
+    ElectrochemicalBookkeepingSpec,
+    evaluate_electrochemical_bookkeeping,
+)
 from chem_compute_core.electrochemistry import (
     ElectrochemicalReservoirConvention,
     electrochemical_reservoir_corrections,
 )
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from chem_compute_core.reaction_bookkeeping import ReactionBookkeepingPolicy
+from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
 
 TARGET_COLUMN = "reaction_free_energy_ev"
 _BOLTZMANN_EV_PER_K = 8.617333262145e-5
@@ -38,6 +43,8 @@ METADATA_COLUMNS = frozenset(
         "potential_reference_ref",
         "ph_reference_ref",
         "qualification_ceiling",
+        "reaction_bookkeeping_result",
+        "baseline_reservoir_energy_ev",
     }
 )
 NUMERIC_COLUMNS = (
@@ -93,11 +100,23 @@ class ElectrochemicalDatasetPolicy(BaseModel):
     ph_reference_ref: str
     reservoir_convention: ElectrochemicalReservoirConvention | None = None
     allow_legacy_v1_replay: bool = False
+    reaction_bookkeeping_policy: ReactionBookkeepingPolicy | None = None
+
+    @model_serializer(mode="wrap")
+    def omit_absent_bookkeeping_policy(self, handler):
+        payload = handler(self)
+        if self.reaction_bookkeeping_policy is None:
+            payload.pop("reaction_bookkeeping_policy", None)
+        return payload
 
     @model_validator(mode="after")
     def validate_references(self) -> ElectrochemicalDatasetPolicy:
         if self.allow_legacy_v1_replay and self.reservoir_convention is not None:
             raise ValueError("legacy v1 replay cannot select a v2 reservoir_convention")
+        if self.reaction_bookkeeping_policy is not None and (
+            self.reservoir_convention is None or self.allow_legacy_v1_replay
+        ):
+            raise ValueError("reaction bookkeeping policy requires a reservoir_convention")
         for name in ("method_profile_ref", "potential_reference_ref", "ph_reference_ref"):
             _ref(getattr(self, name), name)
         _refs(self.reference_state_refs, "reference_state_refs")
@@ -147,6 +166,7 @@ def _rederive_reaction_free_energy(
     *,
     state_refs: tuple[str, ...],
     stoichiometry: dict[str, Any],
+    baseline_reservoir_energy_ev: float | None = None,
 ) -> float:
     """Replay versioned label arithmetic from the serialized derivation inputs.
 
@@ -223,9 +243,12 @@ def _rederive_reaction_free_energy(
             ph_reference=ph_reference,
             temperature_k=temperature,
         )
-    return (
+    total = (
         state_energy_sum + state_correction + edge_correction + potential_correction + ph_correction
     )
+    if baseline_reservoir_energy_ev is not None:
+        total += baseline_reservoir_energy_ev
+    return total
 
 
 def validate_electrochemical_rows(
@@ -254,12 +277,25 @@ def _validate_row(
     if not isinstance(inputs, dict):
         raise ValueError("electrochemical derivation_inputs must be an object")
     version = row.get("dataset_row_contract_version")
+    bookkeeping_version = version == "chem_compute_vasp.electrochemical_dataset_row.v3"
+    if not bookkeeping_version and (
+        policy.reaction_bookkeeping_policy is not None
+        or "reaction_bookkeeping" in inputs
+        or any(
+            row.get(name) not in (None, "")
+            for name in ("reaction_bookkeeping_result", "baseline_reservoir_energy_ev")
+        )
+    ):
+        raise ValueError("electrochemical bookkeeping requires v3 inputs, rows and policy")
     if version == "chem_compute_vasp.electrochemical_dataset_row.v1":
         if not policy.allow_legacy_v1_replay or policy.reservoir_convention is not None:
             raise ValueError("electrochemical v1 labels require explicit legacy replay policy")
         if "reservoir_convention" in inputs:
             raise ValueError("electrochemical v1 inputs cannot contain reservoir_convention")
-    elif version == "chem_compute_vasp.electrochemical_dataset_row.v2":
+    elif version in (
+        "chem_compute_vasp.electrochemical_dataset_row.v2",
+        "chem_compute_vasp.electrochemical_dataset_row.v3",
+    ):
         if policy.reservoir_convention is None or policy.allow_legacy_v1_replay:
             raise ValueError(
                 "electrochemical v2 labels require explicit reservoir_convention policy"
@@ -268,6 +304,8 @@ def _validate_row(
             mode="json"
         ):
             raise ValueError("electrochemical reservoir_convention differs from policy")
+        if bookkeeping_version and policy.reaction_bookkeeping_policy is None:
+            raise ValueError("electrochemical v3 labels require explicit bookkeeping policy")
     else:
         raise ValueError("electrochemical dataset row contract version mismatch")
     if _hash(inputs) != row.get("input_sha256"):
@@ -311,18 +349,62 @@ def _validate_row(
     stoichiometry = _json(row, "stoichiometry")
     if not isinstance(stoichiometry, dict) or stoichiometry != inputs.get("stoichiometry"):
         raise ValueError("electrochemical stoichiometry state binding mismatch")
+    bookkeeping = None
+    reservoir_sources: set[str] = set()
+    if bookkeeping_version:
+        spec = ElectrochemicalBookkeepingSpec.model_validate(inputs.get("reaction_bookkeeping"))
+        spec_policy = ReactionBookkeepingPolicy.model_validate(
+            {name: getattr(spec, name) for name in ReactionBookkeepingPolicy.model_fields}
+        )
+        if spec_policy != policy.reaction_bookkeeping_policy:
+            raise ValueError("electrochemical bookkeeping method/tolerance differs from policy")
+        bookkeeping = evaluate_electrochemical_bookkeeping(
+            spec,
+            stoichiometry=stoichiometry,
+            state_bindings={
+                state.get("state_ref"): (
+                    state.get("structure_identity_ref"),
+                    state.get("structure_identity_gate_ref"),
+                )
+                for state in states
+            },
+            reference_state_refs=references,
+            convention=policy.reservoir_convention,
+            temperature_k=inputs.get("temperature_k"),
+            potential_reference_v=inputs.get("potential_reference_v"),
+            potential_reference_ref=inputs.get("potential_reference_ref"),
+            ph_reference=inputs.get("ph_reference"),
+            ph_reference_ref=inputs.get("ph_reference_ref"),
+            electrons_consumed=_finite_number(
+                inputs.get("electrons_consumed"), "electrons_consumed"
+            ),
+            protons_consumed=_finite_number(inputs.get("protons_consumed"), "protons_consumed"),
+        )
+        if _json(row, "reaction_bookkeeping_result") != bookkeeping.model_dump(mode="json"):
+            raise ValueError("electrochemical bookkeeping result differs from replay")
+        if (
+            _finite_number(row.get("baseline_reservoir_energy_ev"), "baseline reservoir energy")
+            != bookkeeping.baseline_reservoir_energy_ev
+        ):
+            raise ValueError("electrochemical baseline reservoir energy differs from replay")
+        reservoir_sources = {term.chemical_potential_source_ref for term in spec.reservoirs}
     expected_target = _rederive_reaction_free_energy(
         inputs,
         state_refs=tuple(state.get("state_ref") for state in states),
         stoichiometry=stoichiometry,
+        baseline_reservoir_energy_ev=(
+            bookkeeping.baseline_reservoir_energy_ev if bookkeeping else None
+        ),
     )
     if not math.isclose(
         numeric_values[TARGET_COLUMN], expected_target, rel_tol=1e-12, abs_tol=1e-12
     ):
         raise ValueError("electrochemical reaction_free_energy_ev differs from derivation inputs")
     structures: set[str] = set()
-    sources: set[str] = set()
+    sources: set[str] = set(reservoir_sources)
     required_evidence = {policy.potential_reference_ref, policy.ph_reference_ref, *references}
+    if bookkeeping:
+        required_evidence.update(bookkeeping.gate.evidence_refs)
     for state in states:
         if any(
             state.get(name) != "pass"
@@ -361,6 +443,9 @@ def _validate_row(
     label_content = {name: _json(row, name) for name in JSON_COLUMNS}
     label_content.update({name: float(row[name]) for name in NUMERIC_COLUMNS})
     label_content.update({name: row[name] for name in STRING_COLUMNS})
+    if bookkeeping:
+        label_content["reaction_bookkeeping_result"] = _json(row, "reaction_bookkeeping_result")
+        label_content["baseline_reservoir_energy_ev"] = float(row["baseline_reservoir_energy_ev"])
     if _hash(label_content) != row.get("label_sha256"):
         raise ValueError("electrochemical label_sha256 mismatch: label content changed")
     return DatasetLabelProvenance(

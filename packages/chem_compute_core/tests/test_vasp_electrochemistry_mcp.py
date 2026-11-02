@@ -116,6 +116,44 @@ def test_discovery_has_full_schemas_and_readonly_annotations():
 
 
 @pytest.mark.parametrize("mode", ["assist", "reproducible"])
+def test_collected_tool_replays_v3_bookkeeping_without_research_admission(tmp_path, requests, mode):
+    payload = _payloads(tmp_path, requests)["derive_label"]
+    reaction = payload["request"]
+    reaction["reaction_bookkeeping"] = {
+        "method_profile_ref": "method.reaction.bookkeeping.v1",
+        "balance_tolerance": 1e-12,
+        "baseline_energy_mode": "explicit_reservoirs_excluded_from_state_and_edge_energies",
+        "baseline_conditions": {
+            "temperature_k": 298.15,
+            "potential_v": 0.0,
+            "potential_scale": "SHE",
+            "potential_reference_ref": "potential.synthetic",
+            "ph": 0.0,
+            "ph_reference_ref": "ph.synthetic",
+        },
+        # Explicit reviewed composition, never inferred from a POSCAR title.
+        "state_species": [
+            {
+                "species_ref": state["state_ref"],
+                "element_counts": {"Pt": 1, "C": 1, "O": 1},
+                "charge_e": 0,
+                "identity_ref": state["structure_identity_ref"],
+                "composition_source_ref": state["structure_identity_gate_ref"],
+            }
+            for state in reaction["states"]
+        ],
+    }
+    result = _unwrap(_call(tmp_path, "derive_label", payload, mode))
+    assert result["label"]["contract_version"].endswith(".v3")
+    assert result["dataset_row"]["reaction_free_energy_ev"] == 2.0
+    assert result["dataset_row"]["reaction_bookkeeping_result"]["gate"]["status"] == "pass"
+    reaction["reaction_bookkeeping"]["state_species"][1]["charge_e"] = 1
+    refused = _call(tmp_path, "derive_label", payload, mode)
+    assert refused["result_status"] != "ok"
+    assert "reaction_charge_imbalance" in json.dumps(refused)
+
+
+@pytest.mark.parametrize("mode", ["assist", "reproducible"])
 def test_collected_tool_uses_rhe_reservoir_without_double_ph(tmp_path, requests, mode):
     payload = _payloads(tmp_path, requests)["derive_label"]
     payload["request"].update(

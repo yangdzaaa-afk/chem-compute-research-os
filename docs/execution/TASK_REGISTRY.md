@@ -1,5 +1,11 @@
 # Task Registry
 
+## TASK-0464 通用反应守恒与基准储库能量记账
+
+| Task ID | Scope | Owner | Status | Level | Reading / acceptance |
+|---|---|---|---|---|---|
+| TASK-0464 | 通用元素/电荷守恒与显式基准储库能量；新v3标签贯通收集、ML冻结/恢复/追加和版本重放，旧v1/v2不静默重解释 | codex | completed | L2_capability_slice | readiness/TASK-0464.md；TEST-1066：相关消费者374通过，VASP/ML两包2075通过；上一提交v2完整标签/行及两级摘要一致；9文件静态/编译、仓库契约/diff通过；公共包广域中断时749通过/4失败，2项旧夹具修正已在相关复跑通过，2项历史执行记录缺失基线失败保留，不声称全包全绿；仅合成工程验证，无真实计算/远端或晋升 |
+
 ## TASK-0463 通用电化学储库约定版本化与标签重放修复
 
 | Task ID | Scope | Owner | Status | Level | Reading / acceptance |

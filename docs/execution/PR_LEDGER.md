@@ -1,5 +1,11 @@
 # PR Ledger
 
+## INIT-0555 / TASK-0464 / 2026-11-02
+
+| Change | Validation | Reuse / compatibility | Remaining boundary |
+|---|---|---|---|
+| 通用元素/电荷守恒和显式基准储库能量接入 v3 标签及 ML 冻结/恢复/追加；绑定条件、身份、来源与方法/容差策略，重放拒绝不一致及重哈希替换 | TEST-1066；相关消费者374项、VASP/ML两包2075项通过；公共包广域中断记录749通过/4失败，2旧夹具修正后相关复跑通过；9文件静态/编译/契约和diff通过 | OSS-0464：既有pymatgen元素验证、core门禁/储库和标准库；v2对a139146完整对象/两级摘要一致，v1固定夹具通过，无依赖/vendor/legacy或自动迁移 | 仅合成工程验收；两项历史证据缺失基线失败保留，不称全core全绿；不认证来源或解决校正重复计数/误差传播，无真实计算/训练/远端或晋升；仅本地提交、不推送 |
+
 ## INIT-0554 / TASK-0463 / 2026-11-02
 
 | Change | Validation | Reuse / compatibility | Remaining boundary |

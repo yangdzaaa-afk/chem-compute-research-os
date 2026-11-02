@@ -40,7 +40,7 @@ names cannot supply a missing scale. State energies and correction terms must
 already represent the declared baseline reservoirs and must count those terms
 exactly once. This API does not construct an absolute electron/proton reference.
 
-New reaction labels and dataset rows use v2 with a hash-bound
+Condition-shift-only reaction labels and dataset rows use v2 with a hash-bound
 `reservoir_convention`. ML policy must declare the exact same convention, so
 raw potential features cannot silently mix reference scales. The old v1
 `-n_e delta_U` formula is known to reverse the consumed-electron response. It is
@@ -58,6 +58,42 @@ inspected, but re-freezing/consumption requires an explicit historical replay
 policy or a new v2 dataset; changed policy invalidates old snapshot bindings.
 This is arithmetic/reference consistency at an engineering ceiling, not project
 scientific qualification or execution authorization.
+
+### Explicit reaction bookkeeping and v3 labels
+
+`docs/method_profiles/reaction_bookkeeping_v1.yaml` defines explicit element and
+charge accounting in core. It preserves state identity and supplied signed
+coefficients, checks each elemental residual and the total charge separately,
+and never balances a reaction automatically. Canonical element symbols are
+validated using the existing optional pymatgen dependency. Composition and
+charge are reviewed declarations; file comments cannot establish these facts.
+
+Selecting `ElectrochemicalReactionRequest.reaction_bookkeeping` produces v3.
+Each state declaration must bind its structure identity and review gate.
+Reservoir species carry signed coefficients, composition, charge, chemical
+potential in eV per species, source and reference-state refs. Their references
+must be covered by the reaction. Electron/proton roles require the physical
+particle composition/charge and exact agreement with consumed counts.
+All reservoir energies bind the exact baseline temperature, pH, voltage, scale
+and reference refs. The caller must declare
+`explicit_reservoirs_excluded_from_state_and_edge_energies`; v3 adds
+`sum(nu_reservoir * mu_baseline)` separately, then the existing v2 condition
+shifts. Fixed reservoirs retain their supplied chemical potentials.
+
+The v3 result includes balance residuals, a gate and a separate baseline energy.
+ML requires an explicit `reaction_bookkeeping_policy` matching the contract,
+method and absolute balance tolerance (positive and at most 1e-8), reservoir
+energy sources in dataset `source_refs`, and full evidence coverage. Freeze,
+restore and append recompute these results and the target; a new digest alone
+cannot legitimize inconsistent declarations. Bookkeeping outputs cannot be
+training features. v1/v2 inputs omit the new fields from their derivation hash,
+and their labels/rows retain original serialization and arithmetic. Mixed
+versions are rejected under a bookkeeping policy; no stored data/model migrates.
+
+This checks mathematical conservation and declaration consistency. It does not
+authenticate the declared composition, charge or chemical potentials, discover
+duplicate physics inside opaque corrections, propagate uncertainty, or grant
+scientific qualification. Those remain independent acceptance requirements.
 
 ## Scientific decision admission
 

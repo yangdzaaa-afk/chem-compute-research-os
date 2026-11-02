@@ -54,6 +54,7 @@ def test_explicit_external_collection_scope_reaches_all_energy_operations(
         assert restored["result"]["receipt"] == receipt
         assert _call(tmp_path, "restore_state", {"receipt": receipt}, mode)["result_status"] != "ok"
     reaction = {
+        "reservoir_convention": {"potential_scale": "RHE", "potential_reference_scale": "RHE"},
         "request_id": "reaction.external",
         "edge_ref": "edge.external",
         "stoichiometry": {"reactant": -1.0, "product": 1.0},

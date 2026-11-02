@@ -1,5 +1,12 @@
 # OSS Reuse Ledger
 
+## OSS-0464 / TASK-0464 / 2026-11-02
+
+- 需求：显式反应元素/电荷守恒和基准储库能量，保留不同结构/能量状态及原计量，接现有标签/冻结，不引入自动配平或新执行基础设施。
+- 已通过 Firecrawl 搜索 `pymatgen BalancedReaction check_balanced reaction charge energy chemical potential reservoir documentation`，读取官方固定版本源码 `https://raw.githubusercontent.com/materialsproject/pymatgen/v2025.10.7/src/pymatgen/analysis/reaction_calculator.py`。其 `BalancedReaction` 以 Composition 为键聚合同组成物种、使用固定容差；适合其反应表示，但不能直接满足本项目状态身份、显式电荷/来源、基准条件与历史合同。未采用其自动配平/聚合，也未复制实现。
+- 选择现有可选 pymatgen `Composition` / `Element` 做真实元素与规范符号验证，标准库 `math.fsum` 做窄显式残差及能量聚合，Pydantic 做合同；复用 core 门禁、储库条件差、VASP 收集链及 ML 冻结/追加。pymatgen MIT 许可证已由上一切片复核官方固定版本 LICENSE；本项不增加依赖/vendor，不安装包。缺少既有结构可选依赖时明确拒绝新记账。
+- 官方文档：`https://pymatgen.org/pymatgen.core.html`；许可证：`https://raw.githubusercontent.com/materialsproject/pymatgen/v2025.10.7/LICENSE`。未查看旧仓库，无 legacy 复用、PDF下载、外部服务写入或源代码分发。
+
 ## OSS-0463 / TASK-0463 / 2026-11-02
 
 - 功能：修复正耗电子计量与电位响应的符号冲突，显式处理目标/基准 SHE、RHE 储库转换和 pH，统一标签生成与 ML 重放，并隔离历史 v1。
