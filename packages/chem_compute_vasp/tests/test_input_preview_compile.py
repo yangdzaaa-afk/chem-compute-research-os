@@ -817,12 +817,91 @@ def test_vasp_rendering_consumes_authoritative_kpoints_parameter() -> None:
         VaspInputRenderingRequest.model_validate(payload)
 
 
-def test_vasp_rendering_blocks_unmapped_authoritative_parameters() -> None:
+def _slab_rendering_payload(slab_vacuum: object) -> dict[str, Any]:
     payload = _input_rendering_request().model_dump(mode="python")
     payload["incar_tags"] = {}
     payload["kpoints"] = None
     payload["decision_context"] = _decision_context(
-        parameter_values={"parameter.vasp.slab_vacuum": 15.0}
+        parameter_values={
+            "incar.ENCUT": 400,
+            "parameter.vasp.kpoints": {
+                "mode": "gamma",
+                "mesh": [3, 3, 1],
+                "shift": [0.0, 0.0, 0.0],
+            },
+            "parameter.vasp.slab_vacuum": slab_vacuum,
+        }
+    )
+    return payload
+
+
+def test_vasp_rendering_accepts_slab_geometry_meeting_authoritative_vacuum() -> None:
+    payload = _slab_rendering_payload(6.0)
+
+    request = VaspInputRenderingRequest.model_validate(payload)
+    receipt = render_vasp_input_bundle(request)
+    rendered = {item.relative_path: item.content for item in receipt.rendered_files}
+
+    assert request.incar_tags == {"ENCUT": 400}
+    assert request.lattice_vectors_angstrom[2] == (0.0, 0.0, 18.0)
+    assert "0 0 18" in rendered["POSCAR"]
+
+
+def test_vasp_rendering_rejects_slab_geometry_below_authoritative_vacuum() -> None:
+    payload = _slab_rendering_payload(7.3)
+
+    with pytest.raises(ValidationError, match=r"below authoritative parameter\.vasp\.slab_vacuum"):
+        VaspInputRenderingRequest.model_validate(payload)
+
+
+def test_vasp_rendering_measures_vacuum_along_skew_cell_surface_normal() -> None:
+    payload = _slab_rendering_payload(7.21)
+    payload["lattice_vectors_angstrom"][2] = (1.4, 0.7, 18.0)
+
+    with pytest.raises(ValidationError, match=r"below authoritative parameter\.vasp\.slab_vacuum"):
+        VaspInputRenderingRequest.model_validate(payload)
+
+
+def test_vasp_rendering_checks_slab_vacuum_for_cartesian_coordinates() -> None:
+    payload = _slab_rendering_payload(6.0)
+    payload["coordinate_mode"] = "cartesian"
+    payload["coordinate_set"].update(
+        {
+            "coordinate_system": "cartesian",
+            "unit": "angstrom",
+            "coordinates": [(0.0, 0.0, 0.0), (1.4, 1.4, 7.2), (1.4, 1.4, 10.8)],
+        }
+    )
+
+    request = VaspInputRenderingRequest.model_validate(payload)
+
+    assert request.coordinate_mode == "cartesian"
+
+
+@pytest.mark.parametrize("slab_vacuum", [0, -1.0, True, "6"])
+def test_vasp_rendering_rejects_invalid_slab_vacuum_decision(slab_vacuum: object) -> None:
+    payload = _slab_rendering_payload(slab_vacuum)
+
+    with pytest.raises(
+        ValidationError, match=r"parameter\.vasp\.slab_vacuum must be a positive finite number"
+    ):
+        VaspInputRenderingRequest.model_validate(payload)
+
+
+def test_vasp_rendering_still_rejects_unknown_authoritative_parameters() -> None:
+    payload = _input_rendering_request().model_dump(mode="python")
+    payload["incar_tags"] = {}
+    payload["kpoints"] = None
+    payload["decision_context"] = _decision_context(
+        parameter_values={
+            "incar.ENCUT": 400,
+            "parameter.vasp.kpoints": {
+                "mode": "gamma",
+                "mesh": [3, 3, 1],
+                "shift": [0.0, 0.0, 0.0],
+            },
+            "parameter.vasp.unknown": 1,
+        }
     )
 
     with pytest.raises(ValidationError, match="cannot consume authoritative parameter decisions"):

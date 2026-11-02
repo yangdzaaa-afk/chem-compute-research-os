@@ -5429,6 +5429,14 @@ TEST-0900：22核心回归、较广62通过及补依赖后Packmol1通过；4项�
 - Boundary: slab vacuum remains unmapped because it is a geometry/lattice decision requiring a distinct contract. This checkpoint does not define hybrid/meta-GGA compositions, VASP-version gates, POTCAR compatibility, dipole correction, real calculation validation, claims, or promotion.
 - Validation: `test_input_preview_compile.py` (47 passed), Ruff lint and format checks, Python compilation, and `tools/verify_repo_contracts.py` passed; final whitespace validation uses `git diff --check`. No real-compute or remote validation was performed.
 
+## TASK-0212 VASP slab-vacuum geometry validation checkpoint
+
+- Status: completed as a local no-compute geometry-validation checkpoint. The authoritative `parameter.vasp.slab_vacuum` now sets a positive finite minimum periodic gap required in the final slab POSCAR before input bytes are rendered.
+- Outcome: validation measures the largest periodic atom-plane gap along the surface normal derived from the POSCAR lattice. It supports direct and Cartesian coordinates, handles a skewed `c` vector by using its normal projection, and leaves the caller's structure and lattice unchanged. The geometry decision never becomes an INCAR tag.
+- Reuse: used the existing VASP input validator and standard-library vector math; the official VASP Wiki describes vacuum as cell elongation along the surface normal and requires independent convergence of slab and vacuum thickness. No dependency or fixed scientific threshold was added.
+- Boundary: the estimate assumes a slab whose surface plane is spanned by POSCAR vectors `a` and `b`, with vacuum along `c`; it checks the largest periodic gap only. It does not qualify the selected thickness scientifically, alter geometry, or infer dipole-correction tags. Dipole handling, calculation validation, claims, and promotion remain separate.
+- Validation: `test_input_preview_compile.py` (55 passed), Ruff lint and format checks, Python compilation, and `tools/verify_repo_contracts.py` passed; unknown authoritative keys remain fail-closed, and final whitespace validation uses `git diff --check`. No real-compute or remote validation was performed.
+
 ## TASK-0212 Gaussian authoritative parameter consumption checkpoint
 
 - Status: completed as a no-real-compute input contract repair. Gaussian GJF rendering now compares declared method, basis, solvent, and job-keyword values against the resolved Gaussian parameter decision when a full decision context is present.

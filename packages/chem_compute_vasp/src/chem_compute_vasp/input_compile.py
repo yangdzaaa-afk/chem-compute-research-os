@@ -6,6 +6,7 @@ import math
 import re
 from collections.abc import Mapping
 from datetime import UTC, datetime
+from itertools import pairwise
 from pathlib import Path
 from typing import Literal
 
@@ -209,9 +210,19 @@ class VaspInputRenderingRequest(BaseModel):
                     "VASP canonical structure does not match authoritative ModelingDecision"
                 )
             authoritative_values = consumption.parameter_values_for_engine(EngineFamily.VASP)
-            authoritative_incar, authoritative_kpoints = _authoritative_vasp_input_values(
-                authoritative_values
-            )
+            (
+                authoritative_incar,
+                authoritative_kpoints,
+                authoritative_slab_vacuum,
+            ) = _authoritative_vasp_input_values(authoritative_values)
+            if authoritative_slab_vacuum is not None:
+                available_vacuum = _slab_vacuum_gap_angstrom(self)
+                if available_vacuum + 1e-8 < authoritative_slab_vacuum:
+                    raise ValueError(
+                        "VASP cell vacuum gap is below authoritative "
+                        "parameter.vasp.slab_vacuum: "
+                        f"{available_vacuum:.8g} < {authoritative_slab_vacuum:.8g} angstrom"
+                    )
             mismatched_incar = {
                 tag
                 for tag, value in authoritative_incar.items()
@@ -1519,9 +1530,10 @@ def _validate_incar_tags(tags: Mapping[str, str | int | float | bool]) -> None:
 
 def _authoritative_vasp_input_values(
     values: Mapping[str, object],
-) -> tuple[dict[str, object], VaspKpointsSpec | None]:
+) -> tuple[dict[str, object], VaspKpointsSpec | None, float | None]:
     incar: dict[str, object] = {}
     kpoints: VaspKpointsSpec | None = None
+    slab_vacuum: float | None = None
     unsupported: list[str] = []
     direct_incar = ("vasp.incar.", "incar.")
     gga_functionals = {"pbe": "PE", "pbesol": "PS", "rpbe": "RP", "revpbe": "RE"}
@@ -1541,6 +1553,16 @@ def _authoritative_vasp_input_values(
             if gga_tag is None:
                 raise ValueError(f"unsupported VASP exchange-correlation decision: {value!r}")
             tag, value = "GGA", gga_tag
+        elif key == "parameter.vasp.slab_vacuum":
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, int | float)
+                or not math.isfinite(value)
+                or value <= 0
+            ):
+                raise ValueError("parameter.vasp.slab_vacuum must be a positive finite number")
+            slab_vacuum = float(value)
+            continue
         elif key == "parameter.vasp.kpoints":
             kpoints = VaspKpointsSpec.model_validate(value)
             continue
@@ -1578,7 +1600,50 @@ def _authoritative_vasp_input_values(
             "VASP input compiler cannot consume authoritative parameter decisions: "
             + ", ".join(sorted(unsupported))
         )
-    return incar, kpoints
+    return incar, kpoints, slab_vacuum
+
+
+def _slab_vacuum_gap_angstrom(
+    request: VaspInputRenderingRequest | VaspDailyInputRenderingRequest,
+) -> float:
+    a, b, c = request.lattice_vectors_angstrom
+    normal = (
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    )
+    normal_length = math.sqrt(sum(component * component for component in normal))
+    if math.isclose(normal_length, 0.0, abs_tol=1e-12):
+        raise ValueError("VASP slab surface vectors must span a non-zero area")
+    unit_normal = tuple(component / normal_length for component in normal)
+    signed_height = sum(component * axis for component, axis in zip(c, unit_normal, strict=True))
+    cell_height = abs(signed_height)
+    if math.isclose(cell_height, 0.0, abs_tol=1e-12):
+        raise ValueError("VASP slab cell vector must have a non-zero surface-normal component")
+
+    if request.coordinate_mode == "direct":
+        fractional_heights = [
+            coordinate[2] % 1.0 for coordinate in request.coordinate_set.coordinates
+        ]
+    else:
+        fractional_heights = [
+            (
+                sum(
+                    component * axis
+                    for component, axis in zip(coordinate, unit_normal, strict=True)
+                )
+                / signed_height
+            )
+            % 1.0
+            for coordinate in request.coordinate_set.coordinates
+        ]
+    if any(not math.isfinite(value) for value in fractional_heights):
+        raise ValueError("VASP slab coordinates must be finite to validate vacuum thickness")
+
+    ordered = sorted(fractional_heights)
+    periodic_gaps = [after - before for before, after in pairwise(ordered)]
+    periodic_gaps.append(1.0 - ordered[-1] + ordered[0])
+    return max(periodic_gaps) * cell_height
 
 
 def _ordered_element_labels(atom_labels: list[str]) -> list[str]:
