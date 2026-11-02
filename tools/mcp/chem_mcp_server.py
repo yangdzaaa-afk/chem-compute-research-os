@@ -46,6 +46,7 @@ from chem_compute_core.execution_mode import (
     execution_mode_scope,
     normalize_execution_mode,
 )
+from chem_compute_core.file_output import publish_new_bytes
 from chem_compute_core.monitor_snapshot import MonitorSnapshotReceipt
 from chem_compute_core.text_hygiene import (
     RESULT_OR_BINARY_NAMES,
@@ -20318,9 +20319,14 @@ def remote_collect_vasp_artifacts(arguments: JsonDict) -> JsonDict:
             "artifacts": [],
         }
     artifacts = []
-    if archive.exists():
+    try:
         with tarfile.open(archive, "r:gz") as handle:
-            safe_extract_tar(handle, local_dir)
+            safe_extract_tar(
+                handle,
+                local_dir,
+                expected_paths=existing_remote_artifacts,
+                reserved_names=(archive.name,),
+            )
         for name in existing_remote_artifacts:
             path = local_dir / name
             artifacts.append(
@@ -20331,6 +20337,26 @@ def remote_collect_vasp_artifacts(arguments: JsonDict) -> JsonDict:
                     "sha256": file_sha256(path) if path.exists() and path.is_file() else None,
                 }
             )
+    except (OSError, ValueError, EOFError, tarfile.TarError) as exc:
+        return {
+            "status": "failed",
+            "backend": backend,
+            "blockers": [
+                "local_destination_exists"
+                if isinstance(exc, FileExistsError)
+                else "archive_extraction_failed"
+            ],
+            "extraction_error": type(exc).__name__,
+            "list_result": list_result,
+            "pack_result": pack_result,
+            "get_result": get_result,
+            "cleanup_result": cleanup_result,
+            "remote_paths": remote_paths,
+            "remote_archive_path": remote_archive,
+            "remote_archive_strategy": "mktemp_cleanup",
+            "archive_path": str(archive),
+            "artifacts": [],
+        }
     return {
         "status": "ok" if get_result.get("status") == "completed" else "failed",
         "backend": backend,
@@ -21501,11 +21527,20 @@ def collect_named_or_glob_artifacts(
             side_effect_level="P3_remote_read",
         )
     artifacts = []
-    if archive.exists():
+    manifest_path = local_dir / manifest_name
+    try:
+        if manifest_path.exists() or manifest_path.is_symlink():
+            raise FileExistsError(f"cannot replace existing collection manifest: {manifest_path}")
         with tarfile.open(archive, "r:gz") as handle:
-            safe_extract_tar(handle, local_dir)
+            safe_extract_tar(
+                handle,
+                local_dir,
+                expected_paths=existing,
+                expected_files_only=True,
+                reserved_names=(archive.name, manifest_name),
+            )
         for name in existing:
-            path = local_dir / name if recursive else local_dir / Path(name).name
+            path = local_dir / name
             artifacts.append(
                 {
                     "name": Path(name).name,
@@ -21516,6 +21551,31 @@ def collect_named_or_glob_artifacts(
                     "sha256": file_sha256(path) if path.exists() and path.is_file() else None,
                 }
             )
+    except (OSError, ValueError, EOFError, tarfile.TarError) as exc:
+        return gaussian_remote_boundary(
+            {
+                "backend": backend,
+                "source_dir": source_dir,
+                "requested_source_dir": requested_source_dir,
+                "local_dir": str(local_dir),
+                "recursive": recursive,
+                "blockers": [
+                    "local_destination_exists"
+                    if isinstance(exc, FileExistsError)
+                    else "archive_extraction_failed"
+                ],
+                "extraction_error": type(exc).__name__,
+                "artifacts": [],
+                "list_result": list_result,
+                "pack_result": pack_result,
+                "get_result": get_result,
+                "authorization": authorization,
+                "remote_archive_path": remote_archive,
+                "archive_path": str(archive),
+            },
+            status="BLOCK",
+            side_effect_level="P3_remote_read",
+        )
     manifest = {
         "backend": backend,
         "source_dir": source_dir,
@@ -21528,8 +21588,23 @@ def collect_named_or_glob_artifacts(
         "get_result": get_result,
         "authorization": authorization,
     }
-    manifest_path = local_dir / manifest_name
-    write_text_lf(manifest_path, json.dumps(manifest, indent=2))
+    try:
+        publish_new_bytes(manifest_path, json.dumps(manifest, indent=2).encode("utf-8"))
+    except OSError as exc:
+        return gaussian_remote_boundary(
+            {
+                **manifest,
+                "artifacts": [],
+                "blockers": [
+                    "local_destination_exists"
+                    if isinstance(exc, FileExistsError)
+                    else "collection_manifest_publish_failed"
+                ],
+                "publication_error": type(exc).__name__,
+            },
+            status="BLOCK",
+            side_effect_level="P3_remote_read",
+        )
     return gaussian_remote_boundary(
         {**manifest, "manifest_path": str(manifest_path), "output_refs": [str(manifest_path)]},
         status="ok" if get_result.get("status") == "completed" else "BLOCK",
@@ -21985,13 +22060,98 @@ def file_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def safe_extract_tar(archive: tarfile.TarFile, destination: Path) -> None:
+def safe_extract_tar(
+    archive: tarfile.TarFile,
+    destination: Path,
+    *,
+    expected_paths: Iterable[str] | None = None,
+    expected_files_only: bool = False,
+    reserved_names: tuple[str, ...] = (),
+) -> None:
+    """Check the entire namespace, then stream files into exclusive new names."""
     destination = destination.resolve()
+    members: dict[PurePosixPath, tarfile.TarInfo] = {}
+    directories: set[PurePosixPath] = set()
+
+    def relative_path(name: str) -> PurePosixPath:
+        path = PurePosixPath(name)
+        if (
+            path.is_absolute()
+            or ".." in path.parts
+            or "\\" in name
+            or ":" in name
+            or any(character in name for character in "\r\n\0")
+        ):
+            raise ValueError(f"unsafe tar member path: {name}")
+        return path
+
+    reserved = {relative_path(name) for name in reserved_names}
     for member in archive.getmembers():
-        target = (destination / member.name).resolve()
-        if not target.is_relative_to(destination):
-            raise ValueError(f"unsafe tar member path: {member.name}")
-    archive.extractall(destination, filter="data")
+        path = relative_path(member.name)
+        tarfile.data_filter(member, str(destination))
+        if not member.isfile() and not member.isdir():
+            raise tarfile.FilterError(
+                f"archive links and special files are forbidden: {member.name}"
+            )
+        if not path.parts:
+            if member.isdir():
+                continue
+            raise ValueError("archive file name is empty")
+        if path in members or path in reserved:
+            raise ValueError(f"duplicate or reserved tar member path: {member.name}")
+        members[path] = member
+        directories.update(parent for parent in path.parents if parent.parts)
+        if member.isdir():
+            directories.add(path)
+    if any(path in members and not members[path].isdir() for path in directories):
+        raise ValueError("archive file conflicts with a directory path")
+    if directories & reserved:
+        raise ValueError("archive directory conflicts with a reserved output path")
+    if expected_paths is not None:
+        expected = {relative_path(name) for name in expected_paths}
+        if not expected or any(not path.parts for path in expected):
+            raise ValueError("archive requires nonempty expected output paths")
+        namespace = set(members) | directories
+        if not expected.issubset(namespace):
+            raise ValueError("archive is missing listed output paths")
+        if expected_files_only and any(
+            path not in members or not members[path].isfile() for path in expected
+        ):
+            raise ValueError("archive listed outputs must be regular files")
+        if any(
+            not any(
+                path.is_relative_to(root) or (path in directories and root.is_relative_to(path))
+                for root in expected
+            )
+            for path in members
+        ):
+            raise ValueError("archive contains unlisted output paths")
+    # Reject every known conflict before the first directory or file is created.
+    for path, member in members.items():
+        target = destination.joinpath(*path.parts)
+        assert_no_reparse_path(destination, target)
+        if target.exists() and (not member.isdir() or not target.is_dir()):
+            raise FileExistsError(f"cannot replace existing archive destination: {target}")
+    for path in directories:
+        target = destination.joinpath(*path.parts)
+        assert_no_reparse_path(destination, target)
+        if target.exists() and not target.is_dir():
+            raise FileExistsError(f"archive parent is not a directory: {target}")
+    destination.mkdir(parents=True, exist_ok=True)
+    for path in sorted(directories, key=lambda value: (len(value.parts), value.parts)):
+        target = destination.joinpath(*path.parts)
+        assert_no_reparse_path(destination, target)
+        target.mkdir(exist_ok=True)
+    for path, member in members.items():
+        if member.isdir():
+            continue
+        target = destination.joinpath(*path.parts)
+        assert_no_reparse_path(destination, target)
+        reader = archive.extractfile(member)
+        if reader is None:
+            raise ValueError(f"archive file data is missing: {member.name}")
+        with reader, target.open("xb") as writer:
+            shutil.copyfileobj(reader, writer, length=1024 * 1024)
 
 
 def is_dangerous_remote_command(command: str) -> bool:
