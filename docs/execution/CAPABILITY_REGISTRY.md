@@ -1,5 +1,10 @@
 # Capability Registry
 
+## 原提交物化解析可保存只读完整性检查点 / TASK-0212
+
+- 候选工程边界新增 `parser_checkpoint`：完整绑定 `parser_package`、`ParserReceipt`/ref、稳定 `parse_sha256`、来源/收集摘要和四份物化/归档/目录/文件身份；检查器只做严格模型与摘要重建，不访问文件、SQLite、runner 或授权系统。
+- 检查点可由调用方保存并在后续进程中检查完整性，但不提供来源定位、自动重解析、当前来源认证或长期离线恢复；`materialized` 解析仍受当前签名 runtime/source 与固定只读历史约束。成熟度保持 `candidate / engineering_validation_only`，验证见 TEST-1080。
+
 ## 原提交本地物化可进入普通 VASP 解析 / TASK-0212
 
 - 候选工程边界新增显式 `parse_source=materialized`：从原固定数据库最新四份完成物化及归档记录恢复字节，绑定原始 artifact receipt、共享目录和设备/inode 身份，调用现有实际 VASP 目录 parser；普通远端解析仍是默认来源。

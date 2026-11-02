@@ -1,5 +1,11 @@
 # Test Evidence
 
+## TEST-1080 / TASK-0212 / 2026-11-03
+
+- 新增 `test_vasp_submission_parser_checkpoint.py`：**8 passed**。覆盖解析结果发行、观察时间稳定性、`ParserReceipt`/ref 绑定、四份物化引用、检查点/解析摘要篡改、缺失/额外字段和 helper 无文件 I/O。
+- 物化解析专项 `test_vasp_submission_local_parse.py`：初始完整选择器 **24 passed in 215.44s**；严格物化引用模型加固和校验器修复后，真实四文件/独立进程用例再次 **1 passed in 198.38s**（23 项旧选择器未重复计入）。包含 assist/reproducible、统一 `chem_compute_real_run_parse` 路由、实际 VASP parser、临时快照清理、来源/收集/物化漂移和 parser checkpoint 篡改拒绝；未发生远端传输、票据发行、SQLite/CAS、对象或持久文件写入。
+- 触及文件 `uvx ruff check`、`compileall`、`git diff --check` 通过。首次使用仓库 `.venv` 的测试因环境缺少 `botocore` 和 Ruff binary 未执行，随后用 `uv run --with ...` 的受管临时环境完成验证；未同步安装运行时。工程证据不代表真实 SSH/调度/VASP 计算、来源发行者认证、持久 parser checkpoint、科学资格或生产晋升。
+
 ## TEST-1079 / TASK-0212 / 2026-11-03
 
 - 本轮使用 `uv run` 临时环境补齐测试所需的 `boto3`、`botocore`、`grpcio`、`qdrant-client`、`pillow`、`ase`、`numpy`、`scipy` 和 `spglib`，通过 `tools/run_focused_tests.py` 运行；未同步安装运行时，未在仓库内写入真实执行证据。

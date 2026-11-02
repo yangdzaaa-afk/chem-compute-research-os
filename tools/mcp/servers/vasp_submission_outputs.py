@@ -536,7 +536,7 @@ def vasp_submission_outputs(arguments):
         else:
             _revalidate(source, request, collection, saved)
         artifacts = saved.artifact_bundle.artifacts
-        return {
+        response = {
             **base,
             "status": "collected"
             if request.operation == "collect"
@@ -566,6 +566,13 @@ def vasp_submission_outputs(arguments):
             or (request.operation == "parse" and request.parse_source == "remote"),
             **output,
         }
+        if request.operation == "parse" and request.parse_source == "materialized":
+            from servers.vasp_submission_parser_checkpoint import issue_vasp_parser_checkpoint
+
+            response["parser_checkpoint"] = issue_vasp_parser_checkpoint(response).model_dump(
+                mode="json"
+            )
+        return response
     except (ValueError, RuntimeError, OSError) as exc:
         failure = {
             **base,

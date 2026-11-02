@@ -1,5 +1,11 @@
 # PR Ledger
 
+## INIT-0563 / TASK-0212 / 2026-11-03
+
+| change | evidence | reuse / compatibility | boundary |
+|---|---|---|---|
+| 为四文件原提交物化解析结果增加只读 `parser_checkpoint` 完整性 envelope；绑定稳定 parser package、receipt/ref、parse 摘要和物化/归档文件身份，提供无 I/O 检查器，并拒绝篡改、缺失和额外字段 | TEST-1080；检查点专项 8 passed，物化解析专项 24 passed；Ruff、编译、diff 检查通过 | OSS-1080；复用现有 `ParserReceipt`、SHA-256、物化来源身份和 Pydantic `extra=forbid`，无新依赖、legacy、科学默认或远程写入；旧远端默认解析不变 | 这是调用方可保存的完整性回执，不是持久数据库 checkpoint、来源发行者认证或长期离线恢复；当前签名来源/运行配置、真实后端、科学资格、claim release 和生产晋升仍需单独验收 |
+
 ## INIT-0562 / TASK-0212 / 2026-11-03
 
 | change | evidence | reuse / compatibility | boundary |

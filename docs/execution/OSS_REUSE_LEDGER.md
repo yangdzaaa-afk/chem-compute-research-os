@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+## OSS-1080 / TASK-0212 / 2026-11-03
+
+- 功能：为已完成的本地物化 VASP 解析生成可由调用方保存的只读完整性检查点，并在不访问文件或状态库的情况下检查其一致性。
+- 选择复用现有 `ParserReceipt`、Pydantic 严格模型、项目 SHA-256 canonical digest、VASP 物化来源引用和既有稳定 parse 摘要；不引入 AiiDA、DVC、MLflow 或第二套 checkpoint/来源存储，因为本切片只需要完整性 envelope，不需要持久写入或来源定位。
+- 无第三方依赖、锁文件、vendor、legacy 代码或科学默认变化。检查点明确不认证发行者、不续签权限、不重解析、不替代固定 SQLite/物化记录，也不声称长期离线恢复；验证与边界见 TEST-1080。
+
 ## OSS-1079 / TASK-0212 / 2026-11-03
 
 - 功能：普通解析入口直接消费已完成的四份原提交本地物化，保持归档检查点、物化记录、原始 artifact receipt、共享目录身份和文件身份绑定。

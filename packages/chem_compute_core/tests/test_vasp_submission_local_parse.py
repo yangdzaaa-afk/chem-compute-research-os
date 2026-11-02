@@ -510,6 +510,22 @@ def test_original_local_materializations_parse_replay_and_fail_closed_without_an
     assert len(case.executor.calls) == remote_calls
     _new_process(case, results[0], tmp_path)
 
+    from servers.vasp_submission_parser_checkpoint import inspect_vasp_parser_checkpoint
+
+    checkpoint = inspect_vasp_parser_checkpoint(results[0]["parser_checkpoint"])
+    assert checkpoint.parse_sha256 == results[0]["parse_sha256"]
+    assert checkpoint.materialized_source_sha256 == results[0]["materialized_source_sha256"]
+    assert set(checkpoint.materialization_refs) == set(parser_cases.FILES)
+    for field in ("checkpoint_sha256", "parse_sha256"):
+        tampered = copy.deepcopy(results[0]["parser_checkpoint"])
+        tampered[field] = "0" * 64
+        with pytest.raises(ValueError):
+            inspect_vasp_parser_checkpoint(tampered)
+    tampered = copy.deepcopy(results[0]["parser_checkpoint"])
+    tampered["parser_package"]["parsed_result"]["data"]["output_source"] = "caller"
+    with pytest.raises(ValueError):
+        inspect_vasp_parser_checkpoint(tampered)
+
     # Every preflight failure remains local and cannot enter the actual parser.
     patches = [
         {"expected_source_sha256": "0" * 64},

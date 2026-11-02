@@ -208,6 +208,10 @@ def load_materialized_parser_source(source, request, collection, saved, artifact
             "archive_id": archives[name].key.entity_id,
             "archive_record_sha256": digest(archives[name].model_dump(mode="json")),
             "archive_checkpoint_sha256": receipts[name].archive_checkpoint_sha256,
+            "directory_identity": list(receipts[name].directory_identity),
+            "file_identity": list(receipts[name].file_identity),
+            "sha256": receipts[name].original_artifact.sha256,
+            "byte_size": receipts[name].original_artifact.byte_size,
         }
         for name in _FILES
     }
