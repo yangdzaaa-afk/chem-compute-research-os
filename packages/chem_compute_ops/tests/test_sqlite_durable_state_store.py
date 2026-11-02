@@ -10,6 +10,30 @@ import chem_compute_ops as ops
 NOW = datetime(2026, 7, 27, 12, 0, tzinfo=UTC)
 
 
+def test_read_only_and_existing_modes_do_not_initialize_or_create(tmp_path):
+    path = tmp_path / "data ?# unicode汉" / "state.sqlite3"
+    for kwargs in ({"read_only": True}, {"initialize": False}):
+        with pytest.raises(ValueError):
+            ops.SqliteDurableStateStore(database_path=path, **kwargs)
+        assert not path.parent.exists()
+    writable = ops.SqliteDurableStateStore(database_path=path)
+    original = writable.compare_and_set(_write_request(expected_revision=0, state="original"))
+    before = path.read_bytes()
+    reader = ops.SqliteDurableStateStore(database_path=path, read_only=True)
+    assert reader.read(_key()) == original.record
+    with pytest.raises(ValueError, match="read-only"):
+        reader.compare_and_set(_write_request(expected_revision=1, state="changed"))
+    assert path.read_bytes() == before
+    existing = ops.SqliteDurableStateStore(database_path=path, initialize=False)
+    assert path.read_bytes() == before
+    assert (
+        existing.compare_and_set(
+            _write_request(expected_revision=1, state="updated")
+        ).record.revision
+        == 2
+    )
+
+
 def _key():
     return core.DurableStateKey(scope="vasp_submission", entity_id="a" * 64)
 

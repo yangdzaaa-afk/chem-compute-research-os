@@ -369,6 +369,57 @@ class VaspSubmissionEvidencePort(Protocol):
     def record(self, evidence: VaspSubmissionEvidence) -> str: ...
 
 
+def read_vasp_submission_result(
+    *,
+    state_store: DurableStateStorePort,
+    request: VaspSubmissionLocatorRequest,
+    resolved: VaspResolvedSubmission,
+) -> VaspSubmissionResult:
+    """Read an original recorded submission in the caller's trusted store scope.
+
+    This never submits, replays, repairs or writes. It does not authenticate the
+    resolver/store issuer or authorize transport. Source adapters must also bind
+    signed evidence and the native runner's original accepted submission.
+    """
+    request = VaspSubmissionLocatorRequest.model_validate_json(request.model_dump_json())
+    resolved = VaspResolvedSubmission.model_validate_json(resolved.model_dump_json())
+    if _resolution_blockers(request, resolved):
+        raise QualificationBoundaryError("VASP submission source resolution mismatch")
+    key = _submission_state_key((resolved.campaign_id, resolved.task_key))
+    raw = state_store.read(key)
+    if raw is None:
+        raise QualificationBoundaryError("VASP original submission checkpoint missing")
+    record = DurableStateRecord.model_validate_json(raw.model_dump_json())
+    if record.key != key:
+        raise QualificationBoundaryError("VASP original submission checkpoint key mismatch")
+    checkpoint = _checkpoint_from_record(record)
+    result = checkpoint.terminal_result
+    if (
+        checkpoint.saga.campaign_id != resolved.campaign_id
+        or checkpoint.saga.task_key != resolved.task_key
+        or checkpoint.request.submission_locator != request.submission_locator
+        or checkpoint.request.submission_ref != request.submission_ref
+    ):
+        raise QualificationBoundaryError("VASP original submission checkpoint binding mismatch")
+    if result is None or result.status not in {
+        VaspSubmissionStatus.EVIDENCE_RECORDED,
+        VaspSubmissionStatus.JOB_START_VERIFIED,
+    }:
+        raise QualificationBoundaryError("VASP original recorded submission required")
+    native = result.runner_result
+    if (
+        native is None
+        or native.run_handle is None
+        or native.failure is not None
+        or native.request_id != checkpoint.request.request_id + ".runner-submit"
+        or native.run_handle.external_id != result.scheduler_job_id
+        or native.run_handle.runner_profile_id != resolved.runner_profile_ref
+        or native.run_handle.task_id != resolved.input_bundle.task_id
+    ):
+        raise QualificationBoundaryError("VASP original accepted submission binding mismatch")
+    return result.model_copy(deep=True)
+
+
 class VaspSubmissionService:
     def __init__(
         self,
@@ -1504,4 +1555,5 @@ __all__ = [
     "VaspSubmissionStagingPort",
     "VaspSubmissionStatus",
     "build_production_vasp_submission_service",
+    "read_vasp_submission_result",
 ]

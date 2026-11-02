@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import sqlite3
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
@@ -771,6 +772,18 @@ def test_signed_store_reads_complete_artifact_bytes_after_signature_verification
     )
 
     assert store.read_artifact_bytes(artifact_ref) == content
+
+
+def test_signed_store_missing_metadata_reads_do_not_recreate_database(tmp_path):
+    store, _ = _store(tmp_path)
+    path = tmp_path / "metadata.sqlite3"
+    path.unlink()
+    with pytest.raises(sqlite3.OperationalError):
+        store.resolve_vasp_submission_ref(
+            request_locator=str(tmp_path),
+            request_ref=DomainRef(ref_id="missing", ref_type="vasp_submission_request"),
+        )
+    assert not path.exists()
 
 
 def _store(

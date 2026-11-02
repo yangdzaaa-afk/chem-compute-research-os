@@ -187,9 +187,11 @@ def read_local_metadata_record(
     profile: MetadataStoreProfile,
     record_id: str,
 ) -> MetadataStoreRecord | None:
-    database_path = _local_sqlite_path(profile)
+    database_path = _local_sqlite_path(profile, create_parent=False)
     try:
-        with sqlite3.connect(database_path) as connection:
+        with sqlite3.connect(
+            database_path.absolute().as_uri() + "?mode=ro", uri=True
+        ) as connection:
             row = connection.execute(
                 """
                 select
@@ -218,11 +220,11 @@ def read_local_metadata_record(
     )
 
 
-def _local_sqlite_path(profile: MetadataStoreProfile) -> Path:
+def _local_sqlite_path(profile: MetadataStoreProfile, *, create_parent: bool = True) -> Path:
     if profile.backend != MetadataStoreBackend.LOCAL_SQLITE:
         raise ValueError("local metadata store requires local sqlite profile")
     path = Path(profile.database_uri.removeprefix("sqlite:///"))
-    if path.parent != Path("."):
+    if create_parent and path.parent != Path("."):
         path.parent.mkdir(parents=True, exist_ok=True)
     return path
 

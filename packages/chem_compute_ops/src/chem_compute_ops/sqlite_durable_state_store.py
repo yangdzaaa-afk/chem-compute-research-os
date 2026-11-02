@@ -46,12 +46,25 @@ class DurableStateIntegrityError(ValueError):
 
 
 class SqliteDurableStateStore:
-    def __init__(self, *, database_path: Path) -> None:
+    def __init__(
+        self, *, database_path: Path, read_only: bool = False, initialize: bool = True
+    ) -> None:
         path = Path(database_path)
         if not path.is_absolute():
             raise ValueError("durable state database path must be absolute")
-        path.parent.mkdir(parents=True, exist_ok=True)
         self.database_path = path
+        self.read_only = read_only
+        self._existing_only = not initialize
+        if read_only or not initialize:
+            try:
+                with self._connect() as connection:
+                    connection.execute("select 1 from durable_state_records limit 0")
+                    connection.execute("select 1 from durable_state_record_history limit 0")
+            except sqlite3.Error as exc:
+                mode = "read-only" if read_only else "existing"
+                raise DurableStateIntegrityError(f"durable state {mode} open failed") from exc
+            return
+        path.parent.mkdir(parents=True, exist_ok=True)
         try:
             with self._connect() as connection:
                 connection.execute(_CREATE_TABLE_SQL)
@@ -162,6 +175,8 @@ class SqliteDurableStateStore:
         self,
         request: DurableStateWriteRequest,
     ) -> DurableStateWriteReceipt:
+        if self.read_only:
+            raise DurableStateIntegrityError("durable state store is read-only")
         checked = DurableStateWriteRequest.model_validate(request.model_dump(mode="python"))
         connection = self._connect()
         try:
@@ -283,6 +298,10 @@ class SqliteDurableStateStore:
             connection.close()
 
     def _connect(self) -> sqlite3.Connection:
+        if self.read_only:
+            return sqlite3.connect(self.database_path.as_uri() + "?mode=ro", uri=True, timeout=30.0)
+        if self._existing_only:
+            return sqlite3.connect(self.database_path.as_uri() + "?mode=rw", uri=True, timeout=30.0)
         return sqlite3.connect(self.database_path, timeout=30.0)
 
 

@@ -1,5 +1,15 @@
 # Test Evidence
 
+## TEST-1075 / TASK-0212 / 2026-11-03
+
+- 受管Python `/Users/yangz/Python/environments/main-py312/bin/python`，全部pytest通过 `tools/run_focused_tests.py --no-install --pytest-target /Users/yangz/Python/validation/vasp-submission-outputs-20261103/pytest-target`，`PYTHONDONTWRITEBYTECODE=1`、`-q -p no:cacheprovider`，每次独立外部 `--basetemp` 和 `--junitxml`。XML、合成项目/SQLite和探测结果均在外部 `/Users/yangz/Python/validation/vasp-submission-outputs-20261103/`。无安装同步、真实SSH/调度/引擎、共享数据库/对象写入或晋升。
+- 首轮 `red.xml` 在新来源reader尚不存在时导入失败（1 error）；实现后基础2项通过。原提交服务产生原native handle；完整新工具集 `green4.xml` **31 passed in 113.98s**，包含原提交→重建→完成收集→重建→字节、原回执/URI、无传输历史重放、调用方身份注入、清单/预算/文件变动、当前权限/过期、缺检查点或accepted history、证据/profile/namespace/清单/原request/intent漂移、证据环境缺失、预览、失败屏蔽以及事后拒绝保留实际写入事实。
+- 新源码进程专项 `process.xml` **1 passed in 8.63s**：从上项实际服务提交和原生收集生成的SQLite，在独立进程重建来源和原runner，读取相同collection及原字节，仅一次模拟byte transport；原数据库完整字节不变。端到端场景隔离模拟签名/config装载边界，完整签名验证沿用下列存储包测试，不能据此宣称部署发行者认证或真实后端。
+- 最后新增外层身份覆盖拒绝，并复核两层预览/schema及旧路由/原提交生命周期，`router.xml` **16 passed in 38.68s**；33项新工具测试均已覆盖通过（31项完整集、独立进程1项、最后身份覆盖1项；路由集含重复专项，不重复累加）。相关存储/字节/重建/factory `adjacent.xml` **150 passed in 5.34s**。
+- VASP包 `packages/chem_compute_vasp`：`vasp.xml` **717 passed in 98.78s**；运维包 `packages/chem_compute_ops` 显式排除两份真实PostgreSQL/Redis验收文件：`ops.xml` **1083 passed / 3 skipped in 31.73s**。三个跳过因独立PostgreSQL/Qdrant/MinIO配置缺失；库的弃用警告和恶意类型夹具序列化警告保留，不宣称全服务验收。
+- 当前源码只读配置探测 `runtime-availability.json`：内层 `needs_configuration`，SSH target/remote root均null，签名VASP运行配置不存在，未执行远端命令。外层工具调用成功不能当作后端可用；本轮不猜测目标，也不宣称live smoke通过。
+- 两位只读代理审查了来源/checkpoint/native三方绑定、构造器写入、当前权限、原计划和预览/错误路径；发现项均并入实现及上述反例。13份触及Python文件的Ruff检查及格式核验、外部 `PYTHONPYCACHEPREFIX` 下的 `compileall`、`tools/verify_repo_contracts.py` 和 `git diff --check` 均通过。无科学默认、依赖、legacy或能力晋升。
+
 ## TEST-1074 / TASK-0212 / 2026-11-03
 
 - 当前源码、受管 Python `/Users/yangz/Python/environments/main-py312/bin/python`，统一通过 `tools/run_focused_tests.py --no-install --pytest-target /Users/yangz/Python/validation/parser-chain-20261103/pytest-target`，使用 `PYTHONDONTWRITEBYTECODE=1`、`-q -p no:cacheprovider`。新工具 XML、合成文件、临时 SQLite 和 pytest 目录均在外部 `/Users/yangz/Python/validation/materialized-parser-20261103/`；领域专项位于外部 `materialized-real-parser-20261103/`。未执行真实 VASP 或远端操作，未在源码仓库创建真实执行证据。

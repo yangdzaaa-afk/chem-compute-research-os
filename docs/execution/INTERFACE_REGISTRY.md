@@ -1,5 +1,12 @@
 # Interface Registry
 
+## 原服务提交产物读取 / TASK-0212
+
+- 原服务恢复函数 `read_vasp_submission_result` 只读已记录/已验证启动的原终态，不提交、回放、修复或续签；调用方仍负责可信store/resolver scope，并须交叉核对签名证据及原生accepted result。原生执行器的 `read_submission` 公开这段完整原接受记录核验。
+- 工具 `vasp_submission_outputs` 接收 `submission`、显式 `artifact_names`/`max_transfer_bytes`，以及默认预览或明确执行；`operation=collect` 首次当前观察到完成后保存原清单。`operation=read_bytes` 还需原 `expected_collection_sha256`、同一计划、`filename`及0..8MiB严格整数 `max_bytes`，返回base64与原SSH产物，不改原URI。
+- 统一入口 `chem_compute_real_run_collect` 以 `collector=vasp_submission` 和 `submission_output` 接续；执行须外层明确请求，任一层 `dry_run=true` 均预览。禁止该路由携带其他远端位置/票据覆盖字段。预览不构造source；实际操作要求外部证据环境、可信原配置及当前原授权命令范围，配置/授权过期拒绝而不续签。
+- SQLite存储新增 `read_only=True` 与 `initialize=False`：前者仅仅读既有完整schema且写方法拒绝，后者可写既有库但不建库/迁移。旧默认构造保留初始化兼容；签名元数据的读操作不再创建缺失目录/库。失败响应保留清单写入尝试/确认、授权引用等事实并屏蔽原始远端错误正文。无归档、物化、解析、claim或promotion权限扩展。
+
 ## 线性不确定度及电化学 v5 标签 / TASK-0466
 
 - 公共 `chem_compute_core.linear_uncertainty` 提供 `UncertaintyQuantityKey`、来源/覆盖绑定、策略、结果和 `evaluate_linear_uncertainty`；每个数量准确绑定 kind/subject/index、源、单位、审查，状态显式为 `estimated`、`exact` 或 `unknown`。估计值用带符号共享潜变量响应表示，明确声明不同来源互不相关且方差为1；先按 source ref 做敏感系数加权 `fsum`，再以 `hypot` 求合成标准不确定度。

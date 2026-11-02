@@ -1,5 +1,12 @@
 # OSS Reuse Ledger
 
+## OSS-1075 / TASK-0212 / 2026-11-03
+
+- 功能：可信原服务提交恢复接原生收集/单文件字节，禁止调用方把其他目录挂到原运行身份。Firecrawl检索 `AiiDA remote folder retrieved data repository transport retrieve files license MIT`，官方仓库教程结果说明原远端目录与收回的文件仓库分别保留；读取 [AiiDA包元数据](https://pypi.org/project/aiida-core/) 确认其为MIT的科研工作流/来源框架。仅作成熟方案比较，不复制代码；搜索反馈成功。
+- 读取 [SQLite官方URI文档](https://www.sqlite.org/uri.html)，确认 `mode=ro` 仅读、`mode=rw` 仅开既有库。采用标准库SQLite URI和既有存储读写，不使用会跳过锁/变化检测的 `immutable=1`，不增加依赖。官方资料按技能通过Firecrawl获取。
+- 比较当前实现：现有原生runner已校验完整accepted handle、transport/binding及历史授权，持久保存原terminal collection，独立命令权限下有限字节读取；已有普通tar下载不提供原服务身份，固定态队列来源要求另一套上游，不能直接冒充本服务来源。选择窄适配到现有可信签名/checkpoint/runner，沿用原SQLite和实际读取校验；AiiDA框架无法替代项目既有权威且会扩大架构依赖，不采纳。已有真实目录解析器/归档/物化不重写，后续再接本来源。
+- 无包/锁文件/NOTICE变化，无vendor或legacy检查，无科学默认或能力晋升。TEST-1075记录工程验证和未配置真实后端的限制。
+
 ## OSS-1074 / TASK-0212 / 2026-11-03
 
 - 功能：原持久 VASP 收集清单、归档和七文件物化恢复接真实目录解析；保留原产物身份并绑定实际读取字节，日常调用不增加研究准入要求。

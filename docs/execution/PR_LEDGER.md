@@ -1,5 +1,11 @@
 # PR Ledger
 
+## INIT-0558 / TASK-0212 / 2026-11-03
+
+| Change | Validation | Reuse / compatibility | Remaining boundary |
+|---|---|---|---|
+| 原服务提交引用恢复签名/终态/原生accepted history；显式原生完成收集、重建历史重放及有限单文件读取；预览、原来源绑定、当前权限、仅读不建库、失败信息和实际清单写入事实保护 | TEST-1075；原提交→重建→收集→重建→字节及新源码进程；受影响包、接口回归和静态/契约检查 | OSS-1075；复用现有store/runner/reader及SQLite只读URI，无依赖/legacy/科学默认变化；原通用tar和日常七文件解析保留 | 当前签名配置及原授权作用域必须仍有效；不续签、不连接新归档/物化/目录解析、不晋升；真实后端未配置；本地提交不推送 |
+
 ## INIT-0557 / TASK-0466 / 2026-11-02
 
 | Change | Validation | Reuse / compatibility | Remaining boundary |

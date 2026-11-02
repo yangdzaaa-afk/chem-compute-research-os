@@ -17,6 +17,18 @@ from chem_compute_ops import (
 )
 
 
+def test_missing_metadata_read_does_not_create_directory_or_database(tmp_path):
+    destination = tmp_path / "missing"
+    profile = build_local_metadata_store_profile(
+        profile_id="metadata.read-only",
+        database_path=str(destination / "state.sqlite3"),
+        authorization_ref="authorization.fixture",
+        max_storage_mb=1,
+    )
+    assert read_local_metadata_record(profile, "missing") is None
+    assert not destination.exists()
+
+
 def test_local_metadata_store_migrates_writes_and_rolls_back(tmp_path: Path) -> None:
     profile = _profile(tmp_path)
     migration = _records_migration()

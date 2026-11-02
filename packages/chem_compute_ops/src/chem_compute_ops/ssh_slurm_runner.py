@@ -335,6 +335,15 @@ class SshSlurmRunner(RunnerPort):
     def authorization_receipt_refs(self) -> list[DomainRef]:
         return self._authorization_receipts.refs()
 
+    def read_submission(self, handle: RunHandle) -> RunnerSubmitResult:
+        """Verify and read durable original acceptance without transport or writes."""
+        if self._state_store is None:
+            raise ValueError("original submission read requires durable runner history")
+        record = self._require_record(handle)
+        stored = self._read_submission(record.handle.run_id)
+        assert stored is not None and stored[1].result is not None
+        return stored[1].result.model_copy(deep=True)
+
     def submit(self, request: RunnerSubmitRequest) -> RunnerSubmitResult:
         request = RunnerSubmitRequest.model_validate_json(request.model_dump_json())
         remote_workdir, binding_blockers = _request_remote_workdir(
@@ -695,7 +704,7 @@ class SshSlurmRunner(RunnerPort):
                 authorization_receipt_ref=decision.receipt_ref,
             )
 
-        if self._state_store is not None and record.state == RunnerQueueState.COMPLETED:
+        if self._state_store is not None:
             archived = self.read_artifact_collection(request)
             if archived is not None:
                 return archived

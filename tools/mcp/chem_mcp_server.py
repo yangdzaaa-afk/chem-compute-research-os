@@ -2185,6 +2185,10 @@ def project_facade_output_schema() -> JsonDict:
 
 
 def compute_router_tools() -> list[ToolSpec]:
+    from servers.vasp_submission_outputs import SubmissionOutputsRequest
+
+    native_output_schema = SubmissionOutputsRequest.model_json_schema()
+    native_output_definitions = native_output_schema.pop("$defs", {})
     return [
         ToolSpec(
             name="chem_compute_list_servers",
@@ -2780,14 +2784,20 @@ def compute_router_tools() -> list[ToolSpec]:
                 "always remains a preview and skips authorization and transfer. "
                 "Choose collector=canonical_local with canonical_input to verify and import "
                 "local source bytes for four-engine parsing, without remote transfer or "
-                "authenticating the original source issuer."
+                "authenticating the original source issuer. Choose collector=vasp_submission "
+                "with submission_output for original signed service/native collection and "
+                "bounded byte reads; remote identity comes from original history."
             ),
             input_schema={
                 **object_schema(
                     {
                         "engine": {"type": "string"},
-                        "collector": {"type": "string", "enum": ["canonical_local"]},
+                        "collector": {
+                            "type": "string",
+                            "enum": ["canonical_local", "vasp_submission"],
+                        },
                         "canonical_input": canonical_parser_schema(),
+                        "submission_output": native_output_schema,
                         "target": {"type": "string"},
                         "backend": {"type": "string"},
                         "remote_workdir": {"type": "string"},
@@ -2800,6 +2810,7 @@ def compute_router_tools() -> list[ToolSpec]:
                     },
                     required=["engine"],
                 ),
+                "$defs": native_output_definitions,
                 "allOf": [
                     {
                         "if": {
@@ -2807,7 +2818,17 @@ def compute_router_tools() -> list[ToolSpec]:
                             "required": ["collector"],
                         },
                         "then": {"required": ["canonical_input"]},
-                        "else": {"required": ["remote_workdir", "local_dir"]},
+                        "else": {
+                            "if": {
+                                "properties": {"collector": {"const": "vasp_submission"}},
+                                "required": ["collector"],
+                            },
+                            "then": {
+                                "required": ["submission_output"],
+                                "properties": {"engine": {"const": "vasp"}},
+                            },
+                            "else": {"required": ["remote_workdir", "local_dir"]},
+                        },
                     }
                 ],
             },
@@ -9937,6 +9958,39 @@ def chem_compute_real_run_preview(arguments: JsonDict) -> JsonDict:
 
 def chem_compute_real_run_collect(arguments: JsonDict) -> JsonDict:
     engine = normalize_engine_name(arguments.get("engine"))
+    if arguments.get("collector") == "vasp_submission":
+        from servers.vasp_submission_outputs import vasp_submission_outputs
+
+        if engine != "vasp":
+            return {"status": "BLOCK", "blockers": ["original_vasp_submission_required"]}
+        if any(
+            arguments.get(name) is not None
+            for name in (
+                "target",
+                "backend",
+                "remote_workdir",
+                "local_dir",
+                "artifact_names",
+                "canonical_input",
+                "authorization_ticket",
+                "authorization_ticket_path",
+            )
+        ):
+            return {
+                "status": "BLOCK",
+                "blockers": ["original_submission_identity_override_forbidden"],
+            }
+        payload = arguments.get("submission_output")
+        if not isinstance(payload, dict):
+            return {"status": "BLOCK", "blockers": ["original_submission_output_request_required"]}
+        # The outer facade owns execution/preview intent; nested data cannot opt in.
+        return vasp_submission_outputs(
+            {
+                **payload,
+                "execute": arguments.get("execute") is True,
+                "dry_run": arguments.get("dry_run") is True or payload.get("dry_run") is True,
+            }
+        )
     if arguments.get("collector") == "canonical_local":
         return collect_canonical_sources(
             engine=engine,

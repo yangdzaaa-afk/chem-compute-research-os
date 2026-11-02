@@ -854,7 +854,9 @@ class SignedStructureReviewStore:
     ) -> DomainRef:
         locator = _canonical_submission_locator(request_locator)
         database_path = _metadata_database_path(self.metadata_profile)
-        with sqlite3.connect(database_path) as connection:
+        with sqlite3.connect(
+            database_path.absolute().as_uri() + "?mode=ro", uri=True
+        ) as connection:
             row = connection.execute(
                 """
                 select resolved_submission_ref_id, resolved_submission_ref_type
@@ -960,7 +962,9 @@ class SignedStructureReviewStore:
         request_ref: DomainRef,
     ) -> tuple[str, str, str | None, str | None]:
         database_path = _metadata_database_path(self.metadata_profile)
-        with sqlite3.connect(database_path) as connection:
+        with sqlite3.connect(
+            database_path.absolute().as_uri() + "?mode=ro", uri=True
+        ) as connection:
             row = connection.execute(
                 """
                 select
