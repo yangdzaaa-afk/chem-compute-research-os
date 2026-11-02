@@ -31,7 +31,7 @@ from canonical_parsing import (
     collect_canonical_sources,
     parse_canonical_result,
 )
-from chem_compute_core.contracts import CanonicalExecutionChain, DomainRef
+from chem_compute_core.contracts import CanonicalExecutionChain, DomainRef, RunnerSubmitResult
 from chem_compute_core.execution_lifecycle import (
     CollectedArtifactIdentity,
     ExecutionActionKind,
@@ -919,18 +919,56 @@ def _lifecycle_payload_sources(payload: object) -> tuple[JsonDict, ...]:
     return (payload,)
 
 
-def _lifecycle_payload_ref(
-    payload: object,
-    names: tuple[str, ...],
+def _lifecycle_run_identity_sources(payload: object) -> tuple[JsonDict, ...]:
+    sources = _lifecycle_payload_sources(payload)
+    native_sources: list[JsonDict] = []
+    for source in sources:
+        value = source.get("runner_result")
+        if value is None:
+            continue
+        result = RunnerSubmitResult.model_validate(value)
+        handle = result.run_handle
+        if handle is not None:
+            native_sources.append({"run_id": handle.run_id, "scheduler_job_id": handle.external_id})
+    return (*sources, *native_sources)
+
+
+def _lifecycle_identity_ref(
     *,
-    default_type: str,
+    current_ref: DomainRef | None,
+    binding: JsonDict,
+    sources: tuple[JsonDict, ...],
+    names: tuple[str, ...],
+    ref_types: tuple[str, ...],
 ) -> DomainRef | None:
-    for source in _lifecycle_payload_sources(payload):
+    ref = current_ref
+    # Handler facts establish identity. Caller bindings can only assert it.
+    for source in (*sources, binding):
         for name in names:
-            ref = _lifecycle_ref(source.get(name), default_type=default_type)
-            if ref is not None:
-                return ref
-    return None
+            value = source.get(name)
+            if value is None:
+                continue
+            if isinstance(value, dict) and any(
+                not isinstance(value.get(field), str) for field in ("ref_id", "ref_type")
+            ):
+                raise ValueError(f"execution lifecycle {name} is invalid")
+            supplied = _lifecycle_ref(value, default_type=ref_types[0])
+            if (
+                supplied is None
+                or not supplied.ref_id.strip()
+                or supplied.ref_id != supplied.ref_id.strip()
+                or supplied.ref_type not in ref_types
+            ):
+                raise ValueError(f"execution lifecycle {name} is invalid")
+            if ref is not None and supplied.ref_id != ref.ref_id:
+                raise ValueError(f"execution lifecycle {name} does not match prior reference")
+            if ref is None:
+                if source is binding:
+                    raise ValueError(
+                        f"execution lifecycle {name} cannot be issued by caller binding"
+                    )
+                ref = supplied
+    return ref
 
 
 def _lifecycle_payload_refs(
@@ -1288,13 +1326,20 @@ def _record_execution_lifecycle(
             "task_node_ref": current.task_node_ref.ref_id,
             "action_name": current.action_name,
         }
-    run_ref = current.run_ref or _lifecycle_ref(binding.get("run_ref"), default_type="run")
-    run_ref = run_ref or _lifecycle_payload_ref(payload, ("run_ref", "run_id"), default_type="run")
-    scheduler_job_ref = current.scheduler_job_ref or _lifecycle_ref(
-        binding.get("scheduler_job_ref"), default_type="scheduler_job"
+    identity_sources = _lifecycle_run_identity_sources(payload)
+    run_ref = _lifecycle_identity_ref(
+        current_ref=current.run_ref,
+        binding=binding,
+        sources=identity_sources,
+        names=("run_ref", "run_id"),
+        ref_types=("run", "run_handle"),
     )
-    scheduler_job_ref = scheduler_job_ref or _lifecycle_payload_ref(
-        payload, ("scheduler_job_ref", "job_id"), default_type="scheduler_job"
+    scheduler_job_ref = _lifecycle_identity_ref(
+        current_ref=current.scheduler_job_ref,
+        binding=binding,
+        sources=identity_sources,
+        names=("scheduler_job_ref", "job_id", "scheduler_job_id"),
+        ref_types=("scheduler_job", "job"),
     )
     artifact_refs = current.artifact_refs
     if not artifact_refs:
@@ -1349,14 +1394,6 @@ def _record_execution_lifecycle(
                     raise ValueError(
                         "execution lifecycle artifact refs conflict with collection facts"
                     )
-        for name in ("run_ref", "run_id"):
-            run_ref = _lifecycle_bound_stage_ref(
-                field_name=name,
-                default_type="run",
-                current_ref=run_ref,
-                binding=binding,
-                payload=payload,
-            )
         artifact_refs = collection_refs
     parser_ref = _lifecycle_bound_stage_ref(
         field_name="parser_receipt_ref",
@@ -1477,8 +1514,21 @@ def _record_execution_lifecycle(
         "failure_reason": failure_text,
     }
     if current.stage == target_stage:
+        record_values["contract_version"] = current.contract_version
+        record_values["previous_stage"] = current.previous_stage
         record_values["recorded_at"] = current.recorded_at
     record = ExecutionAttemptRecord.issue(**record_values)
+    if current.stage == target_stage:
+        if record != current:
+            raise ValueError("execution lifecycle replay does not match prior record")
+        return {
+            "status": "idempotent_replay",
+            "revision": int(state["history_revision"]),
+            "stage": target_stage.value,
+            "attempt_ref": current.attempt_ref.ref_id,
+            "task_node_ref": current.task_node_ref.ref_id,
+            "action_name": current.action_name,
+        }
     task_authority = state["task_authority"]
     receipt = task_authority.write_execution_attempt(
         record,
@@ -1561,6 +1611,7 @@ def invoke_mcp_tool(
     validation_arguments = dict(arguments)
     if (
         execution_mode is ExecutionMode.CONTROLLED
+        and not internal_execution_scope_active()
         and effective_decision_context is not None
         and "decision_context" not in validation_arguments
     ):
