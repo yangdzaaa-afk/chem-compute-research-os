@@ -1,5 +1,12 @@
 # OSS Reuse Ledger
 
+## OSS-1083 / TASK-0212 / 2026-11-03
+
+- 功能：原提交文件发布成功但回执丢失后，显式核对原准备/文件并以当前独立权限保存完成状态，接续已有本地解析。
+- 检索 `site:sqlite.org isolation transactions single writer readers snapshot` 并读取官方 [SQLite isolation](https://www.sqlite.org/isolation.html)。SQLite事务可串行化数据库写入，但不能把文件系统与数据库变成一个事务；因此保留首次文件观察、固定revision比较并写入以及写后重验，未知回复不补偿或重试。
+- 选择复用现有core固定目录/文件identity、ops原准备reconciliation和完整receipt、DurableStateStorePort/SQLite compare-and-set、原固定source与artifact.materialization.record发行/范围校验。AiiDA/DVC/MLflow或外部事务/重试框架不能证明原staged inode，也不能替代现有状态与授权合同；无需新增依赖、锁文件、外部源码复制或legacy检查。
+- 本轮只增加已发布原文件的完成确认；完整旧state schema、owner/request/preparation和历史发布权限保留。数据库幂等回复不视作取得修改权，失败回读actual latest。文件未发布、双链接、未知未准备占用、清理、长期离线来源、真实计算与生产晋升仍是独立边界，验证统一见TEST-1083。
+
 ## OSS-1082 / TASK-0212 / 2026-11-03
 
 - 功能：通过标准 MCP 只读工具检查已保存的 ML/VASP parser checkpoint，修复 VASP 检查点保存可执行来源定位内容的问题。

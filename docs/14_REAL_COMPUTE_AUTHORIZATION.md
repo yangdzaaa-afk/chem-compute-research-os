@@ -1,5 +1,35 @@
 # 14 Real Compute Authorization
 
+## Original-submission publication confirmation authority / TASK-0212
+
+Explicit `vasp_submission_materialization operation=reconcile` only confirms an
+already published original file from its retained preparation and exact latest
+record. A state update needs independent current `artifact.materialization.record`
+authority under local/materialize/vasp scope, profile
+`ops.artifact_materialization.v1`, the original filename and no remote paths.
+Neither historical `artifact.materialize` admission nor archive/collection
+permission grants this confirmation write. Existing project authorization is
+reused; the internal issuer derives the ticket automatically.
+
+The exact canonical JSON command is data, not an executable command. It binds
+the original fixed database, key/revision/full-record pin, source/collection,
+preparation/directory/file identity, first reconciliation and receipt digests,
+candidate payload digest/byte count, caller file/record budgets and operator/purpose.
+Current ticket identity, parent/revocation, command, profile, filename, storage
+budget, original source/archive and first file observation are rechecked around
+the one compare-and-set. The explicit environment evidence root must resolve
+through current project scope to the original evidence root before issuance and
+at subsequent guards. No caller database or directory override is accepted.
+
+Only the receipt and active/pending flags change; the original owner, request,
+preparation and historical publication authorization stay intact. Unknown replies
+return actual latest state without undoing, republishing, cleanup or taking over
+an unprepared claim. Completed exact-latest replay is read-only without current
+write permission; caller byte budgets and original signed-source validity still
+apply. Logical record budget covers candidate payload JSON bytes, excluding
+envelope/database/history and authorization-log overhead. No remote operation,
+engine computation, scientific qualification or production permission is granted.
+
 ## Ordinary original-submission local materialization authority / TASK-0212
 
 `vasp_submission_materialization` operates in daily `assist`/`reproducible` mode

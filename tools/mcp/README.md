@@ -1,5 +1,13 @@
 # Chem Compute MCP Servers
 
+## 文件已发布但完成回复丢失后的恢复 / TASK-0212
+
+对原提交物化工具 `vasp_submission_materialization` 显式选择 `operation="reconcile"`，提供原来源/收集/归档请求与摘要、原文件计划、`materialization_id`、完整最新记录摘要 `expected_record_sha256`、文件读取预算 `max_bytes`、记录预算 `max_total_record_bytes`（严格整数0..128000000），以及当前记录权限的项目lease、operator和purpose。目录、准备记录和数据库全部从原固定历史恢复，不能重填。默认预览不读来源；明确执行仍限日常两模式。
+
+恢复只接受已经发布且仍是原staged inode、内容和单链接身份的文件。独立记录授权通过后，补存原完整receipt并关闭原记录的active/pending标志；不会再次发布、采用替换文件或清理暂存名。记录预算计完整候选payload规范JSON字节，当前权限的存储预算也必须覆盖它；数据库物理页/历史、envelope和授权日志开销不在该逻辑计量内。
+
+成功返回 `status="reconciled"`、`reconciliation_confirmed=true`、原完整 `record` 及新 `record_sha256`。把新记录摘要交给已有 `parse_source="materialized"` 四文件解析即可接续；旧pending摘要不能继续用。使用新完整pin重放只读，不再发行当前票据或写数据库，仍执行文件/记录预算检查。文件缺失、双链接、目录/文件替换、来源或权限变化、并发冲突均停止，失败返回可读的实际latest；当前原签名来源仍须有效，不构成长期离线恢复或科学资格。
+
 ## 保存的解析检查点只读检查 / TASK-0212
 
 ML 七文件解析检查工具 `ml_train_inspect_vasp_parser_checkpoint` 和原提交解析检查工具 `vasp_submission_inspect_parser_checkpoint` 只接受 `{"checkpoint": <原解析响应中的 parser_checkpoint>}`。统一路由分别选择 `server="ml-train"` 和 `server="vasp"`；三个运行模式均只在内存核对模型、解析回执和绑定摘要，不需要项目、数据库、文件路径、研究决策或执行绑定，不创建执行记录。输入与输出结构由原检查点模型生成，发现接口会给出完整字段和引用定义。

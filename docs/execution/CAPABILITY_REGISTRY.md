@@ -1,5 +1,11 @@
 # Capability Registry
 
+## 原提交已发布文件可恢复完成记录并接续解析 / TASK-0212
+
+- 新增显式完成确认：从原固定数据库的完整最新记录及保留的准备信息核对原文件，只接受原 inode、原字节和单个最终链接。在独立当前记录权限与文件/记录预算内，以原 revision 比较并写入完整 receipt，关闭 active/pending；原 owner、request、preparation、历史发布授权及 v1 状态合同保持不变。
+- 返回的新完整记录摘要可直接用于已有四文件本地解析；精确最新摘要的完成重放只读，不发行当前票据、打开可写库或再次发布。旧摘要、未发布/未准备状态、双链接、身份漂移、并发冲突及未知提交均停止；失败回读实际最新记录，不补偿写回旧状态。
+- 验证统一见 TEST-1083，复用决定见 OSS-1083。成熟度保持 `candidate` / `engineering_validation_only`，没有晋升；当前原签名来源/运行配置仍须有效。暂存清理、未准备占用处理、长期离线恢复、真实后端、科学资格及生产接受仍开放。
+
 ## ML 七文件物化 VASP 解析可保存只读完整性检查点 / TASK-0212
 
 - 候选工程边界新增 `parser_checkpoint`：绑定 ML 七文件物化回执 ID、各自 checkpoint/receipt 摘要、原始收集摘要、解析 package、`ParserReceipt`/ref、原始 `parse_sha256` 和无路径 `stable_parse_identity_sha256`。检查点会剥离临时输出目录并拒绝递归路径定位字段。

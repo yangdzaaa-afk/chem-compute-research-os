@@ -1,5 +1,40 @@
 # 08 Artifact and Provenance Contract
 
+## Confirm an originally published file after lost completion / TASK-0212
+
+Daily `vasp_submission_materialization` explicitly accepts `operation=reconcile`
+with the original source/collection/archive pins, `materialization_id`, the full
+latest `expected_record_sha256`, strict file `max_bytes` and strict
+`max_total_record_bytes` (0..128000000), current record lease, operator and purpose.
+It accepts no caller directory, database, preparation or replacement receipt.
+Preview performs no source I/O; controlled mode is not admitted by this daily tool.
+
+The fixed original journal supplies the retained preparation. Existing read-only
+reconciliation must verify original archive/historical admission, directory,
+staged device/inode/mode/size/mtime, original bytes and a single final hard link.
+No file is published, adopted, overwritten or cleaned. An absent file, remaining
+staging link, replacement inode, missing preparation or changed first observation
+keeps the operation blocked. Ordinary materialization still refuses pending state.
+
+Under independent current `artifact.materialization.record` authority, the durable
+materializer updates only receipt/active/publication_pending using the exact
+original revision. Owner, request, preparation and historical publication receipt
+remain unchanged; the v1 state schema is preserved. Its record budget measures
+canonical ASCII JSON bytes of the complete candidate payload; record-envelope
+metadata, database pages/history and internal authorization logs are outside this
+logical byte count. Current ticket storage budget independently caps the payload.
+
+Concurrent writers/confirmers, idempotent store replies, uncertain commits and
+post-write drift stop without retry or compensation, returning actual latest
+state when readable. Filesystem and journal do not form an atomic transaction.
+Successful `status=reconciled` reports a verified complete original receipt and
+new full `record_sha256`, which the existing materialized parser consumes. Exact
+latest completed replay only reads history/files and enforces current caller byte
+budgets; it issues no ticket and opens no writable store. Current original signed
+source/runtime remains required. Unprepared abandoned claims, staging cleanup,
+offline source recovery, scientific qualification and production promotion remain
+separate boundaries.
+
 ## Ordinary original-submission durable local materialization / TASK-0212
 
 The daily `vasp_submission_materialization` tool consumes the latest confirmed
@@ -33,10 +68,13 @@ adopting a file. Completed replay/inspection recheck the original historical
 receipt, bytes and full identity using only read-only database/object/file access;
 no ticket issuance, transport, object write or publication is permitted. A smaller
 current byte budget is still enforced. Current signed source/runtime validity
-remains necessary. Explicit reconciliation/cleanup, expired-source offline
-recovery, ordinary directory-parser routing and scientific promotion are separate
-boundaries. This is engineering recovery, not malicious-owner/whole-history
-rollback protection or a cross-store/power-loss transaction.
+remains necessary. Explicit confirmation of an already published original file
+uses the separate record-authorized recovery above; the original materialize
+action never clears pending state. Cleanup, expired-source offline recovery and
+scientific promotion are separate boundaries. The existing explicit materialized
+parser route consumes confirmed complete records. This is engineering recovery,
+not malicious-owner/whole-history rollback protection or a cross-store/power-loss
+transaction.
 
 ## Ordinary original-submission durable archive / TASK-0212
 

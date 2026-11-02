@@ -32,7 +32,9 @@ from chem_compute_ops.artifact_local_materialization import (
     ArtifactMaterializationReceipt,
     ArtifactMaterializationRequest,
     materialize_archived_artifact,
+    read_materialization_reconciliation,
     read_materialized_artifact,
+    reconcile_materialized_artifact,
 )
 from chem_compute_ops.ssh_slurm_runner import SshSlurmRunner
 
@@ -227,6 +229,123 @@ class DurableArtifactMaterializer:
         if latest != receipt.record:
             raise ValueError("durable materialization checkpoint readback mismatch")
         return latest
+
+    def confirm_publication(
+        self,
+        materialization_id: str,
+        *,
+        expected_record_sha256: str,
+        source_sha256: str,
+        expected_collection_sha256: str,
+        max_bytes: int,
+        max_record_bytes: int,
+        expected_reconciliation_sha256: str,
+        runner: SshSlurmRunner,
+        artifact_store: ArtifactStore,
+        guard: Callable[[], None],
+    ) -> DurableArtifactMaterializationOutcome:
+        """Confirm only an already published original file at an exact latest revision.
+
+        The caller independently authorizes this state write and pins its first
+        read-only reconciliation. This operation never publishes, cleans staging,
+        takes over an owner or retries an uncertain state update. Record budgets
+        count canonical payload JSON bytes, excluding physical database overhead.
+        Completed exact-latest replay verifies history without calling the guard.
+        """
+        latest = None
+        try:
+            for value in (
+                expected_record_sha256,
+                source_sha256,
+                expected_collection_sha256,
+                expected_reconciliation_sha256,
+            ):
+                if type(value) is not str or re.fullmatch(r"[0-9a-f]{64}", value) is None:
+                    raise ValueError("publication confirmation requires exact SHA-256 pins")
+            if any(type(value) is not int or value < 0 for value in (max_bytes, max_record_bytes)):
+                raise ValueError("publication confirmation requires nonnegative integer budgets")
+            if not callable(guard):
+                raise ValueError("publication confirmation requires a current-operation guard")
+            latest = self.read(materialization_id)
+            if latest is None or digest(latest.model_dump(mode="json")) != expected_record_sha256:
+                raise ValueError("publication confirmation latest record pin mismatch")
+            state = _MaterializationState.model_validate_json(
+                json.dumps(latest.payload), strict=True
+            )
+            if (
+                state.source_sha256 != source_sha256
+                or state.collection_sha256 != expected_collection_sha256
+            ):
+                raise ValueError("publication confirmation original source pins changed")
+            if _original(state.request).byte_size > max_bytes:
+                raise ValueError("publication confirmation exceeds caller byte budget")
+            if state.preparation is None or (
+                state.receipt is None and (not state.active or not state.publication_pending)
+            ):
+                raise ValueError(
+                    "publication confirmation requires an original prepared publication"
+                )
+            observed = reconcile_materialized_artifact(
+                state.preparation,
+                runner=runner,
+                artifact_store=artifact_store,
+                collection_request=state.request.collection_request,
+            )
+            if digest(observed.model_dump(mode="json")) != expected_reconciliation_sha256:
+                raise ValueError("publication confirmation changed from its first observation")
+            candidate = _MaterializationState.model_validate_json(
+                state.model_copy(
+                    update={
+                        "receipt": observed.receipt,
+                        "active": False,
+                        "publication_pending": False,
+                    }
+                ).model_dump_json(),
+                strict=True,
+            )
+            record_bytes = len(
+                json.dumps(
+                    candidate.model_dump(mode="json"),
+                    sort_keys=True,
+                    separators=(",", ":"),
+                    ensure_ascii=True,
+                    allow_nan=False,
+                ).encode("ascii")
+            )
+            if record_bytes > max_record_bytes:
+                raise ValueError("publication confirmation exceeds caller record budget")
+
+            def verify(expected, *, current_authority):
+                if self.read(materialization_id) != expected:
+                    raise ValueError("publication confirmation latest record changed")
+                if current_authority and guard() is not None:
+                    raise ValueError("publication confirmation guard must return None")
+                read_materialization_reconciliation(
+                    observed,
+                    runner=runner,
+                    artifact_store=artifact_store,
+                    collection_request=state.request.collection_request,
+                )
+                if self.read(materialization_id) != expected:
+                    raise ValueError("publication confirmation history changed during verification")
+
+            if state.receipt is not None:
+                if state.receipt != observed.receipt:
+                    raise ValueError("publication confirmation completed receipt changed")
+                verify(latest, current_authority=False)
+                return DurableArtifactMaterializationOutcome(latest, state.receipt)
+            verify(latest, current_authority=True)
+            latest = self._commit(materialization_id, candidate, latest)
+            verify(latest, current_authority=True)
+            return DurableArtifactMaterializationOutcome(latest, observed.receipt)
+        except Exception as error:
+            try:
+                latest = self.read(materialization_id)
+            except Exception:
+                latest = None
+            raise DurableArtifactMaterializationError(
+                latest_record=latest, original_error=error
+            ) from error
 
     def execute(
         self,

@@ -1,5 +1,12 @@
 # Interface Registry
 
+## 原提交已发布文件的显式完成确认 / TASK-0212
+
+- 既有工具 `vasp_submission_materialization` 增加 `operation=reconcile`。沿用原来源、collection/archive pins、文件计划和预算；新增必须的 `materialization_id`、完整最新记录 `expected_record_sha256`、严格整数 `max_total_record_bytes`（0..128000000），并要求当前记录权限的 `materialization_project_lease_path`、非空 operator/purpose。禁止 destination/database/preparation/receipt/ticket 覆盖。默认预览/显式dry-run无来源I/O，仅日常两模式可实际确认。
+- 首次确认由固定原库派生准备、目录和原文件，复用原只读核对；独立 `artifact.materialization.record` 精确授权描述绑定原revision、完整pin、首次观察和候选payload。单次比较并写入只补完整receipt及关闭active/pending，保留owner/request/preparation和历史发布授权；不重发、清理、删除或接管未知未准备占用。
+- 成功 `status=reconciled`、`reconciliation_confirmed=true`、`local_file_verified=true`；返回完整 `record` 和 `record_sha256`，原四文件解析直接消费新pin。区分 `publication_confirmation_attempted`、`database_write_attempted`、内部票据发行与实际发布；`local_files_materialized=false`、原发布调用标志为false。记录预算计完整候选payload的规范ASCII JSON字节，排除envelope/DB页/历史和授权日志开销。
+- 完整最新pin的已完成重放同状态且仅读，不发行当前票据或开可写库，仍检查调用方文件/记录预算。旧pending pin、原文件/目录/链接/来源/权限漂移或竞争均阻断；失败回读实际latest，可能已完成，不能以旧状态覆盖。当前签名来源/运行配置、工程资格上限保持；长期离线、暂存清理、科学资格和晋升未扩展。
+
 ## 保存的解析检查点只读检查 / TASK-0212
 
 - 新增标准工具 `ml_train_inspect_vasp_parser_checkpoint`（`server=ml-train`）与 `vasp_submission_inspect_parser_checkpoint`（`server=vasp`）。参数严格为 `{checkpoint}`；分别只接纳 ML v1、VASP v2 检查点。模型生成完整输入/输出结构，嵌套定义提升至工具结构根；额外参数、错误版本、错误类型、未知 envelope 字段和内部身份不一致均拒绝。

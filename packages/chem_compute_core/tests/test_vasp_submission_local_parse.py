@@ -175,7 +175,13 @@ def _readonly(result):
 
 
 @pytest.fixture
-def local_parse_case(parse_case, monkeypatch):
+def local_materialization_hook():
+    """Optional recovery injection; ordinary parser fixtures publish normally."""
+    return None
+
+
+@pytest.fixture
+def local_parse_case(parse_case, monkeypatch, local_materialization_hook):
     """One real original collection, four archives and four durable publications."""
     case = parse_case
     case.module = import_module("servers.vasp_submission_archive")
@@ -279,8 +285,12 @@ def local_parse_case(parse_case, monkeypatch):
             "purpose": "original four files for read-only local parsing",
         }
         with execution_mode_scope("assist"):
-            result = case.materializer.vasp_submission_materialization(payload)
-        assert result["status"] == "materialized", result
+            if local_materialization_hook is None:
+                result = case.materializer.vasp_submission_materialization(payload)
+                assert result["status"] == "materialized", result
+            else:
+                result = local_materialization_hook(case, payload)
+                assert result["status"] in {"materialized", "reconciled"}, result
         case.materialized[name] = result
     case.records = {
         name: DurableStateRecord.model_validate(result["record"])

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 from typing import Literal
@@ -14,10 +15,13 @@ from chem_compute_core.execution_mode import (
 )
 from chem_compute_ops.artifact_local_materialization import (
     ARTIFACT_MATERIALIZATION_PROFILE,
+    ArtifactMaterializationPreparation,
     ArtifactMaterializationReceipt,
     ArtifactMaterializationRequest,
     artifact_materialization_command,
+    read_materialization_reconciliation,
     read_materialized_artifact,
+    reconcile_materialized_artifact,
 )
 from chem_compute_ops.durable_artifact_archive import DurableArtifactArchiver
 from chem_compute_ops.durable_artifact_materialization import (
@@ -44,13 +48,15 @@ from servers.vasp_submission_archive import (
 from servers.vasp_submission_outputs import _FILES, _collection
 
 _MAX_BYTES = 8 * 1024**2
+_MAX_RECORD_BYTES = 128_000_000
+_RECORD_ACTION = "artifact.materialization.record"
 
 
 class SubmissionMaterializationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     submission: VaspSubmissionLocatorRequest
-    operation: Literal["materialize", "inspect"] = "materialize"
+    operation: Literal["materialize", "inspect", "reconcile"] = "materialize"
     artifact_names: list[Literal[*_FILES]] = Field(min_length=1, max_length=len(_FILES))
     max_transfer_bytes: int = Field(strict=True, ge=0, le=128 * 1024**2)
     expected_source_sha256: str = Field(pattern="^[0-9a-f]{64}$")
@@ -68,6 +74,10 @@ class SubmissionMaterializationRequest(BaseModel):
     materialization_id: str | None = Field(
         default=None, pattern=r"^artifact-materialization\.[0-9a-f]{64}$"
     )
+    expected_record_sha256: str | None = Field(default=None, pattern="^[0-9a-f]{64}$")
+    max_total_record_bytes: int | None = Field(
+        default=None, strict=True, ge=0, le=_MAX_RECORD_BYTES
+    )
 
     @model_validator(mode="after")
     def validate_plan(self):
@@ -82,12 +92,37 @@ class SubmissionMaterializationRequest(BaseModel):
             self.purpose,
         )
         if self.operation == "materialize":
-            if any(value is None for value in write_fields) or self.materialization_id is not None:
+            if any(value is None for value in write_fields) or any(
+                value is not None
+                for value in (
+                    self.materialization_id,
+                    self.expected_record_sha256,
+                    self.max_total_record_bytes,
+                )
+            ):
                 raise ValueError("materialization requires an existing directory and local scope")
-            if not self.operator.strip() or not self.purpose.strip():
-                raise ValueError("materialization operator and purpose must be nonblank")
-        elif self.materialization_id is None or any(value is not None for value in write_fields):
+        elif self.operation == "reconcile":
+            if self.destination_directory is not None or any(
+                value is None
+                for value in (
+                    self.materialization_id,
+                    self.expected_record_sha256,
+                    self.max_total_record_bytes,
+                    self.materialization_project_lease_path,
+                    self.operator,
+                    self.purpose,
+                )
+            ):
+                raise ValueError(
+                    "reconciliation requires the latest record pin and local record scope"
+                )
+        elif self.materialization_id is None or any(
+            value is not None
+            for value in (*write_fields, self.expected_record_sha256, self.max_total_record_bytes)
+        ):
             raise ValueError("inspection requires only the original durable materialization ID")
+        if self.operation != "inspect" and (not self.operator.strip() or not self.purpose.strip()):
+            raise ValueError("materialization operator and purpose must be nonblank")
         return self
 
 
@@ -107,6 +142,10 @@ def tools():
                 "ordinary calls never take over or republish. Completed replay and inspection "
                 "are read-only without issuing tickets, byte transport or writable database open. "
                 "Multiple files may share a directory; publication is atomic per file only. "
+                "Explicit operation=reconcile requires materialization_id, expected_record_sha256, "
+                "max_total_record_bytes and independent current artifact.materialization.record scope. "
+                "Derive the directory/preparation only from latest history; confirm only an already "
+                "published original single-link file. No publication, cleanup or unknown-state retry. "
                 "The original signed source/runtime must remain valid. No directory creation, "
                 "submission, new collection, scientific claim or capability promotion."
             ),
@@ -158,7 +197,167 @@ def _summary(record):
         "materialization_preparation": record.payload["preparation"],
         "materialization_receipt": receipt.model_dump(mode="json") if receipt else None,
         "record": record.model_dump(mode="json"),
+        "record_sha256": digest(record.model_dump(mode="json")),
     }
+
+
+def _canonical(value):
+    return json.dumps(
+        value, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False
+    ).encode("ascii")
+
+
+def _confirm_publication(
+    request,
+    *,
+    source,
+    collection,
+    latest,
+    runner,
+    store,
+    source_guard,
+    state,
+    evidence,
+    store_root,
+    result,
+):
+    preparation = ArtifactMaterializationPreparation.model_validate_json(
+        json.dumps(latest.payload["preparation"]), strict=True
+    )
+    directory = _directory(preparation.request.destination_directory, evidence, store_root)
+    reconciled = reconcile_materialized_artifact(
+        preparation, runner=runner, artifact_store=store, collection_request=collection
+    )
+    reconciliation_sha256 = digest(reconciled.model_dump(mode="json"))
+    candidate = {
+        **latest.payload,
+        "receipt": reconciled.receipt.model_dump(mode="json"),
+        "active": False,
+        "publication_pending": False,
+    }
+    record_bytes = len(_canonical(candidate))
+    if record_bytes > request.max_total_record_bytes:
+        raise ValueError("original confirmation record exceeds caller storage budget")
+    if not os.environ.get("CHEM_COMPUTE_EVIDENCE_ROOT"):
+        raise ValueError("confirmation explicit environment evidence root required")
+    context = {"project_root": str(source.project_root)}
+
+    def check_observation():
+        source_guard()
+        _directory(str(directory), evidence, store_root)
+        with auth.project_authorization_scope(str(source.project_root), read_only=True):
+            current_context = auth.configured_authorization_context(
+                context, create_directories=False
+            )
+        if Path(current_context["evidence_root"]) != evidence:
+            raise ValueError("confirmation current evidence root differs from original scope")
+        read_materialization_reconciliation(
+            reconciled, runner=runner, artifact_store=store, collection_request=collection
+        )
+
+    command = _canonical(
+        {
+            "operation": "confirm_original_submission_materialization.v1",
+            "action": _RECORD_ACTION,
+            "state_database": str(source.state_database),
+            "state_scope": latest.key.scope,
+            "materialization_id": latest.key.entity_id,
+            "revision": latest.revision,
+            "expected_record_sha256": request.expected_record_sha256,
+            "source_sha256": source.source_sha256,
+            "collection_sha256": request.expected_collection_sha256,
+            "preparation_id": preparation.preparation_id,
+            "directory_identity": preparation.directory_identity,
+            "destination_directory": str(directory),
+            "filename": request.filename,
+            "original_artifact": preparation.original_artifact.model_dump(mode="json"),
+            "reconciliation_sha256": reconciliation_sha256,
+            "receipt_sha256": digest(reconciled.receipt.model_dump(mode="json")),
+            "candidate_payload_sha256": digest(candidate),
+            "candidate_payload_byte_size": record_bytes,
+            "max_bytes": request.max_bytes,
+            "max_total_record_bytes": request.max_total_record_bytes,
+            "operator": request.operator,
+            "purpose": request.purpose,
+        }
+    ).decode("ascii")
+    check_observation()
+    readonly = DurableArtifactMaterializer(
+        store=SqliteDurableStateStore(database_path=source.state_database, read_only=True),
+        state_namespace="vasp_submission",
+    )
+    if readonly.read(latest.key.entity_id) != latest:
+        raise ValueError("original confirmation latest record changed before authorization")
+    with auth.project_authorization_scope(str(source.project_root)):
+        state["internal_ticket_issue_attempted"] = True
+        issued = auth.issue_project_operation_ticket(
+            {**context, "project_lease_path": request.materialization_project_lease_path},
+            action=_RECORD_ACTION,
+            engine="vasp",
+            operation="materialize",
+            target="local",
+            remote_paths=[],
+            expected_artifacts=[request.filename],
+            command_candidates=[command],
+        )
+    if issued.get("status") != "authorized" or not issued.get("ticket_path"):
+        raise ValueError("current original materialization record authority denied")
+
+    def current():
+        with auth.project_authorization_scope(str(source.project_root), read_only=True):
+            return current_local_artifact_authority(
+                context,
+                issued["ticket_path"],
+                action=_RECORD_ACTION,
+                operation="materialize",
+                profile_id=ARTIFACT_MATERIALIZATION_PROFILE,
+                files=[request.filename],
+                command=command,
+            )
+
+    ticket, budget = current()
+    if record_bytes > min(budget, request.max_total_record_bytes):
+        raise ValueError("original confirmation exceeds current record storage budget")
+
+    def guard():
+        check_observation()
+        if current()[0] != ticket:
+            raise ValueError("original confirmation current record authority changed")
+
+    guard()
+    materializer = DurableArtifactMaterializer(
+        store=_ObservedJournal(
+            SqliteDurableStateStore(database_path=source.state_database, initialize=False), state
+        ),
+        state_namespace="vasp_submission",
+    )
+    state["publication_confirmation_attempted"] = True
+    outcome = materializer.confirm_publication(
+        latest.key.entity_id,
+        expected_record_sha256=request.expected_record_sha256,
+        source_sha256=source.source_sha256,
+        expected_collection_sha256=request.expected_collection_sha256,
+        max_bytes=request.max_bytes,
+        max_record_bytes=request.max_total_record_bytes,
+        expected_reconciliation_sha256=reconciliation_sha256,
+        runner=runner,
+        artifact_store=store,
+        guard=guard,
+    )
+    guard()
+    if materializer.read(latest.key.entity_id) != outcome.record:
+        raise ValueError("original confirmation latest state changed before return")
+    return result(
+        status="reconciled",
+        source_sha256=source.source_sha256,
+        collection_sha256=request.expected_collection_sha256,
+        archive_id=request.archive_id,
+        confirmation_ticket_path=issued["ticket_path"],
+        local_file_verified=True,
+        reconciliation_confirmed=True,
+        side_effects_executed=True,
+        **_summary(outcome.record),
+    )
 
 
 def vasp_submission_materialization(arguments):
@@ -169,6 +368,7 @@ def vasp_submission_materialization(arguments):
         "database_write_attempted": False,
         "internal_ticket_issue_attempted": False,
         "materialization_call_attempted": False,
+        "publication_confirmation_attempted": False,
     }
     latest = materializer = materialization_id = None
     base = {
@@ -179,6 +379,7 @@ def vasp_submission_materialization(arguments):
         "collection_write_attempted": False,
         "local_file_verified": False,
         "local_files_materialized": False,
+        "reconciliation_confirmed": False,
         "artifact_promotion_performed": False,
         "can_promote_to_success": False,
         "can_release_claim": False,
@@ -282,11 +483,23 @@ def vasp_submission_materialization(arguments):
                 or latest.payload["collection_sha256"] != request.expected_collection_sha256
                 or retained.checkpoint != checkpoint
                 or retained.collection_request != collection
+                or retained.checkpoint.request.filename != request.filename
             ):
                 raise ValueError("original materialization latest source binding mismatch")
             _directory(retained.destination_directory, evidence, store_root)
+            if (
+                request.operation == "reconcile"
+                and digest(latest.model_dump(mode="json")) != request.expected_record_sha256
+            ):
+                raise ValueError("original confirmation requires the exact latest record pin")
             receipt = _receipt(latest)
             complete = receipt is not None and not latest.payload["active"]
+            if (
+                request.operation == "reconcile"
+                and complete
+                and len(_canonical(latest.payload)) > request.max_total_record_bytes
+            ):
+                raise ValueError("completed confirmation exceeds caller record budget")
             if request.operation == "inspect" or complete:
                 if complete:
                     read_materialized_artifact(
@@ -301,19 +514,42 @@ def vasp_submission_materialization(arguments):
                         "original materialization latest state changed during inspection"
                     )
                 return result(
-                    status="inspected" if request.operation == "inspect" else "materialized",
+                    status="inspected"
+                    if request.operation == "inspect"
+                    else "reconciled"
+                    if request.operation == "reconcile"
+                    else "materialized",
                     source_sha256=source.source_sha256,
                     collection_sha256=request.expected_collection_sha256,
                     archive_id=request.archive_id,
                     local_file_verified=complete,
                     side_effects_executed=False,
+                    reconciliation_confirmed=complete and request.operation == "reconcile",
                     **_summary(latest),
+                )
+            if request.operation == "reconcile":
+                if not latest.payload["preparation"] or not latest.payload["publication_pending"]:
+                    raise ValueError(
+                        "original confirmation requires the retained pending preparation"
+                    )
+                return _confirm_publication(
+                    request,
+                    source=source,
+                    collection=collection,
+                    latest=latest,
+                    runner=runner,
+                    store=store,
+                    source_guard=source_guard,
+                    state=state,
+                    evidence=evidence,
+                    store_root=store_root,
+                    result=result,
                 )
             if latest.payload["active"] or latest.payload["publication_pending"]:
                 raise ValueError(
                     "original materialization unknown state requires explicit reconciliation"
                 )
-        elif request.operation == "inspect":
+        elif request.operation in {"inspect", "reconcile"}:
             raise ValueError("original durable materialization missing")
 
         # Existing filenames are never adopted, including matching bytes or links.
