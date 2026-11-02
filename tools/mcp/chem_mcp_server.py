@@ -1621,13 +1621,6 @@ def invoke_mcp_tool(
     if effective_decision_context is None:
         effective_decision_context = active_decision_context()
     validation_arguments = dict(arguments)
-    if (
-        execution_mode is ExecutionMode.CONTROLLED
-        and not internal_execution_scope_active()
-        and effective_decision_context is not None
-        and "decision_context" not in validation_arguments
-    ):
-        validation_arguments["decision_context"] = effective_decision_context
     if execution_mode is not ExecutionMode.CONTROLLED and "decision_context" not in (
         tool.input_schema.get("properties") or {}
     ):
@@ -1640,6 +1633,16 @@ def invoke_mcp_tool(
             server, tool, mode=execution_mode, arguments=validation_arguments
         )
     )
+    # Inherited authority stays process-local for tools whose public schema
+    # does not accept it. Controlled execution schemas still require it.
+    if (
+        execution_mode is ExecutionMode.CONTROLLED
+        and not internal_execution_scope_active()
+        and effective_decision_context is not None
+        and "decision_context" not in validation_arguments
+        and "decision_context" in (validation_schema.get("properties") or {})
+    ):
+        validation_arguments["decision_context"] = effective_decision_context
     schema_errors = validate_mcp_arguments(
         validation_schema,
         validation_arguments,
