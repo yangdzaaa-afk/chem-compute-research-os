@@ -1,5 +1,12 @@
 # OSS Reuse Ledger
 
+## OSS-1074 / TASK-0212 / 2026-11-03
+
+- 功能：原持久 VASP 收集清单、归档和七文件物化恢复接真实目录解析；保留原产物身份并绑定实际读取字节，日常调用不增加研究准入要求。
+- Firecrawl 检索 `pymatgen Vasprun Outcar parse exception_on_bad_xml parse_potcar_file documentation`，读取官方 `https://pymatgen.org/pymatgen.io.vasp.html`（2026.10.16）：Vasprun 是成熟 XML 解析器，可选择完整/部分 XML、DOS/eigen/POTCAR 读取；Outcar 按运行类型提供专门 reader。另读取固定版 `https://raw.githubusercontent.com/materialsproject/pymatgen-core/v2026.10.16/LICENSE`，确认 MIT。只作候选行为比较，不复制源码或引入依赖。搜索反馈事件已发送，但服务返回 `INVALID_BODY` 且不可重试；未声称反馈成功。
+- 选择：复用当前真实 VASP 目录解析器及其既有能量/结构/收敛规则，只补原收集回执到实际字节的身份适配；沿用核心 ParserReceipt 来源摘要、原 runner/archive/materialization reader 和 MCP 有界快照。替换为 pymatgen 或 py4vasp 不会自动恢复项目原运行/清单/物化身份，且会无关改变当前解析覆盖和科学语义，因此本轮不替换解析内核。回放解析入口保留工程夹具语义，不用它冒充真实目录解析。
+- 兼容/边界：原无来源映射目录调用保持；新日常入口自动派生原任务、运行、结构预期和产物，不接收替代清单/上下文，不修改 core v2 结构。无新包、锁文件、vendor、legacy 检查或科学默认；TEST-1074 记录源码闭环和验证上限，不据此宣称真实 VASP 执行、来源发行者认证、独立科学资格或能力晋升。
+
 ## OSS-1073 / TASK-0212 / 2026-11-03
 
 - 功能：将收集时产物字节身份原子保存到已有执行记录，解析前与持久事实比对，并验证实际本地导入→解析路径。

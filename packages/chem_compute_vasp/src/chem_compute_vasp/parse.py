@@ -3,8 +3,10 @@ from __future__ import annotations
 import math
 import re
 import xml.etree.ElementTree as ElementTree
+from collections.abc import Mapping
 from hashlib import sha256
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 from chem_compute_core.contracts import (
     ArtifactReceipt,
@@ -320,6 +322,7 @@ def parse_vasp_real_output_directory(
     *,
     canonical_execution_context: CanonicalExecutionContext | None = None,
     run_handle: RunHandle | None = None,
+    collected_artifacts: Mapping[str, ArtifactReceipt] | None = None,
 ) -> VaspRealOutputPackage:
     """Parse one collected VASP directory without starting or modifying a run.
 
@@ -327,6 +330,8 @@ def parse_vasp_real_output_directory(
     expected final-structure hash before its result can be used by the
     adsorption qualification function.  Reading a directory alone is not
     proof that the files came from an authorized VASP calculation.
+    Supplied collected receipts must exactly cover the files read and match
+    their bytes; their original identity and metadata are preserved.
     """
 
     canonical_execution_context = resolve_parser_execution_context(
@@ -334,7 +339,12 @@ def parse_vasp_real_output_directory(
         run_handle=run_handle,
         canonical_execution_context=canonical_execution_context,
     )
-    root = Path(request.output_directory).expanduser().resolve()
+    source_root = Path(request.output_directory).expanduser().absolute()
+    if collected_artifacts is not None and any(
+        path.is_symlink() for path in (source_root, *source_root.parents)
+    ):
+        raise ValueError("collected output directory must not contain symbolic links")
+    root = source_root.resolve()
     file_specs = {
         "OUTCAR": ("text/plain", ArtifactRole.RAW_OUTPUT),
         "vasprun.xml": ("application/xml", ArtifactRole.RAW_OUTPUT),
@@ -344,8 +354,20 @@ def parse_vasp_real_output_directory(
         "POSCAR": ("text/plain", ArtifactRole.RENDERED_INPUT),
     }
     artifacts: list[ArtifactReceipt] = []
+    artifacts_by_filename: dict[str, ArtifactReceipt] = {}
     payloads: dict[str, bytes] = {}
     blockers: list[str] = []
+    original_artifacts = (
+        _checked_collected_output_artifacts(
+            request,
+            root=root,
+            required_files=set(file_specs),
+            optional_files=set(optional_specs),
+            collected_artifacts=collected_artifacts,
+        )
+        if collected_artifacts is not None
+        else None
+    )
 
     if not root.is_dir():
         blockers.append("output_directory_missing")
@@ -360,8 +382,14 @@ def parse_vasp_real_output_directory(
             continue
         content = path.read_bytes()
         payloads[filename] = content
-        artifacts.append(
-            ArtifactReceipt(
+        if original_artifacts is not None:
+            artifact = original_artifacts[filename]
+            if artifact.sha256.lower() != sha256(content).hexdigest() or artifact.byte_size != len(
+                content
+            ):
+                raise ValueError(f"collected output bytes do not match original {filename} receipt")
+        else:
+            artifact = ArtifactReceipt(
                 artifact_id=f"artifact.vasp.real.{request.task_id}.{filename.lower()}",
                 uri=path.as_uri(),
                 sha256=sha256(content).hexdigest(),
@@ -370,7 +398,8 @@ def parse_vasp_real_output_directory(
                 role=role,
                 producing_run_id=request.run_label,
             )
-        )
+        artifacts.append(artifact)
+        artifacts_by_filename[filename] = artifact
 
     outcar = _parse_outcar_text(payloads.get("OUTCAR", b"").decode("utf-8", errors="replace"))
     vasprun = _parse_vasprun_text(
@@ -385,8 +414,8 @@ def parse_vasp_real_output_directory(
         )
     )
     structure_hashes = {
-        "poscar_sha256": _artifact_sha256(artifacts, "POSCAR"),
-        "contcar_sha256": _artifact_sha256(artifacts, "CONTCAR"),
+        "poscar_sha256": _artifact_sha256(artifacts_by_filename, "POSCAR"),
+        "contcar_sha256": _artifact_sha256(artifacts_by_filename, "CONTCAR"),
     }
     if request.expected_poscar_sha256 is None:
         blockers.append("poscar_hash_unbound")
@@ -458,12 +487,12 @@ def parse_vasp_real_output_directory(
             "run_label": request.run_label,
             "output_source": "real_directory",
             "file_manifest": {
-                artifact.uri.rsplit("/", 1)[-1]: {
+                filename: {
                     "sha256": artifact.sha256,
                     "byte_size": artifact.byte_size,
                     "role": str(artifact.role),
                 }
-                for artifact in artifacts
+                for filename, artifact in artifacts_by_filename.items()
             },
             "outcar_summary": outcar,
             "vasprun_summary": vasprun,
@@ -566,12 +595,66 @@ def parse_vasp_real_output_directory(
     )
 
 
-def _artifact_sha256(artifacts: list[ArtifactReceipt], filename: str) -> str | None:
-    suffix = f".{filename.lower()}"
-    for artifact in artifacts:
-        if artifact.artifact_id.endswith(suffix):
-            return artifact.sha256
-    return None
+def _checked_collected_output_artifacts(
+    request: VaspRealOutputDirectoryRequest,
+    *,
+    root: Path,
+    required_files: set[str],
+    optional_files: set[str],
+    collected_artifacts: Mapping[str, ArtifactReceipt],
+) -> dict[str, ArtifactReceipt]:
+    if not isinstance(collected_artifacts, Mapping):
+        raise ValueError("collected artifacts must map parser filenames to original receipts")
+    present = set()
+    for filename in required_files | optional_files:
+        path = root / filename
+        if path.is_symlink() or (path.exists() and not path.is_file()):
+            raise ValueError(
+                "collected output sources must be regular files without symbolic links"
+            )
+        if path.is_file():
+            present.add(filename)
+    if not required_files.issubset(present) or set(collected_artifacts) != present:
+        raise ValueError("collected artifacts must exactly cover required and present parser files")
+    checked = {}
+    for filename, artifact in collected_artifacts.items():
+        if not isinstance(artifact, ArtifactReceipt):
+            raise ValueError("collected outputs require original ArtifactReceipt values")
+        # Python validation catches copied bytes/booleans before JSON encoding
+        # can normalize them; JSON validation detaches the complete receipt.
+        receipt = ArtifactReceipt.model_validate(
+            artifact.model_dump(mode="python", warnings=False), strict=True
+        )
+        receipt = ArtifactReceipt.model_validate_json(receipt.model_dump_json(), strict=True)
+        if any(
+            not value.strip()
+            or value != value.strip()
+            or any(character in value for character in "\r\n\0")
+            for value in (receipt.artifact_id, receipt.uri, receipt.media_type)
+        ):
+            raise ValueError("collected artifact identity must be nonempty and normalized")
+        if re.fullmatch(_SHA256_PATTERN, receipt.sha256) is None or receipt.byte_size < 0:
+            raise ValueError("collected artifact digest or byte size is invalid")
+        if receipt.producing_run_id != request.run_label:
+            raise ValueError("collected artifact run does not match the requested run label")
+        if Path(unquote(urlsplit(receipt.uri).path)).name != filename:
+            raise ValueError("collected artifact URI filename does not match the parser source")
+        roles = (
+            {ArtifactRole.INPUT, ArtifactRole.RENDERED_INPUT}
+            if filename == "POSCAR"
+            else {ArtifactRole.RAW_OUTPUT}
+        )
+        if receipt.role not in roles:
+            raise ValueError("collected artifact role does not match the parser source")
+        checked[filename] = receipt
+    if len({artifact.artifact_id for artifact in checked.values()}) != len(checked):
+        raise ValueError("collected artifact IDs must be unique")
+    return checked
+
+
+def _artifact_sha256(artifacts: Mapping[str, ArtifactReceipt], filename: str) -> str | None:
+    artifact = artifacts.get(filename)
+    return artifact.sha256.lower() if artifact is not None else None
 
 
 def _parse_outcar_text(text: str) -> dict[str, object]:

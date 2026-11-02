@@ -1,4 +1,4 @@
-"""Recover an energy source from the original collection and saved local receipts."""
+"""Recover energy sources and parse original VASP files from saved local receipts."""
 
 from __future__ import annotations
 
@@ -12,8 +12,13 @@ from chem_compute_core.execution_mode import (
     configured_execution_mode,
 )
 from chem_compute_vasp.modeling import VaspCollectedEnergySource
+from chem_compute_vasp.parse import (
+    VaspRealOutputDirectoryRequest,
+    parse_vasp_real_output_directory,
+)
 from chem_mcp_shared import ToolSpec
 from jsonschema import Draft202012Validator
+from output_identity import verified_output_snapshot
 
 from servers import authorization as auth
 from servers.ml_state_artifact_archive import (
@@ -37,9 +42,10 @@ from servers.vasp_electrochemistry_tools import (
 )
 
 MAX_TOTAL_BYTES = 256 * 1024**2
+MAX_PARSER_SOURCE_BYTES = 128_000_000
 
 
-def _schema():
+def _schema(*, parse=False):
     schema = read_schema()
     for name in ("filename", "max_bytes", "project_lease_path"):
         schema["properties"].pop(name)
@@ -79,6 +85,11 @@ def _schema():
         expected_recovery_sha256=digest,
     )
     schema["required"].extend(["materializations", "energy_selection", "max_total_bytes"])
+    if parse:
+        schema["properties"].pop("energy_selection")
+        schema["required"].remove("energy_selection")
+        schema["properties"].pop("expected_recovery_sha256")
+        schema["properties"]["expected_parse_sha256"] = digest
     return _collected_scope_schema(schema)
 
 
@@ -108,18 +119,57 @@ def tools():
                 "idempotentHint": True,
                 "openWorldHint": False,
             },
-        )
+        ),
+        ToolSpec(
+            name="ml_train_parse_materialized_vasp_state",
+            description=(
+                "Parse the original completed fixed VASP state from exactly seven hash-pinned materializations. "
+                "Supply the original inspection/runtime/collection pins, materializations and explicit strict integer "
+                "max_total_bytes (0..256 MiB; each of all seven files <=128 MiB). The four parser source files "
+                "must each be <=128,000,000 bytes. Derive task/run, four parser source artifacts, "
+                "structure hashes, atom count and accepted execution evidence only from original history. Revalidate "
+                "all original admissions, archives and same-directory local files; parse a private verified snapshot "
+                "of OUTCAR, vasprun.xml, CONTCAR and POSCAR with the real VASP directory parser, then recheck all seven "
+                "sources before returning a stable parser package/receipt and hash-pinned replay_request. Top-level "
+                "ok means engineering parsing completed; inspect parser_quality_gate separately. The original "
+                "materialization evidence scope and current collected-file read scope remain required. Daily "
+                "assist/reproducible only. No current lease, transport, ticket, source writes, queue mutation, "
+                "training, scientific qualification, claim release or capability promotion. Receipt pins do not "
+                "grant read scope or authenticate issuers; observations are not atomic."
+            ),
+            input_schema=_schema(parse=True),
+            handler=ml_train_parse_materialized_vasp_state,
+            annotations={
+                "readOnlyHint": True,
+                "destructiveHint": False,
+                "idempotentHint": True,
+                "openWorldHint": False,
+            },
+        ),
     ]
 
 
 def ml_train_prepare_materialized_state_collection(arguments):
+    return _process(arguments)
+
+
+def ml_train_parse_materialized_vasp_state(arguments):
+    return _process(arguments, parse=True)
+
+
+def _process(arguments, *, parse=False):
     mode = active_execution_mode() or configured_execution_mode()
     state = {"runtime_store_open_attempted": False}
     attempted = False
+    parser_invoked = False
 
     def result(**values):
         return {
-            "schema_version": "chem.compute.ml.materialized-state-collection.v1",
+            "schema_version": (
+                "chem.compute.ml.materialized-state-parser.v1"
+                if parse
+                else "chem.compute.ml.materialized-state-collection.v1"
+            ),
             "status": "BLOCK",
             "execution_mode": mode.value,
             **state,
@@ -132,6 +182,21 @@ def ml_train_prepare_materialized_state_collection(arguments):
             "runner_dispatch_permitted": False,
             "training_executed": False,
             "qualification_ceiling": "engineering_validation_only",
+            **(
+                {
+                    "parser_invoked": parser_invoked,
+                    "read_only": True,
+                    "scientific_qualification_performed": False,
+                    "scientific_claims_permitted": False,
+                    "claim_release_performed": False,
+                    "publication_ready": False,
+                    "can_promote_to_success": False,
+                    "can_promote_to_claim_evidence": False,
+                    "parser_success_is_scientific_success": False,
+                }
+                if parse
+                else {}
+            ),
             **values,
         }
 
@@ -140,7 +205,7 @@ def ml_train_prepare_materialized_state_collection(arguments):
     try:
         payload = json.loads(json.dumps(arguments, allow_nan=False))
         if (
-            not Draft202012Validator(_schema()).is_valid(payload)
+            not Draft202012Validator(_schema(parse=parse)).is_valid(payload)
             or type(payload["max_total_bytes"]) is not int
         ):
             raise ValueError("materialized state collection request schema invalid")
@@ -173,6 +238,11 @@ def ml_train_prepare_materialized_state_collection(arguments):
             or sum(a.byte_size for a in originals.values()) > payload["max_total_bytes"]
         ):
             raise ValueError("materialized state exceeds caller payload budget")
+        parser_files = ("OUTCAR", "vasprun.xml", "CONTCAR", "POSCAR")
+        if parse and any(
+            originals[name].byte_size > MAX_PARSER_SOURCE_BYTES for name in parser_files
+        ):
+            return result(blockers=["materialized_state_parser_source_byte_budget_exceeded"])
 
         def restore():
             receipts = {}
@@ -225,6 +295,87 @@ def ml_train_prepare_materialized_state_collection(arguments):
         spec, config, handle = source[2:5]
         prepared = spec.task_payload["prepared_input"]["render_receipt"]["request"]
         ids = {name: a.artifact_id for name, a in originals.items()}
+        if parse:
+            output_directory = receipts["OUTCAR"].request.destination_directory
+            execution_evidence_ref = "runner.acceptance." + sha(
+                source[5](handle).model_dump(mode="json")
+            )
+            manifest = {
+                "collection_status": "completed",
+                "artifacts": [
+                    {
+                        "name": name,
+                        "local_path": str(receipts[name].path),
+                        "sha256": originals[name].sha256,
+                        "bytes": originals[name].byte_size,
+                    }
+                    for name in parser_files
+                ],
+            }
+            with verified_output_snapshot(
+                [receipts[name].path for name in parser_files], collection=manifest
+            ) as snapshot:
+                parser_invoked = True
+                package = parse_vasp_real_output_directory(
+                    VaspRealOutputDirectoryRequest(
+                        task_id=spec.task_id,
+                        run_label=handle.run_id,
+                        output_directory=str(snapshot.directory.resolve()),
+                        expected_contcar_sha256=originals["CONTCAR"].sha256,
+                        expected_poscar_sha256=originals["POSCAR"].sha256,
+                        expected_atom_count=len(prepared["coordinate_set"]["atom_labels"]),
+                        execution_evidence_ref=execution_evidence_ref,
+                    ),
+                    collected_artifacts={name: originals[name] for name in parser_files},
+                )
+            source[9]()
+            if {n: r.receipt_id for n, r in restore().items()} != {
+                n: r.receipt_id for n, r in receipts.items()
+            }:
+                raise ValueError("materialized state receipt identity changed")
+            if package.parser_receipt is None:
+                raise ValueError("materialized state parser receipt missing")
+            package = package.model_copy(update={"output_directory": output_directory})
+            identity = {
+                **_collected_scope_result(collection_scope),
+                "task_id": spec.task_id,
+                "run_id": handle.run_id,
+                "execution_evidence_ref": execution_evidence_ref,
+                "materialization_receipt_ids": {n: r.receipt_id for n, r in receipts.items()},
+                "original_collection_sha256": payload["expected_collection_sha256"],
+                "materializations": payload["materializations"],
+                "parser_package": package.model_dump(mode="json"),
+                "parser_receipt": package.parser_receipt.model_dump(mode="json"),
+                "parser_receipt_ref": package.parser_receipt.ref().model_dump(mode="json"),
+            }
+            # Preserve the actual observation time in the returned package, but
+            # bind replay to source/parse facts rather than a fresh wall clock.
+            stable_package = {
+                **identity["parser_package"],
+                "provenance_event": {
+                    key: value
+                    for key, value in identity["parser_package"]["provenance_event"].items()
+                    if key != "occurred_at"
+                },
+            }
+            digest = sha({**identity, "parser_package": stable_package})
+            if payload.get("expected_parse_sha256", digest) != digest:
+                raise ValueError("materialized state parse differs from saved result")
+            return result(
+                status="ok",
+                blockers=[],
+                **identity,
+                parse_sha256=digest,
+                replay_request={
+                    **payload,
+                    **_collected_scope_result(collection_scope),
+                    "expected_parse_sha256": digest,
+                },
+                original_collection_verified=True,
+                local_files_verified=True,
+                published_inputs_verified=True,
+                queue_binding_verified=True,
+            )
         context = {
             "task_id": spec.task_id,
             "run_id": handle.run_id,
@@ -296,6 +447,10 @@ def ml_train_prepare_materialized_state_collection(arguments):
         )
     except Exception as error:
         return result(
-            blockers=["materialized_state_collection_failed"],
+            blockers=[
+                "materialized_state_parser_failed"
+                if parse
+                else "materialized_state_collection_failed"
+            ],
             exception_type=type(error).__name__,
         )

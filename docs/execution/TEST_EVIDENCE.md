@@ -1,5 +1,17 @@
 # Test Evidence
 
+## TEST-1074 / TASK-0212 / 2026-11-03
+
+- 当前源码、受管 Python `/Users/yangz/Python/environments/main-py312/bin/python`，统一通过 `tools/run_focused_tests.py --no-install --pytest-target /Users/yangz/Python/validation/parser-chain-20261103/pytest-target`，使用 `PYTHONDONTWRITEBYTECODE=1`、`-q -p no:cacheprovider`。新工具 XML、合成文件、临时 SQLite 和 pytest 目录均在外部 `/Users/yangz/Python/validation/materialized-parser-20261103/`；领域专项位于外部 `materialized-real-parser-20261103/`。未执行真实 VASP 或远端操作，未在源码仓库创建真实执行证据。
+- 领域修复前 `materialized-real-parser-20261103/vasp-identity-red.xml` **31 failed / 1 passed**，新增来源参数尚未支持。最终领域聚焦 `vasp-identity-green.xml` **98 passed**，包含新增33项，覆盖原回执完整保留、实际字节/大小/角色/运行/文件集合/重复ID/非法标量与复制模型绕过拒绝，以及从旧 HEAD 独立固定的默认路径摘要。测试没有依赖原产物 ID 的文件名后缀。
+- 新工具修复前 `red.xml` **4 failed in 49.54s**，原七文件物化夹具已成功，失败来自工具及处理器未接入。联调 `positive.xml` 和 `positive-diagnosis.xml` 各1项失败，定位 macOS 私有临时目录 `/var` 经系统符号链接被领域来源保护拒绝；仅将本次自己创建的快照规范化后传入，未放宽用户源目录或文件保护。
+- 新源码 MCP 完整集成选择 `packages/chem_compute_core/tests/test_materialized_state_parser_mcp.py`，`final.xml` **15 passed in 371.69s**，零失败/错误/跳过。实际目录解析贯通两日常模式，保留原四份回执和运行/收集/七份物化身份；覆盖 schema/controlled 拒绝、请求注入、固定值/范围/预算、字节/inode/目录/回执/清单/队列历史漂移，以及真实解析后的源文件和历史变化。失败不返回解析包、回执或摘要。
+- 同一15项包括新源码进程恢复：禁止 transport/executor，核对来源文件、项目文件及三个运行数据库的完整字节和修改时间不变；未以替换领域解析器的 mock 代替成功闭环。观察时间专项仍调用真实解析器后改变观察时间；该时间变化不改稳定摘要，合法重建回执后的解析内容变化会改摘要并拒绝旧 pin。
+- 原准备入口选择 `packages/chem_compute_core/tests/test_materialized_state_collection_mcp.py`，`source-old-prepare.xml` **12 passed in 292.79s，无警告**。整个 VASP 包选择 `packages/chem_compute_vasp/tests`，`vasp-closeout.xml` **717 passed in 103.06s**，XML确认包含全部33项新领域测试；199条既有第三方弃用/拟合提示未屏蔽。领域98项与包级717项重叠，不累加。
+- 相邻来源/路由选择 core 的 `test_canonical_parser_sources.py` 和 `test_canonical_parser_mcp.py`，`router-adjacent.xml` **164 passed in 3.17s**；复用快照助手选择 `test_output_identity.py -k snapshot_`，`snapshot-adjacent.xml` **8 passed / 11 deselected in 0.72s**。不重复四引擎或 ops 全包，也不重跑已知缺历史 JSONL 的全核心检查；原历史失败仍开放，不补造证据或放宽断言。
+- 本轮4个 Python 文件的 `python -m ruff check`、`python -m ruff format --check`、外部 `PYTHONPYCACHEPREFIX` 下 `python -m compileall -q` 均通过；`tools/verify_repo_contracts.py` 返回 `[OK] repository contracts verified`，11个触及文件的 `tools/check_text_files.py` 与 `git diff --check` 通过。无新增 lint 例外、全库格式化、索引重建、安装同步或全局 hooks。
+- 边界：工程解析完成须另读现有解析质量门；来源回执和原历史核验不认证发行者或真实 VASP 使用了这些文件。仅日常 assist/reproducible，不要求研究决策上下文；无队列/来源/归档写入、票据签发、安装同步、真实后端认证、科学默认变更、科学资格、声明发布或能力晋升。稳定摘要绑定完整结果和来源，仅排除真实观察时间；各次来源观察不构成跨文件/历史原子事务。
+
 ## TEST-1073 / TASK-0212 / 2026-11-03
 
 - 当前源码、受管 Python `/Users/yangz/Python/environments/main-py312/bin/python`，通过 `tools/run_focused_tests.py --no-install --pytest-target /Users/yangz/Python/validation/parser-chain-20261103/pytest-target`，使用 `PYTHONDONTWRITEBYTECODE=1`、`-q -p no:cacheprovider`。本轮最终 XML、临时 SQLite 和 pytest 目录均在外部 `/Users/yangz/Python/validation/collection-binding-20261103/`；MCP 初轮与四引擎缺口复现在外部 `canonical-router-20261103/`，没有真实执行记录写入源码仓库。

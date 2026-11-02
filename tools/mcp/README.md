@@ -1,5 +1,15 @@
 # Chem Compute MCP Servers
 
+## 原收集与物化记录接真实 VASP 解析 / TASK-0212
+
+日常只读工具 `ml_train_parse_materialized_vasp_state` 消费既有固定 VASP 状态的检查请求、运行配置及其摘要、原收集摘要、七份物化记录引用和 `max_total_bytes`；不需要能量选择或研究决策上下文。请求形状沿用 `ml_train_prepare_materialized_state_collection` 的来源部分，删除 `energy_selection` 和 `expected_recovery_sha256`。调用方不能传替代运行标识、产物清单或文件映射。
+
+工具重新核对已完成队列、原提交/派发/运行、首次收集清单、归档和七文件物化回执，从原记录自动取得任务、运行、结构摘要及原子数。随后将 `OUTCAR`、`vasprun.xml`、`CONTCAR`、`POSCAR` 复制到已有有限私有快照，并调用真实目录解析器；解析回执保留原产物 ID、URI、摘要、大小和角色，返回前再检查原历史及全部七文件。七文件总预算不超过 256 MiB，原单文件物化上限保持；四份解析文件另受每份 128,000,000 字节的快照上限约束。显式收集读取范围及原物化证据范围仍须通过各自检查。
+
+返回 `parser_package`、`parser_receipt`、原收集摘要、七份物化身份、`parse_sha256` 和可保存的 `replay_request`。重复调用和新进程恢复重新检查来源；解析身份包括完整结果与来源绑定，仅排除溯源事件本次实际观察时间，展示中仍保留该时间。`status="ok"` 表示工程解析完成，须另读 `parser_package.parser_quality_gate` 判断输出完整性、结构和收敛问题，不能据此宣称科学成功。
+
+该入口仅供 `assist` / `reproducible`，不访问远端、不发行票据、不改队列、归档或源文件；私有解析快照会在调用结束清理。它核验既有本地运行历史，不认证历史发行者，不补造缺失收集记录，也不替代真实后端验收或独立科学资格。通用受控远端入口的运行状态定位和四引擎原生收集接线仍为独立缺口。
+
 ## 四引擎来源绑定解析与工程评估 / TASK-0212
 
 现有解析入口 `chem_compute_real_run_parse` 和评估入口 `chem_compute_real_run_qualify` 可显式传 `parser="canonical"` 与 `canonical_input`。该对象包含 `backend`、`sources`，无持久上下文的日常调用还须给出 `task_id`。来源是完整产物回执：`artifact_id`、本机绝对路径或 `file:///` URI、64 位小写 `sha256`、非负整数 `byte_size`、`media_type`、`role`、`producing_run_id`；拒绝额外执行上下文字段。读取有单文件 128 MB 上限，拒绝符号链接，并在解析前后核对来源字节。
