@@ -20247,6 +20247,25 @@ def remote_collect_vasp_artifacts(arguments: JsonDict) -> JsonDict:
         tool_id="remote-cleanup-vasp-artifact-archive",
         side_effect_level="P4_remote_file_write",
     )
+    if get_result.get("status") != "completed" or not archive.is_file():
+        return {
+            "status": "failed",
+            "backend": backend,
+            "blockers": (
+                list(get_result.get("blockers") or ["remote_archive_download_failed"])
+                if get_result.get("status") != "completed"
+                else ["downloaded_archive_missing"]
+            ),
+            "list_result": list_result,
+            "pack_result": pack_result,
+            "get_result": get_result,
+            "cleanup_result": cleanup_result,
+            "remote_paths": remote_paths,
+            "remote_archive_path": remote_archive,
+            "remote_archive_strategy": "mktemp_cleanup",
+            "archive_path": str(archive),
+            "artifacts": [],
+        }
     artifacts = []
     if archive.exists():
         with tarfile.open(archive, "r:gz") as handle:
@@ -21406,6 +21425,30 @@ def collect_named_or_glob_artifacts(
             "timeout_seconds": timeout_seconds,
         }
     )
+    if get_result.get("status") != "completed" or not archive.is_file():
+        return gaussian_remote_boundary(
+            {
+                "backend": backend,
+                "source_dir": source_dir,
+                "requested_source_dir": requested_source_dir,
+                "local_dir": str(local_dir),
+                "recursive": recursive,
+                "blockers": (
+                    list(get_result.get("blockers") or ["remote_archive_download_failed"])
+                    if get_result.get("status") != "completed"
+                    else ["downloaded_archive_missing"]
+                ),
+                "artifacts": [],
+                "list_result": list_result,
+                "pack_result": pack_result,
+                "get_result": get_result,
+                "authorization": authorization,
+                "remote_archive_path": remote_archive,
+                "archive_path": str(archive),
+            },
+            status="BLOCK",
+            side_effect_level="P3_remote_read",
+        )
     artifacts = []
     if archive.exists():
         with tarfile.open(archive, "r:gz") as handle:

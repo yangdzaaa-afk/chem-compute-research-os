@@ -1361,15 +1361,19 @@ def test_remote_collect_gaussian_outputs_gates_and_forwards_file_ticket(
         stdout = "job.log\n" if kwargs["tool_id"] == "remote-list-gaussian-artifacts" else ""
         return {"status": "completed", "stdout": stdout}
 
+    def fake_transfer_get(arguments: dict[str, Any]) -> dict[str, Any]:
+        get_calls.append(arguments)
+        artifact = tmp_path / "job.log"
+        artifact.write_text("Normal termination of Gaussian 16\n", encoding="utf-8")
+        with tarfile.open(arguments["local_path"], "w:gz") as archive:
+            archive.add(artifact, arcname=artifact.name)
+        return {"status": "completed"}
+
     monkeypatch.setattr(server, "resolve_remote_shell_path", fake_resolve)
     monkeypatch.setattr(server, "resolve_remote_transfer_source", fake_resolve)
     monkeypatch.setattr(server, "resolve_remote_transfer_destination", fake_resolve)
     monkeypatch.setattr(server, "run_remote_process", fake_remote_process)
-    monkeypatch.setattr(
-        server,
-        "remote_transfer_get",
-        lambda arguments: get_calls.append(arguments) or {"status": "completed"},
-    )
+    monkeypatch.setattr(server, "remote_transfer_get", fake_transfer_get)
     base = {
         "backend": "remote",
         "target": "default",
@@ -1863,6 +1867,14 @@ def test_vasp_collection_keeps_remote_archive_inside_authorized_workdir(
             }
         return {"status": "completed", "stdout": ""}
 
+    def fake_transfer_get(arguments: dict[str, Any]) -> dict[str, Any]:
+        transfer_calls.append(arguments)
+        artifact = tmp_path / "OUTCAR"
+        artifact.write_text("vasp output\n", encoding="utf-8")
+        with tarfile.open(arguments["local_path"], "w:gz") as archive:
+            archive.add(artifact, arcname=artifact.name)
+        return {"status": "completed"}
+
     monkeypatch.setattr(server, "run_remote_process", fake_remote_process)
     monkeypatch.setattr(
         server,
@@ -1872,11 +1884,7 @@ def test_vasp_collection_keeps_remote_archive_inside_authorized_workdir(
             "path": path,
         },
     )
-    monkeypatch.setattr(
-        server,
-        "remote_transfer_get",
-        lambda arguments: transfer_calls.append(arguments) or {"status": "completed"},
-    )
+    monkeypatch.setattr(server, "remote_transfer_get", fake_transfer_get)
 
     sensitive_ticket = write_ticket(
         tmp_path / "vasp-collect-sensitive.yaml",
