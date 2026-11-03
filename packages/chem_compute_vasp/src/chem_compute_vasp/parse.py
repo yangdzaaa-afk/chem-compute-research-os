@@ -243,6 +243,7 @@ def parse_vasp_output_fixture_bundle(
                     outcar["completed"]
                     and outcar["reached_required_accuracy"]
                     and not outcar["nelm_reached"]
+                    and outcar["latest_force_block_complete"]
                 ),
             },
         },
@@ -516,6 +517,7 @@ def parse_vasp_real_output_directory(
                     outcar["completed"]
                     and outcar["reached_required_accuracy"]
                     and not outcar["nelm_reached"]
+                    and outcar["latest_force_block_complete"]
                 ),
             },
             "parser_blockers": list(dict.fromkeys(blockers)),
@@ -861,6 +863,8 @@ def _parser_blockers(
         blockers.append(f"outcar_energy_{outcar['energy_value_error']}")
     if outcar["max_force_ev_per_ang"] is None:
         blockers.append("outcar_force_missing")
+    if not outcar["latest_force_block_complete"]:
+        blockers.append("outcar_latest_force_block_incomplete")
     if not vasprun["xml_valid"]:
         blockers.append("vasprun_xml_malformed")
     elif vasprun["free_energy_ev"] is None:
