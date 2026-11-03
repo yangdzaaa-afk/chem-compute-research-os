@@ -430,6 +430,8 @@ def vasp_submission_outputs(arguments):
     base = {
         "schema_version": "chem.compute.vasp-submission-outputs.v1",
         "engine": "vasp",
+        "collection_origin": "original_signed_submission",
+        "source_issuance_authenticated": False,
         "submission_performed": False,
         "artifact_promotion_performed": False,
         "can_promote_to_success": False,
@@ -552,6 +554,7 @@ def vasp_submission_outputs(arguments):
         artifacts = saved.artifact_bundle.artifacts
         response = {
             **base,
+            "source_issuance_authenticated": True,
             "status": "collected"
             if request.operation == "collect"
             else "parsed"

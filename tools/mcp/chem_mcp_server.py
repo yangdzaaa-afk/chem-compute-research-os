@@ -2789,7 +2789,9 @@ def compute_router_tools() -> list[ToolSpec]:
                 "local source bytes for four-engine parsing, without remote transfer or "
                 "authenticating the original source issuer. Choose collector=vasp_submission "
                 "with submission_output for original signed service/native collection and "
-                "bounded byte reads; remote identity comes from original history."
+                "bounded byte reads; remote identity comes from original history. Set "
+                "require_authenticated_source=true to fail closed unless the signed source "
+                "path is selected."
             ),
             input_schema={
                 **object_schema(
@@ -2810,6 +2812,7 @@ def compute_router_tools() -> list[ToolSpec]:
                         "authorization_ticket": {"type": "string"},
                         "authorization_ticket_path": {"type": "string"},
                         "execute": {"type": "boolean"},
+                        "require_authenticated_source": {"type": "boolean"},
                     },
                     required=["engine"],
                 ),
@@ -10064,6 +10067,9 @@ def chem_compute_real_run_preview(arguments: JsonDict) -> JsonDict:
 
 def chem_compute_real_run_collect(arguments: JsonDict) -> JsonDict:
     engine = normalize_engine_name(arguments.get("engine"))
+    require_authenticated_source = arguments.get("require_authenticated_source", False)
+    if type(require_authenticated_source) is not bool:
+        return {"status": "BLOCK", "blockers": ["authenticated_source_requirement_invalid"]}
     if arguments.get("collector") == "vasp_submission":
         from servers.vasp_submission_outputs import vasp_submission_outputs
 
@@ -10092,14 +10098,32 @@ def chem_compute_real_run_collect(arguments: JsonDict) -> JsonDict:
         if payload.get("operation") == "parse":
             return {"status": "BLOCK", "blockers": ["original_submission_parse_facade_required"]}
         # The outer facade owns execution/preview intent; nested data cannot opt in.
-        return vasp_submission_outputs(
+        response = vasp_submission_outputs(
             {
                 **payload,
                 "execute": arguments.get("execute") is True,
                 "dry_run": arguments.get("dry_run") is True or payload.get("dry_run") is True,
             }
         )
+        if (
+            require_authenticated_source
+            and response.get("status") not in {"planned", "BLOCK"}
+            and response.get("source_issuance_authenticated") is not True
+        ):
+            return {
+                **response,
+                "status": "BLOCK",
+                "blockers": ["authenticated_source_issuance_missing"],
+            }
+        return response
     if arguments.get("collector") == "canonical_local":
+        if require_authenticated_source:
+            return {
+                "status": "BLOCK",
+                "blockers": ["authenticated_source_required_for_generic_collection"],
+                "collection_origin": "local_import",
+                "source_issuance_authenticated": False,
+            }
         return collect_canonical_sources(
             engine=engine,
             payload=arguments.get("canonical_input"),
@@ -10130,6 +10154,18 @@ def chem_compute_real_run_collect(arguments: JsonDict) -> JsonDict:
                         f"test_compute_router_real_run_collect_reports_standard_gap_for_{engine}"
                     ),
                 ),
+            },
+        )
+    if require_authenticated_source:
+        return lifecycle_planned_response(
+            engine=engine,
+            action="collect",
+            target_tool=lifecycle_target_tool("remote-transfer", tool, {}),
+            status="BLOCK",
+            extra={
+                "blockers": ["authenticated_source_required_for_generic_collection"],
+                "collection_origin": "generic_remote_transfer",
+                "source_issuance_authenticated": False,
             },
         )
     authorization_action = "vasp_collect_outputs" if engine == "vasp" else tool
@@ -10304,6 +10340,8 @@ def chem_compute_real_run_collect(arguments: JsonDict) -> JsonDict:
         delegated=delegated,
         extra={
             "artifact_promotion_performed": False,
+            "collection_origin": "generic_remote_transfer",
+            "source_issuance_authenticated": False,
             **({"internal_authorization": internal_ticket} if internal_ticket else {}),
             "remote_artifact_transfer_executed": transfer_executed,
         },

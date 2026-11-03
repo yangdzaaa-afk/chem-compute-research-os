@@ -1,5 +1,13 @@
 # Test Evidence
 
+## TEST-1089 / TASK-0212 / 2026-11-03
+
+- 能力：在收集入口支持显式要求认证来源；成功的原签名 VASP 来源通过，预览不谎报发行，普通通用远端和本地导入 fail-closed。普通未要求认证的收集保持原行为。
+- `tools/run_focused_tests.py --python .venv/bin/python --no-install packages/chem_compute_core/tests/test_vasp_submission_outputs.py -q`：**37 passed**。覆盖签名来源成功与预览、远端门禁阻止路由委托、本地导入阻断及原提交收集/字节读取回归。
+- `tools/run_focused_tests.py --python .venv/bin/python --no-install packages/chem_compute_core/tests/test_project_mcp_router.py -k 'real_run_collect or compute_router_vasp_collect' -q`：**7 passed, 189 deselected**；`test_canonical_parser_mcp.py -k collection_mcp`：**11 passed, 72 deselected**。验证常规通用收集和本地导入的既有路由兼容。
+- 触及文件 Ruff check/format、Python `compileall`、`tools/verify_repo_contracts.py` 与 `git diff --check` 通过。使用当前源码和临时测试项目；没有 MCP 安装同步、SSH、调度或真实计算。首次直接 pytest 未配置源码路径导致一个既有新进程用例失败，按仓库 focused runner 路径重跑后全绿。
+- 边界：仅已有原签名 VASP 来源可认证；未实现 generic issuer、共享生产权威、真实科学后端资格或生产晋升。
+
 ## TEST-1087 / TASK-0212 / 2026-11-03
 
 - 能力：把已保存的日常 VASP 收集文件接入原科学检查和下一阶段本地输入生成。只收结果时使用可信任务记录指向的原输入；收集输入必须与原摘要一致。按阶段选择已检查 CONTCAR/POSCAR，缺少绑定清单要求的输出时不回退旧 workdir 文件。原 POTCAR 远程路径和 SHA-256 保存在下一任务，恢复、准备、提交的顶层与嵌套参数不能清除或替换；工作进程改用当前阶段已保存哈希，不继承分支起始旧哈希。

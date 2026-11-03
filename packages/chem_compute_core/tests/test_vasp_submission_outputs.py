@@ -52,6 +52,7 @@ def test_read_only_store_never_creates_missing_database(tmp_path):
 def outputs_case(submission_case, monkeypatch, tmp_path):
     case = submission_case
     case.outputs = case.server.load_server_module("vasp_submission_outputs")
+    monkeypatch.setitem(sys.modules, "servers.vasp_submission_outputs", case.outputs)
     case.project = tmp_path / "original-project"
     case.output_database = case.project / ".chem-compute" / "vasp-submission" / "state.sqlite3"
     resolved = case.service._resolver.resolve(case.request)
@@ -173,6 +174,8 @@ def _collect(case):
     ]
     result = case.outputs.vasp_submission_outputs(case.payload)
     assert result["status"] == "collected", result
+    assert result["collection_origin"] == "original_signed_submission"
+    assert result["source_issuance_authenticated"] is True
     return result
 
 
@@ -311,6 +314,87 @@ def test_outer_preview_cannot_be_overridden_by_nested_execute(outputs_case):
     assert response["status"] == "planned"
     assert not case.selected
     assert len(case.executor.calls) == 1
+
+
+def test_authenticated_collection_requirement_accepts_original_signed_source(outputs_case):
+    case = outputs_case
+    _collect(case)
+    response = case.server.chem_compute_real_run_collect(
+        {
+            "engine": "vasp",
+            "collector": "vasp_submission",
+            "submission_output": case.payload,
+            "execute": True,
+            "require_authenticated_source": True,
+        }
+    )
+    assert response["status"] == "collected", response
+    assert response["collection_origin"] == "original_signed_submission"
+    assert response["source_issuance_authenticated"] is True
+
+
+def test_authenticated_collection_preview_does_not_claim_issued_source(outputs_case):
+    case = outputs_case
+    response = case.server.chem_compute_real_run_collect(
+        {
+            "engine": "vasp",
+            "collector": "vasp_submission",
+            "submission_output": case.payload,
+            "dry_run": True,
+            "execute": True,
+            "require_authenticated_source": True,
+        }
+    )
+    assert response["status"] == "planned"
+    assert response["source_issuance_authenticated"] is False
+    assert len(case.executor.calls) == 1
+
+
+def test_authenticated_collection_requirement_rejects_generic_remote_source(
+    outputs_case, monkeypatch
+):
+    case = outputs_case
+    delegated = []
+    original_delegate = case.server.lifecycle_delegate_tool
+
+    def record_delegate(**kwargs):
+        delegated.append(kwargs)
+        return original_delegate(**kwargs)
+
+    monkeypatch.setattr(case.server, "lifecycle_delegate_tool", record_delegate)
+    response = case.server.chem_compute_real_run_collect(
+        {
+            "engine": "vasp",
+            "remote_workdir": "/validation/generic",
+            "local_dir": "results/generic",
+            "require_authenticated_source": True,
+            "execute": True,
+        }
+    )
+    assert response["status"] == "BLOCK", response
+    assert response["blockers"] == ["authenticated_source_required_for_generic_collection"]
+    assert response["collection_origin"] == "generic_remote_transfer"
+    assert response["source_issuance_authenticated"] is False
+    assert len(case.executor.calls) == 1
+    assert delegated == []
+
+
+def test_authenticated_collection_requirement_rejects_local_import(outputs_case):
+    case = outputs_case
+    response = case.server.chem_compute_real_run_collect(
+        {
+            "engine": "vasp",
+            "collector": "canonical_local",
+            "require_authenticated_source": True,
+            "execute": True,
+        }
+    )
+    assert response == {
+        "status": "BLOCK",
+        "blockers": ["authenticated_source_required_for_generic_collection"],
+        "collection_origin": "local_import",
+        "source_issuance_authenticated": False,
+    }
 
 
 def test_nested_preview_also_prevents_outer_execution(outputs_case):

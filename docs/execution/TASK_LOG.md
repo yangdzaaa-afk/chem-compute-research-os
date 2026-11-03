@@ -5845,3 +5845,9 @@ TEST-0937：SQLite 两实例 claim 竞争、释放与匹配 dispatch、campaign 
 - 保留未绑定本地结果目录的只读 `assess` 观察；只有 retained collection 或与任务记录一致的原始本地工作目录可以进入 `advance`。替换来源会返回 `scientific_source_binding_required_for_advance`，不会创建下一阶段目录。普通优化仍按既有规则允许原子移动。
 - 复用现有 task event/input identity、retained collection revalidation、VASP daily assessor、stage renderer 和 exclusive writer；未引入依赖、科学默认、远端操作或能力晋升。认证通用远端收集仍是后续独立缺口。
 - 验证见 TEST-1088；TASK-0212 继续保持 in_progress。
+
+## TASK-0212 / 2026-11-03 — 显式认证来源收集门禁
+
+- `chem_compute_real_run_collect` 新增可选认证来源要求。原始签名 VASP 提交只有在来源校验和操作成功后才报告已认证；预览与失败不冒充认证完成。通用远端传输和本地导入明确标为非认证来源，在启用要求时于远端委托前阻断。
+- 复用原签名提交的来源工厂、证据和现有重验逻辑；没有新增 issuer、依赖或科学默认。普通通用收集在未启用要求时保持原行为。
+- 验证见 TEST-1089。尚未实现通用远端来源发行、共享生产权威或真实后端资格；TASK-0212 保持 `in_progress`，不作晋升。
