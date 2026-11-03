@@ -1,5 +1,35 @@
 # 14 Real Compute Authorization
 
+## Original-submission cleanup execution authority / TASK-0212
+
+Explicit `cleanup_staging` reuses current local/materialize/vasp project scope
+covering `artifact.materialization.staging_cleanup`, profile
+`ops.artifact_materialization.staging_cleanup.v1`, the original filename and no
+remote paths. Historical publication, archive or record tickets cannot substitute.
+The issuer automatically derives the operation ticket from valid existing scope.
+The exact command remains `materialization_staging_cleanup_command(plan)` so the
+existing ops admission independently verifies identical action/profile/plan data.
+The intent additionally retains the original main snapshot, complete plan and
+ticket, operator and purpose in the fixed original database.
+
+Durable intent and receipt writes are the required internal execution trail of
+this cleanup operation. Its current scope must cover actual logical record bytes
+as well as the file-byte budget; no independent public record-write operation or
+main-record confirmation is implicitly granted. Source/archive, explicit current
+environment evidence root, current ticket/parent, directory and both latest
+records are checked at mutation boundaries. A cleanup operation removes only the
+original staging alias through the existing primitive; main completion remains a
+separate `artifact.materialization.record` action.
+
+An unresolved intent is never retried, including after a known failure before
+unlink. Unknown commits or unlink outcomes return actual latest facts when
+readable; unreadable latest state must not be replaced by cached records.
+Completed exact cleanup-pin replay and `inspect_cleanup` require caller's current
+main pin and budgets, but issue no current ticket or deletion. Normal main
+confirmation is permitted if its immutable baseline and historical cleanup
+receipt still agree. Source validity, trusted directory ownership and engineering
+qualification limits remain unchanged; no remote or scientific permission follows.
+
 ## Original-submission publication confirmation authority / TASK-0212
 
 Explicit `vasp_submission_materialization operation=reconcile` only confirms an

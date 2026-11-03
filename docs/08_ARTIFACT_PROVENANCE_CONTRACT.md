@@ -1,5 +1,46 @@
 # 08 Artifact and Provenance Contract
 
+## Original-submission staging cleanup journal / TASK-0212
+
+Daily `vasp_submission_materialization` accepts explicit `cleanup_staging` and
+read-only `inspect_cleanup`. Both pin the complete current main record and keep
+the original source/collection/archive plan and finite file/record budgets.
+Directories, database, staging/final names and preparation come from the original
+fixed journal; caller replacements are rejected. Preview performs no source I/O.
+
+The existing exact two-link plan and authorized cleanup primitive are reused.
+A separate cleanup key depends only on the main materialization ID, so changing
+plan ctime, ticket or operator cannot evade an unresolved intent. Each cleanup
+payload contains the complete original pending main snapshot, complete cleanup
+request and optional actual receipt. A confirmed CREATED intent must precede the
+single cleanup call; completion requires UPDATED and verified readback. The main
+record is never changed by cleanup. Its normal writer can still race; changed
+main or cleanup state stops the operation without compensation or stale writes.
+
+File budget and current storage scope apply before unlink. Caller/current record
+budgets independently cap each complete canonical ASCII JSON payload, including
+its retained snapshot/request/receipt; the main payload read is also checked.
+This is a per-payload cap, not their sum, physical DB pages/history, envelope or
+internal authorization-log overhead. Receipt bytes are checked before the final
+write; an oversized result after unlink leaves the original intent and reports
+actual deletion facts without fabricating completion.
+
+Unknown intent commits forbid unlink. Any retained unresolved intent forbids
+another cleanup call or new deletion ticket, even after a known pre-unlink error.
+Unknown unlink replies preserve attempted/returned/may-have-occurred facts and
+actual latest records when readable; absence of staging never becomes a fabricated
+cleanup receipt. Inspection of unresolved history reports no verified cleanup.
+Final single-link files may still use the separate record-authorized reconcile.
+
+Completed replay needs the exact cleanup-record pin and caller's explicit current
+main pin. Read-only inspection can discover the latest cleanup pin. Historical
+receipt/file verification permits normal main confirmation while preserving its
+immutable owner/request/preparation/source/collection baseline; a staging alias
+that reappears is rejected. No current deletion ticket, writable DB, unlink or
+publication occurs during replay/inspection. Current signed original source and
+the trusted-directory POSIX race boundary remain required. Scientific/backend
+acceptance, malicious owner isolation, offline recovery and promotion are separate.
+
 ## Confirm an originally published file after lost completion / TASK-0212
 
 Daily `vasp_submission_materialization` explicitly accepts `operation=reconcile`

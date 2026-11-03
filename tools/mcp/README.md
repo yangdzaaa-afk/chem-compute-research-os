@@ -1,5 +1,13 @@
 # Chem Compute MCP Servers
 
+## 原暂存名残留为双链接时的恢复 / TASK-0212
+
+原发布在最终链接建立后中断，可能留下准备记录中的暂存名；此时 `reconcile` 会因双链接拒绝。对同一 `vasp_submission_materialization` 请求显式选择 `operation="cleanup_staging"`，提供原 `materialization_id`、当前主记录完整摘要 `expected_record_sha256`、原来源/收集/归档计划与文件/记录预算，以及覆盖清理专用配置 `ops.artifact_materialization.staging_cleanup.v1` 的当前项目范围。目录和暂存名从原准备恢复；原发布/记录权限不能替代清理权限。
+
+入口先在原固定库保存清理意图，再准确删除一个原暂存别名并保存实际完整回执。成功返回 `staging_cleaned`、`staging_cleanup_verified=true` 与独立 `cleanup_record_sha256`，主记录保持原版本；随后用其当前主摘要调用独立 `reconcile`，取得新主摘要后进入原四文件解析。清理预算分别限制每份完整逻辑payload规范JSON字节，含保留的原主记录与请求/回执，排除数据库物理页/历史等开销；最终回执超限发生在删除后时仍停止并保留意图与真实删除事实。
+
+`operation="inspect_cleanup"` 不带lease/operator/purpose，只带当前主pin、原计划和预算，可仅读检查清理历史并获取完整cleanup pin。已完成清理重放需要 `expected_cleanup_record_sha256` 精确匹配，主记录合法确认后使用新主pin仍能仅读检查。未完成意图、未知删除回复、竞争或漂移均停止且不再次删除/发行删除票；单链接final可另行确认，但未确认清理历史不会被改写为成功。当前原签名来源仍须有效；不扫描目录、不删除最终文件，可信目录所有者与POSIX非原子比较删除边界继续适用。
+
 ## 文件已发布但完成回复丢失后的恢复 / TASK-0212
 
 对原提交物化工具 `vasp_submission_materialization` 显式选择 `operation="reconcile"`，提供原来源/收集/归档请求与摘要、原文件计划、`materialization_id`、完整最新记录摘要 `expected_record_sha256`、文件读取预算 `max_bytes`、记录预算 `max_total_record_bytes`（严格整数0..128000000），以及当前记录权限的项目lease、operator和purpose。目录、准备记录和数据库全部从原固定历史恢复，不能重填。默认预览不读来源；明确执行仍限日常两模式。

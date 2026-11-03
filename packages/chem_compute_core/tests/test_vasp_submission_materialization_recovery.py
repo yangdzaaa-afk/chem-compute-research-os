@@ -197,6 +197,7 @@ materialization.build_vasp_submission_output_source=factory.build_vasp_submissio
 LocalArtifactStoreAdapter.write=forbidden
 authorization.issue_project_operation_ticket=forbidden
 file_output.os.link=forbidden
+file_output.os.unlink=forbidden
 initialize=SqliteDurableStateStore.__init__
 def readonly(self,*a,**kw):
     assert kw.get('read_only') is True

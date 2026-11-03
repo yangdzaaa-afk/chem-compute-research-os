@@ -1,5 +1,13 @@
 # Interface Registry
 
+## 原提交暂存别名清理的公开持久接线 / TASK-0212
+
+- 原工具 `vasp_submission_materialization` 新增 `operation=cleanup_staging` / `inspect_cleanup`；两者要求 `materialization_id`、当前主记录完整 `expected_record_sha256`、严格 `max_total_record_bytes`（0..128000000）及原来源/收集/归档/文件预算。禁止调用方目录、数据库、准备、暂存名和票据覆盖。执行还要求原lease字段与非空operator/purpose，检查禁止这些写入参数；默认预览零来源I/O，限日常两模式。
+- 新可选 `expected_cleanup_record_sha256`：首次执行无值，已完成执行重放必须精确匹配；只读检查可省略以发现最新摘要，提供时必须精确匹配。其他三种旧操作拒绝该字段。工具整体 `destructiveHint=true` 反映显式准确目录项删除。
+- 返回 `cleanup_id`、`cleanup_record` / `cleanup_record_sha256`、`cleanup_complete`、`staging_cleanup_verified`、`staging_cleanup_call_attempted`、`unlink_attempted` / `unlink_returned` / `unlink_may_have_occurred`，并保留主 `record` / `record_sha256`。成功状态 `staging_cleaned`，检查状态 `inspected_cleanup`；清理不修改主记录或报告 `reconciliation_confirmed`，下一步显式reconcile仍使用当前主pin。
+- 独立稳定key先存完整intent后调用既有清理一次，再存实际完整receipt；任何既有未完成intent不重试/不新发删除票。未知unlink后仍可能显式确认原单链接final，但不能捏造cleanup receipt。完成重放精确核双pin、历史receipt和文件，允许主记录正常确认推进；仅读无当前写权限要求，仍检查预算/来源。失败新读actual双latest，读取失败不带缓存旧记录作latest。
+- 预算分别限制完整主payload读取和每份完整cleanup payload规范ASCII JSON字节（含原snapshot/request/receipt），非两者求和；排除envelope/DB页/历史/授权日志。写最终receipt前超限可能发生在删除后，此时保留intent并如实报告。可信目录/非原子stat-unlink、原签名来源有效、候选工程上限不变；真实后端/科学资格/长期离线/晋升另行。
+
 ## 原提交已发布文件的显式完成确认 / TASK-0212
 
 - 既有工具 `vasp_submission_materialization` 增加 `operation=reconcile`。沿用原来源、collection/archive pins、文件计划和预算；新增必须的 `materialization_id`、完整最新记录 `expected_record_sha256`、严格整数 `max_total_record_bytes`（0..128000000），并要求当前记录权限的 `materialization_project_lease_path`、非空 operator/purpose。禁止 destination/database/preparation/receipt/ticket 覆盖。默认预览/显式dry-run无来源I/O，仅日常两模式可实际确认。

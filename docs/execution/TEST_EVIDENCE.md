@@ -1,5 +1,17 @@
 # Test Evidence
 
+## TEST-1084 / TASK-0212 / 2026-11-03
+
+- 本轮采用当前源码、合成来源/权限/传输、真实临时本地硬链接/SQLite及既有实际VASP parser。pytest前缀为 `uv run --with typer --with boto3 --with botocore --with ase --with numpy --with scipy --with spglib --with qdrant-client --with pillow --with grpcio tools/run_focused_tests.py`；默认 `work/pytest-target` 和系统pytest临时目录，不声称所有缓存外置。未执行真实远端/引擎、共享设施写入或安装同步。
+- 缺实现RED：底层专项因缺新持久模块失败；公开预览节点 **1 failed / 22 deselected in 1.50s**，普通真实双链接节点 **1 failed in 32.85s**，已确认实际同inode双链接及旧reconcile拒绝，新cleanup操作当时未注册。
+- 运维层联合选择 `packages/chem_compute_ops/tests/test_durable_materialization_staging_cleanup.py packages/chem_compute_ops/tests/test_materialization_staging_cleanup.py packages/chem_compute_ops/tests/test_durable_artifact_materialization.py -q` 最终 **167 passed in 17.59s**。初轮 **166 passed / 1 failed** 为旧用例把合法文件读取更新的atime当修改；仅修测试，仍逐项核dev/ino/mode/nlink/size/mtime_ns/ctime_ns及内容。覆盖固定key、意图/完成CAS前后未知、CREATED/UPDATED与幂等拒认领、原writer/双cleaner竞争、原主记录不写、计划/文件/权限漂移、双pin只读及损坏/读取失败。
+- 运维全包前缀另加 `--with plotly`，选择 `packages/chem_compute_ops/tests -q`：**1225 passed / 5 skipped / 3 warnings in 43.97s**。5项跳过来自既有PostgreSQL/Qdrant/MinIO/Redis隔离配置缺失，3项warning来自既有恶意字段类型注入；没有全库pytest或真实共享服务验收。
+- 新公开专项 `packages/chem_compute_core/tests/test_vasp_submission_staging_cleanup.py` 共 **57项distinct通过**，由互斥选择器组成：`-q -k 'preview or before_io or before_source'` **47 passed / 7 deselected in 2.74s**；`-q -k 'failed_fresh_read'` **3 passed / 54 deselected in 1.08s**；`::test_original_two_links_require_cleanup_then_independent_confirmation[assist] -q -x` 最终 **1 passed in 69.20s**；同节点 `[reproducible]`、`::test_unknown_cleanup_never_reissues_unlink_and_inspection_remains_readonly`、`::test_cleanup_rejects_wrong_pins_scope_and_file_identity_without_unlink` 联合 `-q -x` **5 passed in 260.17s**；`::test_retained_alias_cleanup_reaches_real_parser_and_new_process -q -x` **1 passed in 170.52s**。前47项运行时文件尚未加最后3项，deselected数反映实际当时收集；不据此推断缺失测试。
+- 实际闭环为三个普通文件与一个真实双链接文件：原reconcile拒绝、独立公开cleanup精确移除原暂存名、原pending主记录不变、独立reconcile取得新主pin、实际四文件parser与新源码进程恢复。未知删除前/删除回复/后验三个故障均不重试或伪造receipt；删除实际发生的分支仍可独立确认final，再用新主pin仅读检查未完成cleanup。完成后错cleanup pin、旧主pin和更小文件/记录预算拒绝且零新票/可写库/删除。
+- 最终assist正例使用增强后子进程helper，实际禁止 `os.unlink`、link、工件写、票据、CAS及可写SQLite仍能检查；旧helper仅加1行禁unlink。此前同正例 **1 passed in 60.86s** 属中间验证，不重复计数。新增3项fresh-read反例禁止缓存旧记录/摘要/完成事实作为latest；完成与未完成历史仅读边界均有覆盖。
+- 旧入口轻量兼容：原 `test_vasp_submission_materialization.py` 与 `test_vasp_submission_materialization_recovery.py` 联合 `-q -k 'tool_is_discoverable or complete_router_preview or dry_run_and_controlled_refusal or byte_budget_rejects or caller_cannot_replace or inspection_cannot_add or public_reconcile_preview or record_budget_is or cannot_accept or requires_explicit_original'`，**52 passed / 29 deselected in 4.59s**。没有重复跑旧慢parser。
+- 独立最终源码审查无阻断，发现的错误fresh-read缓存问题已修复；六份触及Python的Ruff/格式/编译，`uv run python tools/verify_repo_contracts.py`、任务文件文本与diff检查均通过。仍为候选工程验证，当前原签名来源有效、可信目录及POSIX非原子stat/unlink边界保留；没有长期离线恢复、来源发行认证、真实后端、科学资格或生产晋升。OSS-1084记录官方行为与内部复用决定，无新依赖/legacy/科学默认。
+
 ## TEST-1083 / TASK-0212 / 2026-11-03
 
 - 本轮只验证当前仓库源码、合成来源/权限/传输、真实临时本地文件与 SQLite；没有真实计算、远端、共享设施写入或安装同步。pytest 统一经 `tools/run_focused_tests.py`，使用 `uv run --with typer --with boto3 --with botocore --with ase --with numpy --with scipy --with spglib --with qdrant-client --with pillow --with grpcio` 临时环境；默认 `work/pytest-target` 与系统 pytest 临时目录，不声称全部测试缓存位于仓库外。

@@ -184,9 +184,10 @@ def test_confirm_rejects_wrong_pins_sources_and_strict_budgets_without_writes(
     case, monkeypatch, field, value
 ):
     pending = _lost_publication(case, monkeypatch)
+    arguments = _confirmation_arguments(case, pending)
+    content = _target(case[0]).read_bytes()
     identity = _target(case[0]).stat()
     calls = len(case[1].calls)
-    arguments = _confirmation_arguments(case, pending)
 
     def forbidden():
         pytest.fail("invalid confirmation attempted current authorization")
@@ -199,7 +200,20 @@ def test_confirm_rejects_wrong_pins_sources_and_strict_budgets_without_writes(
         )
     assert stopped.value.latest_record == pending
     assert case[4].read(pending.key) == pending
-    assert _target(case[0]).stat() == identity
+    current = _target(case[0]).stat()
+    identity_fields = (
+        "st_dev",
+        "st_ino",
+        "st_mode",
+        "st_nlink",
+        "st_size",
+        "st_mtime_ns",
+        "st_ctime_ns",
+    )
+    assert tuple(getattr(current, field) for field in identity_fields) == tuple(
+        getattr(identity, field) for field in identity_fields
+    )
+    assert _target(case[0]).read_bytes() == content
     assert len(case[1].calls) == calls
 
 

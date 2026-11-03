@@ -1,5 +1,12 @@
 # Task Log
 
+## TASK-0212 普通原提交双链接暂存清理接续 / 2026-11-03
+
+- 补齐普通提交在final链接后、暂存unlink前中断的恢复路径。公开 `cleanup_staging` / `inspect_cleanup` 从原固定库派生准确准备/名字，复用TASK-0457原语；独立当前删除action/profile与既有精确命令，先保存完整intent再删一次，随后保存实际receipt。清理不改主记录，继续独立reconcile和原四文件实际parser。
+- 稳定key仅绑定原materialization ID，任何既有未完成intent都阻止换计划/票据/操作人重试。写期锁双方latest，CAS只认可CREATED/UPDATED；原writer可竞争获胜，失败仅回读实际双状态，不补偿或重写旧主记录。完成仅读接受显式当前主pin的正常确认推进，并核不可变基线、历史receipt及原final/staging状态。
+- 调用方和当前权限分别限制实际文件与每份完整规范payload字节，含snapshot/request/receipt，非物理DB/历史开销。删除后最终receipt超限保留intent与真实unlink事实。独立审查发现fresh-read失败可能返回缓存旧记录，已修正清空，并分开正常基线读取和失败事实读取，补定向反例；最终审查无阻断。
+- OSS-1084选择沿用core固定目录、ops清理/历史reader、状态端口与项目授权，无新依赖/legacy/科学默认。验证命令、失败与结果统一见TEST-1084；旧只读子进程增加禁止unlink断言，旧ops测试排除合法atime变化，未放宽内容或不可变identity验证。仅合成来源/权限与真实临时本地文件/SQLite/parser，无远端、真实引擎、共享设施、安装同步、科学资格或晋升；长期离线与可信目录所有者边界保留，任务/总体目标继续，本地提交不推送。
+
 ## TASK-0212 原提交发布回执丢失后的完成确认 / 2026-11-03
 
 - 原文件已经发布、持久记录仍停在 active/pending 时，可通过显式 `operation=reconcile` 恢复。目录、准备和原请求全部来自固定原库，完整最新记录摘要与首次文件观察共同绑定一次原 revision 更新；只补 receipt 并关闭占用标志，保留原 owner、request、preparation 和历史授权。

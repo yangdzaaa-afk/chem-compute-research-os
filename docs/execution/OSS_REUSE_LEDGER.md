@@ -1,5 +1,12 @@
 # OSS Reuse Ledger
 
+## OSS-1084 / TASK-0212 / 2026-11-03
+
+- 功能：把原准备下准确暂存双链接的现有授权清理接入普通提交固定状态与公开入口，清理后沿用确认和实际parser；补持久intent/receipt，关闭未知删除后重试的断点。
+- 检索 `site:docs.python.org os.unlink dir_fd hard links`，读取官方 [Python 3.12 os](https://docs.python.org/3.12/library/os.html#os.unlink)。目录描述符相对删除和多链接文件名删除仍有平台能力/并发边界；保留现有core能力检测、准确名字/identity核对和单次unlink，不以stat/unlink宣称恶意owner原子比较删除。
+- 选择复用 TASK-0457 的 core 固定目录和 ops plan/cleanup/history reader、现有 DurableStateStorePort/SQLite CAS、原提交source及项目授权发行器。Python标准库沿用已有PSF运行时；Pydantic沿用现有依赖，无新包、vendor或legacy。filelock/atomicwrites不替代准确原inode/名字语义；AiiDA/DVC/MLflow新存储或工作流会重复已有抽象，科学解析继续复用现有parser。
+- 新增仅是操作持久接线：固定key不随计划/权限变化，完整intent在删除前读回确认；原主记录不写。完成receipt用既有历史reader仅读恢复，未知回复保留实际事实不自动重试。验证见 TEST-1084，候选工程边界与长期离线/真实后端/科学资格/晋升保持分开。
+
 ## OSS-1083 / TASK-0212 / 2026-11-03
 
 - 功能：原提交文件发布成功但回执丢失后，显式核对原准备/文件并以当前独立权限保存完成状态，接续已有本地解析。

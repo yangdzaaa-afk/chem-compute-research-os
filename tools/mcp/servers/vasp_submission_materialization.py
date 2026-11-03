@@ -28,6 +28,17 @@ from chem_compute_ops.durable_artifact_materialization import (
     DurableArtifactMaterializationError,
     DurableArtifactMaterializer,
 )
+from chem_compute_ops.durable_materialization_staging_cleanup import (
+    DurableMaterializationStagingCleaner,
+    DurableMaterializationStagingCleanupError,
+)
+from chem_compute_ops.materialization_staging_cleanup import (
+    STAGING_CLEANUP_ACTION,
+    STAGING_CLEANUP_PROFILE,
+    ArtifactMaterializationStagingCleanupRequest,
+    materialization_staging_cleanup_command,
+    plan_materialization_staging_cleanup,
+)
 from chem_compute_ops.sqlite_durable_state_store import SqliteDurableStateStore
 from chem_compute_vasp.submission_service import VaspSubmissionLocatorRequest
 from chem_mcp_shared import ToolSpec
@@ -56,7 +67,9 @@ class SubmissionMaterializationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     submission: VaspSubmissionLocatorRequest
-    operation: Literal["materialize", "inspect", "reconcile"] = "materialize"
+    operation: Literal[
+        "materialize", "inspect", "reconcile", "cleanup_staging", "inspect_cleanup"
+    ] = "materialize"
     artifact_names: list[Literal[*_FILES]] = Field(min_length=1, max_length=len(_FILES))
     max_transfer_bytes: int = Field(strict=True, ge=0, le=128 * 1024**2)
     expected_source_sha256: str = Field(pattern="^[0-9a-f]{64}$")
@@ -75,6 +88,7 @@ class SubmissionMaterializationRequest(BaseModel):
         default=None, pattern=r"^artifact-materialization\.[0-9a-f]{64}$"
     )
     expected_record_sha256: str | None = Field(default=None, pattern="^[0-9a-f]{64}$")
+    expected_cleanup_record_sha256: str | None = Field(default=None, pattern="^[0-9a-f]{64}$")
     max_total_record_bytes: int | None = Field(
         default=None, strict=True, ge=0, le=_MAX_RECORD_BYTES
     )
@@ -97,11 +111,12 @@ class SubmissionMaterializationRequest(BaseModel):
                 for value in (
                     self.materialization_id,
                     self.expected_record_sha256,
+                    self.expected_cleanup_record_sha256,
                     self.max_total_record_bytes,
                 )
             ):
                 raise ValueError("materialization requires an existing directory and local scope")
-        elif self.operation == "reconcile":
+        elif self.operation in {"reconcile", "cleanup_staging"}:
             if self.destination_directory is not None or any(
                 value is None
                 for value in (
@@ -114,14 +129,35 @@ class SubmissionMaterializationRequest(BaseModel):
                 )
             ):
                 raise ValueError(
-                    "reconciliation requires the latest record pin and local record scope"
+                    "recovery requires the latest record pin and current local operation scope"
+                )
+            if self.operation == "reconcile" and self.expected_cleanup_record_sha256 is not None:
+                raise ValueError("confirmation does not accept cleanup record pins")
+        elif self.operation == "inspect_cleanup":
+            if any(value is not None for value in write_fields) or any(
+                value is None
+                for value in (
+                    self.materialization_id,
+                    self.expected_record_sha256,
+                    self.max_total_record_bytes,
+                )
+            ):
+                raise ValueError(
+                    "cleanup inspection requires current original record pins and budgets"
                 )
         elif self.materialization_id is None or any(
             value is not None
-            for value in (*write_fields, self.expected_record_sha256, self.max_total_record_bytes)
+            for value in (
+                *write_fields,
+                self.expected_record_sha256,
+                self.expected_cleanup_record_sha256,
+                self.max_total_record_bytes,
+            )
         ):
             raise ValueError("inspection requires only the original durable materialization ID")
-        if self.operation != "inspect" and (not self.operator.strip() or not self.purpose.strip()):
+        if self.operation not in {"inspect", "inspect_cleanup"} and (
+            not self.operator.strip() or not self.purpose.strip()
+        ):
             raise ValueError("materialization operator and purpose must be nonblank")
         return self
 
@@ -146,6 +182,12 @@ def tools():
                 "max_total_record_bytes and independent current artifact.materialization.record scope. "
                 "Derive the directory/preparation only from latest history; confirm only an already "
                 "published original single-link file. No publication, cleanup or unknown-state retry. "
+                "Explicit cleanup_staging uses independent current staging-cleanup action/profile, "
+                "persists an intent in the original database and removes only the exact retained "
+                "staging alias. It never confirms the main record. inspect_cleanup is read-only; "
+                "completed cleanup replay requires the exact expected_cleanup_record_sha256. "
+                "An unresolved cleanup intent never retries deletion. Both cleanup operations "
+                "require the current main record pin and file/record budgets. "
                 "The original signed source/runtime must remain valid. No directory creation, "
                 "submission, new collection, scientific claim or capability promotion."
             ),
@@ -153,7 +195,7 @@ def tools():
             handler=vasp_submission_materialization,
             annotations={
                 "readOnlyHint": False,
-                "destructiveHint": False,
+                "destructiveHint": True,
                 "idempotentHint": False,
                 "openWorldHint": True,
             },
@@ -205,6 +247,267 @@ def _canonical(value):
     return json.dumps(
         value, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False
     ).encode("ascii")
+
+
+def _cleanup_summary(record):
+    return {
+        "cleanup_id": record.key.entity_id,
+        "cleanup_revision": record.revision,
+        "cleanup_complete": record.payload["receipt"] is not None,
+        "cleanup_record": record.model_dump(mode="json"),
+        "cleanup_record_sha256": digest(record.model_dump(mode="json")),
+    }
+
+
+def _staging_cleanup(
+    request,
+    *,
+    source,
+    collection,
+    latest,
+    runner,
+    store,
+    source_guard,
+    state,
+    evidence,
+    store_root,
+    materializer,
+    result,
+):
+    cleaner = DurableMaterializationStagingCleaner(
+        store=SqliteDurableStateStore(database_path=source.state_database, read_only=True),
+        state_namespace="vasp_submission",
+    )
+    cleanup_record = None
+    facts = {"unlink_attempted": False, "unlink_returned": False, "unlink_may_have_occurred": False}
+    main_record = latest
+    try:
+        # Main reads and independent cleanup writes share one trusted original database.
+        if len(_canonical(latest.payload)) > request.max_total_record_bytes:
+            raise ValueError("cleanup original record exceeds caller record budget")
+        cleanup_record = cleaner.read(latest.key.entity_id)
+        if request.expected_cleanup_record_sha256 is not None and (
+            cleanup_record is None
+            or digest(cleanup_record.model_dump(mode="json"))
+            != request.expected_cleanup_record_sha256
+        ):
+            raise ValueError("cleanup requires the exact latest cleanup record pin")
+        if cleanup_record is not None:
+            if len(_canonical(cleanup_record.payload)) > request.max_total_record_bytes:
+                raise ValueError("cleanup history exceeds caller record budget")
+            complete = cleanup_record.payload["receipt"] is not None
+            if complete:
+                if (
+                    request.operation == "cleanup_staging"
+                    and request.expected_cleanup_record_sha256 is None
+                ):
+                    raise ValueError("completed cleanup replay requires its exact record pin")
+                outcome = cleaner.verify_completed(
+                    latest.key.entity_id,
+                    expected_record_sha256=request.expected_record_sha256,
+                    expected_cleanup_record_sha256=digest(cleanup_record.model_dump(mode="json")),
+                    max_bytes=request.max_bytes,
+                    max_record_bytes=request.max_total_record_bytes,
+                    runner=runner,
+                    artifact_store=store,
+                )
+                source_guard()
+                if (
+                    materializer.read(latest.key.entity_id) != outcome.materialization_record
+                    or cleaner.read(latest.key.entity_id) != outcome.record
+                ):
+                    raise ValueError("cleanup replay history changed before return")
+                return result(
+                    status="inspected_cleanup"
+                    if request.operation == "inspect_cleanup"
+                    else "staging_cleaned",
+                    staging_cleanup_verified=True,
+                    local_file_verified=True,
+                    side_effects_executed=False,
+                    **facts,
+                    **_summary(outcome.materialization_record),
+                    **_cleanup_summary(outcome.record),
+                )
+            facts = dict.fromkeys(facts, None)
+            source_guard()
+            if (
+                materializer.read(latest.key.entity_id) != latest
+                or cleaner.read(latest.key.entity_id) != cleanup_record
+            ):
+                raise ValueError("unresolved cleanup history changed during inspection")
+            return result(
+                status="inspected_cleanup" if request.operation == "inspect_cleanup" else "BLOCK",
+                blockers=[]
+                if request.operation == "inspect_cleanup"
+                else ["original_staging_cleanup_requires_explicit_inspection"],
+                side_effects_executed=False,
+                **facts,
+                **_summary(latest),
+                **_cleanup_summary(cleanup_record),
+            )
+        if request.operation == "inspect_cleanup":
+            raise ValueError("original staging cleanup history is missing")
+        if (
+            latest.payload["receipt"] is not None
+            or not latest.payload["active"]
+            or not latest.payload["publication_pending"]
+            or latest.payload["preparation"] is None
+        ):
+            raise ValueError("staging cleanup requires the retained original pending preparation")
+        preparation = ArtifactMaterializationPreparation.model_validate_json(
+            json.dumps(latest.payload["preparation"]), strict=True
+        )
+        directory = _directory(preparation.request.destination_directory, evidence, store_root)
+        plan = plan_materialization_staging_cleanup(
+            preparation,
+            runner=runner,
+            artifact_store=store,
+            collection_request=collection,
+            max_bytes=min(request.max_bytes, preparation.request.max_bytes),
+        )
+        cleanup_request = ArtifactMaterializationStagingCleanupRequest(
+            plan=plan, operator=request.operator, purpose=request.purpose
+        )
+
+        def payload_bytes(value):
+            return len(
+                _canonical(
+                    {
+                        "materialization_record": latest.model_dump(mode="json"),
+                        "request": value.model_dump(mode="json"),
+                        "receipt": None,
+                    }
+                )
+            )
+
+        if payload_bytes(cleanup_request) > request.max_total_record_bytes:
+            raise ValueError("staging cleanup intent exceeds caller record budget")
+        if not os.environ.get("CHEM_COMPUTE_EVIDENCE_ROOT"):
+            raise ValueError("cleanup explicit environment evidence root required")
+        context = {"project_root": str(source.project_root)}
+
+        def check_source():
+            source_guard()
+            _directory(str(directory), evidence, store_root)
+            with auth.project_authorization_scope(str(source.project_root), read_only=True):
+                configured = auth.configured_authorization_context(
+                    context, create_directories=False
+                )
+            if Path(configured["evidence_root"]) != evidence:
+                raise ValueError("cleanup current evidence root differs from original scope")
+            if materializer.read(latest.key.entity_id) != latest:
+                raise ValueError("cleanup original materialization record changed")
+
+        command = materialization_staging_cleanup_command(plan)
+        check_source()
+        with auth.project_authorization_scope(str(source.project_root)):
+            state["internal_ticket_issue_attempted"] = True
+            issued = auth.issue_project_operation_ticket(
+                {**context, "project_lease_path": request.materialization_project_lease_path},
+                action=STAGING_CLEANUP_ACTION,
+                engine="vasp",
+                operation="materialize",
+                target="local",
+                remote_paths=[],
+                expected_artifacts=[request.filename],
+                command_candidates=[command],
+            )
+        if issued.get("status") != "authorized" or not issued.get("ticket_path"):
+            raise ValueError("current original staging cleanup authority denied")
+
+        def current():
+            with auth.project_authorization_scope(str(source.project_root), read_only=True):
+                return current_local_artifact_authority(
+                    context,
+                    issued["ticket_path"],
+                    action=STAGING_CLEANUP_ACTION,
+                    operation="materialize",
+                    profile_id=STAGING_CLEANUP_PROFILE,
+                    files=[request.filename],
+                    command=command,
+                )
+
+        ticket, budget = current()
+        cleanup_request = cleanup_request.model_copy(update={"authorization_ticket": ticket})
+        record_budget = min(budget, request.max_total_record_bytes)
+        if (
+            plan.preparation.original_artifact.byte_size > budget
+            or payload_bytes(cleanup_request) > record_budget
+        ):
+            raise ValueError("staging cleanup exceeds current file or record storage budget")
+
+        def guard():
+            check_source()
+            if current()[0] != ticket:
+                raise ValueError("staging cleanup current authority changed")
+
+        guard()
+        cleaner = DurableMaterializationStagingCleaner(
+            store=_ObservedJournal(
+                SqliteDurableStateStore(database_path=source.state_database, initialize=False),
+                state,
+            ),
+            state_namespace="vasp_submission",
+        )
+        state["staging_cleanup_call_attempted"] = True
+        outcome = cleaner.execute(
+            latest.key.entity_id,
+            expected_record_sha256=request.expected_record_sha256,
+            request=cleanup_request,
+            max_record_bytes=record_budget,
+            runner=runner,
+            artifact_store=store,
+            guard=guard,
+        )
+        cleanup_record = outcome.record
+        main_record = outcome.materialization_record
+        facts = {key: True for key in facts}
+        guard()
+        if (
+            cleaner.read(latest.key.entity_id) != outcome.record
+            or materializer.read(latest.key.entity_id) != latest
+        ):
+            raise ValueError("staging cleanup latest state changed before return")
+        return result(
+            status="staging_cleaned",
+            cleanup_ticket_path=issued["ticket_path"],
+            staging_cleanup_verified=True,
+            local_file_verified=True,
+            side_effects_executed=True,
+            **facts,
+            **_summary(main_record),
+            **_cleanup_summary(cleanup_record),
+        )
+    except Exception as error:
+        failure = {}
+        if isinstance(error, DurableMaterializationStagingCleanupError):
+            cleanup_record = error.latest_record
+            main_record = error.materialization_record
+            facts = {key: getattr(error, key) for key in facts}
+            if error.observed_receipt is not None:
+                failure["observed_cleanup_receipt"] = error.observed_receipt.model_dump(mode="json")
+        try:
+            main_record = materializer.read(latest.key.entity_id)
+        except Exception:
+            main_record = None
+            failure["latest_state_read_failed"] = True
+        try:
+            cleanup_record = cleaner.read_latest_record(latest.key.entity_id)
+        except Exception:
+            cleanup_record = None
+            failure["cleanup_state_read_failed"] = True
+        if main_record is not None:
+            failure.update(_summary(main_record))
+        if cleanup_record is not None:
+            failure.update(_cleanup_summary(cleanup_record))
+        return result(
+            status="BLOCK",
+            blockers=["original_submission_staging_cleanup_unavailable"],
+            reason="original staging cleanup refused or stopped; inspect original state",
+            exception_type=type(error).__name__,
+            **facts,
+            **failure,
+        )
 
 
 def _confirm_publication(
@@ -369,6 +672,7 @@ def vasp_submission_materialization(arguments):
         "internal_ticket_issue_attempted": False,
         "materialization_call_attempted": False,
         "publication_confirmation_attempted": False,
+        "staging_cleanup_call_attempted": False,
     }
     latest = materializer = materialization_id = None
     base = {
@@ -380,6 +684,11 @@ def vasp_submission_materialization(arguments):
         "local_file_verified": False,
         "local_files_materialized": False,
         "reconciliation_confirmed": False,
+        "staging_cleanup_verified": False,
+        "cleanup_complete": False,
+        "unlink_attempted": False,
+        "unlink_returned": False,
+        "unlink_may_have_occurred": False,
         "artifact_promotion_performed": False,
         "can_promote_to_success": False,
         "can_release_claim": False,
@@ -488,10 +797,25 @@ def vasp_submission_materialization(arguments):
                 raise ValueError("original materialization latest source binding mismatch")
             _directory(retained.destination_directory, evidence, store_root)
             if (
-                request.operation == "reconcile"
+                request.operation in {"reconcile", "cleanup_staging", "inspect_cleanup"}
                 and digest(latest.model_dump(mode="json")) != request.expected_record_sha256
             ):
                 raise ValueError("original confirmation requires the exact latest record pin")
+            if request.operation in {"cleanup_staging", "inspect_cleanup"}:
+                return _staging_cleanup(
+                    request,
+                    source=source,
+                    collection=collection,
+                    latest=latest,
+                    runner=runner,
+                    store=store,
+                    source_guard=source_guard,
+                    state=state,
+                    evidence=evidence,
+                    store_root=store_root,
+                    materializer=materializer,
+                    result=result,
+                )
             receipt = _receipt(latest)
             complete = receipt is not None and not latest.payload["active"]
             if (
@@ -549,7 +873,7 @@ def vasp_submission_materialization(arguments):
                 raise ValueError(
                     "original materialization unknown state requires explicit reconciliation"
                 )
-        elif request.operation in {"inspect", "reconcile"}:
+        elif request.operation in {"inspect", "reconcile", "cleanup_staging", "inspect_cleanup"}:
             raise ValueError("original durable materialization missing")
 
         # Existing filenames are never adopted, including matching bytes or links.

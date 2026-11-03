@@ -1,5 +1,11 @@
 # Capability Registry
 
+## 普通原提交可清理准确暂存别名并接续确认/解析 / TASK-0212
+
+- 公开工具增加独立暂存清理与只读检查：复用原双链接计划和准确删除原语，先在原固定库以稳定key保存完整intent，再调用一次unlink并保存实际receipt。原物化记录保持原版本，后续独立记录权限确认和既有四文件parser继续消费原链。
+- 任意未完成intent拒绝再次删除/发行删除票，包括已知删除前失败；未知intent提交不触发unlink，未知删除不捏造成功回执。已完成cleanup用准确双pin仅读恢复，允许主记录正常确认推进，同时验证不可变基线、原final单链接和staging缺失。
+- 双记录、来源、权限、目录与实际规范JSON预算在相应边界检查；删除后receipt超限保留intent和实际事实。失败新读实际双方状态，读失败不把缓存当latest。验证见TEST-1084、复用见OSS-1084；成熟度仍为 `candidate` / `engineering_validation_only`，当前原签名来源、可信目录/非原子stat-unlink边界保留，无真实后端、长期离线、科学资格或生产晋升。
+
 ## 原提交已发布文件可恢复完成记录并接续解析 / TASK-0212
 
 - 新增显式完成确认：从原固定数据库的完整最新记录及保留的准备信息核对原文件，只接受原 inode、原字节和单个最终链接。在独立当前记录权限与文件/记录预算内，以原 revision 比较并写入完整 receipt，关闭 active/pending；原 owner、request、preparation、历史发布授权及 v1 状态合同保持不变。
