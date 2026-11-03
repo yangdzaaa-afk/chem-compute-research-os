@@ -14,6 +14,13 @@
 - 许可证/依赖：无新依赖、无 vendor、无 legacy 代码；仓库现有内部实现保持原 owner 边界。
 - 验证与风险：TEST-1090。项目 lease、内部 ticket、scheduler ID、普通 manifest 仍不具来源认证语义；generic issuer、共享 authority 和真实后端仍开放。
 
+## OSS-1091 / TASK-0212 / 2026-11-03
+
+- 功能：通用远端收集来源回执合同、签名验证和状态观察认证边界。
+- 搜索与选择：复用仓库现有 `production_isolation` 的 canonical JSON/Ed25519 验证模式和 Ops 信任 profile 结构作为行为参考；另比较 `structure_review_store.Ed25519SigningIdentity`、现有 runner collection result 与 `CollectionPackage`。选择独立 collection-source authority 语义，避免把 staging isolation、structure review 或普通 collection manifest 当成输出来源发行者。
+- 许可证/依赖：无新依赖、无 vendor、无 legacy 代码；`cryptography` 已是 Ops 现有依赖，Core 合同只用标准库和 Pydantic。
+- 验证与风险：TEST-1091。合同/验证器是本地工程边界，不建立部署 issuer、共享 authority 或真实后端资格；generic collector 仍保持未认证。
+
 ## OSS-1087 / TASK-0212 / 2026-11-03
 
 - 功能：将已绑定原计算的日常 VASP 收集结果接入科学检查和下一阶段本地输入生成，原始输入和输出可处于不同目录。

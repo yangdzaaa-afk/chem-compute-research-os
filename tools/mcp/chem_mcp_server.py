@@ -2453,6 +2453,7 @@ def compute_router_tools() -> list[ToolSpec]:
                     "include_scheduler": {"type": "boolean"},
                     "include_progress": {"type": "boolean"},
                     "include_intermediate": {"type": "boolean", "default": True},
+                    "require_authenticated_source": {"type": "boolean"},
                     "manifest_path": {"type": "string"},
                     "execute": {"type": "boolean"},
                     "execution_mode": {
@@ -5766,6 +5767,22 @@ def chem_compute_project_status(arguments: JsonDict) -> JsonDict:
             execute_requested=arguments.get("execute") is True,
         )
     arguments = normalized_arguments
+    require_authenticated_source = arguments.get("require_authenticated_source", False)
+    if type(require_authenticated_source) is not bool:
+        return _project_facade_projection(
+            action="status",
+            project_root=project_root,
+            task_id=task_id,
+            engine=engine,
+            workdir=workdir,
+            backend=backend,
+            delegated={
+                "status": "blocked",
+                "blockers": ["authenticated_source_requirement_invalid"],
+            },
+            execution_allowed=False,
+            execute_requested=arguments.get("execute") is True,
+        )
     if engine not in {"vasp", "gaussian"}:
         engine_result = _project_facade_engine_call(
             engine=engine,
@@ -5857,6 +5874,15 @@ def _project_facade_observe_running(
         output_origin=None,
         parser_contract=None,
     )
+    if arguments.get("require_authenticated_source") is True:
+        output.update(
+            intermediate_observation_status="blocked",
+            intermediate_observation_blockers=[
+                "authenticated_source_required_for_project_observation"
+            ],
+            source_issuance_authenticated=False,
+        )
+        return output
     warning = "计算运行中: 能量和结构仅为临时观察, 不代表最终收敛或自由能结果"
     output["warnings"] = [
         *result.get("warnings", []),

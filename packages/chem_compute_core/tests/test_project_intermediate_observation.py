@@ -152,10 +152,41 @@ def test_vasp_reads_only_available_outputs_with_same_size_limit(running, monkeyp
     assert all(options["max_file_bytes"] == 8_000_000 for _, options in probes)
 
 
+def test_authenticated_source_requirement_blocks_running_remote_probe(running, monkeypatch):
+    server, root, _seen = running
+    probes = []
+
+    def probe(*args, **kwargs):
+        probes.append((args, kwargs))
+        pytest.fail("authenticated observation must stop before remote file probing")
+
+    monkeypatch.setattr(server, "resolve_remote_transfer_source", probe)
+    monkeypatch.setattr(
+        server,
+        "_project_facade_gaussian_analyze",
+        lambda *args, **kwargs: pytest.fail(
+            "authenticated observation must stop before parser delegation"
+        ),
+    )
+    result = status_call(
+        server,
+        root,
+        require_authenticated_source=True,
+    )
+    assert result["status"] == "running"
+    assert result["intermediate_observation_status"] == "blocked"
+    assert result["intermediate_observation_blockers"] == [
+        "authenticated_source_required_for_project_observation"
+    ]
+    assert result["source_issuance_authenticated"] is False
+    assert probes == []
+
+
 def test_status_contract_exposes_optional_intermediate_read():
     server = load_chem_mcp_server()
     tool = server.build_tools("compute")["chem_compute_project_status"]
     assert tool.input_schema["properties"]["include_intermediate"]["default"] is True
+    assert tool.input_schema["properties"]["require_authenticated_source"] == {"type": "boolean"}
 
 
 def test_interim_binding_changes_with_bytes_and_cannot_inherit_old_parser(project):

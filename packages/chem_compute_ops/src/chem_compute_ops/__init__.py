@@ -6,6 +6,10 @@ from chem_compute_ops.artifact_backed_evidence_store import (
 from chem_compute_ops.artifact_backed_provenance_store import (
     ArtifactBackedProvenanceStore,
 )
+from chem_compute_ops.collection_source_attestation_verifier import (
+    Ed25519RemoteCollectionSourceVerifier,
+    RemoteCollectionSourceTrustProfile,
+)
 from chem_compute_ops.decision_authority import (
     DECISION_AUTHORITY_SCHEMA,
     DecisionAuthorityError,
@@ -224,6 +228,7 @@ __all__ = [
     "Ed25519ProductionIsolationSigningIdentity",
     "Ed25519ProductionIsolationTrustProfile",
     "Ed25519ProductionIsolationVerifier",
+    "Ed25519RemoteCollectionSourceVerifier",
     "Ed25519SigningIdentity",
     "EventReplayPlanModel",
     "EventReplayRequest",
@@ -263,6 +268,7 @@ __all__ = [
     "ProjectionFileStore",
     "ProjectionReadError",
     "QdrantVectorIndexAdapter",
+    "RemoteCollectionSourceTrustProfile",
     "RemoteCommandExecutor",
     "RemoteCommandResult",
     "RemoteFileUploader",

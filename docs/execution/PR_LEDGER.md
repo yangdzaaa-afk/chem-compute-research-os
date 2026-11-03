@@ -12,6 +12,12 @@
 | --- | --- | --- | --- |
 | project collection 与 VASP project analysis facade 传播认证来源要求；项目 generic remote/local 路径在委托前明确 fail-closed，避免绕过低层门禁 | TEST-1090：5 项认证边界测试及完整 project router 回归；Ruff/format/compile、仓库契约和 diff 检查通过 | 复用现有低层收集门禁、project projection、lease/ticket 校验；无新 issuer、依赖、legacy 或科学默认，未要求认证时保持兼容 | 只关闭入口绕过；project facade 没有 generic source attestation/issuer，真实 backend、共享 authority 和生产资格仍开放 |
 
+## INIT-0571 / TASK-0212 / 2026-11-03
+
+| 变更 | 验证 | 复用与兼容 | 边界 |
+| --- | --- | --- | --- |
+| 新增独立 generic collection source attestation 合同与 Ed25519 verifier；project status 在要求认证时保留 scheduler 状态读取、停止远端中间输出探测和 parser 委托 | TEST-1091：34 项合同/验证/观察边界测试；触及 Ruff/format/compile、仓库契约和 diff 检查 | 复用现有 canonical JSON、版本化 attestation 和 Ops cryptography；无新依赖、legacy 或科学默认，普通 collector 未要求认证时保持兼容 | 未接入受信 runner-side issuer、共享 authority、真实后端或生产验收；合同本身不把 generic transfer 标成 authenticated |
+
 ## INIT-0568 / TASK-0212 / 2026-11-03
 
 | 变更 | 验证 | 复用与兼容 | 边界 |

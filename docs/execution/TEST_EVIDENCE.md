@@ -15,6 +15,14 @@
 - 覆盖 facade schema 暴露、remote/local collect、VASP analyze 绕过阻断，以及普通 dry-run 不获取 project lease 的既有边界。没有远端、调度、真实计算或 MCP 安装同步。
 - 边界：facade 仍没有 generic issuer 或签名 source attestation；本切片只关闭认证要求的入口绕过，不把普通 collection 变成认证来源。
 
+## TEST-1091 / TASK-0212 / 2026-11-03
+
+- 能力：定义独立 generic remote collection source attestation 合同与本地 Ed25519 验证器，并关闭 `project_status` 运行中间输出观察对认证要求的绕过。
+- `tools/run_focused_tests.py --python .venv/bin/python --no-install packages/chem_compute_core/tests/test_collection_source_attestation.py packages/chem_compute_ops/tests/test_collection_source_attestation_verifier.py packages/chem_compute_core/tests/test_project_intermediate_observation.py -q`：**34 passed**。
+- 覆盖：canonical payload/id、坏签名、绑定漂移、run/attempt 不一致、非规范远端目录、重复/乱序 artifact、未知 authority/key、撤销 key、未生效/过期/过长窗口，以及要求认证时 scheduler 状态仍可读但不调用远端 probe/parser。
+- 静态验证：触及文件 Ruff check/format、Python compile 和 `git diff --check`；无 SSH、SLURM、远端写入、真实科学后端或共享 authority。
+- 边界：这是未来受信 runner-side issuer 的合同和验证边界；generic collector 尚未接入该 issuer，不能据此把普通 generic transfer 标记为 authenticated。
+
 ## TEST-1087 / TASK-0212 / 2026-11-03
 
 - 能力：把已保存的日常 VASP 收集文件接入原科学检查和下一阶段本地输入生成。只收结果时使用可信任务记录指向的原输入；收集输入必须与原摘要一致。按阶段选择已检查 CONTCAR/POSCAR，缺少绑定清单要求的输出时不回退旧 workdir 文件。原 POTCAR 远程路径和 SHA-256 保存在下一任务，恢复、准备、提交的顶层与嵌套参数不能清除或替换；工作进程改用当前阶段已保存哈希，不继承分支起始旧哈希。
