@@ -68,6 +68,7 @@ class RemoteCollectionSourceBindingV1(_FrozenModel):
     calculation_ref: DomainRef | None = None
     job_ref: DomainRef | None = None
     runner_profile_ref: str = Field(min_length=1)
+    runner_identity: str = Field(min_length=1)
     target: str = Field(min_length=1)
     resolved_remote_workdir: str = Field(min_length=1)
     collection_request_ref: DomainRef

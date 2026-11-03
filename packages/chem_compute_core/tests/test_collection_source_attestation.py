@@ -23,6 +23,7 @@ def _binding(**overrides: object) -> core.RemoteCollectionSourceBindingV1:
         "execution_attempt_ref": _ref("run.fixture", "execution_attempt"),
         "calculation_ref": _ref("calculation.fixture", "calculation"),
         "runner_profile_ref": "runner.vasp.fixture",
+        "runner_identity": "runner-host.fixture",
         "target": "fixture-cluster",
         "resolved_remote_workdir": "/scratch/project/run",
         "collection_request_ref": _ref("collect.fixture", "collection_request"),

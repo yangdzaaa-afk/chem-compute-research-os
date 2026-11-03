@@ -5860,6 +5860,6 @@ TEST-0937：SQLite 两实例 claim 竞争、释放与匹配 dispatch、campaign 
 
 ## TASK-0212 / 2026-11-03 — 通用收集来源回执合同与状态观察边界
 
-- 新增独立版本化的 `RemoteCollectionSourceAttestationV1` 核心合同和 Ops Ed25519 trust-profile verifier。回执绑定项目、任务、run/attempt、计算或 job、runner profile、target、规范化远端目录、collection request/package、结果与 manifest 摘要及排序后的文件身份/大小/SHA-256；验证失败时不报告认证来源。
+- 新增独立版本化的 `RemoteCollectionSourceAttestationV1` 核心合同和 Ops Ed25519 trust-profile verifier。回执绑定项目、任务、run/attempt、计算或 job、runner profile、runner identity、target、规范化远端目录、collection request/package、结果与 manifest 摘要及排序后的文件身份/大小/SHA-256；验证失败时不报告认证来源。
 - 项目状态入口新增可选认证来源要求。运行中状态仍可读取 scheduler 状态，但要求认证时不再探测远端中间输出或委托 VASP/Gaussian parser，并返回明确阻断原因。
 - 复用现有版本化 canonical JSON 与 Ed25519 验证模式；不复用 staging isolation 或 structure review authority，也没有让 generic collector 自签。验证见 TEST-1091；generic issuer、共享 authority、真实后端资格和生产验收仍开放，TASK-0212 保持 `in_progress`。

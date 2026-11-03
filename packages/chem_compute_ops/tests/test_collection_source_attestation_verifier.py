@@ -26,6 +26,7 @@ def _binding(**overrides: object) -> core.RemoteCollectionSourceBindingV1:
         "execution_attempt_ref": _ref("run.fixture", "execution_attempt"),
         "calculation_ref": _ref("calculation.fixture", "calculation"),
         "runner_profile_ref": "runner.vasp.fixture",
+        "runner_identity": "runner-host.fixture",
         "target": "fixture-cluster",
         "resolved_remote_workdir": "/scratch/project/run",
         "collection_request_ref": _ref("collect.fixture", "collection_request"),
@@ -182,7 +183,7 @@ def test_ed25519_remote_collection_source_verifier_rejects_adversarial_proof(
     if attack == "signature":
         signature_override = base64.b64encode(b"x" * 64).decode("ascii")
     elif attack == "binding":
-        expected_binding = _binding(target="other-cluster")
+        expected_binding = _binding(runner_identity="other-runner.fixture")
     elif attack == "expired":
         issued_at = NOW - timedelta(minutes=3)
         expires_at = NOW - timedelta(seconds=1)
