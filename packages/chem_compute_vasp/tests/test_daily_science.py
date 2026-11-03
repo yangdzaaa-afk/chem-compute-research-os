@@ -164,3 +164,74 @@ def test_stage_overrides_remove_semicolon_and_comment_duplicates():
 def test_scientific_checks_require_versioned_profile(tmp_path: Path):
     with pytest.raises(ValueError, match="method_profile"):
         assess_directory(directory(tmp_path), {})
+
+
+@pytest.mark.parametrize("stage", ["static", "frequency"])
+@pytest.mark.parametrize(
+    "token",
+    [
+        "",
+        " ",
+        "-10.5 trailing",
+        "-10.5e",
+        "-10.5E+",
+        "-",
+        ".",
+        "NaN",
+        "-Inf",
+        "1e309",
+        "-10.5 eV",
+        "-10.5 3",
+    ],
+)
+def test_final_invalid_sigma_energy_blocks_science_without_old_value_or_toten(
+    tmp_path, stage, token
+):
+    root = directory(tmp_path, cycles=7 if stage == "frequency" else 1)
+    text = (
+        (root / "OUTCAR")
+        .read_text()
+        .replace(
+            "energy(sigma->0) = -10.5",
+            "free energy TOTEN = -444 eV\n"
+            "energy(sigma->0) = -12.0\n"
+            f"energy without entropy = -11.0 energy(sigma->0) = {token}",
+        )
+    )
+    (root / "OUTCAR").write_text(text)
+    result = assess_directory(root, spec(), stage=stage)
+    assert result["status"] == "blocked", result
+    assert "final_static_energy_missing_or_nonfinite" in result["blockers"]
+    assert result["electronic"]["energy_sigma0_ev"] is None
+    assert result["summary"]["total_energy_ev"] == -444
+    assert result["thermochemistry"] is None
+
+
+@pytest.mark.parametrize("stage", ["static", "frequency"])
+@pytest.mark.parametrize(
+    "token,expected",
+    [
+        ("-10.5", -10.5),
+        ("+.25e-1", 0.025),
+        ("-1.25E+02", -125.0),
+        ("0.", 0.0),
+        ("-.5", -0.5),
+        ("+0", 0.0),
+    ],
+)
+@pytest.mark.parametrize("prefix", ["", "energy without entropy = -11.0 "])
+def test_complete_finite_final_sigma_energy_reaches_actual_science(
+    tmp_path, stage, token, expected, prefix
+):
+    root = directory(tmp_path, cycles=7 if stage == "frequency" else 1)
+    text = (
+        (root / "OUTCAR")
+        .read_text()
+        .replace("energy(sigma->0) = -10.5", f"{prefix}energy(sigma->0) = {token}   ")
+    )
+    (root / "OUTCAR").write_text(text)
+    result = assess_directory(root, spec(), stage=stage)
+    assert result["status"] == "accepted", result
+    assert result["electronic"]["energy_sigma0_ev"] == expected
+    if stage == "frequency":
+        assert result["thermochemistry"] is not None

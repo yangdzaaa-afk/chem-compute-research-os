@@ -22,6 +22,14 @@ _OUTCAR_TOTAL_ENERGY_RECORD = re.compile(r"free[ \t]+energy[ \t]+TOTEN[ \t]*=[ \
 _OUTCAR_ENERGY_NUMBER = re.compile(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?")
 
 
+def _finite_outcar_energy_number(token: str) -> float | None:
+    """Parse one complete finite OUTCAR energy number without suffix recovery."""
+    if not _OUTCAR_ENERGY_NUMBER.fullmatch(token):
+        return None
+    value = float(token)
+    return value if math.isfinite(value) else None
+
+
 class ElectronicCycleTracker:
     """Track the existing OUTCAR cycle/EDIFF observations from the consumed text."""
 
@@ -93,11 +101,7 @@ def stream_outcar_summary(
             for energy in _OUTCAR_TOTAL_ENERGY_RECORD.finditer(line):
                 # The last record is authoritative even if it is empty or
                 # malformed: never retain an older energy or a numeric prefix.
-                summary["total_energy_ev"] = None
-                if _OUTCAR_ENERGY_NUMBER.fullmatch(energy[1]):
-                    value = float(energy[1])
-                    if math.isfinite(value):
-                        summary["total_energy_ev"] = value
+                summary["total_energy_ev"] = _finite_outcar_energy_number(energy[1])
             temperature = AIMD_TEMPERATURE_PATTERN.search(line)
             if temperature:
                 try:

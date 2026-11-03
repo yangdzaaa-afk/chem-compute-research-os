@@ -11,7 +11,13 @@ from pathlib import Path
 from chem_compute_core.log_stream import scan_text_log
 
 from chem_compute_vasp.force_metrics import poscar_free_mask, poscar_mask_text
-from chem_compute_vasp.text_output import ElectronicCycleTracker, stream_outcar_summary
+from chem_compute_vasp.text_output import (
+    ElectronicCycleTracker,
+    _finite_outcar_energy_number,
+    stream_outcar_summary,
+)
+
+_SIGMA_ENERGY_RECORD = re.compile(r"energy\(sigma->0\)[ \t]*=[ \t]*")
 
 
 def compare_geometry_text(reference: str, current: str, spec: dict) -> dict:
@@ -127,9 +133,13 @@ def electronic_and_modes(path: Path) -> dict:
     def consume(text):
         for line in text.splitlines():
             cycles.consume_line(line)
-            energy = re.search(r"energy\(sigma->0\)\s*=\s*([+\-\d.Ee]+)", line)
-            if energy:
-                result["energy_sigma0_ev"] = float(energy[1])
+            for energy in _SIGMA_ENERGY_RECORD.finditer(line):
+                # A malformed final sigma record invalidates the old value;
+                # neither its numeric prefix nor TOTEN may replace this energy.
+                result["energy_sigma0_ev"] = None
+                result["energy_sigma0_ev"] = _finite_outcar_energy_number(
+                    line[energy.end() :].strip()
+                )
             mode = re.search(
                 r"^\s*(\d+)\s+(f(?:/i)?)\s*=.*?([+\-\d.Ee]+)\s+cm-1.*?([+\-\d.Ee]+)\s+meV", line
             )
