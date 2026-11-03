@@ -1,5 +1,12 @@
 # OSS Reuse Ledger
 
+## OSS-1086 / TASK-0212 / 2026-11-03
+
+- 功能：将日常VASP完整收集清单绑定原计算，并供重复分析和新进程分析复用，关闭已有文件防覆盖导致重复分析失败的断点。
+- Firecrawl检索 `AiiDA retrieved folder provenance calculation local outputs caching repository MIT license`，读取官方 [AiiDA calculation usage](https://aiida.readthedocs.io/projects/aiida-core/en/stable/topics/calculations/usage.html) 与 [MIT license](https://raw.githubusercontent.com/aiidateam/aiida-core/main/LICENSE.txt)。其保存retrieved文件并由原计算的parser消费仅作行为参考；稳定文档当前为2.9.4，许可证为MIT。没有复制其实现或引入AiiDA运行依赖。
+- 选择复用现有日常任务事件/SQLite权威索引及完整事件摘要、计算身份、collected_file_identity、verified_output_snapshot与VASP解析器。新内部接线只保存项目相对路径和原收集事实；AiiDA/DVC/MLflow存储与工作流将重复已有系统，ASE/pymatgen解析也不能替代原任务来源绑定，故不新增框架、解析器或依赖。Python标准库沿用PSF运行时，SQLite沿用已有依赖；无vendor、legacy检查或科学默认变化。
+- 验证见TEST-1086。普通本地导入及受控路径继续沿原流程；可信事件和原计算身份必须存在，首次传输仍为合成端口，未证明已部署后端/科学资格，不作能力晋升。
+
 ## OSS-1085 / TASK-0212 / 2026-11-03
 
 - 功能：已有原签名配置及完整历史时，恢复本地已物化VASP结果，不因旧执行权限到期或无关执行依赖移除而阻止只读解析。

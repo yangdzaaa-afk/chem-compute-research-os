@@ -1,5 +1,15 @@
 # Test Evidence
 
+## TEST-1086 / TASK-0212 / 2026-11-03
+
+- 能力：已有可信任务事件、明确目标和计算身份的日常VASP任务，成功收集后重复分析及新进程分析复用原完整清单；恢复不访问远端，不认领未绑定文件。普通分析事件/工作台仍正常保存，结果文件不覆盖。首次远端端口为合成替身，实际本地解析器与临时项目/SQLite真实运行；无SSH、引擎计算、共享变更、安装同步或晋升。
+- pytest均使用隔离Python 3.12及 `python tools/run_focused_tests.py --no-install`；依赖含pydantic/PyYAML/pytest/numpy/ase/jsonschema、`mcp>=1.28.0,<2`及现有适配器依赖。完整解释器、选择器与路径见外部 `/private/tmp/chem-compute-daily-retained-20261103/` 日志；部分默认focused-runner缓存仍在既有 `work/pytest-target`，不宣称全部缓存外置。
+- 行为RED：新增 `test_project_vasp_retained_collection.py` 的两日常模式×首次analyze/collect，共 **4 failed**，全部复现第二次分析 `vasp_local_artifact_exists:OUTCAR`，非导入失败（`retained-minimal-red-v3.txt`）。最初一轮仅新fixture未建evidence目录，已修且日志保留。
+- 最终 `packages/chem_compute_core/tests/test_project_vasp_retained_collection.py -q --tb=short`：**36 passed in 4.28s**（`retained-lock-final-green.txt`）。包括首分析/单独collect后的复用，父进程及新进程实际parser、仅project/task恢复、文件更改/缺失/链接、未绑定文件拒绝、事件摘要篡改/调用者来源注入、失败继承/新计算清除、dry_run零输出/来源/远端读取及零新事件、明确新目录绕过失效旧目录、parser期间文件/来源/计算变化。最后2项在事件锁内第一次复验后真实改文件，使第二次核验抛 `output_manifest_hash_mismatch`，公开结果仍须blocked、清空所有成功身份且原事件未变。
+- 旧 `test_project_task_continuation.py test_output_identity.py -q --tb=short`：**45 passed, 1 failed in 4.20s**（`task-and-output-regressions.txt`）。唯一失败为既有Gaussian完成步骤缺几何展示；当前隔离命令未带可选cclib，源码文本解析仍成功。仅增加 `--with cclib` 重跑原 `test_output_identity.py::test_gaussian_daily_analysis_uses_current_step_for_facts_and_structure` 三参数：**3 passed in 11.16s**（`gaussian-optional-dependency.txt`），无需改Gaussian或旧测试。旧两文件共46个不同用例最终均有通过证据，不重复计算已通过的2参数。
+- 旧 `test_project_mcp_router.py -k 'project_vasp_analyze or project_vasp_dos or project_vasp_assist or project_vasp_controlled_analyze or project_vasp_collect_execute' -q --tb=short`：**13 passed, 183 deselected in 0.82s**（`vasp-facade-regressions.txt`），覆盖原本地导入、DOS、普通读取、防覆盖、hash拒绝及受控归档兼容。
+- 四份触及Python的Ruff检查、格式检查、外部pycache编译通过；`uv run --no-project --isolated --python 3.12 --with PyYAML python tools/verify_repo_contracts.py` 通过（`repository-contracts.txt`）。独立审查发现并修复预览执行、旧链接阻塞显式新目录、锁内二次复验错误未清成功三处边界；定向回归全部通过。OSS-1086记录复用，无新依赖/legacy/科学默认/授权规则变化。裸目录首次收集、配置/身份丢失、通用来源发行、真实后台与科学/生产资格仍开放。
+
 ## TEST-1085 / TASK-0212 / 2026-11-03
 
 - 主线能力：原签名配置/身份及原始历史仍在时，已物化四文件可在旧执行授权到期、无关提交/传输/渲染依赖移除后只读解析。历史时间只取验签且匹配原提交的证据；不重建缺失配置、不认证通用收集发行者、不改变科学资格。

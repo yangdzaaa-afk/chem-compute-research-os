@@ -289,7 +289,10 @@ def read_task_authority(arguments: JsonDict) -> JsonDict | None:
     """Read the compact latest task state for restart-safe consumers."""
     from chem_compute_ops.sqlite_durable_state_store import SqliteDurableStateStore
 
-    record = SqliteDurableStateStore(database_path=_task_authority_database(arguments)).read(
+    database = _task_authority_database(arguments)
+    if not database.is_file():
+        return None
+    record = SqliteDurableStateStore(database_path=database, read_only=True).read(
         _task_authority_key(arguments)
     )
     if record is None:
@@ -403,6 +406,12 @@ def save_task_event(
     directory, _project = task_directory(arguments)
     directory.mkdir(parents=True, exist_ok=True)
     with project_file_lock(directory / "events"):
+        if result.get("_retained_vasp_collection_pin") is not None:
+            from vasp_retained_collection import assert_retained_vasp_collection_unchanged
+
+            assert_retained_vasp_collection_unchanged(
+                arguments, result["_retained_vasp_collection_pin"]
+            )
         if expected_record is not None:
             latest = latest_task(arguments) or {}
             if _calculation_id(latest) != _calculation_id(expected_record):
@@ -519,6 +528,18 @@ def _save_task_event_locked(arguments: JsonDict, *, action: str, result: JsonDic
                     ),
                 }
     record["calculation_id"] = _calculation_id(record)
+    from vasp_retained_collection import retain_vasp_collection
+
+    retained = retain_vasp_collection(
+        record,
+        previous,
+        action,
+        result,
+        project,
+        execution_mode=arguments.get("execution_mode"),
+    )
+    if retained is not None:
+        record["retained_vasp_collection"] = retained
     same_calculation = record["calculation_id"] == _calculation_id(previous)
     record["output_identity"] = safe_file_identity(
         result.get("output_identity")
@@ -677,8 +698,11 @@ def project_task_call(handler):
         # Only our exact committed event may supply the calculation binding.
         # Engine output or a later concurrent latest-task record is not that event.
         result.pop("calculation_id", None)
+        retained_pin = result.pop("_retained_vasp_collection_pin", None)
         if execute:
             outcome = dict(result)
+            if retained_pin is not None:
+                outcome["_retained_vasp_collection_pin"] = retained_pin
             if (
                 action == "analyze" or "intermediate_observation_status" in result
             ) and not result.get("output_identity"):
@@ -725,6 +749,16 @@ def project_task_call(handler):
             except (ValueError, OSError) as exc:
                 result["recording_error"] = str(exc)
                 result["retry_permitted"] = False
+                if retained_pin is not None:
+                    result.update(
+                        status="blocked",
+                        execution_allowed=False,
+                        output_identity={},
+                        output_origin=None,
+                        parser_contract=None,
+                        analysis_id=None,
+                    )
+                    result["blockers"] = [*(result.get("blockers") or []), str(exc)]
         if record:
             result["context_restored"] = True
         return finish(hydrated, result)

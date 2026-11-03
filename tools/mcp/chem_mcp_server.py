@@ -6594,6 +6594,25 @@ def chem_compute_project_collect(arguments: JsonDict) -> JsonDict:
                 expected_artifacts=names,
             )
         payload = _project_facade_result_payload(delegated)
+        retained_collection: JsonDict = {}
+        if (
+            engine == "vasp"
+            and arguments.get("execute") is True
+            and arguments.get("dry_run") is not True
+        ):
+            retained_collection, collection_blockers = _project_facade_collect_vasp_outputs(
+                delegated,
+                project_root=project_root,
+                local_dir=local_dir,
+                remote_workdir=remote_workdir,
+                expected_artifacts=names,
+            )
+            if collection_blockers:
+                delegated = {
+                    **delegated,
+                    "status": "blocked",
+                    "result": {**payload, "status": "blocked", "blockers": collection_blockers},
+                }
         return _project_facade_projection(
             action="collect",
             project_root=project_root,
@@ -6609,6 +6628,7 @@ def chem_compute_project_collect(arguments: JsonDict) -> JsonDict:
                     delegated.get("side_effects_executed") or payload.get("status") == "collected"
                 ),
                 "details": {"collection": payload},
+                **({"vasp_collection": retained_collection} if retained_collection else {}),
             },
         )
     lease_block = _project_facade_remote_lease_block(
@@ -6977,6 +6997,7 @@ def _project_facade_vasp_analyze(
 ) -> JsonDict:
     """Inspect local or collected VASP outputs without scientific promotion."""
 
+    execute_requested = execute_requested and arguments.get("dry_run") is not True
     normalized_arguments, argument_error = _project_facade_compose_arguments(
         arguments,
         project_root=project_root,
@@ -7025,6 +7046,53 @@ def _project_facade_vasp_analyze(
         )
 
     normalized_backend = str(backend or "local").strip().lower()
+    if (
+        execute_requested
+        and read_only_remote_collection
+        and normalized_backend in {"remote", "vasp", "vasp-slurm", "vasp_slurm"}
+        and not arguments.get("vasp_output_dir")
+    ):
+        from vasp_retained_collection import (
+            assert_retained_vasp_collection_unchanged,
+            load_retained_vasp_collection,
+        )
+
+        try:
+            retained = load_retained_vasp_collection(arguments)
+            if retained is not None:
+                output_dir, collection, binding = retained
+                parsed = _project_facade_vasp_parse_local_outputs(
+                    arguments,
+                    project_root=project_root,
+                    task_id=task_id,
+                    workdir=workdir,
+                    output_dir=output_dir,
+                    backend=backend,
+                    execute_requested=execute_requested,
+                    collection=collection,
+                )
+                assert_retained_vasp_collection_unchanged(arguments, binding)
+                parsed.update(
+                    _retained_vasp_collection_pin=binding,
+                    execution_performed=False,
+                    side_effects_executed=False,
+                    mutating_side_effects_executed=False,
+                    collect_executed=False,
+                )
+                return parsed
+        except (ValueError, OSError) as exc:
+            return _project_facade_projection(
+                action="analyze",
+                project_root=project_root,
+                task_id=task_id,
+                engine="vasp",
+                workdir=workdir,
+                backend=backend,
+                delegated={"status": "blocked", "blockers": [str(exc)]},
+                execution_allowed=False,
+                execute_requested=execute_requested,
+                extra={"output_identity": {}, "output_origin": None},
+            )
     if normalized_backend == "local":
         output_dir_value = optional_string(arguments.get("vasp_output_dir")) or str(workdir)
         output_dir = Path(output_dir_value).resolve(strict=False)
@@ -7365,6 +7433,10 @@ def _project_facade_vasp_parse_local_outputs(
                         "data": geometry.read_text(encoding="utf-8"),
                     }
                 ]
+        if collection is not None:
+            # Keep a verified collection even when the parser reports a blocker;
+            # a later analysis may use another supported analysis kind.
+            result["vasp_collection"] = collection
         if not _project_facade_delegated_blocked(result):
             history = (
                 result.get("analysis_result", {})
