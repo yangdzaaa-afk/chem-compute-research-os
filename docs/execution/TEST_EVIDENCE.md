@@ -1,5 +1,13 @@
 # Test Evidence
 
+## TEST-1092 / TASK-0212 / 2026-11-03
+
+- 能力：底层及项目收集工具接受严格版本化来源回执结构；嵌套 `DomainRef` 禁止额外字段，项目 facade 在 generic、VASP 只读和 MD 专用收集分支之前统一拒绝回执。畸形回执在 transfer 委托前阻断，真实 Ed25519 签名的合法结构也因无当前受信 verifier 配置而阻断，绝不报告认证成功。
+- `tools/run_focused_tests.py --python .venv/bin/python --no-install packages/chem_compute_core/tests/test_project_mcp_router.py packages/chem_compute_core/tests/test_collection_source_attestation.py packages/chem_compute_ops/tests/test_collection_source_attestation_verifier.py packages/chem_compute_core/tests/test_project_intermediate_observation.py -q --tb=short`：**240 passed**。
+- 新增入口专项：`test_project_mcp_router.py -k 'collection_attestation_schema or malformed_source_attestation or trusted_verifier or blocks_source_attestation_before_specialized or deeply_nested_source_attestation or conflicting_nested_source_attestations'`：**7 passed**，覆盖根 `$defs`/嵌套额外字段、畸形输入、真实签名样例、VASP/MD 专用路径旁路拒绝、字典/列表深层嵌套及冲突回执。
+- 触及 Python 文件 Ruff check/format、py_compile、`tools/verify_repo_contracts.py` 与 `git diff --check` 通过。仅当前源码及临时本地签名夹具；无 SSH、SLURM、远端写入、真实计算、共享 authority 或安装同步。
+- 边界：输入契约及拒绝路径已接通；没有 deployed issuer、生产信任 profile 或 generic collection 的 digest/readback 认证。所有提供的 generic attestation 当前都 fail-closed，不能据此声称通用远端收集已认证。
+
 ## TEST-1089 / TASK-0212 / 2026-11-03
 
 - 能力：在收集入口支持显式要求认证来源；成功的原签名 VASP 来源通过，预览不谎报发行，普通通用远端和本地导入 fail-closed。普通未要求认证的收集保持原行为。

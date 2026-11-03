@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import base64
+import copy
 import hashlib
 import importlib.util
 import json
 import os
 import sys
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -18,6 +21,8 @@ from _mcp_test_helpers import (
     write_completed_vasp_task,
 )
 from chem_compute_core.contracts import scientific_decision_content_sha256
+
+import chem_compute_core as core
 
 _CHEM_MCP_SERVER = None
 
@@ -6374,16 +6379,294 @@ def test_compute_router_project_lifecycle_schema_marks_mutating_facades() -> Non
 
 def test_compute_router_real_run_collect_schema_describes_explicit_execution() -> None:
     mcp_server = load_chem_mcp_server()
-    spec = next(
-        tool
-        for tool in mcp_server.build_tools("compute").values()
-        if tool.name == "chem_compute_real_run_collect"
-    )
+    specs = mcp_server.build_tools("compute")
+    spec = next(tool for tool in specs.values() if tool.name == "chem_compute_real_run_collect")
 
     assert spec.annotations is not None
     assert spec.annotations["readOnlyHint"] is False
     assert spec.annotations["openWorldHint"] is True
     assert "execute=true" in spec.description
+
+
+def test_compute_router_collection_attestation_schema_is_strict_and_resolved() -> None:
+    from jsonschema import Draft202012Validator
+
+    mcp_server = load_chem_mcp_server()
+    specs = mcp_server.build_tools("compute")
+    real_collect = next(
+        tool for tool in specs.values() if tool.name == "chem_compute_real_run_collect"
+    )
+    project_collect = next(
+        tool for tool in specs.values() if tool.name == "chem_compute_project_collect"
+    )
+    schema = real_collect.input_schema
+    Draft202012Validator.check_schema(schema)
+    attestation = schema["properties"]["source_attestation"]
+    assert attestation["additionalProperties"] is False
+    assert "RemoteCollectionSourceAttestationV1" in attestation["title"]
+    assert schema["$defs"]["DomainRef"]["additionalProperties"] is False
+    Draft202012Validator.check_schema(project_collect.input_schema)
+    assert "source_attestation" in project_collect.input_schema["properties"]
+    Draft202012Validator(project_collect.input_schema).validate(
+        {
+            "task_id": "attested-task",
+            "source_attestation": _signed_collection_source_attestation_fixture(),
+        }
+    )
+
+
+def _signed_collection_source_attestation_fixture() -> dict[str, object]:
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    def ref(ref_id: str, ref_type: str) -> core.DomainRef:
+        return core.DomainRef(ref_id=ref_id, ref_type=ref_type)
+
+    binding = core.RemoteCollectionSourceBindingV1(
+        project_ref=ref("project.fixture", "project"),
+        task_ref=ref("task.fixture", "task"),
+        run_ref=ref("run.fixture", "run"),
+        execution_attempt_ref=ref("run.fixture", "execution_attempt"),
+        calculation_ref=ref("calculation.fixture", "calculation"),
+        runner_profile_ref="runner.fixture",
+        runner_identity="runner-host.fixture",
+        target="fixture-cluster",
+        resolved_remote_workdir="/scratch/project/run",
+        collection_request_ref=ref("request.fixture", "collection_request"),
+        collection_package_ref=ref("package.fixture", "collection_package"),
+        collection_result_sha256="a" * 64,
+        manifest_sha256="b" * 64,
+        artifacts=(
+            core.RemoteCollectionArtifactV1(
+                artifact_id="artifact.outcar",
+                name="OUTCAR",
+                role="raw_output",
+                byte_size=1,
+                sha256="c" * 64,
+            ),
+        ),
+    )
+    claims = core.RemoteCollectionSourceAttestationClaimsV1(
+        binding=binding,
+        issuer_authority_ref=ref("authority.fixture", "collection_source_authority"),
+        issuer_key_id="ed25519." + "d" * 64,
+        issued_at=datetime.now(UTC) - timedelta(seconds=1),
+        expires_at=datetime.now(UTC) + timedelta(minutes=1),
+    )
+    private_key = Ed25519PrivateKey.generate()
+    public_key = private_key.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+    key_id = "ed25519." + hashlib.sha256(public_key).hexdigest()
+    claims = claims.model_copy(update={"issuer_key_id": key_id})
+    signature = private_key.sign(core.remote_collection_attestation_payload_bytes(claims))
+    return core.RemoteCollectionSourceAttestationV1.issue(
+        claims=claims,
+        signature_b64=base64.b64encode(signature).decode("ascii"),
+    ).model_dump(mode="json")
+
+
+def test_compute_router_real_run_collect_rejects_malformed_source_attestation(
+    monkeypatch, tmp_path: Path
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    monkeypatch.setattr(
+        mcp_server,
+        "lifecycle_delegate_tool",
+        lambda **kwargs: pytest.fail("malformed source attestation must stop before transfer"),
+    )
+
+    result = mcp_server.chem_compute_real_run_collect(
+        {
+            "engine": "vasp",
+            "remote_workdir": "/scratch/project/outputs",
+            "local_dir": str(tmp_path / "collected"),
+            "source_attestation": {"unexpected": True},
+            "execute": True,
+        }
+    )
+
+    assert result == {
+        "status": "BLOCK",
+        "blockers": ["source_attestation_invalid"],
+        "source_issuance_authenticated": False,
+    }
+
+
+def test_compute_router_real_run_collect_blocks_valid_attestation_without_trusted_verifier(
+    monkeypatch, tmp_path: Path
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    attestation = _signed_collection_source_attestation_fixture()
+    specs = mcp_server.build_tools("compute")
+    collect_schema = next(
+        tool.input_schema for tool in specs.values() if tool.name == "chem_compute_real_run_collect"
+    )
+    from jsonschema import Draft202012Validator, ValidationError
+
+    Draft202012Validator(collect_schema).validate(
+        {
+            "engine": "vasp",
+            "remote_workdir": "/scratch/project/outputs",
+            "local_dir": str(tmp_path / "schema-collected"),
+            "source_attestation": attestation,
+        }
+    )
+    tampered = copy.deepcopy(attestation)
+    tampered["claims"]["issuer_authority_ref"]["unexpected"] = "ignored by DomainRef model"
+    with pytest.raises(ValidationError):
+        Draft202012Validator(collect_schema).validate(
+            {
+                "engine": "vasp",
+                "remote_workdir": "/scratch/project/outputs",
+                "local_dir": str(tmp_path / "schema-collected"),
+                "source_attestation": tampered,
+            }
+        )
+    monkeypatch.setattr(
+        mcp_server,
+        "lifecycle_delegate_tool",
+        lambda **kwargs: pytest.fail("authenticated generic collection must stop before transfer"),
+    )
+
+    result = mcp_server.chem_compute_real_run_collect(
+        {
+            "engine": "vasp",
+            "remote_workdir": "/scratch/project/outputs",
+            "local_dir": str(tmp_path / "collected"),
+            "source_attestation": attestation,
+            "require_authenticated_source": True,
+            "execute": True,
+        }
+    )
+
+    assert result["status"] == "BLOCK"
+    assert result["blockers"] == ["source_attestation_verifier_unavailable"]
+    assert result["source_issuance_authenticated"] is False
+
+
+@pytest.mark.parametrize(("engine", "nested"), [("vasp", False), ("md", True)])
+def test_project_collect_blocks_source_attestation_before_specialized_collection_paths(
+    monkeypatch, tmp_path: Path, engine: str, nested: bool
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    attestation = _signed_collection_source_attestation_fixture()
+    monkeypatch.setattr(
+        mcp_server,
+        "chem_compute_real_run_collect",
+        lambda arguments: pytest.fail("attestation must block before the lower collect facade"),
+    )
+    monkeypatch.setattr(
+        mcp_server,
+        "_project_facade_collect_vasp_read_only_outputs",
+        lambda **kwargs: pytest.fail("attestation must block before VASP read-only collection"),
+    )
+    monkeypatch.setattr(
+        mcp_server,
+        "_project_facade_engine_call",
+        lambda **kwargs: pytest.fail("attestation must block before MD collection"),
+    )
+    arguments: dict[str, object] = {
+        "project_root": str(project_root),
+        "task_id": "attested-collect",
+        "engine": engine,
+        "backend": "remote",
+        "target": "yzw-cluster",
+        "remote_workdir": "/scratch/project/outputs",
+        "local_dir": str(project_root / "collected"),
+        "artifact_names": ["OUTCAR"],
+        "execute": True,
+    }
+    if nested:
+        arguments["collect_arguments"] = {"source_attestation": attestation}
+    else:
+        arguments["source_attestation"] = attestation
+
+    result = mcp_server.chem_compute_project_collect(arguments)
+
+    assert result["status"] == "blocked"
+    assert "source_attestation_verifier_unavailable" in result["blockers"]
+
+
+def test_project_collect_blocks_deeply_nested_source_attestation_before_collection(
+    monkeypatch, tmp_path: Path
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    attestation = _signed_collection_source_attestation_fixture()
+    monkeypatch.setattr(
+        mcp_server,
+        "chem_compute_real_run_collect",
+        lambda arguments: pytest.fail(
+            "deep source attestation must block before generic collection"
+        ),
+    )
+    monkeypatch.setattr(
+        mcp_server,
+        "_project_facade_collect_vasp_read_only_outputs",
+        lambda **kwargs: pytest.fail("deep source attestation must block before VASP collection"),
+    )
+    nested_arguments: object = {"source_attestation": attestation}
+    nested_arguments = {"collect_arguments": [nested_arguments]}
+    for _ in range(2):
+        nested_arguments = {"collect_arguments": nested_arguments}
+
+    result = mcp_server.chem_compute_project_collect(
+        {
+            "project_root": str(project_root),
+            "task_id": "attested-collect",
+            "engine": "vasp",
+            "backend": "remote",
+            "target": "yzw-cluster",
+            "remote_workdir": "/scratch/project/outputs",
+            "local_dir": str(project_root / "collected"),
+            "artifact_names": ["OUTCAR"],
+            "collect_arguments": nested_arguments,
+            "execute": True,
+        }
+    )
+
+    assert result["status"] == "blocked"
+    assert "source_attestation_verifier_unavailable" in result["blockers"]
+
+
+def test_project_collect_rejects_conflicting_nested_source_attestations(
+    monkeypatch, tmp_path: Path
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    attestation = _signed_collection_source_attestation_fixture()
+    monkeypatch.setattr(
+        mcp_server,
+        "chem_compute_real_run_collect",
+        lambda arguments: pytest.fail(
+            "conflicting source attestations must block before collection"
+        ),
+    )
+
+    result = mcp_server.chem_compute_project_collect(
+        {
+            "project_root": str(project_root),
+            "task_id": "attested-collect",
+            "engine": "vasp",
+            "backend": "remote",
+            "target": "yzw-cluster",
+            "remote_workdir": "/scratch/project/outputs",
+            "local_dir": str(project_root / "collected"),
+            "artifact_names": ["OUTCAR"],
+            "source_attestation": attestation,
+            "collect_arguments": {"metadata": {"source_attestation": {"conflicting": True}}},
+            "execute": True,
+        }
+    )
+
+    assert result["status"] == "blocked"
+    assert "source_attestation_conflict" in result["blockers"]
 
 
 def test_compute_router_project_ml_submit_derives_internal_ticket_from_project_lease(

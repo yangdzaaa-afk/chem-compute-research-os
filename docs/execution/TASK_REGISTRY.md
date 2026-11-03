@@ -1568,7 +1568,7 @@ TASK-0212 续进（TEST-1089，2026-11-03）：收集入口可显式要求认证
 
 TASK-0212 续进（TEST-1090，2026-11-03）：项目级收集和 VASP 项目分析 facade 传播认证来源要求；generic remote/local 路径在 lease、ticket、transfer 或 parser 委托前 fail-closed，并明确返回非认证来源，未要求认证时保持兼容。验证见 readiness/TASK-0212.md、OSS-1090、TEST-1090；当前源码和隔离测试，无远端/真实计算/安装同步或晋升。generic issuer、签名 source attestation、共享权威、真实科学后端资格及生产验收仍开放，任务保持 `in_progress`。
 
-TASK-0212 续进（TEST-1091，2026-11-03）：新增独立 generic collection source attestation 合同与 Ed25519 verifier，并关闭 project status 运行中间输出观察对认证要求的绕过；scheduler 状态仍可读，远端 probe/parser 委托被阻断。验证见 readiness/TASK-0212.md、OSS-1091、TEST-1091；当前源码和隔离测试，无远端/真实计算/安装同步或晋升。generic issuer 接入、共享权威、真实科学后端资格及生产验收仍开放，任务保持 `in_progress`。
+TASK-0212 续进（TEST-1092，2026-11-03）：低层与项目收集 schema 接入严格版本化 generic source attestation，嵌套身份引用拒绝额外字段，project facade 在 generic、VASP 只读和 MD 分支前 fail-closed；真实 Ed25519 签名回执在没有配置受信 verifier 时仍于收集前阻断。相关回归 240 passed、入口专项 7 passed、Ruff/format/compile、仓库契约和 diff check 通过。深层字典/列表嵌套及冲突回执均在收集前拒绝。验证见 readiness/TASK-0212.md、OSS-1092、TEST-1092；无远端/真实计算/安装同步或晋升。部署 issuer、共享权威、收集后 digest/readback 认证、真实科学后端资格与生产验收仍开放，任务保持 `in_progress`。
 
 TASK-0212 续进（TEST-1085，2026-11-03）：原签名配置和身份仍保留时，已完成的四文件物化解析按原签名证据时间验证历史配置及原运行配置，解除旧执行授权到期和无关提交/传输/渲染依赖对只读解析的阻止。仅物化解析使用禁传输运行器，完整原链/最新记录/当前项目范围与文件身份仍复核；其他操作保留当前授权和环境要求。读取包见 readiness/TASK-0212.md、INTERFACE_REGISTRY、OSS-1085；源码与隔离本地验证，无远端/真实引擎/共享写入/安装同步或晋升。配置丢失、跨机身份、通用来源发行、共享权威与科学后端验收仍开放，任务保持 `in_progress`。
 

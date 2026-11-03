@@ -31,6 +31,7 @@ from canonical_parsing import (
     collect_canonical_sources,
     parse_canonical_result,
 )
+from chem_compute_core.collection_source_attestation import RemoteCollectionSourceAttestationV1
 from chem_compute_core.contracts import CanonicalExecutionChain, DomainRef, RunnerSubmitResult
 from chem_compute_core.execution_lifecycle import (
     CollectedArtifactIdentity,
@@ -114,6 +115,7 @@ from gaussian_recovery_ledger import recovery_ledger_operation, remote_ledger_sc
 from mcp.server import InitializationOptions, NotificationOptions, Server
 from mcp.server.stdio import stdio_server
 from project_tasks import project_task_call, project_task_tools
+from pydantic import ValidationError
 from quantum_failure_diagnosis import quantum_failure_diagnosis
 from quantum_job_status import scheduler_observation
 from servers.authorization import (
@@ -2192,6 +2194,10 @@ def compute_router_tools() -> list[ToolSpec]:
 
     native_output_schema = SubmissionOutputsRequest.model_json_schema()
     native_output_definitions = native_output_schema.pop("$defs", {})
+    project_source_attestation_schema = remote_collection_source_attestation_schema()
+    project_source_attestation_definitions = project_source_attestation_schema.pop("$defs", {})
+    source_attestation_schema = remote_collection_source_attestation_schema()
+    source_attestation_definitions = source_attestation_schema.pop("$defs", {})
     return [
         ToolSpec(
             name="chem_compute_list_servers",
@@ -2542,42 +2548,46 @@ def compute_router_tools() -> list[ToolSpec]:
                 "By default this returns a dry-run preview; set execute=true to opt into "
                 "project-scoped collection."
             ),
-            input_schema=object_schema(
-                {
-                    "run_id": {"type": "string"},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
-                    "project_root": {"type": "string", "minLength": 1},
-                    "task_id": {"type": "string", "minLength": 1},
-                    "engine": {"type": "string", "minLength": 1},
-                    "workdir": {"type": "string"},
-                    "remote_workdir": {"type": "string"},
-                    "tpr_path": {"type": "string"},
-                    "deffnm": {"type": "string"},
-                    "job_name": {"type": "string"},
-                    "module": {"type": "string"},
-                    "executable": {"type": "string"},
-                    "local_dir": {"type": "string"},
-                    "backend": {"type": "string"},
-                    "target": {"type": "string"},
-                    "artifact_names": {"type": "array", "items": {"type": "string"}},
-                    "project_lease_path": {"type": "string"},
-                    "lease_id": {"type": "string"},
-                    "manifest_path": {"type": "string"},
-                    "logical_task_id": {"type": "string"},
-                    "parameters": {"type": "object"},
-                    "resources": {"type": "object"},
-                    "collect_arguments": {"type": "object"},
-                    "require_authenticated_source": {"type": "boolean"},
-                    "dry_run": {"type": "boolean"},
-                    "execute": {"type": "boolean"},
-                    "execution_mode": {
-                        "type": "string",
-                        "enum": [item.value for item in ExecutionMode],
-                        "default": ExecutionMode.ASSIST.value,
+            input_schema={
+                **object_schema(
+                    {
+                        "run_id": {"type": "string"},
+                        "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
+                        "project_root": {"type": "string", "minLength": 1},
+                        "task_id": {"type": "string", "minLength": 1},
+                        "engine": {"type": "string", "minLength": 1},
+                        "workdir": {"type": "string"},
+                        "remote_workdir": {"type": "string"},
+                        "tpr_path": {"type": "string"},
+                        "deffnm": {"type": "string"},
+                        "job_name": {"type": "string"},
+                        "module": {"type": "string"},
+                        "executable": {"type": "string"},
+                        "local_dir": {"type": "string"},
+                        "backend": {"type": "string"},
+                        "target": {"type": "string"},
+                        "artifact_names": {"type": "array", "items": {"type": "string"}},
+                        "project_lease_path": {"type": "string"},
+                        "lease_id": {"type": "string"},
+                        "manifest_path": {"type": "string"},
+                        "logical_task_id": {"type": "string"},
+                        "parameters": {"type": "object"},
+                        "resources": {"type": "object"},
+                        "collect_arguments": {"type": "object"},
+                        "require_authenticated_source": {"type": "boolean"},
+                        "source_attestation": project_source_attestation_schema,
+                        "dry_run": {"type": "boolean"},
+                        "execute": {"type": "boolean"},
+                        "execution_mode": {
+                            "type": "string",
+                            "enum": [item.value for item in ExecutionMode],
+                            "default": ExecutionMode.ASSIST.value,
+                        },
                     },
-                },
-                required=["task_id"],
-            ),
+                    required=["task_id"],
+                ),
+                "$defs": project_source_attestation_definitions,
+            },
             handler=chem_compute_project_collect,
             output_schema=project_facade_output_schema(),
             annotations={
@@ -2794,7 +2804,8 @@ def compute_router_tools() -> list[ToolSpec]:
                 "with submission_output for original signed service/native collection and "
                 "bounded byte reads; remote identity comes from original history. Set "
                 "require_authenticated_source=true to fail closed unless the signed source "
-                "path is selected."
+                "path is selected. A generic source_attestation is accepted only as a "
+                "strict envelope; collection remains blocked until a trusted verifier is configured."
             ),
             input_schema={
                 **object_schema(
@@ -2806,6 +2817,7 @@ def compute_router_tools() -> list[ToolSpec]:
                         },
                         "canonical_input": canonical_parser_schema(),
                         "submission_output": native_output_schema,
+                        "source_attestation": source_attestation_schema,
                         "target": {"type": "string"},
                         "backend": {"type": "string"},
                         "remote_workdir": {"type": "string"},
@@ -2819,7 +2831,7 @@ def compute_router_tools() -> list[ToolSpec]:
                     },
                     required=["engine"],
                 ),
-                "$defs": native_output_definitions,
+                "$defs": {**native_output_definitions, **source_attestation_definitions},
                 "allOf": [
                     {
                         "if": {
@@ -6413,6 +6425,65 @@ def chem_compute_project_collect(arguments: JsonDict) -> JsonDict:
             },
             execution_allowed=False,
             execute_requested=arguments.get("execute") is True,
+        )
+    source_attestations = [
+        value
+        for value in (
+            arguments.get("source_attestation"),
+            *_nested_collection_source_attestations(arguments.get("collect_arguments")),
+        )
+        if value is not None
+    ]
+    if source_attestations and any(
+        value != source_attestations[0] for value in source_attestations[1:]
+    ):
+        source_attestation_error = {
+            "status": "BLOCK",
+            "blockers": ["source_attestation_conflict"],
+            "source_issuance_authenticated": False,
+        }
+    else:
+        source_attestation = source_attestations[0] if source_attestations else None
+        _, source_attestation_error = _validate_remote_collection_source_attestation_argument(
+            source_attestation
+        )
+    if source_attestation_error is not None:
+        return _project_facade_projection(
+            action="collect",
+            project_root=project_root,
+            task_id=task_id,
+            engine=engine,
+            workdir=workdir,
+            backend=backend,
+            delegated=source_attestation_error,
+            execution_allowed=False,
+            execute_requested=arguments.get("execute") is True,
+        )
+    if source_attestation is not None:
+        collection_origin = "local_import" if backend == "local" else "generic_remote_transfer"
+        return _project_facade_projection(
+            action="collect",
+            project_root=project_root,
+            task_id=task_id,
+            engine=engine,
+            workdir=workdir,
+            backend=backend,
+            delegated={
+                "status": "blocked",
+                "blockers": ["source_attestation_verifier_unavailable"],
+                "collection_origin": collection_origin,
+                "source_issuance_authenticated": False,
+            },
+            execution_allowed=False,
+            execute_requested=arguments.get("execute") is True,
+            extra={
+                "details": {
+                    "collection": {
+                        "collection_origin": collection_origin,
+                        "source_issuance_authenticated": False,
+                    }
+                }
+            },
         )
     if require_authenticated_source:
         collection_origin = "local_import" if backend == "local" else "generic_remote_transfer"
@@ -10182,6 +10253,18 @@ def chem_compute_real_run_collect(arguments: JsonDict) -> JsonDict:
     require_authenticated_source = arguments.get("require_authenticated_source", False)
     if type(require_authenticated_source) is not bool:
         return {"status": "BLOCK", "blockers": ["authenticated_source_requirement_invalid"]}
+    _source_attestation, source_attestation_error = (
+        _validate_remote_collection_source_attestation_argument(arguments.get("source_attestation"))
+    )
+    if source_attestation_error is not None:
+        return source_attestation_error
+    if _source_attestation is not None:
+        return {
+            "status": "BLOCK",
+            "blockers": ["source_attestation_verifier_unavailable"],
+            "collection_origin": "generic_remote_transfer",
+            "source_issuance_authenticated": False,
+        }
     if arguments.get("collector") == "vasp_submission":
         from servers.vasp_submission_outputs import vasp_submission_outputs
 
@@ -12956,6 +13039,62 @@ def object_schema(properties: JsonDict, required: list[str] | None = None) -> Js
         "required": required or [],
         "additionalProperties": False,
     }
+
+
+def _validate_remote_collection_source_attestation_argument(
+    value: object,
+) -> tuple[RemoteCollectionSourceAttestationV1 | None, JsonDict | None]:
+    """Validate an optional envelope without granting source trust."""
+
+    if value is None:
+        return None, None
+    if not isinstance(value, dict):
+        return None, {
+            "status": "BLOCK",
+            "blockers": ["source_attestation_invalid"],
+            "source_issuance_authenticated": False,
+        }
+    try:
+        schema = remote_collection_source_attestation_schema()
+        jsonschema.Draft202012Validator(schema).validate(value)
+        checked = RemoteCollectionSourceAttestationV1.model_validate(value)
+    except (ValidationError, jsonschema.ValidationError):
+        return None, {
+            "status": "BLOCK",
+            "blockers": ["source_attestation_invalid"],
+            "source_issuance_authenticated": False,
+        }
+    return checked, None
+
+
+def _nested_collection_source_attestations(value: object) -> list[object]:
+    if isinstance(value, dict):
+        found: list[object] = []
+        for key, nested_value in value.items():
+            if key == "source_attestation":
+                found.append(nested_value)
+            else:
+                found.extend(_nested_collection_source_attestations(nested_value))
+        return found
+    if isinstance(value, list):
+        return [
+            item
+            for nested_value in value
+            for item in _nested_collection_source_attestations(nested_value)
+        ]
+    return []
+
+
+def remote_collection_source_attestation_schema() -> JsonDict:
+    """Return the attestation schema with every nested object closed."""
+
+    schema = RemoteCollectionSourceAttestationV1.model_json_schema()
+    schema["description"] = (
+        "Strict externally issued source proof. The current collection router has no trusted "
+        "issuer verifier configured and will fail closed when this value is supplied."
+    )
+    schema["$defs"]["DomainRef"]["additionalProperties"] = False
+    return schema
 
 
 def passthrough_object_schema(properties: JsonDict, required: list[str] | None = None) -> JsonDict:

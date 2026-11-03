@@ -1,5 +1,12 @@
 # OSS Reuse Ledger
 
+## OSS-1092 / TASK-0212 / 2026-11-03
+
+- 功能：把严格的 generic collection source-attestation 输入接到低层及 project collection schema，并在未部署可信 verifier 时继续拒绝。
+- 选择复用 Core 已有版本化 Pydantic 合同、JSON Schema validator 和 collection gate；项目 facade 在分流到 generic、VASP 只读或 MD 路径之前使用同一 envelope validator 并 fail-closed。将嵌套 `DomainRef` 设为 schema closed object，避免模型默认忽略额外身份字段。没有复制外部代码或增加依赖。
+- 没有把调用者签名或 collector manifest 当作信任根；Ops Ed25519 verifier 当前只通过独立夹具验证，未接入 production trust profile/issuer。无 legacy 复用、科学默认变化或运行依赖变化。
+- 验证及边界见 TEST-1092；部署的 runner issuer、共享 authority、收集后 digest/readback binding 及真实后端仍开放。
+
 ## OSS-1089 / TASK-0212 / 2026-11-03
 
 - 功能：在现有收集入口按调用者要求区分已校验的原签名 VASP 来源与普通通用传输/本地导入。

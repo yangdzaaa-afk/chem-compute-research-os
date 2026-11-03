@@ -1,5 +1,11 @@
 # PR Ledger
 
+## INIT-0572 / TASK-0212 / 2026-11-03
+
+| 变更 | 验证 | 复用与兼容 | 边界 |
+| --- | --- | --- | --- |
+| 底层与 project collection schema 接入严格版本化 source attestation；关闭嵌套 `DomainRef` 扩展字段；畸形和结构/签名有效但无受信 verifier 的回执均在收集前阻断，project facade 在 generic、VASP 只读和 MD 分支之前 fail-closed | TEST-1092：四文件相关回归 240 passed；7 项入口专项；Ruff/format/compile、仓库契约、diff check 通过 | 复用 Core 合同、JSON Schema 与 Pydantic 校验、现有低层认证门禁；普通无回执调用保持兼容，无新依赖/legacy/科学默认 | 无部署 issuer/trust profile；generic collection 仍全数 fail-closed，未认证其传输后 digest/manifest/artifact readback，无远端或真实计算 |
+
 ## INIT-0569 / TASK-0212 / 2026-11-03
 
 | 变更 | 验证 | 复用与兼容 | 边界 |
