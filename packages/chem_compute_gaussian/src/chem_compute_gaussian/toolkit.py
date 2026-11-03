@@ -310,8 +310,11 @@ def audit_charge_multiplicity(arguments: JsonDict) -> JsonDict:
 
 def _parse_gaussian_segment(text: str, *, source: str | None = None) -> JsonDict:
     lower = text.lower()
-    scf_matches = re.findall(rf"SCF Done:\s+E\([^)]+\)\s+=\s+({NUMBER_PATTERN})(?=\s|$)", text)
-    scf_values = [finite_number(value) for value in scf_matches]
+    scf_records = re.findall(r"^[ \t]*SCF Done:([^\r\n]*)", text, re.M)
+    scf_values = []
+    for record in scf_records:
+        energy = re.match(rf"\s+E\([^)]+\)\s+=\s*({NUMBER_PATTERN})(?=\s|$)", record)
+        scf_values.append(finite_number(energy[1]) if energy else None)
     freq_values = frequency_values(text)
     errors = classify_error_text(text)
     failure_context = gaussian_failure_context(text)
@@ -325,7 +328,7 @@ def _parse_gaussian_segment(text: str, *, source: str | None = None) -> JsonDict
         "normal_termination": normal_termination,
         "error_termination": error_termination,
         "last_scf_energy_hartree": scf_values[-1] if scf_values else None,
-        "scf_energy_count": len(scf_matches),
+        "scf_energy_count": len(scf_records),
         "frequency_count": len(freq_values),
         "frequencies_cm1": freq_values[-12:],
         "imaginary_frequency_count": sum(1 for value in freq_values if value < 0),
@@ -426,7 +429,7 @@ class GaussianLogScanner:
             parsed[key] |= part[key]
         for key in ("scf_energy_count", "frequency_count", "imaginary_frequency_count"):
             parsed[key] += part[key]
-        if part["last_scf_energy_hartree"] is not None:
+        if part["scf_energy_count"]:
             parsed["last_scf_energy_hartree"] = part["last_scf_energy_hartree"]
         frequencies = frequency_values(text) if self.all_frequencies else part["frequencies_cm1"]
         parsed["frequencies_cm1"] += frequencies
