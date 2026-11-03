@@ -49,7 +49,59 @@ def original_input_digest(record, name):
     return digest
 
 
-def resolve_science_directories(values, record, *, stage, required_inputs=("INCAR", "POSCAR")):
+def _read_stable_text(project, path):
+    path = _project_path(project, path)
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("scientific_input_missing_or_symlink:" + path.name)
+    before = path.stat()
+    text = path.read_text(encoding="utf-8")
+    after = path.stat()
+    if any(
+        getattr(before, field) != getattr(after, field)
+        for field in ("st_dev", "st_ino", "st_size", "st_mtime_ns", "st_ctime_ns")
+    ):
+        raise ValueError("scientific_source_changed_during_read")
+    return text
+
+
+def infer_vasp_stage(values, record, input_directory, *, binding=None):
+    """Derive the prior VASP stage from the trusted input INCAR.
+
+    ``task_family`` is a routing hint and is intentionally not used here.  A
+    retained collection or the original task workdir must still match the
+    recorded INCAR digest; an explicitly unbound local observation is parsed
+    from its own INCAR so it can be assessed without gaining continuation
+    authority.
+    """
+    project = Path(configured_authorization_context(values)["project_root"])
+    path = _project_path(project, Path(input_directory) / "INCAR")
+    digest = _hash(project, path)
+    original = (record or {}).get("context", {}).get("workdir")
+    trusted_original = False
+    if original:
+        trusted_original = path.parent == _project_path(project, original)
+    if binding is not None or trusted_original:
+        expected = original_input_digest(record, "INCAR")
+        if digest != expected:
+            raise ValueError("upstream_input_identity_changed:INCAR")
+    from chem_compute_vasp.daily_science import incar_values
+
+    values_by_key = incar_values(_read_stable_text(project, path))
+    try:
+        ibrion = int(float(values_by_key["IBRION"]))
+        nsw = int(float(values_by_key["NSW"]))
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError("scientific_stage_identity_required") from exc
+    if ibrion == -1 and nsw == 0:
+        return "static"
+    if ibrion in {5, 6} and nsw > 0:
+        return "frequency"
+    if nsw > 0 and ibrion not in {-1, 5, 6}:
+        return "relax"
+    raise ValueError("scientific_stage_identity_required")
+
+
+def resolve_science_directories(values, record, *, stage=None, required_inputs=("INCAR", "POSCAR")):
     project = Path(configured_authorization_context(values)["project_root"])
     explicit = values.get("source_dir")
     # An explicitly different local source retains the existing local assessment path.
@@ -72,7 +124,11 @@ def resolve_science_directories(values, record, *, stage, required_inputs=("INCA
     if binding["calculation_id"] != (record or {}).get("calculation_id"):
         raise ValueError("scientific_source_calculation_changed")
     names = {item["name"] for item in binding["artifacts"]}
-    required_outputs = {"OUTCAR", "CONTCAR"} if stage == "relax" else {"OUTCAR"}
+    if stage not in {None, "relax", "static", "frequency"}:
+        raise ValueError("scientific_stage_invalid")
+    required_outputs = (
+        ({"OUTCAR", "CONTCAR"} if stage == "relax" else {"OUTCAR"}) if stage is not None else set()
+    )
     if not required_outputs.issubset(names):
         raise ValueError("retained_scientific_outputs_incomplete")
     if set(required_inputs).issubset(names):

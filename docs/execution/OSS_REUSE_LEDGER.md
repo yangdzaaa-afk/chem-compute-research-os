@@ -1824,3 +1824,10 @@ TASK-0286: searched `pymatgen Vasprun complete_dos parse_dos efermi get_spd_dos 
 - 选择：复用当前 Pydantic projection、既有 status normalization/diagnostic notes、`merge_workbench_projection()` 和 `rebuild_project_projection_from_authority()`，新增窄范围派生 `result_state`；不引入 Temporal、Prefect、AiiDA、FireWorks、事件总线或第三方状态库。
 - 理由：任务只需统一只读展示语义，第二套 authority 或运行时工作流会扩大边界且不能提供科学资格/claim release。无代码复制、无 legacy 导入、无新依赖或许可证变化。
 - 验证：TEST-0938；result_state 不改变 queue authority、资格门、claim/release 或生产状态。
+
+## OSS-1088 / TASK-0212 / 2026-11-03
+
+- 检查范围：现有 Chem Compute task-event/input identity、retained VASP collection revalidation、`chem_compute_vasp.daily_science.incar_values`/stage assessor、exclusive writer；ASE 的现有 VASP geometry behavior 继续作为解析器行为参考。
+- 选择：复用仓库已有的哈希绑定、来源重验和 `INCAR` 解析，不引入第二套 workflow/stage model、AiiDA/jobflow、外部来源数据库或新的结构解析依赖。阶段只由受信 `INCAR` 的 `IBRION`/`NSW` 组合判定，历史 `task_family` 仅保留路由语义。
+- 理由：本切片需要的是 task/source identity gate，而非新的科学解析器；外部 workflow 或通用来源框架无法替代当前任务事件、收集清单和目录哈希绑定，也会扩大授权和持久化边界。无外部代码复制、无 legacy 导入、无新依赖。
+- 验证与风险：TEST-1088。认证通用远端收集来源发行、共享生产权威、真实 VASP 后端资格和生产晋升仍未覆盖。

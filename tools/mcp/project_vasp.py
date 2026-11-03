@@ -382,11 +382,21 @@ def project_vasp_tools(executor, *, facade=None):
 
     def assess_source(values, record, *, required_inputs=("INCAR", "POSCAR")):
         from chem_compute_vasp.daily_science import assess_directory
-        from vasp_science_source import resolve_science_directories, revalidate_science_source
+        from vasp_science_source import (
+            infer_vasp_stage,
+            resolve_science_directories,
+            revalidate_science_source,
+        )
 
         context = configured_authorization_context(values)
         project = Path(context["project_root"])
-        stage = values.get("stage", "relax")
+        directory, input_directory, binding = resolve_science_directories(
+            values, record, stage=None, required_inputs=required_inputs
+        )
+        stage = infer_vasp_stage(values, record, input_directory, binding=binding)
+        requested_stage = values.get("stage")
+        if requested_stage is not None and requested_stage != stage:
+            raise ValueError("scientific_stage_identity_conflict")
         directory, input_directory, binding = resolve_science_directories(
             values, record, stage=stage, required_inputs=required_inputs
         )
@@ -414,7 +424,8 @@ def project_vasp_tools(executor, *, facade=None):
         )
         result["source_dir"] = str(directory)
         result["input_dir"] = str(input_directory)
-        return result, directory, input_directory, binding
+        result["stage"] = stage
+        return result, directory, input_directory, binding, stage
 
     def advance(arguments):
         from chem_compute_core.file_output import write_new_bytes
@@ -424,13 +435,18 @@ def project_vasp_tools(executor, *, facade=None):
         values, record = hydrate_task(arguments)
         if not record:
             raise ValueError("task_record_missing")
-        previous_stage = values.get("stage", "relax")
+        assessment, source, input_directory, binding, previous_stage = assess_source(
+            values, record, required_inputs=("INCAR", "POSCAR", "KPOINTS")
+        )
         next_stage = {"relax": "static", "static": "frequency"}.get(previous_stage)
         if next_stage is None:
             raise ValueError("no_next_calculation_stage")
-        assessment, source, input_directory, binding = assess_source(
-            values, record, required_inputs=("INCAR", "POSCAR", "KPOINTS")
-        )
+        original_workdir = record.get("context", {}).get("workdir")
+        if binding is None and (
+            not original_workdir
+            or Path(input_directory).resolve() != Path(original_workdir).resolve()
+        ):
+            raise ValueError("scientific_source_binding_required_for_advance")
         if assessment["status"] != "accepted":
             return {
                 "status": "blocked",

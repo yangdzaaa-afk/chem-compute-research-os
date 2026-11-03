@@ -2989,3 +2989,10 @@ Clean source `7ed81276ab3215de30eca404494416ba7881ad8a` (`source_tree_dirty=fals
 - 覆盖：VASP 中途观察/终态、失败/取消/未收敛、Gaussian 终态、MD 分析、campaign queue engineering-only、旧 projection 缺字段兼容、authority rebuild/merge、离线 report manifest 和 claim-release 不自动升级边界。
 - 前端与静态：`node --test apps/research_workbench/tests/*.test.cjs` **35 passed**；触及 Python 文件 Ruff check/format、Python `compileall`、`node --check apps/research_workbench/app.js`、`tools/verify_repo_contracts.py`（`[OK] repository contracts verified`）和 `git diff --check` 全部通过。
 - 范围：仅当前源码、临时 project root 和 fixture payload；未读取/修改 `.chem-compute/`，未执行真实计算、SSH/SLURM、远端写入、MCP 安装/同步、科学资格、claim release 或生产晋升。
+
+## TEST-1088 / TASK-0212 (2026-11-03)
+
+- 聚焦命令：`/Volumes/SSD/System/Desktop/chem_compute_codex_workspace/.venv/bin/python tools/run_focused_tests.py packages/chem_compute_core/tests/test_project_vasp_science_source.py`；结果 **23 passed**。回归命令：同一 runner 执行 `packages/chem_compute_core/tests/test_daily_usability.py`；结果 **19 passed**。
+- 覆盖：受信 `INCAR` 推导优化/静态/频率阶段；优化输入伪报静态的 assess/advance 在目标目录创建前阻断；静态到频率仍通过；未绑定本地来源可 assess 但不能 advance；普通原始工作目录继续推进；收集结果、输入/输出哈希和阶段几何漂移保护保持通过。
+- 静态验证：`uvx ruff check`、`uvx ruff format --check`、Python `compileall`、`tools/verify_repo_contracts.py`（`[OK] repository contracts verified`）和 `git diff --check` 通过。测试使用当前源码、临时项目/证据根和 fake transfer；无 SSH、SLURM、调度、真实计算或 MCP 安装/同步。
+- 边界：未接入认证通用远端收集来源发行、共享生产权威、真实科学后端资格或生产晋升；ASE 的已有解析依赖在本机虚拟环境补齐后运行，测试警告仅为上游 NumPy/ASE deprecation warning。

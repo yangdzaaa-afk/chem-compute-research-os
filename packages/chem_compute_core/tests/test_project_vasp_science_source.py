@@ -162,6 +162,7 @@ def test_public_collected_source_reaches_actual_assessment_and_continuation(
     minimal = {"project_root": case.arguments["project_root"], "task_id": case.arguments["task_id"]}
     assessment = _public(case, "vasp_assess", minimal)
     assert assessment["status"] == "accepted", assessment
+    assert assessment["stage"] == "relax", assessment
     assert assessment["geometry"]["blockers"] == [], assessment
     assert "chem.compute.retained-vasp-collection.v1" not in json.dumps(assessment)
     continuation = minimal | {
@@ -188,6 +189,51 @@ def test_public_collected_source_reaches_actual_assessment_and_continuation(
         assert prepared["next_task"]["expected_remote_hashes"] == {
             "POTCAR": hashlib.sha256((case.original / "POTCAR").read_bytes()).hexdigest()
         }
+
+
+@pytest.mark.parametrize("science_source_case", [("assist", "outputs")], indirect=True)
+def test_assess_rejects_stage_label_conflicting_with_trusted_incar(
+    science_source_case, monkeypatch
+):
+    case = science_source_case
+    _collect(case, monkeypatch)
+    result = _public(
+        case,
+        "vasp_assess",
+        {
+            "project_root": case.arguments["project_root"],
+            "task_id": case.arguments["task_id"],
+            "stage": "static",
+        },
+    )
+    assert result["status"] == "blocked", result
+    assert "scientific_stage_identity_conflict" in json.dumps(result)
+
+
+@pytest.mark.parametrize("science_source_case", [("assist", "outputs")], indirect=True)
+def test_advance_rejects_conflicting_stage_before_creating_destination(
+    science_source_case, monkeypatch
+):
+    case = science_source_case
+    _collect(case, monkeypatch)
+    destination = Path(case.arguments["project_root"]) / "conflicting-stage-next"
+    result = _public(
+        case,
+        "advance",
+        {
+            "project_root": case.arguments["project_root"],
+            "task_id": case.arguments["task_id"],
+            "stage": "static",
+            "new_task_id": destination.name,
+            "new_remote_workdir": "/scratch/project/conflicting-stage-next",
+            "stage_incar_overrides": {"IBRION": -1, "NSW": 0, "ISTART": 0, "ICHARG": 2},
+            "execute": True,
+            "submit_next": False,
+        },
+    )
+    assert result["status"] == "blocked", result
+    assert "scientific_stage_identity_conflict" in json.dumps(result)
+    assert not destination.exists()
 
 
 @pytest.mark.parametrize(
@@ -416,3 +462,34 @@ def test_explicit_unbound_local_scientific_directory_remains_supported(science_s
         },
     )
     assert result["status"] == "accepted", result
+
+
+@pytest.mark.parametrize("science_source_case", [("assist", "outputs")], indirect=True)
+def test_explicit_unbound_local_scientific_directory_cannot_advance(
+    science_source_case, monkeypatch
+):
+    case = science_source_case
+    directory = case.original.with_name("explicit-local-result-for-advance")
+    directory.mkdir()
+    for name in ("INCAR", "POSCAR", "KPOINTS"):
+        (directory / name).write_bytes((case.original / name).read_bytes())
+    for name, content in case.payloads.items():
+        (directory / name).write_bytes(content)
+    destination = Path(case.arguments["project_root"]) / "unbound-next"
+    result = _public(
+        case,
+        "advance",
+        {
+            "project_root": case.arguments["project_root"],
+            "task_id": case.arguments["task_id"],
+            "source_dir": str(directory),
+            "new_task_id": destination.name,
+            "new_remote_workdir": "/scratch/project/unbound-next",
+            "stage_incar_overrides": {"IBRION": -1, "NSW": 0, "ISTART": 0, "ICHARG": 2},
+            "execute": True,
+            "submit_next": False,
+        },
+    )
+    assert result["status"] == "blocked", result
+    assert "scientific_source_binding_required_for_advance" in json.dumps(result)
+    assert not destination.exists()

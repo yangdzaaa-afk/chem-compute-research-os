@@ -5838,3 +5838,10 @@ TEST-0937：SQLite 两实例 claim 竞争、释放与匹配 dispatch、campaign 
 - 旧 projection JSON 读取时只对缺失字段做派生，显式旧值不被覆盖；authority rebuild、merge、离线报告 manifest 和前端状态栏保留同一状态。失败、取消、未收敛和过期身份优先于资格标签；投影不执行 claim/release，也不自动提升科学资格。
 - RED/GREEN 聚焦回归：workbench projection/report/result-note **56 passed**；收尾扩大到 runtime/currentness/task-scope/CLI 相关工作台回归后共 **77 passed**；前端 `node --test apps/research_workbench/tests/*.test.cjs` **35 passed**；Ruff check/format、compileall、`node --check`、`tools/verify_repo_contracts.py` 和 `git diff --check` 通过。
 - 选择：复用当前 Pydantic projection、状态规范化、固定诊断和 queue observer；不引入第二套可信度 authority、事件总线、数据库或外部工作流依赖。无计算、远端写入、MCP 安装/同步、科学资格、claim release 或生产晋升。
+
+## TASK-0212 / 2026-11-03 — VASP 阶段身份与推进来源门禁
+
+- 日常 VASP 科学检查现在从受信 `INCAR` 内容和哈希身份推导 `relax`、`static` 或 `frequency`，不再把调用者的 `stage` 或历史 `task_family` 当作事实；显式冲突会在科学检查和目标目录创建前 fail-closed。
+- 保留未绑定本地结果目录的只读 `assess` 观察；只有 retained collection 或与任务记录一致的原始本地工作目录可以进入 `advance`。替换来源会返回 `scientific_source_binding_required_for_advance`，不会创建下一阶段目录。普通优化仍按既有规则允许原子移动。
+- 复用现有 task event/input identity、retained collection revalidation、VASP daily assessor、stage renderer 和 exclusive writer；未引入依赖、科学默认、远端操作或能力晋升。认证通用远端收集仍是后续独立缺口。
+- 验证见 TEST-1088；TASK-0212 继续保持 in_progress。
