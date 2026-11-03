@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import posixpath
 import re
 import tempfile
@@ -532,6 +533,7 @@ def _gromacs_run_plan(arguments: JsonDict, *, run_id: str) -> tuple[JsonDict, li
     resolved_analysis_index = None
     rdf_parameters = None
     msd_parameters = None
+    energy_window = {}
     if operation == "analyze":
         if analysis_kind not in GROMACS_ANALYSIS_KINDS:
             blockers.append("gromacs_analysis_kind_required")
@@ -555,6 +557,24 @@ def _gromacs_run_plan(arguments: JsonDict, *, run_id: str) -> tuple[JsonDict, li
             blockers.append("gromacs_analysis_selection_invalid")
         if analysis_kind in {"msd", "rdf"} and not requested_tpr_path:
             blockers.append("gromacs_tpr_path_required")
+        if analysis_kind == "energy":
+            for field in ("analysis_start_ps", "analysis_end_ps"):
+                if field not in arguments:
+                    continue
+                value = arguments[field]
+                try:
+                    valid = type(value) in (int, float) and math.isfinite(value)
+                except OverflowError:
+                    valid = False
+                if not valid or value < 0 or (field == "analysis_end_ps" and value == 0):
+                    blockers.append("gromacs_energy_time_window_invalid")
+                else:
+                    energy_window[field] = value
+            if (
+                len(energy_window) == 2
+                and energy_window["analysis_end_ps"] <= energy_window["analysis_start_ps"]
+            ):
+                blockers.append("gromacs_energy_time_window_invalid")
         if analysis_kind == "msd":
             if not requested_tpr_path or Path(requested_tpr_path).suffix.lower() != ".tpr":
                 blockers.append("gromacs_msd_tpr_required")
@@ -607,6 +627,7 @@ def _gromacs_run_plan(arguments: JsonDict, *, run_id: str) -> tuple[JsonDict, li
         "analysis_output_name": analysis_output_name,
         "analysis_selection": analysis_selection,
         "analysis_index_path": resolved_analysis_index,
+        **energy_window,
         **({"rdf_parameters": rdf_parameters} if analysis_kind == "rdf" else {}),
         **({"msd_parameters": msd_parameters} if analysis_kind == "msd" else {}),
     }
@@ -1120,8 +1141,14 @@ def _gromacs_analyze(arguments: JsonDict, *, plan: JsonDict, run_id: str) -> Jso
         blockers = ["gromacs_msd_requires_stable_2025_or_newer"]
     status = "ok" if completed else "failed"
     analysis_kind = str(plan.get("analysis_kind") or "")
+    energy_window = (
+        {field: plan[field] for field in ("analysis_start_ps", "analysis_end_ps") if field in plan}
+        if analysis_kind == "energy"
+        else {}
+    )
     observations = {
         "analysis_kind": analysis_kind,
+        **energy_window,
         **({"gromacs_version": msd_version} if analysis_kind == "msd" else {}),
         "source_path": plan.get("analysis_source_path"),
         "output_path": posixpath.join(str(plan["remote_workdir"]), output_name),
@@ -1130,6 +1157,7 @@ def _gromacs_analyze(arguments: JsonDict, *, plan: JsonDict, run_id: str) -> Jso
         "parser_parameters": {
             "analysis_kind": analysis_kind,
             "selection": plan.get("analysis_selection"),
+            **energy_window,
             **(
                 {"runtime_prefix": plan["runtime_prefix"], "executable": plan["executable"]}
                 if plan.get("runtime_prefix")
@@ -1257,6 +1285,9 @@ def _gromacs_analysis_command(plan: JsonDict) -> str:
             f"printf '%s\\n' {selection} | {executable} energy"
             f' -f "$resolved_source" -o {quote_linux(output)} -xvg xmgrace'
         )
+        for flag, field in (("-b", "analysis_start_ps"), ("-e", "analysis_end_ps")):
+            if field in plan:
+                command += f" {flag} {plan[field]}"
     elif analysis_kind == "rdf":
         params = plan["rdf_parameters"]
         command = (
