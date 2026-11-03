@@ -18,6 +18,8 @@ AIMD_TEMPERATURE_PATTERN = re.compile(
     r"([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?)\s*(?:K\b)?",
     re.IGNORECASE,
 )
+_OUTCAR_TOTAL_ENERGY_RECORD = re.compile(r"free[ \t]+energy[ \t]+TOTEN[ \t]*=[ \t]*(\S*)")
+_OUTCAR_ENERGY_NUMBER = re.compile(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?")
 
 
 class ElectronicCycleTracker:
@@ -88,9 +90,14 @@ def stream_outcar_summary(
         if summary["version_line"] is None:
             summary["version_line"] = first_matching_line(text, "vasp.")
         for line in text.splitlines():
-            energy = re.search(r"free\s+energy\s+TOTEN\s*=\s*([+\-\d.Ee]+)", line)
-            if energy:
-                summary["total_energy_ev"] = float(energy[1])
+            for energy in _OUTCAR_TOTAL_ENERGY_RECORD.finditer(line):
+                # The last record is authoritative even if it is empty or
+                # malformed: never retain an older energy or a numeric prefix.
+                summary["total_energy_ev"] = None
+                if _OUTCAR_ENERGY_NUMBER.fullmatch(energy[1]):
+                    value = float(energy[1])
+                    if math.isfinite(value):
+                        summary["total_energy_ev"] = value
             temperature = AIMD_TEMPERATURE_PATTERN.search(line)
             if temperature:
                 try:
