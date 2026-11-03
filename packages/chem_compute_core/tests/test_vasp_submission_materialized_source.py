@@ -125,7 +125,9 @@ def local_source_case(parse_case, monkeypatch):
         zip(parser_cases.FILES, saved.artifact_bundle.artifacts, strict=True)
     )
     case.local_module = import_module("servers.vasp_submission_materialized_source")
-    monkeypatch.setattr(case.local_module, "build_vasp_submission_output_source", lambda _: source)
+    monkeypatch.setattr(
+        case.local_module, "build_vasp_materialized_output_source", lambda _: source
+    )
     return case
 
 
@@ -205,7 +207,7 @@ def test_helper_refuses_unpinned_or_changed_latest_before_return(
     elif fault == "source":
         monkeypatch.setattr(
             case.local_module,
-            "build_vasp_submission_output_source",
+            "build_vasp_materialized_output_source",
             lambda _: SimpleNamespace(source_sha256="b" * 64),
         )
     elif fault == "budget":

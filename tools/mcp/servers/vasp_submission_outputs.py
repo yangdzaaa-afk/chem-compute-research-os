@@ -32,7 +32,10 @@ from chem_compute_vasp.parse import (
 from chem_compute_vasp.submission_service import VaspSubmissionLocatorRequest
 from chem_mcp_shared import ToolSpec
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from vasp_submission_factory import build_vasp_submission_output_source
+from vasp_submission_factory import (
+    build_vasp_materialized_output_source,
+    build_vasp_submission_output_source,
+)
 
 from chem_compute_vasp import parse_ase_vasp_semantic
 
@@ -149,7 +152,10 @@ def tools():
                 "write tickets or persistent writes. Local parsing rechecks latest archives, "
                 "materializations, common directory and unchanged file identities before/after "
                 "parsing; it retains an external private temporary snapshot only during parsing. "
-                "Current signed runtime and profile must still be valid. No durable archive, "
+                "Remote operations require current runtime and profile validity. Local parsing "
+                "requires retained signed configuration and identity, validating their original "
+                "profile at the signed submission-evidence time without execution dependencies. "
+                "No durable archive, "
                 "materialization, scientific qualification or promotion."
             ),
             input_schema=SubmissionOutputsRequest.model_json_schema(),
@@ -202,7 +208,11 @@ def _collection(source, request):
 
 
 def _revalidate(source, request, collection, saved):
-    current = build_vasp_submission_output_source(request.submission)
+    current = (
+        build_vasp_materialized_output_source(request.submission)
+        if request.parse_source == "materialized"
+        else build_vasp_submission_output_source(request.submission)
+    )
     if current.source_sha256 != source.source_sha256:
         raise ValueError("original submission source changed during output operation")
     if current.runner.read_artifact_collection(collection) != saved:
@@ -441,8 +451,12 @@ def vasp_submission_outputs(arguments):
             raise ValueError("local original submission parsing requires daily execution mode")
         if not request.execute or request.dry_run:
             return {**base, "status": "planned", "remote_read_attempted": False}
-        source = build_vasp_submission_output_source(
-            request.submission, writable=request.operation == "collect"
+        source = (
+            build_vasp_materialized_output_source(request.submission)
+            if request.parse_source == "materialized"
+            else build_vasp_submission_output_source(
+                request.submission, writable=request.operation == "collect"
+            )
         )
         collection = _collection(source, request)
         runner = source.runner

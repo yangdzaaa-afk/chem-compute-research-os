@@ -58,11 +58,10 @@ def test_materialized_parse_preview_does_not_open_source(
     local_schema_case, monkeypatch, mode, preview
 ):
     case = local_schema_case
-    monkeypatch.setattr(
-        case.outputs,
-        "build_vasp_submission_output_source",
-        lambda *a, **kw: pytest.fail("preview opened original source"),
-    )
+    for name in ("build_vasp_submission_output_source", "build_vasp_materialized_output_source"):
+        monkeypatch.setattr(
+            case.outputs, name, lambda *a, **kw: pytest.fail("preview opened original source")
+        )
     payload = case.payload | {"execute": False}
     if preview == "dry_run":
         payload.update(execute=True, dry_run=True)
@@ -76,11 +75,12 @@ def test_materialized_parse_preview_does_not_open_source(
 @pytest.mark.parametrize("execute", [False, True])
 def test_controlled_local_parse_is_refused_before_source(local_schema_case, monkeypatch, execute):
     case = local_schema_case
-    monkeypatch.setattr(
-        case.outputs,
-        "build_vasp_submission_output_source",
-        lambda *a, **kw: pytest.fail("controlled local parse opened original source"),
-    )
+    for name in ("build_vasp_submission_output_source", "build_vasp_materialized_output_source"):
+        monkeypatch.setattr(
+            case.outputs,
+            name,
+            lambda *a, **kw: pytest.fail("controlled local parse opened original source"),
+        )
     with execution_mode_scope("controlled"):
         result = case.outputs.vasp_submission_outputs(case.payload | {"execute": execute})
     _blocked(result)
@@ -135,11 +135,12 @@ def test_local_parse_rejects_caller_state_and_incomplete_pins_before_source(
         payload["materializations"]["OUTCAR"][fault.removeprefix("pin_")] = "/caller/state"
     else:
         payload[fault.removeprefix("caller_")] = "/caller/state"
-    monkeypatch.setattr(
-        case.outputs,
-        "build_vasp_submission_output_source",
-        lambda *a, **kw: pytest.fail("invalid local parse request opened original source"),
-    )
+    for name in ("build_vasp_submission_output_source", "build_vasp_materialized_output_source"):
+        monkeypatch.setattr(
+            case.outputs,
+            name,
+            lambda *a, **kw: pytest.fail("invalid local parse request opened original source"),
+        )
     _blocked(case.outputs.vasp_submission_outputs(payload))
 
 
@@ -311,8 +312,13 @@ def local_parse_case(parse_case, monkeypatch, local_materialization_hook):
     case.local_source = import_module("servers.vasp_submission_materialized_source")
     monkeypatch.setattr(
         case.local_source,
-        "build_vasp_submission_output_source",
-        case.outputs.build_vasp_submission_output_source,
+        "build_vasp_materialized_output_source",
+        case.outputs.build_vasp_materialized_output_source,
+    )
+    monkeypatch.setattr(
+        import_module("servers.vasp_submission_outputs"),
+        "build_vasp_materialized_output_source",
+        case.outputs.build_vasp_materialized_output_source,
     )
     # Keep a dedicated test-owned writer solely for explicit latest-state drift
     # injection. Production construction and all production writes are forbidden.
@@ -329,6 +335,8 @@ def _forbid_persistent_and_remote(case, monkeypatch):
 
     for owner, name in (
         (case.executor, "run"),
+        (output_cases.factory, "_load_structure_review_runtime"),
+        (output_cases.factory, "_validate_installed_runtime"),
         (case.auth, "issue_project_operation_ticket"),
         (LocalArtifactStoreAdapter, "write"),
         (SqliteDurableStateStore, "compare_and_set"),
@@ -402,8 +410,10 @@ authority=SimpleNamespace(project_root=Path(data['project']),resolved=resolved,
 document=SimpleNamespace(settings=SimpleNamespace(transport_profile=profile),
     model_dump=lambda **kw:{'signed_config':'fixture'})
 factory._load_structure_review_runtime=lambda:(None,None)
+factory._load_structure_review_runtime_for_read=lambda:(None,None)
 factory.load_signed_runtime_config=lambda *a:document
 factory._validate_installed_runtime=lambda *a,**kw:None
+factory._validate_materialized_runtime=lambda *a,**kw:None
 factory._resolve_project_submission_authority=lambda *a,**kw:authority
 def select(**kw):
     assert kw['checked_request'].model_dump(mode='json')==data['request']
@@ -414,9 +424,12 @@ class ForbiddenExecutor:
         raise AssertionError('local parsing used remote transport')
 def forbidden(*a,**kw):
     raise AssertionError('local parsing attempted persistent write')
+factory._load_structure_review_runtime=forbidden
+factory._validate_installed_runtime=forbidden
 factory.OpenSshRemoteCommandExecutor=lambda *a:ForbiddenExecutor()
 outputs.build_vasp_submission_output_source=factory.build_vasp_submission_output_source
-local_source.build_vasp_submission_output_source=factory.build_vasp_submission_output_source
+outputs.build_vasp_materialized_output_source=factory.build_vasp_materialized_output_source
+local_source.build_vasp_materialized_output_source=factory.build_vasp_materialized_output_source
 authorization.issue_project_operation_ticket=forbidden
 LocalArtifactStoreAdapter.write=forbidden
 file_output.os.link=forbidden
@@ -426,8 +439,10 @@ def readonly(self,*a,**kw):
     return initialize(self,*a,**kw)
 SqliteDurableStateStore.__init__=readonly
 SqliteDurableStateStore.compare_and_set=forbidden
+import chem_mcp_server as server
 with execution_mode_scope('assist'):
-    result=outputs.vasp_submission_outputs(data['replay'])
+    result=server.chem_compute_real_run_parse({'engine':'vasp','parser':'vasp_submission',
+        'submission_output':data['replay'],'execute':True})
 print(json.dumps(result))
 """)
     run = subprocess.run(

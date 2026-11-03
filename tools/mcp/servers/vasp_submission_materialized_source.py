@@ -19,7 +19,7 @@ from chem_compute_ops.artifact_local_materialization import (
 from chem_compute_ops.durable_artifact_archive import DurableArtifactArchiver
 from chem_compute_ops.durable_artifact_materialization import DurableArtifactMaterializer
 from chem_compute_ops.sqlite_durable_state_store import SqliteDurableStateStore
-from vasp_submission_factory import build_vasp_submission_output_source
+from vasp_submission_factory import build_vasp_materialized_output_source
 
 from servers import authorization as auth
 from servers.local_artifact_authority import archive_destination
@@ -152,7 +152,7 @@ def load_materialized_parser_source(source, request, collection, saved, artifact
         )
 
     def check_source():
-        current = build_vasp_submission_output_source(request.submission)
+        current = build_vasp_materialized_output_source(request.submission)
         if (
             current.source_sha256 != source.source_sha256
             or current.project_root != project

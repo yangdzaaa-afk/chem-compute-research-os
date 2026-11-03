@@ -1459,6 +1459,7 @@ def _select_project_submission_runtime(
     settings: VaspSubmissionRuntimeSettings,
     authority: _ProjectSubmissionAuthority,
     review_identity: Ed25519SigningIdentity,
+    now: datetime | None = None,
 ) -> SubmissionInputManifest:
     resolved = authority.resolved
     staged_manifest = _staged_manifest(
@@ -1504,6 +1505,7 @@ def _select_project_submission_runtime(
         runtime_fingerprint_sha256=settings.runtime_fingerprint_sha256,
         source_commit=settings.source_commit,
         install_manifest_sha256=settings.install_manifest_sha256,
+        now=now,
     )
     return staged_manifest
 
@@ -1642,13 +1644,48 @@ def build_vasp_submission_output_source(
     recovery and byte reads use SQLite mode=ro, including their constructors.
     Current runtime/profile validity remains required; no authority is renewed.
     """
+    return _build_vasp_submission_output_source(request, writable=writable)
+
+
+def build_vasp_materialized_output_source(
+    request: VaspSubmissionLocatorRequest,
+) -> VaspSubmissionOutputSource:
+    """Recover retained signed history for local parsing, with transport disabled.
+
+    Original signed configuration and identity must still be available. This
+    reader cannot renew execution authority or reconstruct a lost configuration.
+    """
+    return _build_vasp_submission_output_source(request, materialized_only=True)
+
+
+@dataclass(frozen=True)
+class _NoOutputTransport:
+    transport_profile: SshSlurmTransportProfile
+
+    def run(self, *args: object, **kwargs: object) -> None:
+        raise VaspSubmissionBootstrapError("vasp_materialized_source_transport_forbidden")
+
+
+def _build_vasp_submission_output_source(
+    request: VaspSubmissionLocatorRequest,
+    *,
+    writable: bool = False,
+    materialized_only: bool = False,
+) -> VaspSubmissionOutputSource:
+    if materialized_only and writable:
+        raise VaspSubmissionBootstrapError("vasp_materialized_source_write_forbidden")
     request = VaspSubmissionLocatorRequest.model_validate_json(request.model_dump_json())
-    review_settings, identity = _load_structure_review_runtime()
+    review_settings, identity = (
+        _load_structure_review_runtime_for_read()
+        if materialized_only
+        else _load_structure_review_runtime()
+    )
     document = load_signed_runtime_config(
         Path(os.environ.get(CONFIG_PATH_ENV, str(DEFAULT_CONFIG_PATH))), identity
     )
     settings = document.settings
-    _validate_installed_runtime(settings, review_settings=review_settings)
+    if not materialized_only:
+        _validate_installed_runtime(settings, review_settings=review_settings)
     authority = _resolve_project_submission_authority(
         request, review_settings=review_settings, review_identity=identity
     )
@@ -1695,15 +1732,32 @@ def build_vasp_submission_output_source(
         )
     ):
         raise VaspSubmissionBootstrapError("vasp_submission_original_evidence_mismatch")
-    _select_project_submission_runtime(
+    historical_time = None
+    if materialized_only:
+        # Only the original verified signed evidence may supply this clock.
+        # Store read receipts and current project/evidence scope remain current.
+        historical_time = evidence.recorded_at
+        if _utc(historical_time) < _utc(evidence.gate.request.requested_at):
+            raise VaspSubmissionBootstrapError("vasp_materialized_source_time_before_submission")
+        _validate_materialized_runtime(
+            settings, review_settings=review_settings, recorded_at=historical_time
+        )
+    selection = dict(
         checked_request=submission.request,
         settings=settings,
         authority=authority,
         review_identity=identity,
     )
+    if materialized_only:
+        selection["now"] = historical_time
+    _select_project_submission_runtime(**selection)
     runner = SshSlurmRunner(
         transport_profile=settings.transport_profile,
-        executor=OpenSshRemoteCommandExecutor(settings.transport_profile),
+        executor=(
+            _NoOutputTransport(settings.transport_profile)
+            if materialized_only
+            else OpenSshRemoteCommandExecutor(settings.transport_profile)
+        ),
         state_store=readonly,
         state_namespace="vasp_submission",
     )
@@ -2194,6 +2248,15 @@ def _load_structure_review_runtime() -> tuple[
     structure_review_factory.StructureReviewRuntimeSettings,
     Ed25519SigningIdentity,
 ]:
+    settings, identity = _load_structure_review_runtime_for_read()
+    structure_review_factory.validate_installed_runtime(settings)
+    return settings, identity
+
+
+def _load_structure_review_runtime_for_read() -> tuple[
+    structure_review_factory.StructureReviewRuntimeSettings,
+    Ed25519SigningIdentity,
+]:
     config_path = Path(
         os.environ.get(
             structure_review_factory.CONFIG_PATH_ENV,
@@ -2216,8 +2279,44 @@ def _load_structure_review_runtime() -> tuple[
             "vasp_submission_configuration_identity_unavailable"
         ) from exc
     document = structure_review_factory.load_signed_runtime_config(config_path, identity)
-    structure_review_factory.validate_installed_runtime(document.settings)
     return document.settings, identity
+
+
+def _validate_materialized_runtime(
+    settings: VaspSubmissionRuntimeSettings,
+    *,
+    review_settings: structure_review_factory.StructureReviewRuntimeSettings,
+    recorded_at: datetime,
+) -> None:
+    """Validate retained signed configuration at the signed evidence time."""
+    original_time = _utc(recorded_at)
+    if original_time > datetime.now(UTC):
+        raise VaspSubmissionBootstrapError("vasp_materialized_source_time_in_future")
+    if any(
+        original_time < _utc(config.issued_at) or original_time > _utc(config.valid_until)
+        for config in (settings, review_settings)
+    ):
+        raise VaspSubmissionBootstrapError("vasp_materialized_source_config_time_mismatch")
+    ticket = review_settings.authorization_ticket
+    if original_time >= _utc(ticket.expires_at):
+        raise VaspSubmissionBootstrapError("vasp_materialized_source_review_time_mismatch")
+    config_path = settings.structure_review_runtime_config_path
+    configured_path = Path(
+        os.environ.get(
+            structure_review_factory.CONFIG_PATH_ENV,
+            str(structure_review_factory.DEFAULT_CONFIG_PATH),
+        )
+    )
+    assert_no_reparse_path(Path(config_path.anchor), config_path)
+    if config_path.resolve(strict=True) != configured_path.resolve(strict=True):
+        raise VaspSubmissionBootstrapError("vasp_submission_structure_runtime_mismatch")
+    if (
+        sha256(config_path.read_bytes()).hexdigest()
+        != settings.structure_review_runtime_config_sha256
+    ):
+        raise VaspSubmissionBootstrapError("vasp_submission_runtime_dependency_drift")
+    if settings.installation_root != review_settings.installation_root:
+        raise VaspSubmissionBootstrapError("vasp_submission_installation_root_mismatch")
 
 
 def _resolve_project_submission_authority(

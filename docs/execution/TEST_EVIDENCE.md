@@ -1,5 +1,16 @@
 # Test Evidence
 
+## TEST-1085 / TASK-0212 / 2026-11-03
+
+- 主线能力：原签名配置/身份及原始历史仍在时，已物化四文件可在旧执行授权到期、无关提交/传输/渲染依赖移除后只读解析。历史时间只取验签且匹配原提交的证据；不重建缺失配置、不认证通用收集发行者、不改变科学资格。
+- 所有pytest经隔离Python 3.12与 `python tools/run_focused_tests.py --no-install` 执行；完整最终解释器、选择器和PYTHONPATH见外部日志目录 `/private/tmp/chem-compute-task0212-mainline-validation-20261103/`。无远端、引擎、共享写入、安装同步或晋升。
+- `test_vasp_submission_offline_source.py -q --tb=short`：最终 **13 passed in 4.86s**（`offline-final-green.txt`）。真实Ed25519运行/审查配置、签名运行配置和原SQLite组合；模拟时间推进至全部原执行窗口之后，当前执行验证拒绝而历史读取成功。验证删除执行依赖、签名/内容/path/hash/root漂移、历史窗口/naive/future/审查票据到期与禁传输。原项目权威和证据存储仍为明确合成替身，未声称真实签名项目全链现场验收。
+- `test_vasp_submission_factory.py test_vasp_submission_local_parse.py -k 'not original_local_materializations_parse_replay_and_fail_closed_without_any_write' -q --tb=short`：**54 passed, 1 deselected in 3.68s**（`factory-schema-green.txt`）。含31项原工厂回归和23项本地解析schema/预览/受控模式拒绝。
+- `test_vasp_submission_offline_source.py test_vasp_submission_local_parse.py test_vasp_submission_materialized_source.py test_vasp_submission_outputs.py::test_original_submit_rebuild_collect_rebuild_read_bytes test_vasp_submission_outputs.py::test_original_read_rejects_changed_plan_or_current_authority test_vasp_submission_output_parse.py::test_original_four_file_bytes_reach_actual_directory_parser_without_writes -q --tb=short`：首轮 **55 passed, 1 error in 263.79s**（`final-green.txt`）；唯一错误是长链夹具仍替换已移除旧符号，未进入解析断言。修正后单跑长链发现公开路由模块另一个别名未同步（`local-chain-final-green.txt`），已修复并独立审查夹具，不改变生产逻辑。
+- 最终 `test_vasp_submission_local_parse.py::test_original_local_materializations_parse_replay_and_fail_closed_without_any_write -q --tb=long`：**1 passed in 202.53s**（`local-chain-final-v2.txt`）。真实临时文件/归档/SQLite、实际VASP目录parser，两种日常模式、父进程完整公开分发与新进程公开解析处理入口重放一致；恢复禁止原安装验证、当前写票据、数据库/对象写入和传输。修改原文件、替换相同内容inode、来源/收集/记录pin/预算漂移、解析异常均阻止，快照清理通过。新进程仍使用合成信任夹具，未覆盖完整外层分发或真实部署身份加载。
+- 上述最终成功覆盖合计 **87个不同用例**（重复的13项离线及23项schema只计一次）。早期独立测试发现误读真实授权票据不存在的created_at字段，已修正；中间失败保留日志，不作为成功证据。
+- 七份Python的Ruff检查、格式检查、编译均通过；`uv run --no-project --isolated --python 3.12 --with PyYAML python tools/verify_repo_contracts.py` 通过；任务文件文本与 `git diff --check` 通过。最终独立生产代码审查无阻断，工具描述已修正历史读取与当前执行要求的区别。候选工程边界保持，旧配置丢失/跨机身份/通用来源发行/真实科学后端与生产资格仍开放。
+
 ## TEST-1084 / TASK-0212 / 2026-11-03
 
 - 本轮采用当前源码、合成来源/权限/传输、真实临时本地硬链接/SQLite及既有实际VASP parser。pytest前缀为 `uv run --with typer --with boto3 --with botocore --with ase --with numpy --with scipy --with spglib --with qdrant-client --with pillow --with grpcio tools/run_focused_tests.py`；默认 `work/pytest-target` 和系统pytest临时目录，不声称所有缓存外置。未执行真实远端/引擎、共享设施写入或安装同步。

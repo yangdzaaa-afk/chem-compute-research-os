@@ -1,5 +1,12 @@
 # OSS Reuse Ledger
 
+## OSS-1085 / TASK-0212 / 2026-11-03
+
+- 功能：已有原签名配置及完整历史时，恢复本地已物化VASP结果，不因旧执行权限到期或无关执行依赖移除而阻止只读解析。
+- 使用Firecrawl检索并读取官方 [SQLite URI](https://www.sqlite.org/uri.html) 与 [AiiDA sharing data](https://aiida.readthedocs.io/projects/aiida-core/en/stable/howto/share_data.html)，检索主题为SQLite `mode=ro` 和归档完整来源历史。继续用现有SQLite只读连接；不使用跳过锁/变化检测的 `immutable=1`。AiiDA完整provenance归档仅作行为参考，不能代替现有原签名链或收集记录。
+- 选择复用现有Ed25519签名配置/项目证据、运行配置选择、原提交/运行器历史、固定只读状态库、归档/物化reader与真实目录parser。仅增加物化解析专用来源策略及拒绝传输适配器，不新建存储、来源发行者、授权系统或科学parser。沿用Python标准库（PSF）、SQLite既有依赖和Pydantic/cryptography；不复制第三方源码，不引AiiDA（MIT）运行依赖，无新包、vendor、legacy或科学默认变化。
+- 验证统一见TEST-1085。保留原配置/identity是信任根；真实项目权威全链和部署后端未现场验证，缺失旧配置或跨机身份恢复另行处理。
+
 ## OSS-1084 / TASK-0212 / 2026-11-03
 
 - 功能：把原准备下准确暂存双链接的现有授权清理接入普通提交固定状态与公开入口，清理后沿用确认和实际parser；补持久intent/receipt，关闭未知删除后重试的断点。

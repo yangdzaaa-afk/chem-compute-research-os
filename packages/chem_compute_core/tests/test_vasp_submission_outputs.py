@@ -116,8 +116,12 @@ def outputs_case(submission_case, monkeypatch, tmp_path):
         model_dump=lambda **kwargs: {"signed_config": "fixture"},
     )
     monkeypatch.setattr(factory, "_load_structure_review_runtime", lambda: (object(), object()))
+    monkeypatch.setattr(
+        factory, "_load_structure_review_runtime_for_read", lambda: (object(), object())
+    )
     monkeypatch.setattr(factory, "load_signed_runtime_config", lambda *a: document)
     monkeypatch.setattr(factory, "_validate_installed_runtime", lambda *a, **kw: None)
+    monkeypatch.setattr(factory, "_validate_materialized_runtime", lambda *a, **kw: None)
     monkeypatch.setattr(
         factory, "_resolve_project_submission_authority", lambda *a, **kw: case.project_authority
     )
@@ -133,6 +137,11 @@ def outputs_case(submission_case, monkeypatch, tmp_path):
         case.outputs,
         "build_vasp_submission_output_source",
         factory.build_vasp_submission_output_source,
+    )
+    monkeypatch.setattr(
+        case.outputs,
+        "build_vasp_materialized_output_source",
+        factory.build_vasp_materialized_output_source,
     )
     case.selected = selected
     case.payload = {
