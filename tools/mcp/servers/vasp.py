@@ -4299,17 +4299,21 @@ def build_remote_campaign_summary_script(remote_task_dirs: list[str]) -> str:
         *((pattern.pattern, pattern.flags) for _, pattern in OUTCAR_ERROR_PATTERNS),
     ]
     event_patterns_json = json.dumps(event_patterns)
-    family_reader_sources = []
-    for reader in (read_campaign_input_text, read_campaign_family_inputs):
-        source = ast.parse(inspect.getsource(reader))
+    summary_helper_sources = []
+    for helper in (
+        read_campaign_input_text,
+        read_campaign_family_inputs,
+        last_finite_record_float,
+    ):
+        source = ast.parse(inspect.getsource(helper))
         # Remote python3 may be 3.6: share the reader bodies without local types.
         for node in ast.walk(source):
             if isinstance(node, ast.arg):
                 node.annotation = None
             elif isinstance(node, ast.FunctionDef):
                 node.returns = None
-        family_reader_sources.append(ast.unparse(source))
-    family_readers = "\n\n".join(family_reader_sources)
+        summary_helper_sources.append(ast.unparse(source))
+    summary_helpers = "\n\n".join(summary_helper_sources)
     return f"""python3 - <<'PY'
 import hashlib
 import json
@@ -4319,26 +4323,11 @@ import re
 import stat
 from pathlib import Path
 
-{family_readers}
+{summary_helpers}
 
 task_dirs = json.loads({dirs_json!r})
 event_patterns = [re.compile(pattern, flags) for pattern, flags in json.loads({event_patterns_json!r})]
 file_names = ["INCAR", "POSCAR", "POTCAR", "KPOINTS", "OUTCAR", "OSZICAR", "CONTCAR", "vasp.err"]
-float_re = r"([+-]?(?:\\d+\\.\\d+|\\.\\d+|\\d+)(?:[Ee][+-]?\\d+)?)"
-
-def last_float(pattern, text):
-    matches = re.findall(pattern, text)
-    if not matches:
-        return None
-    value = matches[-1]
-    if isinstance(value, tuple):
-        value = value[-1]
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return None
-    return number if math.isfinite(number) else None
-
 def static_events(text):
     spans = sorted({{match.span() for pattern in event_patterns for match in pattern.finditer(text)}})
     merged = []
@@ -4417,8 +4406,8 @@ for raw in task_dirs:
         }},
         "stderr_summary": {{"markers": stderr_markers}},
         "metrics": {{
-            "energy_toten_ev": last_float(r"free\\s+energy\\s+TOTEN\\s*=\\s*" + float_re, outcar_tail),
-            "oszicar_last_free_energy_ev": last_float(r"\\bF=\\s*" + float_re, oszicar_tail),
+            "energy_toten_ev": last_finite_record_float(outcar_tail, r"free[ \\t]+energy[ \\t]+TOTEN[ \\t]*="),
+            "oszicar_last_free_energy_ev": last_finite_record_float(oszicar_tail, r"\\bF[ \\t]*="),
             "ionic_steps": oszicar_steps,
             "max_force_ev_per_ang": None,
             "ediffg": None,
@@ -4642,10 +4631,7 @@ def summarize_vasp_stderr_text(text: str) -> JsonDict:
 
 
 def parse_oszicar_last_free_energy_from_text(text: str) -> float | None:
-    return parse_last_match_float(
-        text,
-        r"\bF=\s*([+-]?(?:\d+\.\d+|\.\d+|\d+)(?:[Ee][+-]?\d+)?)",
-    )
+    return last_finite_record_float(text, r"\bF[ \t]*=")
 
 
 def count_oszicar_ionic_steps(text: str) -> int:
@@ -5497,7 +5483,7 @@ def classify_vasp_task_dir(workdir: Path, finish_policy: JsonDict) -> JsonDict:
             outcar_tail
         )
     metrics = {
-        "energy_toten_ev": parse_toten_energy(outcar_text),
+        "energy_toten_ev": parse_toten_energy(outcar_tail),
         "oszicar_last_free_energy_ev": oszicar.get("last_free_energy"),
         "ionic_steps": oszicar.get("ionic_step_count", 0),
         "max_force_ev_per_ang": parse_max_force(outcar_text) if outcar_text else None,
@@ -5662,10 +5648,18 @@ def infer_campaign_task_family_from_path(workdir: str) -> str:
 
 
 def parse_toten_energy(text: str) -> float | None:
-    return parse_last_match_float(
-        text,
-        r"free\s+energy\s+TOTEN\s*=\s*([+-]?(?:\d+\.\d+|\.\d+|\d+)(?:[Ee][+-]?\d+)?)",
-    )
+    return last_finite_record_float(text, r"free[ \t]+energy[ \t]+TOTEN[ \t]*=")
+
+
+def last_finite_record_float(text: str, marker_pattern: str) -> float | None:
+    """Select the last record, then validate its whole numeric token on that line."""
+    token = None
+    for match in re.finditer(marker_pattern + r"[ \t]*(?P<record_value>\S*)", text, re.I):
+        token = match.group("record_value")
+    if token is None or not re.fullmatch(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?", token):
+        return None
+    value = float(token)
+    return value if math.isfinite(value) else None
 
 
 def prepare_vasp_restart(arguments: JsonDict) -> JsonDict:
@@ -8254,15 +8248,12 @@ def vasp_parse_oszicar(arguments: JsonDict) -> JsonDict:
     for line in lines:
         if re.match(r"^\s*\d+\s+F=", line):
             step_match = re.match(r"^\s*(\d+)", line)
-            free_match = re.search(r"\bF=\s*([+-]?(?:\d+\.\d+|\.\d+|\d+)(?:[Ee][+-]?\d+)?)", line)
-            e0_match = re.search(r"\bE0=\s*([+-]?(?:\d+\.\d+|\.\d+|\d+)(?:[Ee][+-]?\d+)?)", line)
-            de_match = re.search(r"d E\s*=\s*([+-]?(?:\d+\.\d+|\.\d+|\d+)(?:[Ee][+-]?\d+)?)", line)
             steps.append(
                 {
                     "step": int(step_match.group(1)) if step_match else len(steps) + 1,
-                    "free_energy": float(free_match.group(1)) if free_match else None,
-                    "e0": float(e0_match.group(1)) if e0_match else None,
-                    "delta_e": float(de_match.group(1)) if de_match else None,
+                    "free_energy": last_finite_record_float(line, r"\bF[ \t]*="),
+                    "e0": last_finite_record_float(line, r"\bE0[ \t]*="),
+                    "delta_e": last_finite_record_float(line, r"\bd[ \t]+E[ \t]*="),
                     "raw": line.strip(),
                 }
             )
@@ -10218,18 +10209,13 @@ def parse_elastic_eos_result(workdir: Path) -> JsonDict:
         outcar = directory / "OUTCAR"
         if not outcar.exists():
             continue
-        text = read_bounded(outcar, 2_000_000)
+        text = read_campaign_outcar_tail(outcar, 2_000_000)
         rows.append(
             {
                 "label": directory.name,
                 "path": str(outcar),
-                "volume": parse_last_match_float(
-                    text, r"volume of cell\s*:\s*([+-]?\d+(?:\.\d+)?)"
-                ),
-                "energy": parse_last_match_float(
-                    text,
-                    r"free\s+energy\s+TOTEN\s*=\s*([+-]?(?:\d+\.\d+|\.\d+|\d+)(?:[Ee][+-]?\d+)?)",
-                ),
+                "volume": last_finite_record_float(text, r"volume[ \t]+of[ \t]+cell[ \t]*:"),
+                "energy": parse_toten_energy(text),
                 "stress_kb": parse_stress_kb(text),
             }
         )
