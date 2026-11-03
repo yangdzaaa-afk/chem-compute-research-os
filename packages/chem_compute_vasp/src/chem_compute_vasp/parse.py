@@ -248,6 +248,7 @@ def parse_vasp_output_fixture_bundle(
                 "nelm_reached": outcar["nelm_reached"],
                 "ionic_converged": (
                     "static_observation" not in outcar
+                    and outcar.get("run_header_count", 0) <= 1
                     and outcar["completed"]
                     and outcar["reached_required_accuracy"]
                     and not outcar["nelm_reached"]
@@ -528,6 +529,7 @@ def parse_vasp_real_output_directory(
                 "nelm_reached": outcar["nelm_reached"],
                 "ionic_converged": (
                     "static_observation" not in outcar
+                    and outcar.get("run_header_count", 0) <= 1
                     and outcar["completed"]
                     and outcar["reached_required_accuracy"]
                     and not outcar["nelm_reached"]
@@ -675,6 +677,7 @@ def _artifact_sha256(artifacts: Mapping[str, ArtifactReceipt], filename: str) ->
 
 def _parse_outcar_text(text: str) -> dict[str, object]:
     lower = text.lower()
+    run_header_count = len(re.findall(r"^\s*vasp\.\d", text, re.M))
     forces = parse_force_metrics(text)
     total_energy_matches = _TOTEN_PATTERN.findall(text)
     total_energy, energy_error = (
@@ -694,6 +697,7 @@ def _parse_outcar_text(text: str) -> dict[str, object]:
         "version_line": version_line,
         "total_energy_ev": total_energy,
         "energy_value_error": energy_error,
+        **({"run_header_count": run_header_count} if run_header_count > 1 else {}),
         **forces,
     }
 
@@ -922,6 +926,8 @@ def _parser_blockers(
     blockers: list[str] = []
     if not outcar["completed"]:
         blockers.append("outcar_not_completed")
+    if outcar.get("run_header_count", 0) > 1:
+        blockers.append("outcar_multiple_run_headers")
     static = outcar.get("static_observation")
     if static is not None:
         if not static["mode_verified"]:
