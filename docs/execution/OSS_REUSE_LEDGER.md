@@ -1,5 +1,12 @@
 # OSS Reuse Ledger
 
+## OSS-1094 / TASK-0212 / 2026-11-03
+
+- 功能：为 VASP 项目只读远端收集生成绑定准确文件请求与读回事实的确定性观察摘要，并在漂移时阻断。
+- 检索并读取官方 [in-toto metadata model](https://in-toto.readthedocs.io/en/latest/model.html)。其 `Link` 将材料/产物路径及摘要作为步骤证据字段，说明文件事实与签名元数据应分开；in-toto 的 supply-chain step/layout 和签名合同不能替代本项目收集来源身份。
+- 选择复用 Core 已有 canonical JSON/SHA-256 和 Pydantic 合同模式，新增独立版本化、认证位固定为 false 的观察合同；沿用原 VASP 只读传输、远端 `sha256sum`、本地实际大小/hash及项目清单校验，不新增依赖、vendor、第二 manifest store、legacy 或科学默认。
+- 验证及边界见 TEST-1094。只接 VASP 项目只读远端收集/分析；generic issuer/trust profile、其他引擎、本地导入、共享权威和真实后端仍开放，不作能力晋升。
+
 ## OSS-1093 / TASK-0212 / 2026-11-03
 
 - 功能：修复 generic collection source verifier 忽略已撤销回执引用的误认证边界。

@@ -1,5 +1,11 @@
 # PR Ledger
 
+## INIT-0574 / TASK-0212 / 2026-11-03
+
+| 变更 | 验证 | 复用与兼容 | 边界 |
+| --- | --- | --- | --- |
+| Core 增加严格版本化 VASP 收集观察合同；项目只读 collect/analyze 在目标与文件请求、实际文件集、大小及双端 SHA-256 通过核验后返回未认证摘要，文件身份/内容漂移和大小变化在收集/解析前阻断 | TEST-1094：Core 合同 13 passed；项目 MCP router 210 passed；Ruff、format、compile、仓库契约、文本卫生和 diff 检查通过 | OSS-1094：复用既有 canonical JSON、Pydantic、VASP 只读传输/哈希核验；in-toto 仅行为参考，无依赖/legacy/科学默认变化 | 摘要强制 `source_issuance_authenticated=false`；仅 VASP 项目只读远端路径，generic issuer/trust profile、其他引擎、本地导入、真实后端/共享 authority 和生产资格未覆盖；完整 Core 收集因当前机缺可选依赖不能完成 |
+
 ## INIT-0573 / TASK-0212 / 2026-11-03
 
 | 变更 | 验证 | 复用与兼容 | 边界 |

@@ -5407,6 +5407,147 @@ def test_compute_router_project_vasp_analyze_collects_remote_outputs_before_pars
     ]
 
 
+def test_compute_router_project_vasp_read_only_collect_returns_observation(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    remote_workdir = "/home/gengzi/yzw/vasp/assist-collect"
+    output_bytes = b"OUTCAR collect fixture"
+    output_sha256 = hashlib.sha256(output_bytes).hexdigest()
+
+    monkeypatch.setattr(
+        mcp_server,
+        "_project_facade_remote_lease_block",
+        lambda *args, **kwargs: pytest.fail("assist collection must not require a lease"),
+    )
+    monkeypatch.setattr(
+        mcp_server,
+        "resolve_remote_transfer_source",
+        lambda target, path, **kwargs: {"status": "completed", "path": path},
+    )
+
+    def fake_transfer(arguments: dict[str, object]) -> dict[str, object]:
+        destination = Path(str(arguments["local_path"]))
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(output_bytes)
+        return {"status": "completed", "local_path": str(destination)}
+
+    monkeypatch.setattr(mcp_server, "remote_transfer_get", fake_transfer)
+    monkeypatch.setattr(
+        mcp_server,
+        "remote_checksum",
+        lambda arguments: {
+            "status": "completed",
+            "stdout": f"{output_sha256}  {arguments['path']}\n",
+        },
+    )
+
+    result = mcp_server.chem_compute_project_collect(
+        {
+            "project_root": str(project_root),
+            "task_id": "vasp-assist-collect",
+            "engine": "vasp",
+            "backend": "remote",
+            "execution_mode": "assist",
+            "target": "fixture-cluster",
+            "remote_workdir": remote_workdir,
+            "artifact_names": ["OUTCAR"],
+            "local_dir": "results/vasp-assist-collect",
+            "execute": True,
+        }
+    )
+
+    observation = result["vasp_collection"]["collection_observation"]
+    assert result["status"] == "collected"
+    assert result["vasp_collection"]["collection_status"] == "completed"
+    assert observation["source_issuance_authenticated"] is False
+    assert observation["artifacts"][0]["local_sha256"] == output_sha256
+    assert observation["artifacts"][0]["remote_sha256"] == output_sha256
+
+
+def test_compute_router_project_vasp_read_only_collect_blocks_transfer_size_drift(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    output_bytes = b"OUTCAR size fixture"
+    output_sha256 = hashlib.sha256(output_bytes).hexdigest()
+
+    monkeypatch.setattr(
+        mcp_server,
+        "resolve_remote_transfer_source",
+        lambda target, path, **kwargs: {"status": "completed", "path": path},
+    )
+
+    def fake_transfer(arguments: dict[str, object]) -> dict[str, object]:
+        destination = Path(str(arguments["local_path"]))
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(output_bytes)
+        return {
+            "status": "completed",
+            "local_path": str(destination),
+            "artifacts": [{"size": len(output_bytes) + 1}],
+        }
+
+    monkeypatch.setattr(mcp_server, "remote_transfer_get", fake_transfer)
+    monkeypatch.setattr(
+        mcp_server,
+        "remote_checksum",
+        lambda arguments: {
+            "status": "completed",
+            "stdout": f"{output_sha256}  {arguments['path']}\n",
+        },
+    )
+
+    result = mcp_server.chem_compute_project_collect(
+        {
+            "project_root": str(project_root),
+            "task_id": "vasp-assist-size-drift",
+            "engine": "vasp",
+            "backend": "remote",
+            "execution_mode": "assist",
+            "target": "fixture-cluster",
+            "remote_workdir": "/scratch/vasp/size-drift",
+            "artifact_names": ["OUTCAR"],
+            "local_dir": "results/vasp-size-drift",
+            "execute": True,
+        }
+    )
+
+    assert result["status"] == "blocked"
+    assert "vasp_artifact_size_mismatch:OUTCAR" in result["blockers"]
+    assert "collection_observation" not in result["vasp_collection"]
+    assert result["details"]["collection"]["status"] == "blocked"
+    assert "vasp_artifact_size_mismatch:OUTCAR" in result["details"]["collection"]["blockers"]
+
+
+def test_project_collection_readback_blocks_path_replacement_before_open(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    source = tmp_path / "OUTCAR"
+    replacement = tmp_path / "replacement"
+    source.write_bytes(b"original content")
+    replacement.write_bytes(b"replacement content")
+    original_open = Path.open
+
+    def replace_before_open(path: Path, *args, **kwargs):
+        if path == source:
+            os.replace(replacement, source)
+        return original_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", replace_before_open)
+
+    with pytest.raises(ValueError, match="changed during readback"):
+        mcp_server._project_facade_readback_file_facts(source)
+
+
 def test_compute_router_project_vasp_assist_analyze_reads_declared_outputs_per_file(
     monkeypatch,
     tmp_path: Path,
@@ -5495,12 +5636,99 @@ def test_compute_router_project_vasp_assist_analyze_reads_declared_outputs_per_f
     assert result["status"] == "ok"
     assert result["vasp_collection"]["collection_status"] == "completed"
     assert result["vasp_collection"]["artifacts"][0]["remote_sha256"] == outcar_sha256
+    observation = result["vasp_collection"]["collection_observation"]
+    assert observation["source_issuance_authenticated"] is False
+    assert observation["manifest_sha256"]
+    assert observation["collection_result_sha256"]
+    assert observation["artifacts"] == [
+        {
+            "name": "OUTCAR",
+            "role": "raw_output",
+            "byte_size": len(outcar_bytes),
+            "local_sha256": outcar_sha256,
+            "remote_sha256": outcar_sha256,
+        }
+    ]
     assert result["analysis_result"]["energy_ev"] == -22.0
     assert result["can_promote_to_success"] is False
     assert resolved_paths == [remote_workdir, f"{remote_workdir}/OUTCAR"]
     assert len(transfer_calls) == 1
     assert transfer_calls[0]["remote_path"] == f"{remote_workdir}/OUTCAR"
     assert transfer_calls[0]["allowed_local_root"] == str(local_dir.resolve())
+
+
+def test_compute_router_project_vasp_readback_drift_blocks_observation_and_parser(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    remote_workdir = "/home/gengzi/yzw/vasp/assist-readback-drift"
+    original_bytes = b"OUTCAR readback fixture"
+    original_sha256 = hashlib.sha256(original_bytes).hexdigest()
+    readback_calls = 0
+
+    monkeypatch.setattr(
+        mcp_server,
+        "resolve_remote_transfer_source",
+        lambda target, path, **kwargs: {"status": "completed", "path": path},
+    )
+
+    def fake_transfer(arguments: dict[str, object]) -> dict[str, object]:
+        destination = Path(str(arguments["local_path"]))
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(original_bytes)
+        return {"status": "completed", "local_path": str(destination)}
+
+    monkeypatch.setattr(mcp_server, "remote_transfer_get", fake_transfer)
+    monkeypatch.setattr(
+        mcp_server,
+        "remote_checksum",
+        lambda arguments: {
+            "status": "completed",
+            "stdout": f"{original_sha256}  {arguments['path']}\n",
+        },
+    )
+    read_file_facts = mcp_server._project_facade_readback_file_facts
+
+    def mutate_before_final_collection_check(path: Path) -> tuple[int, str]:
+        nonlocal readback_calls
+        if path.name == "OUTCAR":
+            readback_calls += 1
+            if readback_calls == 2:
+                path.write_bytes(b"changed after collection validation")
+        return read_file_facts(path)
+
+    monkeypatch.setattr(
+        mcp_server,
+        "_project_facade_readback_file_facts",
+        mutate_before_final_collection_check,
+    )
+    monkeypatch.setattr(
+        mcp_server,
+        "lifecycle_delegate_tool",
+        lambda **kwargs: pytest.fail("readback drift must block parser delegation"),
+    )
+
+    result = mcp_server.chem_compute_project_analyze(
+        {
+            "project_root": str(project_root),
+            "task_id": "vasp-assist-readback-drift",
+            "engine": "vasp",
+            "backend": "remote",
+            "execution_mode": "assist",
+            "target": "yzw-cluster",
+            "remote_workdir": remote_workdir,
+            "artifact_names": ["OUTCAR"],
+            "local_dir": "results/vasp-assist",
+            "execute": True,
+        }
+    )
+
+    assert result["status"] == "blocked"
+    assert "vasp_artifact_hash_mismatch" in result["blockers"]
+    assert "collection_observation" not in result["vasp_collection"]
 
 
 def test_compute_router_project_vasp_assist_requires_explicit_artifact_names(

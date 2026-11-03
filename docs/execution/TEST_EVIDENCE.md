@@ -1,5 +1,14 @@
 # Test Evidence
 
+## TEST-1094 / TASK-0212 / 2026-11-03
+
+- 能力：Core 观察合同分开记录规范化请求范围摘要和收集结果摘要；将排序后的文件名/角色/大小/本地 SHA-256/远端 SHA-256纳入摘要，且固定 `source_issuance_authenticated=false`。VASP 项目只读 collect/analyze 在传输后读回完整文件、哈希和大小并完成最终项目/路径校验后返回观察；大小、哈希、文件身份或文件集合漂移则阻断且不返回观察，分析器不会被调用。
+- `tools/run_focused_tests.py --python .venv/bin/python --no-install packages/chem_compute_core/tests/test_collection_source_attestation.py`：**13 passed**，覆盖顺序稳定、文件事实上下文绑定、重复/缺失/额外文件、角色差异、双端哈希不一致、非法大小、摘要篡改和认证位篡改。
+- `tools/run_focused_tests.py --python .venv/bin/python --no-install packages/chem_compute_core/tests/test_project_mcp_router.py`：**210 passed**，含公共收集与分析的正常未认证观察、文件读回漂移、传输大小漂移阻断，以及路径在初次 `lstat` 与 `open` 之间被替换时的拒绝。
+- 触及 Python 文件 Ruff check/format、`compileall`、`tools/verify_repo_contracts.py`、`tools/check_text_files.py` 和 `git diff --check` 通过。仅当前源码与隔离 fake transfer/checksum、本地临时文件；无 SSH、调度、真实计算、issuer/trust 部署、共享权威或安装同步。
+- 完整 Core package selector 未能收集：30 个依赖链测试模块因本机环境缺 `typer` 和 `psycopg2` 报 `ModuleNotFoundError`。它不影响以上定向测试结果，但完整 Core 套件未覆盖。
+- 边界：通用发行者和受信运行配置仍未接通；当前观察不可认证来源，只支持 VASP project read-only remote collect/analyze，不扩展 generic、其他引擎、本地导入、真实科学后端或生产晋升。
+
 ## TEST-1093 / TASK-0212 / 2026-11-03
 
 - 能力：通用收集来源验证器现在拒绝声明中带有 `revocation_ref` 的回执，并用独立的 `attestation_revoked` 阻断码区分单份回执撤销与发行密钥整体撤销。当前实现不解析撤销引用指向的记录；引用非空即 fail-closed。

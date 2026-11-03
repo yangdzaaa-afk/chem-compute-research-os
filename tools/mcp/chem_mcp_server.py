@@ -11,6 +11,7 @@ import re
 import shlex
 import shutil
 import sqlite3
+import stat
 import subprocess
 import sys
 import tarfile
@@ -31,7 +32,10 @@ from canonical_parsing import (
     collect_canonical_sources,
     parse_canonical_result,
 )
-from chem_compute_core.collection_source_attestation import RemoteCollectionSourceAttestationV1
+from chem_compute_core.collection_source_attestation import (
+    RemoteCollectionObservationV1,
+    RemoteCollectionSourceAttestationV1,
+)
 from chem_compute_core.contracts import CanonicalExecutionChain, DomainRef, RunnerSubmitResult
 from chem_compute_core.execution_lifecycle import (
     CollectedArtifactIdentity,
@@ -6750,12 +6754,21 @@ def chem_compute_project_collect(arguments: JsonDict) -> JsonDict:
                 local_dir=local_dir,
                 remote_workdir=remote_workdir,
                 expected_artifacts=names,
+                target=optional_string(arguments.get("target")),
+                create_observation=True,
             )
             if collection_blockers:
+                payload = {
+                    **payload,
+                    "status": "blocked",
+                    "blockers": sorted(
+                        set([*(payload.get("blockers") or []), *collection_blockers])
+                    ),
+                }
                 delegated = {
                     **delegated,
                     "status": "blocked",
-                    "result": {**payload, "status": "blocked", "blockers": collection_blockers},
+                    "result": payload,
                 }
         return _project_facade_projection(
             action="collect",
@@ -7531,6 +7544,8 @@ def _project_facade_vasp_analyze(
         local_dir=local_dir,
         remote_workdir=remote_workdir,
         expected_artifacts=artifact_names,
+        target=optional_string(arguments.get("target")),
+        create_observation=read_only_remote_collection,
     )
     if collection_blockers:
         blocked = {
@@ -7828,6 +7843,8 @@ def _project_facade_collect_vasp_outputs(
     local_dir: Path,
     remote_workdir: str,
     expected_artifacts: list[str],
+    target: str | None = None,
+    create_observation: bool = False,
 ) -> tuple[JsonDict, list[str]]:
     result = _project_facade_result_payload(delegated)
     blockers: list[str] = []
@@ -7863,13 +7880,22 @@ def _project_facade_collect_vasp_outputs(
         if not path.is_relative_to(local_dir) or not path.is_relative_to(project_root):
             blockers.append("vasp_artifact_outside_project")
             continue
-        if not path.is_file():
+        if not path.exists():
             continue
-        local_sha256 = file_sha256(path)
+        try:
+            byte_size, local_sha256 = _project_facade_readback_file_facts(path)
+        except (OSError, ValueError):
+            blockers.append("vasp_artifact_readback_failed")
+            continue
         for field in ("sha256", "local_sha256"):
             declared = optional_string(item.get(field))
             if declared and declared.lower() != local_sha256.lower():
                 blockers.append("vasp_artifact_hash_mismatch")
+        declared_size = item.get("size", item.get("byte_size"))
+        if declared_size is not None and (
+            type(declared_size) is not int or declared_size != byte_size
+        ):
+            blockers.append("vasp_artifact_size_mismatch")
         remote_sha256 = optional_string(item.get("remote_sha256"))
         if remote_sha256 and remote_sha256.lower() != local_sha256.lower():
             blockers.append("vasp_artifact_hash_mismatch")
@@ -7880,20 +7906,60 @@ def _project_facade_collect_vasp_outputs(
                 "remote_path": posixpath.join(remote_workdir, name),
                 "local_sha256": local_sha256,
                 "remote_sha256": remote_sha256,
-                "size": path.stat().st_size,
+                "size": byte_size,
             }
         )
     if not collected:
         blockers.append("vasp_outputs_missing_after_collection")
+    observation: JsonDict | None = None
+    collected_names = [item["name"] for item in collected]
+    if create_observation and not blockers:
+        if (
+            len(collected_names) != len(expected_artifacts)
+            or len(set(collected_names)) != len(collected_names)
+            or set(collected_names) != set(expected_artifacts)
+        ):
+            blockers.append("vasp_collection_artifact_set_mismatch")
+        elif any(
+            not item["remote_sha256"]
+            or re.fullmatch(r"[0-9a-f]{64}", str(item["remote_sha256"])) is None
+            for item in collected
+        ):
+            blockers.append("vasp_collection_remote_hash_missing")
+        else:
+            try:
+                observation = RemoteCollectionObservationV1.issue(
+                    engine="vasp",
+                    target=normalize_remote_target(target),
+                    resolved_remote_workdir=optional_string(result.get("remote_workdir"))
+                    or remote_workdir,
+                    requested_artifacts=[
+                        {"name": name, "role": "raw_output"} for name in expected_artifacts
+                    ],
+                    artifacts=[
+                        {
+                            "name": item["name"],
+                            "role": "raw_output",
+                            "byte_size": item["size"],
+                            "local_sha256": item["local_sha256"],
+                            "remote_sha256": item["remote_sha256"],
+                        }
+                        for item in collected
+                    ],
+                ).model_dump(mode="json")
+            except (TypeError, ValueError, ValidationError):
+                blockers.append("vasp_collection_observation_invalid")
     collection = {
         "collection_status": "completed" if not blockers else "failed",
         "expected": expected_artifacts,
-        "missing": sorted(expected - {item["name"] for item in collected}),
+        "missing": sorted(expected - set(collected_names)),
         "artifacts": collected,
         "local_dir": str(local_dir),
         "remote_workdir": remote_workdir,
         "hash_verification": "sha256",
     }
+    if observation is not None and not blockers:
+        collection["collection_observation"] = observation
     return collection, sorted(set(blockers))
 
 
@@ -8005,12 +8071,34 @@ def _project_facade_collect_vasp_read_only_outputs(
         if remote_sha256 != local_sha256.lower():
             blockers.append(f"vasp_artifact_hash_mismatch:{name}")
             continue
+        try:
+            byte_size, readback_sha256 = _project_facade_readback_file_facts(local_path)
+        except (OSError, ValueError):
+            blockers.append(f"vasp_artifact_readback_failed:{name}")
+            continue
+        if readback_sha256 != remote_sha256:
+            blockers.append(f"vasp_artifact_readback_hash_mismatch:{name}")
+            continue
+        transfer_artifacts = transfer.get("artifacts")
+        transfer_size = (
+            transfer_artifacts[0].get("size")
+            if isinstance(transfer_artifacts, list)
+            and transfer_artifacts
+            and isinstance(transfer_artifacts[0], dict)
+            else None
+        )
+        if transfer_size is not None and (
+            type(transfer_size) is not int or transfer_size != byte_size
+        ):
+            blockers.append(f"vasp_artifact_size_mismatch:{name}")
+            continue
         artifacts.append(
             {
                 "name": name,
                 "path": str(local_path),
-                "local_sha256": local_sha256,
+                "local_sha256": readback_sha256,
                 "remote_sha256": remote_sha256,
+                "size": byte_size,
                 "transfer_status": transfer_status,
             }
         )
@@ -22695,6 +22783,40 @@ def file_sha256(path: Path) -> str:
         for chunk in iter(lambda: handle.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def _project_facade_readback_file_facts(path: Path) -> tuple[int, str]:
+    """Hash one regular file and refuse replacement or mutation during readback."""
+
+    before = path.lstat()
+    if not stat.S_ISREG(before.st_mode):
+        raise ValueError("collection readback requires a regular file")
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        opened_before = os.fstat(handle.fileno())
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+        opened_after = os.fstat(handle.fileno())
+    after = path.lstat()
+    identities = (
+        "st_dev",
+        "st_ino",
+        "st_mode",
+        "st_size",
+        "st_mtime_ns",
+        "st_ctime_ns",
+    )
+    if (
+        not stat.S_ISREG(before.st_mode)
+        or not stat.S_ISREG(opened_before.st_mode)
+        or any(getattr(before, key) != getattr(opened_before, key) for key in identities)
+        or not stat.S_ISREG(opened_after.st_mode)
+        or not stat.S_ISREG(after.st_mode)
+        or any(getattr(opened_before, key) != getattr(opened_after, key) for key in identities)
+        or any(getattr(opened_after, key) != getattr(after, key) for key in identities)
+    ):
+        raise ValueError("collection file changed during readback")
+    return opened_after.st_size, digest.hexdigest()
 
 
 def safe_extract_tar(

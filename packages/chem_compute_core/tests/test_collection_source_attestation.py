@@ -82,6 +82,212 @@ def test_remote_collection_attestation_has_canonical_id_and_payload_digest() -> 
         core.RemoteCollectionSourceAttestationV1.model_validate(tampered)
 
 
+def _collection_observation(**overrides: object) -> core.RemoteCollectionObservationV1:
+    values: dict[str, object] = {
+        "engine": "vasp",
+        "target": "fixture-cluster",
+        "resolved_remote_workdir": "/scratch/project/run",
+        "requested_artifacts": [
+            {"name": "OUTCAR", "role": "raw_output"},
+            {"name": "CONTCAR", "role": "raw_output"},
+        ],
+        "artifacts": [
+            {
+                "name": "OUTCAR",
+                "role": "raw_output",
+                "byte_size": 24,
+                "local_sha256": "d" * 64,
+                "remote_sha256": "d" * 64,
+            },
+            {
+                "name": "CONTCAR",
+                "role": "raw_output",
+                "byte_size": 12,
+                "local_sha256": "c" * 64,
+                "remote_sha256": "c" * 64,
+            },
+        ],
+    }
+    values.update(overrides)
+    return core.RemoteCollectionObservationV1.issue(**values)
+
+
+def test_remote_collection_observation_digest_is_order_stable_and_unauthenticated() -> None:
+    observation = _collection_observation()
+    reordered = _collection_observation(
+        requested_artifacts=[
+            {"name": "CONTCAR", "role": "raw_output"},
+            {"name": "OUTCAR", "role": "raw_output"},
+        ],
+        artifacts=list(reversed(observation.artifacts)),
+    )
+
+    assert observation.contract_version == core.REMOTE_COLLECTION_OBSERVATION_CONTRACT_VERSION
+    assert observation.manifest_sha256 == reordered.manifest_sha256
+    assert observation.collection_result_sha256 == reordered.collection_result_sha256
+    assert [item.name for item in observation.artifacts] == ["CONTCAR", "OUTCAR"]
+    assert observation.source_issuance_authenticated is False
+
+
+def test_remote_collection_observation_binds_readback_artifact_facts() -> None:
+    original = _collection_observation()
+    changed = _collection_observation(
+        artifacts=[
+            {
+                "name": "OUTCAR",
+                "role": "raw_output",
+                "byte_size": 25,
+                "local_sha256": "e" * 64,
+                "remote_sha256": "e" * 64,
+            },
+            {
+                "name": "CONTCAR",
+                "role": "raw_output",
+                "byte_size": 12,
+                "local_sha256": "c" * 64,
+                "remote_sha256": "c" * 64,
+            },
+        ]
+    )
+
+    assert original.manifest_sha256 == changed.manifest_sha256
+    assert original.collection_result_sha256 != changed.collection_result_sha256
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        (
+            "requested_artifacts",
+            [
+                {"name": "OUTCAR", "role": "raw_output"},
+                {"name": "OUTCAR", "role": "raw_output"},
+            ],
+            "unique",
+        ),
+        (
+            "artifacts",
+            [
+                {
+                    "name": "OUTCAR",
+                    "role": "raw_output",
+                    "byte_size": 24,
+                    "local_sha256": "d" * 64,
+                    "remote_sha256": "d" * 64,
+                }
+            ],
+            "exactly match",
+        ),
+        (
+            "artifacts",
+            [
+                {
+                    "name": "CONTCAR",
+                    "role": "raw_output",
+                    "byte_size": 12,
+                    "local_sha256": "c" * 64,
+                    "remote_sha256": "c" * 64,
+                },
+                {
+                    "name": "OUTCAR",
+                    "role": "raw_output",
+                    "byte_size": 24,
+                    "local_sha256": "d" * 64,
+                    "remote_sha256": "d" * 64,
+                },
+                {
+                    "name": "vasp.err",
+                    "role": "raw_output",
+                    "byte_size": 0,
+                    "local_sha256": "0" * 64,
+                    "remote_sha256": "0" * 64,
+                },
+            ],
+            "exactly match",
+        ),
+        (
+            "artifacts",
+            [
+                {
+                    "name": "OUTCAR",
+                    "role": "log",
+                    "byte_size": 24,
+                    "local_sha256": "d" * 64,
+                    "remote_sha256": "d" * 64,
+                },
+                {
+                    "name": "CONTCAR",
+                    "role": "raw_output",
+                    "byte_size": 12,
+                    "local_sha256": "c" * 64,
+                    "remote_sha256": "c" * 64,
+                },
+            ],
+            "exactly match",
+        ),
+        (
+            "artifacts",
+            [
+                {
+                    "name": "OUTCAR",
+                    "role": "raw_output",
+                    "byte_size": 24,
+                    "local_sha256": "d" * 64,
+                    "remote_sha256": "0" * 64,
+                },
+                {
+                    "name": "CONTCAR",
+                    "role": "raw_output",
+                    "byte_size": 12,
+                    "local_sha256": "c" * 64,
+                    "remote_sha256": "c" * 64,
+                },
+            ],
+            "must match",
+        ),
+        (
+            "artifacts",
+            [
+                {
+                    "name": "OUTCAR",
+                    "role": "raw_output",
+                    "byte_size": True,
+                    "local_sha256": "d" * 64,
+                    "remote_sha256": "d" * 64,
+                },
+                {
+                    "name": "CONTCAR",
+                    "role": "raw_output",
+                    "byte_size": 12,
+                    "local_sha256": "c" * 64,
+                    "remote_sha256": "c" * 64,
+                },
+            ],
+            "int_type",
+        ),
+    ],
+)
+def test_remote_collection_observation_rejects_invalid_file_facts(
+    field: str, value: object, message: str
+) -> None:
+    with pytest.raises((ValidationError, TypeError), match=message):
+        _collection_observation(**{field: value})
+
+
+def test_remote_collection_observation_rejects_digest_tampering() -> None:
+    observation = _collection_observation()
+    tampered = observation.model_dump(mode="python")
+    tampered["collection_result_sha256"] = "0" * 64
+
+    with pytest.raises(ValidationError, match="collection result digest mismatch"):
+        core.RemoteCollectionObservationV1.model_validate(tampered)
+
+    authenticated = observation.model_dump(mode="python")
+    authenticated["source_issuance_authenticated"] = True
+    with pytest.raises(ValidationError, match="Input should be False"):
+        core.RemoteCollectionObservationV1.model_validate(authenticated)
+
+
 @pytest.mark.parametrize(
     ("field", "value", "message"),
     [

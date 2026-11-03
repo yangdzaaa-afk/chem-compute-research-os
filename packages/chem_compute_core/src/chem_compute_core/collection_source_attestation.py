@@ -1,9 +1,9 @@
-"""Signed source-attestation contracts for remote artifact collections.
+"""Contracts for observed and signed remote artifact collections.
 
-These contracts describe evidence issued by a trusted runner-side issuer.  A
-collection manifest, project lease, or caller supplied ticket is not an
-attestation by itself.  The contracts therefore live separately from the
-generic collection router and do not issue signatures or authorize transport.
+The observation contract records unsigned collection facts only. The separate
+source-attestation contract describes evidence from a trusted runner issuer. A
+collection manifest, project lease, or caller-supplied ticket is not an
+attestation by itself; these contracts do not authorize transport.
 """
 
 from __future__ import annotations
@@ -11,13 +11,14 @@ from __future__ import annotations
 import base64
 import binascii
 import json
+from collections.abc import Sequence
 from datetime import datetime
 from enum import StrEnum
 from hashlib import sha256
 from pathlib import PurePosixPath
-from typing import Protocol, Self
+from typing import Literal, Protocol, Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator, model_validator
 
 from chem_compute_core.contracts import DomainRef
 
@@ -26,6 +27,9 @@ REMOTE_COLLECTION_SOURCE_ATTESTATION_CONTRACT_VERSION = (
 )
 REMOTE_COLLECTION_SOURCE_VERIFICATION_CONTRACT_VERSION = (
     "chem_compute_core.remote_collection_source_verification.v1"
+)
+REMOTE_COLLECTION_OBSERVATION_CONTRACT_VERSION = (
+    "chem_compute_core.remote_collection_observation.v1"
 )
 _SHA256_PATTERN = "^[0-9a-f]{64}$"
 _ED25519_KEY_ID_PATTERN = "^ed25519\\.[0-9a-f]{64}$"
@@ -55,6 +59,157 @@ class RemoteCollectionArtifactV1(_FrozenModel):
             raise ValueError("remote collection artifact name must be a safe basename")
         if "/" in self.name or "\\" in self.name:
             raise ValueError("remote collection artifact name must not contain a path")
+        return self
+
+
+class RemoteCollectionObservationArtifactRequestV1(_FrozenModel):
+    """One declared name and role in an unsigned remote collection observation."""
+
+    name: str = Field(min_length=1)
+    role: str = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def validate_artifact_request(self) -> Self:
+        _validate_collection_artifact_name(self.name)
+        return self
+
+
+class RemoteCollectionObservedArtifactV1(_FrozenModel):
+    """One file's measured size and local/remote content digests."""
+
+    name: str = Field(min_length=1)
+    role: str = Field(min_length=1)
+    byte_size: StrictInt = Field(ge=0)
+    local_sha256: str = Field(pattern=_SHA256_PATTERN)
+    remote_sha256: str = Field(pattern=_SHA256_PATTERN)
+
+    @field_validator("local_sha256", "remote_sha256")
+    @classmethod
+    def normalize_sha256(cls, value: str) -> str:
+        return value.lower()
+
+    @model_validator(mode="after")
+    def validate_observed_artifact(self) -> Self:
+        _validate_collection_artifact_name(self.name)
+        if self.local_sha256 != self.remote_sha256:
+            raise ValueError("collection observation local and remote SHA-256 must match")
+        return self
+
+
+class RemoteCollectionObservationV1(_FrozenModel):
+    """Unsigned, readback-backed facts about one declared remote collection."""
+
+    contract_version: str = REMOTE_COLLECTION_OBSERVATION_CONTRACT_VERSION
+    engine: str = Field(min_length=1)
+    backend: Literal["remote"] = "remote"
+    target: str = Field(min_length=1)
+    resolved_remote_workdir: str = Field(min_length=1)
+    requested_artifacts: tuple[RemoteCollectionObservationArtifactRequestV1, ...] = Field(
+        min_length=1
+    )
+    artifacts: tuple[RemoteCollectionObservedArtifactV1, ...] = Field(min_length=1)
+    manifest_sha256: str = Field(pattern=_SHA256_PATTERN)
+    collection_result_sha256: str = Field(pattern=_SHA256_PATTERN)
+    source_issuance_authenticated: Literal[False] = False
+
+    @classmethod
+    def issue(
+        cls,
+        *,
+        engine: str,
+        target: str,
+        resolved_remote_workdir: str,
+        requested_artifacts: Sequence[object],
+        artifacts: Sequence[object],
+    ) -> Self:
+        requested = tuple(
+            sorted(
+                (
+                    _validated_observation_model(RemoteCollectionObservationArtifactRequestV1, item)
+                    for item in requested_artifacts
+                ),
+                key=lambda item: item.name,
+            )
+        )
+        observed = tuple(
+            sorted(
+                (
+                    _validated_observation_model(RemoteCollectionObservedArtifactV1, item)
+                    for item in artifacts
+                ),
+                key=lambda item: item.name,
+            )
+        )
+        manifest_sha256 = _collection_observation_manifest_sha256(
+            engine=engine,
+            backend="remote",
+            target=target,
+            resolved_remote_workdir=resolved_remote_workdir,
+            requested_artifacts=requested,
+        )
+        collection_result_sha256 = _collection_observation_result_sha256(
+            manifest_sha256=manifest_sha256,
+            artifacts=observed,
+        )
+        return cls(
+            engine=engine,
+            target=target,
+            resolved_remote_workdir=resolved_remote_workdir,
+            requested_artifacts=requested,
+            artifacts=observed,
+            manifest_sha256=manifest_sha256,
+            collection_result_sha256=collection_result_sha256,
+        )
+
+    @model_validator(mode="after")
+    def validate_observation(self) -> Self:
+        if self.contract_version != REMOTE_COLLECTION_OBSERVATION_CONTRACT_VERSION:
+            raise ValueError("remote collection observation contract version mismatch")
+        if not self.target.strip() or self.target != self.target.strip():
+            raise ValueError("remote collection observation target must be normalized")
+        workdir = self.resolved_remote_workdir
+        parts = PurePosixPath(workdir).parts
+        if (
+            not workdir.startswith("/")
+            or "\\" in workdir
+            or "//" in workdir
+            or str(PurePosixPath(workdir)) != workdir
+            or any(part in {".", ".."} for part in parts)
+        ):
+            raise ValueError(
+                "remote collection observation workdir must be normalized absolute POSIX"
+            )
+        requested_names = tuple(item.name for item in self.requested_artifacts)
+        observed_names = tuple(item.name for item in self.artifacts)
+        if len(set(requested_names)) != len(requested_names):
+            raise ValueError("remote collection observation requested names must be unique")
+        if len(set(observed_names)) != len(observed_names):
+            raise ValueError("remote collection observation observed names must be unique")
+        if requested_names != tuple(sorted(requested_names)):
+            raise ValueError("remote collection observation requested artifacts must be sorted")
+        if observed_names != tuple(sorted(observed_names)):
+            raise ValueError("remote collection observation artifacts must be sorted")
+        requested_roles = {item.name: item.role for item in self.requested_artifacts}
+        observed_roles = {item.name: item.role for item in self.artifacts}
+        if requested_names != observed_names or requested_roles != observed_roles:
+            raise ValueError(
+                "observed artifact names and roles must exactly match requested artifacts"
+            )
+        expected_manifest_sha256 = _collection_observation_manifest_sha256(
+            engine=self.engine,
+            backend=self.backend,
+            target=self.target,
+            resolved_remote_workdir=self.resolved_remote_workdir,
+            requested_artifacts=self.requested_artifacts,
+        )
+        if self.manifest_sha256 != expected_manifest_sha256:
+            raise ValueError("collection observation manifest digest mismatch")
+        expected_result_sha256 = _collection_observation_result_sha256(
+            manifest_sha256=expected_manifest_sha256,
+            artifacts=self.artifacts,
+        )
+        if self.collection_result_sha256 != expected_result_sha256:
+            raise ValueError("collection result digest mismatch")
         return self
 
 
@@ -351,6 +506,53 @@ def _verification_sha256(
     ).hexdigest()
 
 
+def _validate_collection_artifact_name(name: str) -> None:
+    if name != PurePosixPath(name).name or name in {".", ".."}:
+        raise ValueError("remote collection artifact name must be a safe basename")
+    if "/" in name or "\\" in name:
+        raise ValueError("remote collection artifact name must not contain a path")
+
+
+def _validated_observation_model(model_type: type[_FrozenModel], value: object) -> _FrozenModel:
+    raw = value.model_dump(mode="python") if isinstance(value, BaseModel) else value
+    return model_type.model_validate(raw)
+
+
+def _collection_observation_manifest_sha256(
+    *,
+    engine: str,
+    backend: str,
+    target: str,
+    resolved_remote_workdir: str,
+    requested_artifacts: Sequence[RemoteCollectionObservationArtifactRequestV1],
+) -> str:
+    payload = {
+        "backend": backend,
+        "contract_version": REMOTE_COLLECTION_OBSERVATION_CONTRACT_VERSION,
+        "engine": engine,
+        "requested_artifacts": [item.model_dump(mode="json") for item in requested_artifacts],
+        "resolved_remote_workdir": resolved_remote_workdir,
+        "target": target,
+    }
+    return sha256(_canonical_json_bytes(payload)).hexdigest()
+
+
+def _collection_observation_result_sha256(
+    *,
+    manifest_sha256: str,
+    artifacts: Sequence[RemoteCollectionObservedArtifactV1],
+) -> str:
+    return sha256(
+        _canonical_json_bytes(
+            {
+                "artifacts": [item.model_dump(mode="json") for item in artifacts],
+                "contract_version": REMOTE_COLLECTION_OBSERVATION_CONTRACT_VERSION,
+                "manifest_sha256": manifest_sha256,
+            }
+        )
+    ).hexdigest()
+
+
 def _canonical_json_bytes(value: object) -> bytes:
     return json.dumps(
         value,
@@ -361,9 +563,13 @@ def _canonical_json_bytes(value: object) -> bytes:
 
 
 __all__ = [
+    "REMOTE_COLLECTION_OBSERVATION_CONTRACT_VERSION",
     "REMOTE_COLLECTION_SOURCE_ATTESTATION_CONTRACT_VERSION",
     "REMOTE_COLLECTION_SOURCE_VERIFICATION_CONTRACT_VERSION",
     "RemoteCollectionArtifactV1",
+    "RemoteCollectionObservationArtifactRequestV1",
+    "RemoteCollectionObservationV1",
+    "RemoteCollectionObservedArtifactV1",
     "RemoteCollectionSourceAttestationClaimsV1",
     "RemoteCollectionSourceAttestationV1",
     "RemoteCollectionSourceBindingV1",

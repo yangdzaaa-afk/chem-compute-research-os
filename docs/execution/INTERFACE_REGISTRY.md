@@ -1,5 +1,12 @@
 # Interface Registry
 
+## VASP 只读收集的未认证观察摘要 / TASK-0212
+
+- 对 `chem_compute_project_collect` 的 VASP 只读远端成功结果，新增 `vasp_collection.collection_observation`；`chem_compute_project_analyze` 的相同收集路径也返回该字段。观察合同为 `chem_compute_core.remote_collection_observation.v1`，含规范化目标/远端工作目录、排序的请求文件名与 `raw_output` 角色、实际字节数及本地/远端 SHA-256、`manifest_sha256` 和 `collection_result_sha256`。
+- 摘要不含本机路径、传输日志、时间戳、授权内容或签名。它的 `source_issuance_authenticated` 固定为 `false`，只表示本次成功读回观察；它不是来源认证。
+- 请求/实收文件集不完全相等、传输大小与本地读回大小不符、初次路径观察与打开文件身份不同、文件读取期间身份变化、本地重读哈希漂移或远端 SHA-256 不匹配时，项目步骤返回阻断且不输出观察摘要，不进入 VASP parser。输入参数和原 controlled archive collection 路径保持原合同。
+- 该适配目前只覆盖 VASP 项目只读远端收集；普通 generic remote/local 收集和其他引擎没有通用观察发行/认证。真实发行者、受信配置、共享 authority、真实后端与生产资格仍开放。
+
 ## 保留原签名来源的本地解析恢复 / TASK-0212
 
 - 原 `vasp_submission_outputs(operation=parse, parse_source=materialized)` 与统一解析入口参数保持不变；已完成四文件仍必须有准确来源/收集摘要、最新物化记录pin及单文件/总预算。仅该日常解析分支使用专用只读来源恢复器，入口和解析前后重验一致。
