@@ -11,7 +11,7 @@ from pathlib import Path
 from chem_compute_core.log_stream import scan_text_log
 
 from chem_compute_vasp.force_metrics import poscar_free_mask, poscar_mask_text
-from chem_compute_vasp.text_output import stream_outcar_summary
+from chem_compute_vasp.text_output import ElectronicCycleTracker, stream_outcar_summary
 
 
 def compare_geometry_text(reference: str, current: str, spec: dict) -> dict:
@@ -121,20 +121,12 @@ def electronic_and_modes(path: Path) -> dict:
         "energy_sigma0_ev": None,
         "modes": [],
     }
-    current, converged = False, False
+    cycles = ElectronicCycleTracker()
     modes = {}
 
     def consume(text):
-        nonlocal current, converged
         for line in text.splitlines():
-            iteration = re.search(r"Iteration\s+\d+\(\s*(\d+)\)", line)
-            if iteration and int(iteration[1]) == 1:
-                if current:
-                    result["all_cycles_converged"] &= converged
-                result["cycles"] += 1
-                current, converged = True, False
-            if "EDIFF is reached" in line and current:
-                converged = True
+            cycles.consume_line(line)
             energy = re.search(r"energy\(sigma->0\)\s*=\s*([+\-\d.Ee]+)", line)
             if energy:
                 result["energy_sigma0_ev"] = float(energy[1])
@@ -153,8 +145,7 @@ def electronic_and_modes(path: Path) -> dict:
                 }
 
     result["source"] = scan_text_log(path, consume)
-    result["last_cycle_converged"] = bool(current and converged)
-    result["all_cycles_converged"] &= bool(current and converged)
+    result.update(cycles.result())
     result["modes"] = [modes[key] for key in sorted(modes)]
     return result
 

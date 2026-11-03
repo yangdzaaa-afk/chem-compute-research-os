@@ -20,6 +20,34 @@ AIMD_TEMPERATURE_PATTERN = re.compile(
 )
 
 
+class ElectronicCycleTracker:
+    """Track the existing OUTCAR cycle/EDIFF observations from the consumed text."""
+
+    def __init__(self) -> None:
+        self.cycles = 0
+        self.all_cycles_converged = True
+        self.current = False
+        self.converged = False
+
+    def consume_line(self, line: str) -> None:
+        iteration = re.search(r"Iteration\s+\d+\(\s*(\d+)\)", line)
+        if iteration and int(iteration[1]) == 1:
+            if self.current:
+                self.all_cycles_converged &= self.converged
+            self.cycles += 1
+            self.current, self.converged = True, False
+        if "EDIFF is reached" in line and self.current:
+            self.converged = True
+
+    def result(self) -> JsonDict:
+        last = bool(self.current and self.converged)
+        return {
+            "cycles": self.cycles,
+            "all_cycles_converged": self.all_cycles_converged and last,
+            "last_cycle_converged": last,
+        }
+
+
 def stream_outcar_summary(
     path: Path, buffer_bytes: int = 2_000_000, *, poscar_path: Path | None = None
 ) -> JsonDict:

@@ -34,6 +34,11 @@ from pydantic import BaseModel, Field
 
 from chem_compute_vasp.fixture_replay import replay_oszicar_fixture
 from chem_compute_vasp.force_metrics import parse_force_metrics
+from chem_compute_vasp.text_output import (
+    ElectronicCycleTracker,
+    collect_outcar_error_markers,
+    detect_nelm_reached,
+)
 
 _NUMBER_PATTERN = r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][-+]?\d+)?"
 _FLOAT_PATTERN = re.compile(_NUMBER_PATTERN)
@@ -182,7 +187,9 @@ def parse_vasp_output_fixture_bundle(
         canonical_execution_context=canonical_execution_context,
     )
     outcar = _parse_outcar_text(request.outcar_text)
-    vasprun = _parse_vasprun_text(request.vasprun_text)
+    xml_modes: dict[str, list[str]] = {}
+    vasprun = _parse_vasprun_text(request.vasprun_text, mode_parameters=xml_modes)
+    _bind_static_observations(request.outcar_text, outcar, xml_modes)
     contcar = _parse_contcar_text(request.contcar_text)
     blockers = _parser_blockers(outcar=outcar, vasprun=vasprun, contcar=contcar)
     artifact_receipts = [
@@ -240,7 +247,8 @@ def parse_vasp_output_fixture_bundle(
                 "reached_required_accuracy": outcar["reached_required_accuracy"],
                 "nelm_reached": outcar["nelm_reached"],
                 "ionic_converged": (
-                    outcar["completed"]
+                    "static_observation" not in outcar
+                    and outcar["completed"]
                     and outcar["reached_required_accuracy"]
                     and not outcar["nelm_reached"]
                     and outcar["latest_force_block_complete"]
@@ -403,8 +411,13 @@ def parse_vasp_real_output_directory(
         artifacts_by_filename[filename] = artifact
 
     outcar = _parse_outcar_text(payloads.get("OUTCAR", b"").decode("utf-8", errors="replace"))
+    xml_modes: dict[str, list[str]] = {}
     vasprun = _parse_vasprun_text(
-        payloads.get("vasprun.xml", b"").decode("utf-8", errors="replace")
+        payloads.get("vasprun.xml", b"").decode("utf-8", errors="replace"),
+        mode_parameters=xml_modes,
+    )
+    _bind_static_observations(
+        payloads.get("OUTCAR", b"").decode("utf-8", errors="replace"), outcar, xml_modes
     )
     contcar = _parse_contcar_text(payloads.get("CONTCAR", b"").decode("utf-8", errors="replace"))
     outcar_blockers = _parser_blockers(outcar=outcar, vasprun=vasprun, contcar=contcar)
@@ -514,7 +527,8 @@ def parse_vasp_real_output_directory(
                 "reached_required_accuracy": outcar["reached_required_accuracy"],
                 "nelm_reached": outcar["nelm_reached"],
                 "ionic_converged": (
-                    outcar["completed"]
+                    "static_observation" not in outcar
+                    and outcar["completed"]
                     and outcar["reached_required_accuracy"]
                     and not outcar["nelm_reached"]
                     and outcar["latest_force_block_complete"]
@@ -676,7 +690,7 @@ def _parse_outcar_text(text: str) -> dict[str, object]:
             or "voluntary context switches" in lower
         ),
         "reached_required_accuracy": "reached required accuracy" in lower,
-        "nelm_reached": "nelm reached" in lower,
+        "nelm_reached": detect_nelm_reached(text),
         "version_line": version_line,
         "total_energy_ev": total_energy,
         "energy_value_error": energy_error,
@@ -684,7 +698,9 @@ def _parse_outcar_text(text: str) -> dict[str, object]:
     }
 
 
-def _parse_vasprun_text(text: str) -> dict[str, object]:
+def _parse_vasprun_text(
+    text: str, *, mode_parameters: dict[str, list[str]] | None = None
+) -> dict[str, object]:
     energy_fields = {
         "e_fr_energy": "free_energy_ev",
         "e_0_energy": "energy_sigma0_ev",
@@ -704,6 +720,17 @@ def _parse_vasprun_text(text: str) -> dict[str, object]:
             "force_row_count": 0,
         }
     calculations = root.findall(".//calculation")
+    if mode_parameters is not None:
+        mode_parameters.update(
+            {
+                name: [
+                    (node.text or "").strip()
+                    for node in root.findall(f"./parameters//i[@name='{name}']")
+                ]
+                for name in ("NSW", "IBRION")
+            }
+        )
+        mode_parameters["calculation_count"] = [str(len(calculations))]
     calculation = calculations[-1] if calculations else None
     # Ionic-step quantities are direct children. Descendant searches can
     # accidentally replace them with an electronic scstep's values.
@@ -740,6 +767,48 @@ def _parse_vasprun_text(text: str) -> dict[str, object]:
         "energy_value_errors": list(dict.fromkeys(energy_errors)),
         "max_force_ev_per_ang": max(forces) if forces else None,
         "force_row_count": len(forces),
+    }
+
+
+def _bind_static_observations(
+    text: str, outcar: dict[str, object], xml_modes: dict[str, list[str]]
+) -> None:
+    outcar_modes = {
+        name: re.findall(rf"^\s*{name}\s*=\s*([^;\s]+)", text, re.M) for name in ("NSW", "IBRION")
+    }
+
+    def integers(tokens: list[str]) -> list[int] | None:
+        if not tokens or any(re.fullmatch(r"[+-]?\d+", token) is None for token in tokens):
+            return None
+        try:
+            return [int(token) for token in tokens]
+        except ValueError:
+            return None
+
+    # Any explicit zero is a candidate, including a zero among conflicting values.
+    if not any(
+        re.fullmatch(r"[+-]?0+", token)
+        for tokens in (outcar_modes["NSW"], xml_modes.get("NSW", []))
+        for token in tokens
+    ):
+        return
+    mode_verified = all(
+        values is not None and set(values) == {expected}
+        for source in (outcar_modes, xml_modes)
+        for name, expected in (("NSW", 0), ("IBRION", -1))
+        for values in (integers(source.get(name, [])),)
+    )
+    tracker = ElectronicCycleTracker()
+    for line in text.splitlines():
+        tracker.consume_line(line)
+    outcar["static_observation"] = {
+        "mode_verified": mode_verified,
+        "outcar_mode_values": outcar_modes,
+        "vasprun_mode_values": {name: xml_modes.get(name, []) for name in ("NSW", "IBRION")},
+        "xml_calculation_count": int(xml_modes.get("calculation_count", ["0"])[0]),
+        "run_header_count": len(re.findall(r"^\s*vasp\.\d", text, re.M)),
+        **tracker.result(),
+        "error_markers": collect_outcar_error_markers(text),
     }
 
 
@@ -853,7 +922,18 @@ def _parser_blockers(
     blockers: list[str] = []
     if not outcar["completed"]:
         blockers.append("outcar_not_completed")
-    if not outcar["reached_required_accuracy"]:
+    static = outcar.get("static_observation")
+    if static is not None:
+        if not static["mode_verified"]:
+            blockers.append("outcar_static_mode_unverified")
+        if static["cycles"] != 1 or static["xml_calculation_count"] != 1:
+            blockers.append("static_single_point_cycle_count_invalid")
+        if static["run_header_count"] > 1:
+            blockers.append("outcar_static_multiple_run_headers")
+        if not static["last_cycle_converged"]:
+            blockers.append("outcar_final_electronic_cycle_not_converged")
+        blockers.extend(f"outcar_{marker}" for marker in static["error_markers"])
+    if not outcar["reached_required_accuracy"] and not (static and static["mode_verified"]):
         blockers.append("outcar_required_accuracy_missing")
     if outcar["nelm_reached"]:
         blockers.append("outcar_nelm_reached")
