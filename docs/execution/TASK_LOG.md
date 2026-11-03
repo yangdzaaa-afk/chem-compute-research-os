@@ -1,5 +1,11 @@
 # Task Log
 
+## TASK-0212 来源回执撤销标记拒绝 / 2026-11-03
+
+- 发现独立来源回执可携带 `source_revocation` 引用，但 Ops 验证器此前完全忽略该字段，导致其余签名、密钥、时间和绑定均有效时仍返回认证成功。
+- 现有 verifier 对任何非空 `revocation_ref` fail-closed，并返回新的独立 `attestation_revoked` 阻断码；它不会把引用当作已查询的撤销记录。发行密钥整体撤销仍保留原有状态。
+- 修复前的定向 RED 和修复后 Core/Ops 回归见 TEST-1093。复用已有 verifier/profile 和合同，无依赖、legacy 或科学默认变化；撤销记录 resolver、可信 profile 接线和 generic 来源 issuer 仍开放。
+
 ## TASK-0212 generic 收集来源回执输入边界 / 2026-11-03
 
 - 底层与项目收集工具现在公开严格版本化的外部来源回执 schema；项目 facade 在 generic、VASP 只读和 MD 专用收集分支之前统一拒绝回执，低层入口再用 JSON Schema 与 Core 模型双重验证，任何额外字段、错误摘要或错误形状均在收集器分派前阻断。

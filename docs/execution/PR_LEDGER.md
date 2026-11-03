@@ -1,5 +1,11 @@
 # PR Ledger
 
+## INIT-0573 / TASK-0212 / 2026-11-03
+
+| 变更 | 验证 | 复用与兼容 | 边界 |
+| --- | --- | --- | --- |
+| Ops 来源回执验证器不再忽略非空 `revocation_ref`；加入 `attestation_revoked` 单回执拒绝原因，和原密钥级撤销区分 | TEST-1093：修复前 1 项 RED；Core/Ops 专项 14 passed；触及文件静态、编译、仓库契约与差异检查通过 | 复用既有 Ops Ed25519 verifier 与 Core 版本化回执合同，无新依赖、legacy 或科学默认 | 当前仅安全拒绝该字段，不读取撤销存储；未接 generic issuer/trust profile 或收集结果 readback |
+
 ## INIT-0572 / TASK-0212 / 2026-11-03
 
 | 变更 | 验证 | 复用与兼容 | 边界 |

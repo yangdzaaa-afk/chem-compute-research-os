@@ -1570,6 +1570,8 @@ TASK-0212 续进（TEST-1090，2026-11-03）：项目级收集和 VASP 项目分
 
 TASK-0212 续进（TEST-1092，2026-11-03）：低层与项目收集 schema 接入严格版本化 generic source attestation，嵌套身份引用拒绝额外字段，project facade 在 generic、VASP 只读和 MD 分支前 fail-closed；真实 Ed25519 签名回执在没有配置受信 verifier 时仍于收集前阻断。相关回归 240 passed、入口专项 7 passed、Ruff/format/compile、仓库契约和 diff check 通过。深层字典/列表嵌套及冲突回执均在收集前拒绝。验证见 readiness/TASK-0212.md、OSS-1092、TEST-1092；无远端/真实计算/安装同步或晋升。部署 issuer、共享权威、收集后 digest/readback 认证、真实科学后端资格与生产验收仍开放，任务保持 `in_progress`。
 
+TASK-0212 续进（TEST-1093，2026-11-03）：Ops Ed25519 来源验证器拒绝带非空 `source_revocation` 引用的单份回执，并以 `attestation_revoked` 与发行密钥撤销区分。修复前攻击用例 1 项 RED，修复后 Core/Ops 专项 14 passed，静态/编译/仓库契约通过；当前不读取撤销引用目标，仍按 fail-closed 处理。验证见 readiness/TASK-0212.md、OSS-1093、TEST-1093；无远端/真实计算/issuer 部署或晋升。generic issuer、可信 profile 加载、收集后 digest/readback、共享权威和生产资格仍开放，任务保持 `in_progress`。
+
 TASK-0212 续进（TEST-1085，2026-11-03）：原签名配置和身份仍保留时，已完成的四文件物化解析按原签名证据时间验证历史配置及原运行配置，解除旧执行授权到期和无关提交/传输/渲染依赖对只读解析的阻止。仅物化解析使用禁传输运行器，完整原链/最新记录/当前项目范围与文件身份仍复核；其他操作保留当前授权和环境要求。读取包见 readiness/TASK-0212.md、INTERFACE_REGISTRY、OSS-1085；源码与隔离本地验证，无远端/真实引擎/共享写入/安装同步或晋升。配置丢失、跨机身份、通用来源发行、共享权威与科学后端验收仍开放，任务保持 `in_progress`。
 
 TASK-0212 续进（TEST-1082，2026-11-03）：已保存的 ML/VASP 解析检查点增加标准只读 MCP 检查入口，三个模式均只核内存结构与绑定摘要。VASP 检查点升 v2，去除完整来源定位请求并拒绝旧 v1；实际解析摘要不变。读取包见 readiness/TASK-0212.md、INTERFACE_REGISTRY、OSS-1082；验证仅当前源码与隔离 stdio，无远端/真实计算/持久写入/安装同步或晋升。来源发行认证、普通持久目录续接、长期离线恢复、共享权威及真实科学后端验收仍开放，任务保持 `in_progress`。

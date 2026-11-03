@@ -102,6 +102,8 @@ class Ed25519RemoteCollectionSourceVerifier:
             )
         elif profile.revoked:
             blockers.append(RemoteCollectionSourceVerificationBlockerCode.AUTHORITY_KEY_REVOKED)
+        if claims.revocation_ref is not None:
+            blockers.append(RemoteCollectionSourceVerificationBlockerCode.ATTESTATION_REVOKED)
 
         if claims.binding != checked.expected_binding:
             blockers.append(RemoteCollectionSourceVerificationBlockerCode.BINDING_MISMATCH)

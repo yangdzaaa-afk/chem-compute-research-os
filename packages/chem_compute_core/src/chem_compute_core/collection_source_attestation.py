@@ -205,6 +205,7 @@ class RemoteCollectionSourceVerificationBlockerCode(StrEnum):
     AUTHORITY_UNTRUSTED = "authority_untrusted"
     AUTHORITY_KEY_UNTRUSTED = "authority_key_untrusted"
     AUTHORITY_KEY_REVOKED = "authority_key_revoked"
+    ATTESTATION_REVOKED = "attestation_revoked"
     SIGNATURE_INVALID = "signature_invalid"
     BINDING_MISMATCH = "binding_mismatch"
     ATTESTATION_NOT_YET_VALID = "attestation_not_yet_valid"

@@ -157,6 +157,10 @@ def test_ed25519_remote_collection_source_verifier_accepts_exact_signed_binding(
             core.RemoteCollectionSourceVerificationBlockerCode.AUTHORITY_KEY_REVOKED,
         ),
         (
+            "attestation-revoked",
+            core.RemoteCollectionSourceVerificationBlockerCode.ATTESTATION_REVOKED,
+        ),
+        (
             "unknown-authority",
             core.RemoteCollectionSourceVerificationBlockerCode.AUTHORITY_UNTRUSTED,
         ),
@@ -177,6 +181,7 @@ def test_ed25519_remote_collection_source_verifier_rejects_adversarial_proof(
     issued_at = NOW - timedelta(seconds=1)
     expires_at = NOW + timedelta(minutes=2)
     authority = _authority()
+    revocation_ref = None
     verifier = _verifier(trusted_key)
     signature_override: str | None = None
 
@@ -194,6 +199,8 @@ def test_ed25519_remote_collection_source_verifier_rejects_adversarial_proof(
         expires_at = NOW + timedelta(minutes=10)
     elif attack == "revoked":
         verifier = _verifier(trusted_key, revoked=True)
+    elif attack == "attestation-revoked":
+        revocation_ref = _ref("source-revocation.fixture", "source_revocation")
     elif attack == "unknown-authority":
         authority = _ref("collection-source.other", "collection_source_authority")
     elif attack == "unknown-key":
@@ -208,6 +215,7 @@ def test_ed25519_remote_collection_source_verifier_rejects_adversarial_proof(
                 issued_at=issued_at,
                 expires_at=expires_at,
                 authority=authority,
+                revocation_ref=revocation_ref,
                 signature_override=signature_override,
             ),
             expected_binding=expected_binding,

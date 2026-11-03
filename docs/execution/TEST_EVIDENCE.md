@@ -1,5 +1,13 @@
 # Test Evidence
 
+## TEST-1093 / TASK-0212 / 2026-11-03
+
+- 能力：通用收集来源验证器现在拒绝声明中带有 `revocation_ref` 的回执，并用独立的 `attestation_revoked` 阻断码区分单份回执撤销与发行密钥整体撤销。当前实现不解析撤销引用指向的记录；引用非空即 fail-closed。
+- RED：`packages/chem_compute_ops/tests/test_collection_source_attestation_verifier.py -k attestation-revoked` 修复前 **1 failed**，证明已签名且绑定匹配的回执虽然带 `source_revocation` 引用，仍被错误判为 `VERIFIED`。
+- GREEN：`tools/run_focused_tests.py --python .venv/bin/python --no-install packages/chem_compute_ops/tests/test_collection_source_attestation_verifier.py packages/chem_compute_core/tests/test_collection_source_attestation.py -q --tb=short`：**14 passed**，覆盖验证器攻击用例和 Core 合同回归。
+- 触及 Python 文件 Ruff check/format、编译、仓库契约和 `git diff --check` 通过；仅本地测试，无 SSH、调度、真实计算、远端写入、issuer 部署或生产信任配置。
+- 边界：此项关闭的是回执撤销声明被忽略的误认证路径，不建立撤销数据库、在线查询、generic issuer、受信配置加载或 collection readback 绑定；TASK-0212 继续进行。
+
 ## TEST-1092 / TASK-0212 / 2026-11-03
 
 - 能力：底层及项目收集工具接受严格版本化来源回执结构；嵌套 `DomainRef` 禁止额外字段，项目 facade 在 generic、VASP 只读和 MD 专用收集分支之前统一拒绝回执。畸形回执在 transfer 委托前阻断，真实 Ed25519 签名的合法结构也因无当前受信 verifier 配置而阻断，绝不报告认证成功。

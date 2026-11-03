@@ -1,5 +1,11 @@
 # OSS Reuse Ledger
 
+## OSS-1093 / TASK-0212 / 2026-11-03
+
+- 功能：修复 generic collection source verifier 忽略已撤销回执引用的误认证边界。
+- 选择复用 Core 已有版本化 `RemoteCollectionSourceAttestationClaimsV1` 与 Ops Ed25519 verifier；非空撤销引用直接拒绝，新增精确 blocker。无需外部/legacy实现、第三方代码或依赖。
+- 边界：未实现撤销记录存储或解析；以 fail-closed 保证未验证撤销引用不能认证。验证与剩余风险见 TEST-1093。
+
 ## OSS-1092 / TASK-0212 / 2026-11-03
 
 - 功能：把严格的 generic collection source-attestation 输入接到低层及 project collection schema，并在未部署可信 verifier 时继续拒绝。
