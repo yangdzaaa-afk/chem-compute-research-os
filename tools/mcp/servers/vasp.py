@@ -4291,6 +4291,7 @@ def build_remote_campaign_summary_script(remote_task_dirs: list[str]) -> str:
         (r"^\s*vasp\.\d[^\r\n]*", re.M),
         (r"Iteration\s+\d+\(\s*\d+\)", 0),
         (r"EDIFF is reached", 0),
+        (r"reached required accuracy[^\r\n]*", re.I),
         (r"free[ \t]+energy[ \t]+TOTEN[ \t]*=[^\r\n]*", 0),
         (r"general timing and accounting informations|voluntary context switches", re.I),
         (r"electronic self-consistency was not achieved.{0,240}\bNELM\b", re.I | re.S),
@@ -4484,11 +4485,16 @@ def classify_remote_campaign_summary(row: JsonDict, finish_policy: JsonDict) -> 
         dict(family_inputs.get("metadata") or {}),
         parse_incar_text(str(family_inputs.get("incar_text") or "")),
     )
+    completion_text = (
+        str(row.get("outcar_static_events") or "") if "outcar_static_events" in row else outcar_tail
+    )
     if family == "static":
         outcar_summary["_static_completion_verified"] = static_campaign_output_is_finished(
-            str(row.get("outcar_static_events") or "")
-            if "outcar_static_events" in row
-            else outcar_tail
+            completion_text
+        )
+    else:
+        outcar_summary["_ionic_completion_verified"] = ionic_campaign_output_is_finished(
+            completion_text
         )
     state = classify_vasp_task_state_from_file_info(
         files, outcar_summary, stderr, metrics, family, finish_policy
@@ -4564,6 +4570,33 @@ def static_campaign_output_is_finished(text: str) -> bool:
         and headers <= 1
         and cycles.result()["cycles"] == 1
         and cycles.result()["last_cycle_converged"]
+        and not detect_nelm_reached(text)
+        and not collect_outcar_error_markers(text)
+    )
+
+
+def ionic_campaign_output_is_finished(text: str) -> bool:
+    """Bind VASP's ionic stop marker to the current ordered, continuous tail."""
+    headers = 0
+    accuracy = False
+    completed = False
+    for line in text.splitlines():
+        if re.match(r"\s*vasp\.\d", line):
+            headers += 1
+            accuracy, completed = False, False
+        if re.search(r"Iteration\s+\d+\(\s*\d+\)", line):
+            accuracy, completed = False, False
+        lower = line.lower()
+        if "reached required accuracy" in lower:
+            accuracy, completed = True, False
+        if (
+            "general timing and accounting informations" in lower
+            or "voluntary context switches" in lower
+        ):
+            completed = accuracy
+    return bool(
+        completed
+        and headers <= 1
         and not detect_nelm_reached(text)
         and not collect_outcar_error_markers(text)
     )
@@ -5453,17 +5486,15 @@ def classify_vasp_task_dir(workdir: Path, finish_policy: JsonDict) -> JsonDict:
         if files["vasp.err"].exists()
         else {"markers": []}
     )
+    outcar_tail = read_campaign_outcar_tail(outcar_source)
+    outcar_summary = summarize_outcar_tail(outcar_tail)
     if family == "static":
-        outcar_tail = read_campaign_outcar_tail(outcar_source)
-        outcar_summary = summarize_outcar_tail(outcar_tail)
         outcar_summary["_static_completion_verified"] = static_campaign_output_is_finished(
             outcar_tail
         )
     else:
-        outcar_summary = (
-            vasp_parse_outcar_summary({"path": str(outcar_source), "max_bytes": 2_000_000})
-            if outcar_source.exists()
-            else {}
+        outcar_summary["_ionic_completion_verified"] = ionic_campaign_output_is_finished(
+            outcar_tail
         )
     metrics = {
         "energy_toten_ev": parse_toten_energy(outcar_text),
@@ -5524,12 +5555,21 @@ def classify_vasp_task_state(
 def completed_vasp_task_is_finished(
     outcar_summary: JsonDict, metrics: JsonDict, task_family: str
 ) -> bool:
-    if not outcar_summary.get("completed"):
+    if (
+        not outcar_summary.get("completed")
+        or outcar_summary.get("nelm_reached")
+        or outcar_summary.get("error_markers")
+        or outcar_summary.get("source_unchanged") is False
+        or outcar_summary.get("truncated")
+    ):
         return False
     family = normalize_task_family(str(task_family or "generic"))
     if family == "static":
         return bool(outcar_summary.get("_static_completion_verified"))
-    return bool(outcar_summary.get("reached_required_accuracy"))
+    return bool(
+        outcar_summary.get("reached_required_accuracy")
+        and outcar_summary.get("_ionic_completion_verified")
+    )
 
 
 def read_campaign_input_text(path: Path) -> str | None:

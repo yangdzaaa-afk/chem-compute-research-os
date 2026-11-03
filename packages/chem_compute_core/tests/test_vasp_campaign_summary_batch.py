@@ -22,6 +22,10 @@ def _healthy_row(workdir):
             "nelm_reached": False,
             "error_markers": [],
         },
+        "outcar_tail": (
+            "reached required accuracy - stopping structural energy minimisation\n"
+            "General timing and accounting informations for this job:\n"
+        ),
         "stderr_summary": {"markers": []},
         "metrics": {"ionic_steps": 1, "energy_toten_ev": -2.5},
         "family_inputs": {"metadata": {"task_family": "relax"}, "incar_text": "NSW=40"},
