@@ -1,5 +1,14 @@
 # Test Evidence
 
+## TEST-1087 / TASK-0212 / 2026-11-03
+
+- 能力：把已保存的日常 VASP 收集文件接入原科学检查和下一阶段本地输入生成。只收结果时使用可信任务记录指向的原输入；收集输入必须与原摘要一致。按阶段选择已检查 CONTCAR/POSCAR，缺少绑定清单要求的输出时不回退旧 workdir 文件。原 POTCAR 远程路径和 SHA-256 保存在下一任务，恢复、准备、提交的顶层与嵌套参数不能清除或替换；工作进程改用当前阶段已保存哈希，不继承分支起始旧哈希。
+- `packages/chem_compute_vasp/tests` 包测试：**995 passed, 699 warnings in 98.13s**，日志 `/private/tmp/chem-compute-science-source-20261103/vasp-package-green.txt`。
+- 新接续和 pin 测试、日常 worker、任务恢复、公开 router 上下文和原日常 advance 回归，最终选择器等价于 `test_project_vasp_science_source.py test_project_vasp_input_pins.py test_daily_automation.py test_project_task_continuation.py test_compute_router_project_facade_overrides_nested_context_and_normalizes_paths test_advance_prepares_and_submits_only_after_independent_science_gate test_advance_failed_science_creates_no_next_task`：**86 passed, 20 warnings in 5.67s**，日志 `/private/tmp/chem-compute-science-source-20261103/final-core-green.txt`。新科学链 13 项、哈希覆盖及兼容 16 项，并行恢复和现有生命周期回归一并在此选择器复核。
+- 反例：提交前测试首次复现公开收集后仍报 `scientific_input_missing_or_symlink:OUTCAR`（1 failed）；公开准备/提交的嵌套 hash/source 覆盖和顶层来源切换用例共复现 **15 failed / 1 passed**。实现后，嵌套及顶层路径受保护；缺少 CONTCAR 的清单即便原 workdir 留有旧 CONTCAR 也阻断 assess/advance，且不创建新任务目录。无哈希约束的旧任务仍保留本地输入选择兼容。
+- 独立复审确认完整收集没有 POTCAR 时可沿原远端路径继续，并携带原文件摘要；另检查输出目录与输入目录分离、文件前后变化、调用者 workdir 替换、绑定身份变化、静态到频率的几何选择和工作进程阶段恢复。实际分析调用当前本地 VASP 解析器，下一阶段仅写入隔离临时项目目录；首次收集传输端口为合成替身。
+- 触及Python文件 Ruff 检查/格式检查、Python 编译、仓库合同、任务文档文本卫生及 `git diff --check` 通过。未真实 SSH/调度/提交/VASP 计算、共享写入、安装同步或能力晋升；部署后端与正式科学/生产资格仍未验证。方法阈值、优化自由度和普通优化移动规则均未改变。
+
 ## TEST-1086 / TASK-0212 / 2026-11-03
 
 - 能力：已有可信任务事件、明确目标和计算身份的日常VASP任务，成功收集后重复分析及新进程分析复用原完整清单；恢复不访问远端，不认领未绑定文件。普通分析事件/工作台仍正常保存，结果文件不覆盖。首次远端端口为合成替身，实际本地解析器与临时项目/SQLite真实运行；无SSH、引擎计算、共享变更、安装同步或晋升。

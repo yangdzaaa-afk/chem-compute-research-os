@@ -10,6 +10,7 @@ from pathlib import Path
 from chem_mcp_shared import ToolSpec, object_schema, quote_linux
 from project_remote_inputs import mutation, scoped_paths
 from servers.authorization import (
+    assert_no_reparse_path,
     configured_authorization_context,
 )
 
@@ -376,27 +377,49 @@ def project_vasp_tools(executor, *, facade=None):
         }
 
     def assess(arguments):
-        from chem_compute_vasp.daily_science import assess_directory
+        values, record = hydrate_task(arguments)
+        return assess_source(values, record)[0]
 
-        values, _ = hydrate_task(arguments)
+    def assess_source(values, record, *, required_inputs=("INCAR", "POSCAR")):
+        from chem_compute_vasp.daily_science import assess_directory
+        from vasp_science_source import resolve_science_directories, revalidate_science_source
+
         context = configured_authorization_context(values)
         project = Path(context["project_root"])
-        directory = Path(
-            values.get("source_dir") or values.get("workdir") or project / values["task_id"]
-        ).resolve()
+        stage = values.get("stage", "relax")
+        directory, input_directory, binding = resolve_science_directories(
+            values, record, stage=stage, required_inputs=required_inputs
+        )
         spec = dict(values.get("scientific_spec") or {})
         if not directory.is_relative_to(project):
             raise ValueError("scientific_source_outside_project")
         for key in ("parent_path", "frozen_parent_path"):
-            if spec.get(key) and not Path(spec[key]).resolve().is_relative_to(project):
-                raise ValueError("scientific_parent_outside_project")
-        result = assess_directory(directory, spec, stage=values.get("stage", "relax"))
+            if spec.get(key):
+                parent = Path(spec[key]).absolute()
+                if not parent.is_relative_to(project):
+                    raise ValueError("scientific_parent_outside_project")
+                assert_no_reparse_path(project, parent)
+                if not parent.resolve().is_relative_to(project):
+                    raise ValueError("scientific_parent_outside_project")
+        result = assess_directory(directory, spec, stage=stage, input_directory=input_directory)
+        revalidate_science_source(
+            values,
+            record,
+            directory,
+            input_directory,
+            binding,
+            required_inputs=required_inputs,
+            assessment_hashes=result["input_sha256"],
+            outcar_sha256=result["summary"]["source_sha256"],
+        )
         result["source_dir"] = str(directory)
-        return result
+        result["input_dir"] = str(input_directory)
+        return result, directory, input_directory, binding
 
     def advance(arguments):
         from chem_compute_core.file_output import write_new_bytes
         from chem_compute_vasp.daily_science import incar_values, render_incar_stage
+        from vasp_science_source import original_input_digest, revalidate_science_source
 
         values, record = hydrate_task(arguments)
         if not record:
@@ -405,7 +428,9 @@ def project_vasp_tools(executor, *, facade=None):
         next_stage = {"relax": "static", "static": "frequency"}.get(previous_stage)
         if next_stage is None:
             raise ValueError("no_next_calculation_stage")
-        assessment = assess(values)
+        assessment, source, input_directory, binding = assess_source(
+            values, record, required_inputs=("INCAR", "POSCAR", "KPOINTS")
+        )
         if assessment["status"] != "accepted":
             return {
                 "status": "blocked",
@@ -413,19 +438,30 @@ def project_vasp_tools(executor, *, facade=None):
                 "assessment": assessment,
                 "submission_performed": False,
             }
+        advance_inputs = ("INCAR", "POSCAR", "KPOINTS")
+        potential = input_directory / "POTCAR"
+        if binding is not None and (potential.exists() or potential.is_symlink()):
+            advance_inputs = (*advance_inputs, "POTCAR")
+            revalidate_science_source(
+                values,
+                record,
+                source,
+                input_directory,
+                binding,
+                required_inputs=advance_inputs,
+            )
         new_id = str(values.get("new_task_id") or "")
         _, project = task_directory({**values, "task_id": new_id})
         if new_id == values["task_id"] or latest_task({**values, "task_id": new_id}):
             raise ValueError("new_task_identity_required")
-        source = Path(assessment["source_dir"])
         destination = project / new_id
         if destination.exists() or destination.is_symlink():
             raise ValueError("stage_destination_exists")
         updates = dict(values.get("stage_incar_overrides") or {})
-        incar_bytes = (source / "INCAR").read_bytes()
+        incar_bytes = (input_directory / "INCAR").read_bytes()
         if (
             hashlib.sha256(incar_bytes).hexdigest()
-            != assessment["input_sha256"][str(source / "INCAR")]
+            != assessment["input_sha256"][str(input_directory / "INCAR")]
         ):
             raise ValueError("assessed_stage_parameters_changed")
         text = render_incar_stage(incar_bytes.decode("utf-8"), updates)
@@ -440,17 +476,21 @@ def project_vasp_tools(executor, *, facade=None):
             and (float(incar.get("POTIM", "0")) <= 0 or int(incar.get("NSW", "0")) < 1)
         ):
             raise ValueError("explicit_stage_incar_parameters_required")
-        geometry = source / ("CONTCAR" if previous_stage == "relax" else "POSCAR")
+        geometry = source / "CONTCAR" if previous_stage == "relax" else input_directory / "POSCAR"
         data = {
             "POSCAR": geometry.read_bytes(),
             "INCAR": text.encode(),
-            "KPOINTS": (source / "KPOINTS").read_bytes(),
+            "KPOINTS": (input_directory / "KPOINTS").read_bytes(),
         }
         if hashlib.sha256(data["POSCAR"]).hexdigest() != assessment["input_sha256"][str(geometry)]:
             raise ValueError("assessed_stage_geometry_changed")
+        if binding is not None and hashlib.sha256(
+            data["KPOINTS"]
+        ).hexdigest() != original_input_digest(record, "KPOINTS"):
+            raise ValueError("upstream_input_identity_changed:KPOINTS")
         for name in ("KPOINTS", "POTCAR"):
             identity = record.get("input_identity", {}).get(name, {})
-            path = source / name
+            path = input_directory / name
             if (
                 path.is_file()
                 and identity.get("sha256")
@@ -458,8 +498,8 @@ def project_vasp_tools(executor, *, facade=None):
             ):
                 raise ValueError("upstream_input_identity_changed:" + name)
         sources = {}
-        if (source / "POTCAR").is_file():
-            data["POTCAR"] = (source / "POTCAR").read_bytes()
+        if (input_directory / "POTCAR").is_file():
+            data["POTCAR"] = (input_directory / "POTCAR").read_bytes()
         else:
             sources["POTCAR"] = str(values["remote_workdir"]).rstrip("/") + "/POTCAR"
         remote = str(values.get("new_remote_workdir") or "")
@@ -494,10 +534,27 @@ def project_vasp_tools(executor, *, facade=None):
             remote_input_sources=sources,
             execute=values.get("execute") is True,
         )
+        if binding is not None:
+            potential_digest = original_input_digest(record, "POTCAR")
+            if "POTCAR" in data:
+                if hashlib.sha256(data["POTCAR"]).hexdigest() != potential_digest:
+                    raise ValueError("upstream_input_identity_changed:POTCAR")
+            else:
+                next_values["expected_remote_hashes"] = {"POTCAR": potential_digest}
         if arguments.get("scheduler_dependency") is not None:
             next_values["scheduler_dependency"] = arguments["scheduler_dependency"]
         elif record.get("job_ids") and not record.get("scheduler_terminal_confirmed"):
             next_values["scheduler_dependency"] = "afterok:" + ":".join(record["job_ids"])
+        revalidate_science_source(
+            values,
+            record,
+            source,
+            input_directory,
+            binding,
+            required_inputs=advance_inputs,
+            assessment_hashes=assessment["input_sha256"],
+            outcar_sha256=assessment["summary"]["source_sha256"],
+        )
         if values.get("execute") is not True:
             return {
                 "status": "planned",

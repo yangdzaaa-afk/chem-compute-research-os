@@ -49,6 +49,7 @@ CONTEXT_FIELDS = (
     "authorized_nodes",
     "scientific_spec",
     "remote_input_sources",
+    "expected_remote_hashes",
     "restart_files",
     "restart_identity",
     "electronic_restart_mode",
@@ -618,6 +619,18 @@ def hydrate_task(arguments: JsonDict) -> tuple[JsonDict, JsonDict | None]:
             and arguments[key] != context[key]
         ):
             raise ValueError("task_context_conflict:" + key)
+    if (
+        context.get("expected_remote_hashes") is not None
+        and "expected_remote_hashes" in arguments
+        and arguments["expected_remote_hashes"] != context["expected_remote_hashes"]
+    ):
+        raise ValueError("task_context_conflict:expected_remote_hashes")
+    if (
+        context.get("expected_remote_hashes")
+        and "remote_input_sources" in arguments
+        and arguments["remote_input_sources"] != context.get("remote_input_sources")
+    ):
+        raise ValueError("task_context_conflict:remote_input_sources")
     hydrated = {**context, **arguments}
     if not arguments.get("job_ids") and not arguments.get("job_id"):
         hydrated["job_ids"] = record.get("job_ids", [])

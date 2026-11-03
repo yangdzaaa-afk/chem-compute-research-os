@@ -197,6 +197,7 @@ def tick(directory, state, facade, task_tools):
                         "task_family",
                         "local_bundle_dir",
                         "remote_input_sources",
+                        "expected_remote_hashes",
                     }
                 },
                 "task_id": current["task_id"],

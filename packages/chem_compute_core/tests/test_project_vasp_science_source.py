@@ -1,0 +1,418 @@
+"""Public scientific assessment and continuation use retained collected outputs."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+import test_daily_project_flow as project_cases
+from test_daily_usability import scientific_source
+
+project = project_cases.project
+
+
+@pytest.mark.parametrize("override", ["omitted", "same", "none", "empty", "changed", "deleted"])
+def test_saved_remote_hashes_survive_hydration_and_reject_caller_override(project, override):
+    from project_tasks import hydrate_task, latest_task, save_task_event
+
+    _, arguments, _ = project
+    expected = {"POTCAR": "a" * 64, "CHGCAR": "b" * 64}
+    save_task_event(
+        {**arguments, "expected_remote_hashes": expected},
+        action="prepare",
+        result={"status": "prepared"},
+    )
+    request = {key: arguments[key] for key in ("project_root", "task_id")}
+    overrides = {
+        "same": dict(expected),
+        "none": None,
+        "empty": {},
+        "changed": {**expected, "POTCAR": "c" * 64},
+        "deleted": {"POTCAR": expected["POTCAR"]},
+    }
+    if override != "omitted":
+        request["expected_remote_hashes"] = overrides[override]
+    if override in {"omitted", "same"}:
+        hydrated, _ = hydrate_task(request)
+        assert hydrated["expected_remote_hashes"] == expected
+    else:
+        with pytest.raises(ValueError, match=r"^task_context_conflict:expected_remote_hashes$"):
+            hydrate_task(request)
+    assert latest_task(arguments)["context"]["expected_remote_hashes"] == expected
+
+
+@pytest.fixture(
+    params=[
+        pytest.param(("assist", "full"), id="assist-full"),
+        pytest.param(("assist", "outputs"), id="assist-outputs"),
+        pytest.param(("reproducible", "full"), id="reproducible-full"),
+        pytest.param(("reproducible", "outputs"), id="reproducible-outputs"),
+    ]
+)
+def science_source_case(request, project, monkeypatch):
+    server, arguments, _ = project
+    mode, layout = request.param
+    monkeypatch.setenv("CHEM_COMPUTE_EXECUTION_MODE", mode)
+    arguments, original = scientific_source(arguments)
+    original_geometry = (original / "POSCAR").read_bytes()
+    final_geometry = original_geometry.replace(b"0 0 0 T T T", b"0.1 0 0 T T T")
+    assert final_geometry != original_geometry
+    payloads = {
+        "OUTCAR": (original / "OUTCAR")
+        .read_bytes()
+        .replace(b"TOTAL-FORCE", b"energy(sigma->0) = -10.5\nTOTAL-FORCE"),
+        "CONTCAR": final_geometry,
+    }
+    if layout == "full":
+        payloads.update(
+            {name: (original / name).read_bytes() for name in ("INCAR", "POSCAR", "KPOINTS")}
+        )
+    (original / "OUTCAR").unlink()
+    (original / "CONTCAR").unlink()
+    collected_directory = Path(arguments["project_root"]) / "collected" / arguments["task_id"]
+    calls = []
+
+    def resolve(target, path, **kwargs):
+        calls.append(("resolve", path))
+        return {"status": "completed", "path": path}
+
+    def transfer(values):
+        name = Path(values["local_path"]).name
+        calls.append(("transfer", name))
+        destination = Path(values["local_path"])
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(payloads[name])
+        return {
+            "status": "completed",
+            "local_path": str(destination),
+            "resolved_remote_path": values["remote_path"],
+        }
+
+    def checksum(values):
+        name = Path(values["path"]).name
+        calls.append(("checksum", name))
+        digest = hashlib.sha256(payloads[name]).hexdigest()
+        return {"status": "completed", "stdout": f"{digest}  {values['path']}\n"}
+
+    monkeypatch.setattr(server, "resolve_remote_transfer_source", resolve)
+    monkeypatch.setattr(server, "remote_transfer_get", transfer)
+    monkeypatch.setattr(server, "remote_checksum", checksum)
+    return SimpleNamespace(
+        server=server,
+        arguments=arguments,
+        mode=mode,
+        layout=layout,
+        original=original,
+        original_geometry=original_geometry,
+        final_geometry=final_geometry,
+        payloads=payloads,
+        collected_directory=collected_directory,
+        calls=calls,
+    )
+
+
+def _public(case, name, arguments):
+    response = case.server.invoke_mcp_tool(
+        "compute",
+        "chem_compute_project_" + name,
+        case.server.build_tools("compute"),
+        arguments,
+        execution_mode=case.mode,
+    )
+    assert response["call_status"] == "ok", json.dumps(response)
+    return response["payload"]
+
+
+def _collect(case, monkeypatch):
+    result = _public(
+        case,
+        "collect",
+        {
+            "project_root": case.arguments["project_root"],
+            "task_id": case.arguments["task_id"],
+            "artifact_names": list(case.payloads),
+            "local_dir": str(case.collected_directory),
+            "execute": True,
+        },
+    )
+    assert result["status"] in {"ok", "collected"}, result
+    import project_tasks
+
+    record = project_tasks.latest_task(case.arguments)
+    assert record["retained_vasp_collection"]["calculation_id"] == record["calculation_id"]
+    assert {path.name for path in case.collected_directory.iterdir()} == set(case.payloads)
+    assert not (case.original / "OUTCAR").exists()
+    assert not (case.original / "CONTCAR").exists()
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("scientific assessment or continuation attempted remote access")
+
+    for name in ("resolve_remote_transfer_source", "remote_transfer_get", "remote_checksum"):
+        monkeypatch.setattr(case.server, name, forbidden)
+
+
+def test_public_collected_source_reaches_actual_assessment_and_continuation(
+    science_source_case, monkeypatch
+):
+    case = science_source_case
+    _collect(case, monkeypatch)
+    minimal = {"project_root": case.arguments["project_root"], "task_id": case.arguments["task_id"]}
+    assessment = _public(case, "vasp_assess", minimal)
+    assert assessment["status"] == "accepted", assessment
+    assert assessment["geometry"]["blockers"] == [], assessment
+    assert "chem.compute.retained-vasp-collection.v1" not in json.dumps(assessment)
+    continuation = minimal | {
+        "new_task_id": "retained-static-next",
+        "new_remote_workdir": "/scratch/project/retained-static-next",
+        "stage_incar_overrides": {"IBRION": -1, "NSW": 0, "ISTART": 0, "ICHARG": 2},
+    }
+    preview = _public(case, "advance", continuation)
+    assert preview["status"] == "planned", preview
+    assert "chem.compute.retained-vasp-collection.v1" not in json.dumps(preview)
+    destination = Path(case.arguments["project_root"]) / continuation["new_task_id"]
+    assert not destination.exists()
+    prepared = _public(case, "advance", continuation | {"execute": True, "submit_next": False})
+    assert prepared["status"] == "stage_inputs_prepared", prepared
+    assert not prepared["submission_performed"]
+    assert (destination / "POSCAR").read_bytes() == case.final_geometry
+    assert (case.original / "POSCAR").read_bytes() == case.original_geometry
+    assert (destination / "KPOINTS").read_bytes() == (case.original / "KPOINTS").read_bytes()
+    assert "IBRION = -1" in (destination / "INCAR").read_text()
+    if case.layout == "full":
+        assert prepared["next_task"]["remote_input_sources"] == {
+            "POTCAR": case.arguments["remote_workdir"] + "/POTCAR"
+        }
+        assert prepared["next_task"]["expected_remote_hashes"] == {
+            "POTCAR": hashlib.sha256((case.original / "POTCAR").read_bytes()).hexdigest()
+        }
+
+
+@pytest.mark.parametrize(
+    "science_source_case,fault",
+    [
+        (("assist", "full"), "collected-input"),
+        (("assist", "outputs"), "collected-output"),
+        (("assist", "full"), "original-input"),
+        (("assist", "outputs"), "original-input"),
+    ],
+    indirect=["science_source_case"],
+)
+def test_retained_science_validates_only_its_bound_original_or_collected_inputs(
+    science_source_case, monkeypatch, fault
+):
+    case = science_source_case
+    _collect(case, monkeypatch)
+    if fault == "collected-input":
+        path = case.collected_directory / "INCAR"
+    elif fault == "collected-output":
+        path = case.collected_directory / "OUTCAR"
+    else:
+        path = case.original / "POSCAR"
+    path.write_bytes(path.read_bytes() + b"\nchanged after original binding\n")
+    result = _public(
+        case,
+        "vasp_assess",
+        {"project_root": case.arguments["project_root"], "task_id": case.arguments["task_id"]},
+    )
+    if fault == "original-input" and case.layout == "full":
+        assert result["status"] == "accepted", result
+        assert Path(result["input_dir"]) == case.collected_directory
+    else:
+        assert result["status"] == "blocked", result
+
+
+@pytest.mark.parametrize("science_source_case", [("assist", "full")], indirect=True)
+def test_retained_science_rejects_collected_input_not_matching_original(
+    science_source_case, monkeypatch
+):
+    case = science_source_case
+    case.payloads["INCAR"] += b"# different collected input bytes\n"
+    _collect(case, monkeypatch)
+    result = _public(
+        case,
+        "vasp_assess",
+        {"project_root": case.arguments["project_root"], "task_id": case.arguments["task_id"]},
+    )
+    assert result["status"] == "blocked", result
+
+
+@pytest.mark.parametrize("science_source_case", [("assist", "outputs")], indirect=True)
+def test_incomplete_retained_outputs_never_fall_back_to_original_workdir(
+    science_source_case, monkeypatch
+):
+    case = science_source_case
+    original_contcar = case.payloads.pop("CONTCAR")
+    _collect(case, monkeypatch)
+    (case.original / "OUTCAR").write_bytes(case.payloads["OUTCAR"])
+    (case.original / "CONTCAR").write_bytes(original_contcar)
+    minimal = {"project_root": case.arguments["project_root"], "task_id": case.arguments["task_id"]}
+    assessment = _public(case, "vasp_assess", minimal)
+    assert assessment["status"] == "blocked", assessment
+    assert "retained_scientific_outputs_incomplete" in json.dumps(assessment)
+    continuation = _public(
+        case,
+        "advance",
+        minimal
+        | {
+            "new_task_id": "incomplete-source-next",
+            "new_remote_workdir": "/scratch/project/incomplete-source-next",
+            "stage_incar_overrides": {"IBRION": -1, "NSW": 0, "ISTART": 0, "ICHARG": 2},
+            "execute": True,
+            "submit_next": False,
+        },
+    )
+    assert continuation["status"] == "blocked", continuation
+    assert "retained_scientific_outputs_incomplete" in json.dumps(continuation)
+    assert not (Path(case.arguments["project_root"]) / "incomplete-source-next").exists()
+
+
+@pytest.mark.parametrize("science_source_case", [("assist", "outputs")], indirect=True)
+def test_retained_science_ignores_caller_substituted_input_workdir(
+    science_source_case, monkeypatch
+):
+    case = science_source_case
+    _collect(case, monkeypatch)
+    replacement = case.original.with_name("caller-inputs")
+    replacement.mkdir()
+    for name in ("INCAR", "POSCAR", "KPOINTS"):
+        (replacement / name).write_bytes((case.original / name).read_bytes())
+    (replacement / "INCAR").write_bytes(b"# caller replacement\nNSW=1\nIBRION=0\n")
+    result = _public(
+        case,
+        "vasp_assess",
+        {
+            "project_root": case.arguments["project_root"],
+            "task_id": case.arguments["task_id"],
+            "workdir": str(replacement),
+        },
+    )
+    assert result["status"] == "accepted", result
+    assert Path(result["input_dir"]) == case.original
+    prepared = _public(
+        case,
+        "advance",
+        {
+            "project_root": case.arguments["project_root"],
+            "task_id": case.arguments["task_id"],
+            "workdir": str(replacement),
+            "new_task_id": "trusted-input-next",
+            "new_remote_workdir": "/scratch/project/trusted-input-next",
+            "stage_incar_overrides": {"IBRION": -1, "NSW": 0, "ISTART": 0, "ICHARG": 2},
+            "execute": True,
+        },
+    )
+    assert prepared["status"] == "stage_inputs_prepared", prepared
+    destination = Path(case.arguments["project_root"]) / "trusted-input-next"
+    assert (destination / "POSCAR").read_bytes() == case.final_geometry
+    assert b"caller replacement" not in (destination / "INCAR").read_bytes()
+
+
+@pytest.mark.parametrize("science_source_case", [("assist", "outputs")], indirect=True)
+def test_advance_revalidates_collected_source_after_assessment_before_creating_directory(
+    science_source_case, monkeypatch
+):
+    import project_vasp
+
+    case = science_source_case
+    _collect(case, monkeypatch)
+    scoped = project_vasp.scoped_paths
+    changes = []
+
+    def change_after_assessment(*args, **kwargs):
+        result = scoped(*args, **kwargs)
+        output = case.collected_directory / "OUTCAR"
+        output.write_bytes(output.read_bytes() + b"changed before next directory\n")
+        changes.append(True)
+        return result
+
+    monkeypatch.setattr(project_vasp, "scoped_paths", change_after_assessment)
+    result = _public(
+        case,
+        "advance",
+        {
+            "project_root": case.arguments["project_root"],
+            "task_id": case.arguments["task_id"],
+            "new_task_id": "changed-source-next",
+            "new_remote_workdir": "/scratch/project/changed-source-next",
+            "stage_incar_overrides": {"IBRION": -1, "NSW": 0, "ISTART": 0, "ICHARG": 2},
+            "execute": True,
+        },
+    )
+    assert changes, result
+    assert result["status"] == "blocked", result
+    assert not (Path(case.arguments["project_root"]) / "changed-source-next").exists()
+
+
+@pytest.mark.parametrize("science_source_case", [("assist", "full")], indirect=True)
+def test_static_to_frequency_uses_original_static_poscar_and_retains_remote_potcar_hash(
+    science_source_case, monkeypatch
+):
+    import project_tasks
+
+    case = science_source_case
+    incar = b"IBRION=-1\nNSW=0\nISTART=0\nICHARG=2\n"
+    (case.original / "INCAR").write_bytes(incar)
+    case.payloads["INCAR"] = incar
+    potcar_digest = hashlib.sha256((case.original / "POTCAR").read_bytes()).hexdigest()
+    (case.original / "POTCAR").unlink()
+    project_tasks.save_task_event(
+        case.arguments, action="submit_intent", result={"status": "submitted", "job_id": "123"}
+    )
+    _collect(case, monkeypatch)
+    result = _public(
+        case,
+        "advance",
+        {
+            "project_root": case.arguments["project_root"],
+            "task_id": case.arguments["task_id"],
+            "stage": "static",
+            "new_task_id": "frequency-next",
+            "new_remote_workdir": "/scratch/project/frequency-next",
+            "stage_incar_overrides": {
+                "IBRION": 5,
+                "NFREE": 2,
+                "NSW": 7,
+                "POTIM": 0.015,
+                "ISTART": 0,
+                "ICHARG": 2,
+            },
+            "execute": True,
+        },
+    )
+    assert result["status"] == "stage_inputs_prepared", result
+    next_task = result["next_task"]
+    assert not result["submission_performed"]
+    assert (Path(next_task["workdir"]) / "POSCAR").read_bytes() == case.original_geometry
+    assert (Path(next_task["workdir"]) / "POSCAR").read_bytes() != case.final_geometry
+    assert next_task["expected_remote_hashes"]["POTCAR"] == potcar_digest
+    hydrated, _ = project_tasks.hydrate_task(
+        {"project_root": case.arguments["project_root"], "task_id": "frequency-next"}
+    )
+    assert hydrated["expected_remote_hashes"]["POTCAR"] == potcar_digest
+    assert (
+        hydrated["remote_input_sources"]["POTCAR"] == case.arguments["remote_workdir"] + "/POTCAR"
+    )
+
+
+@pytest.mark.parametrize("science_source_case", [("assist", "outputs")], indirect=True)
+def test_explicit_unbound_local_scientific_directory_remains_supported(science_source_case):
+    case = science_source_case
+    directory = case.original.with_name("explicit-local-result")
+    directory.mkdir()
+    for name in ("INCAR", "POSCAR", "KPOINTS"):
+        (directory / name).write_bytes((case.original / name).read_bytes())
+    for name, content in case.payloads.items():
+        (directory / name).write_bytes(content)
+    result = _public(
+        case,
+        "vasp_assess",
+        {
+            "project_root": case.arguments["project_root"],
+            "task_id": case.arguments["task_id"],
+            "source_dir": str(directory),
+        },
+    )
+    assert result["status"] == "accepted", result

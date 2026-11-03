@@ -9032,6 +9032,8 @@ _LIFECYCLE_PROTECTED_CONTEXT_FIELDS = frozenset(
         "request_id",
         "submission_locator",
         "submission_ref",
+        "expected_remote_hashes",
+        "remote_input_sources",
         "project_lease_path",
         "lease_id",
         "authorization_ticket",

@@ -160,22 +160,29 @@ def electronic_and_modes(path: Path) -> dict:
     return result
 
 
-def assess_directory(directory: Path, spec: dict, *, stage: str = "relax") -> dict:
+def assess_directory(
+    directory: Path, spec: dict, *, stage: str = "relax", input_directory: Path | None = None
+) -> dict:
     if stage not in {"relax", "static", "frequency"}:
         raise ValueError("scientific_stage_invalid")
     if not spec.get("method_profile") or not spec.get("method_version"):
         raise ValueError("explicit_method_profile_and_version_required")
-    for name in ("POSCAR", "INCAR", "OUTCAR"):
-        if (directory / name).is_symlink() or not (directory / name).is_file():
+    inputs_directory = input_directory if input_directory is not None else directory
+    for name, root in (
+        ("POSCAR", inputs_directory),
+        ("INCAR", inputs_directory),
+        ("OUTCAR", directory),
+    ):
+        if (root / name).is_symlink() or not (root / name).is_file():
             raise ValueError("scientific_input_missing_or_symlink:" + name)
-    reference = Path(spec.get("parent_path") or directory / "POSCAR")
-    current = directory / ("CONTCAR" if stage == "relax" else "POSCAR")
-    inputs = [reference, current, directory / "POSCAR", directory / "INCAR"]
+    reference = Path(spec.get("parent_path") or inputs_directory / "POSCAR")
+    current = directory / "CONTCAR" if stage == "relax" else inputs_directory / "POSCAR"
+    inputs = [reference, current, inputs_directory / "POSCAR", inputs_directory / "INCAR"]
     if spec.get("frozen_parent_path"):
         inputs.append(Path(spec["frozen_parent_path"]))
     hashes = {str(path): hashlib.sha256(path.read_bytes()).hexdigest() for path in inputs}
     geometry = compare_geometry_text(reference.read_text(), current.read_text(), spec)
-    summary = stream_outcar_summary(directory / "OUTCAR")
+    summary = stream_outcar_summary(directory / "OUTCAR", poscar_path=inputs_directory / "POSCAR")
     electronic = electronic_and_modes(directory / "OUTCAR")
     blockers = list(geometry["blockers"])
     if (
@@ -197,7 +204,7 @@ def assess_directory(directory: Path, spec: dict, *, stage: str = "relax") -> di
         if not math.isfinite(threshold) or threshold <= 0:
             raise ValueError("force_threshold_invalid")
         force = summary["active_max_force_ev_per_ang"]
-        if not any(any(row) for row in poscar_free_mask(directory / "POSCAR")):
+        if not any(any(row) for row in poscar_free_mask(inputs_directory / "POSCAR")):
             blockers.append("relaxation_has_no_active_degrees_of_freedom")
         if (
             force is None
@@ -210,10 +217,10 @@ def assess_directory(directory: Path, spec: dict, *, stage: str = "relax") -> di
     if stage == "frequency":
         from ase.thermochemistry import HarmonicThermo
 
-        values = incar_values((directory / "INCAR").read_text())
+        values = incar_values((inputs_directory / "INCAR").read_text())
         if values.get("IBRION") != "5":
             blockers.append("local_frequency_requires_ibrion_5")
-        mask = poscar_free_mask(directory / "POSCAR")
+        mask = poscar_free_mask(inputs_directory / "POSCAR")
         expected = sum(sum(row) for row in mask)
         if not expected or len(electronic["modes"]) != expected:
             blockers.append("frequency_mode_count_mismatch")

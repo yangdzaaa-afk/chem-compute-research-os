@@ -1,5 +1,12 @@
 # OSS Reuse Ledger
 
+## OSS-1087 / TASK-0212 / 2026-11-03
+
+- 功能：将已绑定原计算的日常 VASP 收集结果接入科学检查和下一阶段本地输入生成，原始输入和输出可处于不同目录。
+- 复用本轮前序检索 `AiiDA retrieved folder provenance calculation local outputs caching repository MIT license` 及官方 [AiiDA calculation usage](https://aiida.readthedocs.io/projects/aiida-core/en/stable/topics/calculations/usage.html)、[MIT license](https://raw.githubusercontent.com/aiidateam/aiida-core/main/LICENSE.txt) 的证据。计算输入、取回输出与原计算解析的分离只作行为参考，不引入 AiiDA 依赖或复制其代码。
+- 选择现有任务事件、原计算及输入身份、完整留存清单核验、ASE 几何/热化学处理、现有 OUTCAR 解析器、阶段渲染器、独占本地写入和远端复制哈希检查；仅增加目录选择接线和领域检查的可选输入目录参数。ASE/pymatgen 不负责原任务清单绑定，AiiDA/DVC/MLflow 将重复现有存储与工作流，故不增加框架、解析器或依赖。
+- 原依赖和方法保持；无新增包、锁文件、vendor、legacy 检查或科学默认变化。测试和真实后端边界见 TEST-1087，不据此晋升。
+
 ## OSS-1086 / TASK-0212 / 2026-11-03
 
 - 功能：将日常VASP完整收集清单绑定原计算，并供重复分析和新进程分析复用，关闭已有文件防覆盖导致重复分析失败的断点。

@@ -151,6 +151,50 @@ def test_worker_advances_completed_branch_and_never_repeats_after_crash(project,
     assert len(calls) == 1
 
 
+def test_worker_restores_current_stage_remote_hashes_instead_of_branch_initial_hashes(
+    project, tmp_path
+):
+    from project_tasks import save_task_event
+    from project_worker import tick
+
+    _, args, _ = project
+    old_hashes = {"POTCAR": "a" * 64}
+    current_hashes = {"POTCAR": "b" * 64, "CHGCAR": "c" * 64}
+    args = initial_task({**args, "expected_remote_hashes": old_hashes})
+    current = {
+        **args,
+        "task_id": "next",
+        "remote_workdir": args["remote_root"] + "/next",
+        "expected_remote_hashes": current_hashes,
+    }
+    save_task_event(current, action="submit", result={"status": "submitted", "job_id": "124"})
+    state = worker_state(args)
+    source = tmp_path / "already-collected-current-stage"
+    source.mkdir()
+    state["branches"][0].update(index=1, source_dir=str(source))
+    observed = []
+
+    def reconcile(values):
+        observed.append(("reconcile", dict(values)))
+        return {
+            **observation(),
+            "accounting": {"124": {"state": "COMPLETED", "exit_code": "0:0"}},
+        }
+
+    def assess(values):
+        observed.append(("assess", dict(values)))
+        return {"status": "accepted"}
+
+    updated = tick(tmp_path, state, {}, {"reconcile": reconcile, "vasp_assess": assess})
+    assert updated["status"] == "completed"
+    assert [name for name, _ in observed] == ["reconcile", "assess"]
+    for _, values in observed:
+        assert values["task_id"] == "next"
+        assert values["job_id"] == "124"
+        assert values["expected_remote_hashes"] == current_hashes
+    assert state["branches"][0]["context"]["expected_remote_hashes"] == old_hashes
+
+
 @pytest.mark.parametrize("scheduler,code", [("FAILED", "1:0"), ("COMPLETED", "1:0")])
 def test_worker_failed_job_blocks_only_its_branch(project, tmp_path, scheduler, code):
     from project_worker import tick

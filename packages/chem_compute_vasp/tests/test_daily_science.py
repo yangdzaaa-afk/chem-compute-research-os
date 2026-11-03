@@ -235,3 +235,24 @@ def test_complete_finite_final_sigma_energy_reaches_actual_science(
     assert result["electronic"]["energy_sigma0_ev"] == expected
     if stage == "frequency":
         assert result["thermochemistry"] is not None
+
+
+@pytest.mark.parametrize("stage", ["relax", "static", "frequency"])
+def test_science_reads_original_inputs_separately_from_collected_outputs(tmp_path, stage):
+    root = directory(tmp_path, cycles=7 if stage == "frequency" else 1)
+    inputs = tmp_path / "original-inputs"
+    inputs.mkdir()
+    for name in ("POSCAR", "INCAR"):
+        (root / name).rename(inputs / name)
+    if stage != "relax":
+        # Static/frequency geometry is the actual input, regardless of a stale
+        # relaxation geometry left beside the output log.
+        (root / "CONTCAR").write_text(structure(h=8, support=2))
+    result = assess_directory(root, spec(), stage=stage, input_directory=inputs)
+    assert result["status"] == "accepted", result
+    assert result["summary"]["active_max_force_ev_per_ang"] == 0.04
+    assert result["input_sha256"][str(inputs / "INCAR")]
+    assert result["input_sha256"][str(inputs / "POSCAR")]
+    assert str(root / "POSCAR") not in result["input_sha256"]
+    if stage == "frequency":
+        assert result["thermochemistry"] is not None
