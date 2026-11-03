@@ -159,8 +159,12 @@ def md_analysis_energy_table(arguments: JsonDict) -> JsonDict:
     path = Path(str(arguments["path"])).resolve()
     column = str(arguments["column"])
     delimiter = arguments.get("delimiter")
-    rows = read_rows(path, str(delimiter) if delimiter else None)
-    values = [float(row[column]) for row in rows if column in row and str(row[column]).strip()]
+    rows = read_rows(path, str(delimiter) if delimiter else None, required_column=column)
+    values = []
+    for row in rows:
+        if not row[column].strip():
+            raise ValueError("energy_table_value_missing")
+        values.append(float(row[column]))
     if any(not math.isfinite(value) for value in values):
         raise ValueError("energy table values must be finite")
     return md_boundary_payload(
@@ -309,8 +313,51 @@ def md_boundary_payload(
     return result
 
 
-def read_rows(path: Path, delimiter: str | None) -> list[dict[str, str]]:
-    text = path.read_text(encoding="utf-8", errors="replace").splitlines()
+def read_rows(
+    path: Path, delimiter: str | None, *, required_column: str | None = None
+) -> list[dict[str, str]]:
+    raw_text = path.read_text(encoding="utf-8", errors="replace")
+    text = raw_text.splitlines()
+    if required_column is not None:
+        # Energy summaries must account for every nonempty data record. Keep
+        # the helper's original permissive mode for any other callers.
+        record_start = True
+
+        def data_lines():
+            nonlocal record_start
+            for line in raw_text.splitlines(keepends=True):
+                if record_start and (not line.strip() or line.lstrip().startswith("#")):
+                    continue
+                record_start = False
+                yield line
+
+        records = (
+            csv.reader(data_lines(), delimiter=delimiter, strict=True)
+            if delimiter
+            else (re.split(r"\s+", line.strip()) for line in data_lines())
+        )
+        header = None
+        rows = []
+        try:
+            for values in records:
+                # csv.reader has finished a logical record. Until it yields
+                # again, continuation lines belong to the same quoted field.
+                record_start = True
+                if not values:
+                    continue
+                if header is None:
+                    header = values
+                    if header.count(required_column) != 1:
+                        raise ValueError("energy_table_column_missing")
+                    continue
+                if len(values) != len(header):
+                    raise ValueError("energy_table_row_incomplete")
+                rows.append(dict(zip(header, values, strict=True)))
+        except csv.Error as exc:
+            raise ValueError("energy_table_row_incomplete") from exc
+        if header is None:
+            raise ValueError("energy_table_column_missing")
+        return rows
     if delimiter:
         return list(csv.DictReader(text, delimiter=delimiter))
     header = re.split(r"\s+", text[0].strip())
