@@ -164,6 +164,33 @@ def vasp_result_qualification_refs(ref: str = "fixture") -> dict[str, object]:
     }
 
 
+def write_neb_parser_fixture(
+    workdir: Path,
+    *,
+    image_energies: tuple[tuple[str, float], ...],
+    neb_dat: str,
+    force_image_ids: set[str] | None = None,
+) -> None:
+    write_minimal_vasp_input_set(workdir)
+    (workdir / "INCAR").write_text("IMAGES=1\n", encoding="utf-8")
+    force_image_ids = force_image_ids or {image for image, _ in image_energies}
+    poscar = (workdir / "POSCAR").read_text(encoding="utf-8")
+    for image, energy in image_energies:
+        image_dir = workdir / image
+        image_dir.mkdir()
+        (image_dir / "POSCAR").write_text(poscar, encoding="utf-8")
+        (image_dir / "OSZICAR").write_text(
+            f" 1 F= {energy:.6E} E0= {energy:.6E} d E =-.1E-04\n", encoding="utf-8"
+        )
+        outcar = (
+            "TOTAL-FORCE (eV/Angst)\n---\n0 0 0 0.0 0.0 0.02\n---\n"
+            if image in force_image_ids
+            else "OUTCAR started without a complete force block\n"
+        )
+        (image_dir / "OUTCAR").write_text(outcar, encoding="utf-8")
+    (workdir / "neb.dat").write_text(neb_dat, encoding="utf-8")
+
+
 def vasp_structure_package_summary(ref: str = "fixture") -> dict[str, object]:
     return {
         "structure_package_ref": f"structure-package:{ref}",
@@ -1447,6 +1474,7 @@ def test_vasp_real_family_parsers_extract_core_metrics(tmp_path: Path) -> None:
 
 def test_vasp_neb_parser_reports_broken_image_reasons(tmp_path: Path) -> None:
     write_minimal_vasp_input_set(tmp_path)
+    (tmp_path / "INCAR").write_text("IMAGES=1\n", encoding="utf-8")
     for image, energy in [("00", 0.0), ("01", 0.4), ("02", 0.1)]:
         image_dir = tmp_path / image
         image_dir.mkdir()
@@ -1459,22 +1487,309 @@ def test_vasp_neb_parser_reports_broken_image_reasons(tmp_path: Path) -> None:
                 encoding="utf-8",
             )
         if image == "00":
-            (image_dir / "OUTCAR").write_text(" 0 0 0 0.0 0.0 0.02\n", encoding="utf-8")
+            (image_dir / "OUTCAR").write_text(
+                "TOTAL-FORCE (eV/Angst)\n---\n0 0 0 0.0 0.0 0.02\n---\n",
+                encoding="utf-8",
+            )
+        elif image == "01":
+            (image_dir / "OUTCAR").write_text(
+                "OUTCAR started without a force block\n", encoding="utf-8"
+            )
     (tmp_path / "neb.dat").write_text("0.0 0.0\n0.5 0.4\n1.0 0.1\n", encoding="utf-8")
     sys.path.insert(0, str(ROOT / "tools" / "mcp"))
     vasp = importlib.import_module("servers.vasp")
     payload = vasp.parse_neb_result(tmp_path)
 
     assert payload["barrier"] == 0.4
+    assert payload["status"] == "partial"
     assert payload["broken_images"] == ["01", "02"]
     assert payload["images"][0]["outcar_summary"]["status"] == "ok"
-    assert payload["image_break_reasons"]["01"] == ["missing_outcar", "missing_max_force"]
+    assert payload["image_break_reasons"]["01"] == ["missing_max_force"]
     assert payload["image_break_reasons"]["02"] == [
         "missing_oszicar",
         "missing_outcar",
         "missing_energy",
         "missing_max_force",
     ]
+
+
+def test_vasp_neb_parser_marks_empty_energy_profile_partial(tmp_path: Path) -> None:
+    write_neb_parser_fixture(
+        tmp_path,
+        image_energies=(("00", 0.0), ("01", 0.4), ("02", 0.1)),
+        neb_dat="",
+    )
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    vasp = importlib.import_module("servers.vasp")
+
+    payload = vasp.parse_neb_result(tmp_path)
+
+    assert payload["status"] == "partial"
+    assert payload["barrier"] is None
+    assert "neb_energy_profile_incomplete" in payload["parser_blockers"]
+
+
+def test_vasp_neb_parser_accepts_complete_image_and_energy_profile(tmp_path: Path) -> None:
+    write_neb_parser_fixture(
+        tmp_path,
+        image_energies=(("00", 0.0), ("01", 0.4), ("02", 0.1)),
+        neb_dat="0 0.0\n1 0.4\n2 0.1\n",
+    )
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    vasp = importlib.import_module("servers.vasp")
+
+    payload = vasp.parse_neb_result(tmp_path)
+
+    assert payload["status"] == "ok"
+    assert payload["barrier"] == 0.4
+    assert payload["broken_images"] == []
+
+
+def test_vasp_neb_parser_accepts_99_intermediate_images(tmp_path: Path) -> None:
+    energies = tuple((f"{image:02d}", float(image)) for image in range(101))
+    neb_dat = "".join(f"{image} {float(image)}\n" for image in range(101))
+    write_neb_parser_fixture(tmp_path, image_energies=energies, neb_dat=neb_dat)
+    (tmp_path / "INCAR").write_text("IMAGES=99\n", encoding="utf-8")
+
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    vasp = importlib.import_module("servers.vasp")
+    payload = vasp.parse_neb_result(tmp_path)
+
+    assert payload["parser_blockers"] == []
+    assert payload["broken_images"] == []
+    assert payload["status"] == "ok"
+    assert payload["image_count"] == 101
+    assert payload["images"][-1]["image"] == "100"
+
+
+def test_vasp_neb_parser_rejects_missing_image_sequence_number(tmp_path: Path) -> None:
+    write_neb_parser_fixture(
+        tmp_path,
+        image_energies=(("00", 0.0), ("02", 0.4), ("03", 0.1)),
+        neb_dat="0 0.0\n1 0.4\n2 0.1\n",
+    )
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    vasp = importlib.import_module("servers.vasp")
+
+    payload = vasp.parse_neb_result(tmp_path)
+
+    assert payload["status"] == "partial"
+    assert payload["barrier"] is None
+    assert "neb_image_sequence_incomplete" in payload["parser_blockers"]
+
+
+def test_vasp_neb_parser_rejects_short_force_table_without_nions(tmp_path: Path) -> None:
+    write_neb_parser_fixture(
+        tmp_path,
+        image_energies=(("00", 0.0), ("01", 0.4), ("02", 0.1)),
+        neb_dat="0 0.0\n1 0.4\n2 0.1\n",
+    )
+    two_atom_poscar = "\n".join(
+        [
+            "H pair",
+            "1.0",
+            "10 0 0",
+            "0 10 0",
+            "0 0 15",
+            "H",
+            "2",
+            "Cartesian",
+            "0 0 0",
+            "1 0 0",
+        ]
+    )
+    for image in ("00", "01", "02"):
+        (tmp_path / image / "POSCAR").write_text(two_atom_poscar, encoding="utf-8")
+
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    vasp = importlib.import_module("servers.vasp")
+    payload = vasp.parse_neb_result(tmp_path)
+
+    assert payload["status"] == "partial"
+    assert payload["images"][0]["max_force"] == pytest.approx(0.02)
+    assert payload["image_break_reasons"]["00"] == ["force_table_atom_count_mismatch"]
+
+
+def test_vasp_neb_parser_accepts_vasp4_poscar_and_complete_force_table(tmp_path: Path) -> None:
+    write_neb_parser_fixture(
+        tmp_path,
+        image_energies=(("00", 0.0), ("01", 0.4), ("02", 0.1)),
+        neb_dat="0 0.0\n1 0.4\n2 0.1\n",
+    )
+    two_atom_vasp4_poscar = "\n".join(
+        [
+            "H pair",
+            "1.0",
+            "10 0 0",
+            "0 10 0",
+            "0 0 15",
+            "2",
+            "Cartesian",
+            "0 0 0",
+            "1 0 0",
+        ]
+    )
+    two_atom_outcar = "TOTAL-FORCE (eV/Angst)\n---\n0 0 0 0.0 0.0 0.01\n0 0 0 0.0 0.0 0.02\n---\n"
+    for image in ("00", "01", "02"):
+        (tmp_path / image / "POSCAR").write_text(two_atom_vasp4_poscar, encoding="utf-8")
+        (tmp_path / image / "OUTCAR").write_text(two_atom_outcar, encoding="utf-8")
+
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    vasp = importlib.import_module("servers.vasp")
+    payload = vasp.parse_neb_result(tmp_path)
+
+    assert payload["status"] == "ok"
+    assert payload["images"][0]["max_force"] == pytest.approx(0.02)
+
+
+def test_vasp_neb_parser_rejects_vasp4_short_force_table_without_nions(tmp_path: Path) -> None:
+    write_neb_parser_fixture(
+        tmp_path,
+        image_energies=(("00", 0.0), ("01", 0.4), ("02", 0.1)),
+        neb_dat="0 0.0\n1 0.4\n2 0.1\n",
+    )
+    two_atom_vasp4_poscar = "\n".join(
+        ["H pair", "1.0", "10 0 0", "0 10 0", "0 0 15", "2", "Cartesian", "0 0 0", "1 0 0"]
+    )
+    one_atom_force_table = "TOTAL-FORCE (eV/Angst)\n---\n0 0 0 0.0 0.0 0.02\n---\n"
+    for image in ("00", "01", "02"):
+        (tmp_path / image / "POSCAR").write_text(two_atom_vasp4_poscar, encoding="utf-8")
+        (tmp_path / image / "OUTCAR").write_text(one_atom_force_table, encoding="utf-8")
+
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    vasp = importlib.import_module("servers.vasp")
+    payload = vasp.parse_neb_result(tmp_path)
+
+    assert payload["status"] == "partial"
+    assert payload["image_break_reasons"]["00"] == ["force_table_atom_count_mismatch"]
+
+
+def test_vasp_neb_parser_blocks_unreadable_poscar_atom_count(tmp_path: Path) -> None:
+    write_neb_parser_fixture(
+        tmp_path,
+        image_energies=(("00", 0.0), ("01", 0.4), ("02", 0.1)),
+        neb_dat="0 0.0\n1 0.4\n2 0.1\n",
+    )
+    (tmp_path / "01" / "POSCAR").write_text("malformed POSCAR\n", encoding="utf-8")
+
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    vasp = importlib.import_module("servers.vasp")
+    payload = vasp.parse_neb_result(tmp_path)
+
+    assert payload["status"] == "partial"
+    assert payload["image_break_reasons"]["01"] == ["poscar_atom_count_unavailable"]
+
+
+@pytest.mark.parametrize(
+    "neb_dat",
+    (
+        "0.1 0.0\n1.0 0.4\n2.0 0.1\n",
+        "0.0 0.0\n1.0 0.4\n0.5 0.1\n",
+        "0.0 0.0\n1.0 0.4\n1.0 0.1\n",
+    ),
+    ids=("nonzero-start", "descending-coordinate", "duplicate-coordinate"),
+)
+def test_vasp_neb_parser_rejects_invalid_reaction_coordinate(tmp_path: Path, neb_dat: str) -> None:
+    write_neb_parser_fixture(
+        tmp_path,
+        image_energies=(("00", 0.0), ("01", 0.4), ("02", 0.1)),
+        neb_dat=neb_dat,
+    )
+
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    vasp = importlib.import_module("servers.vasp")
+    payload = vasp.parse_neb_result(tmp_path)
+
+    assert payload["status"] == "partial"
+    assert payload["barrier"] is None
+    assert "neb_reaction_coordinate_invalid" in payload["parser_blockers"]
+
+
+def test_vasp_neb_parser_rejects_image_count_mismatched_with_incar(tmp_path: Path) -> None:
+    write_neb_parser_fixture(
+        tmp_path,
+        image_energies=(("00", 0.0), ("01", 0.4), ("02", 0.1)),
+        neb_dat="0 0.0\n1 0.4\n2 0.1\n",
+    )
+    (tmp_path / "INCAR").write_text("IMAGES=2\n", encoding="utf-8")
+
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    vasp = importlib.import_module("servers.vasp")
+    payload = vasp.parse_neb_result(tmp_path)
+
+    assert payload["status"] == "partial"
+    assert payload["barrier"] is None
+    assert "neb_image_count_mismatch" in payload["parser_blockers"]
+
+
+def test_vasp_neb_acceptance_rejects_empty_energy_profile(tmp_path: Path) -> None:
+    write_neb_parser_fixture(
+        tmp_path,
+        image_energies=(("00", 0.0), ("01", 0.4), ("02", 0.1)),
+        neb_dat="",
+    )
+    (tmp_path / "INCAR").write_text(
+        "ENCUT=400\nEDIFF=1E-5\nIMAGES=1\nIBRION=3\nPOTIM=0.1\nLCLIMB=.TRUE.\n",
+        encoding="utf-8",
+    )
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "vasp_acceptance_by_family",
+            {"workdir": str(tmp_path), "task_family": "neb", "profile": "neb"},
+        )
+
+        assert payload["status"] == "rejected"
+        assert payload["parser_result"]["status"] == "partial"
+        assert "neb_parser_result_incomplete" in payload["blockers"]
+
+        (tmp_path / "neb.dat").write_text("0 0.0\n1 0.4\n2 0.1\n", encoding="utf-8")
+        (tmp_path / "01" / "OUTCAR").write_text(
+            "OUTCAR started without a complete force block\n", encoding="utf-8"
+        )
+        payload = call_mcp_tool(
+            process,
+            "vasp_acceptance_by_family",
+            {"workdir": str(tmp_path), "task_family": "neb", "profile": "neb"},
+            request_id=2,
+        )
+
+        assert payload["status"] == "rejected"
+        assert payload["parser_result"]["status"] == "partial"
+        assert payload["parser_result"]["image_break_reasons"]["01"] == ["missing_max_force"]
+        assert "neb_parser_result_incomplete" in payload["blockers"]
+    finally:
+        process.kill()
+
+
+def test_vasp_neb_acceptance_rejects_image_count_mismatch(tmp_path: Path) -> None:
+    write_neb_parser_fixture(
+        tmp_path,
+        image_energies=(("00", 0.0), ("01", 0.4), ("02", 0.1)),
+        neb_dat="0 0.0\n1 0.4\n2 0.1\n",
+    )
+    (tmp_path / "INCAR").write_text(
+        "ENCUT=400\nEDIFF=1E-5\nIMAGES=2\nIBRION=3\nPOTIM=0.1\nLCLIMB=.TRUE.\n",
+        encoding="utf-8",
+    )
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "vasp_acceptance_by_family",
+            {"workdir": str(tmp_path), "task_family": "neb", "profile": "neb"},
+        )
+
+        assert payload["status"] == "rejected"
+        assert payload["parser_result"]["status"] == "partial"
+        assert payload["parser_result"]["barrier"] is None
+        assert "neb_parser_result_incomplete" in payload["blockers"]
+        assert "neb_image_count_mismatch" in payload["parser_result"]["parser_blockers"]
+    finally:
+        process.kill()
 
 
 def test_vasp_dos_band_parser_handles_spin_eigenval_and_procar_summary(tmp_path: Path) -> None:

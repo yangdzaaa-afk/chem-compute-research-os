@@ -2582,6 +2582,8 @@ def vasp_acceptance_by_family(arguments: JsonDict) -> JsonDict:
         }
     )
     blockers = list(family_result["blockers"])
+    if family == "neb" and parser_result.get("status") != "ok":
+        blockers.append("neb_parser_result_incomplete")
     matrix = VASP_TASK_FAMILY_MATRIX.get(family, {})
     remote_file_metadata = arguments.get("remote_file_metadata")
     for output in matrix.get("expected_outputs", []):
@@ -9518,7 +9520,12 @@ def check_neb(
     workdir: Path, incar: dict[str, str], _files: dict[str, Path], _diagnosis: JsonDict, _mode: str
 ) -> JsonDict:
     image_dirs = sorted(
-        path for path in workdir.iterdir() if path.is_dir() and re.fullmatch(r"\d{2}", path.name)
+        (
+            path
+            for path in workdir.iterdir()
+            if path.is_dir() and re.fullmatch(r"\d{2,}", path.name)
+        ),
+        key=lambda path: int(path.name),
     )
     blockers = []
     warnings = []
@@ -9911,7 +9918,12 @@ def int_or_none(value: str | None) -> int | None:
 
 def parse_neb_result(workdir: Path) -> JsonDict:
     image_dirs = sorted(
-        path for path in workdir.iterdir() if path.is_dir() and re.fullmatch(r"\d{2}", path.name)
+        (
+            path
+            for path in workdir.iterdir()
+            if path.is_dir() and re.fullmatch(r"\d{2,}", path.name)
+        ),
+        key=lambda path: int(path.name),
     )
     neb_dat = workdir / "neb.dat"
     if not neb_dat.exists():
@@ -9921,6 +9933,8 @@ def parse_neb_result(workdir: Path) -> JsonDict:
     broken_images = []
     image_break_reasons: dict[str, list[str]] = {}
     for image_dir in image_dirs:
+        poscar_path = image_dir / "POSCAR"
+        atom_count = parse_poscar_atom_count(poscar_path) if poscar_path.exists() else None
         oszicar = (
             vasp_parse_oszicar({"path": str(image_dir / "OSZICAR")})
             if (image_dir / "OSZICAR").exists()
@@ -9929,14 +9943,15 @@ def parse_neb_result(workdir: Path) -> JsonDict:
         outcar_text = (
             read_bounded(image_dir / "OUTCAR", 2_000_000) if (image_dir / "OUTCAR").exists() else ""
         )
-        max_force = parse_max_force(outcar_text) if outcar_text else None
+        force_metrics = parse_force_metrics(outcar_text) if outcar_text else {}
+        max_force = force_metrics.get("max_force_ev_per_ang")
         outcar_summary = (
             vasp_parse_outcar_summary({"path": str(image_dir / "OUTCAR"), "max_bytes": 2_000_000})
             if (image_dir / "OUTCAR").exists()
             else None
         )
         reasons = []
-        if not (image_dir / "POSCAR").exists():
+        if not poscar_path.exists():
             reasons.append("missing_poscar")
         if not oszicar:
             reasons.append("missing_oszicar")
@@ -9944,8 +9959,15 @@ def parse_neb_result(workdir: Path) -> JsonDict:
             reasons.append("missing_outcar")
         if not oszicar or oszicar.get("last_free_energy") is None:
             reasons.append("missing_energy")
-        if max_force is None and not (image_dir / "OUTCAR").exists():
+        if max_force is None or not force_metrics.get("latest_force_block_complete"):
             reasons.append("missing_max_force")
+        if atom_count is None:
+            reasons.append("poscar_atom_count_unavailable")
+        elif (
+            force_metrics.get("latest_force_block_complete")
+            and force_metrics.get("force_row_count") != atom_count
+        ):
+            reasons.append("force_table_atom_count_mismatch")
         if reasons:
             broken_images.append(image_dir.name)
             image_break_reasons[image_dir.name] = reasons
@@ -9961,9 +9983,39 @@ def parse_neb_result(workdir: Path) -> JsonDict:
             }
         )
     energies = [point["energy"] for point in neb_points if point.get("energy") is not None]
-    barrier = max(energies) - energies[0] if energies else None
+    parser_blockers = []
+    if len(image_dirs) < 3:
+        parser_blockers.append("neb_image_set_incomplete")
+    image_ids = [int(path.name) for path in image_dirs]
+    if image_ids != list(range(len(image_dirs))):
+        parser_blockers.append("neb_image_sequence_incomplete")
+    try:
+        incar_images = parse_incar(workdir / "INCAR").get("IMAGES", "")
+    except OSError:
+        incar_images = ""
+    if not re.fullmatch(r"\d{1,6}", incar_images) or int(incar_images) < 1:
+        expected_image_count = None
+    else:
+        expected_image_count = int(incar_images) + 2
+    if expected_image_count != len(image_dirs):
+        parser_blockers.append("neb_image_count_mismatch")
+    if len(energies) != len(image_dirs) or len(energies) < 3:
+        parser_blockers.append("neb_energy_profile_incomplete")
+        barrier = None
+    elif neb_points[0]["reaction_coordinate"] != 0.0 or any(
+        current["reaction_coordinate"] <= previous["reaction_coordinate"]
+        for previous, current in pairwise(neb_points)
+    ):
+        parser_blockers.append("neb_reaction_coordinate_invalid")
+        barrier = None
+    elif expected_image_count != len(image_dirs) or image_ids != list(range(len(image_dirs))):
+        barrier = None
+    else:
+        barrier = max(energies) - energies[0]
+    if broken_images:
+        parser_blockers.append("neb_image_outputs_incomplete")
     return {
-        "status": "ok",
+        "status": "ok" if not parser_blockers else "partial",
         "workdir": str(workdir),
         "image_count": len(image_dirs),
         "images": images,
@@ -9971,14 +10023,81 @@ def parse_neb_result(workdir: Path) -> JsonDict:
         "barrier": barrier,
         "broken_images": broken_images,
         "image_break_reasons": image_break_reasons,
+        "parser_blockers": parser_blockers,
     }
+
+
+def parse_poscar_atom_count(path: Path) -> int | None:
+    try:
+        with path.open("rb") as stream:
+            raw = stream.read(2_000_001)
+    except OSError:
+        return None
+    if not raw or len(raw) > 2_000_000:
+        return None
+    lines = raw.decode("utf-8", errors="replace").splitlines()
+    if len(lines) < 7 or any(not line for line in lines[:7]):
+        return None
+    scale_fields = lines[1].split()
+    if len(scale_fields) not in {1, 3}:
+        return None
+    try:
+        scale = [float(value) for value in scale_fields]
+        lattice = [[float(value) for value in line.split()[:3]] for line in lines[2:5]]
+    except ValueError:
+        return None
+    if any(not math.isfinite(value) or value == 0 for value in scale) or any(
+        len(row) != 3 or not all(math.isfinite(value) for value in row) for row in lattice
+    ):
+        return None
+    counts = parse_poscar_counts(lines[5])
+    count_index = 5
+    if counts is None:
+        counts = parse_poscar_counts(lines[6])
+        count_index = 6
+    if counts is None:
+        return None
+
+    coordinate_index = count_index + 1
+    if coordinate_index >= len(lines):
+        return None
+    if lines[coordinate_index].strip().lower().startswith("s"):
+        coordinate_index += 1
+    if coordinate_index >= len(lines):
+        return None
+    mode_fields = lines[coordinate_index].strip().lower().split()
+    if not mode_fields or mode_fields[0] not in {"d", "direct", "c", "cartesian", "k"}:
+        return None
+    coordinate_index += 1
+    atom_count = sum(counts)
+    if atom_count > len(lines) or len(lines) < coordinate_index + atom_count:
+        return None
+    for line in lines[coordinate_index : coordinate_index + atom_count]:
+        fields = line.split()
+        if len(fields) < 3:
+            return None
+        try:
+            coordinates = [float(value) for value in fields[:3]]
+        except ValueError:
+            return None
+        if not all(math.isfinite(value) for value in coordinates):
+            return None
+    return atom_count
+
+
+def parse_poscar_counts(line: str) -> list[int] | None:
+    fields = line.split()
+    if not fields or any(not re.fullmatch(r"\d+", field) for field in fields):
+        return None
+    counts = [int(field) for field in fields]
+    return counts if sum(counts) > 0 else None
 
 
 def parse_neb_dat(path: Path) -> list[JsonDict]:
     points = []
     for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
         values = parse_floats(line)
-        if len(values) >= 2:
+        if len(values) >= 2 and math.isfinite(values[0]) and math.isfinite(values[1]):
             points.append(
                 {"reaction_coordinate": values[0], "energy": values[1], "raw": line.strip()}
             )

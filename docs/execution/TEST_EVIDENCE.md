@@ -1,5 +1,12 @@
 # Test Evidence
 
+## TEST-1097 / TASK-0206 / 2026-11-03
+
+- RED：新增故障注入先复现六类错误成功：VASP-4 两原子 POSCAR 配一行力、损坏 POSCAR、非零起点/倒序/重复反应坐标、`IMAGES + 2` 与目录数不符；有效 VASP-4 力表正例通过。
+- GREEN：NEB 解析与验收选择器：**16 passed, 70 deselected**；完整 `test_project_mcp_vasp_family.py`：**86 passed**。覆盖 VASP-4/5 原子数核对、缺失 `NIONS` 时的短力表、POSCAR 不可读、空/点数错配能量曲线、坐标异常、图像编号/数量错配、最多 99 个中间图像的完整 `00..100` 路径、完整小型曲线和按族验收拒绝。
+- 静态：`uv tool run --from ruff==0.15.18 ruff check ...`、触及文件 `ruff format --check`、Python `compileall`、`tools/verify_repo_contracts.py` 和 `git diff --check` 均通过。
+- 范围：当前源码和本地临时夹具/MCP 子进程；无安装同步、外部写入、SSH、SLURM、真实 VASP/NEB、产品资格或能力晋升。Ruff 经 `uv tool` 获取到临时工具环境，本地项目依赖未改变。
+
 ## TEST-1096 / TASK-0206 / 2026-11-03
 
 - 能力：VASP 提交组合只接受项目固定位置的当前签名 profile catalog。catalog 缺失、无效或 symlink 时，在构造对象存储、SSH/SCP、持久 runner 与提交服务前拒绝，不从旧 signed index 降级。

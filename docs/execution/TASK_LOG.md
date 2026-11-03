@@ -1,5 +1,13 @@
 # Task Log
 
+## TASK-0206 NEB 旧汇总解析完整性闭合 / 2026-11-03
+
+- 旧 NEB 汇总器曾在图像损坏、OUTCAR 缺少完整原子力表、neb.dat 为空或解析点数与图像数不匹配时仍报告 `status=ok`；按任务族验收也未消费该解析状态。
+- 现在只有图像目录数与 `IMAGES + 2` 相符、编号从 `00` 连续、有限能量点数与图像数相符、反应坐标从零开始并严格递增、每图都有可读 POSCAR/OSZICAR/OUTCAR/完整原子力表时才报告完整。POSCAR-4/5 原子数会与完整力表行数独立对照；不完整结果为 `partial`，不输出缺失、错配或未对齐曲线的势垒。按任务族 NEB 验收会拒绝非完整解析。完整 NEB 与普通 `relax/static` 正例保持可用，普通优化不受移动距离限制。
+- 复用已有 `parse_force_metrics` 和 NEB 汇总/验收接口，并沿用 NEB qualification 已有的反应坐标合同；无新依赖或第三方代码。官方 VASP OUTCAR 说明及 pymatgen Outcar 解析器的复用比较见 OSS-1097。
+- 图像目录按数值排序并支持 `100` 等三位编号，保留最多 99 个中间图像配置的有效输出兼容。
+- TEST-1097 记录故障注入 RED/GREEN、16 项 NEB 定向用例、86 项 VASP 家族测试、Ruff、格式、编译和仓库契约检查。只验证本地当前源码及临时夹具；未进行安装同步、SSH/SLURM、真实计算或能力晋升，TASK-0206 远端闭环仍开放。
+
 ## TASK-0206 VASP runtime-profile catalog rollback refusal / 2026-11-03
 
 - 问题：项目内现行签名 catalog 被删除后，提交工厂会读取仍存在的旧签名 index；其中未过期且尚未提交的请求配置可能重新通过完整绑定检查。

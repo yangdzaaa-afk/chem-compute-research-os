@@ -1,5 +1,13 @@
 # OSS Reuse Ledger
 
+## OSS-1097 / TASK-0206 / 2026-11-03
+
+- 功能：让 VASP NEB 汇总解析及最终任务族验收拒绝不完整图像/力表、与 `IMAGES` 不符的图像数量及无效能量曲线。
+- 搜索：Firecrawl 搜索 `VASP OUTCAR TOTAL-FORCE NIONS pymatgen Outcar parser documentation`；读取官方 [VASP OUTCAR](https://vasp.at/wiki/OUTCAR) 与 [pymatgen VASP I/O API](https://pymatgen.org/pymatgen.io.vasp.html)。VASP 文档确认 OUTCAR 含原子力并允许通过 NWRITE 调节输出；pymatgen 提供成熟 Outcar 解析器。
+- 选择：复用仓库已有 `parse_force_metrics` 的完整力块判定及 NEB MCP 旧汇总接口，并用有界读取兼容 POSCAR-4/5 原子数；沿用现有 NEB qualification 对反应坐标从零开始且严格递增的合同。pymatgen 的 Outcar 解析可处理通用读取，但当前精确缺口是把逐图力块完整性、POSCAR 原子数、`IMAGES + 2` 目录数及曲线顺序接到既有验收状态上，因此不增加第二解析器、依赖或大文件读取路径。
+- 许可证/影响：无第三方代码复制、vendor、legacy 复用、依赖或科学默认变化；接口属既有开发工具路径的失败状态修复。
+- 验证与边界见 TEST-1097。该解析完整性门不表示收敛、NEB 路径/势垒科学资格或生产闭环完成。
+
 ## OSS-1096 / TASK-0206 / 2026-11-03
 
 - Feature: prevent a removed request-profile catalog from silently restoring profiles in the legacy signed index during VASP submission composition.
