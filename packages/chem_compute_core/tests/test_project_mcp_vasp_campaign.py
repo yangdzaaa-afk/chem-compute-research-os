@@ -270,7 +270,8 @@ def test_diagnose_vasp_stage_failure_running_without_fatal_marker_monitors(
         " running on MPI ranks without any abort or crash marker\n"
         " TOTAL-FORCE (eV/Angst)\n"
         " -------------------------------------------------------------------\n"
-        "     4.000000  5.000000  6.000000    0.300000  0.400000  0.500000\n",
+        "     4.000000  5.000000  6.000000    0.300000  0.400000  0.500000\n"
+        " -------------------------------------------------------------------\n",
         encoding="utf-8",
     )
     (workdir / "vasp.err").write_text("", encoding="utf-8")
@@ -1313,6 +1314,8 @@ def test_vasp_campaign_classifier_marks_static_normal_termination_finished(
         "\n".join(
             [
                 "vasp.6.2.1",
+                " Iteration      1(   1)",
+                " aborting loop because EDIFF is reached",
                 "free  energy   TOTEN  =       -2.50000000 eV",
                 "General timing and accounting informations for this job:",
             ]
@@ -2137,6 +2140,8 @@ def test_vasp_campaign_classifier_uses_oversized_outcar_tail_summary(
     write_completed_vasp_task(finished, task_family="static", logical_task_id="ads static finished")
     (finished / "OUTCAR").write_text("oversized placeholder\n", encoding="utf-8")
     tail_text = (
+        " Iteration      1(   1)\n"
+        " aborting loop because EDIFF is reached\n"
         "reached required accuracy - stopping structural energy minimisation\n"
         "free  energy   TOTEN  =      -9.000000 eV\n"
         "General timing and accounting informations for this job:\n"

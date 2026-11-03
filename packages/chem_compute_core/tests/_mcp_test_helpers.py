@@ -629,6 +629,11 @@ def write_completed_vasp_task(
         "\n".join(
             [
                 "vasp.6.2.1",
+                *(
+                    [" Iteration      1(   1)", " aborting loop because EDIFF is reached"]
+                    if task_family == "static"
+                    else []
+                ),
                 "free  energy   TOTEN  =       -1.00000000 eV",
                 "reached required accuracy - stopping structural energy minimisation",
                 "General timing and accounting informations for this job:",
