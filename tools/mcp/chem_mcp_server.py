@@ -2566,6 +2566,7 @@ def compute_router_tools() -> list[ToolSpec]:
                     "parameters": {"type": "object"},
                     "resources": {"type": "object"},
                     "collect_arguments": {"type": "object"},
+                    "require_authenticated_source": {"type": "boolean"},
                     "dry_run": {"type": "boolean"},
                     "execute": {"type": "boolean"},
                     "execution_mode": {
@@ -2633,6 +2634,7 @@ def compute_router_tools() -> list[ToolSpec]:
                     "resources": {"type": "object"},
                     "analyze_arguments": {"type": "object"},
                     "authorization_ticket_path": {"type": "string"},
+                    "require_authenticated_source": {"type": "boolean"},
                     "execute": {"type": "boolean"},
                     "execution_mode": {
                         "type": "string",
@@ -6370,6 +6372,48 @@ def chem_compute_project_collect(arguments: JsonDict) -> JsonDict:
             execute_requested=arguments.get("execute") is True,
         )
     arguments = normalized_arguments
+    require_authenticated_source = arguments.get("require_authenticated_source", False)
+    if type(require_authenticated_source) is not bool:
+        return _project_facade_projection(
+            action="collect",
+            project_root=project_root,
+            task_id=task_id,
+            engine=engine,
+            workdir=workdir,
+            backend=backend,
+            delegated={
+                "status": "blocked",
+                "blockers": ["authenticated_source_requirement_invalid"],
+            },
+            execution_allowed=False,
+            execute_requested=arguments.get("execute") is True,
+        )
+    if require_authenticated_source:
+        collection_origin = "local_import" if backend == "local" else "generic_remote_transfer"
+        return _project_facade_projection(
+            action="collect",
+            project_root=project_root,
+            task_id=task_id,
+            engine=engine,
+            workdir=workdir,
+            backend=backend,
+            delegated={
+                "status": "blocked",
+                "blockers": ["authenticated_source_required_for_project_collection"],
+                "collection_origin": collection_origin,
+                "source_issuance_authenticated": False,
+            },
+            execution_allowed=False,
+            execute_requested=arguments.get("execute") is True,
+            extra={
+                "details": {
+                    "collection": {
+                        "collection_origin": collection_origin,
+                        "source_issuance_authenticated": False,
+                    }
+                }
+            },
+        )
     internal_authorization: JsonDict | None = None
     execution_mode = normalize_execution_mode(
         arguments.get("execution_mode"),
@@ -6712,6 +6756,48 @@ def chem_compute_project_analyze(arguments: JsonDict) -> JsonDict:
             "evidence_level": "none",
             "can_promote_to_success": False,
         }
+    require_authenticated_source = arguments.get("require_authenticated_source", False)
+    if type(require_authenticated_source) is not bool:
+        return _project_facade_projection(
+            action="analyze",
+            project_root=project_root,
+            task_id=task_id,
+            engine=engine,
+            workdir=workdir,
+            backend=backend,
+            delegated={
+                "status": "blocked",
+                "blockers": ["authenticated_source_requirement_invalid"],
+            },
+            execution_allowed=False,
+            execute_requested=execute_requested,
+        )
+    if require_authenticated_source:
+        collection_origin = "local_import" if backend == "local" else "generic_remote_transfer"
+        return _project_facade_projection(
+            action="analyze",
+            project_root=project_root,
+            task_id=task_id,
+            engine=engine,
+            workdir=workdir,
+            backend=backend,
+            delegated={
+                "status": "blocked",
+                "blockers": ["authenticated_source_required_for_project_collection"],
+                "collection_origin": collection_origin,
+                "source_issuance_authenticated": False,
+            },
+            execution_allowed=False,
+            execute_requested=execute_requested,
+            extra={
+                "details": {
+                    "collection": {
+                        "collection_origin": collection_origin,
+                        "source_issuance_authenticated": False,
+                    }
+                }
+            },
+        )
     if engine == "gaussian":
         return _project_facade_gaussian_analyze(
             arguments,

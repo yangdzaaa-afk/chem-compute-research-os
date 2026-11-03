@@ -7,6 +7,13 @@
 - 通用 issuer 尚不存在，故普通传输不会升级为认证来源；建立它需要把发行端、runner身份、完整收集计划和文件清单一并绑定，超出本切片。无 legacy 代码或外部实现复制，无科学默认变化。
 - 验证及边界见 TEST-1089；共享权威、真实后端和生产资格继续开放。
 
+## OSS-1090 / TASK-0212 / 2026-11-03
+
+- 功能：将认证来源要求传播到 project collection / VASP analysis facade，避免公共入口绕开低层门禁。
+- 搜索与选择：复用现有 `chem_compute_real_run_collect` gate、project facade projection、lease/ticket scope checks 和签名来源边界；不引入新的 workflow、issuer 或签名库。已有 Ed25519 / signed submission 能力只作为后续 attestation 的候选，不在本切片伪造 generic issuer。
+- 许可证/依赖：无新依赖、无 vendor、无 legacy 代码；仓库现有内部实现保持原 owner 边界。
+- 验证与风险：TEST-1090。项目 lease、内部 ticket、scheduler ID、普通 manifest 仍不具来源认证语义；generic issuer、共享 authority 和真实后端仍开放。
+
 ## OSS-1087 / TASK-0212 / 2026-11-03
 
 - 功能：将已绑定原计算的日常 VASP 收集结果接入科学检查和下一阶段本地输入生成，原始输入和输出可处于不同目录。

@@ -6,6 +6,12 @@
 | --- | --- | --- | --- |
 | 收集入口可显式要求认证来源；已验证的原签名 VASP 收集返回已认证，预览保持未发行，普通远端和本地导入被明确标记并 fail-closed | TEST-1089：37 项来源测试，7 项通用路由回归，11 项本地收集回归；Ruff/format/compile、仓库契约和 diff 检查通过 | 复用原签名来源工厂、提交证据及现有校验；普通收集默认行为和工具输入保持兼容，仅新增可选参数，无依赖、legacy 或科学默认变化 | 只覆盖现存原签名 VASP 来源；未建立 generic issuer，未验证共享生产权威/真实科学后端或生产晋升 |
 
+## INIT-0570 / TASK-0212 / 2026-11-03
+
+| 变更 | 验证 | 复用与兼容 | 边界 |
+| --- | --- | --- | --- |
+| project collection 与 VASP project analysis facade 传播认证来源要求；项目 generic remote/local 路径在委托前明确 fail-closed，避免绕过低层门禁 | TEST-1090：5 项认证边界测试及完整 project router 回归；Ruff/format/compile、仓库契约和 diff 检查通过 | 复用现有低层收集门禁、project projection、lease/ticket 校验；无新 issuer、依赖、legacy 或科学默认，未要求认证时保持兼容 | 只关闭入口绕过；project facade 没有 generic source attestation/issuer，真实 backend、共享 authority 和生产资格仍开放 |
+
 ## INIT-0568 / TASK-0212 / 2026-11-03
 
 | 变更 | 验证 | 复用与兼容 | 边界 |

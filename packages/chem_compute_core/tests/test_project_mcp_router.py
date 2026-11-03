@@ -6358,6 +6358,18 @@ def test_compute_router_project_lifecycle_schema_marks_mutating_facades() -> Non
         assert spec.annotations["readOnlyHint"] is False
         assert spec.annotations["openWorldHint"] is True
     assert "execute=true" in specs["chem_compute_project_collect"].description
+    assert specs["chem_compute_project_collect"].input_schema["properties"][
+        "require_authenticated_source"
+    ] == {"type": "boolean"}
+
+    analyze_spec = next(
+        tool
+        for tool in mcp_server.build_tools("compute").values()
+        if tool.name == "chem_compute_project_analyze"
+    )
+    assert analyze_spec.input_schema["properties"]["require_authenticated_source"] == {
+        "type": "boolean"
+    }
 
 
 def test_compute_router_real_run_collect_schema_describes_explicit_execution() -> None:
@@ -8975,6 +8987,77 @@ def test_compute_router_project_collect_explicit_dry_run_skips_project_lease(
         assert result["execution_allowed"] is False
         assert result["execution_performed"] is False
         assert delegated == []
+
+
+@pytest.mark.parametrize("backend", ["remote", "local"])
+def test_compute_router_project_collect_authenticated_source_requirement_blocks_facade(
+    monkeypatch,
+    tmp_path: Path,
+    backend: str,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    monkeypatch.setattr(
+        mcp_server,
+        "chem_compute_real_run_collect",
+        lambda arguments: pytest.fail("authenticated project collection must stop before delegate"),
+    )
+    result = mcp_server.chem_compute_project_collect(
+        {
+            "project_root": str(project_root),
+            "task_id": "authenticated-project-collect",
+            "engine": "vasp",
+            "backend": backend,
+            "target": "yzw-cluster",
+            "remote_workdir": "/scratch/project/outputs"
+            if backend == "remote"
+            else str(project_root),
+            "local_dir": str(project_root / "collected"),
+            "artifact_names": ["OUTCAR"],
+            "require_authenticated_source": True,
+            "execute": True,
+        }
+    )
+    assert result["status"] == "blocked"
+    assert "authenticated_source_required_for_project_collection" in result["blockers"]
+    assert result["details"]["collection"]["collection_origin"] == (
+        "local_import" if backend == "local" else "generic_remote_transfer"
+    )
+    assert result["details"]["collection"]["source_issuance_authenticated"] is False
+
+
+def test_compute_router_project_analyze_authenticated_source_requirement_blocks_vasp_facade(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    monkeypatch.setattr(
+        mcp_server,
+        "_project_facade_vasp_analyze",
+        lambda *args, **kwargs: pytest.fail(
+            "authenticated project analysis must stop before parser/transfer delegate"
+        ),
+    )
+    result = mcp_server.chem_compute_project_analyze(
+        {
+            "project_root": str(project_root),
+            "task_id": "authenticated-project-analyze",
+            "engine": "vasp",
+            "backend": "remote",
+            "target": "yzw-cluster",
+            "remote_workdir": "/scratch/project/outputs",
+            "local_dir": str(project_root / "collected"),
+            "artifact_names": ["OUTCAR"],
+            "require_authenticated_source": True,
+            "execute": True,
+        }
+    )
+    assert result["status"] == "blocked"
+    assert "authenticated_source_required_for_project_collection" in result["blockers"]
+    assert result["details"]["collection"]["collection_origin"] == "generic_remote_transfer"
 
 
 def test_compute_router_record_and_cancel_facades_preserve_boundaries(

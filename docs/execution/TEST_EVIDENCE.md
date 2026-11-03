@@ -8,6 +8,13 @@
 - 触及文件 Ruff check/format、Python `compileall`、`tools/verify_repo_contracts.py` 与 `git diff --check` 通过。使用当前源码和临时测试项目；没有 MCP 安装同步、SSH、调度或真实计算。首次直接 pytest 未配置源码路径导致一个既有新进程用例失败，按仓库 focused runner 路径重跑后全绿。
 - 边界：仅已有原签名 VASP 来源可认证；未实现 generic issuer、共享生产权威、真实科学后端资格或生产晋升。
 
+## TEST-1090 / TASK-0212 / 2026-11-03
+
+- 能力：把认证来源要求贯穿公共 project collection 和 VASP project analysis facade。remote/local project collection 及 VASP project analysis 在任何 project lease、内部票据、远端传输或 parser 委托前 fail-closed，并返回 `source_issuance_authenticated=false` 与来源类型。
+- `tools/run_focused_tests.py --python .venv/bin/python --no-install packages/chem_compute_core/tests/test_project_mcp_router.py -k 'authenticated_source_requirement or project_collect_explicit_dry_run or project_lifecycle_schema_marks_mutating_facades' -q`：**6 passed, 193 deselected**；完整 `tools/run_focused_tests.py --python .venv/bin/python --no-install packages/chem_compute_core/tests/test_project_mcp_router.py -q`：**199 passed**。
+- 覆盖 facade schema 暴露、remote/local collect、VASP analyze 绕过阻断，以及普通 dry-run 不获取 project lease 的既有边界。没有远端、调度、真实计算或 MCP 安装同步。
+- 边界：facade 仍没有 generic issuer 或签名 source attestation；本切片只关闭认证要求的入口绕过，不把普通 collection 变成认证来源。
+
 ## TEST-1087 / TASK-0212 / 2026-11-03
 
 - 能力：把已保存的日常 VASP 收集文件接入原科学检查和下一阶段本地输入生成。只收结果时使用可信任务记录指向的原输入；收集输入必须与原摘要一致。按阶段选择已检查 CONTCAR/POSCAR，缺少绑定清单要求的输出时不回退旧 workdir 文件。原 POTCAR 远程路径和 SHA-256 保存在下一任务，恢复、准备、提交的顶层与嵌套参数不能清除或替换；工作进程改用当前阶段已保存哈希，不继承分支起始旧哈希。
