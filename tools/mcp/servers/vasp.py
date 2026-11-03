@@ -4177,7 +4177,8 @@ def fetch_remote_campaign_task_summary_batch(
     timeout_seconds: int,
     finish_policy: JsonDict,
 ) -> list[JsonDict]:
-    command = build_remote_campaign_summary_script(remote_task_dirs)
+    requested_dirs = list(dict.fromkeys(remote_task_dirs))
+    command = build_remote_campaign_summary_script(requested_dirs)
     result = run_remote_process(
         target=target,
         remote_command="bash -lc " + quote_linux(command),
@@ -4192,18 +4193,92 @@ def fetch_remote_campaign_task_summary_batch(
             )
             for path in remote_task_dirs
         ]
-    rows = [
-        json.loads(line)
-        for line in str(result.get("stdout") or "").splitlines()
-        if line.strip().startswith("{")
-    ]
-    tasks = [classify_remote_campaign_summary(row, finish_policy) for row in rows]
-    returned = {str(task.get("source_workdir") or task.get("workdir") or "") for task in tasks}
-    missing = [path for path in remote_task_dirs if path not in returned]
-    tasks.extend(
-        remote_campaign_summary_error_task(path, "remote_summary_missing_row") for path in missing
-    )
+    rows_by_path: dict[str, list[JsonDict]] = {}
+    requested = set(requested_dirs)
+    for line in str(result.get("stdout") or "").splitlines():
+        if not line.strip().startswith("{"):
+            continue
+        try:
+            row = json.loads(line)
+        except (ValueError, RecursionError):
+            continue
+        path = row.get("workdir") if isinstance(row, dict) else None
+        if isinstance(path, str) and path in requested:
+            rows_by_path.setdefault(path, []).append(row)
+    tasks = []
+    for path in remote_task_dirs:
+        rows = rows_by_path.get(path, [])
+        if not rows:
+            tasks.append(remote_campaign_summary_error_task(path, "remote_summary_missing_row"))
+            continue
+        if len(rows) != 1:
+            tasks.append(remote_campaign_summary_error_task(path, "remote_summary_duplicate_row"))
+            continue
+        try:
+            if not remote_campaign_summary_row_is_valid(rows[0]):
+                raise ValueError("remote_summary_invalid_row")
+            task = classify_remote_campaign_summary(rows[0], finish_policy)
+        except (AttributeError, TypeError, ValueError, OverflowError, RecursionError):
+            task = remote_campaign_summary_error_task(path, "remote_summary_invalid_row")
+        tasks.append(task)
     return tasks
+
+
+def remote_campaign_summary_row_is_valid(row: JsonDict) -> bool:
+    """Reject malformed consumed fields without coercing them into success evidence."""
+    object_fields = ("files", "outcar_summary", "stderr_summary", "metrics", "family_inputs")
+    if any(key in row and not isinstance(row[key], dict) for key in object_fields):
+        return False
+    for key in (
+        "name",
+        "outcar_tail",
+        "oszicar_tail",
+        "stderr_tail",
+        "outcar_static_events",
+        "outcar_tail_sha256",
+        "family_error",
+    ):
+        if row.get(key) is not None and not isinstance(row[key], str):
+            return False
+    for info in row.get("files", {}).values():
+        if not isinstance(info, dict):
+            return False
+        if "exists" in info and type(info["exists"]) is not bool:
+            return False
+        size = info.get("size")
+        if size is not None and (type(size) is not int or size < 0):
+            return False
+    summary = row.get("outcar_summary", {})
+    if any(
+        key in summary and type(summary[key]) is not bool
+        for key in ("completed", "reached_required_accuracy", "nelm_reached")
+    ):
+        return False
+    for mapping, key in ((summary, "error_markers"), (row.get("stderr_summary", {}), "markers")):
+        if key in mapping and (
+            not isinstance(mapping[key], list)
+            or not all(isinstance(marker, str) for marker in mapping[key])
+        ):
+            return False
+    family_inputs = row.get("family_inputs", {})
+    if "metadata" in family_inputs and not isinstance(family_inputs["metadata"], dict):
+        return False
+    if "incar_text" in family_inputs and not isinstance(family_inputs["incar_text"], str):
+        return False
+    metrics = row.get("metrics", {})
+    steps = metrics.get("ionic_steps")
+    if steps is not None and (type(steps) is not int or steps < 0):
+        return False
+    for key in (
+        "energy_toten_ev",
+        "oszicar_last_free_energy_ev",
+        "max_force_ev_per_ang",
+        "ediffg",
+    ):
+        value = metrics.get(key)
+        if value is not None and (type(value) not in (int, float) or not math.isfinite(value)):
+            return False
+    return True
 
 
 def chunked(values: list[str], size: int) -> list[list[str]]:
@@ -5183,6 +5258,13 @@ def apply_scheduler_state_to_campaign_tasks(
         )
         if task_workdir:
             known_workdirs.add(task_workdir)
+        if task.get("state") == "blocked" and (
+            task.get("remote_error")
+            or {"remote_summary_failed", "campaign_family_input_failed"}.intersection(
+                task.get("stderr_markers") or []
+            )
+        ):
+            continue
         if state in {"RUNNING", "R"}:
             task["state"] = "running"
         elif state in {"PENDING", "PD", "CONFIGURING", "COMPLETING"}:
