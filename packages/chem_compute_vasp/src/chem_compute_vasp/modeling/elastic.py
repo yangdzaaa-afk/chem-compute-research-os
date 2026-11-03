@@ -7,6 +7,10 @@ from typing import Literal
 import numpy as np
 from pydantic import Field, model_validator
 
+from chem_compute_vasp.modeling._generated_geometry import (
+    _validate_generated_geometry,
+    _validate_generation_source,
+)
 from chem_compute_vasp.modeling.common import (
     LocalModelCandidate,
     ModelingRequestBase,
@@ -23,10 +27,7 @@ class ElasticStrainRequest(ModelingRequestBase):
     @model_validator(mode="after")
     def validate_strains(self) -> ElasticStrainRequest:
         for matrix in self.strain_matrices:
-            if len(matrix) != 3 or any(len(row) != 3 for row in matrix):
-                raise ValueError("strain_matrices must contain 3x3 matrices")
-            if np.linalg.det(np.asarray(matrix, dtype=float)) <= 0:
-                raise ValueError("deformed lattice must have a positive determinant")
+            _validate_deformation(matrix)
         return self
 
 
@@ -115,20 +116,53 @@ def analyze_elastic_stress_strain(
 def build_elastic_strain_candidates(
     request: ElasticStrainRequest,
 ) -> tuple[LocalModelCandidate, ...]:
-    """Generate strain structures; stress fitting requires downstream force calculations."""
+    """Generate and check structures using the existing left-multiplied cell basis.
+
+    Each matrix multiplies the row-vector source lattice from the left; source
+    fractional coordinates stay unchanged. This is generation only, not a
+    constraint on subsequent ionic relaxation or an elastic-tensor analysis.
+    """
     request.validate_decisions()
-    base = np.asarray(request.source_structure.lattice_angstrom, dtype=float)
-    candidates: list[LocalModelCandidate] = []
-    for index, strain in enumerate(request.strain_matrices):
-        deformation = np.asarray(strain, dtype=float)
-        lattice = (deformation @ base).tolist()
+    source = request.source_structure
+    _validate_generation_source(source, label="elastic strain source")
+    if not request.strain_matrices:
+        raise ValueError("elastic strain generation requires at least one deformation")
+    # Check again at the operation boundary: model_copy/model_construct can
+    # otherwise carry a matrix that bypassed the request's model validator.
+    deformations = tuple(_validate_deformation(matrix) for matrix in request.strain_matrices)
+    base = np.asarray(source.lattice_angstrom, dtype=float)
+    snapshots: list[LocalStructureSnapshot] = []
+    for index, deformation in enumerate(deformations):
+        # Derive the prescribed cell independently of the vectorized generator,
+        # so a transpose or multiplication-order mistake cannot validate itself.
+        prescribed_cell = [
+            [
+                sum(float(deformation[row, k]) * float(base[k, axis]) for k in range(3))
+                for axis in range(3)
+            ]
+            for row in range(3)
+        ]
+        with np.errstate(over="ignore", invalid="ignore"):
+            lattice = (deformation @ base).tolist()
         snapshot = LocalStructureSnapshot.from_payload(
             structure_id=f"{request.request_id}.strain-{index:04d}",
-            species=request.source_structure.species,
+            species=source.species,
             lattice_angstrom=lattice,
-            fractional_coordinates=request.source_structure.fractional_coordinates,
-            pbc=request.source_structure.pbc,
+            fractional_coordinates=source.fractional_coordinates,
+            pbc=source.pbc,
         )
+        _validate_generated_geometry(
+            snapshot,
+            reference_species=source.species,
+            reference_cell=prescribed_cell,
+            reference_fractional=source.fractional_coordinates,
+            expected_displacements_angstrom=np.zeros((len(source.species), 3)),
+            expected_pbc=source.pbc,
+            label=f"elastic strain image {index}",
+        )
+        snapshots.append(snapshot)
+    candidates: list[LocalModelCandidate] = []
+    for index, snapshot in enumerate(snapshots):
         candidates.append(
             LocalModelCandidate.issue(
                 candidate_id=f"{snapshot.structure_id}.candidate",
@@ -140,10 +174,19 @@ def build_elastic_strain_candidates(
                 algorithm_version=dependency_version("numpy"),
                 input_payload=request.model_dump(mode="json", exclude={"decision_context"}),
                 warnings=("elastic_tensor_requires_authorized_stress_calculations_and_strain_fit",),
-                metadata={"strain_index": index, "strain_matrix": deformation.tolist()},
+                metadata={"strain_index": index, "strain_matrix": deformations[index].tolist()},
             )
         )
     return tuple(candidates)
+
+
+def _validate_deformation(matrix) -> np.ndarray:
+    deformation = _validate_tensor(matrix, "strain_matrices")
+    with np.errstate(over="ignore", invalid="ignore"):
+        determinant = np.linalg.det(deformation)
+    if not np.isfinite(determinant) or determinant <= 0:
+        raise ValueError("deformation matrix must have a finite positive determinant")
+    return deformation
 
 
 def _validate_tensor(
