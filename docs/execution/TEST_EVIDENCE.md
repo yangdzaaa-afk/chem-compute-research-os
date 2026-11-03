@@ -3044,3 +3044,9 @@ Clean source `7ed81276ab3215de30eca404494416ba7881ad8a` (`source_tree_dirty=fals
 - 覆盖：受信 `INCAR` 推导优化/静态/频率阶段；优化输入伪报静态的 assess/advance 在目标目录创建前阻断；静态到频率仍通过；未绑定本地来源可 assess 但不能 advance；普通原始工作目录继续推进；收集结果、输入/输出哈希和阶段几何漂移保护保持通过。
 - 静态验证：`uvx ruff check`、`uvx ruff format --check`、Python `compileall`、`tools/verify_repo_contracts.py`（`[OK] repository contracts verified`）和 `git diff --check` 通过。测试使用当前源码、临时项目/证据根和 fake transfer；无 SSH、SLURM、调度、真实计算或 MCP 安装/同步。
 - 边界：未接入认证通用远端收集来源发行、共享生产权威、真实科学后端资格或生产晋升；ASE 的已有解析依赖在本机虚拟环境补齐后运行，测试警告仅为上游 NumPy/ASE deprecation warning。
+
+## TEST-1095 / TASK-0212 (2026-11-03)
+
+- 聚焦回归：`.venv/bin/python tools/run_focused_tests.py --python .venv/bin/python --no-install packages/chem_compute_core/tests/test_project_mcp_router.py`；项目 MCP router **221 passed**。专项 selector 覆盖项目提交产生并持久化 scheduler job ID 后接原签名收集、不同签名任务键经项目事件关联、缺少/错误/未知作业结果记录、项目/任务/目标/远端目录偏移、当前 lease 拒绝、泛化认证门禁及公开 JSON Schema `$defs` 解析；**14 passed**。
+- 静态验证：`uvx ruff check` 与 `uvx ruff format --check` 检查两个 Python 任务文件通过；同两文件 `compileall` 通过；`tools/verify_repo_contracts.py` 返回 `[OK] repository contracts verified`；`tools/check_text_files.py` 与 `git diff --check` 通过。
+- 选择：复用当前源码的 VASP 签名来源恢复、项目任务事件、项目 lease 验证和原收集器；不增加密码学实现、依赖或科学默认。只验证本机当前源码和隔离 fixture；没有真实 SSH/传输、调度、计算、安装同步、共享 authority、issuer 部署、科学资格或生产晋升证据。通用来源发行与其他引擎仍开放。

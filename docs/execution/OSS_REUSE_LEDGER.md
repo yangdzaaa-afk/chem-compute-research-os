@@ -1,5 +1,12 @@
 # OSS Reuse Ledger
 
+## OSS-1095 / TASK-0212 / 2026-11-03
+
+- Search terms: signed collection attestation, runner source issuance, project-scoped output collection, VASP submission source, in-toto metadata.
+- Considered the existing Chem Compute VASP signed submission source, Core canonical attestation contracts, Ops Ed25519 verifier, and the official in-toto `Link` metadata model reviewed in OSS-1094. The existing VASP service is the only available trusted issuer for this route; the generic router has no runner-side issuer or trusted generic binding source.
+- Selected the existing original signed VASP submission and native runner collection path, with project-facade identity and current-lease checks before dispatch. No cryptographic code, external code, runtime dependency, legacy code, or scientific default is added; therefore no new third-party license applies.
+- Verification and remaining bounds are recorded in TEST-1095. Generic source issuance, shared authority, remote backend validation and production qualification remain open.
+
 ## OSS-1094 / TASK-0212 / 2026-11-03
 
 - 功能：为 VASP 项目只读远端收集生成绑定准确文件请求与读回事实的确定性观察摘要，并在漂移时阻断。

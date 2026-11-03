@@ -1,5 +1,11 @@
 # Interface Registry
 
+## 项目 facade 接入原签名 VASP 收集 / TASK-0212
+
+- `chem_compute_project_collect` 新增显式 `collector=vasp_submission` 与 `submission_output`。仅支持 VASP 远端 `operation=collect`；项目来源回执、错误引擎、本地后端、非收集操作或不完整请求均在收集委托前阻断。项目工具 schema 合并原签名 VASP 请求和项目来源合同所需的 `$defs`。
+- 项目 VASP 提交投影将原服务 `scheduler_job_id` 显式规范化为 facade `job_id/job_ids` 并保存在项目任务事件中。实际收集前，从原签名来源恢复已核验项目根、本地提交目录、运行目标和远端工作目录；再要求当前项目任务记录绑定相同项目、VASP 引擎、目录、目标/远端目录及签名运行的 scheduler job ID。项目任务名可不同于签名输入包内部任务键；它们通过完整持久项目事件中的作业号关联。缺失记录、来源身份漂移或作业号不匹配均阻断。之后仍要求当前项目 lease 覆盖签名来源绑定的目标和远端目录。
+- 委托时固定使用原签名 `vasp_submission` collector 并设置认证来源必需。成功结果只在原收集器确认来源后标记已认证；来源/租约拒绝明确标记为未认证。通用签名回执和普通通用/本地来源不会借此变成受信来源；无真实 SSH、计算、issuer 部署、共享权威或生产晋升证据。
+
 ## VASP 只读收集的未认证观察摘要 / TASK-0212
 
 - 对 `chem_compute_project_collect` 的 VASP 只读远端成功结果，新增 `vasp_collection.collection_observation`；`chem_compute_project_analyze` 的相同收集路径也返回该字段。观察合同为 `chem_compute_core.remote_collection_observation.v1`，含规范化目标/远端工作目录、排序的请求文件名与 `raw_output` 角色、实际字节数及本地/远端 SHA-256、`manifest_sha256` 和 `collection_result_sha256`。

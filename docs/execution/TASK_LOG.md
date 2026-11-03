@@ -5881,3 +5881,9 @@ TEST-0937：SQLite 两实例 claim 竞争、释放与匹配 dispatch、campaign 
 - 新增独立版本化的 `RemoteCollectionSourceAttestationV1` 核心合同和 Ops Ed25519 trust-profile verifier。回执绑定项目、任务、run/attempt、计算或 job、runner profile、runner identity、target、规范化远端目录、collection request/package、结果与 manifest 摘要及排序后的文件身份/大小/SHA-256；验证失败时不报告认证来源。
 - 项目状态入口新增可选认证来源要求。运行中状态仍可读取 scheduler 状态，但要求认证时不再探测远端中间输出或委托 VASP/Gaussian parser，并返回明确阻断原因。
 - 复用现有版本化 canonical JSON 与 Ed25519 验证模式；不复用 staging isolation 或 structure review authority，也没有让 generic collector 自签。验证见 TEST-1091；generic issuer、共享 authority、真实后端资格和生产验收仍开放，TASK-0212 保持 `in_progress`。
+
+## TASK-0212 / 2026-11-03 — 项目 facade 复用原签名 VASP 收集
+
+- 项目收集入口现在可显式复用原签名 VASP 来源和收集器。VASP 提交的 scheduler job ID 会写入 facade 项目事件；收集前核对签名项目/本地提交目录/远端位置，并用完整项目任务事件中的项目、VASP 引擎、目录、目标和 scheduler job ID 将内部输入任务键关联到 facade 任务。当前项目 lease 仍须覆盖签名来源绑定的目标与远端目录。路径、身份、作业号或 lease 不匹配时不会委托收集，拒绝结果明确显示未认证。
+- 修正公开工具 schema 缺少原 VASP 请求 `$defs` 的问题，并覆盖正确关联、错误作业/项目/任务/目标/目录、租约拒绝、原签名路径和通用认证要求的兼容边界。复用现有签名来源恢复、项目任务记录、lease 检查和 native collector，不增依赖、密码学代码或科学默认。
+- 验证见 TEST-1095；只做当前源码和隔离 fixture 验证，无 SSH、计算、安装同步、共享权威或晋升。通用来源发行/信任配置、其他引擎来源、真实后端资格和生产验收仍开放；TASK-0212 保持 `in_progress`。

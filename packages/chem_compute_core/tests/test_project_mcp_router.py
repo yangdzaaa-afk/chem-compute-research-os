@@ -6635,10 +6635,30 @@ def test_compute_router_collection_attestation_schema_is_strict_and_resolved() -
     assert schema["$defs"]["DomainRef"]["additionalProperties"] is False
     Draft202012Validator.check_schema(project_collect.input_schema)
     assert "source_attestation" in project_collect.input_schema["properties"]
+    assert "VaspSubmissionLocatorRequest" in project_collect.input_schema["$defs"]
     Draft202012Validator(project_collect.input_schema).validate(
         {
             "task_id": "attested-task",
             "source_attestation": _signed_collection_source_attestation_fixture(),
+        }
+    )
+    Draft202012Validator(project_collect.input_schema).validate(
+        {
+            "task_id": "native-task",
+            "collector": "vasp_submission",
+            "submission_output": {
+                "submission": {
+                    "request_id": "submission.native-task",
+                    "submission_locator": "/tmp/project/native-task",
+                    "submission_ref": {
+                        "ref_id": "input.native-task",
+                        "ref_type": "materialized_input_bundle",
+                    },
+                },
+                "operation": "collect",
+                "artifact_names": ["OUTCAR"],
+                "max_transfer_bytes": 1024,
+            },
         }
     )
 
@@ -9535,6 +9555,376 @@ def test_compute_router_project_collect_authenticated_source_requirement_blocks_
     assert result["details"]["collection"]["collection_origin"] == (
         "local_import" if backend == "local" else "generic_remote_transfer"
     )
+    assert result["details"]["collection"]["source_issuance_authenticated"] is False
+
+
+def _original_project_collection_request(workdir: Path, task_id: str) -> dict[str, object]:
+    return {
+        "submission": {
+            "request_id": f"submission.{task_id}",
+            "submission_locator": str(workdir),
+            "submission_ref": {
+                "ref_id": f"input.{task_id}",
+                "ref_type": "materialized_input_bundle",
+            },
+        },
+        "operation": "collect",
+        "artifact_names": ["OUTCAR"],
+        "max_transfer_bytes": 1024,
+        "execute": True,
+    }
+
+
+def _fake_original_project_source(
+    project_root: Path,
+    workdir: Path,
+    task_id: str,
+    *,
+    target: str = "fixture-cluster",
+    remote_workdir: str = "/scratch/fixture/run",
+) -> SimpleNamespace:
+    binding = SimpleNamespace(
+        transport_target=target,
+        remote_workdir=remote_workdir,
+    )
+    handle = SimpleNamespace(
+        task_id=task_id,
+        external_id="job-123",
+        remote_execution_binding=binding,
+    )
+    native = SimpleNamespace(run_handle=handle)
+    submission = SimpleNamespace(
+        runner_result=native,
+        saga=SimpleNamespace(task_key=task_id),
+    )
+    return SimpleNamespace(project_root=project_root, submission=submission)
+
+
+def _fake_project_task_record(
+    project_root: Path,
+    workdir: Path,
+    task_id: str,
+    *,
+    target: str = "fixture-cluster",
+    remote_workdir: str = "/scratch/fixture/run",
+    job_ids: list[str] | None = None,
+    submission_uncertain: bool = False,
+) -> dict[str, object]:
+    return {
+        "project_root": str(project_root.resolve()),
+        "task_id": task_id,
+        "context": {
+            "engine": "vasp",
+            "workdir": str(workdir.resolve()),
+            "target": target,
+            "remote_workdir": remote_workdir,
+        },
+        "job_ids": job_ids or ["job-123"],
+        "submission_uncertain": submission_uncertain,
+    }
+
+
+def test_project_collect_uses_verified_original_vasp_source_and_current_project_lease(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    import vasp_submission_factory
+
+    project_root = tmp_path / "project"
+    workdir = project_root / "inputs" / "task-a"
+    workdir.mkdir(parents=True)
+    task_id = "task-a"
+    source = _fake_original_project_source(project_root, workdir, "materialized-bundle-task")
+    monkeypatch.setattr(
+        mcp_server,
+        "latest_task",
+        lambda arguments: _fake_project_task_record(project_root, workdir, task_id),
+    )
+    monkeypatch.setattr(
+        vasp_submission_factory,
+        "build_vasp_submission_output_source",
+        lambda request: source,
+    )
+    lease_calls: list[dict[str, object]] = []
+
+    def check_lease(arguments, **kwargs):
+        lease_calls.append({"arguments": arguments, **kwargs})
+        return None
+
+    monkeypatch.setattr(mcp_server, "_project_facade_remote_lease_block", check_lease)
+    collect_calls: list[dict[str, object]] = []
+
+    def collect(arguments):
+        collect_calls.append(arguments)
+        return {
+            "status": "collected",
+            "result": {
+                "status": "collected",
+                "collection_origin": "original_signed_submission",
+                "source_issuance_authenticated": True,
+                "collection_write_confirmed": True,
+                "remote_read_attempted": True,
+            },
+        }
+
+    monkeypatch.setattr(mcp_server, "chem_compute_real_run_collect", collect)
+    result = mcp_server.chem_compute_project_collect(
+        {
+            "project_root": str(project_root),
+            "task_id": task_id,
+            "workdir": str(workdir),
+            "engine": "vasp",
+            "backend": "remote",
+            "collector": "vasp_submission",
+            "submission_output": _original_project_collection_request(workdir, task_id),
+            "execute": True,
+        }
+    )
+
+    assert result["status"] == "collected", (result.get("blockers"), result)
+    assert result["source_issuance_authenticated"] is True
+    assert result["collection_origin"] == "original_signed_submission"
+    assert result["details"]["collection"]["status"] == "collected"
+    assert collect_calls[0]["collector"] == "vasp_submission"
+    assert collect_calls[0]["require_authenticated_source"] is True
+    assert lease_calls[0]["arguments"]["target"] == "fixture-cluster"
+    assert lease_calls[0]["engine"] == "vasp"
+    assert lease_calls[0]["operation"] == "collect"
+    assert lease_calls[0]["remote_paths"] == ["/scratch/fixture/run"]
+
+
+def test_project_collect_rejects_verified_original_source_without_current_project_lease(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    import vasp_submission_factory
+
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    workdir = project_root / "inputs" / "task-a"
+    workdir.mkdir(parents=True)
+    task_id = "task-a"
+    monkeypatch.setattr(
+        mcp_server,
+        "latest_task",
+        lambda arguments: _fake_project_task_record(project_root, workdir, task_id),
+    )
+    monkeypatch.setattr(
+        vasp_submission_factory,
+        "build_vasp_submission_output_source",
+        lambda request: _fake_original_project_source(
+            project_root, workdir, "materialized-bundle-task"
+        ),
+    )
+    lease_calls: list[dict[str, object]] = []
+
+    def reject_lease(arguments, **kwargs):
+        lease_calls.append({"arguments": arguments, **kwargs})
+        return {"status": "blocked", "blockers": ["project_lease_required"]}
+
+    monkeypatch.setattr(mcp_server, "_project_facade_remote_lease_block", reject_lease)
+    monkeypatch.setattr(
+        mcp_server,
+        "chem_compute_real_run_collect",
+        lambda arguments: pytest.fail("collection must stop without a current project lease"),
+    )
+
+    result = mcp_server.chem_compute_project_collect(
+        {
+            "project_root": str(project_root),
+            "task_id": task_id,
+            "workdir": str(workdir),
+            "engine": "vasp",
+            "backend": "remote",
+            "collector": "vasp_submission",
+            "submission_output": _original_project_collection_request(workdir, task_id),
+            "execute": True,
+        }
+    )
+
+    assert result["status"] == "blocked"
+    assert result["blockers"] == ["project_lease_required"]
+    assert result["source_issuance_authenticated"] is False
+    assert lease_calls[0]["arguments"]["target"] == "fixture-cluster"
+    assert lease_calls[0]["remote_paths"] == ["/scratch/fixture/run"]
+
+
+def test_project_vasp_submission_event_binds_original_signed_collection_source(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    import vasp_submission_factory
+
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    evidence_root = tmp_path / "evidence"
+    evidence_root.mkdir()
+    workdir = project_root / "inputs" / "task-a"
+    workdir.mkdir(parents=True)
+    task_id = "task-a"
+    monkeypatch.setenv("CHEM_COMPUTE_EVIDENCE_ROOT", str(evidence_root))
+    monkeypatch.setattr(mcp_server, "_project_facade_remote_lease_block", lambda *a, **k: None)
+    monkeypatch.setattr(
+        mcp_server,
+        "chem_compute_real_run_submit",
+        lambda arguments: {
+            "status": "submitted",
+            "result": {
+                "status": "evidence_recorded",
+                "scheduler_job_id": "job-123",
+                "submission_attempted": True,
+                "submission_performed": True,
+            },
+        },
+    )
+
+    with mcp_server.execution_mode_scope("controlled"):
+        submitted = mcp_server.chem_compute_project_submit(
+            {
+                "project_root": str(project_root),
+                "task_id": task_id,
+                "engine": "vasp",
+                "backend": "remote",
+                "target": "fixture-cluster",
+                "remote_workdir": "/scratch/fixture/run",
+                "workdir": str(workdir),
+                "execute": True,
+            }
+        )
+    assert submitted["job_id"] == "job-123"
+    task_record = mcp_server.latest_task({"project_root": str(project_root), "task_id": task_id})
+    assert task_record is not None
+    assert task_record["job_ids"] == ["job-123"]
+
+    monkeypatch.setattr(
+        vasp_submission_factory,
+        "build_vasp_submission_output_source",
+        lambda request: _fake_original_project_source(
+            project_root, workdir, "materialized-bundle-task"
+        ),
+    )
+    monkeypatch.setattr(
+        mcp_server,
+        "chem_compute_real_run_collect",
+        lambda arguments: {
+            "status": "collected",
+            "result": {
+                "status": "collected",
+                "collection_origin": "original_signed_submission",
+                "source_issuance_authenticated": True,
+            },
+        },
+    )
+    collected = mcp_server.chem_compute_project_collect(
+        {
+            "project_root": str(project_root),
+            "task_id": task_id,
+            "engine": "vasp",
+            "backend": "remote",
+            "target": "fixture-cluster",
+            "remote_workdir": "/scratch/fixture/run",
+            "workdir": str(workdir),
+            "collector": "vasp_submission",
+            "submission_output": _original_project_collection_request(workdir, task_id),
+            "execute": True,
+        }
+    )
+
+    assert collected["status"] == "collected", collected
+    assert collected["source_issuance_authenticated"] is True
+
+
+@pytest.mark.parametrize(
+    "mismatch",
+    [
+        "project",
+        "task",
+        "target",
+        "remote_workdir",
+        "workdir",
+        "job",
+        "missing_task_record",
+        "submission_uncertain",
+    ],
+)
+def test_project_collect_rejects_original_vasp_source_binding_drift_before_collection(
+    monkeypatch,
+    tmp_path: Path,
+    mismatch: str,
+) -> None:
+    import vasp_submission_factory
+
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    workdir = project_root / "inputs" / "task-a"
+    workdir.mkdir(parents=True)
+    task_id = "task-a"
+    source_project = tmp_path / "other-project" if mismatch == "project" else project_root
+    source_task = "materialized-bundle-task"
+    source_target = "other-cluster" if mismatch == "target" else "fixture-cluster"
+    source_remote_workdir = (
+        "/scratch/other/run" if mismatch == "remote_workdir" else "/scratch/fixture/run"
+    )
+    source = _fake_original_project_source(
+        source_project,
+        workdir,
+        source_task,
+        target=source_target,
+        remote_workdir=source_remote_workdir,
+    )
+    monkeypatch.setattr(
+        vasp_submission_factory,
+        "build_vasp_submission_output_source",
+        lambda request: source,
+    )
+    task_record_id = "other-task" if mismatch == "task" else task_id
+    task_job_ids = ["job-other"] if mismatch == "job" else ["job-123"]
+    monkeypatch.setattr(
+        mcp_server,
+        "latest_task",
+        lambda arguments: (
+            None
+            if mismatch == "missing_task_record"
+            else _fake_project_task_record(
+                project_root,
+                workdir,
+                task_record_id,
+                job_ids=task_job_ids,
+                submission_uncertain=mismatch == "submission_uncertain",
+            )
+        ),
+    )
+    monkeypatch.setattr(
+        mcp_server,
+        "chem_compute_real_run_collect",
+        lambda arguments: pytest.fail("mismatched signed source must block before collect"),
+    )
+    arguments: dict[str, object] = {
+        "project_root": str(project_root),
+        "task_id": task_id,
+        "workdir": str(workdir),
+        "engine": "vasp",
+        "backend": "remote",
+        "collector": "vasp_submission",
+        "submission_output": _original_project_collection_request(workdir, task_id),
+        "execute": True,
+    }
+    if mismatch == "target":
+        arguments["target"] = "different-cluster"
+    elif mismatch == "remote_workdir":
+        arguments["remote_workdir"] = "/scratch/different/run"
+    elif mismatch == "workdir":
+        other_workdir = project_root / "inputs" / "other-task"
+        other_workdir.mkdir(parents=True)
+        arguments["workdir"] = str(other_workdir)
+
+    result = mcp_server.chem_compute_project_collect(arguments)
+
+    assert result["status"] == "blocked"
+    assert "original_vasp_submission_project_binding_invalid" in result["blockers"]
+    assert result["source_issuance_authenticated"] is False
     assert result["details"]["collection"]["source_issuance_authenticated"] is False
 
 

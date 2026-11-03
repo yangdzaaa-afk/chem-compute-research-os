@@ -1564,6 +1564,8 @@ Capability maturity and downstream usability are tracked in `docs/execution/CAPA
 
 ## Active Queue
 
+TASK-0212 续进（TEST-1095，2026-11-03）：项目收集可显式接入原签名 VASP 来源；提交结果的 scheduler job ID 会进入 facade 项目事件。收集预检恢复并核对签名项目和提交目录，以持久事件中的当前项目/引擎/目录/目标/远端目录与 scheduler job ID 建立任务关联，再要求当前项目 lease 覆盖签名来源目标和远端目录。合法签名内部任务键可与 facade 名不同，但只能经持久事件作业号匹配；缺事件、提交结果未知或任一绑定漂移在收集前阻断。修复项目工具 schema 对 native VASP 请求 `$defs` 的遗漏。完整 project router 221 passed，14 项专项通过；Ruff、编译、仓库契约、文本卫生和 diff 检查通过。验证见 readiness/TASK-0212.md、INTERFACE_REGISTRY、OSS-1095、TEST-1095；无 SSH、真实计算、安装同步、共享权威或晋升。generic issuer/trust profile、其他引擎来源、真实后端资格与生产验收仍开放。
+
 TASK-0212 续进（TEST-1094，2026-11-03）：VASP 项目只读收集/分析在完整文件集、本地重读大小与哈希、远端 SHA-256 全部核验后生成版本化观察摘要，摘要固定标记未认证；传输大小/本地文件身份或字节漂移阻断收集和 parser，并不返回摘要。Core 观察合同 13 passed、project router 210 passed，Ruff/format/compile、仓库契约、文本卫生和 diff 检查通过；完整 Core 收集因本机缺少可选 typer、psycopg2 依赖有 30 个模块无法收集。复用见 OSS-1094、接口见 INTERFACE_REGISTRY、验证见 TEST-1094；generic issuer/trust profile、共享权威、其他引擎与本地导入观察、真实后端资格及生产验收仍开放，任务保持 `in_progress`，无真实远端/计算/安装同步或晋升。
 
 TASK-0212 续进（TEST-1089，2026-11-03）：收集入口可显式要求认证来源，成功的原签名 VASP 来源才报告认证完成；普通通用远端传输和本地导入明确标记为非认证并在委托/读取前阻断，预览仍保持计划状态，未要求认证时的普通收集保持兼容。验证见 readiness/TASK-0212.md、OSS-1089、TEST-1089；当前源码和隔离测试，无远端/真实计算/安装同步或晋升。generic issuer、共享权威、真实科学后端资格及生产验收仍开放，任务保持 `in_progress`。

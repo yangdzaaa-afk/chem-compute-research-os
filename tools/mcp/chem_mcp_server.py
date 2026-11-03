@@ -118,7 +118,7 @@ from execution_authority import (
 from gaussian_recovery_ledger import recovery_ledger_operation, remote_ledger_script
 from mcp.server import InitializationOptions, NotificationOptions, Server
 from mcp.server.stdio import stdio_server
-from project_tasks import project_task_call, project_task_tools
+from project_tasks import latest_task, project_task_call, project_task_tools
 from pydantic import ValidationError
 from quantum_failure_diagnosis import quantum_failure_diagnosis
 from quantum_job_status import scheduler_observation
@@ -2579,6 +2579,8 @@ def compute_router_tools() -> list[ToolSpec]:
                         "resources": {"type": "object"},
                         "collect_arguments": {"type": "object"},
                         "require_authenticated_source": {"type": "boolean"},
+                        "collector": {"type": "string", "enum": ["vasp_submission"]},
+                        "submission_output": native_output_schema,
                         "source_attestation": project_source_attestation_schema,
                         "dry_run": {"type": "boolean"},
                         "execute": {"type": "boolean"},
@@ -2590,7 +2592,7 @@ def compute_router_tools() -> list[ToolSpec]:
                     },
                     required=["task_id"],
                 ),
-                "$defs": project_source_attestation_definitions,
+                "$defs": {**native_output_definitions, **project_source_attestation_definitions},
             },
             handler=chem_compute_project_collect,
             output_schema=project_facade_output_schema(),
@@ -5435,6 +5437,17 @@ def _project_facade_projection(
         execution_performed = execution_performed or remote_execution.get("status") == "completed"
     mode = active_execution_mode() or configured_execution_mode()
     extra_payload = dict(extra or {})
+    job_id = job_context.get("job_id") or (
+        job_context.get("scheduler_job_id") if action == "submit" else None
+    )
+    raw_job_ids = job_context.get("job_ids")
+    job_ids = (
+        [str(value) for value in raw_job_ids if isinstance(value, (str, int))]
+        if isinstance(raw_job_ids, list)
+        else []
+    )
+    if isinstance(job_id, (str, int)) and str(job_id) not in job_ids:
+        job_ids.insert(0, str(job_id))
     if action == "collect" and execute_requested and isinstance(result, dict):
         from output_identity import collected_file_identity
 
@@ -5463,8 +5476,8 @@ def _project_facade_projection(
         "engine": engine,
         "backend": backend,
         "workdir": str(workdir),
-        **({"job_id": job_context["job_id"]} if job_context.get("job_id") else {}),
-        **({"job_ids": job_context["job_ids"]} if job_context.get("job_ids") else {}),
+        **({"job_id": str(job_id)} if isinstance(job_id, (str, int)) else {}),
+        **({"job_ids": job_ids} if job_ids else {}),
         "execution_mode": mode.value,
         "run_id": run_id,
         "execution_allowed": bool(
@@ -6462,6 +6475,139 @@ def chem_compute_project_collect(arguments: JsonDict) -> JsonDict:
             delegated=source_attestation_error,
             execution_allowed=False,
             execute_requested=arguments.get("execute") is True,
+        )
+    collector = optional_string(arguments.get("collector"))
+    submission_output = arguments.get("submission_output")
+    if collector is not None or submission_output is not None:
+        if (
+            collector != "vasp_submission"
+            or engine != "vasp"
+            or submission_output is None
+            or backend == "local"
+            or source_attestation is not None
+        ):
+            return _project_facade_projection(
+                action="collect",
+                project_root=project_root,
+                task_id=task_id,
+                engine=engine,
+                workdir=workdir,
+                backend=backend,
+                delegated={
+                    "status": "blocked",
+                    "blockers": ["original_vasp_submission_collection_request_invalid"],
+                },
+                execution_allowed=False,
+                execute_requested=arguments.get("execute") is True,
+            )
+        trusted_target: str | None = None
+        trusted_remote_workdir: str | None = None
+        if arguments.get("execute") is True and arguments.get("dry_run") is not True:
+            try:
+                trusted_target, trusted_remote_workdir = (
+                    _project_facade_preflight_vasp_submission_collection(
+                        submission_output,
+                        project_root=project_root,
+                        task_id=task_id,
+                        workdir=workdir,
+                        requested_target=optional_string(arguments.get("target")),
+                        requested_remote_workdir=optional_string(arguments.get("remote_workdir")),
+                        project_task_record=latest_task(arguments),
+                    )
+                )
+            except (TypeError, ValueError, OSError, RuntimeError):
+                return _project_facade_projection(
+                    action="collect",
+                    project_root=project_root,
+                    task_id=task_id,
+                    engine=engine,
+                    workdir=workdir,
+                    backend=backend,
+                    delegated={
+                        "status": "blocked",
+                        "blockers": ["original_vasp_submission_project_binding_invalid"],
+                        "source_issuance_authenticated": False,
+                    },
+                    execution_allowed=False,
+                    execute_requested=True,
+                    extra={
+                        "collection_origin": "original_signed_submission",
+                        "source_issuance_authenticated": False,
+                        "details": {
+                            "collection": {
+                                "collection_origin": "original_signed_submission",
+                                "source_issuance_authenticated": False,
+                            }
+                        },
+                    },
+                )
+            lease_arguments = {**arguments, "target": trusted_target}
+            lease_block = _project_facade_remote_lease_block(
+                lease_arguments,
+                project_root=project_root,
+                engine="vasp",
+                operation="collect",
+                remote_paths=[trusted_remote_workdir],
+            )
+            if lease_block is not None:
+                return _project_facade_projection(
+                    action="collect",
+                    project_root=project_root,
+                    task_id=task_id,
+                    engine=engine,
+                    workdir=workdir,
+                    backend=backend,
+                    delegated=lease_block,
+                    execution_allowed=False,
+                    execute_requested=True,
+                    extra={
+                        "collection_origin": "original_signed_submission",
+                        "source_issuance_authenticated": False,
+                        "details": {
+                            "collection": {
+                                "collection_origin": "original_signed_submission",
+                                "source_issuance_authenticated": False,
+                            }
+                        },
+                    },
+                )
+        delegated = chem_compute_real_run_collect(
+            {
+                "engine": "vasp",
+                "collector": "vasp_submission",
+                "submission_output": submission_output,
+                "execute": arguments.get("execute") is True,
+                "dry_run": _project_facade_dry_run(arguments),
+                "require_authenticated_source": True,
+            }
+        )
+        nested_result = delegated.get("result")
+        payload = nested_result if isinstance(nested_result, dict) else delegated
+        source_authenticated = payload.get("source_issuance_authenticated") is True
+        return _project_facade_projection(
+            action="collect",
+            project_root=project_root,
+            task_id=task_id,
+            engine=engine,
+            workdir=workdir,
+            backend=backend,
+            delegated=delegated,
+            execution_allowed=not _project_facade_delegated_blocked(delegated),
+            execute_requested=arguments.get("execute") is True,
+            extra={
+                "collect_executed": bool(
+                    payload.get("collection_write_confirmed")
+                    or payload.get("remote_artifact_transfer_executed")
+                ),
+                "side_effects_executed": bool(
+                    payload.get("remote_read_attempted")
+                    or payload.get("collection_write_confirmed")
+                ),
+                "mutating_side_effects_executed": bool(payload.get("collection_write_confirmed")),
+                "collection_origin": payload.get("collection_origin"),
+                "source_issuance_authenticated": source_authenticated,
+                "details": {"collection": payload},
+            },
         )
     if source_attestation is not None:
         collection_origin = "local_import" if backend == "local" else "generic_remote_transfer"
@@ -7834,6 +7980,83 @@ def _project_facade_vasp_parse_snapshot(
         execute_requested=execute_requested,
         extra=extra,
     )
+
+
+def _project_facade_preflight_vasp_submission_collection(
+    submission_output: object,
+    *,
+    project_root: Path,
+    task_id: str,
+    workdir: Path,
+    requested_target: str | None,
+    requested_remote_workdir: str | None,
+    project_task_record: JsonDict | None,
+) -> tuple[str, str]:
+    """Bind a facade-selected original collection to the signed submission source."""
+
+    from servers.vasp_submission_outputs import SubmissionOutputsRequest
+    from vasp_submission_factory import build_vasp_submission_output_source
+
+    request = SubmissionOutputsRequest.model_validate(submission_output)
+    if request.operation != "collect" or request.parse_source != "remote":
+        raise ValueError("project collection requires the original remote collect operation")
+    source = build_vasp_submission_output_source(request.submission)
+    source_project = source.project_root
+    if source_project is None or source_project.resolve(strict=True) != project_root.resolve(
+        strict=True
+    ):
+        raise ValueError("original VASP submission belongs to a different project")
+    source_workdir = Path(request.submission.submission_locator).resolve(strict=True)
+    if source_workdir != workdir.resolve(strict=True):
+        raise ValueError("original VASP submission belongs to a different project task directory")
+    native = source.submission.runner_result
+    if native is None or native.run_handle is None:
+        raise ValueError("original VASP submission run identity is unavailable")
+    handle = native.run_handle
+    if (
+        not handle.task_id
+        or source.submission.saga.task_key != handle.task_id
+        or handle.remote_execution_binding is None
+        or not handle.external_id
+    ):
+        raise ValueError("original VASP submission run identity is inconsistent")
+    binding = handle.remote_execution_binding
+    target = normalize_remote_target(binding.transport_target)
+    remote_workdir = binding.remote_workdir
+    if requested_target is not None and normalize_remote_target(requested_target) != target:
+        raise ValueError("requested target does not match the original VASP submission")
+    if requested_remote_workdir is not None and requested_remote_workdir != remote_workdir:
+        raise ValueError("requested remote workdir does not match the original VASP submission")
+    if not isinstance(project_task_record, dict):
+        raise ValueError("current project task record is unavailable")
+    if project_task_record.get("submission_uncertain") is True:
+        raise ValueError("current project submission result is uncertain")
+    task_context = project_task_record.get("context")
+    task_workdir = task_context.get("workdir") if isinstance(task_context, dict) else None
+    task_target = task_context.get("target") if isinstance(task_context, dict) else None
+    task_remote_workdir = (
+        task_context.get("remote_workdir") if isinstance(task_context, dict) else None
+    )
+    task_job_ids = project_task_record.get("job_ids")
+    if not isinstance(task_context, dict):
+        raise ValueError("current project task context is unavailable")
+    if (
+        project_task_record.get("project_root") != str(project_root.resolve(strict=True))
+        or project_task_record.get("task_id") != task_id
+        or task_context.get("engine") != "vasp"
+    ):
+        raise ValueError("current project task identity does not match the original submission")
+    if (
+        not isinstance(task_workdir, str)
+        or not isinstance(task_target, str)
+        or Path(task_workdir).resolve(strict=True) != source_workdir
+        or normalize_remote_target(task_target) != target
+        or task_remote_workdir != remote_workdir
+        or not isinstance(task_job_ids, list)
+        or handle.external_id not in task_job_ids
+    ):
+        raise ValueError("current project task record does not bind the original VASP run")
+    return target, remote_workdir
 
 
 def _project_facade_collect_vasp_outputs(
