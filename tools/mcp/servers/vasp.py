@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+import ast
 import hashlib
 import importlib
 import importlib.util
+import inspect
 import json
 import math
 import os
 import re
+import stat
 from collections.abc import Callable
 from datetime import UTC, datetime
 from itertools import pairwise
@@ -4220,13 +4223,27 @@ def build_remote_campaign_summary_script(remote_task_dirs: list[str]) -> str:
         *((pattern.pattern, pattern.flags) for _, pattern in OUTCAR_ERROR_PATTERNS),
     ]
     event_patterns_json = json.dumps(event_patterns)
+    family_reader_sources = []
+    for reader in (read_campaign_input_text, read_campaign_family_inputs):
+        source = ast.parse(inspect.getsource(reader))
+        # Remote python3 may be 3.6: share the reader bodies without local types.
+        for node in ast.walk(source):
+            if isinstance(node, ast.arg):
+                node.annotation = None
+            elif isinstance(node, ast.FunctionDef):
+                node.returns = None
+        family_reader_sources.append(ast.unparse(source))
+    family_readers = "\n\n".join(family_reader_sources)
     return f"""python3 - <<'PY'
 import hashlib
 import json
 import math
 import os
 import re
+import stat
 from pathlib import Path
+
+{family_readers}
 
 task_dirs = json.loads({dirs_json!r})
 event_patterns = [re.compile(pattern, flags) for pattern, flags in json.loads({event_patterns_json!r})]
@@ -4302,10 +4319,18 @@ for raw in task_dirs:
         if needle in stderr_lower:
             stderr_markers.append(marker)
     oszicar_steps = sum(1 for line in oszicar_tail.splitlines() if re.match(r"\\s*\\d+\\s+", line))
+    try:
+        family_inputs = read_campaign_family_inputs(workdir)
+        family_error = None
+    except ValueError as error:
+        family_inputs = {{}}
+        family_error = str(error)
     row = {{
         "workdir": raw,
         "name": workdir.name,
         "files": files,
+        "family_inputs": family_inputs,
+        "family_error": family_error,
         "outcar_static_events": static_events(outcar_tail),
         "outcar_tail_sha256": hashlib.sha256(outcar_tail.encode()).hexdigest(),
         "outcar_summary": {{
@@ -4351,6 +4376,10 @@ def remote_campaign_summary_error_task(remote_workdir: str, error: object) -> Js
 
 
 def classify_remote_campaign_summary(row: JsonDict, finish_policy: JsonDict) -> JsonDict:
+    if row.get("family_error"):
+        return remote_campaign_summary_error_task(
+            str(row.get("workdir") or ""), row["family_error"]
+        )
     files = dict(row.get("files") or {})
     outcar_tail = str(row.get("outcar_tail") or "")
     oszicar_tail = str(row.get("oszicar_tail") or "")
@@ -4374,7 +4403,12 @@ def classify_remote_campaign_summary(row: JsonDict, finish_policy: JsonDict) -> 
         "ediffg": row_metrics.get("ediffg") if row_metrics else None,
     }
     workdir = str(row.get("workdir") or "")
-    family = infer_campaign_task_family_from_path(workdir)
+    family_inputs = dict(row.get("family_inputs") or {})
+    family = infer_campaign_task_family_from_inputs(
+        workdir,
+        dict(family_inputs.get("metadata") or {}),
+        parse_incar_text(str(family_inputs.get("incar_text") or "")),
+    )
     if family == "static":
         outcar_summary["_static_completion_verified"] = static_campaign_output_is_finished(
             str(row.get("outcar_static_events") or "")
@@ -5309,8 +5343,24 @@ def classify_vasp_task_dir(workdir: Path, finish_policy: JsonDict) -> JsonDict:
             "vasp.err",
         ]
     }
-    metadata = read_vasp_metadata(workdir, None)
-    family = infer_campaign_task_family(workdir, metadata)
+    try:
+        family_inputs = read_campaign_family_inputs(workdir)
+    except ValueError:
+        return {
+            "name": workdir.name,
+            "workdir": str(workdir),
+            "task_family": "generic",
+            "state": "blocked",
+            "files": {},
+            "metrics": {},
+            "stderr_markers": ["campaign_family_input_failed"],
+            "outcar_completed": False,
+            "reached_required_accuracy": False,
+            "outcar_source": None,
+        }
+    family = infer_campaign_task_family_from_inputs(
+        str(workdir), family_inputs["metadata"], parse_incar_text(family_inputs["incar_text"])
+    )
     outcar_source = files["OUTCAR"] if files["OUTCAR"].exists() else workdir / "OUTCAR.tail"
     outcar_text = read_bounded(outcar_source, 2_000_000) if outcar_source.exists() else ""
     oszicar = (
@@ -5400,21 +5450,82 @@ def completed_vasp_task_is_finished(
     return bool(outcar_summary.get("reached_required_accuracy"))
 
 
+def read_campaign_input_text(path: Path) -> str | None:
+    """Read one complete regular input, bounded to 64 KiB and stable throughout."""
+    try:
+        initial = path.stat()
+    except FileNotFoundError:
+        return None
+    except OSError as error:
+        raise ValueError(f"campaign_family_input_unreadable:{path.name}") from error
+    try:
+        if not stat.S_ISREG(initial.st_mode) or initial.st_size > 65_536:
+            raise ValueError(f"campaign_family_input_invalid:{path.name}")
+        descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
+        with os.fdopen(descriptor, "rb") as handle:
+            before = os.fstat(handle.fileno())
+            if not stat.S_ISREG(before.st_mode) or before.st_size > 65_536:
+                raise ValueError(f"campaign_family_input_invalid:{path.name}")
+            raw = handle.read(65_536)
+            after = os.fstat(handle.fileno())
+        current = path.stat()
+    except OSError as error:
+        raise ValueError(f"campaign_family_input_unreadable:{path.name}") from error
+    identities = [
+        (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)
+        for st in (initial, before, after, current)
+    ]
+    if len(raw) != before.st_size or any(identity != identities[0] for identity in identities):
+        raise ValueError(f"campaign_family_input_changed:{path.name}")
+    return raw.decode("utf-8", errors="replace")
+
+
+def read_campaign_family_inputs(workdir: Path) -> JsonDict:
+    """Project complete campaign inputs to just the declarations used for family."""
+    metadata = {}
+    for name in ("metadata.json", "run_metadata.json"):
+        text = read_campaign_input_text(workdir / name)
+        if text is None:
+            continue
+        try:
+            data = json.loads(text)
+        except (ValueError, RecursionError):
+            data = None
+        if isinstance(data, dict):
+            metadata = {key: data[key] for key in ("task_family", "stage") if key in data}
+        # The first existing candidate wins even when malformed or not an object.
+        break
+    text = read_campaign_input_text(workdir / "INCAR") or ""
+    nsw_lines = []
+    for raw_line in text.splitlines():
+        line = raw_line.split("#", 1)[0].split("!", 1)[0].strip()
+        if "=" in line and line.split("=", 1)[0].strip().upper() == "NSW":
+            nsw_lines.append(raw_line)
+    return {"metadata": metadata, "incar_text": "\n".join(nsw_lines)}
+
+
 def infer_campaign_task_family(workdir: Path, metadata: JsonDict) -> str:
+    if optional_string(metadata.get("task_family") or metadata.get("stage")) or (
+        infer_campaign_task_family_from_path(str(workdir)) != "generic"
+    ):
+        return infer_campaign_task_family_from_inputs(str(workdir), metadata, {})
+    return infer_campaign_task_family_from_inputs(
+        str(workdir), metadata, parse_incar(workdir / "INCAR")
+    )
+
+
+def infer_campaign_task_family_from_inputs(
+    workdir: str, metadata: JsonDict, incar: dict[str, str]
+) -> str:
     raw = optional_string(metadata.get("task_family") or metadata.get("stage"))
     if raw:
         return normalize_task_family(raw)
-    family = infer_campaign_task_family_from_path(str(workdir))
+    family = infer_campaign_task_family_from_path(workdir)
     if family != "generic":
         return family
-    incar = parse_incar(workdir / "INCAR")
     nsw = optional_string(incar.get("NSW"))
-    if nsw is not None:
-        try:
-            if int(float(nsw)) == 0:
-                return "static"
-        except ValueError:
-            pass
+    if nsw is not None and re.fullmatch(r"[+-]?0+", nsw):
+        return "static"
     return "generic"
 
 
