@@ -1564,6 +1564,8 @@ Capability maturity and downstream usability are tracked in `docs/execution/CAPA
 
 ## Active Queue
 
+TASK-0206 续进（TEST-1096，2026-11-03）：VASP 提交服务不再在项目签名 profile catalog 缺失时回退旧 signed index；缺失、symlink、无效 catalog 均在 S3、SSH/SCP、runner、service 构造前阻断。用真实 Ed25519 临时身份验证旧 index A、新 catalog B、删除 catalog 后不能恢复 A；工厂专项 32 passed。Ruff、格式、编译、仓库契约、文本卫生和 diff 检查结论见 TEST-1096。当前源码/临时项目，无安装同步、不可变后端部署、SSH/SLURM、真实 NEB 或能力晋升；有效签名旧 catalog 前缀的回放仍需独立单调 authority 识别。
+
 TASK-0212 续进（TEST-1095，2026-11-03）：项目收集可显式接入原签名 VASP 来源；提交结果的 scheduler job ID 会进入 facade 项目事件。收集预检恢复并核对签名项目和提交目录，以持久事件中的当前项目/引擎/目录/目标/远端目录与 scheduler job ID 建立任务关联，再要求当前项目 lease 覆盖签名来源目标和远端目录。合法签名内部任务键可与 facade 名不同，但只能经持久事件作业号匹配；缺事件、提交结果未知或任一绑定漂移在收集前阻断。修复项目工具 schema 对 native VASP 请求 `$defs` 的遗漏。完整 project router 221 passed，14 项专项通过；Ruff、编译、仓库契约、文本卫生和 diff 检查通过。验证见 readiness/TASK-0212.md、INTERFACE_REGISTRY、OSS-1095、TEST-1095；无 SSH、真实计算、安装同步、共享权威或晋升。generic issuer/trust profile、其他引擎来源、真实后端资格与生产验收仍开放。
 
 TASK-0212 续进（TEST-1094，2026-11-03）：VASP 项目只读收集/分析在完整文件集、本地重读大小与哈希、远端 SHA-256 全部核验后生成版本化观察摘要，摘要固定标记未认证；传输大小/本地文件身份或字节漂移阻断收集和 parser，并不返回摘要。Core 观察合同 13 passed、project router 210 passed，Ruff/format/compile、仓库契约、文本卫生和 diff 检查通过；完整 Core 收集因本机缺少可选 typer、psycopg2 依赖有 30 个模块无法收集。复用见 OSS-1094、接口见 INTERFACE_REGISTRY、验证见 TEST-1094；generic issuer/trust profile、共享权威、其他引擎与本地导入观察、真实后端资格及生产验收仍开放，任务保持 `in_progress`，无真实远端/计算/安装同步或晋升。

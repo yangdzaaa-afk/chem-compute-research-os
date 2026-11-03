@@ -307,10 +307,15 @@ def test_build_vasp_submission_service_composes_project_local_runtime(
         "_staged_manifest",
         lambda local_manifest, namespace: staged_manifest,
     )
+    catalog_path = project_root / factory.RUNTIME_PROFILE_CATALOG_FILENAME
+    catalog_path.parent.mkdir(parents=True, exist_ok=True)
+    catalog_path.write_bytes(b"catalog fixture\n")
+    catalog_source = object()
+    real_catalog_loader = factory.load_signed_runtime_profile_catalog
     monkeypatch.setattr(
         factory,
-        "load_signed_runtime_profile_index",
-        lambda path, identity: object(),
+        "load_signed_runtime_profile_catalog",
+        lambda path, identity: catalog_source,
     )
     monkeypatch.setattr(
         factory,
@@ -368,11 +373,6 @@ def test_build_vasp_submission_service_composes_project_local_runtime(
     retained_store_kwargs = captured["S3RetainedSubmissionObjectStore"][1]
     assert retained_store_kwargs["namespace_policy"].namespace_id == "vasp-" + "b" * 64
 
-    catalog_path = project_root / factory.RUNTIME_PROFILE_CATALOG_FILENAME
-    real_catalog_loader = factory.load_signed_runtime_profile_catalog
-    catalog_path.parent.mkdir(parents=True, exist_ok=True)
-    catalog_path.write_bytes(b"catalog fixture\n")
-    catalog_source = object()
     selected_sources: list[object] = []
     monkeypatch.setattr(
         factory,
@@ -389,9 +389,24 @@ def test_build_vasp_submission_service_composes_project_local_runtime(
     assert selected_sources == [catalog_source]
     catalog_path.unlink()
 
-    # A present-but-invalid catalog must block instead of falling back to the legacy index.
-    catalog_path.mkdir(parents=True, exist_ok=True)
+    index_loader_calls: list[Path] = []
     monkeypatch.setattr(factory, "load_signed_runtime_profile_catalog", real_catalog_loader)
+    monkeypatch.setattr(
+        factory,
+        "load_signed_runtime_profile_index",
+        lambda path, identity: index_loader_calls.append(path),
+    )
+    captured.clear()
+    with pytest.raises(
+        factory.VaspSubmissionBootstrapError,
+        match="vasp_submission_runtime_profile_catalog_missing",
+    ):
+        factory.build_vasp_submission_service(request)
+    assert index_loader_calls == []
+    assert captured == {}
+
+    # A present-but-invalid catalog must also block before constructing providers.
+    catalog_path.mkdir(parents=True, exist_ok=True)
     captured.clear()
     with pytest.raises(
         factory.VaspSubmissionBootstrapError,
@@ -401,19 +416,7 @@ def test_build_vasp_submission_service_composes_project_local_runtime(
     assert captured == {}
     catalog_path.rmdir()
 
-    captured.clear()
-
-    def missing_profile_index(path: Path, identity: object) -> object:
-        raise factory.VaspSubmissionBootstrapError("vasp_submission_runtime_profile_index_missing")
-
-    monkeypatch.setattr(factory, "load_signed_runtime_profile_index", missing_profile_index)
-    with pytest.raises(
-        factory.VaspSubmissionBootstrapError,
-        match="vasp_submission_runtime_profile_index_missing",
-    ):
-        factory.build_vasp_submission_service(request)
-    assert captured == {}
-
+    catalog_path.write_bytes(b"catalog fixture\n")
     captured.clear()
 
     def invalid_profile_selection(index: object, **kwargs: object) -> object:
@@ -423,8 +426,8 @@ def test_build_vasp_submission_service_composes_project_local_runtime(
 
     monkeypatch.setattr(
         factory,
-        "load_signed_runtime_profile_index",
-        lambda path, identity: object(),
+        "load_signed_runtime_profile_catalog",
+        lambda path, identity: catalog_source,
     )
     monkeypatch.setattr(
         factory,
@@ -483,7 +486,10 @@ def _build_native_runner_service(monkeypatch, settings, project_root, executor):
     monkeypatch.setattr(
         factory, "_staged_manifest", lambda *a, **kw: SimpleNamespace(content_sha256="c" * 64)
     )
-    monkeypatch.setattr(factory, "load_signed_runtime_profile_index", lambda *a, **kw: object())
+    catalog_path = project_root / factory.RUNTIME_PROFILE_CATALOG_FILENAME
+    catalog_path.parent.mkdir(parents=True, exist_ok=True)
+    catalog_path.write_bytes(b"catalog fixture\n")
+    monkeypatch.setattr(factory, "load_signed_runtime_profile_catalog", lambda *a, **kw: object())
     monkeypatch.setattr(factory, "select_vasp_submission_runtime_profile", lambda *a, **kw: None)
     monkeypatch.setattr(factory, "_validate_submission_bindings", lambda *a, **kw: None)
     monkeypatch.setattr(factory, "OpenSshRemoteCommandExecutor", lambda *a, **kw: executor)
@@ -1768,6 +1774,137 @@ def _runtime_profile_fixture(
         valid_until=_NOW + timedelta(hours=4),
     )
     return signing_identity, project_root, source, profile
+
+
+def test_runtime_profile_catalog_deletion_does_not_restore_legacy_index_profile(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    identity, project_root, source, legacy_profile = _runtime_profile_fixture(tmp_path)
+    next_source = project_root / "request-next"
+    next_source.mkdir()
+    next_profile = factory.VaspSubmissionRuntimeProfile.issue(
+        **{
+            **legacy_profile.model_dump(mode="python", exclude={"profile_sha256"}),
+            "request_id": "request.task-0206.next.fixture",
+            "request_locator": next_source,
+            "submission_ref": DomainRef(
+                ref_id="submission.next.fixture",
+                ref_type="vasp_submission_request",
+            ),
+            "resolved_submission_ref": DomainRef(
+                ref_id="resolved.next.fixture",
+                ref_type="vasp_resolved_submission",
+            ),
+            "campaign_id": "campaign.next.fixture",
+            "task_key": "task.next.fixture",
+            "source_manifest_sha256": "6" * 64,
+            "staged_manifest_sha256": "7" * 64,
+            "remote_namespace": "campaign/task-next",
+            "object_namespace": "vasp-" + "6" * 64,
+        }
+    )
+    legacy_index = factory.issue_signed_runtime_profile_index(
+        project_root=project_root,
+        profiles=(legacy_profile,),
+        identity=identity,
+    )
+    factory.write_signed_runtime_profile_index(
+        project_root / factory.RUNTIME_PROFILE_INDEX_FILENAME,
+        legacy_index,
+    )
+    catalog_path = project_root / factory.RUNTIME_PROFILE_CATALOG_FILENAME
+    factory.append_signed_runtime_profile(
+        catalog_path,
+        profile=next_profile,
+        identity=identity,
+    )
+
+    request = VaspSubmissionLocatorRequest(
+        request_id=legacy_profile.request_id,
+        submission_locator=str(source),
+        submission_ref=legacy_profile.submission_ref,
+    )
+    authorization = SimpleNamespace(
+        ref=lambda: legacy_profile.authorization_ref,
+        expires_at=legacy_profile.authorization_expires_at,
+    )
+    resolved = SimpleNamespace(
+        expected_local_manifest=SimpleNamespace(
+            content_sha256=legacy_profile.source_manifest_sha256
+        ),
+        remote_namespace=legacy_profile.remote_namespace,
+        authorization=authorization,
+        runner_profile_ref=legacy_profile.runner_profile_ref,
+        ticket_runner_profile_ref=legacy_profile.ticket_runner_profile_ref,
+        campaign_id=legacy_profile.campaign_id,
+        task_key=legacy_profile.task_key,
+    )
+    authority = SimpleNamespace(
+        project_root=project_root,
+        resolved_ref=legacy_profile.resolved_submission_ref,
+        resolved=resolved,
+    )
+    settings = SimpleNamespace(
+        production_isolation_authority_ref=legacy_profile.production_isolation_authority_ref,
+        production_isolation_verifier_ref=legacy_profile.production_isolation_verifier_ref,
+        production_isolation_trust_profile=SimpleNamespace(
+            enforcement_profile_ref=legacy_profile.production_isolation_enforcement_profile_ref
+        ),
+        config_id=legacy_profile.runtime_config_id,
+        runtime_fingerprint_sha256=legacy_profile.runtime_fingerprint_sha256,
+        source_commit=legacy_profile.source_commit,
+        install_manifest_sha256=legacy_profile.install_manifest_sha256,
+    )
+    monkeypatch.setattr(
+        factory,
+        "_staged_manifest",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            content_sha256=legacy_profile.staged_manifest_sha256
+        ),
+    )
+    monkeypatch.setattr(
+        factory,
+        "_request_object_store_namespace_policy",
+        lambda *_args, **_kwargs: SimpleNamespace(namespace_id=legacy_profile.object_namespace),
+    )
+    monkeypatch.setattr(
+        factory,
+        "_authorization_sha256",
+        lambda _authorization: legacy_profile.authorization_sha256,
+    )
+
+    def select_profile() -> None:
+        factory._select_project_submission_runtime(
+            checked_request=request,
+            settings=settings,
+            authority=authority,
+            review_identity=identity,
+            now=_NOW + timedelta(minutes=1),
+        )
+
+    with pytest.raises(
+        factory.VaspSubmissionBootstrapError,
+        match="vasp_submission_runtime_profile_request_missing",
+    ):
+        select_profile()
+
+    catalog_path.unlink()
+    with pytest.raises(
+        factory.VaspSubmissionBootstrapError,
+        match="vasp_submission_runtime_profile_catalog_missing",
+    ):
+        select_profile()
+
+    try:
+        catalog_path.symlink_to(tmp_path / "missing-runtime-profile-catalog.jsonl")
+    except OSError as exc:
+        pytest.skip(f"symlink creation is unavailable: {exc}")
+    with pytest.raises(
+        factory.VaspSubmissionBootstrapError,
+        match="vasp_submission_runtime_profile_catalog_path_invalid",
+    ):
+        select_profile()
 
 
 def _selector_bindings(

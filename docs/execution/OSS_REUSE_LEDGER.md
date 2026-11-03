@@ -1,5 +1,13 @@
 # OSS Reuse Ledger
 
+## OSS-1096 / TASK-0206 / 2026-11-03
+
+- Feature: prevent a removed request-profile catalog from silently restoring profiles in the legacy signed index during VASP submission composition.
+- Search terms: signed runtime profile catalog rollback, append-only signed log recovery, current Chem Compute runtime profile factory.
+- Selected implementation: require the current project's fixed signed catalog in the submit path and fail closed when missing or symlinked; preserve the legacy index parser/writer for explicit migration and historical inspection. An independent monotonic anchor is needed to detect restoration of an older valid catalog prefix and remains outside this local source fix.
+- Reuse and license: existing Ed25519 identity, signed catalog, Core project authority, and tests; no external code, new package, vendoring, legacy code, or scientific default.
+- Verification and bounds: TEST-1096. Installed parity, independent immutable backend, SSH/SLURM, real NEB, and signed-catalog anti-rollback remain open.
+
 ## OSS-1095 / TASK-0212 / 2026-11-03
 
 - Search terms: signed collection attestation, runner source issuance, project-scoped output collection, VASP submission source, in-toto metadata.

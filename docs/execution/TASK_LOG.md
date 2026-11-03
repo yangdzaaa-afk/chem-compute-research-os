@@ -1,5 +1,12 @@
 # Task Log
 
+## TASK-0206 VASP runtime-profile catalog rollback refusal / 2026-11-03
+
+- 问题：项目内现行签名 catalog 被删除后，提交工厂会读取仍存在的旧签名 index；其中未过期且尚未提交的请求配置可能重新通过完整绑定检查。
+- 修复：提交工厂现在必须读取固定 catalog；缺失或 symlink catalog 在构造 S3、SSH/SCP、runner 和提交服务前 fail-closed。旧 index 不再参与实时提交选择，保留供显式迁移/历史检查。没有独立可信单调锚点，因此仍不能识别回放更旧但签名有效的 catalog 前缀。
+- 复用：沿用既有 Ed25519、版本化 catalog、工厂和项目绑定，无新依赖、外部代码、legacy 或科学默认。选择记录见 OSS-1096，接口和剩余风险见 INTERFACE_REGISTRY / RISK_REGISTER。
+- 验证：TEST-1096 覆盖旧 index A、新 catalog B、删除 catalog 后拒绝恢复 A，及缺失/断链 catalog；Core 工厂专项 32 项通过，Ruff、格式、编译、仓库契约、文本卫生与 diff 检查通过。仅当前源码与临时项目；无安装同步、远端、计算或晋升。
+
 ## TASK-0212 VASP 只读收集观察摘要 / 2026-11-03
 
 - Core 新增严格版本化的未认证收集观察合同，将规范化目标、远端目录、完整排序请求文件集绑定到实际读回文件名/角色/大小及双端 SHA-256。公共 VASP 项目收集与只读分析仅在文件集完整、传输大小一致、文件读取期间身份稳定且远端/本地摘要相等后返回观察摘要。

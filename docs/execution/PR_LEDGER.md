@@ -1,5 +1,11 @@
 # PR Ledger
 
+## INIT-0575 / TASK-0206 / 2026-11-03
+
+| 变更 | 验证 | 复用与兼容 | 边界 |
+| --- | --- | --- | --- |
+| VASP 提交服务固定使用项目签名 profile catalog；catalog 缺失、断链符号链接或内容无效均在构造对象存储/SSH/runner/service 前阻断，不再回退旧签名 index；新增“index A + catalog B + 删除 catalog”回归 | TEST-1096：工厂专项 32 passed；Ruff、格式、编译、仓库契约、文本卫生、差异检查通过 | OSS-1096：沿用已有 Ed25519 和签名 catalog；旧 index 留作显式迁移/历史查看，无新依赖或科学默认 | 当前源码测试；没有安装同步、独立不可变后端验证、SSH/SLURM、VASP/NEB 或晋升。恢复较旧但仍有效的签名 catalog 前缀仍需独立单调 authority 才能识别 |
+
 ## INIT-0574 / TASK-0212 / 2026-11-03
 
 | 变更 | 验证 | 复用与兼容 | 边界 |

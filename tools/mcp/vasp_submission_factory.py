@@ -1466,19 +1466,23 @@ def _select_project_submission_runtime(
         resolved.expected_local_manifest,
         namespace=resolved.remote_namespace,
     )
-    catalog_path = _runtime_profile_catalog_path(authority.project_root)
-    if catalog_path.exists():
-        runtime_profile_source: (
-            SignedVaspSubmissionRuntimeProfileIndex | SignedVaspSubmissionRuntimeProfileCatalog
-        ) = load_signed_runtime_profile_catalog(
-            catalog_path,
-            review_identity,
-        )
-    else:
-        runtime_profile_source = load_signed_runtime_profile_index(
-            _runtime_profile_index_path(authority.project_root),
-            review_identity,
-        )
+    try:
+        catalog_path = _runtime_profile_catalog_path(authority.project_root)
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise VaspSubmissionBootstrapError(
+            "vasp_submission_runtime_profile_catalog_path_invalid"
+        ) from exc
+    # Once the append-only catalog is the active source, its absence is a
+    # configuration failure. Falling back to the legacy index could resurrect
+    # a signed but superseded profile after the current catalog is removed.
+    if catalog_path.is_symlink():
+        raise VaspSubmissionBootstrapError("vasp_submission_runtime_profile_catalog_path_invalid")
+    if not catalog_path.exists():
+        raise VaspSubmissionBootstrapError("vasp_submission_runtime_profile_catalog_missing")
+    runtime_profile_source = load_signed_runtime_profile_catalog(
+        catalog_path,
+        review_identity,
+    )
     select_vasp_submission_runtime_profile(
         runtime_profile_source,
         identity=review_identity,

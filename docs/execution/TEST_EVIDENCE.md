@@ -1,5 +1,14 @@
 # Test Evidence
 
+## TEST-1096 / TASK-0206 / 2026-11-03
+
+- 能力：VASP 提交组合只接受项目固定位置的当前签名 profile catalog。catalog 缺失、无效或 symlink 时，在构造对象存储、SSH/SCP、持久 runner 与提交服务前拒绝，不从旧 signed index 降级。
+- 回归：真实 Ed25519 identity 签发旧 index profile A 和新 catalog profile B；catalog 存在时 A 不匹配而被拒。删除 catalog 后，工厂返回 `vasp_submission_runtime_profile_catalog_missing`，不读取旧 index；dangling symlink 返回 `vasp_submission_runtime_profile_catalog_path_invalid`。工厂组合测试另断言拒绝前 provider/service 构造集合为空。
+- `uv run --no-sync python tools/run_focused_tests.py packages/chem_compute_core/tests/test_vasp_submission_factory.py -q`：**32 passed**。
+- 触及 Python 文件的 `ruff check`、`ruff format --check`、`compileall`，`tools/verify_repo_contracts.py`、`tools/check_text_files.py`（任务文件）与 `git diff --check` 均通过。
+- 仅当前源码、临时签名身份和临时项目目录；无 installed MCP 同步、真实权限/签名身份部署、Object Lock 后端、SSH、SLURM、VASP/NEB、共享 authority 或能力晋升。
+- 限制：本修复阻断 catalog 删除后回退到旧 index，但同一项目本地若以仍有效的签名旧前缀替换完整 catalog，现有代码没有独立单调可信锚点来识别该回放。TASK-0206 的独立不可变后端与真实远端验收仍开放。
+
 ## TEST-1094 / TASK-0212 / 2026-11-03
 
 - 能力：Core 观察合同分开记录规范化请求范围摘要和收集结果摘要；将排序后的文件名/角色/大小/本地 SHA-256/远端 SHA-256纳入摘要，且固定 `source_issuance_authenticated=false`。VASP 项目只读 collect/analyze 在传输后读回完整文件、哈希和大小并完成最终项目/路径校验后返回观察；大小、哈希、文件身份或文件集合漂移则阻断且不返回观察，分析器不会被调用。
