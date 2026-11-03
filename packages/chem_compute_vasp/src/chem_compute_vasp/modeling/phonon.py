@@ -2,11 +2,19 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections import Counter
 from typing import Literal
 
 import numpy as np
 from pydantic import Field, model_validator
 
+from chem_compute_vasp.modeling._generated_geometry import (
+    _CELL_ATOL_ANGSTROM,
+    _POSITION_ATOL_ANGSTROM,
+    _geometry_arrays,
+    _validate_generated_geometry,
+    _validate_generation_source,
+)
 from chem_compute_vasp.modeling.common import (
     LocalModelCandidate,
     ModelingRequestBase,
@@ -125,21 +133,66 @@ def build_phonon_displacements(
 ) -> tuple[LocalModelCandidate, ...]:
     """Generate displacement supercells; force collection and phonon analysis remain downstream."""
     request.validate_decisions()
+    _validate_generation_source(request.source_structure, label="phonon displacement source")
+    if request.source_structure.pbc != (True, True, True):
+        raise ValueError("phonon displacement generation requires fully periodic input")
     require_dependency("phonopy")
     phonon, _, _ = _prepare_phonopy(request)
     images = phonon.supercells_with_displacements
     if images is None:
         raise RuntimeError("phonopy did not generate displacement supercells")
-    candidates: list[LocalModelCandidate] = []
+    reference = phonon.supercell
+    _validate_reference_supercell(request, reference)
+    species = tuple(str(symbol) for symbol in reference.symbols)
+    dataset = phonon.dataset
+    if not isinstance(dataset, dict) or dataset.get("natom") != len(species):
+        raise ValueError("phonon displacement dataset atom count mismatch")
+    records = dataset.get("first_atoms")
+    if not isinstance(records, list) or not records or len(records) != len(images):
+        raise ValueError("phonon displacement dataset and generated image counts differ")
+    snapshots = []
     for index, image in enumerate(images):
         if image is None:
-            continue
+            raise ValueError(f"phonon displacement image {index}: missing generated structure")
+        record = records[index]
+        if not isinstance(record, dict):
+            raise ValueError(f"phonon displacement image {index}: invalid displacement record")
+        atom = record.get("number")
+        vector = np.asarray(record.get("displacement"), dtype=float)
+        if (
+            not isinstance(atom, (int, np.integer))
+            or isinstance(atom, bool)
+            or not 0 <= atom < len(species)
+            or vector.shape != (3,)
+            or not np.isfinite(vector).all()
+            or not np.isclose(
+                np.linalg.norm(vector),
+                request.displacement_distance_angstrom,
+                rtol=0,
+                atol=_POSITION_ATOL_ANGSTROM,
+            )
+        ):
+            raise ValueError(f"phonon displacement image {index}: invalid prescribed displacement")
+        expected = np.zeros((len(species), 3))
+        expected[atom] = vector
         snapshot = LocalStructureSnapshot.from_payload(
             structure_id=f"{request.request_id}.displacement-{index:04d}",
             species=[str(symbol) for symbol in image.symbols],
             lattice_angstrom=image.cell.tolist(),
             fractional_coordinates=image.scaled_positions.tolist(),
         )
+        _validate_generated_geometry(
+            snapshot,
+            reference_species=species,
+            reference_cell=reference.cell,
+            reference_fractional=reference.scaled_positions,
+            expected_displacements_angstrom=expected,
+            expected_pbc=request.source_structure.pbc,
+            label=f"phonon displacement image {index}",
+        )
+        snapshots.append(snapshot)
+    candidates: list[LocalModelCandidate] = []
+    for index, snapshot in enumerate(snapshots):
         candidates.append(
             LocalModelCandidate.issue(
                 candidate_id=f"{snapshot.structure_id}.candidate",
@@ -161,6 +214,52 @@ def build_phonon_displacements(
             )
         )
     return tuple(candidates)
+
+
+def _validate_reference_supercell(request: PhononDisplacementRequest, reference) -> None:
+    """Bind the undisplaced reference to source sites and distinct periodic copies."""
+    source = request.source_structure
+    source_cell = np.asarray(source.lattice_angstrom)
+    expected_cell = np.asarray(request.supercell_matrix).T @ source_cell
+    species = tuple(str(symbol) for symbol in reference.symbols)
+    cell, positions = _geometry_arrays(
+        species, reference.cell, reference.scaled_positions, label="phonon reference supercell"
+    )
+    multiplicity = round(_determinant(request.supercell_matrix))
+    expected_counts = Counter(
+        {symbol: count * multiplicity for symbol, count in Counter(source.species).items()}
+    )
+    if Counter(species) != expected_counts or not np.allclose(
+        cell, expected_cell, rtol=0, atol=_CELL_ATOL_ANGSTROM
+    ):
+        raise ValueError("phonon reference supercell does not match requested cell or atom counts")
+    source_fractional = np.asarray(source.fractional_coordinates)
+    in_source_cell = positions @ np.linalg.inv(source_cell)
+    mapped: list[list[int]] = [[] for _ in source.species]
+    for index, (symbol, position) in enumerate(zip(species, in_source_cell, strict=True)):
+        delta = position - source_fractional
+        residual = (delta - np.rint(delta)) @ source_cell
+        matches = [
+            site
+            for site, element in enumerate(source.species)
+            if element == symbol and np.linalg.norm(residual[site]) <= _POSITION_ATOL_ANGSTROM
+        ]
+        if len(matches) != 1:
+            raise ValueError(
+                f"phonon reference supercell atom {index}: cannot uniquely map to a source site"
+            )
+        mapped[matches[0]].append(index)
+    fractional = np.asarray(reference.scaled_positions)
+    for site, indices in enumerate(mapped):
+        if len(indices) != multiplicity:
+            raise ValueError(f"phonon reference supercell source site {site}: wrong copy count")
+        for offset, index in enumerate(indices):
+            delta = fractional[indices[:offset]] - fractional[index]
+            residual = (delta - np.rint(delta)) @ cell
+            if np.any(np.linalg.norm(residual, axis=1) <= _POSITION_ATOL_ANGSTROM):
+                raise ValueError(
+                    f"phonon reference supercell source site {site}: duplicate periodic copies"
+                )
 
 
 def _determinant(matrix: tuple[tuple[int, int, int], ...]) -> float:

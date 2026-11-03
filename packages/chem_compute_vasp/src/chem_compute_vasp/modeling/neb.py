@@ -3,8 +3,13 @@ from __future__ import annotations
 from collections.abc import Callable
 from copy import deepcopy
 
+import numpy as np
 from pydantic import Field
 
+from chem_compute_vasp.modeling._generated_geometry import (
+    _validate_generated_geometry,
+    _validate_generation_source,
+)
 from chem_compute_vasp.modeling.adapters import snapshot_from_ase, snapshot_to_ase
 from chem_compute_vasp.modeling.common import (
     LocalModelCandidate,
@@ -31,21 +36,9 @@ class NebOptimizationRequest(NebInterpolationRequest):
 
 def interpolate_neb_candidates(request: NebInterpolationRequest) -> tuple[LocalModelCandidate, ...]:
     request.validate_decisions()
-    if request.initial_structure.species != request.final_structure.species:
-        raise ValueError("NEB endpoints must have identical species ordering")
-    if request.initial_structure.lattice_angstrom != request.final_structure.lattice_angstrom:
-        raise ValueError("NEB endpoints must have identical cells")
-    from ase.mep import interpolate
-
-    images = [snapshot_to_ase(request.initial_structure)]
-    images.extend(
-        snapshot_to_ase(request.initial_structure) for _ in range(request.intermediate_image_count)
-    )
-    images.append(snapshot_to_ase(request.final_structure))
-    interpolate(images, mic=request.mic, use_scaled_coord=True)
+    _, snapshots = _validated_interpolation(request)
     candidates: list[LocalModelCandidate] = []
-    for index, image in enumerate(images[1:-1], start=1):
-        snapshot = snapshot_from_ase(image, structure_id=f"{request.request_id}.image-{index:02d}")
+    for index, snapshot in enumerate(snapshots, start=1):
         candidates.append(
             LocalModelCandidate.issue(
                 candidate_id=f"{request.request_id}.image-{index:02d}.candidate",
@@ -62,6 +55,67 @@ def interpolate_neb_candidates(request: NebInterpolationRequest) -> tuple[LocalM
     return tuple(candidates)
 
 
+def _validated_interpolation(request: NebInterpolationRequest):
+    """Validate every initial image before issuing candidates or running a calculator."""
+    for label, source in (
+        ("initial", request.initial_structure),
+        ("final", request.final_structure),
+    ):
+        _validate_generation_source(source, label=f"NEB {label} endpoint")
+    if request.initial_structure.species != request.final_structure.species:
+        raise ValueError("NEB endpoints must have identical species ordering")
+    if request.initial_structure.lattice_angstrom != request.final_structure.lattice_angstrom:
+        raise ValueError("NEB endpoints must have identical cells")
+    if request.initial_structure.pbc != request.final_structure.pbc:
+        raise ValueError("NEB endpoints must have identical periodic-boundary flags")
+    from ase.mep import interpolate
+
+    images = [snapshot_to_ase(request.initial_structure)]
+    images.extend(
+        snapshot_to_ase(request.initial_structure) for _ in range(request.intermediate_image_count)
+    )
+    images.append(snapshot_to_ase(request.final_structure))
+    interpolate(images, mic=request.mic, use_scaled_coord=True)
+    if len(images) != request.intermediate_image_count + 2:
+        raise ValueError("NEB interpolation changed image count")
+    initial = request.initial_structure
+    start = np.array(initial.fractional_coordinates, dtype=float)
+    end = np.array(request.final_structure.fractional_coordinates, dtype=float)
+    # ASE's existing scaled-coordinate algorithm wraps endpoints when mic=True;
+    # it does not find the shortest Cartesian path in this mode.
+    if request.mic:
+        for axis, periodic in enumerate(initial.pbc):
+            if periodic:
+                start[:, axis] %= 1.0
+                start[:, axis] %= 1.0
+                end[:, axis] %= 1.0
+                end[:, axis] %= 1.0
+    snapshots = []
+    for index, image in enumerate(images):
+        snapshot = snapshot_from_ase(image, structure_id=f"{request.request_id}.image-{index:02d}")
+        endpoint = index in (0, len(images) - 1)
+        source = initial if index == 0 else request.final_structure
+        reference = source.fractional_coordinates if endpoint else start
+        displacement = (
+            np.zeros_like(start)
+            if endpoint
+            else ((end - start) * (index / (len(images) - 1)))
+            @ np.asarray(initial.lattice_angstrom)
+        )
+        _validate_generated_geometry(
+            snapshot,
+            reference_species=initial.species,
+            reference_cell=initial.lattice_angstrom,
+            reference_fractional=reference,
+            expected_displacements_angstrom=displacement,
+            expected_pbc=initial.pbc,
+            label=f"NEB initial interpolation image {index}",
+        )
+        if not endpoint:
+            snapshots.append(snapshot)
+    return images, snapshots
+
+
 def optimize_neb_path(
     request: NebOptimizationRequest,
     *,
@@ -75,16 +129,7 @@ def optimize_neb_path(
     from ase.mep import NEB
     from ase.optimize import BFGS
 
-    initial = snapshot_to_ase(request.initial_structure)
-    final = snapshot_to_ase(request.final_structure)
-    images = [initial]
-    images.extend(
-        snapshot_to_ase(request.initial_structure) for _ in range(request.intermediate_image_count)
-    )
-    images.append(final)
-    from ase.mep import interpolate
-
-    interpolate(images, mic=request.mic, use_scaled_coord=True)
+    images, _ = _validated_interpolation(request)
     if calculator_factory is not None:
         calculators = [calculator_factory() for _ in images]
     else:
