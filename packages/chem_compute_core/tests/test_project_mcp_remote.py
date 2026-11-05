@@ -2544,6 +2544,7 @@ def test_remote_cluster_publishes_strict_vasp_monitor_snapshot_contract() -> Non
             "lines",
             "timeout_seconds",
             "fixture_stdout",
+            "remote_root",
             "include_parser_files",
         }
         assert tool["inputSchema"]["properties"]["job_ids"]["uniqueItems"] is True
@@ -3535,7 +3536,7 @@ def test_remote_transfer_get_can_create_local_parent_directory(
     monkeypatch.setattr(
         chem_mcp_server,
         "resolve_remote_transfer_source",
-        lambda _target, _path, *, timeout_seconds: {
+        lambda _target, _path, *, timeout_seconds, **_kw: {
             "status": "completed",
             "path": safe_remote_path,
         },
@@ -3554,4 +3555,8 @@ def test_remote_transfer_get_can_create_local_parent_directory(
 
     assert payload["status"] == "completed"
     assert target.exists()
-    assert calls[0]["command"][-1] == str(target)
+    # Downloads land in a sibling staging dir, then publish without overwrite.
+    staged = Path(calls[0]["command"][-1])
+    assert staged.name == target.name
+    assert staged.parent.parent == target.parent
+    assert staged.parent.name.startswith(".chem-download-")

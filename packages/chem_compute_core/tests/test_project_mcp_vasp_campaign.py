@@ -2153,6 +2153,7 @@ def test_vasp_campaign_classifier_uses_oversized_outcar_tail_summary(
         target: str | None,
         destination: Path,
         max_file_bytes: int,
+        remote_root: str | None = None,
     ) -> dict[str, Any]:
         vasp_remote_audit.copy_vasp_snapshot_tree(
             Path(source_workdir),

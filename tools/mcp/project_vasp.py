@@ -82,6 +82,9 @@ def stage_remote_inputs(arguments, executor):
     command = "\n".join(
         [
             "set -euo pipefail",
+            # A new project's root may not exist yet; create only the declared
+            # root. The task workdir below stays a fresh, non-overwriting mkdir.
+            f"mkdir -p -- {quote_linux(root)}",
             f"root=$(readlink -f -- {quote_linux(root)})",
             f"path=$(readlink -m -- {quote_linux(workdir)})",
             'case "$path" in "$root"/*) ;; *) exit 64;; esac',
@@ -201,10 +204,9 @@ def recover_remote_geometry(arguments, source, record, executor):
     if electronic:
         import json
 
+        from chem_compute_vasp import checkpoint_probe
         from chem_compute_vasp.daily_science import render_incar_stage
         from chem_compute_vasp.electronic_restart import validate_restart
-
-        from chem_compute_vasp import checkpoint_probe
 
         mode = arguments.get("electronic_restart_mode")
         names = {
@@ -381,12 +383,13 @@ def project_vasp_tools(executor, *, facade=None):
         return assess_source(values, record)[0]
 
     def assess_source(values, record, *, required_inputs=("INCAR", "POSCAR")):
-        from chem_compute_vasp.daily_science import assess_directory
         from vasp_science_source import (
             infer_vasp_stage,
             resolve_science_directories,
             revalidate_science_source,
         )
+
+        from chem_compute_vasp.daily_science import assess_directory
 
         context = configured_authorization_context(values)
         project = Path(context["project_root"])
@@ -428,9 +431,10 @@ def project_vasp_tools(executor, *, facade=None):
         return result, directory, input_directory, binding, stage
 
     def advance(arguments):
+        from vasp_science_source import original_input_digest, revalidate_science_source
+
         from chem_compute_core.file_output import write_new_bytes
         from chem_compute_vasp.daily_science import incar_values, render_incar_stage
-        from vasp_science_source import original_input_digest, revalidate_science_source
 
         values, record = hydrate_task(arguments)
         if not record:

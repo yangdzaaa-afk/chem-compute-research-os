@@ -32,6 +32,65 @@ from canonical_parsing import (
     collect_canonical_sources,
     parse_canonical_result,
 )
+from chem_mcp_shared import (
+    B_DRIVE_DEFECTS_PYTHON,
+    B_DRIVE_MAIN_PYTHON,
+    B_DRIVE_MD_POST_PYTHON,
+    B_DRIVE_PYPROCAR_PYTHON,
+    REMOTE_DEFAULT_TARGET,
+    REMOTE_PROFILE_ID,
+    REMOTE_PROJECT_ROOT,
+    REMOTE_TARGET_ALIASES,
+    JsonDict,
+    ToolHandler,
+    ToolSpec,
+    build_guarded_remote_tail_command,
+    extract_remote_path_probe_marker,
+    is_remote_sensitive_content_name,
+    project_transport_receipt,
+    remote_read_path_blocker,
+)
+from chem_mcp_shared import local_command_path as resolve_local_command
+from chem_mcp_shared import normalize_remote_target as resolve_remote_target
+from daily_execution import call_with_output_guard, local_output_block
+from execution_authority import (
+    DECISION_CONTEXT_FIELDS,
+    active_decision_authority_receipt,
+    active_decision_context,
+    active_execution_attempt,
+    authority_error,
+    configure_decision_authority_resolver,
+    configure_task_authority_resolver,
+    configured_decision_authority_resolver,
+    configured_task_authority_resolver,
+    decision_authority_scope,
+    execution_attempt_scope,
+    execution_authority_required,
+    internal_execution_scope,
+    internal_execution_scope_active,
+    readback_decision_authority,
+)
+from gaussian_recovery_ledger import recovery_ledger_operation, remote_ledger_script
+from project_tasks import latest_task, project_task_call, project_task_tools
+from pydantic import ValidationError
+from quantum_failure_diagnosis import quantum_failure_diagnosis
+from quantum_job_status import scheduler_observation
+from servers.authorization import (
+    AuthorizationTicketRootPolicyError,
+    assert_no_reparse_path,
+    authorization_record_execution,
+    authorization_root_error_payload,
+    configured_authorization_context,
+    issue_project_operation_ticket,
+    path_in_scope,
+    project_authorization_call,
+    project_authorization_scope,
+    resolve_project_root,
+    validate_authorization_ticket_scope,
+    validate_project_lease_scope,
+)
+from servers.remote_monitor_snapshot import MONITOR_MAX_JOB_IDS, MONITOR_MAX_WORKDIRS
+
 from chem_compute_core.collection_source_attestation import (
     RemoteCollectionObservationV1,
     RemoteCollectionSourceAttestationV1,
@@ -77,68 +136,9 @@ from chem_compute_core.transport_observation import (
 from chem_compute_md.msd_profile import GromacsMsdParameters
 from chem_compute_md.rdf_profile import GromacsRdfParameters
 from chem_compute_ops.ssh_slurm_runner import SshSlurmTransportProfile
-from chem_mcp_shared import (
-    B_DRIVE_DEFECTS_PYTHON,
-    B_DRIVE_MAIN_PYTHON,
-    B_DRIVE_MD_POST_PYTHON,
-    B_DRIVE_PYPROCAR_PYTHON,
-    REMOTE_DEFAULT_TARGET,
-    REMOTE_PROFILE_ID,
-    REMOTE_PROJECT_ROOT,
-    REMOTE_TARGET_ALIASES,
-    JsonDict,
-    ToolHandler,
-    ToolSpec,
-    build_guarded_remote_tail_command,
-    extract_remote_path_probe_marker,
-    is_remote_sensitive_content_name,
-    project_transport_receipt,
-    remote_read_path_blocker,
-)
-from chem_mcp_shared import local_command_path as resolve_local_command
-from chem_mcp_shared import normalize_remote_target as resolve_remote_target
-from daily_execution import call_with_output_guard, local_output_block
-from execution_authority import (
-    DECISION_CONTEXT_FIELDS,
-    active_decision_authority_receipt,
-    active_decision_context,
-    active_execution_attempt,
-    authority_error,
-    configure_decision_authority_resolver,
-    configure_task_authority_resolver,
-    configured_decision_authority_resolver,
-    configured_task_authority_resolver,
-    decision_authority_scope,
-    execution_attempt_scope,
-    execution_authority_required,
-    internal_execution_scope,
-    internal_execution_scope_active,
-    readback_decision_authority,
-)
-from gaussian_recovery_ledger import recovery_ledger_operation, remote_ledger_script
+from mcp import types as mcp_types
 from mcp.server import InitializationOptions, NotificationOptions, Server
 from mcp.server.stdio import stdio_server
-from project_tasks import latest_task, project_task_call, project_task_tools
-from pydantic import ValidationError
-from quantum_failure_diagnosis import quantum_failure_diagnosis
-from quantum_job_status import scheduler_observation
-from servers.authorization import (
-    AuthorizationTicketRootPolicyError,
-    assert_no_reparse_path,
-    authorization_record_execution,
-    authorization_root_error_payload,
-    configured_authorization_context,
-    issue_project_operation_ticket,
-    path_in_scope,
-    project_authorization_call,
-    project_authorization_scope,
-    resolve_project_root,
-    validate_authorization_ticket_scope,
-    validate_project_lease_scope,
-)
-from servers.remote_monitor_snapshot import MONITOR_MAX_JOB_IDS, MONITOR_MAX_WORKDIRS
-
-from mcp import types as mcp_types
 
 RUNTIME_ROOT = Path(__file__).resolve().parent
 PROJECT_ROOT = Path(
@@ -413,7 +413,6 @@ def _configure_persistent_authority_from_environment(
             ResearchDecisionPackageModel,
         )
         from chem_compute_campaign.task_graph import ResearchDecisionTaskGraphModel
-
         from chem_compute_ops import (
             DecisionAuthorityResolver,
             PersistentExecutionAuthorityModels,
@@ -5837,6 +5836,7 @@ def chem_compute_project_status(arguments: JsonDict) -> JsonDict:
         "workdir": str(workdir),
         "workdirs": [remote_workdir] if remote_workdir else [],
         "remote_workdir": remote_workdir,
+        "remote_root": optional_string(arguments.get("remote_root")),
         "input_file": arguments.get("input_file"),
         "timeout_seconds": arguments.get("timeout_seconds"),
         "backend": backend,
@@ -9283,10 +9283,11 @@ def _project_facade_gromacs_plot_result(
     analysis_result: object, *, collection: JsonDict
 ) -> JsonDict:
     """Parse only verified collected XVG bytes; a bad binding yields no numeric data."""
+    from output_identity import verified_output_snapshot
+
     from chem_compute_core.contracts import ArtifactBundle, ArtifactReceipt
     from chem_compute_md.local_output import parse_md_artifacts
     from chem_compute_md.msd_fit import MsdFitParameters
-    from output_identity import verified_output_snapshot
 
     result = dict(analysis_result) if isinstance(analysis_result, dict) else {}
     result.pop("sampling_diagnostics", None)
@@ -10308,6 +10309,8 @@ def chem_compute_real_run_status(arguments: JsonDict) -> JsonDict:
             "job_ids": job_ids if include_scheduler else [],
             "workdirs": workdirs if include_progress else [],
         }
+        if optional_string(arguments.get("remote_root")):
+            snapshot_args["remote_root"] = optional_string(arguments.get("remote_root"))
         if target is not None:
             snapshot_args["target"] = target
         for key in ("target", "job_ids", "timeout_seconds"):
@@ -14249,6 +14252,7 @@ def remote_cluster_tools() -> list[ToolSpec]:
                     "lines": {"type": "integer", "minimum": 1, "maximum": 500},
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
                     "fixture_stdout": {"type": "string"},
+                    "remote_root": {"type": "string"},
                     "include_parser_files": {"type": "boolean", "default": False},
                 }
             ),

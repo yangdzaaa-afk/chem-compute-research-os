@@ -8,15 +8,6 @@ import tempfile
 from collections.abc import Callable
 from pathlib import Path
 
-from chem_compute_core.transport_observation import (
-    TransportExecutionLocation,
-    TransportKind,
-    TransportMissingPolicy,
-    TransportOperation,
-    TransportPathDomain,
-    TransportPathObservation,
-    TransportPathStatus,
-)
 from chem_mcp_shared import (
     MAX_REMOTE_SNAPSHOT_DECODE_BYTES,
     MAX_REMOTE_SNAPSHOT_FILE_BYTES,
@@ -37,6 +28,16 @@ from chem_mcp_shared import (
     remote_read_path_blocker,
 )
 from chem_mcp_shared import run_remote_snapshot_process as shared_run_remote_snapshot_process
+
+from chem_compute_core.transport_observation import (
+    TransportExecutionLocation,
+    TransportKind,
+    TransportMissingPolicy,
+    TransportOperation,
+    TransportPathDomain,
+    TransportPathObservation,
+    TransportPathStatus,
+)
 
 REMOTE_VASP_AUDIT_FILES = [
     "INCAR",
@@ -140,6 +141,7 @@ def snapshot_remote_vasp_workdir(
     read_metadata: ReadMetadata,
     collect_dependencies: CollectDependencies,
     arguments: JsonDict | None = None,
+    remote_root: str | None = None,
 ) -> JsonDict:
     local_workdir = snapshot_root
     local_workdir.mkdir(parents=True, exist_ok=True)
@@ -195,6 +197,7 @@ def snapshot_remote_vasp_workdir(
             target=target,
             destination=local_workdir,
             max_file_bytes=max_file_bytes,
+            remote_root=remote_root,
         )
         local_campaign_root = local_workdir.parent
         execution["dependency_fetches"] = fetch_remote_declared_dependency_dirs(
@@ -417,8 +420,11 @@ def fetch_remote_vasp_files(
     max_file_bytes: int,
     decode_total_limit_bytes: int = MAX_REMOTE_SNAPSHOT_DECODE_BYTES,
     decode_file_limit_bytes: int = MAX_REMOTE_SNAPSHOT_FILE_BYTES,
+    remote_root: str | None = None,
 ) -> JsonDict:
-    blocker = remote_read_path_blocker(source_workdir)
+    # Prefer the caller's project root; fall back to the global configuration.
+    effective_root = (remote_root or "").strip() or REMOTE_PROJECT_ROOT
+    blocker = remote_read_path_blocker(source_workdir, remote_root=effective_root)
     if blocker:
         return project_remote_snapshot_transport(
             {
@@ -445,7 +451,7 @@ def fetch_remote_vasp_files(
         remote_command="bash -lc "
         + quote_linux(script)
         + " -- "
-        + quote_linux_args([REMOTE_PROJECT_ROOT, source_workdir]),
+        + quote_linux_args([effective_root, source_workdir]),
         timeout_seconds=120,
         tool_id="remote-vasp-audit-snapshot",
         side_effect_level="P3_remote_read",

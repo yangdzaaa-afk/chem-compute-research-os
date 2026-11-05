@@ -17,6 +17,24 @@ from pathlib import Path, PurePosixPath
 from types import ModuleType
 from typing import Literal, Protocol
 
+from chem_mcp_shared import (
+    DEFAULT_AUDIT_ROOT,
+    PROJECT_ROOT,
+    REMOTE_PROJECT_ROOT,
+    JsonDict,
+    ToolSpec,
+    normalize_remote_target,
+    object_schema,
+    optional_string,
+    project_transport_receipt,
+    quote_linux,
+    quote_linux_args,
+    read_audit_text,
+    run_remote_process,
+)
+from pydantic import ValidationError
+
+from chem_compute_core import DomainRef
 from chem_compute_core.contracts import ArtifactReceipt
 from chem_compute_core.file_output import publish_new_bytes
 from chem_compute_core.monitor_snapshot import MonitorLogObservation, MonitorSnapshotReceipt
@@ -74,24 +92,6 @@ from chem_compute_vasp.text_output import (
     stream_outcar_summary,
     stream_vasprun_summary,
 )
-from chem_mcp_shared import (
-    DEFAULT_AUDIT_ROOT,
-    PROJECT_ROOT,
-    REMOTE_PROJECT_ROOT,
-    JsonDict,
-    ToolSpec,
-    normalize_remote_target,
-    object_schema,
-    optional_string,
-    project_transport_receipt,
-    quote_linux,
-    quote_linux_args,
-    read_audit_text,
-    run_remote_process,
-)
-from pydantic import ValidationError
-
-from chem_compute_core import DomainRef
 from servers import vasp_remote_audit
 from servers.authorization import (
     AuthorizationTicketRootPolicyError,
@@ -1349,6 +1349,7 @@ def vasp_validate_input_set(arguments: JsonDict) -> JsonDict:
             fixture_mode=optional_string(arguments.get("remote_fixture_mode")),
             max_file_bytes=int(arguments.get("remote_max_file_bytes") or 2_000_000),
             prefix="chem_compute_vasp_validate_",
+            remote_root=optional_string(arguments.get("remote_root")),
         )
         local_arguments = dict(arguments)
         local_arguments["backend"] = "local"
@@ -5114,6 +5115,7 @@ def snapshot_remote_single_vasp_workdir(
     fixture_mode: str | None,
     max_file_bytes: int,
     prefix: str,
+    remote_root: str | None = None,
 ) -> JsonDict:
     import tempfile
 
@@ -5127,6 +5129,7 @@ def snapshot_remote_single_vasp_workdir(
         read_metadata=read_vasp_metadata,
         collect_dependencies=collect_task_dependencies,
         arguments={},
+        remote_root=remote_root,
     )
 
 
@@ -6149,9 +6152,9 @@ def submit_canonical_vasp_task(arguments: JsonDict) -> JsonDict:
     return payload
 
 
-def _vasp_submission_service_factory_from_environment() -> Callable[
-    [VaspSubmissionLocatorRequest], _VaspSubmissionServicePort
-]:
+def _vasp_submission_service_factory_from_environment() -> (
+    Callable[[VaspSubmissionLocatorRequest], _VaspSubmissionServicePort]
+):
     factory_path = os.environ.get(
         "CHEM_COMPUTE_VASP_SUBMISSION_SERVICE_FACTORY",
         "vasp_submission_factory:build_vasp_submission_service",

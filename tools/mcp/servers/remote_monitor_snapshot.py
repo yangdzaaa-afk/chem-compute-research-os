@@ -1,10 +1,22 @@
 from __future__ import annotations
 
+import contextvars
 import json
 import posixpath
 import re
 from datetime import UTC, datetime
 from typing import Any
+
+from chem_mcp_shared import (
+    PROJECT_ROOT,
+    REMOTE_PROJECT_ROOT,
+    JsonDict,
+    normalize_remote_target,
+    optional_string,
+    project_transport_receipt,
+    quote_linux,
+    remote_read_path_blocker,
+)
 
 from chem_compute_core.monitor_snapshot import (
     MONITOR_PROGRESS_MAX_ITEM_BYTES,
@@ -33,16 +45,6 @@ from chem_compute_core.transport_observation import (
     TransportReceiptStatus,
 )
 from chem_compute_vasp.text_output import OUTCAR_ERROR_PATTERNS, STDERR_ERROR_PATTERNS
-from chem_mcp_shared import (
-    PROJECT_ROOT,
-    REMOTE_PROJECT_ROOT,
-    JsonDict,
-    normalize_remote_target,
-    optional_string,
-    project_transport_receipt,
-    quote_linux,
-    remote_read_path_blocker,
-)
 
 MONITOR_FRAME_PREFIX = "__CHEM_MONITOR_FRAME__"
 MONITOR_FRAME_VERSION = "v1"
@@ -257,7 +259,22 @@ def _validated_unique_strings(arguments: JsonDict, field: str) -> list[str]:
     return values
 
 
+_MONITOR_ROOT: contextvars.ContextVar[str] = contextvars.ContextVar(
+    "chem_compute_monitor_root", default=REMOTE_PROJECT_ROOT
+)
+
+
 def remote_vasp_monitor_snapshot(arguments: JsonDict) -> JsonDict:
+    # Prefer the caller's project root; fall back to CHEM_REMOTE_PROJECT_ROOT.
+    root = optional_string(arguments.get("remote_root")) or REMOTE_PROJECT_ROOT
+    token = _MONITOR_ROOT.set(root)
+    try:
+        return _remote_vasp_monitor_snapshot(arguments)
+    finally:
+        _MONITOR_ROOT.reset(token)
+
+
+def _remote_vasp_monitor_snapshot(arguments: JsonDict) -> JsonDict:
     from servers import remote_cluster as cluster
 
     target = normalize_remote_target(optional_string(arguments.get("target")))
@@ -273,7 +290,8 @@ def remote_vasp_monitor_snapshot(arguments: JsonDict) -> JsonDict:
         blockers = {
             workdir: blocker
             for workdir in workdirs
-            if (blocker := remote_read_path_blocker(workdir)) is not None
+            if (blocker := remote_read_path_blocker(workdir, remote_root=_MONITOR_ROOT.get()))
+            is not None
         }
         if blockers:
             return _blocked_snapshot(
@@ -605,7 +623,7 @@ def _emit_command(source: str, key: str, failure_class: str, command: str) -> st
 
 def _guarded_workdir_prefix(workdir: str) -> list[str]:
     return [
-        f"requested_root={quote_linux(REMOTE_PROJECT_ROOT)}",
+        f"requested_root={quote_linux(_MONITOR_ROOT.get())}",
         f"requested_workdir={quote_linux(workdir)}",
         'resolved_root=$(readlink -f -- "$requested_root") || exit 45',
         'resolved_workdir=$(readlink -f -- "$requested_workdir") || exit 44',
