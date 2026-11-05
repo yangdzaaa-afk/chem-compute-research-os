@@ -98,6 +98,7 @@ def tools() -> list[ToolSpec]:
                     },
                     "target": {"type": "string"},
                     "remote_workdir": {"type": "string"},
+                    "remote_root": {"type": "string"},
                     "tpr_path": {"type": "string"},
                     "deffnm": {"type": "string"},
                     "job_name": {"type": "string"},
@@ -444,6 +445,22 @@ def md_engine_gromacs_run(arguments: JsonDict) -> JsonDict:
     )
 
 
+def _declared_ssh_hosts() -> set[str]:
+    """Concrete (non-wildcard) Host aliases from the user's SSH config."""
+
+    config = Path.home() / ".ssh" / "config"
+    hosts: set[str] = set()
+    try:
+        lines = config.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return hosts
+    for line in lines:
+        parts = line.strip().split()
+        if len(parts) >= 2 and parts[0].lower() == "host":
+            hosts.update(h for h in parts[1:] if not any(c in h for c in "*?!"))
+    return hosts
+
+
 def _gromacs_run_plan(arguments: JsonDict, *, run_id: str) -> tuple[JsonDict, list[str]]:
     operation = str(arguments.get("operation") or "").strip().lower()
     target = normalize_remote_target(optional_string(arguments.get("target")))
@@ -466,7 +483,9 @@ def _gromacs_run_plan(arguments: JsonDict, *, run_id: str) -> tuple[JsonDict, li
         raw_resources = {}
     resources = raw_resources or {}
 
-    if target != REMOTE_DEFAULT_TARGET:
+    remote_root = optional_string(arguments.get("remote_root")) or REMOTE_PROJECT_ROOT
+    # Known targets: the configured default, or a Host declared in ~/.ssh/config.
+    if target != REMOTE_DEFAULT_TARGET and target not in _declared_ssh_hosts():
         blockers.append("remote_target_unknown")
     if not remote_workdir:
         blockers.append("remote_workdir_required")
@@ -474,7 +493,7 @@ def _gromacs_run_plan(arguments: JsonDict, *, run_id: str) -> tuple[JsonDict, li
     else:
         if _remote_path_has_control_characters(remote_workdir):
             blockers.append("gromacs_remote_workdir_invalid")
-        path_blocker = remote_read_path_blocker(remote_workdir)
+        path_blocker = remote_read_path_blocker(remote_workdir, remote_root=remote_root)
         if path_blocker:
             blockers.append(path_blocker)
     if runtime_prefix is not None:
@@ -492,7 +511,7 @@ def _gromacs_run_plan(arguments: JsonDict, *, run_id: str) -> tuple[JsonDict, li
         ):
             blockers.append("gromacs_runtime_prefix_invalid")
         else:
-            path_blocker = remote_read_path_blocker(runtime_prefix, remote_root=REMOTE_PROJECT_ROOT)
+            path_blocker = remote_read_path_blocker(runtime_prefix, remote_root=remote_root)
             if path_blocker:
                 blockers.append(path_blocker)
     if module and not _SAFE_MODULE_RE.fullmatch(module):
@@ -610,6 +629,7 @@ def _gromacs_run_plan(arguments: JsonDict, *, run_id: str) -> tuple[JsonDict, li
         "operation": operation,
         "target": target,
         "remote_workdir": remote_workdir,
+        "remote_root": remote_root,
         "tpr_path": resolved_tpr,
         "deffnm": deffnm,
         "job_name": job_name,
@@ -759,7 +779,7 @@ def _gromacs_submit_command(plan: JsonDict) -> str:
         for name in protected
     ]
     path_guard = [
-        f"resolved_root=$(readlink -f -- {quote_linux(REMOTE_PROJECT_ROOT)})",
+        f"resolved_root=$(readlink -f -- {quote_linux(plan.get('remote_root') or REMOTE_PROJECT_ROOT)})",
         f"resolved_workdir=$(readlink -f -- {quote_linux(workdir)})",
         'case "$resolved_workdir" in "$resolved_root"/*) ;; *) exit 64 ;; esac',
         f"resolved_tpr=$(readlink -f -- {quote_linux(tpr_path)})",
@@ -951,7 +971,9 @@ def _gromacs_failure_diagnosis(*, plan: JsonDict, raw_state: str, job_id: str) -
         execution = run_remote_process(
             target=plan["target"],
             remote_command=build_remote_log_tail_command(
-                workdir=plan["remote_workdir"], names=names, remote_root=REMOTE_PROJECT_ROOT
+                workdir=plan["remote_workdir"],
+                names=names,
+                remote_root=plan.get("remote_root") or REMOTE_PROJECT_ROOT,
             ),
             timeout_seconds=min(plan["timeout_seconds"], 30),
             tool_id="md-gromacs-failure-logs",
@@ -1014,7 +1036,7 @@ def _gromacs_collect(arguments: JsonDict, *, plan: JsonDict, run_id: str) -> Jso
     lines = [
         "set -u",
         f"cd {quote_linux(str(plan['remote_workdir']))}",
-        f"resolved_root=$(readlink -f -- {quote_linux(REMOTE_PROJECT_ROOT)})",
+        f"resolved_root=$(readlink -f -- {quote_linux(plan.get('remote_root') or REMOTE_PROJECT_ROOT)})",
         f"resolved_workdir=$(readlink -f -- {quote_linux(str(plan['remote_workdir']))})",
         'case "$resolved_workdir" in "$resolved_root"|"$resolved_root"/*) ;; *) exit 64 ;; esac',
     ]
@@ -1228,7 +1250,7 @@ def _gromacs_analysis_command(plan: JsonDict) -> str:
     lines = [
         "set -euo pipefail",
         f"cd {quote_linux(workdir)}",
-        f"resolved_root=$(readlink -f -- {quote_linux(REMOTE_PROJECT_ROOT)})",
+        f"resolved_root=$(readlink -f -- {quote_linux(plan.get('remote_root') or REMOTE_PROJECT_ROOT)})",
         f"resolved_workdir=$(readlink -f -- {quote_linux(workdir)})",
         'case "$resolved_workdir" in "$resolved_root"|"$resolved_root"/*) ;; *) exit 64 ;; esac',
         f"resolved_source=$(readlink -f -- {quote_linux(source)})",

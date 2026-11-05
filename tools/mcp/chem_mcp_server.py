@@ -4797,6 +4797,7 @@ def _project_facade_md_gromacs_arguments(arguments: JsonDict, *, operation: str)
         "operation": operation,
         "target": value("target"),
         "remote_workdir": value("remote_workdir"),
+        "remote_root": value("remote_root"),
         "tpr_path": value("tpr_path"),
         "deffnm": value("deffnm"),
         "job_name": value("job_name"),
@@ -4907,6 +4908,7 @@ def _project_facade_collect_gromacs_artifacts(
                 "create_parents": True,
                 "timeout_seconds": arguments.get("timeout_seconds") or 600,
                 "expected_outputs": [str(local_path)],
+                "remote_root": optional_string(arguments.get("remote_root")),
             }
         )
         transfer_results.append(transfer)
