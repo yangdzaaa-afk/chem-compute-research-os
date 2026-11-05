@@ -20,7 +20,9 @@ def collect_package_src_paths(repo_root: Path) -> list[Path]:
     if not packages_dir.exists():
         return []
 
-    src_paths = [package / "src" for package in packages_dir.iterdir() if (package / "src").is_dir()]
+    src_paths = [
+        package / "src" for package in packages_dir.iterdir() if (package / "src").is_dir()
+    ]
     return sorted(set(src_paths))
 
 
@@ -59,8 +61,12 @@ def default_python_executable() -> Path:
     configured = os.environ.get("CHEM_COMPUTE_TEST_PYTHON")
     if configured:
         return Path(configured)
-    if DEFAULT_MANAGED_PYTHON.exists():
-        return DEFAULT_MANAGED_PYTHON
+    for candidate in (
+        DEFAULT_MANAGED_PYTHON,
+        Path.home() / "Python" / "environments" / "main-py312" / "bin" / "python",
+    ):
+        if candidate.exists():
+            return candidate
     return Path(sys.executable)
 
 
@@ -131,7 +137,9 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Run focused pytest selectors with the Chem Compute local fallback path."
     )
-    parser.add_argument("--dry-run", action="store_true", help="Print the plan without running pytest.")
+    parser.add_argument(
+        "--dry-run", action="store_true", help="Print the plan without running pytest."
+    )
     parser.add_argument(
         "--python",
         type=Path,
@@ -161,7 +169,9 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
 def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(sys.argv[1:] if argv is None else argv)
     selectors = list(args.pytest_args)
-    env = build_test_environment(repo_root=ROOT, pytest_target=args.pytest_target, base_env=os.environ)
+    env = build_test_environment(
+        repo_root=ROOT, pytest_target=args.pytest_target, base_env=os.environ
+    )
     command = compose_pytest_command(python_executable=args.python, selectors=selectors)
 
     print_plan(
