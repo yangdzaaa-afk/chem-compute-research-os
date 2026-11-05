@@ -2047,9 +2047,37 @@ def validate_mcp_arguments(schema: JsonDict, value: Any, *, path: str = "argumen
     return formatted
 
 
+# Daily profile: the small set Codex needs to prepare, submit, observe, collect and
+# analyze one calculation. Everything else stays reachable via chem_compute_call_tool
+# (e.g. authorization_create_project_lease on the "authorization" server).
+DAILY_COMPUTE_TOOL_NAMES = frozenset(
+    {
+        "chem_compute_list_servers",
+        "chem_compute_list_tools",
+        "chem_compute_call_tool",
+        "chem_compute_project_prepare",
+        "chem_compute_project_submit",
+        "chem_compute_project_status",
+        "chem_compute_project_collect",
+        "chem_compute_project_analyze",
+        "chem_compute_project_cancel",
+        "chem_compute_project_tasks",
+        "chem_compute_research_orchestrate",
+    }
+)
+
+
+def compute_tool_profile() -> str:
+    profile = (os.environ.get("CHEM_COMPUTE_TOOL_PROFILE") or "full").strip().lower()
+    return profile if profile in {"full", "daily"} else "full"
+
+
 def build_tools(server: str) -> dict[str, ToolSpec]:
     if server == "compute":
-        return {tool.name: tool for tool in compute_router_tools()}
+        tools = {tool.name: tool for tool in compute_router_tools()}
+        if compute_tool_profile() == "daily":
+            tools = {name: tool for name, tool in tools.items() if name in DAILY_COMPUTE_TOOL_NAMES}
+        return tools
     if server == "design-kb":
         return {tool.name: tool for tool in design_kb_tools()}
     if server == "legacy-reuse":

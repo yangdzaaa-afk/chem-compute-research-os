@@ -10227,3 +10227,15 @@ def test_compute_router_blocks_unsupported_engine_recommendation(tmp_path: Path)
         assert payload["evidence_search_plan"]["query_intent"] == "parameter_and_method_evidence"
     finally:
         process.kill()
+
+
+def test_compute_router_daily_profile_exposes_only_daily_tools(monkeypatch) -> None:
+    server = load_chem_mcp_server()
+    monkeypatch.setenv("CHEM_COMPUTE_TOOL_PROFILE", "daily")
+    daily = server.build_tools("compute")
+    assert set(daily) == set(server.DAILY_COMPUTE_TOOL_NAMES)
+    monkeypatch.setenv("CHEM_COMPUTE_TOOL_PROFILE", "full")
+    full = server.build_tools("compute")
+    assert set(daily) < set(full)
+    monkeypatch.setenv("CHEM_COMPUTE_TOOL_PROFILE", "unknown")
+    assert set(server.build_tools("compute")) == set(full)
