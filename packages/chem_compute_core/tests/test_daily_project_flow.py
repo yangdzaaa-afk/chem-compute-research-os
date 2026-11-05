@@ -67,6 +67,41 @@ def test_daily_analysis_public_dispatch_accepts_minimal_real_outputs(project, en
     assert not outcome["payload"]["blockers"], outcome
 
 
+@pytest.mark.parametrize("engine", ["vasp", "gaussian"])
+def test_daily_analysis_infers_local_backend_for_existing_outputs(project, engine):
+    """Omitting backend must not block local output analysis on remote_workdir."""
+
+    server, args, _ = project
+    root = Path(args["project_root"])
+    if engine == "vasp":
+        output = root / "completed"
+        write_completed_vasp_task(output, task_family="static", logical_task_id="static-clean")
+        inputs = {"vasp_output_dir": str(output)}
+    else:
+        output = root / "completed.log"
+        output.write_text(
+            "SCF Done: E(RHF) = -1.117 A.U.\nNormal termination of Gaussian 16\n",
+            encoding="utf-8",
+        )
+        inputs = {"log_path": str(output)}
+    outcome = server.invoke_mcp_tool(
+        "compute",
+        "chem_compute_project_analyze",
+        server.build_tools("compute"),
+        {
+            "project_root": str(root),
+            "task_id": "completed",
+            "engine": engine,
+            "execute": True,
+            **inputs,
+        },
+        execution_mode="assist",
+    )
+    assert outcome["call_status"] == "ok", outcome
+    assert outcome["payload"]["status"] == "ok", outcome
+    assert "remote_workdir_required" not in outcome["payload"].get("blockers", []), outcome
+
+
 @pytest.mark.parametrize("kind", ["sp", "freq", "partial"])
 def test_gaussian_daily_observations_are_hash_bound_and_task_appropriate(project, kind):
     server, args, _ = project
@@ -479,11 +514,16 @@ def test_daily_collection_reuses_read_only_transfers_without_tickets(
             path = values["local_dir"] / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("collected:" + name)
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            # Mirror the real read-only collector, which always reports the
+            # remote checksum and byte size it verified.
             artifacts.append(
                 {
                     "name": name,
                     "path": str(path),
-                    "local_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                    "local_sha256": digest,
+                    "remote_sha256": digest,
+                    "size": path.stat().st_size,
                 }
             )
         return {

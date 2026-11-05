@@ -6869,6 +6869,7 @@ def chem_compute_project_collect(arguments: JsonDict) -> JsonDict:
         )
     if backend != "local" and read_only_remote_collection:
         names = [str(name) for name in arguments.get("artifact_names") or []]
+        names_precheck_blocked = False
         if arguments.get("execute") is not True or arguments.get("dry_run") is True:
             delegated = {"status": "planned", "blockers": []}
         elif not names or any(
@@ -6879,6 +6880,7 @@ def chem_compute_project_collect(arguments: JsonDict) -> JsonDict:
             for name in names
         ):
             delegated = {"status": "blocked", "blockers": ["explicit_safe_artifact_names_required"]}
+            names_precheck_blocked = True
         else:
             delegated = _project_facade_collect_vasp_read_only_outputs(
                 arguments=arguments,
@@ -6891,9 +6893,12 @@ def chem_compute_project_collect(arguments: JsonDict) -> JsonDict:
         retained_collection: JsonDict = {}
         if (
             engine == "vasp"
+            and not names_precheck_blocked
             and arguments.get("execute") is True
             and arguments.get("dry_run") is not True
         ):
+            # Nothing was read when the name precheck failed; don't add
+            # "outputs missing" noise on top of the real blocker.
             retained_collection, collection_blockers = _project_facade_collect_vasp_outputs(
                 delegated,
                 project_root=project_root,
@@ -6990,14 +6995,35 @@ def chem_compute_project_collect(arguments: JsonDict) -> JsonDict:
     )
 
 
+def _infer_analyze_backend(arguments: JsonDict, engine: str | None) -> str:
+    """Default to local analysis when the caller points at existing local output.
+
+    Without this, "analyze my existing VASP/Gaussian output" silently fell back
+    to the remote backend and blocked on ``remote_workdir_required``.
+    An explicit ``backend`` or any ``remote_workdir`` keeps the remote default.
+    """
+
+    if optional_string(arguments.get("remote_workdir")):
+        return "remote"
+    if engine == "vasp":
+        output_dir = optional_string(arguments.get("vasp_output_dir"))
+        if output_dir and Path(output_dir).expanduser().is_dir():
+            return "local"
+    if engine == "gaussian":
+        log_path = optional_string(arguments.get("log_path"))
+        if log_path and Path(log_path).expanduser().is_file():
+            return "local"
+    return "remote"
+
+
 @project_authorization_call
 @project_task_call
 def chem_compute_project_analyze(arguments: JsonDict) -> JsonDict:
-    """Run and collect one bounded remote GROMACS analysis result."""
+    """Analyze MD/Gaussian/VASP results, locally or from the project cluster."""
 
     project_root, task_id, workdir, error = _project_facade_project_and_task(arguments)
     engine = normalize_engine_name(arguments.get("engine"))
-    backend = optional_string(arguments.get("backend")) or "remote"
+    backend = optional_string(arguments.get("backend")) or _infer_analyze_backend(arguments, engine)
     execute_requested = arguments.get("execute") is True
     if error is not None or project_root is None or task_id is None or workdir is None:
         return {
