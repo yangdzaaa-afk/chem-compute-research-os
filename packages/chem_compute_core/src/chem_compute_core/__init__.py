@@ -146,6 +146,14 @@ from chem_compute_core.durable_state import (
     DurableStateWriteStatus,
     durable_state_payload_sha256,
 )
+from chem_compute_core.monotonic_checkpoint import (
+    MONOTONIC_CHECKPOINT_CONTRACT_VERSION,
+    MonotonicCheckpointAppendReceipt,
+    MonotonicCheckpointAppendRequest,
+    MonotonicCheckpointAppendStatus,
+    MonotonicCheckpointRecord,
+    MonotonicCheckpointStorePort,
+)
 from chem_compute_core.evidence_resolution import (
     ArtifactDigestBinding,
     EvidenceInvalidError,
@@ -1157,6 +1165,12 @@ __all__ = [
     "denied_lifecycle_event_bus_registration_receipt",
     "denied_lifecycle_event_publish_receipt",
     "durable_state_payload_sha256",
+    "MONOTONIC_CHECKPOINT_CONTRACT_VERSION",
+    "MonotonicCheckpointAppendReceipt",
+    "MonotonicCheckpointAppendRequest",
+    "MonotonicCheckpointAppendStatus",
+    "MonotonicCheckpointRecord",
+    "MonotonicCheckpointStorePort",
     "empty_submission_saga",
     "empty_submission_saga_v3",
     "evaluate_authorization_ticket_for_side_effect",

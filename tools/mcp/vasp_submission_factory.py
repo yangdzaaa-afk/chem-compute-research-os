@@ -49,6 +49,11 @@ from chem_compute_core import (
     EvidenceInvalidError,
     EvidenceNotFoundError,
     EvidenceUntrustedError,
+    MetadataStoreBackend,
+    MetadataStoreProfile,
+    MonotonicCheckpointAppendRequest,
+    MonotonicCheckpointAppendStatus,
+    MonotonicCheckpointStorePort,
     ObjectStoreBackend,
     ObjectStoreNamespacePolicy,
     ObjectStoreProfile,
@@ -66,6 +71,8 @@ from chem_compute_ops import (
     RemoteJobStartManifestVerifier,
     S3ArtifactStoreAdapter,
     S3RetainedSubmissionObjectStore,
+    PostgresqlMonotonicCheckpointStore,
+    MonotonicCheckpointAuthorityError,
     SignedStructureReviewStore,
     SqliteDurableStateStore,
     SshSlurmRunner,
@@ -96,7 +103,7 @@ except ImportError:  # Installed MCP imports this module from its runtime root.
         resolve_bound_ticket,
     )
 
-_SETTINGS_VERSION = "chem_compute_mcp.vasp_submission_runtime_settings.v1"
+_SETTINGS_VERSION = "chem_compute_mcp.vasp_submission_runtime_settings.v2"
 _SIGNED_CONFIG_VERSION = "chem_compute_mcp.signed_vasp_submission_runtime_config.v1"
 _CREDENTIAL_RECORD_VERSION = "chem_compute_mcp.protected_s3_service_credentials.v1"
 _EVIDENCE_SCHEMA_VERSION = "1.0.0"
@@ -112,6 +119,7 @@ _S3_SERVICE_POLICY_ACTIONS = (
     "s3:PutObject",
     "s3:PutObjectRetention",
 )
+_CATALOG_AUTHORITY_ID = "vasp-submission-runtime-profile-catalog.v1"
 _DEFAULT_INSTALLATION_ROOT = Path(
     os.environ.get("CHEM_COMPUTE_INSTALL_ROOT") or Path(__file__).resolve().parents[2]
 ).resolve()
@@ -207,6 +215,8 @@ class VaspSubmissionRuntimeSettings(BaseModel):
     object_store_service_policy_sha256: str = Field(pattern=_SHA256_PATTERN)
     object_store_namespace_policy: ObjectStoreNamespacePolicy
     object_store_authorization_ticket: AuthorizationTicketModel
+    catalog_authority_profile: MetadataStoreProfile
+    catalog_authority_ticket: AuthorizationTicketModel
     retention_days: int = Field(default=365, ge=1)
     attestation_validity_seconds: int = Field(default=300, ge=1, le=3600)
     operator: str = Field(min_length=1)
@@ -269,6 +279,33 @@ class VaspSubmissionRuntimeSettings(BaseModel):
             raise ValueError("VASP submission runtime validity window is empty")
         if valid_until > _utc(self.object_store_authorization_ticket.expires_at):
             raise ValueError("VASP submission runtime outlives object-store authorization")
+        authority_profile = self.catalog_authority_profile
+        authority_ticket = self.catalog_authority_ticket
+        if (
+            authority_profile.backend != MetadataStoreBackend.POSTGRESQL
+            or not authority_profile.shared_infrastructure_allowed
+            or authority_profile.ssl_mode != "verify-full"
+            or authority_profile.profile_id == self.object_store_profile.profile_id
+            or authority_profile.authorization_ref != authority_ticket.authorization_ticket_id
+            or authority_profile.profile_id not in authority_ticket.runner_profile_refs
+        ):
+            raise ValueError("VASP catalog authority profile binding mismatch")
+        if not {
+            "storage.monotonic_checkpoint.read",
+            "storage.monotonic_checkpoint.append",
+        }.issubset(authority_ticket.allowed_actions):
+            raise ValueError("VASP catalog authority actions are incomplete")
+        if not {
+            f"monotonic.read:{authority_profile.profile_id}",
+            f"monotonic.append:{authority_profile.profile_id}",
+        }.issubset(authority_ticket.allowed_commands):
+            raise ValueError("VASP catalog authority commands are incomplete")
+        if authority_ticket.target_environment != authority_profile.target_environment:
+            raise ValueError("VASP catalog authority environment mismatch")
+        if authority_ticket.resource_limits.get("max_storage_mb", 0) < authority_profile.max_storage_mb:
+            raise ValueError("VASP catalog authority storage budget is insufficient")
+        if valid_until > _utc(authority_ticket.expires_at):
+            raise ValueError("VASP submission runtime outlives catalog authority authorization")
         return self
 
 
@@ -1378,6 +1415,136 @@ def _authorization_sha256(authorization: ComputeAuthorization) -> str:
     return _json_sha256(authorization.model_dump(mode="json"))
 
 
+def _catalog_authority_store(
+    settings: VaspSubmissionRuntimeSettings,
+) -> MonotonicCheckpointStorePort:
+    try:
+        return PostgresqlMonotonicCheckpointStore(
+            settings.catalog_authority_profile,
+            ticket=settings.catalog_authority_ticket,
+            operator=settings.operator,
+            purpose="VASP runtime profile catalog anti-rollback authority",
+        )
+    except (TypeError, ValueError) as exc:
+        raise VaspSubmissionBootstrapError(
+            "vasp_submission_catalog_authority_profile_invalid"
+        ) from exc
+
+
+def _runtime_profile_catalog_partition_key(project_root: Path) -> str:
+    root = Path(project_root).resolve(strict=False)
+    return sha256(_canonical_json_bytes({"project_root": str(root)})).hexdigest()
+
+
+def _verify_runtime_profile_catalog_authority(
+    catalog: SignedVaspSubmissionRuntimeProfileCatalog,
+    store: MonotonicCheckpointStorePort,
+) -> None:
+    partition_key = _runtime_profile_catalog_partition_key(catalog.project_root)
+    try:
+        latest = store.read_latest_for_partition(_CATALOG_AUTHORITY_ID, partition_key)
+        authority_head = store.read_latest(_CATALOG_AUTHORITY_ID)
+    except MonotonicCheckpointAuthorityError as exc:
+        raise VaspSubmissionBootstrapError(
+            "vasp_submission_catalog_authority_unavailable"
+        ) from exc
+    last_record = catalog.records[-1]
+    if (
+        latest is None
+        or authority_head is None
+        or latest.partition_sequence != last_record.sequence
+        or latest.partition_record_sha256 != last_record.record_sha256
+        or latest.sequence > authority_head.sequence
+    ):
+        raise VaspSubmissionBootstrapError(
+            "vasp_submission_catalog_authority_mismatch"
+        )
+
+
+def _advance_runtime_profile_catalog_authority(
+    store: MonotonicCheckpointStorePort,
+    *,
+    partition_head: object | None,
+    partition_key: str,
+    record: SignedVaspSubmissionRuntimeProfileRecord,
+) -> None:
+    expected_partition_sequence = (
+        0 if partition_head is None else partition_head.partition_sequence
+    )
+    expected_partition_sha256 = (
+        None if partition_head is None else partition_head.partition_record_sha256
+    )
+    if (
+        record.sequence != expected_partition_sequence + 1
+        or record.previous_record_sha256 != expected_partition_sha256
+    ):
+        raise VaspSubmissionBootstrapError(
+            "vasp_submission_catalog_authority_mismatch"
+        )
+
+    for _attempt in range(3):
+        try:
+            latest = store.read_latest(_CATALOG_AUTHORITY_ID)
+            current_partition = store.read_latest_for_partition(
+                _CATALOG_AUTHORITY_ID,
+                partition_key,
+            )
+            if current_partition is not None and (
+                current_partition.partition_sequence == record.sequence
+                and current_partition.partition_record_sha256 == record.record_sha256
+            ):
+                return
+            if not _partition_head_matches(
+                current_partition,
+                expected_partition_sequence,
+                expected_partition_sha256,
+            ):
+                raise VaspSubmissionBootstrapError(
+                    "vasp_submission_catalog_authority_conflict"
+                )
+            request = MonotonicCheckpointAppendRequest(
+                authority_id=_CATALOG_AUTHORITY_ID,
+                expected_sequence=0 if latest is None else latest.sequence,
+                expected_record_sha256=None if latest is None else latest.record_sha256,
+                partition_key=partition_key,
+                expected_partition_sequence=expected_partition_sequence,
+                expected_partition_record_sha256=expected_partition_sha256,
+                next_partition_record_sha256=record.record_sha256,
+            )
+            receipt = store.append(request)
+        except MonotonicCheckpointAuthorityError as exc:
+            raise VaspSubmissionBootstrapError(
+                "vasp_submission_catalog_authority_unavailable"
+            ) from exc
+        if receipt.status is MonotonicCheckpointAppendStatus.CONFLICT:
+            if "authority_sequence_conflict" in receipt.blockers:
+                continue
+            raise VaspSubmissionBootstrapError(
+                "vasp_submission_catalog_authority_conflict"
+            )
+        if (
+            receipt.latest is None
+            or receipt.latest.partition_key != partition_key
+            or receipt.latest.partition_sequence != record.sequence
+            or receipt.latest.partition_record_sha256 != record.record_sha256
+        ):
+            raise VaspSubmissionBootstrapError(
+                "vasp_submission_catalog_authority_mismatch"
+            )
+        return
+    raise VaspSubmissionBootstrapError("vasp_submission_catalog_authority_conflict")
+
+
+def _partition_head_matches(
+    current: object | None,
+    sequence: int,
+    record_sha256: str | None,
+) -> bool:
+    current_sequence = 0 if current is None else current.partition_sequence
+    current_sha256 = None if current is None else current.partition_record_sha256
+    return (current_sequence, current_sha256) == (sequence, record_sha256)
+
+
 def issue_vasp_submission_runtime_profile(
     request: VaspSubmissionLocatorRequest,
     *,
@@ -1391,6 +1558,7 @@ def issue_vasp_submission_runtime_profile(
     document = load_signed_runtime_config(config_path, review_identity)
     settings = document.settings
     _validate_installed_runtime(settings, review_settings=review_settings)
+    catalog_authority = _catalog_authority_store(settings)
     authority = _resolve_project_submission_authority(
         checked_request,
         review_settings=review_settings,
@@ -1417,6 +1585,55 @@ def issue_vasp_submission_runtime_profile(
         raise VaspSubmissionBootstrapError("vasp_submission_runtime_profile_not_yet_valid")
     if issued_at >= valid_until:
         raise VaspSubmissionBootstrapError("vasp_submission_runtime_profile_expired")
+    catalog_path = _runtime_profile_catalog_path(authority.project_root)
+    partition_key = _runtime_profile_catalog_partition_key(authority.project_root)
+    try:
+        existing_catalog = (
+            load_signed_runtime_profile_catalog(catalog_path, review_identity)
+            if catalog_path.exists()
+            else None
+        )
+        partition_head = catalog_authority.read_latest_for_partition(
+            _CATALOG_AUTHORITY_ID,
+            partition_key,
+        )
+    except MonotonicCheckpointAuthorityError as exc:
+        raise VaspSubmissionBootstrapError(
+            "vasp_submission_catalog_authority_unavailable"
+        ) from exc
+    if existing_catalog is None:
+        if partition_head is not None:
+            raise VaspSubmissionBootstrapError(
+                "vasp_submission_catalog_authority_mismatch"
+            )
+    else:
+        last_record = existing_catalog.records[-1]
+        if (
+            partition_head is None
+            or partition_head.partition_sequence != last_record.sequence
+            or partition_head.partition_record_sha256 != last_record.record_sha256
+        ):
+            expected_sequence = 0 if partition_head is None else partition_head.partition_sequence
+            expected_sha256 = (
+                None if partition_head is None else partition_head.partition_record_sha256
+            )
+            if (
+                last_record.sequence != expected_sequence + 1
+                or last_record.previous_record_sha256 != expected_sha256
+            ):
+                raise VaspSubmissionBootstrapError(
+                    "vasp_submission_catalog_authority_mismatch"
+                )
+            # A prior attempt may have durably appended the signed catalog
+            # record but lost the response while advancing PostgreSQL. Finish
+            # only that exact one-record continuation before issuing another.
+            _advance_runtime_profile_catalog_authority(
+                catalog_authority,
+                partition_head=partition_head,
+                partition_key=partition_key,
+                record=last_record,
+            )
+            return last_record
     profile = VaspSubmissionRuntimeProfile.issue(
         project_root=authority.project_root,
         request_id=checked_request.request_id,
@@ -1446,11 +1663,20 @@ def issue_vasp_submission_runtime_profile(
         issued_at=issued_at,
         valid_until=valid_until,
     )
-    return append_signed_runtime_profile(
-        _runtime_profile_catalog_path(authority.project_root),
+    record = append_signed_runtime_profile(
+        catalog_path,
         profile=profile,
         identity=review_identity,
     )
+    if existing_catalog is not None and record == existing_catalog.records[-1]:
+        return record
+    _advance_runtime_profile_catalog_authority(
+        catalog_authority,
+        partition_head=partition_head,
+        partition_key=partition_key,
+        record=record,
+    )
+    return record
 
 
 def _select_project_submission_runtime(
@@ -1459,6 +1685,8 @@ def _select_project_submission_runtime(
     settings: VaspSubmissionRuntimeSettings,
     authority: _ProjectSubmissionAuthority,
     review_identity: Ed25519SigningIdentity,
+    catalog_authority: MonotonicCheckpointStorePort | None,
+    verify_catalog_authority: bool = True,
     now: datetime | None = None,
 ) -> SubmissionInputManifest:
     resolved = authority.resolved
@@ -1483,6 +1711,15 @@ def _select_project_submission_runtime(
         catalog_path,
         review_identity,
     )
+    if verify_catalog_authority:
+        if catalog_authority is None:
+            raise VaspSubmissionBootstrapError(
+                "vasp_submission_catalog_authority_unavailable"
+            )
+        _verify_runtime_profile_catalog_authority(
+            runtime_profile_source,
+            catalog_authority,
+        )
     select_vasp_submission_runtime_profile(
         runtime_profile_source,
         identity=review_identity,
@@ -1529,11 +1766,13 @@ def build_vasp_submission_service(
         review_identity=review_identity,
     )
     resolved = authority.resolved
+    catalog_authority = _catalog_authority_store(settings)
     staged_manifest = _select_project_submission_runtime(
         checked_request=checked_request,
         settings=settings,
         authority=authority,
         review_identity=review_identity,
+        catalog_authority=catalog_authority,
     )
     production_identity = _load_production_identity(settings)
     secret_resolver = _load_object_store_secret_resolver(settings)
@@ -1751,6 +1990,8 @@ def _build_vasp_submission_output_source(
         settings=settings,
         authority=authority,
         review_identity=identity,
+        catalog_authority=None,
+        verify_catalog_authority=not materialized_only,
     )
     if materialized_only:
         selection["now"] = historical_time

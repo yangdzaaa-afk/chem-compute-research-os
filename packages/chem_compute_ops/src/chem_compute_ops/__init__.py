@@ -86,6 +86,11 @@ from chem_compute_ops.postgresql_campaign_ledger import (
     campaign_ledger_postgresql_migrations,
 )
 from chem_compute_ops.postgresql_metadata_store import PostgresqlMetadataStoreAdapter
+from chem_compute_ops.postgresql_monotonic_checkpoint import (
+    MonotonicCheckpointAuthorityError,
+    PostgresqlMonotonicCheckpointStore,
+    postgresql_monotonic_checkpoint_migration,
+)
 from chem_compute_ops.production_isolation_identity import (
     PRODUCTION_ISOLATION_IDENTITY_VERSION,
     Ed25519ProductionIsolationSigningIdentity,
@@ -259,6 +264,9 @@ __all__ = [
     "PersistentTaskAuthorityIntegrityError",
     "PostgresqlCampaignLedgerAdapter",
     "PostgresqlMetadataStoreAdapter",
+    "MonotonicCheckpointAuthorityError",
+    "PostgresqlMonotonicCheckpointStore",
+    "postgresql_monotonic_checkpoint_migration",
     "ProductionIsolationSigningIdentity",
     "ProductionSubmissionStagingAttemptV1",
     "ProductionSubmissionStagingContextV1",

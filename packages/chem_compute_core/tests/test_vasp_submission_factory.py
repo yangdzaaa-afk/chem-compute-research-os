@@ -21,9 +21,13 @@ from tools.mcp import vasp_submission_factory as factory
 from chem_compute_core import (
     AuthorizationTicketModel,
     DomainRef,
+    MonotonicCheckpointAppendReceipt,
+    MonotonicCheckpointAppendStatus,
+    MonotonicCheckpointRecord,
     ObjectStoreNamespacePolicy,
     SideEffectLevel,
     build_s3_object_store_profile,
+    build_postgresql_metadata_store_profile,
 )
 from chem_compute_ops import (
     Ed25519ProductionIsolationSigningIdentity,
@@ -45,6 +49,68 @@ class _Protector:
         if not protected.startswith(self.prefix):
             raise ValueError("invalid protected test identity")
         return bytes(value ^ 0x4D for value in protected.removeprefix(self.prefix))
+
+
+class _InMemoryCheckpointStore:
+    def __init__(self) -> None:
+        self.records = []
+        self.fail_next_append = False
+
+    def read_latest(self, authority_id: str):
+        matches = [record for record in self.records if record.authority_id == authority_id]
+        return max(matches, key=lambda record: record.sequence, default=None)
+
+    def read_latest_for_partition(self, authority_id: str, partition_key: str):
+        matches = [
+            record
+            for record in self.records
+            if record.authority_id == authority_id and record.partition_key == partition_key
+        ]
+        return max(matches, key=lambda record: record.partition_sequence, default=None)
+
+    def append(self, request):
+        if self.fail_next_append:
+            self.fail_next_append = False
+            raise factory.MonotonicCheckpointAuthorityError("fake authority interruption")
+        latest = self.read_latest(request.authority_id)
+        partition = self.read_latest_for_partition(request.authority_id, request.partition_key)
+        expected_global = (
+            0 if latest is None else latest.sequence,
+            None if latest is None else latest.record_sha256,
+        )
+        expected_partition = (
+            0 if partition is None else partition.partition_sequence,
+            None if partition is None else partition.partition_record_sha256,
+        )
+        if expected_global != (request.expected_sequence, request.expected_record_sha256):
+            return MonotonicCheckpointAppendReceipt(
+                status=MonotonicCheckpointAppendStatus.CONFLICT,
+                latest=latest,
+                blockers=("authority_sequence_conflict",),
+            )
+        if expected_partition != (
+            request.expected_partition_sequence,
+            request.expected_partition_record_sha256,
+        ):
+            return MonotonicCheckpointAppendReceipt(
+                status=MonotonicCheckpointAppendStatus.CONFLICT,
+                latest=partition,
+                blockers=("partition_sequence_conflict",),
+            )
+        record = MonotonicCheckpointRecord.issue(
+            authority_id=request.authority_id,
+            sequence=request.expected_sequence + 1,
+            previous_record_sha256=request.expected_record_sha256,
+            partition_key=request.partition_key,
+            partition_sequence=request.expected_partition_sequence + 1,
+            partition_record_sha256=request.next_partition_record_sha256,
+            previous_partition_record_sha256=request.expected_partition_record_sha256,
+        )
+        self.records.append(record)
+        return MonotonicCheckpointAppendReceipt(
+            status=MonotonicCheckpointAppendStatus.APPENDED,
+            latest=record,
+        )
 
 
 def test_signed_vasp_submission_runtime_config_round_trip_and_tamper(
@@ -317,6 +383,7 @@ def test_build_vasp_submission_service_composes_project_local_runtime(
         "load_signed_runtime_profile_catalog",
         lambda path, identity: catalog_source,
     )
+    monkeypatch.setattr(factory, "_verify_runtime_profile_catalog_authority", lambda *_args: None)
     monkeypatch.setattr(
         factory,
         "select_vasp_submission_runtime_profile",
@@ -490,6 +557,7 @@ def _build_native_runner_service(monkeypatch, settings, project_root, executor):
     catalog_path.parent.mkdir(parents=True, exist_ok=True)
     catalog_path.write_bytes(b"catalog fixture\n")
     monkeypatch.setattr(factory, "load_signed_runtime_profile_catalog", lambda *a, **kw: object())
+    monkeypatch.setattr(factory, "_verify_runtime_profile_catalog_authority", lambda *a: None)
     monkeypatch.setattr(factory, "select_vasp_submission_runtime_profile", lambda *a, **kw: None)
     monkeypatch.setattr(factory, "_validate_submission_bindings", lambda *a, **kw: None)
     monkeypatch.setattr(factory, "OpenSshRemoteCommandExecutor", lambda *a, **kw: executor)
@@ -1276,6 +1344,9 @@ def test_issue_vasp_submission_runtime_profile_binds_project_authority_and_catal
     )
     monkeypatch.setattr(factory, "_validate_submission_bindings", lambda **_kwargs: None)
 
+    checkpoint_store = _InMemoryCheckpointStore()
+    monkeypatch.setattr(factory, "_catalog_authority_store", lambda _settings: checkpoint_store)
+
     record = factory.issue_vasp_submission_runtime_profile(request, now=_NOW)
 
     assert record.profile.submission_ref == request.submission_ref
@@ -1286,6 +1357,105 @@ def test_issue_vasp_submission_runtime_profile_binds_project_authority_and_catal
         review_identity,
     )
     assert loaded.profiles == (record.profile,)
+
+
+def test_issue_vasp_submission_runtime_profile_recovers_pending_authority_advance(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = _settings(tmp_path)
+    project_root = (tmp_path / "calculation-project").resolve()
+    source = project_root / "continuation"
+    source.mkdir(parents=True)
+    request = VaspSubmissionLocatorRequest(
+        request_id="request.continuation.recovery",
+        submission_locator=str(source),
+        submission_ref=DomainRef(
+            ref_id="materialized.continuation.recovery",
+            ref_type="materialized_input_bundle",
+        ),
+    )
+    authorization = ComputeAuthorization(
+        authorization_id="authorization.continuation.recovery",
+        operator="fixture",
+        purpose="fixture",
+        allowed_plugins=["vasp.default"],
+        allowed_runner_profiles=[settings.transport_profile.profile_id],
+        max_walltime_minutes=60,
+        expires_at=_NOW + timedelta(days=1),
+        max_cpus=4,
+        target_environment="fixture",
+    )
+    resolved = SimpleNamespace(
+        campaign_id="campaign.continuation.recovery",
+        task_key="task.continuation.recovery",
+        source_locator=source,
+        source_ref=request.submission_ref,
+        expected_local_manifest=SimpleNamespace(content_sha256="b" * 64),
+        remote_namespace="campaign/continuation-recovery",
+        authorization=authorization,
+        runner_profile_ref=settings.transport_profile.profile_id,
+        ticket_runner_profile_ref=settings.transport_profile.profile_id,
+        production_isolation_requirement=object(),
+    )
+    authority = SimpleNamespace(
+        project_root=project_root,
+        resolved_ref=DomainRef(
+            ref_id="resolved.continuation.recovery",
+            ref_type="vasp_resolved_submission",
+        ),
+        resolved=resolved,
+    )
+    review_identity = Ed25519SigningIdentity.create(
+        tmp_path / "review-identity.json",
+        protector=_Protector(),
+        clock=lambda: _NOW,
+    )
+    monkeypatch.setattr(
+        factory,
+        "_load_structure_review_runtime",
+        lambda: (SimpleNamespace(), review_identity),
+    )
+    monkeypatch.setattr(
+        factory,
+        "load_signed_runtime_config",
+        lambda *_args: SimpleNamespace(settings=settings),
+    )
+    monkeypatch.setattr(factory, "_validate_installed_runtime", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(factory, "_resolve_project_submission_authority", lambda *_args, **_kwargs: authority)
+    monkeypatch.setattr(factory, "_load_production_identity", lambda _settings: object())
+    monkeypatch.setattr(
+        factory,
+        "_staged_manifest",
+        lambda _manifest, namespace: SimpleNamespace(content_sha256="c" * 64),
+    )
+    monkeypatch.setattr(factory, "_validate_submission_bindings", lambda **_kwargs: None)
+    checkpoint_store = _InMemoryCheckpointStore()
+    checkpoint_store.fail_next_append = True
+    monkeypatch.setattr(factory, "_catalog_authority_store", lambda _settings: checkpoint_store)
+
+    with pytest.raises(
+        factory.VaspSubmissionBootstrapError,
+        match="vasp_submission_catalog_authority_unavailable",
+    ):
+        factory.issue_vasp_submission_runtime_profile(request, now=_NOW)
+
+    catalog_path = project_root / factory.RUNTIME_PROFILE_CATALOG_FILENAME
+    pending = factory.load_signed_runtime_profile_catalog(catalog_path, review_identity)
+    assert checkpoint_store.read_latest_for_partition(
+        factory._CATALOG_AUTHORITY_ID,
+        factory._runtime_profile_catalog_partition_key(project_root),
+    ) is None
+
+    factory.issue_vasp_submission_runtime_profile(request, now=_NOW + timedelta(seconds=1))
+
+    recovered = checkpoint_store.read_latest_for_partition(
+        factory._CATALOG_AUTHORITY_ID,
+        factory._runtime_profile_catalog_partition_key(project_root),
+    )
+    assert recovered is not None
+    assert recovered.partition_sequence == pending.records[-1].sequence
+    assert recovered.partition_record_sha256 == pending.records[-1].record_sha256
 
 
 @pytest.mark.parametrize(
@@ -1880,6 +2050,8 @@ def test_runtime_profile_catalog_deletion_does_not_restore_legacy_index_profile(
             settings=settings,
             authority=authority,
             review_identity=identity,
+            catalog_authority=None,
+            verify_catalog_authority=False,
             now=_NOW + timedelta(minutes=1),
         )
 
@@ -1905,6 +2077,77 @@ def test_runtime_profile_catalog_deletion_does_not_restore_legacy_index_profile(
         match="vasp_submission_runtime_profile_catalog_path_invalid",
     ):
         select_profile()
+
+
+def test_runtime_profile_catalog_authority_rejects_a_signed_old_prefix(
+    tmp_path: Path,
+) -> None:
+    identity, project_root, _source, first_profile = _runtime_profile_fixture(tmp_path)
+    first_record = factory.SignedVaspSubmissionRuntimeProfileRecord.issue(
+        profile=first_profile,
+        identity=identity,
+        sequence=1,
+        previous_record_sha256=None,
+    )
+    next_source = project_root / "request-next"
+    next_source.mkdir()
+    next_profile = factory.VaspSubmissionRuntimeProfile.issue(
+        **{
+            **first_profile.model_dump(mode="python", exclude={"profile_sha256"}),
+            "request_id": "request.task-0206.next.fixture",
+            "request_locator": next_source,
+            "submission_ref": DomainRef(
+                ref_id="submission.next.fixture",
+                ref_type="vasp_submission_request",
+            ),
+            "resolved_submission_ref": DomainRef(
+                ref_id="resolved.next.fixture",
+                ref_type="vasp_resolved_submission",
+            ),
+            "campaign_id": "campaign.next.fixture",
+            "task_key": "task.next.fixture",
+            "source_manifest_sha256": "6" * 64,
+            "staged_manifest_sha256": "7" * 64,
+            "remote_namespace": "campaign/task-next",
+            "object_namespace": "vasp-" + "6" * 64,
+        }
+    )
+    second_record = factory.SignedVaspSubmissionRuntimeProfileRecord.issue(
+        profile=next_profile,
+        identity=identity,
+        sequence=2,
+        previous_record_sha256=first_record.record_sha256,
+    )
+    current_catalog = factory.SignedVaspSubmissionRuntimeProfileCatalog(
+        project_root=project_root,
+        records=(first_record, second_record),
+    )
+    replayed_prefix = factory.SignedVaspSubmissionRuntimeProfileCatalog(
+        project_root=project_root,
+        records=(first_record,),
+    )
+    partition_key = factory._runtime_profile_catalog_partition_key(project_root)
+    checkpoint = MonotonicCheckpointRecord.issue(
+        authority_id=factory._CATALOG_AUTHORITY_ID,
+        sequence=5,
+        previous_record_sha256="d" * 64,
+        partition_key=partition_key,
+        partition_sequence=2,
+        partition_record_sha256=second_record.record_sha256,
+        previous_partition_record_sha256=first_record.record_sha256,
+    )
+    authority = SimpleNamespace(
+        read_latest=lambda _authority_id: checkpoint,
+        read_latest_for_partition=lambda _authority_id, _partition_key: checkpoint,
+    )
+
+    factory._verify_runtime_profile_catalog_authority(current_catalog, authority)
+
+    with pytest.raises(
+        factory.VaspSubmissionBootstrapError,
+        match="vasp_submission_catalog_authority_mismatch",
+    ):
+        factory._verify_runtime_profile_catalog_authority(replayed_prefix, authority)
 
 
 def _selector_bindings(
@@ -2021,6 +2264,46 @@ def _settings(
         stop_conditions=["stop on retention, version, signature, or readback mismatch"],
         expires_at=_NOW + timedelta(days=2),
     )
+    catalog_authority_profile_id = "vasp-catalog-authority.task-0206.fixture"
+    catalog_authority_id = "authorization.task-0206.catalog-authority.fixture"
+    catalog_authority_profile = build_postgresql_metadata_store_profile(
+        profile_id=catalog_authority_profile_id,
+        database_uri="postgresql://catalog-authority.example.test:5432/chem_compute",
+        authorization_ref=catalog_authority_id,
+        target_environment="postgresql:task-0206-fixture",
+        schema_name="task_0206_fixture",
+        username_secret_ref=SecretRef(
+            secret_id="secret.task-0206.catalog-authority.user",
+            env_var="CHEM_COMPUTE_TASK_0206_CATALOG_DB_USER",
+            scope=SecretScope.PRODUCTION,
+        ),
+        password_secret_ref=SecretRef(
+            secret_id="secret.task-0206.catalog-authority.password",
+            env_var="CHEM_COMPUTE_TASK_0206_CATALOG_DB_PASSWORD",
+            scope=SecretScope.PRODUCTION,
+        ),
+        shared_infrastructure_allowed=True,
+        ssl_mode="verify-full",
+        max_storage_mb=16,
+    )
+    catalog_authority_ticket = AuthorizationTicketModel(
+        authorization_ticket_id=catalog_authority_id,
+        approval_decision_ref="approval.task-0206.catalog-authority.fixture",
+        side_effect_level=SideEffectLevel.P4,
+        allowed_actions=[
+            "storage.monotonic_checkpoint.read",
+            "storage.monotonic_checkpoint.append",
+        ],
+        runner_profile_refs=[catalog_authority_profile_id],
+        allowed_commands=[
+            f"monotonic.read:{catalog_authority_profile_id}",
+            f"monotonic.append:{catalog_authority_profile_id}",
+        ],
+        resource_limits={"max_storage_mb": 16},
+        target_environment=catalog_authority_profile.target_environment,
+        stop_conditions=["stop on catalog checkpoint conflict or authority failure"],
+        expires_at=_NOW + timedelta(days=2),
+    )
     transport_profile = SshSlurmTransportProfile(
         profile_id="runner.vasp.task-0206.fixture",
         ssh_target="fixture-cluster",
@@ -2092,6 +2375,8 @@ def _settings(
             max_object_bytes=20_000_000,
         ),
         object_store_authorization_ticket=object_ticket,
+        catalog_authority_profile=catalog_authority_profile,
+        catalog_authority_ticket=catalog_authority_ticket,
         retention_days=365,
         attestation_validity_seconds=300,
         operator="Codex test",

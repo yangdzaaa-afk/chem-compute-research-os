@@ -82,6 +82,9 @@ def submission_case(request, monkeypatch, tmp_path):
         object_store_authorization_ticket=settings.object_store_authorization_ticket.model_copy(
             update={"expires_at": now + timedelta(days=2)}
         ),
+        catalog_authority_ticket=settings.catalog_authority_ticket.model_copy(
+            update={"expires_at": now + timedelta(days=2)}
+        ),
         structure_review_runtime_config_sha256=sha256(
             settings.structure_review_runtime_config_path.read_bytes()
         ).hexdigest(),
@@ -135,7 +138,13 @@ def outputs_case(raw_outputs_case, monkeypatch):
     monkeypatch.setattr(factory, "WindowsDpapiProtector", runtime_cases._Protector)
     monkeypatch.setattr(factory, "load_signed_runtime_config", _CONFIG_LOADER)
     monkeypatch.setattr(factory, "_resolve_project_submission_authority", _AUTHORITY_RESOLVER)
-    monkeypatch.setattr(factory, "_select_project_submission_runtime", _PROFILE_SELECTOR)
+    def select_profile_for_fixture(**kwargs):
+        kwargs.setdefault("catalog_authority", None)
+        kwargs.setdefault("verify_catalog_authority", False)
+        print("DEBUG_SELECT", kwargs["authority"].project_root, (kwargs["authority"].project_root / factory.RUNTIME_PROFILE_CATALOG_FILENAME).exists())
+        return _PROFILE_SELECTOR(**kwargs)
+
+    monkeypatch.setattr(factory, "_select_project_submission_runtime", select_profile_for_fixture)
     monkeypatch.setattr(factory, "_load_structure_review_runtime_for_read", _READ_RUNTIME_LOADER)
     monkeypatch.setattr(factory, "_validate_materialized_runtime", _HISTORICAL_VALIDATOR)
     # Preparation uses the existing fake transport and installed-runtime boundary;
@@ -149,7 +158,7 @@ def outputs_case(raw_outputs_case, monkeypatch):
         resolved.expected_local_manifest, namespace=resolved.remote_namespace
     )
     profile = factory.VaspSubmissionRuntimeProfile.issue(
-        project_root=case.project,
+        project_root=case.project_authority.project_root,
         request_id=case.request.request_id,
         request_locator=case.request.submission_locator,
         submission_ref=case.request.submission_ref,
@@ -178,10 +187,17 @@ def outputs_case(raw_outputs_case, monkeypatch):
         valid_until=resolved.authorization.expires_at - timedelta(seconds=1),
     )
     factory.write_signed_runtime_profile_index(
-        case.project / factory.RUNTIME_PROFILE_INDEX_FILENAME,
+        case.project_authority.project_root / factory.RUNTIME_PROFILE_INDEX_FILENAME,
         factory.issue_signed_runtime_profile_index(
-            project_root=case.project, profiles=(profile,), identity=history.identity
+            project_root=case.project_authority.project_root,
+            profiles=(profile,),
+            identity=history.identity,
         ),
+    )
+    factory.append_signed_runtime_profile(
+        case.project_authority.project_root / factory.RUNTIME_PROFILE_CATALOG_FILENAME,
+        profile=profile,
+        identity=history.identity,
     )
     assert case.original.evidence_ref.startswith(
         "structure-review-evidence.vasp_submission_evidence."
