@@ -6,6 +6,30 @@
 
 安装后可以通过 MCP 项目入口完成日常操作；命令行的 `chem-compute project <action> --request /absolute/path/request.json` 调用同一独立运行环境。便携副本可用 `python -I /absolute/path/manager/launch_active.py --cli project tasks --request /absolute/path/request.json`。旧 `chem-compute run` 是开发用模拟运行器，帮助信息已明确标示。项目参数、写入许可和预算检查在两种入口中相同。
 
+## macOS 快速上手（本机已验证）
+
+用已有的科学环境运行安装器，不新建虚拟环境：
+
+```bash
+~/Python/environments/main-py312/bin/python tools/codex_install.py install --install-root ~/Chem_Compute/mcp
+```
+
+Codex 配置（`~/.codex/config.toml`）：
+
+```toml
+[mcp_servers.chem-compute]
+command = "/Users/yangz/Python/environments/main-py312/bin/python"
+args = ["-I", "/Users/yangz/Chem_Compute/mcp/launch.py", "--server", "compute"]
+startup_timeout_sec = 120
+tool_timeout_sec = 300
+
+[mcp_servers.chem-compute.env]
+CHEM_COMPUTE_EVIDENCE_ROOT = "/Users/yangz/Chem_Compute/evidence"
+CHEM_COMPUTE_EXECUTION_MODE = "assist"
+```
+
+源码位于 exFAT 外置盘时，`uv sync` 需加 `--link-mode=copy`；pypi.org 不通时使用 `--index-url https://pypi.tuna.tsinghua.edu.cn/simple`。修改源码后需重新安装到新的 `--install-root`（安装器不覆盖已有副本），再更新 Codex 配置路径。
+
 ## 目标形态
 
 本仓库被定义为一个 greenfield monorepo：
