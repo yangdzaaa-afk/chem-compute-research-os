@@ -13,6 +13,7 @@ from chem_mcp_shared import (
     REMOTE_PROFILE_ID,
     JsonDict,
     ToolSpec,
+    declared_ssh_hosts,
     normalize_remote_target,
     object_schema,
     optional_string,
@@ -366,7 +367,10 @@ def tools() -> list[ToolSpec]:
 
 def mlip_runtime_profile(arguments: JsonDict) -> JsonDict:
     profile = {
-        "status": "ok" if REMOTE_RUNTIME_ROOT and REMOTE_DEFAULT_TARGET else "needs_configuration",
+        "status": "ok"
+        if REMOTE_RUNTIME_ROOT
+        and (optional_string(arguments.get("target")) or REMOTE_DEFAULT_TARGET)
+        else "needs_configuration",
         "target": optional_string(arguments.get("target")) or REMOTE_DEFAULT_TARGET or None,
         "runtime_root": REMOTE_RUNTIME_ROOT,
         "defaults": MODEL_DEFAULTS,
@@ -380,6 +384,9 @@ def mlip_runtime_profile(arguments: JsonDict) -> JsonDict:
         return profile
     remote_command = "bash -lc " + quote_linux(
         f"MLIP_RUNTIME_ROOT={quote_linux(REMOTE_RUNTIME_ROOT)} "
+        # Run with a runtime env Python: the script's `env python3` shebang can resolve
+        # to an old system interpreter (e.g. 3.6) that lacks importlib.metadata.
+        f"{quote_linux(MODEL_PYTHONS['chgnet'])} "
         f"{quote_linux(REMOTE_RUNTIME_ROOT + '/scripts/mlip_probe.py')}"
         + (" --load-models" if arguments.get("load_models") else "")
     )
@@ -937,7 +944,9 @@ def _run_mlip_remote_command(
 def _validate_assist_remote_score_request(
     *, arguments: JsonDict, tool_id: str, side_effect_level: str
 ) -> JsonDict | None:
-    if tool_id == "mlip_score_structure" and side_effect_level == "P3_remote_read":
+    # Read-only remote operations (runtime probe, scoring) are daily inspection,
+    # not research-governed work; only the target scope is checked here.
+    if side_effect_level == "P3_remote_read":
         allowed_target_error = _validate_assist_remote_target(arguments)
         return allowed_target_error
     if tool_id == "mlip_relax_short" and side_effect_level == "P4_remote_file_write":
@@ -986,12 +995,20 @@ def _validate_assist_remote_score_request(
 
 def _validate_assist_remote_target(arguments: JsonDict) -> JsonDict | None:
     requested_target = optional_string(arguments.get("target"))
-    normalized_target = normalize_remote_target(requested_target)
-    allowed_targets = {
-        normalize_remote_target(None),
-        normalize_remote_target(REMOTE_DEFAULT_TARGET),
-        normalize_remote_target(REMOTE_PROFILE_ID),
-    }
+    try:
+        normalized_target = normalize_remote_target(requested_target)
+    except ValueError:
+        return {
+            "status": "BLOCK",
+            "failure_class": "remote_target_not_configured",
+            "blockers": ["explicit_remote_target_required"],
+        }
+    # Allowed: the configured default/profile target, or a Host declared in ~/.ssh/config.
+    allowed_targets = set(declared_ssh_hosts())
+    for candidate in (REMOTE_DEFAULT_TARGET, REMOTE_PROFILE_ID):
+        if optional_string(candidate):
+            with contextlib.suppress(ValueError):
+                allowed_targets.add(normalize_remote_target(candidate))
     if normalized_target not in allowed_targets:
         return {
             "status": "BLOCK",

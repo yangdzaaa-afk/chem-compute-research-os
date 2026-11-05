@@ -199,6 +199,22 @@ def optional_string(value: Any) -> str | None:
     return text or None
 
 
+def declared_ssh_hosts() -> set[str]:
+    """Concrete (non-wildcard) Host aliases from the user's SSH config."""
+
+    config = Path.home() / ".ssh" / "config"
+    hosts: set[str] = set()
+    try:
+        lines = config.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return hosts
+    for line in lines:
+        parts = line.strip().split()
+        if len(parts) >= 2 and parts[0].lower() == "host":
+            hosts.update(h for h in parts[1:] if not any(c in h for c in "*?!"))
+    return hosts
+
+
 def normalize_remote_target(target: str | None) -> str:
     text = optional_string(target)
     resolved = REMOTE_TARGET_ALIASES.get(text, text) if text else REMOTE_DEFAULT_TARGET
