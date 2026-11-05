@@ -19,14 +19,19 @@ Codex 配置（`~/.codex/config.toml`）：
 ```toml
 [mcp_servers.chem-compute]
 command = "/Users/yangz/Python/environments/main-py312/bin/python"
-args = ["-I", "/Users/yangz/Chem_Compute/mcp/launch.py", "--server", "compute"]
+args = ["-I", "/Users/yangz/Chem_Compute/mcp-c0c0c75/launch.py", "--server", "compute"]
 startup_timeout_sec = 120
 tool_timeout_sec = 300
 
 [mcp_servers.chem-compute.env]
 CHEM_COMPUTE_EVIDENCE_ROOT = "/Users/yangz/Chem_Compute/evidence"
 CHEM_COMPUTE_EXECUTION_MODE = "assist"
+CHEM_COMPUTE_TOOL_PROFILE = "daily"
 ```
+
+`CHEM_COMPUTE_TOOL_PROFILE = "daily"` 只向 Codex 暴露 11 个日常工具（准备、提交、查进度、回收、分析、取消等），其余工具仍可通过 `chem_compute_call_tool` 调用；不设置或设为 `full` 时暴露全部 49 个。
+
+远端调用时传入项目的 `remote_root`（例如 `/home/<user>/yzw/<project>`）即可，不再必须设置全局 `CHEM_REMOTE_PROJECT_ROOT`。Gaussian、VASP、GROMACS 的准备、提交、查进度、回收、分析和取消已在 yzw-cluster 空闲节点上实测通过。
 
 源码位于 exFAT 外置盘时，`uv sync` 需加 `--link-mode=copy`；pypi.org 不通时使用 `--index-url https://pypi.tuna.tsinghua.edu.cn/simple`。修改源码后需重新安装到新的 `--install-root`（安装器不覆盖已有副本），再更新 Codex 配置路径。
 
