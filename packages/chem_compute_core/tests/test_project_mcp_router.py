@@ -1902,9 +1902,9 @@ def test_compute_router_reads_real_sqlite_authority_after_resolver_rebuild(
         rejected_parse = advance_lifecycle("parse")
         assert rejected_parse["status"] == "error"
         assert rejected_parse["handler_executed"] is True
-        assert rejected_parse["error"]["code"] == "execution_lifecycle_persist_failed", (
-            rejected_parse
-        )
+        assert (
+            rejected_parse["error"]["code"] == "execution_lifecycle_persist_failed"
+        ), rejected_parse
         assert resolver.task_authority.read_execution_attempt("attempt.router.sqlite").stage == (
             ExecutionLifecycleStage.COLLECTED
         )
@@ -4768,7 +4768,7 @@ def test_compute_router_project_gaussian_assist_analyze_reads_declared_log_per_f
     def fail_ticket(*args, **kwargs):
         pytest.fail("assist Gaussian analysis must not issue an authorization ticket")
 
-    def fake_resolve(target, path, *, timeout_seconds=120, scan_descendants=True):
+    def fake_resolve(target, path, *, timeout_seconds=120, scan_descendants=True, remote_root=None):
         resolved_paths.append(path)
         return {"status": "completed", "path": path}
 
@@ -4937,7 +4937,7 @@ def test_compute_router_project_gaussian_assist_blocks_resolved_remote_escape(
     project_root.mkdir()
     remote_workdir = "/home/gengzi/yzw/gaussian/assist-read"
 
-    def fake_resolve(target, path, *, timeout_seconds=120, scan_descendants=True):
+    def fake_resolve(target, path, *, timeout_seconds=120, scan_descendants=True, remote_root=None):
         if path == remote_workdir:
             return {"status": "completed", "path": remote_workdir}
         return {
@@ -5568,7 +5568,7 @@ def test_compute_router_project_vasp_assist_analyze_reads_declared_outputs_per_f
     def fail_ticket(*args, **kwargs):
         pytest.fail("assist VASP analysis must not issue an authorization ticket")
 
-    def fake_resolve(target, path, *, timeout_seconds=120, scan_descendants=True):
+    def fake_resolve(target, path, *, timeout_seconds=120, scan_descendants=True, remote_root=None):
         resolved_paths.append(path)
         return {"status": "completed", "path": path}
 
@@ -5770,7 +5770,7 @@ def test_compute_router_project_vasp_assist_blocks_resolved_remote_escape(
     project_root.mkdir()
     remote_workdir = "/home/gengzi/yzw/vasp/assist-read"
 
-    def fake_resolve(target, path, *, timeout_seconds=120, scan_descendants=True):
+    def fake_resolve(target, path, *, timeout_seconds=120, scan_descendants=True, remote_root=None):
         if path == remote_workdir:
             return {"status": "completed", "path": remote_workdir}
         return {

@@ -109,6 +109,9 @@ def stage_new_remote_files(arguments, executor, files, *, engine, action):
     command = "\n".join(
         [
             "set -euo pipefail",
+            # A new project's root may not exist yet; create only the declared
+            # root. The task workdir below stays a fresh, non-overwriting mkdir.
+            f"mkdir -p -- {quote_linux(root)}",
             f"root=$(readlink -f -- {quote_linux(root)})",
             f"path=$(readlink -m -- {quote_linux(workdir)})",
             'case "$path" in "$root"/*) ;; *) exit 64;; esac',

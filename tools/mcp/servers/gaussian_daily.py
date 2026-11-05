@@ -205,6 +205,7 @@ def daily_gaussian_submit(arguments: JsonDict) -> JsonDict:
             target=target,
             destination=Path(temp),
             max_file_bytes=2_000_000,
+            remote_root=root or None,
         )
         result["input_readback"] = fetched
         path = Path(temp) / name

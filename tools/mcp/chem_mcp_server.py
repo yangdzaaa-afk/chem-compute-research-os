@@ -8228,6 +8228,7 @@ def _project_facade_collect_vasp_read_only_outputs(
         target,
         remote_workdir,
         timeout_seconds=timeout_seconds,
+        remote_root=optional_string(arguments.get("remote_root")),
         scan_descendants=False,
     )
     if resolved_workdir_result.get("status") != "completed" or not resolved_workdir_result.get(
@@ -8255,6 +8256,7 @@ def _project_facade_collect_vasp_read_only_outputs(
             target,
             remote_path,
             timeout_seconds=timeout_seconds,
+            remote_root=optional_string(arguments.get("remote_root")),
         )
         if resolved_result.get("status") != "completed" or not resolved_result.get("path"):
             blockers.append(f"remote_artifact_resolution_failed:{name}")
@@ -8278,6 +8280,7 @@ def _project_facade_collect_vasp_read_only_outputs(
         transfer = remote_transfer_get(
             {
                 "target": target,
+                "remote_root": optional_string(arguments.get("remote_root")),
                 "remote_path": resolved_remote_path,
                 "local_path": str(local_path),
                 "allowed_local_root": str(local_dir),
@@ -8301,6 +8304,7 @@ def _project_facade_collect_vasp_read_only_outputs(
         checksum = remote_checksum(
             {
                 "location": "remote",
+                "remote_root": optional_string(arguments.get("remote_root")),
                 "target": target,
                 "path": resolved_remote_path,
                 "algorithm": "sha256",
@@ -8692,6 +8696,10 @@ def _project_facade_gaussian_analyze(
 
     remote_workdir = optional_string(arguments.get("remote_workdir"))
     log_name = optional_string(arguments.get("gaussian_log_name"))
+    input_name = optional_string(arguments.get("input_file"))
+    if not log_name and input_name:
+        # Gaussian writes <input stem>.log next to the input; same rule as submit.
+        log_name = PurePosixPath(input_name).stem + ".log"
     blockers = ["remote_workdir_required"] if not remote_workdir else []
     if not log_name:
         blockers.append("gaussian_log_name_required")
@@ -9064,6 +9072,7 @@ def _project_facade_collect_gaussian_read_only_log(
         target,
         remote_workdir,
         timeout_seconds=timeout_seconds,
+        remote_root=optional_string(arguments.get("remote_root")),
         scan_descendants=False,
     )
     if resolved_workdir_result.get("status") != "completed" or not resolved_workdir_result.get(
@@ -9086,6 +9095,7 @@ def _project_facade_collect_gaussian_read_only_log(
         target,
         remote_path,
         timeout_seconds=timeout_seconds,
+        remote_root=optional_string(arguments.get("remote_root")),
         scan_descendants=False,
     )
     blockers: list[str] = []
@@ -9107,6 +9117,7 @@ def _project_facade_collect_gaussian_read_only_log(
         transfer = remote_transfer_get(
             {
                 "target": target,
+                "remote_root": optional_string(arguments.get("remote_root")),
                 "remote_path": resolved_remote_path,
                 "local_path": str(local_path),
                 "allowed_local_root": str(local_dir),
@@ -9129,6 +9140,7 @@ def _project_facade_collect_gaussian_read_only_log(
             checksum = remote_checksum(
                 {
                     "location": "remote",
+                    "remote_root": optional_string(arguments.get("remote_root")),
                     "target": target,
                     "path": resolved_remote_path,
                     "algorithm": "sha256",
@@ -19913,11 +19925,15 @@ def resolve_remote_transfer_source(
     timeout_seconds: int = 120,
     scan_descendants: bool = True,
     max_file_bytes: int | None = None,
+    remote_root: str | None = None,
 ) -> JsonDict:
+    # Prefer the caller's project root; fall back to the global configuration.
+    effective_root = (remote_root or "").strip() or REMOTE_PROJECT_ROOT
     result = run_remote_process(
         target=target,
         remote_command=build_guarded_remote_transfer_source_command(
             path,
+            remote_root=effective_root,
             scan_descendants=scan_descendants,
             max_file_bytes=max_file_bytes,
         ),
@@ -19941,7 +19957,9 @@ def remote_transfer_get(arguments: JsonDict) -> JsonDict:
     target = normalize_remote_target(optional_string(arguments.get("target")))
     requested_remote_path = str(arguments["remote_path"])
     timeout_seconds = int(arguments.get("timeout_seconds") or 600)
-    blocker = remote_read_path_blocker(requested_remote_path)
+    # Prefer the caller's project root; fall back to the global configuration.
+    transfer_root = optional_string(arguments.get("remote_root")) or REMOTE_PROJECT_ROOT
+    blocker = remote_read_path_blocker(requested_remote_path, remote_root=transfer_root)
     if not blocker and is_remote_sensitive_content_name(requested_remote_path):
         blocker = "remote_sensitive_content_forbidden"
     if blocker:
@@ -20006,6 +20024,7 @@ def remote_transfer_get(arguments: JsonDict) -> JsonDict:
         target,
         requested_remote_path,
         timeout_seconds=timeout_seconds,
+        remote_root=transfer_root,
         **({"max_file_bytes": arguments["max_bytes"]} if "max_bytes" in arguments else {}),
     )
     if resolve_result.get("status") != "completed" or not resolve_result.get("path"):
@@ -20018,7 +20037,7 @@ def remote_transfer_get(arguments: JsonDict) -> JsonDict:
             "can_promote_to_success": False,
         }
     remote_path = str(resolve_result["path"])
-    blocker = remote_read_path_blocker(remote_path)
+    blocker = remote_read_path_blocker(remote_path, remote_root=transfer_root)
     if not blocker and is_remote_sensitive_content_name(remote_path):
         blocker = "remote_sensitive_content_forbidden"
     if blocker:
@@ -20522,7 +20541,8 @@ def remote_checksum(arguments: JsonDict) -> JsonDict:
     if location == "local":
         return local_checksum(path=Path(requested_path), algorithm=algorithm)
     if location == "remote":
-        blocker = remote_read_path_blocker(requested_path)
+        checksum_root = optional_string(arguments.get("remote_root")) or REMOTE_PROJECT_ROOT
+        blocker = remote_read_path_blocker(requested_path, remote_root=checksum_root)
         if not blocker and is_remote_sensitive_content_name(requested_path):
             blocker = "remote_sensitive_content_forbidden"
         if blocker:
@@ -20537,6 +20557,7 @@ def remote_checksum(arguments: JsonDict) -> JsonDict:
             target,
             requested_path,
             timeout_seconds=timeout_seconds,
+            remote_root=checksum_root,
         )
         if resolve_result.get("status") != "completed" or not resolve_result.get("path"):
             return remote_policy_block(
@@ -20546,7 +20567,7 @@ def remote_checksum(arguments: JsonDict) -> JsonDict:
                 resolve_result=resolve_result,
             )
         path = str(resolve_result["path"])
-        blocker = remote_read_path_blocker(path)
+        blocker = remote_read_path_blocker(path, remote_root=checksum_root)
         if not blocker and is_remote_sensitive_content_name(path):
             blocker = "remote_sensitive_content_forbidden"
         if blocker:

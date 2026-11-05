@@ -11,6 +11,14 @@ import sys
 from pathlib import Path
 from typing import Any
 
+# This worker runs as a subprocess under the chemistry Python, which need not
+# have the project packages installed. Resolve them from this file's location
+# (same layout in the source tree and in the portable install).
+_ROOT = Path(__file__).resolve().parents[3]
+for _src in sorted((_ROOT / "packages").glob("*/src")):
+    if str(_src) not in sys.path:
+        sys.path.append(str(_src))
+
 
 class PreparationError(ValueError):
     pass

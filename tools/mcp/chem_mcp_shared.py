@@ -679,8 +679,12 @@ def fetch_remote_file_snapshot(
     tool_id: str = "remote-file-snapshot",
     decode_total_limit_bytes: int = MAX_REMOTE_SNAPSHOT_DECODE_BYTES,
     decode_file_limit_bytes: int = MAX_REMOTE_SNAPSHOT_FILE_BYTES,
+    remote_root: str | None = None,
 ) -> JsonDict:
-    blocker = remote_read_path_blocker(source_workdir)
+    # Callers that already validated a project-scoped remote root pass it here;
+    # otherwise fall back to the global CHEM_REMOTE_PROJECT_ROOT.
+    effective_root = (remote_root or "").strip() or REMOTE_PROJECT_ROOT
+    blocker = remote_read_path_blocker(source_workdir, remote_root=effective_root)
     if blocker:
         return project_remote_snapshot_transport(
             {
@@ -725,7 +729,7 @@ def fetch_remote_file_snapshot(
         remote_command="bash -lc "
         + quote_linux(script)
         + " -- "
-        + quote_linux_args([REMOTE_PROJECT_ROOT, source_workdir]),
+        + quote_linux_args([effective_root, source_workdir]),
         timeout_seconds=timeout_seconds,
         tool_id=tool_id,
         side_effect_level="P3_remote_read",

@@ -729,7 +729,8 @@ def validate_project_lease_scope(
         **result,
         "mode": "project_lease",
         "action": operation,
-        "lease_path": lease_path,
+        # A lease_id-only call resolves the path inside the check; keep it.
+        "lease_path": lease_path or result.get("lease_path"),
     }
 
 
