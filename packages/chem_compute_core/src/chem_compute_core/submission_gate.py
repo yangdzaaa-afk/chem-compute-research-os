@@ -12,7 +12,7 @@ from datetime import datetime
 from enum import StrEnum
 from hashlib import sha256
 from pathlib import PurePosixPath, PureWindowsPath
-from typing import Self
+from typing import Any, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -136,7 +136,7 @@ class SubmissionInputManifest(_FrozenModel):
         script_sha256: str,
         restart_sha256: str | None = None,
     ) -> SubmissionInputManifest:
-        values = {
+        values: dict[str, Any] = {
             "namespace": namespace,
             "files": tuple(
                 SubmissionHashBinding.model_validate(item.model_dump(mode="python"))
@@ -206,7 +206,7 @@ class TrustedSubmissionReadback(_FrozenModel):
     production_isolation_verified: bool
 
     @classmethod
-    def issue(cls, **values: object) -> TrustedSubmissionReadback:
+    def issue(cls, **values: Any) -> TrustedSubmissionReadback:
         manifest = values.get("manifest")
         if not isinstance(manifest, SubmissionInputManifest):
             raise TypeError("trusted submission readback requires a typed manifest")

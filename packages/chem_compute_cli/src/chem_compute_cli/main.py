@@ -275,7 +275,7 @@ def plugin_list(
     if json_output:
         typer.echo(json.dumps(payload, indent=2, sort_keys=True))
         return
-    for item in payload["plugins"]:
+    for item in cast(list[object], payload["plugins"]):
         typer.echo(cast(dict[str, object], item)["plugin_id"])
 
 
@@ -297,7 +297,8 @@ def plugin_inspect(
             json.dumps(payload, indent=2, sort_keys=True)
             if json_output
             else "\n".join(
-                cast(dict[str, object], item)["plugin_id"] for item in payload["plugins"]
+                cast(str, cast(dict[str, object], item)["plugin_id"])
+                for item in cast(list[object], payload["plugins"])
             )
         )
         return
@@ -321,7 +322,7 @@ def plugin_inspect(
     if json_output:
         typer.echo(json.dumps(result, indent=2, sort_keys=True))
         return
-    for key, value in result["plugin"].items():
+    for key, value in plugin.items():
         typer.echo(f"{key}: {value}")
 
 
@@ -392,7 +393,7 @@ def decision_review(
     else:
         package_payload = _load_json_object_text_option(package_text or "", "--package")
     try:
-        package = ResearchDecisionPackageModel(**dict(package_payload))
+        package = ResearchDecisionPackageModel.model_validate(dict(package_payload))
     except (TypeError, ValueError, ValidationError) as exc:
         raise typer.BadParameter(f"research decision package is invalid: {exc}") from exc
 
@@ -1100,7 +1101,7 @@ def _authorization_from_cli(
     if authorization_file is not None:
         payload = _load_json_object_option(authorization_file, "--authorization-file")
         try:
-            ticket = AuthorizationTicketModel(**dict(payload))
+            ticket = AuthorizationTicketModel.model_validate(dict(payload))
         except ValidationError as exc:
             raise typer.BadParameter(
                 f"authorization file must contain AuthorizationTicketModel: {exc}"
@@ -1320,7 +1321,7 @@ def _failure_payload(failure: object | None) -> dict[str, object] | None:
     if failure is None:
         return None
     if hasattr(failure, "model_dump"):
-        return failure.model_dump(mode="json")
+        return cast(dict[str, object], failure.model_dump(mode="json"))
     return {"kind": "unknown", "message": str(failure), "retryable": False}
 
 

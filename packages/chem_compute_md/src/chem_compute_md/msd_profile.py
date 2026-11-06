@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from typing import ClassVar
+from typing import Any, ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -40,7 +40,7 @@ class GromacsMsdParameters(BaseModel):
             raise ValueError("msd_fit_window_must_increase_within_max_lag")
         return self
 
-    def observation(self) -> dict:
+    def observation(self) -> dict[str, Any]:
         return {
             **self.model_dump(),
             "profile_id": self.profile_id,

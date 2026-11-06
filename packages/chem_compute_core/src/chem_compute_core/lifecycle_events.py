@@ -384,7 +384,10 @@ def audit_lifecycle_state_event_contracts() -> tuple[LifecycleStateEventAuditFin
 def _blob_plane(request: StoragePlacementRequest) -> StoragePlane | None:
     if request.object_kind in {LifecycleObjectKind.ARTIFACT, LifecycleObjectKind.REPORT}:
         return StoragePlane.S3
-    if any(role in {"raw_input", "raw_output", "log", "trajectory", "checkpoint"} for role in request.payload_roles):
+    if any(
+        role in {"raw_input", "raw_output", "log", "trajectory", "checkpoint"}
+        for role in request.payload_roles
+    ):
         return StoragePlane.S3
     return None
 

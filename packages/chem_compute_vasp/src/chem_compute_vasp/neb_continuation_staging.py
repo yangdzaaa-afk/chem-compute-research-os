@@ -115,12 +115,12 @@ class VaspNebContinuationStagingService:
                 sha256=sha256(_lineage_manifest_bytes(lineage_manifest)).hexdigest(),
             )
         )
-        bindings = tuple(sorted(bindings, key=lambda binding: binding.label))
-        by_label = {binding.label: binding.sha256 for binding in bindings}
+        sorted_bindings = tuple(sorted(bindings, key=lambda binding: binding.label))
+        by_label = {binding.label: binding.sha256 for binding in sorted_bindings}
         script_sha256 = by_label["submit.sh"]
         manifest = SubmissionInputManifest.issue(
             namespace=f"vasp-neb-continuation/{checked.task_id}",
-            files=bindings,
+            files=sorted_bindings,
             structure_sha256=by_label["NEB_IMAGES.manifest.json"],
             script_sha256=script_sha256,
             # Internal CONTCAR lineage becomes NN/POSCAR input, not one root restart file.

@@ -84,6 +84,7 @@ def _evidence_covers_node(evidence_refs: tuple[str, ...], node: CampaignDagNodeS
 def _checked_dispatch_response(
     result: object, task: QueueTaskRecord
 ) -> RunnerDispatchReceipt | RunnerDispatchFailure:
+    response_type: type[RunnerDispatchReceipt] | type[RunnerDispatchFailure]
     if isinstance(result, RunnerDispatchReceipt):
         response_type = RunnerDispatchReceipt
     elif isinstance(result, RunnerDispatchFailure):

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import Any
 
 import numpy as np
 
@@ -13,9 +14,11 @@ _CELL_ATOL_ANGSTROM = 1e-8
 _POSITION_ATOL_ANGSTROM = 1e-7
 
 
-def _geometry_arrays(species, cell, fractional, *, label: str):
-    cell = np.asarray(cell, dtype=float)
-    fractional = np.asarray(fractional, dtype=float)
+def _geometry_arrays(
+    species: Sequence[str], cell_input: Any, fractional_input: Any, *, label: str
+) -> tuple[Any, Any]:
+    cell = np.asarray(cell_input, dtype=float)
+    fractional = np.asarray(fractional_input, dtype=float)
     if cell.shape != (3, 3) or fractional.shape != (len(species), 3):
         raise ValueError(f"{label}: invalid cell or atom-coordinate shape")
     if not np.isfinite(cell).all() or not np.isfinite(fractional).all():
@@ -43,9 +46,9 @@ def _validate_generated_geometry(
     snapshot: LocalStructureSnapshot,
     *,
     reference_species: Sequence[str],
-    reference_cell,
-    reference_fractional,
-    expected_displacements_angstrom,
+    reference_cell: Any,
+    reference_fractional: Any,
+    expected_displacements_angstrom: Any,
     expected_pbc: tuple[bool, bool, bool],
     label: str,
 ) -> None:

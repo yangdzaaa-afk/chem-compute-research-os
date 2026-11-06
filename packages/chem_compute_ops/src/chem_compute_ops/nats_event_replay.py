@@ -46,9 +46,7 @@ from chem_compute_ops.recovery_reconstruction import (
 )
 
 _REPLAY_READ_ACTION = "event_bus.replay_read"
-_SIDE_EFFECT_LEVEL_ORDER = {
-    level: index for index, level in enumerate(SideEffectLevel)
-}
+_SIDE_EFFECT_LEVEL_ORDER = {level: index for index, level in enumerate(SideEffectLevel)}
 _EMPTY_EVENT_SET_SHA256 = sha256(b"[]").hexdigest()
 
 DurableLifecycleReplayStatus = Literal[
@@ -73,9 +71,7 @@ class DurableLifecycleReplayRequest(BaseModel):
     authoritative_state_refs: list[str] = Field(min_length=1)
     artifact_receipt_refs: list[str] = Field(default_factory=list)
     expected_states: dict[str, LifecycleEventState] = Field(default_factory=dict)
-    recovery_retry_policies: dict[str, RecoveryRetryPolicyModel] = Field(
-        default_factory=dict
-    )
+    recovery_retry_policies: dict[str, RecoveryRetryPolicyModel] = Field(default_factory=dict)
     streams: tuple[LifecycleEventStream, ...] = Field(
         default_factory=lambda: tuple(LifecycleEventStream),
         min_length=1,
@@ -161,9 +157,7 @@ class DurableLifecycleReplayReceipt(BaseModel):
             if self.reduction is None:
                 raise ValueError("recovery reconstruction requires replay reduction")
             if self.recovery_reconstruction.replay_reduction != self.reduction:
-                raise ValueError(
-                    "recovery reconstruction must preserve the replay reduction"
-                )
+                raise ValueError("recovery reconstruction must preserve the replay reduction")
         return self
 
 
@@ -185,9 +179,7 @@ def evaluate_durable_lifecycle_replay_authorization(
     if request.topic_registry != adapter_topic_registry:
         blockers.append("adapter_topic_registry_mismatch")
 
-    registered_streams = {
-        policy.stream for policy in adapter_topic_registry.streams
-    }
+    registered_streams = {policy.stream for policy in adapter_topic_registry.streams}
     if any(stream not in registered_streams for stream in request.streams):
         blockers.append("unregistered_replay_stream")
     if request.authorization_ticket is not None and (
@@ -268,9 +260,7 @@ async def read_and_reduce_durable_lifecycle_events(
     stream_infos: tuple[tuple[LifecycleEventStream, str, Any], ...],
     stream_config_blockers: tuple[str, ...],
 ) -> DurableLifecycleReplayReceipt:
-    policy_by_stream = {
-        policy.stream: policy for policy in request.topic_registry.streams
-    }
+    policy_by_stream = {policy.stream: policy for policy in request.topic_registry.streams}
     total_read_attempts = 0
     total_stored_bytes = 0
     for _stream, _stream_name, info in stream_infos:
@@ -494,8 +484,7 @@ async def read_and_reduce_durable_lifecycle_events(
     )
     if sequence_warnings:
         recovery_reconstruction = DurableRecoveryReconstructionModel.model_validate(
-            recovery_reconstruction.model_dump()
-            | {"replay_reduction": reduction}
+            recovery_reconstruction.model_dump() | {"replay_reduction": reduction}
         )
     has_gaps = any(audit.missing_broker_sequences for audit in stream_audits)
     return DurableLifecycleReplayReceipt(
@@ -586,9 +575,7 @@ def _validated_durable_message(
             and expected_last_sequence != expected_last_subject_sequence
         )
     ):
-        reasons.append(
-            f"header_mismatch:{Header.EXPECTED_LAST_SUBJECT_SEQUENCE.value}"
-        )
+        reasons.append(f"header_mismatch:{Header.EXPECTED_LAST_SUBJECT_SEQUENCE.value}")
 
     authorization_ref = headers.get("Chem-Compute-Authorization-Receipt")
     if not _is_authorization_receipt_ref(authorization_ref):
@@ -634,9 +621,7 @@ def _authorization_receipt_blockers(
 ) -> tuple[str, ...]:
     try:
         resolved = resolver(receipt_id)
-        receipt = AuthorizationEvidenceReceiptModel.model_validate_json(
-            resolved.model_dump_json()
-        )
+        receipt = AuthorizationEvidenceReceiptModel.model_validate_json(resolved.model_dump_json())
     except (AttributeError, KeyError, TypeError, ValidationError, ValueError):
         return ("authorization_receipt_unresolved",)
 
@@ -648,17 +633,11 @@ def _authorization_receipt_blockers(
     }
     if headers.get("Chem-Compute-Sequence-History-Rebased") == "true":
         sequence_anchor_ref = headers.get("Chem-Compute-Sequence-Anchor-Ref")
-        sequence_anchor_sha256 = headers.get(
-            "Chem-Compute-Sequence-Anchor-SHA256"
-        )
+        sequence_anchor_sha256 = headers.get("Chem-Compute-Sequence-Anchor-SHA256")
         if sequence_anchor_ref not in {None, "none"}:
-            expected_refs.add(
-                f"authoritative_sequence_ref:{sequence_anchor_ref}"
-            )
+            expected_refs.add(f"authoritative_sequence_ref:{sequence_anchor_ref}")
         if sequence_anchor_sha256 not in {None, "none"}:
-            expected_refs.add(
-                f"sequence_anchor_sha256:{sequence_anchor_sha256}"
-            )
+            expected_refs.add(f"sequence_anchor_sha256:{sequence_anchor_sha256}")
 
     if (
         receipt.receipt_id != receipt_id

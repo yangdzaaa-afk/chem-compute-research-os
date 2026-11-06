@@ -77,7 +77,7 @@ def snapshot_to_vasp_structure_inputs(
         coordinate_system="direct",
         unit="fractional",
         atom_labels=list(snapshot.species),
-        coordinates=[tuple(row) for row in snapshot.fractional_coordinates],
+        coordinates=list(snapshot.fractional_coordinates),
         source_ref=canonical.ref(),
         metadata={
             "source_structure_sha256": snapshot.content_sha256,
@@ -94,7 +94,8 @@ def snapshot_to_vasp_structure_inputs(
 
 def snapshot_to_pymatgen(snapshot: LocalStructureSnapshot) -> Any:
     require_dependency("pymatgen", "pymatgen")
-    from pymatgen.core import Lattice, Structure
+    from pymatgen.core.lattice import Lattice
+    from pymatgen.core.structure import Structure
 
     return Structure(
         Lattice(snapshot.lattice_angstrom),
@@ -137,7 +138,7 @@ def snapshot_from_ase(
         species=[str(symbol) for symbol in atoms.get_chemical_symbols()],
         lattice_angstrom=atoms.cell.array.tolist(),
         fractional_coordinates=atoms.get_scaled_positions(wrap=False).tolist(),
-        pbc=tuple(bool(value) for value in atoms.pbc),
+        pbc=(bool(atoms.pbc[0]), bool(atoms.pbc[1]), bool(atoms.pbc[2])),
         constraints=constraints,
     )
 

@@ -111,7 +111,11 @@ class AdapterSnapshot(BaseModel):
             ):
                 raise ValueError("runner adapter task or profile mismatch")
             if entry.result is not None:
-                run_id = entry.result.run_handle.run_id
+                handle = entry.result.run_handle
+                if handle is None:
+                    # Unreachable: AdapterRunEntry already validated the submit result.
+                    raise ValueError("runner adapter result missing run handle")
+                run_id = handle.run_id
                 if run_id in runs:
                     raise ValueError("runner adapter duplicate run identity")
                 runs.add(run_id)

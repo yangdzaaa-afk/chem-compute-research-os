@@ -192,7 +192,9 @@ class AuthorizationReceiptJournal:
     ) -> AuthorizationEvidenceReceiptModel:
         if isinstance(receipt_ref, DomainRef):
             if receipt_ref.ref_type != "authorization_receipt":
-                raise ValueError("authorization receipt lookup requires authorization_receipt ref_type")
+                raise ValueError(
+                    "authorization receipt lookup requires authorization_receipt ref_type"
+                )
             receipt_id = receipt_ref.ref_id
         else:
             receipt_id = receipt_ref
@@ -202,10 +204,7 @@ class AuthorizationReceiptJournal:
             raise KeyError(f"unknown authorization receipt: {receipt_id}") from exc
 
     def refs(self) -> list[DomainRef]:
-        return [
-            self._receipts[receipt_id].ref()
-            for receipt_id in sorted(self._receipts)
-        ]
+        return [self._receipts[receipt_id].ref() for receipt_id in sorted(self._receipts)]
 
 
 _SIDE_EFFECT_LEVEL_ORDER = {
@@ -278,7 +277,9 @@ def validate_authorization_ticket_for_side_effect(
         recommendations.append("Request only actions listed in the authorization ticket.")
     if target_environment and target_environment != ticket.target_environment:
         blockers.append("target_environment_not_authorized")
-        recommendations.append("Use the ticket target environment or request a narrowed replacement ticket.")
+        recommendations.append(
+            "Use the ticket target environment or request a narrowed replacement ticket."
+        )
     if runner_profile_ref and runner_profile_ref not in ticket.runner_profile_refs:
         blockers.append("runner_profile_not_authorized")
         recommendations.append("Use an allowed runner profile or request a ticket for this runner.")
@@ -309,7 +310,9 @@ def validate_authorization_ticket_for_side_effect(
             continue
         if requested_number > limit_number:
             blockers.append(f"resource_budget_exceeded:{resource_name}")
-            recommendations.append(f"Reduce requested {resource_name} or request a larger ticket budget.")
+            recommendations.append(
+                f"Reduce requested {resource_name} or request a larger ticket budget."
+            )
 
     return GateResult(
         gate_id="core.authorization.ticket_side_effect",
@@ -446,7 +449,7 @@ def _build_authorization_evidence_receipt_from_gate(
     created_at: datetime,
 ) -> AuthorizationEvidenceReceiptModel:
     authorization_status = "approved" if gate.status == GateStatus.PASS else "refused"
-    payload = {
+    payload: dict[str, Any] = {
         "schema_version": AUTHORIZATION_RECEIPT_SCHEMA_VERSION,
         "receipt_kind": _authorization_receipt_kind(action=action, gate=gate),
         "authorization_ticket_ref": authorization_ticket_ref,
@@ -494,7 +497,10 @@ def _authorization_receipt_kind(
         return AuthorizationReceiptKind.MANUAL_TAKEOVER
     if gate.status == GateStatus.PASS:
         return AuthorizationReceiptKind.APPROVAL
-    if "authorization_ticket_expired" in blocker_set or "compute_authorization_expired" in blocker_set:
+    if (
+        "authorization_ticket_expired" in blocker_set
+        or "compute_authorization_expired" in blocker_set
+    ):
         return AuthorizationReceiptKind.EXPIRED
     if any(blocker.startswith("resource_budget_exceeded:") for blocker in blocker_set):
         return AuthorizationReceiptKind.OVER_BUDGET

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
+from typing import overload
 
 from chem_compute_core.authorization import (
     AuthorizationTicketModel,
@@ -41,13 +42,15 @@ _RESOURCE_NAMES = {
 
 
 def _resource_number(value: object, name: str) -> int | float:
-    try:
-        valid = type(value) in (int, float) and value >= 0 and math.isfinite(value)
-    except OverflowError:
-        valid = False
-    if not valid:
-        raise ValueError(f"invalid_resource_budget:{name}")
-    return value
+    # Exact int/float only (bool and numeric subclasses are rejected).
+    if isinstance(value, (int, float)) and type(value) in (int, float):
+        try:
+            valid = value >= 0 and math.isfinite(value)
+        except OverflowError:
+            valid = False
+        if valid:
+            return value
+    raise ValueError(f"invalid_resource_budget:{name}")
 
 
 class LocalOperationAuthorization:
@@ -79,6 +82,12 @@ class LocalOperationAuthorization:
         self._skip = skip_authorization
         self._resolver = authorization_ticket_resolver
         self._environment = target_environment
+
+    @overload
+    def authorize(self, spec: RunnerDispatchRequest, *, action: str) -> RunnerDispatchRequest: ...
+
+    @overload
+    def authorize(self, spec: QueueTaskSpec, *, action: str) -> QueueTaskSpec: ...
 
     def authorize(
         self, spec: QueueTaskSpec | RunnerDispatchRequest, *, action: str
@@ -118,7 +127,7 @@ class LocalOperationAuthorization:
                     raise ValueError("authorization_ticket_resolution_failed") from exc
             if ticket is not None and not bound and ticket.authorization_ticket_id != ref.ref_id:
                 raise ValueError("authorization_ticket_identity_mismatch")
-            requested = {}
+            requested: dict[str, int | float] = {}
             for name, budget_name in _RESOURCE_NAMES.items():
                 if name not in checked.resource_hints:
                     continue

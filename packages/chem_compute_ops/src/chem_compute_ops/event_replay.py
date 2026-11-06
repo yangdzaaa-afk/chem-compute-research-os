@@ -196,8 +196,7 @@ def _lifecycle_markers(events: list[LifecycleEventEnvelopeModel]) -> list[str]:
     if states[-1] == LifecycleEventState.COMPLETED:
         markers.append(
             "completion_observed"
-            if LifecycleEventState.FAILED in states
-            or LifecycleEventState.CANCELLED in states
+            if LifecycleEventState.FAILED in states or LifecycleEventState.CANCELLED in states
             else "successful"
         )
     return markers

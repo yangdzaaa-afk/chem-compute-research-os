@@ -14,9 +14,10 @@ from collections.abc import Callable
 from datetime import datetime
 from hashlib import sha256
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Any, Final, Literal, Self, TypeVar
 
 from chem_compute_core.authorization import (
+    AuthorizationDecisionEvaluationModel,
     AuthorizationEvidenceReceiptModel,
     AuthorizationTicketModel,
     evaluate_authorization_ticket_for_side_effect,
@@ -29,14 +30,16 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from chem_compute_ops.ssh_slurm_artifact_archive import (
     SshSlurmArtifactArchiveCheckpoint,
+    SshSlurmArtifactArchiveRead,
     read_ssh_slurm_artifact_archive,
 )
 from chem_compute_ops.ssh_slurm_runner import SshSlurmRunner
 
 ARTIFACT_MATERIALIZATION_PROFILE = "ops.artifact_materialization.v1"
-_VERSION = "chem_compute_ops.artifact_local_materialization.v1"
+_VERSION: Final = "chem_compute_ops.artifact_local_materialization.v1"
 Digest = Annotated[str, Field(pattern="^[0-9a-f]{64}$")]
 IdentityInt = Annotated[int, Field(strict=True, ge=0)]
+_M = TypeVar("_M", bound=BaseModel)
 
 
 class _Model(BaseModel):
@@ -86,7 +89,7 @@ class ArtifactMaterializationRequest(_Model):
     purpose: str = Field(min_length=1)
 
     @model_validator(mode="after")
-    def validate_scope(self):
+    def validate_scope(self) -> Self:
         _directory(self.destination_directory)
         if not self.checkpoint.complete:
             raise ValueError("materialization requires a complete confirmed archive")
@@ -117,7 +120,7 @@ class ArtifactMaterializationReceipt(_Model):
     authorization_receipt: AuthorizationEvidenceReceiptModel
 
     @model_validator(mode="after")
-    def validate_identity(self):
+    def validate_identity(self) -> Self:
         expected = "artifact.materialization." + durable_state_payload_sha256(
             self.model_dump(mode="json", exclude={"receipt_id"})
         )
@@ -150,7 +153,7 @@ class ArtifactMaterializationPreparation(_Model):
     authorization_receipt: AuthorizationEvidenceReceiptModel
 
     @model_validator(mode="after")
-    def validate_identity(self):
+    def validate_identity(self) -> Self:
         expected = "artifact.materialization.preparation." + durable_state_payload_sha256(
             self.model_dump(mode="json", exclude={"preparation_id"})
         )
@@ -176,7 +179,7 @@ class ArtifactMaterializationReconciliation(_Model):
     receipt: ArtifactMaterializationReceipt
 
     @model_validator(mode="after")
-    def validate_identity(self):
+    def validate_identity(self) -> Self:
         expected = "artifact.materialization.reconciliation." + durable_state_payload_sha256(
             self.model_dump(mode="json", exclude={"reconciliation_id"})
         )
@@ -205,25 +208,36 @@ class ArtifactMaterializationReconciliation(_Model):
 
 
 class ArtifactMaterializationError(RuntimeError):
-    def __init__(self, stage, *, authorization_receipt, publication_may_have_occurred=False):
+    def __init__(
+        self,
+        stage: str,
+        *,
+        authorization_receipt: AuthorizationEvidenceReceiptModel,
+        publication_may_have_occurred: bool = False,
+    ) -> None:
         super().__init__(f"artifact materialization stopped at {stage}; inspect without overwrite")
         self.stage = stage
         self.authorization_receipt = _snapshot(authorization_receipt)
         self.publication_may_have_occurred = publication_may_have_occurred
 
 
-def _digest(model):
+def _digest(model: BaseModel) -> str:
     return durable_state_payload_sha256(model.model_dump(mode="json"))
 
 
-def _snapshot(model):
+def _snapshot(model: _M) -> _M:
     checked = type(model).model_validate_json(model.model_dump_json())
     if _digest(checked) != _digest(model):
         raise ValueError("materialization model JSON identity changed during validation")
     return checked
 
 
-def _admission(request, artifact, *, now: datetime | None = None):
+def _admission(
+    request: ArtifactMaterializationRequest,
+    artifact: ArtifactReceipt,
+    *,
+    now: datetime | None = None,
+) -> AuthorizationDecisionEvaluationModel:
     return evaluate_authorization_ticket_for_side_effect(
         request.authorization_ticket,
         action="artifact.materialize",
@@ -245,7 +259,12 @@ def _admission(request, artifact, *, now: datetime | None = None):
     )
 
 
-def _archive(request, runner, store, collection_request):
+def _archive(
+    request: ArtifactMaterializationRequest,
+    runner: SshSlurmRunner,
+    store: ArtifactStore,
+    collection_request: RunnerArtifactCollectionRequest,
+) -> SshSlurmArtifactArchiveRead:
     # Reject over-budget requests before the potentially large archive read.
     source = request.checkpoint.source
     names = source.collection_request.collection_package.expected_required_files
@@ -263,7 +282,12 @@ def _archive(request, runner, store, collection_request):
     return result
 
 
-def _verify_content(directory, filename, request, original):
+def _verify_content(
+    directory: PinnedOutputDirectory,
+    filename: str,
+    request: ArtifactMaterializationRequest,
+    original: ArtifactReceipt,
+) -> tuple[int, ...]:
     content, identity = directory.read_bytes(filename, max_bytes=request.max_bytes)
     if len(content) != original.byte_size or sha256(content).hexdigest() != original.sha256:
         raise ValueError("materialized content differs from original artifact")
@@ -312,7 +336,7 @@ def materialize_archived_artifact(
         try:
             directory.verify()
 
-            def prepared(staging_filename, staged_identity):
+            def prepared(staging_filename: str, staged_identity: tuple[int, ...]) -> None:
                 payload = {
                     **_materialization_payload(request, recovered, identity, admission.receipt),
                     "staging_filename": staging_filename,
@@ -332,7 +356,8 @@ def materialize_archived_artifact(
                 preparation = ArtifactMaterializationPreparation(
                     preparation_id="artifact.materialization.preparation." + digest, **payload
                 )
-                if on_prepared(_snapshot(preparation)) is not None:
+                # Only installed as on_staged when on_prepared is provided.
+                if on_prepared is not None and on_prepared(_snapshot(preparation)) is not None:
                     raise ValueError("materialization preparation callback must return None")
                 directory.verify()
                 if _admission(request, original).gate.status != GateStatus.PASS:
@@ -367,7 +392,12 @@ def materialize_archived_artifact(
     )
 
 
-def _materialization_payload(request, recovered, identity, authorization_receipt):
+def _materialization_payload(
+    request: ArtifactMaterializationRequest,
+    recovered: SshSlurmArtifactArchiveRead,
+    identity: tuple[int, ...],
+    authorization_receipt: AuthorizationEvidenceReceiptModel,
+) -> dict[str, Any]:
     return dict(
         request=request,
         archive_checkpoint_sha256=_digest(request.checkpoint),
@@ -379,7 +409,7 @@ def _materialization_payload(request, recovered, identity, authorization_receipt
     )
 
 
-def _materialization_receipt(payload):
+def _materialization_receipt(payload: dict[str, Any]) -> ArtifactMaterializationReceipt:
     unsigned = {"contract_version": _VERSION, **payload}
     # Normalize models and tuples to their exact JSON representation.
     digest = durable_state_payload_sha256(json.loads(json.dumps(unsigned, default=_json_value)))
@@ -388,7 +418,7 @@ def _materialization_receipt(payload):
     )
 
 
-def _json_value(value):
+def _json_value(value: BaseModel) -> Any:
     return value.model_dump(mode="json")
 
 
@@ -464,7 +494,7 @@ def reconcile_materialized_artifact(
     read_materialized_artifact(
         receipt, runner=runner, artifact_store=artifact_store, collection_request=collection_request
     )
-    payload = {"preparation": preparation, "receipt": receipt}
+    payload: dict[str, Any] = {"preparation": preparation, "receipt": receipt}
     digest = durable_state_payload_sha256(
         json.loads(
             json.dumps(
@@ -481,7 +511,12 @@ def reconcile_materialized_artifact(
     )
 
 
-def _prepared_archive(preparation, runner, artifact_store, collection_request):
+def _prepared_archive(
+    preparation: ArtifactMaterializationPreparation,
+    runner: SshSlurmRunner,
+    artifact_store: ArtifactStore,
+    collection_request: RunnerArtifactCollectionRequest,
+) -> dict[str, Any]:
     """Shared original archive and historical preparation admission validation."""
     request = preparation.request
     recovered = _archive(request, runner, artifact_store, collection_request)

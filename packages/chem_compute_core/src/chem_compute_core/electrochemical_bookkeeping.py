@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -34,7 +34,7 @@ class ElectrochemicalBaselineConditions(BaseModel):
 
     @field_validator("temperature_k", "potential_v", "ph", mode="before")
     @classmethod
-    def reject_boolean_conditions(cls, value):
+    def reject_boolean_conditions(cls, value: object) -> object:
         if isinstance(value, bool):
             raise ValueError("baseline conditions require finite numeric values")
         return value
@@ -125,8 +125,8 @@ def evaluate_electrochemical_correction_accounting(
         inputs.append(
             EnergyContributionInput(
                 input_kind="state_energy",
-                subject_ref=state.get("state_ref"),
-                evidence_ref=state.get("energy_source_ref"),
+                subject_ref=cast(str, state.get("state_ref")),
+                evidence_ref=cast(str, state.get("energy_source_ref")),
             )
         )
         terms = state.get("correction_terms", [])
@@ -137,7 +137,7 @@ def evaluate_electrochemical_correction_accounting(
         inputs.extend(
             EnergyContributionInput(
                 input_kind="state_correction",
-                subject_ref=state.get("state_ref"),
+                subject_ref=cast(str, state.get("state_ref")),
                 term_index=index,
                 evidence_ref=term.get("evidence_ref"),
             )
@@ -148,7 +148,7 @@ def evaluate_electrochemical_correction_accounting(
             input_kind="edge_correction",
             subject_ref=edge_ref,
             term_index=index,
-            evidence_ref=term.get("evidence_ref"),
+            evidence_ref=cast(str, term.get("evidence_ref")),
         )
         for index, term in enumerate(edge_corrections)
     )

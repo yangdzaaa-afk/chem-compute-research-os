@@ -45,9 +45,7 @@ LIFECYCLE_EVENT_CONSUMER_CONTRACT_VERSION: Final[
 _CONSUMER_START_ACTION = "event_bus.consumer.start"
 _CONSUMER_ROLLBACK_ACTION = "event_bus.consumer.rollback_delete"
 _IDENTIFIER_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
-_SIDE_EFFECT_LEVEL_ORDER = {
-    level: index for index, level in enumerate(SideEffectLevel)
-}
+_SIDE_EFFECT_LEVEL_ORDER = {level: index for index, level in enumerate(SideEffectLevel)}
 
 
 class NatsLifecycleConsumerProfile(BaseModel):
@@ -87,9 +85,7 @@ class NatsLifecycleConsumerProfile(BaseModel):
         if self.requested_side_effect_level != SideEffectLevel.P3:
             raise ValueError("local lifecycle consumers require P3 side-effect admission")
         refs = (self.consumer_user_ref, self.consumer_password_ref)
-        if len({ref.secret_id for ref in refs}) != 2 or len(
-            {ref.env_var for ref in refs}
-        ) != 2:
+        if len({ref.secret_id for ref in refs}) != 2 or len({ref.env_var for ref in refs}) != 2:
             raise ValueError("consumer credentials require distinct secret references")
         return self
 
@@ -292,9 +288,7 @@ def build_lifecycle_consumer_effect_receipt(
     effect_refs: list[str] | tuple[str, ...],
     completed_at: datetime | None = None,
 ) -> LifecycleConsumerEffectReceipt:
-    validated_envelope = LifecycleEventEnvelopeModel.model_validate_json(
-        envelope.model_dump_json()
-    )
+    validated_envelope = LifecycleEventEnvelopeModel.model_validate_json(envelope.model_dump_json())
     validated_context = LifecycleConsumerDeliveryContext.model_validate_json(
         context.model_dump_json()
     )
@@ -319,9 +313,7 @@ def build_lifecycle_consumer_effect_receipt(
         publication_authorization_receipt_ref=(
             validated_context.publication_authorization_receipt_ref
         ),
-        consumer_authorization_receipt_ref=(
-            validated_context.consumer_authorization_receipt_ref
-        ),
+        consumer_authorization_receipt_ref=(validated_context.consumer_authorization_receipt_ref),
         effect_refs=tuple(effect_refs),
         completed_at=timestamp,
     )
@@ -342,9 +334,7 @@ def build_lifecycle_consumer_effect_receipt(
         publication_authorization_receipt_ref=(
             validated_context.publication_authorization_receipt_ref
         ),
-        consumer_authorization_receipt_ref=(
-            validated_context.consumer_authorization_receipt_ref
-        ),
+        consumer_authorization_receipt_ref=(validated_context.consumer_authorization_receipt_ref),
         effect_refs=tuple(effect_refs),
         completed_at=timestamp,
     )
@@ -379,9 +369,7 @@ class NatsLifecycleEventConsumer:
         self._consumer_profile_json = validated_consumer.model_dump_json()
         self._handler = handler
         self._effect_receipt_store = effect_receipt_store
-        self._authorization_receipt_resolver = (
-            publication_authorization_receipt_resolver
-        )
+        self._authorization_receipt_resolver = publication_authorization_receipt_resolver
         self._connect_factory = connect_factory or nats.connect
         self._connection: Any | None = None
         self._jetstream: Any | None = None
@@ -394,18 +382,10 @@ class NatsLifecycleEventConsumer:
         self,
         request: LifecycleConsumerRunRequest,
     ) -> LifecycleConsumerRunReceipt:
-        broker_profile = _snapshot_broker_profile_from_json(
-            self._broker_profile_json
-        )
-        topic_registry = _snapshot_topic_registry_from_json(
-            self._topic_registry_json
-        )
-        consumer_profile = _snapshot_consumer_profile_from_json(
-            self._consumer_profile_json
-        )
-        request = LifecycleConsumerRunRequest.model_validate_json(
-            request.model_dump_json()
-        )
+        broker_profile = _snapshot_broker_profile_from_json(self._broker_profile_json)
+        topic_registry = _snapshot_topic_registry_from_json(self._topic_registry_json)
+        consumer_profile = _snapshot_consumer_profile_from_json(self._consumer_profile_json)
+        request = LifecycleConsumerRunRequest.model_validate_json(request.model_dump_json())
         authorization, blockers = _evaluate_run_admission(
             request,
             adapter_broker_profile=broker_profile,
@@ -438,9 +418,7 @@ class NatsLifecycleEventConsumer:
         effect_receipt_refs: list[DomainRef] = []
         run_blockers: list[str] = []
         failure_class: str | None = None
-        status: Literal["conflict", "failed", "completed", "stopped"] = (
-            "completed"
-        )
+        status: Literal["conflict", "failed", "completed", "stopped"] = "completed"
         try:
             jetstream = await self._ensure_runtime(
                 broker_profile,
@@ -512,9 +490,7 @@ class NatsLifecycleEventConsumer:
                         consumer_profile=consumer_profile,
                         stream_name=stream_name,
                         policy=policy,
-                        consumer_authorization_receipt_ref=(
-                            authorization.receipt.ref()
-                        ),
+                        consumer_authorization_receipt_ref=(authorization.receipt.ref()),
                     )
                     handled += result.handled
                     deduplicated += result.deduplicated
@@ -559,27 +535,17 @@ class NatsLifecycleEventConsumer:
         self,
         request: LifecycleConsumerRollbackRequest,
     ) -> LifecycleConsumerRollbackReceipt:
-        broker_profile = _snapshot_broker_profile_from_json(
-            self._broker_profile_json
-        )
-        topic_registry = _snapshot_topic_registry_from_json(
-            self._topic_registry_json
-        )
-        consumer_profile = _snapshot_consumer_profile_from_json(
-            self._consumer_profile_json
-        )
-        request = LifecycleConsumerRollbackRequest.model_validate_json(
-            request.model_dump_json()
-        )
+        broker_profile = _snapshot_broker_profile_from_json(self._broker_profile_json)
+        topic_registry = _snapshot_topic_registry_from_json(self._topic_registry_json)
+        consumer_profile = _snapshot_consumer_profile_from_json(self._consumer_profile_json)
+        request = LifecycleConsumerRollbackRequest.model_validate_json(request.model_dump_json())
         authorization, blockers = _evaluate_rollback_admission(
             request,
             adapter_broker_profile=broker_profile,
             adapter_topic_registry=topic_registry,
             adapter_consumer_profile=consumer_profile,
             created_by_adapter=self._created_consumer,
-            expected_created_config_sha256=(
-                self._created_consumer_config_sha256
-            ),
+            expected_created_config_sha256=(self._created_consumer_config_sha256),
         )
         if blockers:
             return _rollback_receipt(
@@ -616,13 +582,10 @@ class NatsLifecycleEventConsumer:
             )
             config_conflicts = _consumer_config_conflicts(info.config, expected)
             if config_conflicts or (
-                _consumer_config_sha256(expected)
-                != self._created_consumer_config_sha256
+                _consumer_config_sha256(expected) != self._created_consumer_config_sha256
             ):
                 status = "conflict"
-                rollback_blockers.extend(
-                    config_conflicts or ("created_consumer_config_mismatch",)
-                )
+                rollback_blockers.extend(config_conflicts or ("created_consumer_config_mismatch",))
             else:
                 deleted = bool(
                     await jetstream.delete_consumer(
@@ -704,9 +667,7 @@ class NatsLifecycleEventConsumer:
             topic_registry=topic_registry,
             expected_last_subject_sequence=None,
             subject_history_unknown=True,
-            authorization_receipt_resolver=(
-                self._authorization_receipt_resolver.get
-            ),
+            authorization_receipt_resolver=(self._authorization_receipt_resolver.get),
         )
         if envelope is None or reasons:
             return await _nak_failure(
@@ -735,14 +696,10 @@ class NatsLifecycleEventConsumer:
                 ref_id=authorization_receipt_id,
                 ref_type="authorization_receipt",
             ),
-            consumer_authorization_receipt_ref=(
-                consumer_authorization_receipt_ref
-            ),
+            consumer_authorization_receipt_ref=(consumer_authorization_receipt_ref),
         )
         try:
-            existing = await self._effect_receipt_store.get(
-                envelope.idempotency_key
-            )
+            existing = await self._effect_receipt_store.get(envelope.idempotency_key)
         except (KeyError, TypeError, ValidationError, ValueError) as exc:
             return await _nak_failure(
                 message,
@@ -755,9 +712,7 @@ class NatsLifecycleEventConsumer:
                 envelope=envelope,
                 context=context,
                 handler_id=consumer_profile.effect_handler_ref,
-                effect_receipt_store_ref=(
-                    consumer_profile.effect_receipt_store_ref
-                ),
+                effect_receipt_store_ref=(consumer_profile.effect_receipt_store_ref),
             )
             if validated_existing is None or receipt_blockers:
                 return await _nak_failure(
@@ -805,29 +760,21 @@ class NatsLifecycleEventConsumer:
                 extra_blockers=receipt_blockers,
             )
         try:
-            stored = await self._effect_receipt_store.put_if_absent(
-                validated_candidate
-            )
-            readback = await self._effect_receipt_store.get(
-                envelope.idempotency_key
-            )
+            stored = await self._effect_receipt_store.put_if_absent(validated_candidate)
+            readback = await self._effect_receipt_store.get(envelope.idempotency_key)
             stored_validated, stored_blockers = _validated_effect_receipt(
                 stored,
                 envelope=envelope,
                 context=context,
                 handler_id=consumer_profile.effect_handler_ref,
-                effect_receipt_store_ref=(
-                    consumer_profile.effect_receipt_store_ref
-                ),
+                effect_receipt_store_ref=(consumer_profile.effect_receipt_store_ref),
             )
             readback_validated, readback_blockers = _validated_effect_receipt(
                 readback,
                 envelope=envelope,
                 context=context,
                 handler_id=consumer_profile.effect_handler_ref,
-                effect_receipt_store_ref=(
-                    consumer_profile.effect_receipt_store_ref
-                ),
+                effect_receipt_store_ref=(consumer_profile.effect_receipt_store_ref),
             )
             if (
                 stored_validated is None
@@ -941,9 +888,7 @@ def _evaluate_run_admission(
         blockers.append("consumer_message_budget_exceeded")
     if request.authorization_ticket is not None and (
         _SIDE_EFFECT_LEVEL_ORDER[request.authorization_ticket.side_effect_level]
-        < _SIDE_EFFECT_LEVEL_ORDER[
-            adapter_consumer_profile.requested_side_effect_level
-        ]
+        < _SIDE_EFFECT_LEVEL_ORDER[adapter_consumer_profile.requested_side_effect_level]
     ):
         blockers.append("insufficient_side_effect_level")
     authorization = evaluate_authorization_ticket_for_side_effect(
@@ -999,9 +944,7 @@ def _evaluate_rollback_admission(
         blockers.append("consumer_not_created_by_current_adapter")
     if request.authorization_ticket is not None and (
         _SIDE_EFFECT_LEVEL_ORDER[request.authorization_ticket.side_effect_level]
-        < _SIDE_EFFECT_LEVEL_ORDER[
-            adapter_consumer_profile.requested_side_effect_level
-        ]
+        < _SIDE_EFFECT_LEVEL_ORDER[adapter_consumer_profile.requested_side_effect_level]
     ):
         blockers.append("insufficient_side_effect_level")
     authorization = evaluate_authorization_ticket_for_side_effect(
@@ -1106,9 +1049,7 @@ def _consumer_config(
             "chem_compute_topic_registry": topic_registry.registry_id,
             "chem_compute_consumer_profile": consumer_profile.profile_id,
             "chem_compute_effect_handler": consumer_profile.effect_handler_ref,
-            "chem_compute_effect_receipt_store": (
-                consumer_profile.effect_receipt_store_ref
-            ),
+            "chem_compute_effect_receipt_store": (consumer_profile.effect_receipt_store_ref),
             "authoritative_state": "false",
             "ack_semantics": "persisted_effect_receipt_only",
         },
@@ -1158,12 +1099,8 @@ def _consumer_config_conflicts(
     ]
     actual_metadata = actual.metadata or {}
     expected_metadata = expected.metadata or {}
-    if any(
-        actual_metadata.get(key) != value
-        for key, value in expected_metadata.items()
-    ) or any(
-        key not in expected_metadata and not key.startswith("_nats.")
-        for key in actual_metadata
+    if any(actual_metadata.get(key) != value for key, value in expected_metadata.items()) or any(
+        key not in expected_metadata and not key.startswith("_nats.") for key in actual_metadata
     ):
         conflicts.append(f"consumer_config_mismatch:{consumer_name}:metadata")
     return tuple(conflicts)
@@ -1205,9 +1142,7 @@ def _consumer_connection_options(
     for key, ref in refs.items():
         value = os.environ.get(ref.env_var)
         if not value:
-            raise ValueError(
-                f"missing broker credential environment reference: {key}"
-            )
+            raise ValueError(f"missing broker credential environment reference: {key}")
         resolved[key] = value
     if len(set(resolved.values())) != len(resolved):
         raise ValueError("broker and consumer credential values must be pairwise distinct")
@@ -1227,9 +1162,7 @@ def _validated_effect_receipt(
 ) -> tuple[LifecycleConsumerEffectReceipt | None, tuple[str, ...]]:
     try:
         raw = cast(Any, candidate)
-        receipt = LifecycleConsumerEffectReceipt.model_validate_json(
-            raw.model_dump_json()
-        )
+        receipt = LifecycleConsumerEffectReceipt.model_validate_json(raw.model_dump_json())
     except (AttributeError, TypeError, ValidationError, ValueError):
         return None, ("invalid_effect_receipt",)
     blockers: list[str] = []
@@ -1242,9 +1175,7 @@ def _validated_effect_receipt(
         "event_content_sha256": context.event_content_sha256,
         "broker_stream_name": context.broker_stream_name,
         "broker_sequence": context.broker_sequence,
-        "publication_authorization_receipt_ref": (
-            context.publication_authorization_receipt_ref
-        ),
+        "publication_authorization_receipt_ref": (context.publication_authorization_receipt_ref),
     }
     for field, expected in stable_expected.items():
         if getattr(receipt, field) != expected:

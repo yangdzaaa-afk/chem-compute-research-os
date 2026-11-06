@@ -6,12 +6,13 @@ import hashlib
 import json
 import math
 from pathlib import Path
+from typing import Any
 
 from chem_compute_core.contracts import ArtifactBundle, ParsedResult
 from chem_compute_core.local_engine_files import verify_artifact_file
 
 
-def validate_training_manifest(path: Path) -> dict:
+def validate_training_manifest(path: Path) -> dict[str, Any]:
     if path.stat().st_size > 1_000_000:
         raise ValueError("training_manifest_size_limit")
     manifest = json.loads(path.read_text(encoding="utf-8"))

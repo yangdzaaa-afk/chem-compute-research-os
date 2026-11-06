@@ -42,13 +42,9 @@ class VaspStructurePreviewRequest(BaseModel):
     @model_validator(mode="after")
     def validate_request(self) -> VaspStructurePreviewRequest:
         _require_non_empty(self.request_id, "request_id")
-        _require_non_empty(
-            self.research_decision_package_ref, "research_decision_package_ref"
-        )
+        _require_non_empty(self.research_decision_package_ref, "research_decision_package_ref")
         _require_non_empty(self.modeling_decision_ref, "modeling_decision_ref")
-        _require_non_empty_list(
-            self.parameter_decision_set_refs, "parameter_decision_set_refs"
-        )
+        _require_non_empty_list(self.parameter_decision_set_refs, "parameter_decision_set_refs")
         _enforce_supported_decision(self.task_family_decision)
         return self
 
@@ -90,17 +86,13 @@ class VaspStructurePreview(BaseModel):
         if self.writes_files:
             raise ForbiddenSideEffectError("VASP structure preview must not write files")
         if self.creates_run_directory:
-            raise ForbiddenSideEffectError(
-                "VASP structure preview must not create a run directory"
-            )
+            raise ForbiddenSideEffectError("VASP structure preview must not create a run directory")
         if self.final_structure_approved:
             raise QualificationBoundaryError(
                 "VASP structure preview cannot approve final structures"
             )
         if self.rejected_remote_execution is not True:
-            raise ForbiddenSideEffectError(
-                "VASP structure preview must reject remote execution"
-            )
+            raise ForbiddenSideEffectError("VASP structure preview must reject remote execution")
         if self.qualification_ceiling != "fixture_validated_only":
             raise QualificationBoundaryError(
                 "VASP structure preview cannot exceed fixture_validated_only"
@@ -108,9 +100,7 @@ class VaspStructurePreview(BaseModel):
         if self.side_effect_level != "P0":
             raise ForbiddenSideEffectError("VASP structure preview must stay at P0")
         if self.evidence_level != EvidenceLevel.DRY_RUN:
-            raise QualificationBoundaryError(
-                "VASP structure preview evidence must remain dry_run"
-            )
+            raise QualificationBoundaryError("VASP structure preview evidence must remain dry_run")
         if set(self.forbidden_outputs) != _FORBIDDEN_OUTPUTS:
             raise ForbiddenSideEffectError("forbidden_outputs boundary changed")
         if set(self.forbidden_side_effects) != _FORBIDDEN_SIDE_EFFECTS:
@@ -188,9 +178,7 @@ def _enforce_supported_decision(decision: VaspTaskFamilyDecision) -> None:
         VaspTaskFamily.REVIEW_REQUIRED,
         VaspTaskFamily.UNSUPPORTED,
     }:
-        raise QualificationBoundaryError(
-            "VASP structure preview requires a supported task family"
-        )
+        raise QualificationBoundaryError("VASP structure preview requires a supported task family")
     if decision.rejected_remote_execution is not True:
         raise ForbiddenSideEffectError(
             "VASP structure preview requires task-family intake to reject remote execution"

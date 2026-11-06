@@ -16,7 +16,7 @@ from datetime import datetime
 from enum import StrEnum
 from hashlib import sha256
 from pathlib import PurePosixPath
-from typing import Literal, Protocol, Self
+from typing import Literal, Protocol, Self, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator, model_validator
 
@@ -513,7 +513,12 @@ def _validate_collection_artifact_name(name: str) -> None:
         raise ValueError("remote collection artifact name must not contain a path")
 
 
-def _validated_observation_model(model_type: type[_FrozenModel], value: object) -> _FrozenModel:
+_ObservationModelT = TypeVar("_ObservationModelT", bound="_FrozenModel")
+
+
+def _validated_observation_model(
+    model_type: type[_ObservationModelT], value: object
+) -> _ObservationModelT:
     raw = value.model_dump(mode="python") if isinstance(value, BaseModel) else value
     return model_type.model_validate(raw)
 

@@ -1,18 +1,27 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
+from typing import Any
 
 from PIL import Image
 
 if __package__:
-    from .structure_review_profiles import RenderIntegrityError, species_style
-else:
-    from structure_review_profiles import (  # type: ignore[no-redef]
+    from .structure_review_profiles import (
+        RenderBackendProfile,
         RenderIntegrityError,
         species_style,
     )
+else:
+    from structure_review_profiles import (  # type: ignore[no-redef]
+        RenderBackendProfile,
+        RenderIntegrityError,
+        species_style,
+    )
+
+_RGBA = tuple[int, int, int, int]
+_Vector3 = tuple[float, float, float]
 
 
 def validate_atom_style_visibility(
@@ -34,7 +43,8 @@ def validate_atom_style_visibility(
             raise RenderIntegrityError("expected_atom_style_species_invalid")
         if isinstance(color, (str, bytes)) or not isinstance(color, Sequence) or len(color) != 4:
             raise RenderIntegrityError(f"expected_atom_style_color_invalid:{species}")
-        rgba = tuple(int(channel) for channel in color)
+        channels = [int(channel) for channel in color]
+        rgba: _RGBA = (channels[0], channels[1], channels[2], channels[3])
         if any(channel < 0 or channel > 255 for channel in rgba):
             raise RenderIntegrityError(f"expected_atom_style_color_invalid:{species}")
         if species in seen and seen[species] != rgba:
@@ -104,9 +114,9 @@ def validate_projected_render_coverage(
     panel_path: Path,
     *,
     view: Mapping[str, object],
-    target: Sequence[object],
-    semantic,
-    profile,
+    target: object,
+    semantic: Any,
+    profile: RenderBackendProfile,
 ) -> None:
     """Validate atom projections, safe framing, and visible cell edges."""
 
@@ -121,7 +131,7 @@ def validate_projected_render_coverage(
     if width <= 0 or height <= 0 or parallel_scale <= 0:
         raise RenderIntegrityError(f"{_label(profile)}_output_projection_invalid")
 
-    right = (
+    right: _Vector3 = (
         look[1] * up[2] - look[2] * up[1],
         look[2] * up[0] - look[0] * up[2],
         look[0] * up[1] - look[1] * up[0],
@@ -129,7 +139,7 @@ def validate_projected_render_coverage(
     right_norm = math.sqrt(sum(value * value for value in right))
     if right_norm <= 1e-12:
         raise RenderIntegrityError(f"{_label(profile)}_output_projection_basis_invalid")
-    right = tuple(value / right_norm for value in right)
+    right = (right[0] / right_norm, right[1] / right_norm, right[2] / right_norm)
 
     def pixel(point: Sequence[float]) -> tuple[float, float]:
         offset = tuple(float(point[index]) - target_vector[index] for index in range(3))
@@ -140,18 +150,23 @@ def validate_projected_render_coverage(
             (0.5 - projected_y / (2.0 * parallel_scale)) * height,
         )
 
-    lattice = tuple(tuple(float(value) for value in vector) for vector in semantic.lattice_angstrom)
+    lattice: tuple[_Vector3, ...] = tuple(
+        _vector(vector, "output_lattice_invalid") for vector in semantic.lattice_angstrom
+    )
 
-    def cartesian(fractional: Sequence[float]) -> tuple[float, float, float]:
-        return tuple(
+    def cartesian(fractional: Sequence[float]) -> _Vector3:
+        values = [
             sum(float(fractional[row]) * lattice[row][axis] for row in range(3))
             for axis in range(3)
-        )
+        ]
+        return (values[0], values[1], values[2])
 
     with Image.open(panel_path) as source:
         if source.size != (width, height):
             raise RenderIntegrityError(f"{_label(profile)}_output_panel_shape_invalid")
-        pixels = list(source.convert("RGBA").get_flattened_data())
+        pixels: list[_RGBA] = list(
+            source.convert("RGBA").get_flattened_data()  # type: ignore[arg-type]
+        )
 
     background = tuple(int(value) for value in profile.background_rgba)
     frame_margin = max(2, math.ceil(float(profile.cell_line_width)))
@@ -184,7 +199,7 @@ def validate_projected_render_coverage(
             or center_y + search_radius >= height - frame_margin
         ):
             raise RenderIntegrityError(f"{_label(profile)}_safe_frame_violated:atom_{atom_index}")
-        expected_color = tuple(int(value) for value in species_style(symbol, profile)["color_rgba"])
+        expected_color = _rgba(species_style(symbol, profile)["color_rgba"])
         matches = 0
         left = max(0, math.floor(center_x - search_radius))
         right_edge = min(width, math.ceil(center_x + search_radius + 1))
@@ -218,12 +233,12 @@ def _validate_cell_edges(
     *,
     width: int,
     height: int,
-    pixel,
-    lattice: tuple[tuple[float, float, float], ...],
-    target: tuple[float, float, float],
-    profile,
+    pixel: Callable[[Sequence[float]], tuple[float, float]],
+    lattice: tuple[_Vector3, ...],
+    target: _Vector3,
+    profile: RenderBackendProfile,
 ) -> None:
-    corners = {
+    corners: dict[tuple[int, int, int], tuple[float, ...]] = {
         (i, j, k): tuple(
             i * lattice[0][axis] + j * lattice[1][axis] + k * lattice[2][axis] for axis in range(3)
         )
@@ -238,9 +253,9 @@ def _validate_cell_edges(
                 continue
             endpoint = list(corner)
             endpoint[axis] = 1
-            edges.append((start, corners[tuple(endpoint)]))
+            edges.append((start, corners[(endpoint[0], endpoint[1], endpoint[2])]))
 
-    cell_rgb = tuple(int(value) for value in profile.cell_color_rgba)
+    cell_rgb = _rgba(profile.cell_color_rgba)
     sample_count = 32
     tolerance = max(2, math.ceil(float(profile.cell_line_width) / 2))
     checked_edges = 0
@@ -305,15 +320,21 @@ def _matches_atom_color(
 def _vector(value: object, error: str) -> tuple[float, float, float]:
     if isinstance(value, (str, bytes)) or not isinstance(value, Sequence) or len(value) != 3:
         raise RenderIntegrityError(error)
-    result = tuple(float(item) for item in value)
+    result = (float(value[0]), float(value[1]), float(value[2]))
     if not all(math.isfinite(item) for item in result):
         raise RenderIntegrityError(error)
-    return result  # type: ignore[return-value]
+    return result
+
+
+def _rgba(value: object) -> _RGBA:
+    if isinstance(value, (str, bytes)) or not isinstance(value, Sequence) or len(value) != 4:
+        raise RenderIntegrityError("rgba_color_invalid")
+    return (int(value[0]), int(value[1]), int(value[2]), int(value[3]))
 
 
 def _finite_float(value: object, error: str) -> float:
     try:
-        result = float(value)
+        result = float(value)  # type: ignore[arg-type]
     except (TypeError, ValueError) as exc:
         raise RenderIntegrityError(error) from exc
     if not math.isfinite(result):
@@ -321,7 +342,7 @@ def _finite_float(value: object, error: str) -> float:
     return result
 
 
-def _label(profile) -> str:
+def _label(profile: RenderBackendProfile) -> str:
     return "pyvista" if str(profile.backend_id).startswith("ase-") else "ovito"
 
 

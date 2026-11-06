@@ -27,9 +27,7 @@ def classify_ml_failure(failure: FailureRecord) -> RecoveryPlan:
                     "external_holdout_or_leakage_review_required",
                     "claim_release_blocked",
                 ],
-                message=(
-                    "ML dataset drift or leakage blocks recovery until holdout review."
-                ),
+                message=("ML dataset drift or leakage blocks recovery until holdout review."),
             ),
         )
     if _is_bad_metric_failure(failure_type):
@@ -49,8 +47,7 @@ def classify_ml_failure(failure: FailureRecord) -> RecoveryPlan:
                     "claim_release_blocked",
                 ],
                 message=(
-                    "ML metric failure blocks retry-based success and requires "
-                    "benchmark review."
+                    "ML metric failure blocks retry-based success and requires benchmark review."
                 ),
             ),
         )
@@ -70,10 +67,7 @@ def classify_ml_failure(failure: FailureRecord) -> RecoveryPlan:
             ],
             message="ML training retry requires artifact, resource, and authorization review.",
         )
-    if (
-        "benchmark" in failure_type
-        or "feature" in failure_type
-    ):
+    if "benchmark" in failure_type or "feature" in failure_type:
         return _recovery_review_plan(
             failure,
             strategy="ml_benchmark_or_feature_review_required",

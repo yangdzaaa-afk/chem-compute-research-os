@@ -9,6 +9,7 @@ import sys
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
+from typing import IO, Any
 
 
 def write_new_text(
@@ -108,7 +109,7 @@ def _file_identity(value: os.stat_result) -> tuple[int, ...]:
     )
 
 
-def _fdopen(descriptor: int, mode: str):
+def _fdopen(descriptor: int, mode: str) -> IO[Any]:
     try:
         return os.fdopen(descriptor, mode)
     except BaseException:
@@ -225,7 +226,7 @@ class PinnedOutputDirectory:
         self.fd: int | None = None
         self._chain: list[tuple[int, str | None, tuple[int, int]]] = []
 
-    def __enter__(self):
+    def __enter__(self) -> PinnedOutputDirectory:
         if self.fd is not None:
             raise ValueError("pinned output directory is already open")
         if not _PINNED_IO_SUPPORTED:
@@ -263,11 +264,12 @@ class PinnedOutputDirectory:
         if self.fd is None:
             raise ValueError("pinned output directory is not open")
         for index, (descriptor, name, expected) in enumerate(self._chain):
-            value = (
-                os.fstat(descriptor)
-                if index == 0
-                else os.stat(name, dir_fd=self._chain[index - 1][0], follow_symlinks=False)
-            )
+            if index == 0:
+                value = os.fstat(descriptor)
+            elif name is None:  # only the root chain entry is unnamed
+                raise ValueError("pinned output directory identity changed")
+            else:
+                value = os.stat(name, dir_fd=self._chain[index - 1][0], follow_symlinks=False)
             if not stat.S_ISDIR(value.st_mode) or (value.st_dev, value.st_ino) != expected:
                 raise ValueError("pinned output directory identity changed")
 
@@ -365,6 +367,8 @@ class PinnedOutputDirectory:
             after_content, after = self.read_bytes(retained, max_bytes=max_bytes)
             if after[:5] != identity[:5] or after_content != content:
                 raise ValueError("retained file changed during alias removal")
+            if self.fd is None:
+                raise ValueError("pinned output directory is not open")
             os.fsync(self.fd)
             self.verify()
             return after
@@ -376,7 +380,7 @@ class PinnedOutputDirectory:
                 retained_identity=after,
             ) from error
 
-    def __exit__(self, *_args):
+    def __exit__(self, *_args: object) -> None:
         for descriptor, _, _ in reversed(self._chain):
             os.close(descriptor)
         self._chain.clear()

@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -295,7 +296,9 @@ _CROSSREF_WORKS_FIXTURE: tuple[dict[str, object], ...] = (
 _BACKGROUND_ONLY_SOURCE_TYPES = {"editorial", "comment", "news", "news-item", "review"}
 
 
-def _normalize_fixture_records(records: list[dict[str, object]]) -> list[dict[str, object]]:
+def _normalize_fixture_records(
+    records: Sequence[dict[str, object]],
+) -> list[dict[str, object]]:
     normalized_records: list[dict[str, object]] = []
     for record in records:
         doi = str(record["DOI"]).lower()

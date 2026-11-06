@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from chem_compute_core.contracts import (
     AnalysisResult,
@@ -23,6 +24,13 @@ from chem_compute_core.contracts import (
     RunnerSubmitResult,
     RuntimeContext,
 )
+
+if TYPE_CHECKING:
+    from chem_compute_core.engine_worker import (
+        EngineWorkerServices,
+        PreparedEngineWorkload,
+        WorkerExecutionRequest,
+    )
 
 
 class MlEngine:
@@ -70,7 +78,9 @@ class MlEngine:
     def submit(self, request: RunnerSubmitRequest, runner: RunnerPort) -> RunnerSubmitResult:
         return runner.submit(request)
 
-    def prepare_worker_workload(self, request, *, services=None):
+    def prepare_worker_workload(
+        self, request: WorkerExecutionRequest, *, services: EngineWorkerServices | None = None
+    ) -> PreparedEngineWorkload:
         if request.workload_kind == "random_forest_candidate_inference.v1":
             from chem_compute_ml.candidate_worker import prepare_candidate_inference_worker
 

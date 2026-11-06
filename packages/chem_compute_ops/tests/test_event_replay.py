@@ -122,7 +122,9 @@ def _envelope(
     return envelope
 
 
-def test_lifecycle_replay_reducer_reconstructs_success_failure_retry_cancel_reentry_and_divergence() -> None:
+def test_lifecycle_replay_reducer_reconstructs_success_failure_retry_cancel_reentry_and_divergence() -> (
+    None
+):
     prior: list[LifecycleEventEnvelopeModel] = []
     events = [
         _envelope(
@@ -255,8 +257,7 @@ def test_lifecycle_replay_reducer_reconstructs_success_failure_retry_cancel_reen
         "event.node.retry.completed",
     ]
     assert reduction.divergence_warnings == [
-        "caller-supplied state comparison for node.diverged: "
-        "expected completed, got failed"
+        "caller-supplied state comparison for node.diverged: expected completed, got failed"
     ]
     assert reduction.state_comparison_basis == "caller_supplied_non_authoritative"
     assert reduction.authoritative_divergence_checked is False

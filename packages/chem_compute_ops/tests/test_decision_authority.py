@@ -21,9 +21,7 @@ from chem_compute_ops import (
 
 def _payloads() -> dict[str, object]:
     root = Path(__file__).resolve().parents[3] / "fixtures" / "campaign"
-    bundle = json.loads((root / "method_modeling_parameter_adsorption.json").read_text())[
-        "payload"
-    ]
+    bundle = json.loads((root / "method_modeling_parameter_adsorption.json").read_text())["payload"]
     package = json.loads((root / "research_decision_package_adsorption.json").read_text())[
         "payload"
     ]
@@ -338,9 +336,7 @@ def test_decision_authority_bundle_rejects_cross_bound_package_refs(tmp_path: Pa
     assert method is not None
     assert modeling is not None
     assert parameter is not None
-    unrelated_method = method.model_copy(
-        update={"method_decision_id": "method-decision:unrelated"}
-    )
+    unrelated_method = method.model_copy(update={"method_decision_id": "method-decision:unrelated"})
     resolver.write_decision(
         decision_kind="method_decision",
         decision=unrelated_method,

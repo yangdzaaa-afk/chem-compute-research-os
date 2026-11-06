@@ -739,7 +739,7 @@ class ProductionSubmissionStagingSession:
             scheduler_identity=requirement.scheduler_identity,
             job_start_verifier_ref=self.context.job_start_verifier_ref,
         )
-        result = ProductionSubmissionStagingResultV1(
+        staging_result = ProductionSubmissionStagingResultV1(
             staged_locator=descriptor_path,
             staged_ref=staged_ref,
             manifest=self.context.expected_staged_manifest,
@@ -749,7 +749,7 @@ class ProductionSubmissionStagingSession:
         payload = _StagingDescriptorPayloadV1(
             context_sha256=_model_sha256(self.context),
             attempt_sha256=attempt.payload_sha256,
-            result=result,
+            result=staging_result,
             staged_readback=staged_readback,
             retained_objects=tuple(retained),
             remote_hashes=remote_bindings,
@@ -761,7 +761,7 @@ class ProductionSubmissionStagingSession:
             signing_identity=self._signing_identity,
         )
         self._write_descriptor(descriptor_path, descriptor)
-        return result
+        return staging_result
 
     def readback(self, *, staged_locator: Path) -> TrustedSubmissionReadback:
         descriptor = self._load_descriptor(staged_locator)

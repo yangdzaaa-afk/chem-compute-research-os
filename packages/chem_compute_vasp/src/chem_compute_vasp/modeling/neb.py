@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from copy import deepcopy
+from typing import Any
 
 import numpy as np
 from pydantic import Field
@@ -55,7 +56,9 @@ def interpolate_neb_candidates(request: NebInterpolationRequest) -> tuple[LocalM
     return tuple(candidates)
 
 
-def _validated_interpolation(request: NebInterpolationRequest):
+def _validated_interpolation(
+    request: NebInterpolationRequest,
+) -> tuple[list[Any], list[LocalStructureSnapshot]]:
     """Validate every initial image before issuing candidates or running a calculator."""
     for label, source in (
         ("initial", request.initial_structure),
@@ -75,7 +78,7 @@ def _validated_interpolation(request: NebInterpolationRequest):
         snapshot_to_ase(request.initial_structure) for _ in range(request.intermediate_image_count)
     )
     images.append(snapshot_to_ase(request.final_structure))
-    interpolate(images, mic=request.mic, use_scaled_coord=True)
+    interpolate(images, mic=request.mic, use_scaled_coord=True)  # type: ignore[no-untyped-call]
     if len(images) != request.intermediate_image_count + 2:
         raise ValueError("NEB interpolation changed image count")
     initial = request.initial_structure
@@ -143,8 +146,8 @@ def optimize_neb_path(
         raise ValueError("calculator_factory must return independent calculator instances")
     for image, image_calculator in zip(images, calculators, strict=True):
         image.calc = image_calculator
-    band = NEB(images, method=request.neb_method)
-    optimizer = BFGS(band, logfile=None)
+    band: Any = NEB(images, method=request.neb_method)  # type: ignore[no-untyped-call]
+    optimizer: Any = BFGS(band, logfile=None)
     converged = bool(optimizer.run(fmax=request.fmax_ev_per_angstrom, steps=request.max_steps))
     candidates: list[LocalModelCandidate] = []
     for index, image in enumerate(images[1:-1], start=1):

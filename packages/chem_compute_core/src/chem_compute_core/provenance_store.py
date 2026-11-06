@@ -17,9 +17,7 @@ from chem_compute_core.object_store import (
 )
 
 PROVENANCE_STORE_CONTRACT_VERSION = "chem_compute_core.provenance_store.v1"
-_PROVENANCE_STORE_CONTRACT_VERSION_PATTERN = (
-    "^chem_compute_core\\.provenance_store\\.v1$"
-)
+_PROVENANCE_STORE_CONTRACT_VERSION_PATTERN = "^chem_compute_core\\.provenance_store\\.v1$"
 _SHA256_PATTERN = "^[0-9a-f]{64}$"
 _AUTHORIZATION_RECEIPT_PREFIX = "authorization.receipt.v1."
 _PROVENANCE_OBJECT_PREFIX = "provenance/"
@@ -78,15 +76,9 @@ _ROLE_REF_TYPES: dict[ProvenanceNodeRole, frozenset[str]] = {
     ProvenanceNodeRole.OUTPUT: frozenset({"artifact"}),
     ProvenanceNodeRole.LOG: frozenset({"artifact"}),
     ProvenanceNodeRole.VALIDATION: frozenset({"gate_result"}),
-    ProvenanceNodeRole.AUTHORIZATION_RECEIPT: frozenset(
-        {"authorization_receipt"}
-    ),
-    ProvenanceNodeRole.PRODUCING_NODE: frozenset(
-        {"node", "task_node", "execution_attempt", "run"}
-    ),
-    ProvenanceNodeRole.EVIDENCE: frozenset(
-        {"evidence_package", "evidence_record"}
-    ),
+    ProvenanceNodeRole.AUTHORIZATION_RECEIPT: frozenset({"authorization_receipt"}),
+    ProvenanceNodeRole.PRODUCING_NODE: frozenset({"node", "task_node", "execution_attempt", "run"}),
+    ProvenanceNodeRole.EVIDENCE: frozenset({"evidence_package", "evidence_record"}),
     ProvenanceNodeRole.CLAIM: frozenset({"claim"}),
 }
 
@@ -108,15 +100,12 @@ class ProvenanceGraphNode(BaseModel):
             raise ValueError("provenance node refs must be non-empty")
         if self.ref.ref_type not in _ROLE_REF_TYPES[self.role]:
             raise ValueError(
-                f"{self.role.value} provenance nodes cannot reference "
-                f"{self.ref.ref_type}"
+                f"{self.role.value} provenance nodes cannot reference {self.ref.ref_type}"
             )
         if self.role == ProvenanceNodeRole.AUTHORIZATION_RECEIPT:
             if not self.ref.ref_id.startswith(_AUTHORIZATION_RECEIPT_PREFIX):
                 raise ValueError("authorization receipt ref_id must use the v1 prefix")
-            _validated_sha256(
-                self.ref.ref_id.removeprefix(_AUTHORIZATION_RECEIPT_PREFIX)
-            )
+            _validated_sha256(self.ref.ref_id.removeprefix(_AUTHORIZATION_RECEIPT_PREFIX))
         return self
 
 
@@ -156,9 +145,7 @@ class ProvenanceGraph(BaseModel):
                 raise ValueError("provenance graph nodes must be unique")
             node_by_key[key] = node
 
-        roots = [
-            node for node in self.nodes if node.role == ProvenanceNodeRole.RESULT_PACKAGE
-        ]
+        roots = [node for node in self.nodes if node.role == ProvenanceNodeRole.RESULT_PACKAGE]
         if len(roots) != 1:
             raise ValueError("provenance graph requires one result package root")
         root = roots[0]
@@ -167,9 +154,7 @@ class ProvenanceGraph(BaseModel):
         root_key = _ref_key(root.ref)
 
         edge_keys: set[tuple[tuple[str, str], tuple[str, str], str]] = set()
-        adjacency: dict[tuple[str, str], list[tuple[str, str]]] = {
-            key: [] for key in node_by_key
-        }
+        adjacency: dict[tuple[str, str], list[tuple[str, str]]] = {key: [] for key in node_by_key}
         edges_by_source: dict[tuple[str, str], list[ProvenanceGraphEdge]] = {
             key: [] for key in node_by_key
         }
@@ -204,9 +189,7 @@ class ProvenanceGraph(BaseModel):
                 raise ValueError("provenance relation must match the source node role")
 
         present_roles = {node.role for node in self.nodes}
-        missing_roles = sorted(
-            role.value for role in _REQUIRED_LINEAGE_ROLES - present_roles
-        )
+        missing_roles = sorted(role.value for role in _REQUIRED_LINEAGE_ROLES - present_roles)
         if missing_roles:
             raise ValueError(
                 "provenance graph is missing required roles: " + ", ".join(missing_roles)
@@ -400,9 +383,7 @@ def reconstruct_result_package(graph: ProvenanceGraph) -> ResultPackageLineage:
         output_refs=refs_by_role[ProvenanceNodeRole.OUTPUT],
         log_refs=refs_by_role[ProvenanceNodeRole.LOG],
         validation_refs=refs_by_role[ProvenanceNodeRole.VALIDATION],
-        authorization_receipt_refs=refs_by_role[
-            ProvenanceNodeRole.AUTHORIZATION_RECEIPT
-        ],
+        authorization_receipt_refs=refs_by_role[ProvenanceNodeRole.AUTHORIZATION_RECEIPT],
         producing_node_refs=refs_by_role[ProvenanceNodeRole.PRODUCING_NODE],
     )
 

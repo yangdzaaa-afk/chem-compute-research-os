@@ -26,12 +26,12 @@ from chem_compute_core.lifecycle_events import (
     lifecycle_event_stream_for_topic,
 )
 
-LIFECYCLE_EVENT_BUS_CONTRACT_VERSION: Final[
-    Literal["chem_compute_core.lifecycle_event_bus.v1"]
-] = "chem_compute_core.lifecycle_event_bus.v1"
-LIFECYCLE_EVENT_TOPIC_REGISTRY_ID: Final[
-    Literal["chem_compute.lifecycle_topics.v1"]
-] = "chem_compute.lifecycle_topics.v1"
+LIFECYCLE_EVENT_BUS_CONTRACT_VERSION: Final[Literal["chem_compute_core.lifecycle_event_bus.v1"]] = (
+    "chem_compute_core.lifecycle_event_bus.v1"
+)
+LIFECYCLE_EVENT_TOPIC_REGISTRY_ID: Final[Literal["chem_compute.lifecycle_topics.v1"]] = (
+    "chem_compute.lifecycle_topics.v1"
+)
 
 _REGISTER_ACTION = "event_bus.register"
 _PUBLISH_ACTION = "event_bus.publish"
@@ -62,12 +62,8 @@ _TOPIC_OBJECT_KIND_POLICY = {
     LifecycleEventTopic.EVIDENCE_BOUND: {LifecycleObjectKind.EVIDENCE_RECORD},
     LifecycleEventTopic.CLAIM_REVIEW_REQUESTED: {LifecycleObjectKind.CLAIM},
     LifecycleEventTopic.REPAIR_ADMITTED: {LifecycleObjectKind.REPAIR_ATTEMPT},
-    LifecycleEventTopic.REPAIR_VALIDATION_COMPLETED: {
-        LifecycleObjectKind.REPAIR_ATTEMPT
-    },
-    LifecycleEventTopic.PROJECTION_REFRESH_REQUESTED: {
-        LifecycleObjectKind.PROJECTION
-    },
+    LifecycleEventTopic.REPAIR_VALIDATION_COMPLETED: {LifecycleObjectKind.REPAIR_ATTEMPT},
+    LifecycleEventTopic.PROJECTION_REFRESH_REQUESTED: {LifecycleObjectKind.PROJECTION},
 }
 _TOPIC_STATE_POLICY = {
     LifecycleEventTopic.MISSION_CREATED: {LifecycleEventState.CREATED},
@@ -102,9 +98,7 @@ _TOPIC_STATE_POLICY = {
         LifecycleEventState.COMPLETED,
         LifecycleEventState.FAILED,
     },
-    LifecycleEventTopic.PROJECTION_REFRESH_REQUESTED: {
-        LifecycleEventState.PREPARED
-    },
+    LifecycleEventTopic.PROJECTION_REFRESH_REQUESTED: {LifecycleEventState.PREPARED},
 }
 
 
@@ -177,10 +171,7 @@ class LifecycleEventStreamPolicy(BaseModel):
     def validate_topic_ownership(self) -> LifecycleEventStreamPolicy:
         if len(self.topics) != len(set(self.topics)):
             raise ValueError("stream policy topics must be unique")
-        if any(
-            lifecycle_event_stream_for_topic(topic) != self.stream
-            for topic in self.topics
-        ):
+        if any(lifecycle_event_stream_for_topic(topic) != self.stream for topic in self.topics):
             raise ValueError("stream policy contains a topic owned by another stream")
         return self
 
@@ -188,9 +179,7 @@ class LifecycleEventStreamPolicy(BaseModel):
 class LifecycleEventTopicRegistry(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    registry_id: Literal["chem_compute.lifecycle_topics.v1"] = (
-        LIFECYCLE_EVENT_TOPIC_REGISTRY_ID
-    )
+    registry_id: Literal["chem_compute.lifecycle_topics.v1"] = LIFECYCLE_EVENT_TOPIC_REGISTRY_ID
     streams: tuple[LifecycleEventStreamPolicy, ...] = Field(min_length=1)
 
     @model_validator(mode="after")
@@ -215,9 +204,7 @@ class LifecycleEventBrokerProfile(BaseModel):
         LIFECYCLE_EVENT_BUS_CONTRACT_VERSION
     )
     profile_id: str = Field(min_length=1)
-    backend: LifecycleEventBrokerBackend = (
-        LifecycleEventBrokerBackend.NATS_JETSTREAM
-    )
+    backend: LifecycleEventBrokerBackend = LifecycleEventBrokerBackend.NATS_JETSTREAM
     servers: tuple[str, ...] = Field(min_length=1)
     stream_name_prefix: str = Field(min_length=1)
     subject_prefix: str = Field(min_length=1)
@@ -276,9 +263,7 @@ class LifecycleEventBrokerProfile(BaseModel):
             "replay_reader_user",
             "replay_reader_password",
         }.issubset(value)
-        if value and not (
-            has_user_password or has_single_credential or has_separate_roles
-        ):
+        if value and not (has_user_password or has_single_credential or has_separate_roles):
             raise ValueError("broker credential references are incomplete")
         if has_separate_roles:
             role_refs = [
@@ -295,9 +280,7 @@ class LifecycleEventBrokerProfile(BaseModel):
             if len({ref.secret_id for ref in role_refs}) != len(role_refs) or len(
                 {ref.env_var for ref in role_refs}
             ) != len(role_refs):
-                raise ValueError(
-                    "broker roles require distinct secret references"
-                )
+                raise ValueError("broker roles require distinct secret references")
         return value
 
     @model_validator(mode="after")
@@ -325,8 +308,9 @@ class LifecycleEventBrokerProfile(BaseModel):
                 for parsed in parsed_servers
             ):
                 raise ValueError("local broker profiles require 127.0.0.1 loopback URLs")
-            if _SIDE_EFFECT_LEVEL_ORDER[self.requested_side_effect_level] < (
-                _SIDE_EFFECT_LEVEL_ORDER[SideEffectLevel.P3]
+            if (
+                _SIDE_EFFECT_LEVEL_ORDER[self.requested_side_effect_level]
+                < (_SIDE_EFFECT_LEVEL_ORDER[SideEffectLevel.P3])
             ):
                 raise ValueError("local broker profiles require P3 or higher")
             if set(self.credential_refs) != {
@@ -347,9 +331,7 @@ class LifecycleEventBrokerProfile(BaseModel):
                 raise ValueError("non-local broker profiles must declare shared infrastructure")
             if self.target_environment == "local":
                 raise ValueError("shared broker profiles cannot target local")
-            if not self.tls_required or any(
-                parsed.scheme != "tls" for parsed in parsed_servers
-            ):
+            if not self.tls_required or any(parsed.scheme != "tls" for parsed in parsed_servers):
                 raise ValueError("shared broker profiles require tls:// servers")
             if not self.credential_refs:
                 raise ValueError("shared broker profiles require credential environment refs")
@@ -437,9 +419,7 @@ class LifecycleEventSequenceAnchor(BaseModel):
     @classmethod
     def validate_authoritative_state_ref(cls, value: DomainRef) -> DomainRef:
         if value.ref_type != "authoritative_state":
-            raise ValueError(
-                "sequence anchor requires an authoritative state reference"
-            )
+            raise ValueError("sequence anchor requires an authoritative state reference")
         return value
 
     def canonical_bytes(self) -> bytes:
@@ -526,9 +506,7 @@ class LifecycleEventPublishReceipt(BaseModel):
     @model_validator(mode="after")
     def validate_publish_status(self) -> LifecycleEventPublishReceipt:
         broker_bound = bool(
-            self.broker_stream_name
-            and self.broker_subject
-            and self.broker_sequence is not None
+            self.broker_stream_name and self.broker_subject and self.broker_sequence is not None
         )
         if self.status == LifecycleEventBusWriteStatus.STORED:
             if not broker_bound or not self.readback_verified:
@@ -545,12 +523,9 @@ class LifecycleEventPublishReceipt(BaseModel):
             if self.readback_verified:
                 raise ValueError("stored-unverified receipt cannot be readback verified")
         if self.publish_acknowledgement_reconciled and (
-            self.status != LifecycleEventBusWriteStatus.STORED
-            or not self.readback_verified
+            self.status != LifecycleEventBusWriteStatus.STORED or not self.readback_verified
         ):
-            raise ValueError(
-                "reconciled publish acknowledgement requires verified stored event"
-            )
+            raise ValueError("reconciled publish acknowledgement requires verified stored event")
         if self.sequence_history_rebased and not (
             self.authoritative_sequence_ref and self.sequence_anchor_sha256
         ):
@@ -631,12 +606,8 @@ def evaluate_lifecycle_event_bus_registration_admission(
     if request.topic_registry != adapter_topic_registry:
         blockers.append("adapter_topic_registry_mismatch")
     stream_count = len(request.topic_registry.streams)
-    reserved_message_capacity = (
-        stream_count * request.profile.retention.max_messages_per_stream
-    )
-    reserved_storage_bytes = (
-        stream_count * request.profile.retention.max_bytes_per_stream
-    )
+    reserved_message_capacity = stream_count * request.profile.retention.max_messages_per_stream
+    reserved_storage_bytes = stream_count * request.profile.retention.max_bytes_per_stream
     registration_sha256 = sha256(
         json.dumps(
             {
@@ -696,9 +667,7 @@ def lifecycle_event_envelope_semantic_blockers(
     blockers: list[str] = []
     if lifecycle_event_stream_for_topic(envelope.topic) != envelope.stream:
         blockers.append("topic_stream_mismatch")
-    registered_topics = {
-        topic for policy in topic_registry.streams for topic in policy.topics
-    }
+    registered_topics = {topic for policy in topic_registry.streams for topic in policy.topics}
     if envelope.topic not in registered_topics:
         blockers.append("topic_not_registered")
     if envelope.object_kind not in _TOPIC_OBJECT_KIND_POLICY[envelope.topic]:
@@ -738,10 +707,7 @@ def evaluate_lifecycle_event_publish_admission(
         blockers.append("adapter_profile_mismatch")
     if any(prior.event_id == envelope.event_id for prior in prior_envelopes):
         blockers.append("duplicate_event_id")
-    if any(
-        prior.idempotency_key == envelope.idempotency_key
-        for prior in prior_envelopes
-    ):
+    if any(prior.idempotency_key == envelope.idempotency_key for prior in prior_envelopes):
         blockers.append("duplicate_idempotency_key")
     prior_sequences = [
         prior.sequence_number
@@ -755,10 +721,7 @@ def evaluate_lifecycle_event_publish_admission(
             blockers.append("out_of_order_event_sequence")
     elif sequence_history_complete and envelope.sequence_number != 1:
         blockers.append("out_of_order_event_sequence")
-    elif (
-        require_authoritative_sequence_anchor
-        and envelope.sequence_number != 1
-    ):
+    elif require_authoritative_sequence_anchor and envelope.sequence_number != 1:
         if request.authoritative_sequence_ref is None:
             blockers.append("authoritative_sequence_ref_required")
         elif resolved_sequence_anchor is None:
@@ -872,8 +835,9 @@ def _side_effect_level_blockers(
 ) -> tuple[str, ...]:
     if ticket is None:
         return ()
-    if _SIDE_EFFECT_LEVEL_ORDER[ticket.side_effect_level] < (
-        _SIDE_EFFECT_LEVEL_ORDER[required_level]
+    if (
+        _SIDE_EFFECT_LEVEL_ORDER[ticket.side_effect_level]
+        < (_SIDE_EFFECT_LEVEL_ORDER[required_level])
     ):
         return ("insufficient_side_effect_level",)
     return ()

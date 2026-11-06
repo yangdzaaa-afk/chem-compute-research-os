@@ -71,12 +71,10 @@ def test_recorded_smoke_backfill_persists_verified_unique_artifacts_and_evidence
     assert len(receipt.artifact_store_receipts) == 7
     assert len(receipt.artifact_store_read_receipts) == 7
     assert all(
-        item.status == ObjectStoreWriteStatus.STORED
-        for item in receipt.artifact_store_receipts
+        item.status == ObjectStoreWriteStatus.STORED for item in receipt.artifact_store_receipts
     )
     assert all(
-        item.integrity_verified is True
-        and item.shared_infrastructure_touched is False
+        item.integrity_verified is True and item.shared_infrastructure_touched is False
         for item in receipt.artifact_store_read_receipts
     )
     assert {(item.name, item.reason) for item in receipt.skipped_artifacts} == {
@@ -88,9 +86,7 @@ def test_recorded_smoke_backfill_persists_verified_unique_artifacts_and_evidence
     assert receipt.evidence_read_receipt.integrity_verified is True
     projection = receipt.evidence_read_receipt.projection
     assert projection.evidence_level == EvidenceLevel.AUTHORIZED_REAL_COMPUTE
-    assert projection.claim_eligibility_ceiling == (
-        ClaimEligibility.ENGINEERING_VALIDATION
-    )
+    assert projection.claim_eligibility_ceiling == (ClaimEligibility.ENGINEERING_VALIDATION)
     assert projection.validation_statuses == (GateStatus.PASS, GateStatus.BLOCKED)
     assert len(projection.artifact_refs) == 1
     assert len(projection.log_refs) == 2
@@ -151,13 +147,9 @@ def test_recorded_smoke_backfill_rejects_misbound_artifact_receipt(
     with pytest.raises(RecordedSmokeBackfillIntegrityError, match=message):
         service.backfill(context.request)
 
-    written_paths = (
-        tuple(context.store_root.rglob("*")) if context.store_root.exists() else ()
-    )
+    written_paths = tuple(context.store_root.rglob("*")) if context.store_root.exists() else ()
     assert not any(
-        part in {"provenance", "evidence"}
-        for path in written_paths
-        for part in path.parts
+        part in {"provenance", "evidence"} for path in written_paths for part in path.parts
     )
 
 
@@ -165,9 +157,7 @@ def test_recorded_smoke_backfill_reads_back_each_artifact_before_provenance(
     tmp_path: Path,
 ) -> None:
     context = _context(tmp_path)
-    mutating_store = _ReadReceiptMutatingArtifactStore(
-        context.service.artifact_store
-    )
+    mutating_store = _ReadReceiptMutatingArtifactStore(context.service.artifact_store)
     service = RecordedSmokeBackfillService(
         artifact_store=mutating_store,
         profile=context.service.profile,
@@ -185,9 +175,7 @@ def test_recorded_smoke_backfill_reads_back_each_artifact_before_provenance(
 
     written_paths = tuple(context.store_root.rglob("*"))
     assert not any(
-        part in {"provenance", "evidence"}
-        for path in written_paths
-        for part in path.parts
+        part in {"provenance", "evidence"} for path in written_paths for part in path.parts
     )
 
 
@@ -304,9 +292,7 @@ def test_recorded_smoke_backfill_rejects_request_outside_trusted_binding(
     tmp_path: Path,
 ) -> None:
     context = _context(tmp_path)
-    request = context.request.model_copy(
-        update={"source_authorization_id": "auth.untrusted"}
-    )
+    request = context.request.model_copy(update={"source_authorization_id": "auth.untrusted"})
 
     with pytest.raises(
         RecordedSmokeBackfillIntegrityError,
@@ -321,9 +307,7 @@ def test_recorded_smoke_backfill_rejects_tampered_execution_record(
     tmp_path: Path,
 ) -> None:
     context = _context(tmp_path)
-    context.source_execution_path.write_bytes(
-        context.source_execution_path.read_bytes() + b"{}\n"
-    )
+    context.source_execution_path.write_bytes(context.source_execution_path.read_bytes() + b"{}\n")
 
     with pytest.raises(
         RecordedSmokeBackfillIntegrityError,
@@ -510,9 +494,7 @@ class _WriteReceiptMutatingArtifactStore:
         receipt = self._delegate.write(request)
         if not self._mutated and request.object_key.startswith("backfill-artifacts/"):
             self._mutated = True
-            return receipt.model_copy(
-                update={self._field_name: self._forged_value}
-            )
+            return receipt.model_copy(update={self._field_name: self._forged_value})
         return receipt
 
     def read(self, request):
@@ -777,9 +759,7 @@ def _context(
             "artifacts": artifact_rows,
         }
         if outcome_mutation == "md_final_job_failed":
-            manifest_payload["sacct_stdout"] = (
-                "41305|FAILED|1:0|00:00:06|cn7|52|1||52cores2\n"
-            )
+            manifest_payload["sacct_stdout"] = "41305|FAILED|1:0|00:00:06|cn7|52|1||52cores2\n"
     else:
         manifest_payload = {
             "task_id": task_id,
@@ -823,9 +803,7 @@ def _context(
         manifest_sha256 = "e" * 64
 
     source_authorization_path = source_root / "source_authorization.json"
-    source_authorization_bytes = _json_bytes(
-        {"authorization_id": source_authorization_id}
-    )
+    source_authorization_bytes = _json_bytes({"authorization_id": source_authorization_id})
     source_authorization_path.write_bytes(source_authorization_bytes)
     source_execution_path = source_root / "source_execution.jsonl"
     completed_execution = {
@@ -867,16 +845,10 @@ def _context(
                     "source_authorization_id": bound_source_authorization_id,
                     "source_manifest_path": str(manifest_path),
                     "manifest_sha256": actual_manifest_sha256,
-                    "source_authorization_record_path": str(
-                        source_authorization_path
-                    ),
-                    "authorization_record_sha256": sha256(
-                        source_authorization_bytes
-                    ).hexdigest(),
+                    "source_authorization_record_path": str(source_authorization_path),
+                    "authorization_record_sha256": sha256(source_authorization_bytes).hexdigest(),
                     "source_execution_record_path": str(source_execution_path),
-                    "execution_record_sha256": sha256(
-                        source_execution_bytes
-                    ).hexdigest(),
+                    "execution_record_sha256": sha256(source_execution_bytes).hexdigest(),
                 }
             ],
         }

@@ -36,7 +36,7 @@ class QueueTaskAuthorizationBinding(BaseModel):
     ticket: AuthorizationTicketModel
 
     @model_validator(mode="after")
-    def validate_tasks(self):
+    def validate_tasks(self) -> QueueTaskAuthorizationBinding:
         ids = [s.task_id for s in self.task_specs]
         if len(ids) != len(set(ids)) or any(
             s.authorization_ref.ref_type != "authorization" for s in self.task_specs

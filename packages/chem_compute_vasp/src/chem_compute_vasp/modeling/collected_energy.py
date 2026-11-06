@@ -12,7 +12,7 @@ import math
 import re
 from hashlib import sha256
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal, cast
 
 from chem_compute_core.contracts import (
     ArtifactBundle,
@@ -27,6 +27,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    SerializerFunctionWrapHandler,
     field_validator,
     model_serializer,
     model_validator,
@@ -50,7 +51,8 @@ from chem_compute_vasp.parse import (
 
 OutputName = Literal["OUTCAR", "vasprun.xml", "CONTCAR", "POSCAR"]
 EnergyKind = Literal["free_energy", "energy_sigma0", "energy_without_entropy"]
-_NAMES = ("OUTCAR", "vasprun.xml", "CONTCAR", "POSCAR")
+_InputName = Literal["POSCAR", "INCAR", "KPOINTS", "POTCAR"]
+_NAMES: tuple[OutputName, ...] = ("OUTCAR", "vasprun.xml", "CONTCAR", "POSCAR")
 _ENERGY_FIELDS = {
     "free_energy": ("outcar_toten_ev", "OUTCAR.TOTEN"),
     "energy_sigma0": ("vasprun_e0_energy_ev", "vasprun.xml.e_0_energy"),
@@ -95,7 +97,7 @@ class VaspCollectedInputBinding(BaseModel):
     )
 
     @model_serializer(mode="wrap")
-    def serialize_optional_publication(self, handler):
+    def serialize_optional_publication(self, handler: SerializerFunctionWrapHandler) -> Any:
         value = handler(self)
         if self.publication_binding_ref is None:
             value.pop("publication_binding_ref", None)
@@ -156,7 +158,7 @@ class VaspCollectedEnergySource(BaseModel):
     input_binding: VaspCollectedInputBinding | None = None
 
     @model_serializer(mode="wrap")
-    def serialize_optional_binding(self, handler):
+    def serialize_optional_binding(self, handler: SerializerFunctionWrapHandler) -> Any:
         # Existing v1 JSON and review/receipt digests remain byte-identical when
         # callers have not selected the additive prepared-input contract.
         value = handler(self)
@@ -244,8 +246,8 @@ class VaspCollectedEnergySource(BaseModel):
                 or len(self.required_file_artifact_ids) != 7
             ):
                 raise ValueError("collected identity differs from prepared input binding")
-            for name, (digest, size) in binding.expected_files().items():
-                artifact = by_id.get(binding.file_artifact_ids[name])
+            for input_name, (digest, size) in binding.expected_files().items():
+                artifact = by_id.get(binding.file_artifact_ids[cast("_InputName", input_name)])
                 if (
                     artifact is None
                     or artifact.role not in input_roles
@@ -255,7 +257,7 @@ class VaspCollectedEnergySource(BaseModel):
                     or not artifact.uri.strip()
                 ):
                     raise ValueError(
-                        f"collected input artifact differs from prepared receipt: {name}"
+                        f"collected input artifact differs from prepared receipt: {input_name}"
                     )
         if any(not ref.strip() for ref in self.reference_state_refs) or len(
             set(self.reference_state_refs)

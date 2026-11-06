@@ -69,9 +69,7 @@ class VaspTaskFamilyDecision(BaseModel):
         if self.side_effect_level != "P0":
             raise ForbiddenSideEffectError("VASP task-family intake must stay at P0")
         if self.rejected_remote_execution is not True:
-            raise ForbiddenSideEffectError(
-                "VASP task-family intake must reject remote execution"
-            )
+            raise ForbiddenSideEffectError("VASP task-family intake must reject remote execution")
         if set(self.forbidden_outputs) != _FORBIDDEN_OUTPUTS:
             raise ForbiddenSideEffectError("forbidden_outputs boundary changed")
         if set(self.forbidden_side_effects) != _FORBIDDEN_SIDE_EFFECTS:
@@ -79,7 +77,7 @@ class VaspTaskFamilyDecision(BaseModel):
         return self
 
 
-_FORBIDDEN_OUTPUTS: Final = {
+_FORBIDDEN_OUTPUTS: Final[set[str]] = {
     "RunHandle",
     "accepted_claim",
     "capability_promoted",
@@ -88,7 +86,7 @@ _FORBIDDEN_OUTPUTS: Final = {
     "scientific_conclusion",
 }
 
-_FORBIDDEN_SIDE_EFFECTS: Final = {
+_FORBIDDEN_SIDE_EFFECTS: Final[set[str]] = {
     "capability_registry_promotion",
     "claim_release",
     "filesystem_write_outside_declared_temp_fixture",

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.metadata
+from typing import Any
 
 PROFILE_ID = "gromacs.energy.sampling-diagnostics.v1"
 MAX_ROWS = 250_000
@@ -26,9 +27,9 @@ def sampling_diagnostics(
     metadata: dict[str, str],
     legends: dict[int, str],
     limit_exceeded: bool = False,
-) -> dict:
+) -> dict[str, Any]:
     """Use every raw row, or explicitly decline; do not silently decimate."""
-    result = {
+    result: dict[str, Any] = {
         "schema_version": "chem.compute.md.sampling-diagnostics.v1",
         "profile_id": PROFILE_ID,
         "source_sha256": source_sha256,
@@ -87,9 +88,12 @@ def sampling_diagnostics(
             )
     except (ValueError, FloatingPointError, OverflowError):
         return {**result, "reason": "invalid_raw_series"}
-    series = []
+    series: list[dict[str, Any]] = []
     for index in range(1, data.shape[1]):
-        item = {"label": legends.get(index - 1, f"数据列 {index + 1}"), "status": "unavailable"}
+        item: dict[str, Any] = {
+            "label": legends.get(index - 1, f"数据列 {index + 1}"),
+            "status": "unavailable",
+        }
         try:
             with np.errstate(all="raise"):
                 values = data[:, index]
@@ -107,7 +111,7 @@ def sampling_diagnostics(
                     raise ValueError("invalid_statistical_inefficiency")
                 effective = sample_count / g
                 corrected_sem = float(np.sqrt(variance / effective))
-                blocks = []
+                blocks: list[dict[str, Any]] = []
                 size = 1
                 while sample_count // size >= 4:
                     count = sample_count // size

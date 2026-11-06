@@ -22,14 +22,18 @@ class LocalStructureSnapshot(BaseModel):
 
     @field_validator("lattice_angstrom")
     @classmethod
-    def validate_lattice(cls, value: tuple[tuple[float, float, float], ...]):
+    def validate_lattice(
+        cls, value: tuple[tuple[float, float, float], ...]
+    ) -> tuple[tuple[float, float, float], ...]:
         if any(len(row) != 3 for row in value):
             raise ValueError("lattice rows must contain three values")
         return value
 
     @field_validator("fractional_coordinates")
     @classmethod
-    def validate_coordinates(cls, value: tuple[tuple[float, float, float], ...]):
+    def validate_coordinates(
+        cls, value: tuple[tuple[float, float, float], ...]
+    ) -> tuple[tuple[float, float, float], ...]:
         if any(len(row) != 3 for row in value):
             raise ValueError("fractional coordinates must contain three values")
         return value

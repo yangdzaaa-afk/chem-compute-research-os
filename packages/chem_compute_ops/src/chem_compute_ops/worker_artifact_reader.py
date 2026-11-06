@@ -3,9 +3,14 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import NoReturn
 
 from chem_compute_core.engine_worker import worker_local_directory, worker_local_input
-from chem_compute_core.object_store import ObjectStoreProfile, ObjectStoreReadRequest
+from chem_compute_core.object_store import (
+    ObjectStoreProfile,
+    ObjectStoreReadReceipt,
+    ObjectStoreReadRequest,
+)
 
 from chem_compute_ops.local_artifact_store import LocalArtifactStoreAdapter
 
@@ -32,7 +37,7 @@ class LocalWorkerArtifactReader:
             self._base_path, project_root=project_root, artifact_read_root=artifact_read_root
         )
 
-    def _validate_path(self, path: Path):
+    def _validate_path(self, path: Path) -> None:
         if path == self._base_path:
             worker_local_directory(
                 path,
@@ -46,7 +51,7 @@ class LocalWorkerArtifactReader:
                 artifact_read_root=self._artifact_read_root,
             )
 
-    def read(self, request: ObjectStoreReadRequest):
+    def read(self, request: ObjectStoreReadRequest) -> ObjectStoreReadReceipt:
         request = ObjectStoreReadRequest.model_validate(request.model_dump())
         if request.profile != self._delegate.profile:
             raise ValueError("worker_artifact_profile_mismatch")
@@ -60,5 +65,5 @@ class LocalWorkerArtifactReader:
         )
         return self._delegate.read(request)
 
-    def write(self, request):
+    def write(self, request: object) -> NoReturn:
         raise ValueError("worker_artifact_read_only")

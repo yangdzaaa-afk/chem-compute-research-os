@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
@@ -346,7 +346,7 @@ def consume_structure_review_receipt(
 
 
 def _envelope_ids(
-    envelopes: tuple[ResolvedEvidenceEnvelope, ...],
+    envelopes: tuple[ResolvedEvidenceEnvelope[Any], ...],
 ) -> tuple[str, ...]:
     # Evidence order is part of the reducer contract; reordering a roster is drift.
     return tuple(envelope.envelope_sha256 for envelope in envelopes)
@@ -359,7 +359,7 @@ def _current_evidence_expiry_blockers(
     checked = _utc(checked_at)
     blockers: list[str] = []
 
-    def check(label: str, item: ResolvedEvidenceEnvelope) -> None:
+    def check(label: str, item: ResolvedEvidenceEnvelope[Any]) -> None:
         if checked < _utc(item.resolved_at):
             blockers.append(f"{label}_not_yet_resolved")
         if checked > _utc(item.fresh_until):
@@ -379,14 +379,14 @@ def _current_evidence_expiry_blockers(
         check(f"render_backend_evidence:{index}", item)
     for index, item in enumerate(current.image_render_backend_evidence):
         check(f"image_render_backend_evidence:{index}", item)
-    for index, item in enumerate(current.agent_review_evidence):
-        check(f"agent_review_evidence:{index}", item)
-        valid_until = item.content.attestation.valid_until
+    for index, review_item in enumerate(current.agent_review_evidence):
+        check(f"agent_review_evidence:{index}", review_item)
+        valid_until = review_item.content.attestation.valid_until
         if valid_until is not None and checked > _utc(valid_until):
             blockers.append(f"agent_attestation:{index}_expired")
-    for index, item in enumerate(current.reviewer_authority_evidence):
-        check(f"reviewer_authority_evidence:{index}", item)
-        resolution = item.content
+    for index, authority_item in enumerate(current.reviewer_authority_evidence):
+        check(f"reviewer_authority_evidence:{index}", authority_item)
+        resolution = authority_item.content
         check(f"reviewer_attestation:{index}", resolution.attestation_evidence)
         check(f"reviewer_authority_snapshot:{index}", resolution.authority_snapshot_evidence)
         if checked > _utc(resolution.authority_snapshot_evidence.content.valid_until):

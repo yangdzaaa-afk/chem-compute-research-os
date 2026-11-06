@@ -286,6 +286,7 @@ def _validate_training_preparation(
             )
         if (
             condition.kind == "walltime_limit"
+            and condition.max_walltime_minutes is not None
             and condition.max_walltime_minutes > request.resource_profile.max_walltime_minutes
         ):
             raise MlQualificationBoundaryError("stop walltime exceeds the resource budget")

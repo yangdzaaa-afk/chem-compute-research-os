@@ -331,10 +331,10 @@ def _handler_factory(server: WorkbenchServer) -> type[BaseHTTPRequestHandler]:
             self.send_header("Connection", "close")
             self.end_headers()
 
-            def signatures() -> dict[str, tuple | None]:
+            def signatures() -> dict[str, tuple[int, ...] | None]:
                 # Notifications are hints; validated full reads remain authoritative.
                 # Stat each file instead of hashing 32 large projections every tick.
-                result = {}
+                result: dict[str, tuple[int, ...] | None] = {}
                 for project_id, store in server.stores.items():
                     try:
                         stat = store.path.lstat()

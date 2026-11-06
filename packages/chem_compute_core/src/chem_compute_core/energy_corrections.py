@@ -11,7 +11,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from chem_compute_core.contracts import GateResult
+from chem_compute_core.contracts import GateResult, GateStatus
 
 
 class _CoverageModel(BaseModel):
@@ -19,7 +19,7 @@ class _CoverageModel(BaseModel):
 
     @field_validator("*")
     @classmethod
-    def require_nonblank_refs(cls, value):
+    def require_nonblank_refs(cls, value: object) -> object:
         if isinstance(value, str) and not value.strip():
             raise ValueError("energy coverage references cannot be blank")
         return value
@@ -142,7 +142,7 @@ def evaluate_energy_correction_accounting(
         conflicting_component_keys=tuple(as_model(key) for key in conflicts),
         gate=GateResult(
             gate_id="gate.energy_correction_accounting.v1",
-            status="fail" if conflicts else "pass",
+            status=GateStatus.FAIL if conflicts else GateStatus.PASS,
             message="Explicit physical coverage checked; component semantics remain reviewed declarations.",
             evidence_refs=sorted(evidence),
             blockers=["energy_component_counted_more_than_once"] if conflicts else [],

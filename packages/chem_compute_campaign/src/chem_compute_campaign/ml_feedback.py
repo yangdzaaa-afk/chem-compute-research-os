@@ -12,7 +12,14 @@ from collections.abc import Callable, Mapping
 from typing import Any, Literal
 
 from chem_compute_core.durable_state import durable_state_payload_sha256
-from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+    model_validator,
+)
 
 from chem_compute_campaign.campaign_queue_orchestrator import (
     _validate_ml_candidate_prediction_summary,
@@ -65,8 +72,10 @@ class _CollectedSourceEvidence(BaseModel):
     )
 
     @model_serializer(mode="wrap")
-    def serialize_optional_publication(self, handler):
-        value = handler(self)
+    def serialize_optional_publication(
+        self, handler: SerializerFunctionWrapHandler
+    ) -> dict[str, Any]:
+        value: dict[str, Any] = handler(self)
         if self.publication_binding_ref is None:
             value.pop("publication_binding_ref", None)
         return value
@@ -408,6 +417,11 @@ def plan_ml_campaign_next_round(
         raw = tuple(json.loads(json.dumps(raw, allow_nan=False)))
         expected_hashes = tuple(durable_state_payload_sha256(item) for item in raw)
         validation_update = json.loads(json.dumps(payload, allow_nan=False))
+        if collected_reaction_validator is None:
+            # Unreachable: the entry guard already requires a callable validator here.
+            raise ValueError(
+                "collected feedback requires nonempty reactions and an explicit validator"
+            )
         projections = collected_reaction_validator(validation_update, raw)
         if (
             durable_state_payload_sha256(validation_update) != expected_payload_sha256

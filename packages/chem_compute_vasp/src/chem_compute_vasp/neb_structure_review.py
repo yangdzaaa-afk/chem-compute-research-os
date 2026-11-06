@@ -83,7 +83,7 @@ class VaspNebPathEvidence(_VaspNebPathEvidencePayload):
 
     @classmethod
     def issue(cls, **values: object) -> VaspNebPathEvidence:
-        payload = _VaspNebPathEvidencePayload(**values)
+        payload = _VaspNebPathEvidencePayload.model_validate(values)
         digest = canonical_model_sha256(payload)
         return cls(
             **payload.model_dump(mode="python"),
@@ -138,10 +138,9 @@ def analyze_vasp_neb_image_sequence(
     risk_images: set[str] = set()
 
     for image in checked[1:]:
-        current = image.semantic
         _record_invariant_findings(
             base,
-            current,
+            image.semantic,
             image.image_id,
             profile,
             finding_specs,
@@ -335,7 +334,7 @@ def _paired_displacements(
 ) -> tuple[tuple[float, ...], tuple[float, ...]]:
     raw_vectors = tuple(
         _fractional_delta_to_cartesian(
-            tuple(after - before for before, after in zip(first, second, strict=True)),
+            _vector_delta(first, second),
             previous.lattice,
         )
         for first, second in zip(
@@ -356,7 +355,7 @@ def _minimum_distance(semantic: StructureSemantic) -> float | None:
         for second in semantic.fractional_coordinates[first_index + 1 :]:
             vectors.append(
                 _fractional_delta_to_cartesian(
-                    tuple(after - before for before, after in zip(first, second, strict=True)),
+                    _vector_delta(first, second),
                     semantic.lattice,
                 )
             )
@@ -402,7 +401,7 @@ def _mic_distance_between(
     semantic: StructureSemantic,
 ) -> float:
     raw = _fractional_delta_to_cartesian(
-        tuple(after - before for before, after in zip(first, second, strict=True)),
+        _vector_delta(first, second),
         semantic.lattice,
     )
     return _mic_lengths((raw,), semantic.lattice, semantic.pbc)[0]
@@ -415,7 +414,7 @@ def _mic_lengths(
 ) -> tuple[float, ...]:
     from ase.geometry import find_mic
 
-    _, lengths = find_mic(vectors, cell=lattice, pbc=pbc)
+    _, lengths = find_mic(vectors, cell=lattice, pbc=pbc)  # type: ignore[no-untyped-call]
     return tuple(float(value) for value in lengths)
 
 
@@ -423,7 +422,18 @@ def _fractional_delta_to_cartesian(
     vector: tuple[float, float, float],
     lattice: tuple[tuple[float, float, float], ...],
 ) -> tuple[float, float, float]:
-    return tuple(sum(vector[row] * lattice[row][column] for row in range(3)) for column in range(3))
+    return (
+        sum(vector[row] * lattice[row][0] for row in range(3)),
+        sum(vector[row] * lattice[row][1] for row in range(3)),
+        sum(vector[row] * lattice[row][2] for row in range(3)),
+    )
+
+
+def _vector_delta(
+    first: tuple[float, float, float],
+    second: tuple[float, float, float],
+) -> tuple[float, float, float]:
+    return (second[0] - first[0], second[1] - first[1], second[2] - first[2])
 
 
 def _append_finding(

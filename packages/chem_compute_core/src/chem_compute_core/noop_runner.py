@@ -255,9 +255,7 @@ def preview_no_op_runner_admission(
         authorization=authorization,
     )
     resource_budget_gate = runner.validate_resource_budget(authorization)
-    blockers = list(
-        dict.fromkeys([*authorization_gate.blockers, *resource_budget_gate.blockers])
-    )
+    blockers = list(dict.fromkeys([*authorization_gate.blockers, *resource_budget_gate.blockers]))
     recommendations = list(
         dict.fromkeys(
             [
@@ -271,9 +269,7 @@ def preview_no_op_runner_admission(
         status=GateStatus.PASS if not blockers else GateStatus.FAIL,
         severity=Severity.INFO if not blockers else Severity.HIGH,
         message=(
-            "No-op runner admission passed."
-            if not blockers
-            else "No-op runner admission failed."
+            "No-op runner admission passed." if not blockers else "No-op runner admission failed."
         ),
         evidence_refs=list(
             dict.fromkeys(
@@ -303,9 +299,7 @@ def preview_no_op_runner_admission(
         command=bundle.command_preview[0] if bundle.command_preview else None,
         requested_resources=requested_resources,
     )
-    authorization_receipt_ref = runner._record_authorization_receipt(
-        authorization_receipt
-    )
+    authorization_receipt_ref = runner._record_authorization_receipt(authorization_receipt)
     next_actions = (
         [
             *recommendations,
@@ -348,6 +342,8 @@ def preview_no_op_runner_admission_from_ticket(
         operator=operator,
         purpose=purpose,
     )
+    if authorization_ticket is None:  # unreachable: validation blocks a missing ticket
+        raise ValueError("authorization ticket validation blocked: missing ticket")
     authorization = build_compute_authorization_from_ticket(
         authorization_ticket,
         operator=operator,
@@ -377,9 +373,7 @@ def execute_authorized_no_op_run(
     )
     resource_budget_gate = admission_preview.resource_budget_gate
     if admission_preview.blockers:
-        raise ValueError(
-            "no-op runner admission blocked: " + ", ".join(admission_preview.blockers)
-        )
+        raise ValueError("no-op runner admission blocked: " + ", ".join(admission_preview.blockers))
     handle = runner.submit(bundle, authorization)
     submitted_observation = RunObservation(
         run_id=handle.run_id,
@@ -439,6 +433,8 @@ def execute_authorized_no_op_run_from_ticket(
         operator=operator,
         purpose=purpose,
     )
+    if authorization_ticket is None:  # unreachable: validation blocks a missing ticket
+        raise ValueError("authorization ticket validation blocked: missing ticket")
     authorization = build_compute_authorization_from_ticket(
         authorization_ticket,
         operator=operator,
@@ -480,8 +476,7 @@ def _validate_noop_runner_ticket(
     runner._record_authorization_receipt(evaluation.receipt)
     if evaluation.gate.status != GateStatus.PASS:
         raise ValueError(
-            "authorization ticket validation blocked: "
-            + ", ".join(evaluation.gate.blockers)
+            "authorization ticket validation blocked: " + ", ".join(evaluation.gate.blockers)
         )
 
 

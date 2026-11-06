@@ -25,7 +25,7 @@ def prepare_training_worker(request: WorkerExecutionRequest) -> PreparedEngineWo
     # Native payload paths are checked before constructing models whose
     # validators read datasets. Artifacts/source hashes are still revalidated
     # by the original frozen dataset and manifest readers.
-    def check_paths():
+    def check_paths() -> None:
         validate_worker_payload_paths(
             request.payload, project_root=request.project_root.resolve(strict=True)
         )
@@ -55,7 +55,7 @@ def prepare_training_worker(request: WorkerExecutionRequest) -> PreparedEngineWo
         max_output_bytes=spec.max_archive_bytes,
     )
 
-    def execute():
+    def execute() -> EngineWorkerOutput:
         # Original fit revalidates all source content immediately before the
         # backend is constructed; compile revalidates result and source again.
         check_paths()

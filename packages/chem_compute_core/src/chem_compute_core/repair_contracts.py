@@ -9,9 +9,7 @@ from chem_compute_core.lifecycle_events import LifecycleEventState
 
 RECOVERY_RECONSTRUCTION_CONTRACT_VERSION: Final[
     Literal["chem_compute_core.durable_recovery_reconstruction.v1"]
-] = (
-    "chem_compute_core.durable_recovery_reconstruction.v1"
-)
+] = "chem_compute_core.durable_recovery_reconstruction.v1"
 
 LOCAL_REPAIR_QUALIFICATION_CEILINGS = {
     "dry_run",
@@ -104,9 +102,9 @@ class RepairVerificationEvidenceModel(BaseModel):
 class DurableRecoveryBranchModel(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    contract_version: Literal[
-        "chem_compute_core.durable_recovery_reconstruction.v1"
-    ] = RECOVERY_RECONSTRUCTION_CONTRACT_VERSION
+    contract_version: Literal["chem_compute_core.durable_recovery_reconstruction.v1"] = (
+        RECOVERY_RECONSTRUCTION_CONTRACT_VERSION
+    )
     source_replay_receipt_ref: str = Field(min_length=1)
     source_event_set_sha256: str = Field(
         min_length=64,
@@ -162,9 +160,7 @@ class DurableRecoveryBranchModel(BaseModel):
                 raise ValueError("retry policy limit must match recovery branch")
         if self.allowed_to_resume and self.retry_policy is None:
             raise ValueError("allowed recovery requires a versioned retry policy")
-        if self.completion_observed != (
-            self.observed_state == LifecycleEventState.COMPLETED
-        ):
+        if self.completion_observed != (self.observed_state == LifecycleEventState.COMPLETED):
             raise ValueError("completion_observed must match the observed lifecycle state")
         if self.allowed_to_resume and self.blockers:
             raise ValueError("blocked recovery branches cannot be allowed to resume")
@@ -175,29 +171,22 @@ class DurableRecoveryBranchModel(BaseModel):
                 raise ValueError("allowed recovery requires failure evidence refs")
             if self.retry_count:
                 if len(self.retry_attempt_refs) != self.retry_count:
-                    raise ValueError(
-                        "allowed recovery requires one retry attempt ref per retry"
-                    )
+                    raise ValueError("allowed recovery requires one retry attempt ref per retry")
                 if len(self.recovery_proposal_refs) != self.retry_count:
                     raise ValueError(
                         "allowed recovery requires one recovery proposal ref per retry"
                     )
                 if len(self.retry_authorization_refs) != self.retry_count:
                     raise ValueError(
-                        "allowed recovery requires one retry authorization refs entry "
-                        "per retry"
+                        "allowed recovery requires one retry authorization refs entry per retry"
                     )
             elif self.repair_verification_evidence is None:
-                raise ValueError(
-                    "allowed recovery requires a retry attempt or repair verification"
-                )
+                raise ValueError("allowed recovery requires a retry attempt or repair verification")
             if self.disposition not in {
                 RecoveryDisposition.READY_TO_RESUME,
                 RecoveryDisposition.COMPLETED_VERIFIED,
             }:
-                raise ValueError(
-                    "allowed recovery requires a resumable or verified disposition"
-                )
+                raise ValueError("allowed recovery requires a resumable or verified disposition")
         elif self.disposition in {
             RecoveryDisposition.READY_TO_RESUME,
             RecoveryDisposition.COMPLETED_VERIFIED,
@@ -211,45 +200,28 @@ class DurableRecoveryBranchModel(BaseModel):
             if not self.completion_evidence_refs:
                 raise ValueError("completion admission requires completion evidence refs")
             if self.disposition != RecoveryDisposition.COMPLETED_VERIFIED:
-                raise ValueError(
-                    "admissible completion must use completed_verified disposition"
-                )
+                raise ValueError("admissible completion must use completed_verified disposition")
         if (
-            RecoveryFailureClassification.PROGRAM_DEFECT_SUSPECTED
-            in self.failure_classifications
+            RecoveryFailureClassification.PROGRAM_DEFECT_SUSPECTED in self.failure_classifications
             and self.allowed_to_resume
             and self.repair_verification_evidence is None
         ):
             raise ValueError("program defect reentry requires repair verification evidence")
         if self.repair_verification_evidence is not None:
-            if (
-                self.repair_verification_evidence.trigger_failure_ref
-                not in self.failure_event_refs
-            ):
-                raise ValueError(
-                    "repair verification must cite a reconstructed failure event"
-                )
+            if self.repair_verification_evidence.trigger_failure_ref not in self.failure_event_refs:
+                raise ValueError("repair verification must cite a reconstructed failure event")
             if (
                 self.repair_verification_evidence.repair_admission_ref
                 not in self.repair_admission_refs
             ):
-                raise ValueError(
-                    "repair verification must cite a reconstructed admission"
-                )
-            if (
-                self.repair_verification_evidence.repair_attempt_ref
-                not in self.repair_attempt_refs
-            ):
-                raise ValueError(
-                    "repair verification must cite a reconstructed repair attempt"
-                )
+                raise ValueError("repair verification must cite a reconstructed admission")
+            if self.repair_verification_evidence.repair_attempt_ref not in self.repair_attempt_refs:
+                raise ValueError("repair verification must cite a reconstructed repair attempt")
             if (
                 self.repair_verification_evidence.reentry_decision_ref
                 not in self.reentry_decision_refs
             ):
-                raise ValueError(
-                    "repair verification must cite a reconstructed reentry decision"
-                )
+                raise ValueError("repair verification must cite a reconstructed reentry decision")
         for field_name in (
             "timeline_event_refs",
             "failure_event_refs",
@@ -380,13 +352,9 @@ class RecoveryAdmissionEventRequest(BaseModel):
         if self.source_failure_ref not in branch.failure_event_refs:
             raise ValueError("source failure is absent from durable recovery branch")
         if self.failure_classification not in branch.failure_classifications:
-            raise ValueError(
-                "failure classification is absent from durable recovery branch"
-            )
+            raise ValueError("failure classification is absent from durable recovery branch")
         if self.validation_passed != branch.allowed_to_resume:
-            raise ValueError(
-                "validation result does not match durable recovery branch reentry"
-            )
+            raise ValueError("validation result does not match durable recovery branch reentry")
         if self.validation_passed and not self.validation_result_ref:
             raise ValueError("passed repair validation requires validation_result_ref")
         if self.validation_passed and self.repair_verification_evidence is None:
@@ -396,9 +364,7 @@ class RecoveryAdmissionEventRequest(BaseModel):
         evidence = self.repair_verification_evidence
         if evidence is not None:
             if not self.validation_passed:
-                raise ValueError(
-                    "repair verification evidence cannot accompany failed validation"
-                )
+                raise ValueError("repair verification evidence cannot accompany failed validation")
             if evidence.trigger_failure_ref != self.source_failure_ref:
                 raise ValueError("repair verification trigger failure does not match request")
             if evidence.repair_attempt_ref != self.repair_attempt_id:
@@ -450,9 +416,7 @@ def build_reentry_decision_record(
 def build_recovery_admission_event_plan(
     request: RecoveryAdmissionEventRequest,
 ) -> RecoveryAdmissionEventPlan:
-    request = RecoveryAdmissionEventRequest.model_validate_json(
-        request.model_dump_json()
-    )
+    request = RecoveryAdmissionEventRequest.model_validate_json(request.model_dump_json())
     verification = request.repair_verification_evidence
     admission = build_repair_admission_record(
         RepairAdmissionRequest(
@@ -480,9 +444,7 @@ def build_recovery_admission_event_plan(
                 verification.rollback_plan_ref if verification is not None else None
             ),
             reproduce_evidence_refs=(
-                list(verification.reproduce_evidence_refs)
-                if verification is not None
-                else []
+                list(verification.reproduce_evidence_refs) if verification is not None else []
             ),
             focused_validation_evidence_refs=(
                 list(verification.focused_validation_evidence_refs)
@@ -495,9 +457,7 @@ def build_recovery_admission_event_plan(
                 else []
             ),
             capability_restore_decision_ref=(
-                verification.capability_restore_decision_ref
-                if verification is not None
-                else None
+                verification.capability_restore_decision_ref if verification is not None else None
             ),
             limitations=[
                 "repair validation controls reentry",

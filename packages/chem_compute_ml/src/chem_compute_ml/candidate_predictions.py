@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import hashlib
 import json
-from typing import Literal
+from typing import Any, Literal
 
 from chem_compute_core.contracts import ArtifactReceipt
 from chem_compute_core.local_engine_files import local_reference_path, verify_artifact_file
 from pydantic import Field, model_validator
 
-from chem_compute_ml.dataset_ops import _read_csv_rows, _stable_hash
+from chem_compute_ml.dataset_ops import DatasetSnapshot, _read_csv_rows, _stable_hash
 from chem_compute_ml.prediction_evaluation import (
     MlPredictionEvaluationReceipt,
     _bounded_read,
@@ -216,7 +216,7 @@ class MlCandidatePredictionReceipt(_EvaluationModel):
         return tuple(item for item in self.candidate_scores if item.candidate_ref not in excluded)
 
     @property
-    def benchmark_payload(self) -> dict:
+    def benchmark_payload(self) -> dict[str, Any]:
         return {
             "benchmark_id": self.request.benchmark_id,
             "metrics": dict(self.request.evaluation_receipt.metric_results),
@@ -278,8 +278,15 @@ def _artifact_bytes(artifact: ArtifactReceipt, limit: int) -> bytes:
     return raw
 
 
-def _known_label_exclusions(request, snapshot, pool, imported):
+def _known_label_exclusions(
+    request: MlCandidatePredictionRequest,
+    snapshot: DatasetSnapshot,
+    pool: dict[str, dict[str, str]],
+    imported: dict[str, MlCandidatePredictionRecord],
+) -> tuple[MlKnownLabelExclusion, ...]:
     policy = request.known_label_exclusion
+    if policy is None:
+        raise ValueError("known-label exclusion policy required")
     limits = request.evaluation_receipt.request
     path = local_reference_path(snapshot.source_hashes[0].source_path)
     raw = _bounded_read(path, limits.max_dataset_bytes)
@@ -299,13 +306,13 @@ def _known_label_exclusions(request, snapshot, pool, imported):
     ):
         raise ValueError("known-label keys must use available input columns, never target or split")
 
-    def key(row, names):
+    def key(row: dict[str, str], names: list[str]) -> tuple[str, ...]:
         values = tuple(row[name] for name in names)
         if any(not value.strip() or value != value.strip() for value in values):
             raise ValueError("known-label keys require nonempty trimmed exact CSV text")
         return values
 
-    index = {}
+    index: dict[tuple[str, ...], set[str]] = {}
     for row in rows:
         index.setdefault(key(row, [left for left, _ in pairs]), set()).add(_stable_hash(row))
     exclusions = []
@@ -330,7 +337,7 @@ def _known_label_exclusions(request, snapshot, pool, imported):
     return tuple(exclusions)
 
 
-def _candidate_pool(request, snapshot):
+def _candidate_pool(request: Any, snapshot: DatasetSnapshot) -> dict[str, dict[str, str]]:
     """Shared original pool checks, also used before explicit candidate inference."""
     recipe = snapshot.feature_recipe
     rows, columns = _read_csv_rows(_artifact_bytes(request.pool_artifact, request.max_pool_bytes))
@@ -344,7 +351,7 @@ def _candidate_pool(request, snapshot):
         raise ValueError(
             "candidate pool needs identity/features and must be unlabeled without split"
         )
-    pool = {}
+    pool: dict[str, dict[str, str]] = {}
     for row in rows:
         candidate = row["candidate_ref"]
         if (
@@ -360,10 +367,12 @@ def _candidate_pool(request, snapshot):
     return pool
 
 
-def _candidate_prediction_context(request, evaluation):
+def _candidate_prediction_context(
+    request: Any, evaluation: MlPredictionEvaluationReceipt
+) -> dict[str, Any]:
     snapshot = evaluation.request.dataset_snapshot
     recipe = snapshot.feature_recipe
-    expected = {
+    expected: dict[str, Any] = {
         "contract_version": "chem_compute_ml.candidate_predictions.v1",
         "candidate_pool_ref": request.candidate_pool_ref,
         "benchmark_id": request.benchmark_id,

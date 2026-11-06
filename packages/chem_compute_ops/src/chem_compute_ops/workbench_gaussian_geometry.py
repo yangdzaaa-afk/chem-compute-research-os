@@ -2,7 +2,7 @@
 
 from collections.abc import Mapping
 from math import isfinite
-from typing import Any
+from typing import Any, TypeGuard
 
 GEOMETRY_LABELS = {
     "maximum_force": "最大力",
@@ -12,7 +12,7 @@ GEOMETRY_LABELS = {
 }
 
 
-def _finite_number(value: Any) -> bool:
+def _finite_number(value: Any) -> TypeGuard[float]:
     try:
         return type(value) in (int, float) and isfinite(value)
     except OverflowError:
@@ -29,7 +29,7 @@ def geometry_tables(analysis: Any) -> list[dict[str, Any]] | None:
     source = data.get("tables")
     if not isinstance(source, list):
         return []
-    tables = []
+    tables: list[dict[str, Any]] = []
     for item in source[-128:]:
         if (
             not isinstance(item, Mapping)
@@ -45,7 +45,8 @@ def geometry_tables(analysis: Any) -> list[dict[str, Any]] | None:
                 continue
             value, threshold = row.get("value"), row.get("threshold")
             if (
-                not all(_finite_number(number) for number in (value, threshold))
+                not _finite_number(value)
+                or not _finite_number(threshold)
                 or value < 0
                 or threshold <= 0
                 or type(row.get("reported_converged")) is not bool

@@ -1682,7 +1682,7 @@ def _classify_goal(user_goal_text: str) -> _GoalClassification:
             ("finite_temperature_stability", "trajectory_observables"),
         ),
     )
-    matches = [
+    matches: list[tuple[str, str, tuple[str, ...]]] = [
         (kind, system_class, properties)
         for kind, system_class, terms, properties in rules
         if any(_goal_has_term(goal, term) for term in terms)
@@ -1925,7 +1925,10 @@ def _ambiguity_flags(classification: _GoalClassification) -> list[str]:
 def _route_specs_for_question(question: ResearchQuestionModel) -> list[dict[str, object]]:
     research_task_kind = question.target_system.get("research_task_kind")
     if research_task_kind == "quantum_output_analysis":
-        requested_engines = question.target_system.get("requested_quantum_output_engines") or []
+        # Untrusted JSON-shaped field; keep the original duck-typed access semantics.
+        requested_engines: Any = (
+            question.target_system.get("requested_quantum_output_engines") or []
+        )
         engine = question.target_system.get("quantum_output_engine") or (
             requested_engines[0] if len(requested_engines) == 1 else None
         )

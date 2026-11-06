@@ -61,7 +61,7 @@ class MlRandomForestParameters(_StrictModel):
 
     @model_validator(mode="before")
     @classmethod
-    def check_disabled_options(cls, value):
+    def check_disabled_options(cls, value: Any) -> Any:
         # Literal comparison alone considers 0 == False and False == 0.
         if isinstance(value, dict):
             for name in ("oob_score", "warm_start"):
@@ -72,7 +72,7 @@ class MlRandomForestParameters(_StrictModel):
         return value
 
     @model_validator(mode="after")
-    def check_sampling(self):
+    def check_sampling(self) -> MlRandomForestParameters:
         if not self.bootstrap and self.max_samples is not None:
             raise ValueError("random forest max_samples requires bootstrap")
         return self
@@ -109,7 +109,7 @@ class MlRandomForestTrainingResult:
         )
 
 
-def _load_random_forest(expected_version: str):
+def _load_random_forest(expected_version: str) -> Any:
     """Lazy optional dependency; neither import nor inspection fits a model."""
     if version("scikit-learn") != expected_version:
         raise ValueError("random forest backend version mismatch")
@@ -122,7 +122,9 @@ def _load_random_forest(expected_version: str):
     return RandomForestRegressor
 
 
-def _validated_training_input(request: MlRandomForestTrainingRequest):
+def _validated_training_input(
+    request: MlRandomForestTrainingRequest,
+) -> tuple[MlRandomForestTrainingRequest, MlPreparedTrainingData, MlRandomForestParameters]:
     """Shared non-executing gate for training and archived training inputs."""
     # Preserve native values so NaN/bool and invalid copied models cannot be
     # normalized away through JSON serialization before validation.

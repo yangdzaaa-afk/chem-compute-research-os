@@ -42,7 +42,7 @@ def prepare_candidate_inference_worker(
     if services is None:
         raise ValueError("ml_worker_artifact_reader_required")
 
-    def check_paths():
+    def check_paths() -> None:
         # Candidate input stays project-scoped even when historical model
         # artifacts are explicitly admitted from an external evidence store.
         inference_payload = request.payload.get("inference_request", {})
@@ -79,7 +79,7 @@ def prepare_candidate_inference_worker(
     _, recovered = _validated_handoff_context(handoff, artifact_store=store)
     _prepare_pool(inference, recovered)
 
-    def execute():
+    def execute() -> tuple[EngineWorkerOutput, ...]:
         check_paths()
         receipt = infer_ml_random_forest_candidates(inference, artifact_store=store)
         return (

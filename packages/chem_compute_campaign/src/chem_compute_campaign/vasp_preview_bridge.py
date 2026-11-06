@@ -4,6 +4,11 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from chem_compute_vasp.structure_review_lifecycle import (
+    VaspStructureReviewDecision,
+    VaspStructureReviewTaskContext,
+    derive_vasp_structure_review_decision,
+)
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from chem_compute_campaign.research_decision import (
@@ -16,11 +21,8 @@ from chem_compute_core import DomainRef, StructureReviewImageSource, canonical_m
 from chem_compute_vasp import (
     VaspInputPreviewReceipt,
     VaspInputPreviewRequest,
-    VaspStructureReviewDecision,
-    VaspStructureReviewTaskContext,
     VaspTaskFamilyDecision,
     compile_vasp_input_preview,
-    derive_vasp_structure_review_decision,
 )
 
 
@@ -166,11 +168,10 @@ def deliver_vasp_candidate_from_task_center_readiness(
 ) -> Any:
     task_context = build_vasp_structure_review_task_context_from_task_center_readiness(request)
     if isinstance(candidate_locator, (str, Path)):
-        delivered_candidate: Path | tuple[StructureReviewImageSource, ...] = (
-            Path(candidate_locator).expanduser().resolve(strict=True)
-        )
-        if not delivered_candidate.is_file():
+        candidate_path = Path(candidate_locator).expanduser().resolve(strict=True)
+        if not candidate_path.is_file():
             raise ValueError("VASP structure-review candidate must resolve to a file")
+        delivered_candidate: Path | tuple[StructureReviewImageSource, ...] = candidate_path
     else:
         delivered_candidate = tuple(
             StructureReviewImageSource.model_validate(item.model_dump(mode="python"))

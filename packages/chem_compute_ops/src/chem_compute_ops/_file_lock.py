@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import stat
+import sys
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -42,7 +43,7 @@ def project_file_lock(path: Path) -> Iterator[None]:
 
 
 def _lock_file(handle: Any) -> None:
-    if os.name == "nt":
+    if sys.platform == "win32":
         import msvcrt
 
         if os.fstat(handle.fileno()).st_size == 0:
@@ -58,7 +59,7 @@ def _lock_file(handle: Any) -> None:
 
 
 def _unlock_file(handle: Any) -> None:
-    if os.name == "nt":
+    if sys.platform == "win32":
         import msvcrt
 
         handle.seek(0)

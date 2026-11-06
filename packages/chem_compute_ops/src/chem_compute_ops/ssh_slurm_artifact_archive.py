@@ -12,7 +12,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from hashlib import sha256
-from typing import Literal
+from typing import Final, Literal, Self, TypeVar
 
 from chem_compute_core.authorization import (
     AuthorizationEvidenceReceiptModel,
@@ -45,9 +45,11 @@ from chem_compute_ops.remote_artifact_bytes import artifact_bytes_command
 from chem_compute_ops.remote_artifact_manifest import validate_manifest_request
 from chem_compute_ops.ssh_slurm_runner import SshSlurmRunner
 
-ARCHIVE_VERSION = "chem_compute_ops.ssh_slurm_artifact_archive.v1"
+ARCHIVE_VERSION: Final = "chem_compute_ops.ssh_slurm_artifact_archive.v1"
 _ARCHIVE_MEDIA = "application/vnd.chem-compute.ssh-slurm-artifact-archive+json"
 _ARCHIVE_ROLE = "artifact_archive"
+
+_M = TypeVar("_M", bound=BaseModel)
 
 
 class _Model(BaseModel):
@@ -73,7 +75,7 @@ class SshSlurmArtifactArchiveRequest(_Model):
     destination: SshSlurmArtifactArchiveDestination
 
     @model_validator(mode="after")
-    def validate_bound(self):
+    def validate_bound(self) -> Self:
         validate_manifest_request([self.filename], self.max_bytes)
         return self
 
@@ -97,7 +99,7 @@ class SshSlurmArtifactArchiveCheckpoint(_Model):
     pending_write: Literal["raw", "descriptor"] | None = None
 
     @model_validator(mode="after")
-    def validate_prefix(self):
+    def validate_prefix(self) -> Self:
         if self.raw_write_receipt is not None and self.raw_admission_receipt is None:
             raise ValueError("raw archive receipt requires its admission receipt")
         if self.descriptor_write_receipt is not None and (
@@ -128,7 +130,14 @@ class SshSlurmArtifactArchiveRead:
 
 
 class SshSlurmArtifactArchiveError(RuntimeError):
-    def __init__(self, stage, checkpoint, *, last_write_receipt=None, admission_receipt=None):
+    def __init__(
+        self,
+        stage: str,
+        checkpoint: SshSlurmArtifactArchiveCheckpoint,
+        *,
+        last_write_receipt: ObjectStoreWriteReceipt | None = None,
+        admission_receipt: AuthorizationEvidenceReceiptModel | None = None,
+    ) -> None:
         super().__init__(f"artifact archive stopped at {stage}; retain checkpoint and reconcile")
         self.stage = stage
         self.checkpoint = _snapshot(checkpoint)
@@ -140,22 +149,22 @@ class SshSlurmArtifactArchiveError(RuntimeError):
         )
 
 
-def _snapshot(model):
+def _snapshot(model: _M) -> _M:
     checked = type(model).model_validate_json(model.model_dump_json())
     if _digest(checked) != _digest(model):
         raise ValueError("archive model JSON identity changed during validation")
     return checked
 
 
-def _digest(model):
+def _digest(model: BaseModel) -> str:
     return durable_state_payload_sha256(model.model_dump(mode="json"))
 
 
-def _collection_binding(request):
+def _collection_binding(request: RunnerArtifactCollectionRequest) -> str:
     return durable_state_payload_sha256(request.model_dump(mode="json", exclude={"authorization"}))
 
 
-def _request_binding(request):
+def _request_binding(request: SshSlurmArtifactArchiveRequest) -> str:
     payload = request.model_dump(mode="json", exclude={"max_bytes"})
     payload["collection_request"].pop("authorization")
     for field in ("authorization_ticket", "operator", "purpose"):
@@ -163,14 +172,19 @@ def _request_binding(request):
     return durable_state_payload_sha256(payload)
 
 
-def _source_artifact(source):
+def _source_artifact(source: _Source) -> ArtifactReceipt:
     names = source.collection_request.collection_package.expected_required_files
     if source.filename not in names:
         raise ValueError("archive filename is absent from original collection")
     return source.collection_result.artifact_bundle.artifacts[names.index(source.filename)]
 
 
-def _verify_source(source, *, runner, current_request):
+def _verify_source(
+    source: _Source,
+    *,
+    runner: SshSlurmRunner,
+    current_request: RunnerArtifactCollectionRequest,
+) -> ArtifactReceipt:
     if _collection_binding(source.collection_request) != _collection_binding(current_request):
         raise ValueError("archive original collection request mismatch")
     collection = runner.read_artifact_collection(_snapshot(current_request))
@@ -212,7 +226,13 @@ def _verify_source(source, *, runner, current_request):
     return artifact.model_copy(deep=True)
 
 
-def _write_request(request, content, *, artifact, descriptor=False):
+def _write_request(
+    request: SshSlurmArtifactArchiveRequest,
+    content: bytes,
+    *,
+    artifact: ArtifactReceipt,
+    descriptor: bool = False,
+) -> ObjectStoreWriteRequest:
     target = request.destination
     return ObjectStoreWriteRequest(
         **target.model_dump(exclude={"object_key", "idempotency_key"}),
@@ -226,7 +246,7 @@ def _write_request(request, content, *, artifact, descriptor=False):
     )
 
 
-def _descriptor_content(checkpoint):
+def _descriptor_content(checkpoint: SshSlurmArtifactArchiveCheckpoint) -> bytes:
     payload = checkpoint.model_dump(
         mode="json",
         include={
@@ -245,7 +265,7 @@ def _descriptor_content(checkpoint):
     ).encode()
 
 
-def _verify_write(write, receipt):
+def _verify_write(write: ObjectStoreWriteRequest, receipt: ObjectStoreWriteReceipt) -> None:
     artifact = receipt.artifact_receipt
     if (
         receipt.status != ObjectStoreWriteStatus.STORED
@@ -277,9 +297,19 @@ def _verify_write(write, receipt):
         raise ValueError("archive object write receipt binding mismatch")
 
 
-def _verified_read(write, receipt, store, *, readback=None):
+def _verified_read(
+    write: ObjectStoreWriteRequest,
+    receipt: ObjectStoreWriteReceipt,
+    store: ArtifactStore,
+    *,
+    readback: ObjectStoreReadReceipt | None = None,
+) -> ObjectStoreReadReceipt:
     receipt = _snapshot(receipt)
     _verify_write(write, receipt)
+    manifest_sha256 = receipt.manifest_sha256
+    receipt_artifact = receipt.artifact_receipt
+    if manifest_sha256 is None or receipt_artifact is None:
+        raise ValueError("archive object write receipt binding mismatch")
     result = (
         readback
         if readback is not None
@@ -289,7 +319,7 @@ def _verified_read(write, receipt, store, *, readback=None):
                 namespace_policy=write.namespace_policy,
                 object_key=write.object_key,
                 expected_sha256=receipt.content_sha256,
-                expected_manifest_sha256=receipt.manifest_sha256,
+                expected_manifest_sha256=manifest_sha256,
                 object_version_id=receipt.object_version_id,
                 manifest_version_id=receipt.manifest_version_id,
             )
@@ -320,7 +350,7 @@ def _verified_read(write, receipt, store, *, readback=None):
         "media_type": write.media_type,
         "role": str(write.role),
         "authorization_receipt_ref": receipt.authorization_receipt_ref.model_dump(mode="json"),
-        "artifact_receipt": receipt.artifact_receipt.model_dump(mode="json"),
+        "artifact_receipt": receipt_artifact.model_dump(mode="json"),
         "object_version_id": receipt.object_version_id,
         "manifest_version_id": receipt.manifest_version_id,
         "retention_mode": receipt.retention_mode,
@@ -342,7 +372,11 @@ def _verified_read(write, receipt, store, *, readback=None):
     return result
 
 
-def _verify_admission(write, receipt):
+def _verify_admission(
+    write: ObjectStoreWriteRequest, receipt: AuthorizationEvidenceReceiptModel | None
+) -> None:
+    if receipt is None:
+        raise ValueError("archive historical object admission mismatch")
     expected = evaluate_authorization_ticket_for_side_effect(
         write.authorization_ticket,
         action="object_store.write",
@@ -387,6 +421,8 @@ def read_ssh_slurm_artifact_archive(
     # request metadata below is reconstructed with these actual bytes.
     target = checkpoint.request.destination
     receipt = checkpoint.raw_write_receipt
+    if receipt.manifest_sha256 is None:
+        raise ValueError("archive checkpoint raw receipt has no manifest digest")
     raw = artifact_store.read(
         ObjectStoreReadRequest(
             profile=target.profile,
@@ -431,7 +467,7 @@ def read_ssh_slurm_artifact_archive(
     )
 
 
-def _check_store(request, store):
+def _check_store(request: SshSlurmArtifactArchiveRequest, store: ArtifactStore) -> None:
     if (
         store.contract_version != ARTIFACT_STORE_CONTRACT_VERSION
         or store.profile_id != request.destination.profile.profile_id
@@ -520,14 +556,14 @@ def archive_ssh_slurm_artifact(
                 admission_receipt=admission.authorization_receipt,
             )
         kind = "descriptor" if descriptor else "raw"
-        updates = {
+        updates: dict[str, object] = {
             "pending_write": kind,
             kind + "_admission_receipt": admission.authorization_receipt,
         }
         if descriptor:
             updates["descriptor_destination"] = request.destination
         checkpoint = _snapshot(checkpoint.model_copy(update=updates))
-        receipt = None
+        receipt: ObjectStoreWriteReceipt | None = None
         try:
             on_checkpoint(_snapshot(checkpoint))
             _verify_source(

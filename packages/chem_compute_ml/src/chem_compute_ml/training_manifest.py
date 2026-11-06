@@ -13,7 +13,7 @@ import json
 import math
 from collections import Counter
 from dataclasses import asdict, dataclass
-from typing import Any, Literal
+from typing import Any, Final, Literal
 
 from chem_compute_core.local_engine_files import local_reference_path
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -21,7 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from chem_compute_ml.dataset_ops import DatasetSnapshot, _read_csv_rows, _stable_hash
 from chem_compute_ml.training_preview import MlTrainingPreparationRequest
 
-TRAINING_MANIFEST_VERSION = "chem_compute_ml.prepared_training_manifest.v1"
+TRAINING_MANIFEST_VERSION: Final = "chem_compute_ml.prepared_training_manifest.v1"
 
 
 class _ManifestModel(BaseModel):
@@ -42,7 +42,7 @@ class MlTrainingManifestRequest(_ManifestModel):
 
     @model_validator(mode="before")
     @classmethod
-    def preflight_dataset_limits(cls, value):
+    def preflight_dataset_limits(cls, value: Any) -> Any:
         if isinstance(value, dict):
             limits = MlTrainingDataLimits.model_validate(value.get("data_limits"))
             prep = value.get("training_preparation")
@@ -129,8 +129,11 @@ def _training_data(request: MlTrainingManifestRequest) -> MlPreparedTrainingData
     feature_columns = snapshot.feature_recipe.feature_columns
     if len(rows) * (len(feature_columns) + 1) > request.data_limits.max_cells:
         raise ValueError("training manifest cell budget exceeded")
-    selected = {"train": [], "validation": []}
-    excluded = Counter()
+    selected: dict[str, list[tuple[int, str, tuple[float, ...], float, tuple[str, ...]]]] = {
+        "train": [],
+        "validation": [],
+    }
+    excluded: Counter[str] = Counter()
     for index, row in enumerate(rows):
         split = row[snapshot.split_strategy.split_column].strip()
         if split not in selected:
@@ -146,11 +149,17 @@ def _training_data(request: MlTrainingManifestRequest) -> MlPreparedTrainingData
             )
         )
 
-    def partition(name):
+    def partition(name: str) -> MlTrainingPartition:
         items = selected[name]
         if not items:
             raise ValueError("training requires nonempty fixed train and validation partitions")
-        return MlTrainingPartition(*(tuple(item[i] for item in items) for i in range(5)))
+        return MlTrainingPartition(
+            tuple(item[0] for item in items),
+            tuple(item[1] for item in items),
+            tuple(item[2] for item in items),
+            tuple(item[3] for item in items),
+            tuple(item[4] for item in items),
+        )
 
     return MlPreparedTrainingData(
         manifest_request_sha256=_stable_hash(request.model_dump(mode="json")),

@@ -7,6 +7,7 @@ import io
 import math
 import re
 from pathlib import Path
+from typing import Any
 
 from chem_compute_core.log_stream import scan_text_log
 
@@ -20,14 +21,24 @@ from chem_compute_vasp.text_output import (
 _SIGMA_ENERGY_RECORD = re.compile(r"energy\(sigma->0\)[ \t]*=[ \t]*")
 
 
-def compare_geometry_text(reference: str, current: str, spec: dict) -> dict:
-    import numpy as np
-    from ase.geometry import find_mic
+def _read_single_vasp(source: Any) -> Any:
+    """Read one VASP structure; ASE types ``read`` as ``Atoms | list[Atoms]``."""
+    from ase import Atoms
     from ase.io import read
 
-    parent = read(io.StringIO(reference), format="vasp")
-    atoms = read(io.StringIO(current), format="vasp")
-    blockers = []
+    atoms = read(source, format="vasp")
+    if not isinstance(atoms, Atoms):
+        raise ValueError("vasp_structure_must_be_single_image")
+    return atoms
+
+
+def compare_geometry_text(reference: str, current: str, spec: dict[str, Any]) -> dict[str, Any]:
+    import numpy as np
+    from ase.geometry import find_mic
+
+    parent = _read_single_vasp(io.StringIO(reference))
+    atoms = _read_single_vasp(io.StringIO(current))
+    blockers: list[str] = []
     if poscar_mask_text(reference) != poscar_mask_text(current):
         blockers.append("selective_dynamics_mask_changed")
     if parent.get_chemical_symbols() != atoms.get_chemical_symbols():
@@ -38,7 +49,9 @@ def compare_geometry_text(reference: str, current: str, spec: dict) -> dict:
         return {"blockers": ["structure_cell_changed"]}
     if not np.isfinite(atoms.positions).all() or not np.isfinite(parent.positions).all():
         return {"blockers": ["structure_coordinates_nonfinite"]}
-    delta, _ = find_mic(atoms.positions - parent.positions, parent.cell, pbc=True)
+    delta, _ = find_mic(  # type: ignore[no-untyped-call]
+        atoms.positions - parent.positions, parent.cell, pbc=True
+    )
     # ASE implements Cartesian FixAtoms/FixScaled projection for VASP's direct flags.
     projected = parent.copy()
     projected.set_positions(parent.positions + delta, apply_constraint=True)
@@ -50,7 +63,7 @@ def compare_geometry_text(reference: str, current: str, spec: dict) -> dict:
     if spec.get("frozen_parent_path"):
         if not parent_mapping:
             raise ValueError("explicit_frozen_parent_atom_mapping_required")
-        mother = read(spec["frozen_parent_path"], format="vasp")
+        mother = _read_single_vasp(spec["frozen_parent_path"])
         if not np.allclose(
             mother.cell, atoms.cell, atol=float(spec.get("cell_tolerance_ang", 1e-8)), rtol=0
         ):
@@ -64,12 +77,15 @@ def compare_geometry_text(reference: str, current: str, spec: dict) -> dict:
                 or mother[i].symbol != atoms[j].symbol
             ):
                 raise ValueError("frozen_parent_atom_mapping_invalid")
-            _, motion = find_mic(atoms.positions[j] - mother.positions[i], mother.cell, pbc=True)
+            _, motion = find_mic(  # type: ignore[no-untyped-call]
+                atoms.positions[j] - mother.positions[i], mother.cell, pbc=True
+            )
             if not np.isfinite(motion) or float(motion) > float(
                 spec.get("frozen_tolerance_ang", 1e-8)
             ):
                 blockers.append(f"frozen_mother_coordinate_changed:{j + 1}")
-    distances, assignments = [], []
+    distances: list[dict[str, Any]] = []
+    assignments: list[dict[str, Any]] = []
     for rule in spec.get("bonds", []):
         i, j = int(rule["i_1based"]) - 1, int(rule["j_1based"]) - 1
         if i == j or min(i, j) < 0 or max(i, j) >= len(atoms):
@@ -99,7 +115,7 @@ def compare_geometry_text(reference: str, current: str, spec: dict) -> dict:
 
 
 def incar_values(text: str) -> dict[str, str]:
-    result = {}
+    result: dict[str, str] = {}
     for line in text.splitlines():
         for entry in re.split(";", re.split(r"[#!]", line, maxsplit=1)[0]):
             if "=" in entry:
@@ -108,7 +124,7 @@ def incar_values(text: str) -> dict[str, str]:
     return result
 
 
-def render_incar_stage(text: str, updates: dict) -> str:
+def render_incar_stage(text: str, updates: dict[str, Any]) -> str:
     values = incar_values(text)
     for key, value in updates.items():
         if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", key) or any(
@@ -119,8 +135,8 @@ def render_incar_stage(text: str, updates: dict) -> str:
     return "\n".join(f"{key} = {value}" for key, value in values.items()) + "\n"
 
 
-def electronic_and_modes(path: Path) -> dict:
-    result = {
+def electronic_and_modes(path: Path) -> dict[str, Any]:
+    result: dict[str, Any] = {
         "cycles": 0,
         "all_cycles_converged": True,
         "last_cycle_converged": False,
@@ -128,9 +144,9 @@ def electronic_and_modes(path: Path) -> dict:
         "modes": [],
     }
     cycles = ElectronicCycleTracker()
-    modes = {}
+    modes: dict[int, dict[str, Any]] = {}
 
-    def consume(text):
+    def consume(text: str) -> None:
         for line in text.splitlines():
             cycles.consume_line(line)
             for energy in _SIGMA_ENERGY_RECORD.finditer(line):
@@ -161,8 +177,12 @@ def electronic_and_modes(path: Path) -> dict:
 
 
 def assess_directory(
-    directory: Path, spec: dict, *, stage: str = "relax", input_directory: Path | None = None
-) -> dict:
+    directory: Path,
+    spec: dict[str, Any],
+    *,
+    stage: str = "relax",
+    input_directory: Path | None = None,
+) -> dict[str, Any]:
     if stage not in {"relax", "static", "frequency"}:
         raise ValueError("scientific_stage_invalid")
     if not spec.get("method_profile") or not spec.get("method_version"):
@@ -288,8 +308,12 @@ def assess_directory(
 
 
 def free_energy_components(
-    states: list[dict], stoichiometry: dict, *, method_profile: str, temperature_k: float
-) -> dict:
+    states: list[dict[str, Any]],
+    stoichiometry: dict[str, Any],
+    *,
+    method_profile: str,
+    temperature_k: float,
+) -> dict[str, Any]:
     """Explicit VASP eV components; reference coefficients carry their own signs."""
     if not states or not method_profile or not math.isfinite(temperature_k) or temperature_k <= 0:
         raise ValueError("free_energy_context_required")

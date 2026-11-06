@@ -100,9 +100,7 @@ class BoundedRecordedSmokeSourceReader:
 def source_read_budget(resource_limits: dict[str, object]) -> int:
     value = resource_limits.get("source_read_bytes")
     if type(value) is not int or value < 0:
-        raise RecordedSmokeSourceReadError(
-            "source_read_bytes must be a non-negative integer"
-        )
+        raise RecordedSmokeSourceReadError("source_read_bytes must be a non-negative integer")
     return value
 
 

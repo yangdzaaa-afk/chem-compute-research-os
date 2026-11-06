@@ -22,6 +22,7 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from chem_compute_core.authorization import (
+    AuthorizationDecisionEvaluationModel,
     AuthorizationTicketModel,
     SideEffectLevel,
     evaluate_authorization_ticket_for_side_effect,
@@ -61,7 +62,7 @@ class WorkerExecutionRequest(BaseModel):
     payload: dict[str, Any]
 
     @model_validator(mode="after")
-    def check_identity(self):
+    def check_identity(self) -> WorkerExecutionRequest:
         for name in ("engine_id", "workload_kind", "task_id", "run_id", "runner_profile_id"):
             value = getattr(self, name)
             if value != value.strip() or any(c in value for c in "\r\n\0"):
@@ -245,10 +246,15 @@ def execute_engine_workload(
     resources = worker_requested_resources(request)
     for name in resources:
         limit = ticket.resource_limits.get(name)
-        if type(limit) not in {int, float} or not math.isfinite(limit) or limit <= 0:
+        if (
+            type(limit) not in {int, float}
+            or not isinstance(limit, (int, float))
+            or not math.isfinite(limit)
+            or limit <= 0
+        ):
             raise ValueError("worker_resource_limit_invalid")
 
-    def authorize():
+    def authorize() -> AuthorizationDecisionEvaluationModel:
         evaluation = evaluate_authorization_ticket_for_side_effect(
             ticket,
             action="run.execute",
@@ -301,7 +307,7 @@ def execute_engine_workload(
         outputs = (result,) if isinstance(result, EngineWorkerOutput) else result
         if type(outputs) is not tuple or not 1 <= len(outputs) <= 16:
             raise ValueError("worker_output_invalid_or_over_budget")
-        filenames = set()
+        filenames: set[str] = set()
         total_bytes = 0
         for output in outputs:
             if (

@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from typing import Literal
+from typing import Any, Literal, cast
 
 from chem_compute_core.electrochemical_bookkeeping import (
     ElectrochemicalBookkeepingSpec,
@@ -32,6 +32,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    SerializerFunctionWrapHandler,
     field_validator,
     model_serializer,
     model_validator,
@@ -204,6 +205,15 @@ class ElectrochemicalReactionRequest(ModelingRequestBase):
         return self
 
 
+_ReactionLabelVersion = Literal[
+    "chem_compute_vasp.electrochemical_reaction_label.v1",
+    "chem_compute_vasp.electrochemical_reaction_label.v2",
+    "chem_compute_vasp.electrochemical_reaction_label.v3",
+    "chem_compute_vasp.electrochemical_reaction_label.v4",
+    "chem_compute_vasp.electrochemical_reaction_label.v5",
+]
+
+
 class ElectrochemicalReactionLabel(BaseModel):
     """Deterministic, provenance-bound label suitable for a downstream dataset row."""
 
@@ -248,7 +258,7 @@ class ElectrochemicalReactionLabel(BaseModel):
     )
 
     @model_validator(mode="after")
-    def require_versioned_bookkeeping(self):
+    def require_versioned_bookkeeping(self) -> ElectrochemicalReactionLabel:
         if self.contract_version.endswith((".v3", ".v4", ".v5")):
             if (
                 self.reaction_bookkeeping_result is None
@@ -271,7 +281,7 @@ class ElectrochemicalReactionLabel(BaseModel):
         return self
 
     @model_serializer(mode="wrap")
-    def omit_absent_bookkeeping(self, handler):
+    def omit_absent_bookkeeping(self, handler: SerializerFunctionWrapHandler) -> Any:
         payload = handler(self)
         if self.reaction_bookkeeping_result is None:
             payload.pop("reaction_bookkeeping_result", None)
@@ -293,7 +303,9 @@ class ElectrochemicalReactionLabel(BaseModel):
             "structure_identity_refs": sorted(
                 {
                     state["structure_identity_ref"]
-                    for state in self.derivation_inputs.get("states", [])
+                    for state in cast(
+                        "list[dict[str, Any]]", self.derivation_inputs.get("states", [])
+                    )
                 }
             ),
             "method_profile_ref": self.method_profile_ref,
@@ -345,7 +357,7 @@ def derive_electrochemical_reaction_label(
         )
     bookkeeping = None
     if request.reaction_bookkeeping is not None:
-        if legacy:
+        if request.reservoir_convention is None:
             raise ValueError("reaction bookkeeping requires an explicit reservoir_convention")
         bookkeeping = evaluate_electrochemical_bookkeeping(
             request.reaction_bookkeeping,
@@ -387,7 +399,7 @@ def derive_electrochemical_reaction_label(
         for state_ref in states
     )
     edge_correction = sum(term.energy_ev for term in request.correction_terms)
-    if legacy:
+    if request.reservoir_convention is None:
         potential_correction = -request.electrons_consumed * (
             request.potential_v - request.potential_reference_v
         )
@@ -442,7 +454,10 @@ def derive_electrochemical_reaction_label(
         payload.pop("reservoir_convention")
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return ElectrochemicalReactionLabel(
-        contract_version=f"chem_compute_vasp.electrochemical_reaction_label.v{5 if uncertainty else (4 if correction_accounting else (3 if bookkeeping else (1 if legacy else 2)))}",
+        contract_version=cast(
+            "_ReactionLabelVersion",
+            f"chem_compute_vasp.electrochemical_reaction_label.v{5 if uncertainty else (4 if correction_accounting else (3 if bookkeeping else (1 if legacy else 2)))}",
+        ),
         edge_ref=request.edge_ref,
         method_profile_ref=request.method_profile_ref,
         state_refs=tuple(sorted(states)),

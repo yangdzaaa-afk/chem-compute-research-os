@@ -26,7 +26,7 @@ def create_test_authorization_ticket(
     expires_at: datetime | None = None,
 ) -> AuthorizationTicketModel:
     """Create a test authorization ticket for use in tests.
-    
+
     Args:
         authorization_id: Unique authorization ticket ID
         approval_decision_ref: Reference to approval decision
@@ -35,10 +35,10 @@ def create_test_authorization_ticket(
         allowed_commands: Allowed commands (required for P4+)
         target_environment: Target environment
         expires_at: Expiration timestamp (defaults to 1 day from now)
-        
+
     Returns:
         Test authorization ticket
-        
+
     Example:
         >>> ticket = create_test_authorization_ticket(
         ...     authorization_id="test.auth.001",
@@ -49,7 +49,7 @@ def create_test_authorization_ticket(
     if expires_at is None:
         # Default to 1 day from now
         expires_at = datetime.now(UTC).replace(microsecond=0) + timedelta(days=1)
-    
+
     return AuthorizationTicketModel(
         authorization_ticket_id=authorization_id,
         approval_decision_ref=approval_decision_ref,
@@ -63,49 +63,49 @@ def create_test_authorization_ticket(
 
 class InMemoryAuthorizationTicketStore:
     """Simple in-memory authorization ticket store for testing.
-    
+
     This store provides a minimal ticket lookup mechanism for tests
     without requiring a full persistent authorization infrastructure.
     """
-    
+
     def __init__(self) -> None:
         self._tickets: dict[str, AuthorizationTicketModel] = {}
-    
+
     def store_ticket(self, ticket: AuthorizationTicketModel) -> None:
         """Store a ticket by its authorization_ticket_id.
-        
+
         Args:
             ticket: Authorization ticket to store
         """
         self._tickets[ticket.authorization_ticket_id] = ticket
-    
+
     def get_ticket(self, ticket_id: str) -> AuthorizationTicketModel | None:
         """Retrieve a ticket by ID.
-        
+
         Args:
             ticket_id: Authorization ticket ID
-            
+
         Returns:
             Authorization ticket if found, None otherwise
         """
         return self._tickets.get(ticket_id)
-    
+
     def resolve_from_domain_ref(
         self,
         domain_ref: DomainRef,
     ) -> AuthorizationTicketModel | None:
         """Resolve a DomainRef to an authorization ticket.
-        
+
         Args:
             domain_ref: Domain reference with ref_type="authorization"
-            
+
         Returns:
             Authorization ticket if found, None otherwise
         """
         if domain_ref.ref_type != "authorization":
             return None
         return self.get_ticket(domain_ref.ref_id)
-    
+
     def clear(self) -> None:
         """Clear all stored tickets."""
         self._tickets.clear()
@@ -117,7 +117,7 @@ _TEST_TICKET_STORE = InMemoryAuthorizationTicketStore()
 
 def get_test_ticket_store() -> InMemoryAuthorizationTicketStore:
     """Get the global test ticket store.
-    
+
     Returns:
         Global in-memory ticket store
     """
@@ -129,17 +129,17 @@ def setup_test_authorization(
     side_effect_level: SideEffectLevel = SideEffectLevel.P5,
 ) -> AuthorizationTicketModel:
     """Set up a test authorization ticket in the global store.
-    
+
     Convenience function that creates a ticket and stores it in the
     global test ticket store.
-    
+
     Args:
         authorization_id: Authorization ticket ID
         side_effect_level: Side effect level
-        
+
     Returns:
         Created authorization ticket
-        
+
     Example:
         >>> ticket = setup_test_authorization("test.auth.001")
         >>> # Now tests can use DomainRef with ref_id="test.auth.001"

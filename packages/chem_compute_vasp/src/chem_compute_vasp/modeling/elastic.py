@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from typing import Literal
+from typing import Any, Literal
 
 import numpy as np
 from pydantic import Field, model_validator
@@ -84,7 +84,7 @@ def analyze_elastic_stress_strain(
     strains = np.asarray(request.strain_matrices, dtype=float)
     stresses = np.asarray(request.stress_tensors, dtype=float)
     try:
-        tensor = ElasticTensor.from_pseudoinverse(strains, stresses)
+        tensor: Any = ElasticTensor.from_pseudoinverse(strains, stresses)
         predicted = np.asarray([tensor.calculate_stress(strain) for strain in strains])
         fit_rmse = float(np.sqrt(np.mean(np.square(predicted - stresses))))
         voigt = np.asarray(tensor.voigt, dtype=float)
@@ -180,7 +180,7 @@ def build_elastic_strain_candidates(
     return tuple(candidates)
 
 
-def _validate_deformation(matrix) -> np.ndarray:
+def _validate_deformation(matrix: tuple[tuple[float, float, float], ...]) -> np.ndarray:
     deformation = _validate_tensor(matrix, "strain_matrices")
     with np.errstate(over="ignore", invalid="ignore"):
         determinant = np.linalg.det(deformation)

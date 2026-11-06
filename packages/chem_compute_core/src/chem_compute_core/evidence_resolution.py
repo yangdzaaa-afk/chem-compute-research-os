@@ -4,7 +4,7 @@ import json
 import re
 from datetime import UTC, datetime
 from hashlib import sha256
-from typing import Generic, Protocol, TypeVar, runtime_checkable
+from typing import Any, Generic, Protocol, TypeVar, runtime_checkable
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from pydantic_core import to_jsonable_python
@@ -104,7 +104,7 @@ class TypedStorageReadReceipt(BaseModel):
     fresh_until: datetime
 
     @classmethod
-    def issue(cls, **values: object) -> TypedStorageReadReceipt:
+    def issue(cls, **values: Any) -> TypedStorageReadReceipt:
         payload = cls._payload(values)
         digest = _sha256_json(payload)
         return cls(
@@ -181,7 +181,7 @@ class ResolvedEvidenceEnvelope(BaseModel, Generic[EvidenceT]):
     fresh_until: datetime
 
     @classmethod
-    def issue(cls, **values: object) -> ResolvedEvidenceEnvelope[EvidenceT]:
+    def issue(cls, **values: Any) -> ResolvedEvidenceEnvelope[EvidenceT]:
         content = values["content"]
         if not isinstance(content, BaseModel):
             raise TypeError("typed evidence content must be a BaseModel")

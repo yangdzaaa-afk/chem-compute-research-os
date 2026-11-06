@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 import warnings
+from collections.abc import Sequence
 from hashlib import sha256
 from numbers import Real
 from statistics import fmean, pstdev
@@ -30,6 +31,8 @@ from chem_compute_ml.candidate_predictions import (
     import_ml_candidate_predictions,
 )
 from chem_compute_ml.dataset_ops import _stable_hash
+from chem_compute_ml.prediction_evaluation import MlPredictionEvaluationReceipt
+from chem_compute_ml.random_forest_archive import MlRecoveredRandomForestArchive
 from chem_compute_ml.random_forest_handoff import _validated_handoff_context
 from chem_compute_ml.random_forest_restore import (
     MlRandomForestRestorationReceipt,
@@ -71,7 +74,7 @@ class MlRandomForestCandidateInferenceRequest(_RestorationModel):
     source_refs: tuple[str, ...] = Field(min_length=1)
 
     @model_validator(mode="after")
-    def check_context(self):
+    def check_context(self) -> MlRandomForestCandidateInferenceRequest:
         refs = (
             self.request_id,
             self.candidate_pool_ref,
@@ -136,7 +139,9 @@ class MlRandomForestCandidateInferenceReceipt(_RestorationModel):
         return _prediction_bytes(self.request, self.predictions)
 
 
-def _normalize(request):
+def _normalize(
+    request: MlRandomForestCandidateInferenceRequest,
+) -> MlRandomForestCandidateInferenceRequest:
     original = _canonical(request.model_dump(mode="json"))
     current = MlRandomForestCandidateInferenceRequest.model_validate(request.model_dump())
     if _canonical(current.model_dump(mode="json")) != original:
@@ -144,11 +149,13 @@ def _normalize(request):
     return current
 
 
-def _evaluation(request):
+def _evaluation(request: MlRandomForestCandidateInferenceRequest) -> MlPredictionEvaluationReceipt:
     return request.restoration_request.handoff_receipt.request.validation_receipt.evaluation
 
 
-def _prepare_pool(request, recovered):
+def _prepare_pool(
+    request: MlRandomForestCandidateInferenceRequest, recovered: MlRecoveredRandomForestArchive
+) -> tuple[dict[str, dict[str, str]], tuple[tuple[float, ...], ...]]:
     snapshot = _evaluation(request).request.dataset_snapshot
     recipe = snapshot.feature_recipe
     pool = _candidate_pool(request, snapshot)
@@ -163,13 +170,13 @@ def _prepare_pool(request, recovered):
         or len(pool) * count > request.max_tree_prediction_values
     ):
         raise ValueError("candidate inference feature/tree output budget exceeded or empty pool")
-    features = []
+    features: list[tuple[float, ...]] = []
     for row in pool.values():
         if request.label_identity_spec is not None:
             request.label_identity_spec.structures_for(row)
         if any(row[col] != row[col].strip() for col in request.identity_columns):
             raise ValueError("candidate inference identity values must be trimmed")
-        values = []
+        values: list[float] = []
         for column in recipe.feature_columns:
             value = float(row[column])
             if not math.isfinite(value) or abs(value) > 3.4028234663852886e38:
@@ -179,7 +186,10 @@ def _prepare_pool(request, recovered):
     return pool, tuple(features)
 
 
-def _prediction_bytes(request, predictions):
+def _prediction_bytes(
+    request: MlRandomForestCandidateInferenceRequest,
+    predictions: Sequence[_CandidatePredictionRow],
+) -> bytes:
     return _canonical(
         {
             **_candidate_prediction_context(request, _evaluation(request)),
@@ -188,7 +198,11 @@ def _prediction_bytes(request, predictions):
     )
 
 
-def _receipt(request, restoration, predictions):
+def _receipt(
+    request: MlRandomForestCandidateInferenceRequest,
+    restoration: MlRandomForestRestorationReceipt,
+    predictions: tuple[_CandidatePredictionRow, ...],
+) -> MlRandomForestCandidateInferenceReceipt:
     content = _prediction_bytes(request, predictions)
     if len(content) > request.max_prediction_bytes:
         raise ValueError("candidate inference prediction byte budget exceeded")
@@ -231,7 +245,7 @@ def infer_ml_random_forest_candidates(
     )
     pool, features = _prepare_pool(request, recovered)
     restored = _restore_verified_context(request.restoration_request, handoff, recovered)
-    vectors = [[] for _ in pool]
+    vectors: list[list[float]] = [[] for _ in pool]
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         for tree in restored.estimator.estimators_:
@@ -248,7 +262,7 @@ def infer_ml_random_forest_candidates(
                         "candidate inference requires finite real scalar tree predictions"
                     )
                 values.append(float(value))
-    predictions = []
+    predictions: list[_CandidatePredictionRow] = []
     for (candidate, row), values in zip(pool.items(), vectors, strict=True):
         mean, dispersion = fmean(values), pstdev(values)
         predictions.append(

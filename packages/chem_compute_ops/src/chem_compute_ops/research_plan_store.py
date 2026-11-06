@@ -296,7 +296,7 @@ def _logical_plan(plan: Mapping[str, Any]) -> dict[str, Any]:
         "redacted_step_ids",
     }
     # Copy nested values; callers' execution arguments must remain untouched.
-    logical = json.loads(
+    logical: dict[str, Any] = json.loads(
         json.dumps({key: value for key, value in plan.items() if key not in ignored})
     )
     for step in logical.get("steps") or []:
@@ -343,7 +343,8 @@ def _redact_plan(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def _redact_receipt(payload: dict[str, Any]) -> dict[str, Any]:
-    return _redact_mapping(payload)
+    redacted: dict[str, Any] = _redact_mapping(payload)
+    return redacted
 
 
 def _redact_mapping(value: Any) -> Any:

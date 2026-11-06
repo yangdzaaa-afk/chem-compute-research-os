@@ -88,13 +88,8 @@ class NatsJetStreamEventBus:
     ) -> None:
         validated_profile = _snapshot_broker_profile(profile)
         validated_registry = _snapshot_topic_registry(topic_registry)
-        if (
-            not validated_profile.local_only
-            or validated_profile.shared_infrastructure_allowed
-        ):
-            raise ValueError(
-                "the current NATS adapter accepts only local broker profiles"
-            )
+        if not validated_profile.local_only or validated_profile.shared_infrastructure_allowed:
+            raise ValueError("the current NATS adapter accepts only local broker profiles")
         self._profile_json = validated_profile.model_dump_json()
         self._topic_registry_json = validated_registry.model_dump_json()
         self._connect_factory = connect_factory or nats.connect
@@ -108,12 +103,8 @@ class NatsJetStreamEventBus:
         self,
         request: LifecycleEventBusRegistrationRequest,
     ) -> LifecycleEventBusRegistrationReceipt:
-        adapter_profile = LifecycleEventBrokerProfile.model_validate_json(
-            self._profile_json
-        )
-        topic_registry = LifecycleEventTopicRegistry.model_validate_json(
-            self._topic_registry_json
-        )
+        adapter_profile = LifecycleEventBrokerProfile.model_validate_json(self._profile_json)
+        topic_registry = LifecycleEventTopicRegistry.model_validate_json(self._topic_registry_json)
         request = _snapshot_registration_request(request)
         admission = evaluate_lifecycle_event_bus_registration_admission(
             request,
@@ -225,9 +216,7 @@ class NatsJetStreamEventBus:
                                 topic_registry_id=request.topic_registry.registry_id,
                                 status=LifecycleEventBusWriteStatus.OUTCOME_UNKNOWN,
                                 streams=receipts,
-                                authorization_receipt_ref=(
-                                    admission.authorization_receipt_ref
-                                ),
+                                authorization_receipt_ref=(admission.authorization_receipt_ref),
                                 blockers=(
                                     "stream_creation_outcome_unknown",
                                     f"attempted_stream:{stream_name}",
@@ -257,16 +246,12 @@ class NatsJetStreamEventBus:
                             topic_registry_id=request.topic_registry.registry_id,
                             status=LifecycleEventBusWriteStatus.CONFLICT,
                             streams=receipts,
-                            authorization_receipt_ref=(
-                                admission.authorization_receipt_ref
-                            ),
+                            authorization_receipt_ref=(admission.authorization_receipt_ref),
                             blockers=(
                                 "partial_stream_registration",
                                 *tuple(reconciliation_conflicts),
                             ),
-                            failure_class=(
-                                "stream_creation_acknowledgement_conflict"
-                            ),
+                            failure_class=("stream_creation_acknowledgement_conflict"),
                         )
                     info = reconciled_info
                 existing[policy.stream] = info
@@ -277,10 +262,7 @@ class NatsJetStreamEventBus:
                     created=True,
                 )
 
-            receipts = tuple(
-                partial_receipts[policy.stream]
-                for policy in topic_registry.streams
-            )
+            receipts = tuple(partial_receipts[policy.stream] for policy in topic_registry.streams)
             return LifecycleEventBusRegistrationReceipt(
                 profile_id=request.profile.profile_id,
                 topic_registry_id=request.topic_registry.registry_id,
@@ -313,12 +295,8 @@ class NatsJetStreamEventBus:
         self,
         request: LifecycleEventPublishRequest,
     ) -> LifecycleEventPublishReceipt:
-        adapter_profile = LifecycleEventBrokerProfile.model_validate_json(
-            self._profile_json
-        )
-        topic_registry = LifecycleEventTopicRegistry.model_validate_json(
-            self._topic_registry_json
-        )
+        adapter_profile = LifecycleEventBrokerProfile.model_validate_json(self._profile_json)
+        topic_registry = LifecycleEventTopicRegistry.model_validate_json(self._topic_registry_json)
         request = _snapshot_publish_request(request)
         admission = evaluate_lifecycle_event_publish_admission(
             request,
@@ -371,9 +349,7 @@ class NatsJetStreamEventBus:
                         failure_class="invalid_last_message_receipt",
                     )
                 try:
-                    prior = LifecycleEventEnvelopeModel.model_validate_json(
-                        last_message.data
-                    )
+                    prior = LifecycleEventEnvelopeModel.model_validate_json(last_message.data)
                 except ValidationError:
                     return _failed_publish_receipt(
                         request,
@@ -396,10 +372,8 @@ class NatsJetStreamEventBus:
                         request.authoritative_sequence_ref
                     )
                     if candidate_anchor is not None:
-                        resolved_sequence_anchor = (
-                            LifecycleEventSequenceAnchor.model_validate_json(
-                                candidate_anchor.model_dump_json()
-                            )
+                        resolved_sequence_anchor = LifecycleEventSequenceAnchor.model_validate_json(
+                            candidate_anchor.model_dump_json()
                         )
                 except (AttributeError, TypeError, ValidationError, ValueError):
                     resolved_sequence_anchor = None
@@ -441,9 +415,7 @@ class NatsJetStreamEventBus:
                         stream_name=stream_name,
                         subject=subject,
                         expected_headers=headers,
-                        authorization_receipt_journal=(
-                            self._authorization_receipt_journal
-                        ),
+                        authorization_receipt_journal=(self._authorization_receipt_journal),
                     )
                 return denied_lifecycle_event_publish_receipt(
                     request,
@@ -503,9 +475,7 @@ class NatsJetStreamEventBus:
                     subject=subject,
                     expected_headers=headers,
                     expected_broker_sequence=acknowledgement.seq,
-                    authorization_receipt_journal=(
-                        self._authorization_receipt_journal
-                    ),
+                    authorization_receipt_journal=(self._authorization_receipt_journal),
                 )
 
             try:
@@ -543,9 +513,7 @@ class NatsJetStreamEventBus:
                     failure_class="published_event_readback_mismatch",
                 )
 
-            self._authorization_receipt_journal.record(
-                durable_admission.authorization_receipt
-            )
+            self._authorization_receipt_journal.record(durable_admission.authorization_receipt)
             return LifecycleEventPublishReceipt(
                 profile_id=request.profile.profile_id,
                 event_id=request.envelope.event_id,
@@ -560,18 +528,10 @@ class NatsJetStreamEventBus:
                 broker_stream_name=stream_name,
                 broker_subject=subject,
                 broker_sequence=acknowledgement.seq,
-                authorization_receipt_ref=(
-                    durable_admission.authorization_receipt_ref
-                ),
-                authoritative_sequence_ref=(
-                    durable_admission.authoritative_sequence_ref
-                ),
-                sequence_anchor_sha256=(
-                    durable_admission.sequence_anchor_sha256
-                ),
-                sequence_history_rebased=(
-                    durable_admission.sequence_history_rebased
-                ),
+                authorization_receipt_ref=(durable_admission.authorization_receipt_ref),
+                authoritative_sequence_ref=(durable_admission.authoritative_sequence_ref),
+                sequence_anchor_sha256=(durable_admission.sequence_anchor_sha256),
+                sequence_history_rebased=(durable_admission.sequence_history_rebased),
                 readback_verified=True,
             )
         except APIError as exc:
@@ -612,19 +572,13 @@ class NatsJetStreamEventBus:
         self,
         request: DurableLifecycleReplayRequest,
     ) -> DurableLifecycleReplayReceipt:
-        adapter_profile = LifecycleEventBrokerProfile.model_validate_json(
-            self._profile_json
-        )
-        topic_registry = LifecycleEventTopicRegistry.model_validate_json(
-            self._topic_registry_json
-        )
+        adapter_profile = LifecycleEventBrokerProfile.model_validate_json(self._profile_json)
+        topic_registry = LifecycleEventTopicRegistry.model_validate_json(self._topic_registry_json)
         request = snapshot_durable_lifecycle_replay_request(request)
-        blockers, authorization_receipt_ref = (
-            evaluate_durable_lifecycle_replay_authorization(
-                request,
-                adapter_profile=adapter_profile,
-                adapter_topic_registry=topic_registry,
-            )
+        blockers, authorization_receipt_ref = evaluate_durable_lifecycle_replay_authorization(
+            request,
+            adapter_profile=adapter_profile,
+            adapter_topic_registry=topic_registry,
         )
         if blockers:
             return denied_durable_lifecycle_replay_receipt(
@@ -638,9 +592,7 @@ class NatsJetStreamEventBus:
                 "replay_reader",
                 adapter_profile,
             )
-            policy_by_stream = {
-                policy.stream: policy for policy in topic_registry.streams
-            }
+            policy_by_stream = {policy.stream: policy for policy in topic_registry.streams}
             stream_infos: list[tuple[LifecycleEventStream, str, Any]] = []
             config_blockers: list[str] = []
             for stream in request.streams:
@@ -660,9 +612,7 @@ class NatsJetStreamEventBus:
                 jetstream,
                 request,
                 authorization_receipt_ref=authorization_receipt_ref,
-                authorization_receipt_resolver=(
-                    self._resolve_authorization_receipt
-                ),
+                authorization_receipt_resolver=(self._resolve_authorization_receipt),
                 stream_infos=tuple(stream_infos),
                 stream_config_blockers=tuple(config_blockers),
             )
@@ -686,9 +636,7 @@ class NatsJetStreamEventBus:
         receipt_ref: DomainRef | str,
     ) -> AuthorizationEvidenceReceiptModel:
         receipt = self._resolve_authorization_receipt(receipt_ref)
-        return AuthorizationEvidenceReceiptModel.model_validate_json(
-            receipt.model_dump_json()
-        )
+        return AuthorizationEvidenceReceiptModel.model_validate_json(receipt.model_dump_json())
 
     def _resolve_authorization_receipt(
         self,
@@ -723,9 +671,7 @@ class NatsJetStreamEventBus:
             name=f"{profile.profile_id}:{role}",
             **options,
         )
-        jetstream = connection.jetstream(
-            timeout=profile.operation_timeout_seconds
-        )
+        jetstream = connection.jetstream(timeout=profile.operation_timeout_seconds)
         self._connections[role] = connection
         self._jetstreams[role] = jetstream
         return jetstream
@@ -741,8 +687,7 @@ class NatsJetStreamEventBus:
         return StreamConfig(
             name=lifecycle_event_broker_stream_name(profile, policy.stream),
             description=(
-                "Chem Compute lifecycle events; JetStream is transport, not "
-                "authoritative state."
+                "Chem Compute lifecycle events; JetStream is transport, not authoritative state."
             ),
             subjects=[lifecycle_event_subject_filter(profile, policy.stream)],
             retention=RetentionPolicy.LIMITS,
@@ -797,12 +742,8 @@ def _stream_config_conflicts(
     ]
     actual_metadata = actual.metadata or {}
     expected_metadata = expected.metadata or {}
-    if any(
-        actual_metadata.get(key) != value
-        for key, value in expected_metadata.items()
-    ) or any(
-        key not in expected_metadata and not key.startswith("_nats.")
-        for key in actual_metadata
+    if any(actual_metadata.get(key) != value for key, value in expected_metadata.items()) or any(
+        key not in expected_metadata and not key.startswith("_nats.") for key in actual_metadata
     ):
         conflicts.append(f"stream_config_mismatch:{stream_name}:metadata")
     return conflicts
@@ -964,9 +905,7 @@ def _snapshot_topic_registry(
 def _snapshot_registration_request(
     request: LifecycleEventBusRegistrationRequest,
 ) -> LifecycleEventBusRegistrationRequest:
-    return LifecycleEventBusRegistrationRequest.model_validate_json(
-        request.model_dump_json()
-    )
+    return LifecycleEventBusRegistrationRequest.model_validate_json(request.model_dump_json())
 
 
 def _snapshot_publish_request(
@@ -987,23 +926,17 @@ def _publish_headers(
     return {
         Header.MSG_ID.value: request.envelope.idempotency_key,
         Header.EXPECTED_STREAM.value: stream_name,
-        Header.EXPECTED_LAST_SUBJECT_SEQUENCE.value: str(
-            expected_last_subject_sequence
-        ),
+        Header.EXPECTED_LAST_SUBJECT_SEQUENCE.value: str(expected_last_subject_sequence),
         "Chem-Compute-Contract": LIFECYCLE_EVENT_BUS_CONTRACT_VERSION,
         "Chem-Compute-Topic": request.envelope.topic.value,
         "Chem-Compute-Ordering-Key-SHA256": subject.rsplit(".", 1)[-1],
-        "Chem-Compute-Authorization-Receipt": (
-            admission.authorization_receipt_ref.ref_id
-        ),
+        "Chem-Compute-Authorization-Receipt": (admission.authorization_receipt_ref.ref_id),
         "Chem-Compute-Sequence-Anchor-Ref": (
             f"{sequence_anchor_ref.ref_type}:{sequence_anchor_ref.ref_id}"
             if sequence_anchor_ref is not None
             else "none"
         ),
-        "Chem-Compute-Sequence-Anchor-SHA256": (
-            admission.sequence_anchor_sha256 or "none"
-        ),
+        "Chem-Compute-Sequence-Anchor-SHA256": (admission.sequence_anchor_sha256 or "none"),
         "Chem-Compute-Sequence-History-Rebased": (
             "true" if admission.sequence_history_rebased else "false"
         ),
@@ -1063,9 +996,7 @@ def _duplicate_readback_receipt(
 ) -> LifecycleEventPublishReceipt:
     readback_sequence = readback.seq
     broker_sequence = (
-        readback_sequence
-        if expected_broker_sequence is None
-        else expected_broker_sequence
+        readback_sequence if expected_broker_sequence is None else expected_broker_sequence
     )
     stored_authorization_receipt = _trusted_duplicate_authorization_receipt(
         request,
@@ -1082,12 +1013,12 @@ def _duplicate_readback_receipt(
         broker_sequence is None
         or stored_authorization_receipt is None
         or not _readback_matches(
-        readback,
-        payload=payload,
-        subject=subject,
-        broker_sequence=broker_sequence,
-        expected_headers=duplicate_headers,
-        header_keys=_IDEMPOTENT_HEADER_KEYS,
+            readback,
+            payload=payload,
+            subject=subject,
+            broker_sequence=broker_sequence,
+            expected_headers=duplicate_headers,
+            header_keys=_IDEMPOTENT_HEADER_KEYS,
         )
     ):
         return _failed_publish_receipt(
@@ -1130,9 +1061,7 @@ def _trusted_duplicate_authorization_receipt(
     readback: Any,
     journal: AuthorizationReceiptJournal,
 ) -> AuthorizationEvidenceReceiptModel | None:
-    receipt_id = (readback.headers or {}).get(
-        "Chem-Compute-Authorization-Receipt"
-    )
+    receipt_id = (readback.headers or {}).get("Chem-Compute-Authorization-Receipt")
     if not isinstance(receipt_id, str):
         return None
     if receipt_id == admission.authorization_receipt.receipt_id:
@@ -1155,9 +1084,7 @@ def _trusted_duplicate_authorization_receipt(
             f"{request.authoritative_sequence_ref.ref_id}"
         )
     if admission.sequence_anchor_sha256 is not None:
-        expected_refs.add(
-            f"sequence_anchor_sha256:{admission.sequence_anchor_sha256}"
-        )
+        expected_refs.add(f"sequence_anchor_sha256:{admission.sequence_anchor_sha256}")
     if (
         receipt.authorization_status != "approved"
         or receipt.gate_status.value != "pass"
@@ -1166,8 +1093,7 @@ def _trusted_duplicate_authorization_receipt(
         or receipt.target_environment != request.profile.target_environment
         or receipt.runner_profile_ref != request.profile.profile_id
         or receipt.requested_resources.get("message_count") != 1
-        or receipt.requested_resources.get("message_bytes")
-        != admission.message_bytes
+        or receipt.requested_resources.get("message_bytes") != admission.message_bytes
         or not expected_refs.issubset(set(receipt.authoritative_refs))
     ):
         return None

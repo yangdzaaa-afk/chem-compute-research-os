@@ -5,13 +5,13 @@ import io
 import json
 import math
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import ROUND_HALF_EVEN, Decimal
 from importlib.metadata import version
 from pathlib import Path
-from typing import Any
+from typing import Any, SupportsFloat, SupportsIndex, SupportsInt, TypeVar, cast
 
 from PIL import Image
 
@@ -57,6 +57,7 @@ else:
     )
 
 
+_T = TypeVar("_T")
 _QUANTIZATION = Decimal("10000000000")
 _SEMANTIC_FIELDS = {
     "schema_version",
@@ -118,13 +119,11 @@ class StructureSemanticRecord:
 
     @property
     def lattice_angstrom(self) -> tuple[tuple[float, float, float], ...]:
-        return tuple(tuple(value / 10**10 for value in vector) for vector in self.lattice_q1e10)
+        return tuple(_dequantized_vector(vector) for vector in self.lattice_q1e10)
 
     @property
     def wrapped_fractional_coordinates(self) -> tuple[tuple[float, float, float], ...]:
-        return tuple(
-            tuple(value / 10**10 for value in vector) for vector in self.wrapped_fractional_q1e10
-        )
+        return tuple(_dequantized_vector(vector) for vector in self.wrapped_fractional_q1e10)
 
     @classmethod
     def from_values(
@@ -143,21 +142,22 @@ class StructureSemanticRecord:
             parser_path_id=parser_path_id,
             parser_version=parser_version,
             species=tuple(str(symbol) for symbol in species),
-            pbc=tuple(bool(value) for value in pbc),  # type: ignore[arg-type]
+            pbc=_unchecked_triple(bool(value) for value in pbc),
             lattice_q1e10=tuple(
-                tuple(_quantized(value, wrap=False) for value in vector)  # type: ignore[misc]
+                _unchecked_triple(_quantized(value, wrap=False) for value in vector)
                 for vector in lattice
             ),
             wrapped_fractional_q1e10=tuple(
-                tuple(_quantized(value, wrap=True) for value in vector)  # type: ignore[misc]
+                _unchecked_triple(_quantized(value, wrap=True) for value in vector)
                 for vector in fractional_coordinates
             ),
             selective_dynamics_fixed=(
                 None
                 if selective_dynamics_fixed is None
                 else tuple(
-                    tuple(bool(value) for value in vector) for vector in selective_dynamics_fixed
-                )  # type: ignore[arg-type]
+                    _unchecked_triple(bool(value) for value in vector)
+                    for vector in selective_dynamics_fixed
+                )
             ),
             raw_input_sha256=raw_input_sha256,
         )
@@ -178,9 +178,9 @@ class StructureSemanticRecord:
                 _semantic_string(value, "species")
                 for value in _semantic_sequence(payload["species"], "species")
             ),
-            pbc=tuple(
+            pbc=_unchecked_triple(
                 _semantic_bool(value, "pbc") for value in _semantic_sequence(payload["pbc"], "pbc")
-            ),  # type: ignore[arg-type]
+            ),
             lattice_q1e10=_integer_matrix(payload["lattice_q1e10"], "lattice_q1e10"),
             wrapped_fractional_q1e10=_integer_matrix(
                 payload["wrapped_fractional_q1e10"],
@@ -290,12 +290,12 @@ class ImageIntegrity:
                 artifact_sha256=str(payload["artifact_sha256"]),
                 canonical_png_sha256=str(payload["canonical_png_sha256"]),
                 pixel_sha256=str(payload["pixel_sha256"]),
-                width=int(payload["width"]),
-                height=int(payload["height"]),
+                width=_coerce_int(payload["width"]),
+                height=_coerce_int(payload["height"]),
                 color_mode=str(payload["color_mode"]),
-                non_background_pixels=int(payload["non_background_pixels"]),
-                non_background_fraction=float(payload["non_background_fraction"]),
-                cell_line_pixels=int(payload["cell_line_pixels"]),
+                non_background_pixels=_coerce_int(payload["non_background_pixels"]),
+                non_background_fraction=_coerce_float(payload["non_background_fraction"]),
+                cell_line_pixels=_coerce_int(payload["cell_line_pixels"]),
             )
         except (KeyError, TypeError, ValueError) as exc:
             raise RenderIntegrityError("image_integrity_manifest_invalid") from exc
@@ -332,23 +332,27 @@ def parse_ase_vasp_semantic(
         atoms = read(io.StringIO(raw_bytes.decode("utf-8")), format="vasp")
     except UnicodeDecodeError as exc:
         raise SemanticComparisonError("raw_vasp_not_utf8") from exc
+    if isinstance(atoms, list):
+        raise SemanticComparisonError("raw_vasp_multiple_images")
     fixed = [[False, False, False] for _ in range(len(atoms))]
     for constraint in atoms.constraints:
         if isinstance(constraint, FixScaled):
-            for index in constraint.get_indices():
+            for index in constraint.get_indices():  # type: ignore[no-untyped-call]
                 fixed[int(index)] = [bool(value) for value in constraint.mask]
         elif isinstance(constraint, FixAtoms):
-            for index in constraint.get_indices():
+            for index in constraint.get_indices():  # type: ignore[no-untyped-call]
                 fixed[int(index)] = [True, True, True]
         else:
             raise SemanticComparisonError(f"unsupported_ase_constraint:{type(constraint).__name__}")
     return StructureSemanticRecord.from_values(
         parser_path_id="ase.vasp.raw",
         parser_version=version("ase"),
-        species=atoms.get_chemical_symbols(),
+        species=atoms.get_chemical_symbols(),  # type: ignore[no-untyped-call]
         pbc=tuple(bool(value) for value in atoms.pbc),
-        lattice=atoms.cell.array,
-        fractional_coordinates=atoms.get_scaled_positions(wrap=True),
+        lattice=atoms.cell.array.tolist(),
+        fractional_coordinates=atoms.get_scaled_positions(  # type: ignore[no-untyped-call]
+            wrap=True
+        ).tolist(),
         selective_dynamics_fixed=fixed if selective_present else None,
         raw_input_sha256=expected_sha256,
     )
@@ -360,7 +364,8 @@ def parse_pymatgen_vasp_semantic(
     expected_sha256: str,
 ) -> StructureSemanticRecord:
     raw_bytes = _validated_raw_vasp(raw_path, expected_sha256)
-    from pymatgen.io.vasp import Poscar
+    import numpy as np
+    from pymatgen.io.vasp.inputs import Poscar
 
     try:
         text = raw_bytes.decode("utf-8")
@@ -371,15 +376,17 @@ def parse_pymatgen_vasp_semantic(
     fixed = (
         None
         if selective is None
-        else tuple(tuple(not bool(value) for value in vector) for vector in selective)
+        else tuple(
+            tuple(not bool(value) for value in vector) for vector in np.asarray(selective).tolist()
+        )
     )
     return StructureSemanticRecord.from_values(
         parser_path_id="pymatgen.vasp.raw",
         parser_version=version("pymatgen"),
         species=tuple(str(site.specie.symbol) for site in poscar.structure),
         pbc=(True, True, True),
-        lattice=poscar.structure.lattice.matrix,
-        fractional_coordinates=poscar.structure.frac_coords,
+        lattice=poscar.structure.lattice.matrix.tolist(),
+        fractional_coordinates=poscar.structure.frac_coords.tolist(),
         selective_dynamics_fixed=fixed,
         raw_input_sha256=expected_sha256,
     )
@@ -459,7 +466,7 @@ def _inspect_rgba_image(
         if image.mode != "RGBA":
             raise RenderIntegrityError(f"panel_mode_mismatch:{image.mode}")
         rgba = image.copy()
-    pixels = list(rgba.get_flattened_data())
+    pixels = cast("list[tuple[int, int, int, int]]", list(rgba.get_flattened_data()))
     total = len(pixels)
     background = (255, 255, 255, 255)
     color_counts = Counter(pixels)
@@ -697,8 +704,8 @@ def finalize_backend_result(
         if __package__:
             from .structure_review_coverage import validate_projected_render_coverage
         else:
-            from structure_review_coverage import (
-                validate_projected_render_coverage,  # type: ignore[no-redef]
+            from structure_review_coverage import (  # type: ignore[no-redef]
+                validate_projected_render_coverage,
             )
 
         validate_projected_render_coverage(
@@ -754,7 +761,7 @@ def finalize_backend_result(
         "contact-sheet-manifest",
         contact_manifest,
     )
-    result = {
+    result: dict[str, object] = {
         "schema_version": "chem_compute_vasp.render_backend_result.v1",
         "backend_id": request.profile.backend_id,
         "backend_version": request.profile.backend_version,
@@ -834,7 +841,7 @@ def validate_render_output(
     for field, expected in expected_identity.items():
         if result.get(field) != expected:
             raise RenderIntegrityError(f"backend_result_identity_mismatch:{field}")
-    if tuple(result.get("required_view_ids", ())) != REQUIRED_VIEW_IDS:
+    if tuple(cast("Iterable[object]", result.get("required_view_ids", ()))) != REQUIRED_VIEW_IDS:
         raise RenderIntegrityError("backend_required_view_ids_mismatch")
 
     source_manifest = _load_content_addressed_json(
@@ -935,8 +942,8 @@ def validate_render_output(
         if __package__:
             from .structure_review_coverage import validate_projected_render_coverage
         else:
-            from structure_review_coverage import (
-                validate_projected_render_coverage,  # type: ignore[no-redef]
+            from structure_review_coverage import (  # type: ignore[no-redef]
+                validate_projected_render_coverage,
             )
 
         validate_projected_render_coverage(
@@ -1227,8 +1234,9 @@ def _semantic_cartesian_positions(
 ) -> tuple[tuple[float, float, float], ...]:
     lattice = semantic.lattice_angstrom
     return tuple(
-        tuple(
-            sum(fractional[row] * lattice[row][column] for row in range(3)) for column in range(3)
+        _unchecked_triple(
+            float(sum(fractional[row] * lattice[row][column] for row in range(3)))
+            for column in range(3)
         )
         for fractional in semantic.wrapped_fractional_coordinates
     )
@@ -1310,6 +1318,25 @@ def _is_integer(value: str) -> bool:
     except ValueError:
         return False
     return True
+
+
+def _unchecked_triple(values: Iterable[_T]) -> tuple[_T, _T, _T]:
+    # Shape is validated by StructureSemanticRecord.__post_init__, which must still see
+    # wrong-length input to raise its specific semantic error.
+    return cast("tuple[_T, _T, _T]", tuple(values))
+
+
+def _coerce_int(value: object) -> int:
+    # Malformed values still raise TypeError/ValueError at runtime for the caller to map.
+    return int(cast("str | SupportsInt | SupportsIndex", value))
+
+
+def _coerce_float(value: object) -> float:
+    return float(cast("str | SupportsFloat | SupportsIndex", value))
+
+
+def _dequantized_vector(vector: tuple[int, int, int]) -> tuple[float, float, float]:
+    return (vector[0] / 10**10, vector[1] / 10**10, vector[2] / 10**10)
 
 
 def _quantized(value: float, *, wrap: bool) -> int:
@@ -1416,25 +1443,25 @@ def _semantic_bool(value: object, field: str) -> bool:
 
 
 def _integer_matrix(value: object, field: str) -> tuple[tuple[int, int, int], ...]:
-    rows = []
+    rows: list[tuple[int, int, int]] = []
     for row in _semantic_sequence(value, field):
         values = tuple(_semantic_sequence(row, field))
-        if len(values) != 3 or any(
-            isinstance(item, bool) or not isinstance(item, int) for item in values
-        ):
+        integers = [item for item in values if isinstance(item, int) and not isinstance(item, bool)]
+        if len(values) != 3 or len(integers) != 3:
             raise SemanticComparisonError(f"{field}_must_be_integer_matrix")
-        rows.append(values)
-    return tuple(rows)  # type: ignore[return-value]
+        rows.append((integers[0], integers[1], integers[2]))
+    return tuple(rows)
 
 
 def _boolean_matrix(value: object, field: str) -> tuple[tuple[bool, bool, bool], ...]:
-    rows = []
+    rows: list[tuple[bool, bool, bool]] = []
     for row in _semantic_sequence(value, field):
         values = tuple(_semantic_sequence(row, field))
-        if len(values) != 3 or any(not isinstance(item, bool) for item in values):
+        booleans = [item for item in values if isinstance(item, bool)]
+        if len(values) != 3 or len(booleans) != 3:
             raise SemanticComparisonError(f"{field}_must_be_boolean_matrix")
-        rows.append(values)
-    return tuple(rows)  # type: ignore[return-value]
+        rows.append((booleans[0], booleans[1], booleans[2]))
+    return tuple(rows)
 
 
 __all__ = [

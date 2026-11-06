@@ -15,10 +15,8 @@ from chem_compute_core.contracts import (
     GateStatus,
     Severity,
 )
-from chem_compute_core.structure_review import (
-    StructureReviewOutcome,
-    canonical_model_sha256,
-)
+from chem_compute_core.evidence_resolution import canonical_model_sha256
+from chem_compute_core.structure_review import StructureReviewOutcome
 from chem_compute_core.transport_observation import TransportReceiptStatus
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -89,7 +87,7 @@ class VaspNebBarrierQualificationProfile(_VaspNebBarrierQualificationProfilePayl
 
     @classmethod
     def issue(cls, **values: object) -> VaspNebBarrierQualificationProfile:
-        payload = _VaspNebBarrierQualificationProfilePayload(**values)
+        payload = _VaspNebBarrierQualificationProfilePayload.model_validate(values)
         digest = canonical_model_sha256(payload)
         return cls(
             **payload.model_dump(mode="python"),
@@ -148,7 +146,7 @@ class VaspNebInputQualificationEvidence(_VaspNebInputQualificationEvidencePayloa
 
     @classmethod
     def issue(cls, **values: object) -> VaspNebInputQualificationEvidence:
-        payload = _VaspNebInputQualificationEvidencePayload(**values)
+        payload = _VaspNebInputQualificationEvidencePayload.model_validate(values)
         digest = canonical_model_sha256(payload)
         return cls(
             **payload.model_dump(mode="python"),
@@ -221,7 +219,7 @@ class VaspNebBackendAnalysisEvidence(_VaspNebBackendAnalysisEvidencePayload):
 
     @classmethod
     def issue(cls, **values: object) -> VaspNebBackendAnalysisEvidence:
-        payload = _VaspNebBackendAnalysisEvidencePayload(**values)
+        payload = _VaspNebBackendAnalysisEvidencePayload.model_validate(values)
         digest = canonical_model_sha256(payload)
         return cls(
             **payload.model_dump(mode="python"),
@@ -273,7 +271,7 @@ class VaspNebStructureReviewQualificationBinding(
 
     @classmethod
     def issue(cls, **values: object) -> VaspNebStructureReviewQualificationBinding:
-        payload = _VaspNebStructureReviewQualificationBindingPayload(**values)
+        payload = _VaspNebStructureReviewQualificationBindingPayload.model_validate(values)
         digest = canonical_model_sha256(payload)
         return cls(
             **payload.model_dump(mode="python"),
@@ -407,7 +405,7 @@ class VaspNebBarrierQualification(_VaspNebBarrierQualificationPayload):
 
     @classmethod
     def issue(cls, **values: object) -> VaspNebBarrierQualification:
-        payload = _VaspNebBarrierQualificationPayload(**values)
+        payload = _VaspNebBarrierQualificationPayload.model_validate(values)
         digest = canonical_model_sha256(payload)
         return cls(
             **payload.model_dump(mode="python"),

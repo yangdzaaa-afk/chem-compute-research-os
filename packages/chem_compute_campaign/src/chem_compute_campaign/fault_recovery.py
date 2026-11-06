@@ -15,7 +15,7 @@ import json
 import os
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from chem_compute_core.contracts import RunnerQueueState
 from chem_compute_core.file_output import write_new_text
@@ -24,13 +24,17 @@ from chem_compute_core.queue_consumer import (
     QueueTaskRecord,
 )
 from chem_compute_core.runner_dispatcher import RunnerDispatcherPort
+from chem_compute_core.runner_dispatcher import (
+    RunnerResponseBindingError as _RunnerResponseBindingError,
+)
+from chem_compute_core.runner_dispatcher import (
+    validate_runner_queue_status as _checked_runner_status,
+)
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from chem_compute_campaign.campaign_queue_orchestrator import (
     CampaignQueueBinding,
     CampaignTaskReconciliation,
-    _checked_runner_status,
-    _RunnerResponseBindingError,
 )
 from chem_compute_campaign.task_graph import (
     CampaignDagSchedule,
@@ -199,7 +203,7 @@ class FaultRecoveryManager:
         cleanup = getattr(self._dispatcher, "cleanup_stale_runners", None)
         if not callable(cleanup):
             raise NotImplementedError("dispatcher_does_not_track_heartbeats")
-        return cleanup(stale_threshold_seconds=self._stale_runner_threshold)
+        return cast(int, cleanup(stale_threshold_seconds=self._stale_runner_threshold))
 
     def create_checkpoint(
         self,

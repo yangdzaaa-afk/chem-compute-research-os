@@ -24,6 +24,10 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from chem_compute_core import ArtifactStore
 from chem_compute_ml.prediction_evaluation import _unique_json_object
+from chem_compute_ml.random_forest_archive import (
+    MlRandomForestArchiveSpec,
+    MlRecoveredRandomForestArchive,
+)
 from chem_compute_ml.random_forest_handoff import (
     MlRandomForestHandoffReceipt,
     _validated_handoff_context,
@@ -48,7 +52,7 @@ class MlRandomForestRestorationRequest(_RestorationModel):
     max_schema_nodes: int = Field(strict=True, gt=0, le=1_000_000)
 
     @model_validator(mode="after")
-    def check_reference(self):
+    def check_reference(self) -> MlRandomForestRestorationRequest:
         if self.request_id != self.request_id.strip():
             raise ValueError("restoration request reference must be trimmed")
         return self
@@ -71,7 +75,7 @@ class MlRandomForestRestorationReceipt(_RestorationModel):
 
     @field_validator("model_execution_verified", mode="before")
     @classmethod
-    def check_unverified(cls, value):
+    def check_unverified(cls, value: Any) -> Any:
         if value is not False:
             raise ValueError("restoration cannot attest model execution")
         return value
@@ -91,14 +95,15 @@ class MlRestoredRandomForest:
 
 @dataclass(frozen=True)
 class _RestoreBackend:
-    forest_type: type
-    tree_type: type
-    tree_state_type: type
+    # Optional sklearn classes; typed as Any so identity checks do not narrow to object.
+    forest_type: Any
+    tree_type: Any
+    tree_state_type: Any
     get_untrusted_types: Any
     loads: Any
 
 
-def _load_restore_backend(spec):
+def _load_restore_backend(spec: MlRandomForestArchiveSpec) -> _RestoreBackend:
     """Lazy existing optional dependencies; no deserialization on import."""
     if version("skops") != spec.expected_skops_version:
         raise ValueError("restoration skops version mismatch")
@@ -110,11 +115,15 @@ def _load_restore_backend(spec):
     return _RestoreBackend(forest_type, DecisionTreeRegressor, Tree, get_untrusted_types, loads)
 
 
-def _reject_json_constant(value):
+def _reject_json_constant(value: str) -> None:
     raise ValueError("restoration schema requires finite JSON values")
 
 
-def _check_model_container(content, request, spec):
+def _check_model_container(
+    content: bytes,
+    request: MlRandomForestRestorationRequest,
+    spec: MlRandomForestArchiveSpec,
+) -> None:
     """Accepted-size guard for the original serializer's uncompressed ZIP.
 
     Never extract files or implement object reconstruction. These are accepted
@@ -167,12 +176,14 @@ def _check_model_container(content, request, spec):
         stack.extend((child, depth + 1) for child in children)
 
 
-def _require_integer(value, expected):
+def _require_integer(value: object, expected: int) -> None:
     if isinstance(value, bool) or not isinstance(value, Integral) or value != expected:
         raise ValueError("restoration fitted shape mismatch")
 
 
-def _check_loaded_model(estimator, backend, recovered):
+def _check_loaded_model(
+    estimator: Any, backend: _RestoreBackend, recovered: MlRecoveredRandomForestArchive
+) -> None:
     if type(estimator) is not backend.forest_type:
         raise ValueError("restoration requires exact supported random forest type")
     expected = MlRandomForestParameters.model_validate(
@@ -227,7 +238,11 @@ def restore_ml_random_forest(
     return _restore_verified_context(request, handoff, recovered)
 
 
-def _restore_verified_context(request, handoff, recovered):
+def _restore_verified_context(
+    request: MlRandomForestRestorationRequest,
+    handoff: MlRandomForestHandoffReceipt,
+    recovered: MlRecoveredRandomForestArchive,
+) -> MlRestoredRandomForest:
     """Only call after normalizing request and replaying the original handoff."""
     spec = recovered.document.spec
     _check_model_container(recovered.model_bytes, request, spec)
@@ -247,7 +262,11 @@ def _restore_verified_context(request, handoff, recovered):
     )
 
 
-def _restoration_receipt(request, handoff, recovered):
+def _restoration_receipt(
+    request: MlRandomForestRestorationRequest,
+    handoff: MlRandomForestHandoffReceipt,
+    recovered: MlRecoveredRandomForestArchive,
+) -> MlRandomForestRestorationReceipt:
     """Derive restoration identity without loading; callers must replay sources."""
     spec = recovered.document.spec
     model = handoff.request.validation_receipt.evaluation.request.model_artifact

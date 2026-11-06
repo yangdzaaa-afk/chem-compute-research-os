@@ -96,7 +96,7 @@ def validate_runner_submit_result(
     if context is not None:
         # Preserve the contract's run/run_handle reference aliases.
         reply_context = checked.canonical_execution_context
-        if reply_context is None:
+        if reply_context is None or reply_context.run_ref is None:
             raise RunnerResponseBindingError("runner_submit_identity_mismatch")
         expected_context = context.with_run(reply_context.run_ref)
         expected_chain = context.bind_run(reply_context.run_ref)

@@ -20,7 +20,9 @@ def test_final_report_projection_rejects_wording_above_evidence_level() -> None:
     assert final_report["report_publication_allowed"] is False
     assert final_report["result_wording_level"] == "dry_run"
     assert final_report["claim_eligibility_ceiling"] == "engineering_validation"
-    assert final_report["authoritative_refs"] == projection["report_projection"]["authoritative_refs"]
+    assert (
+        final_report["authoritative_refs"] == projection["report_projection"]["authoritative_refs"]
+    )
     assert final_report["source_citations"] == [
         {
             "id": "evidence.campaign.ops.projection.alpha.task.ops.projection.vasp.alpha.dry_run",
@@ -156,9 +158,9 @@ def test_projection_gap_audit_consumes_release_decision_payload() -> None:
 
 
 def test_negative_result_surface_preserves_reason_evidence_and_next_action() -> None:
-    non_promotable = build_projection_surface_from_dry_run_payload(
-        _dry_run_receipt_payload()
-    )["negative_result_surface"]
+    non_promotable = build_projection_surface_from_dry_run_payload(_dry_run_receipt_payload())[
+        "negative_result_surface"
+    ]
 
     assert non_promotable["negative_result_class"] == "non_promotable"
     assert non_promotable["negative_result_kind"] == "insufficient_evidence"
@@ -323,7 +325,9 @@ def _dry_run_receipt_payload() -> dict[str, object]:
                 "recommendations": [],
                 "metrics": {},
             },
-            "limitations": ["In-memory projection only; no persistent knowledge store was written."],
+            "limitations": [
+                "In-memory projection only; no persistent knowledge store was written."
+            ],
         },
         "safety": {
             "external_compute": False,

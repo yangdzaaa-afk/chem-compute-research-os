@@ -10,7 +10,9 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from typing import Literal
+from collections.abc import Iterable, Sequence
+from pathlib import Path
+from typing import Any, Literal, cast
 
 from chem_compute_core.contracts import ArtifactReceipt
 from chem_compute_core.local_engine_files import local_reference_path, verify_artifact_file
@@ -175,7 +177,7 @@ class MlPredictionEvaluationReceipt(_EvaluationModel):
         return self
 
 
-def _bounded_read(path, limit: int) -> bytes:
+def _bounded_read(path: Path, limit: int) -> bytes:
     if path.stat().st_size > limit:
         raise ValueError("evaluation file byte budget exceeded")
     with path.open("rb") as handle:
@@ -185,8 +187,8 @@ def _bounded_read(path, limit: int) -> bytes:
     return raw
 
 
-def _unique_json_object(pairs):
-    result = {}
+def _unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
     for key, value in pairs:
         if key in result:
             raise ValueError("evaluation duplicate JSON key")
@@ -262,7 +264,7 @@ def evaluate_ml_prediction_artifact(
             MlPredictionIntervalSpec.model_validate(payload["interval_spec"])
         except ValueError as exc:
             raise ValueError("evaluation prediction context binding mismatch") from exc
-    expected = {
+    expected: dict[str, Any] = {
         "contract_version": (
             "chem_compute_ml.row_predictions.v2"
             if interval_spec
@@ -297,7 +299,7 @@ def evaluate_ml_prediction_artifact(
         or len(predictions) != len(truth)
     ):
         raise ValueError("evaluation predictions must cover the complete holdout within budget")
-    by_row = {}
+    by_row: dict[str, _PredictionRow] = {}
     for item in predictions:
         prediction = (
             _IntervalPredictionRow.model_validate(item)
@@ -352,10 +354,12 @@ def evaluate_ml_prediction_artifact(
         "side_effect_level": "P0",
     }
     if interval_spec is not None:
+        # Interval specs validate every row as _IntervalPredictionRow above.
+        bounds = {key: cast(_IntervalPredictionRow, by_row[key]) for key in identities}
         covered = sum(
-            by_row[key].lower_bound <= truth[key] <= by_row[key].upper_bound for key in identities
+            bounds[key].lower_bound <= truth[key] <= bounds[key].upper_bound for key in identities
         )
-        widths = [by_row[key].upper_bound - by_row[key].lower_bound for key in identities]
+        widths = [bounds[key].upper_bound - bounds[key].lower_bound for key in identities]
         if any(not math.isfinite(width) for width in widths):
             raise ValueError("evaluation interval width numeric overflow")
         coverage = covered / len(identities)
@@ -375,11 +379,11 @@ def evaluate_ml_prediction_artifact(
     )
 
 
-def _regression_metrics(errors, metric_names):
+def _regression_metrics(errors: Sequence[float], metric_names: Iterable[str]) -> dict[str, float]:
     """Shared unweighted single-target error arithmetic for verified holdout rows."""
     if any(not math.isfinite(error) for error in errors):
         raise ValueError("evaluation nonfinite residual or numeric overflow")
-    metrics = {}
+    metrics: dict[str, float] = {}
     for metric in metric_names:
         if metric == "mae":
             value = math.fsum(error / len(errors) for error in errors)

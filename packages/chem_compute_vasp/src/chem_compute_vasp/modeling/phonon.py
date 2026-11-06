@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import Counter
-from typing import Literal
+from typing import Any, Literal
 
 import numpy as np
 from pydantic import Field, model_validator
@@ -113,7 +113,7 @@ def analyze_phonon_force_set(request: PhononAnalysisRequest) -> PhononAnalysisRe
         request_id=request.request_id,
         decision_context=request.decision_context,
         source_structure_ref=request.source_structure.structure_id,
-        qpoints=tuple(tuple(float(value) for value in row) for row in mesh["qpoints"]),
+        qpoints=tuple((float(row[0]), float(row[1]), float(row[2])) for row in mesh["qpoints"]),
         weights=tuple(int(value) for value in mesh["weights"]),
         frequencies_cm1=tuple(tuple(float(value) for value in row) for row in frequencies),
         imaginary_frequency_count=int(
@@ -216,7 +216,7 @@ def build_phonon_displacements(
     return tuple(candidates)
 
 
-def _validate_reference_supercell(request: PhononDisplacementRequest, reference) -> None:
+def _validate_reference_supercell(request: PhononDisplacementRequest, reference: Any) -> None:
     """Bind the undisplaced reference to source sites and distinct periodic copies."""
     source = request.source_structure
     source_cell = np.asarray(source.lattice_angstrom)
@@ -273,7 +273,7 @@ def _determinant(matrix: tuple[tuple[int, int, int], ...]) -> float:
 
 def _prepare_phonopy(
     request: PhononDisplacementRequest | PhononAnalysisRequest,
-) -> tuple[object, int, int]:
+) -> tuple[Any, int, int]:
     require_dependency("phonopy")
     from phonopy import Phonopy
     from phonopy.structure.atoms import PhonopyAtoms

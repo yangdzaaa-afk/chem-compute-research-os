@@ -243,12 +243,16 @@ class GaussianGjfRenderingRequest(BaseModel):
         if any(not value.strip() for value in self.geometry_lines):
             raise ValueError("geometry_lines must contain non-empty values")
         if self.decision_context is not None:
-            required = {
+            decision_refs: dict[str, str | None] = {
                 "research_decision_package_ref": self.research_decision_package_ref,
                 "method_decision_ref": self.method_decision_ref,
                 "modeling_decision_ref": self.modeling_decision_ref,
             }
-            if any(not isinstance(value, str) or not value.strip() for value in required.values()):
+            if any(
+                not isinstance(value, str) or not value.strip() for value in decision_refs.values()
+            ):
+                raise ValueError("Gaussian decision-bound rendering requires all decision refs")
+            if self.research_decision_package_ref is None or self.method_decision_ref is None:
                 raise ValueError("Gaussian decision-bound rendering requires all decision refs")
             if not self.parameter_decision_set_refs:
                 raise ValueError(

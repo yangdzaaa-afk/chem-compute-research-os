@@ -6,7 +6,7 @@ import json
 from datetime import UTC, datetime
 from enum import StrEnum
 from hashlib import sha256
-from typing import Any, Literal
+from typing import Any, Final, Literal, cast
 
 from pydantic import (
     BaseModel,
@@ -28,8 +28,8 @@ from chem_compute_core.contracts import (
     DomainRef,
 )
 
-LEGACY_EXECUTION_ATTEMPT_CONTRACT_VERSION = "chem_compute_core.execution_attempt.v1"
-EXECUTION_ATTEMPT_CONTRACT_VERSION = "chem_compute_core.execution_attempt.v2"
+LEGACY_EXECUTION_ATTEMPT_CONTRACT_VERSION: Final = "chem_compute_core.execution_attempt.v1"
+EXECUTION_ATTEMPT_CONTRACT_VERSION: Final = "chem_compute_core.execution_attempt.v2"
 
 
 class ExecutionActionKind(StrEnum):
@@ -178,7 +178,8 @@ class CollectedArtifactIdentity(BaseModel):
             run_ref=checked_run,
             sha256=artifact.sha256,
             byte_size=artifact.byte_size,
-            role=artifact.role,
+            # Pydantic validates the copied role; cast only satisfies the checker.
+            role=cast(ArtifactRole, artifact.role),
         )
 
 
@@ -188,8 +189,8 @@ class ExecutionAttemptRecord(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     contract_version: Literal[
-        LEGACY_EXECUTION_ATTEMPT_CONTRACT_VERSION, EXECUTION_ATTEMPT_CONTRACT_VERSION
-    ] = EXECUTION_ATTEMPT_CONTRACT_VERSION
+        "chem_compute_core.execution_attempt.v1", "chem_compute_core.execution_attempt.v2"
+    ] = "chem_compute_core.execution_attempt.v2"
     attempt_ref: DomainRef
     action_id: str = Field(min_length=1)
     action_kind: ExecutionActionKind
@@ -222,7 +223,7 @@ class ExecutionAttemptRecord(BaseModel):
 
     @model_serializer(mode="wrap")
     def serialize_versioned_record(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        payload = handler(self)
+        payload: dict[str, Any] = handler(self)
         if self.contract_version == LEGACY_EXECUTION_ATTEMPT_CONTRACT_VERSION:
             payload.pop("collected_artifacts", None)
         return payload

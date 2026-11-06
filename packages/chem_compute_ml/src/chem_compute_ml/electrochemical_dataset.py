@@ -12,7 +12,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from typing import Any
+from typing import Any, cast
 
 from chem_compute_core.electrochemical_bookkeeping import (
     ElectrochemicalBookkeepingSpec,
@@ -30,7 +30,14 @@ from chem_compute_core.energy_corrections import (
 )
 from chem_compute_core.linear_uncertainty import LinearUncertaintyPolicy, LinearUncertaintySpec
 from chem_compute_core.reaction_bookkeeping import ReactionBookkeepingPolicy
-from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+    model_validator,
+)
 
 TARGET_COLUMN = "reaction_free_energy_ev"
 _BOLTZMANN_EV_PER_K = 8.617333262145e-5
@@ -114,8 +121,10 @@ class ElectrochemicalDatasetPolicy(BaseModel):
     uncertainty_policy: LinearUncertaintyPolicy | None = None
 
     @model_serializer(mode="wrap")
-    def omit_absent_bookkeeping_policy(self, handler):
-        payload = handler(self)
+    def omit_absent_bookkeeping_policy(
+        self, handler: SerializerFunctionWrapHandler
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = handler(self)
         if self.reaction_bookkeeping_policy is None:
             payload.pop("reaction_bookkeeping_policy", None)
         if self.correction_accounting_policy is None:
@@ -413,6 +422,14 @@ def _validate_row(
         )
         if spec_policy != policy.reaction_bookkeeping_policy:
             raise ValueError("electrochemical bookkeeping method/tolerance differs from policy")
+        convention = policy.reservoir_convention
+        if convention is None:
+            # Unreachable: v3+ rows already required an explicit convention above.
+            raise ValueError(
+                "electrochemical v2 labels require explicit reservoir_convention policy"
+            )
+        # Raw derivation inputs are JSON values; the core builder validates them.
+        raw_inputs: dict[str, Any] = inputs
         bookkeeping = evaluate_electrochemical_bookkeeping(
             spec,
             stoichiometry=stoichiometry,
@@ -424,12 +441,12 @@ def _validate_row(
                 for state in states
             },
             reference_state_refs=references,
-            convention=policy.reservoir_convention,
-            temperature_k=inputs.get("temperature_k"),
-            potential_reference_v=inputs.get("potential_reference_v"),
-            potential_reference_ref=inputs.get("potential_reference_ref"),
-            ph_reference=inputs.get("ph_reference"),
-            ph_reference_ref=inputs.get("ph_reference_ref"),
+            convention=convention,
+            temperature_k=cast(Any, raw_inputs.get("temperature_k")),
+            potential_reference_v=cast(Any, raw_inputs.get("potential_reference_v")),
+            potential_reference_ref=cast(Any, raw_inputs.get("potential_reference_ref")),
+            ph_reference=cast(Any, raw_inputs.get("ph_reference")),
+            ph_reference_ref=cast(Any, raw_inputs.get("ph_reference_ref")),
             electrons_consumed=_finite_number(
                 inputs.get("electrons_consumed"), "electrons_consumed"
             ),

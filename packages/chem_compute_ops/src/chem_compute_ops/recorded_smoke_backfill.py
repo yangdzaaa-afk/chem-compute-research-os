@@ -105,9 +105,7 @@ class RecordedSmokeEvidencePolicy(BaseModel):
 
     engine_family: RecordedSmokeEngine
     evidence_level: EvidenceLevel
-    claim_eligibility_ceiling: ClaimEligibility = (
-        ClaimEligibility.ENGINEERING_VALIDATION
-    )
+    claim_eligibility_ceiling: ClaimEligibility = ClaimEligibility.ENGINEERING_VALIDATION
     validation_statuses: tuple[GateStatus, GateStatus] = (
         GateStatus.PASS,
         GateStatus.BLOCKED,
@@ -191,9 +189,7 @@ class RecordedSmokeBackfillReceipt(BaseModel):
     output_refs: tuple[DomainRef, ...] = Field(min_length=1)
     log_refs: tuple[DomainRef, ...] = Field(min_length=1)
     artifact_store_receipts: tuple[ObjectStoreWriteReceipt, ...] = Field(min_length=1)
-    artifact_store_read_receipts: tuple[ObjectStoreReadReceipt, ...] = Field(
-        min_length=1
-    )
+    artifact_store_read_receipts: tuple[ObjectStoreReadReceipt, ...] = Field(min_length=1)
     skipped_artifacts: tuple[SkippedRecordedSmokeArtifact, ...] = ()
     provenance_write_receipt: ProvenanceGraphWriteReceipt
     evidence_write_receipt: EvidencePackageWriteReceipt
@@ -219,13 +215,10 @@ class RecordedSmokeBackfillReceipt(BaseModel):
             for receipt in self.artifact_store_receipts
         ):
             raise ValueError("backfilled artifact receipts must all be stored")
-        if len(self.artifact_store_receipts) != len(
-            self.artifact_store_read_receipts
-        ):
+        if len(self.artifact_store_receipts) != len(self.artifact_store_read_receipts):
             raise ValueError("backfilled artifact write/read receipt counts must match")
         if any(
-            not receipt.integrity_verified
-            or receipt.shared_infrastructure_touched
+            not receipt.integrity_verified or receipt.shared_infrastructure_touched
             for receipt in self.artifact_store_read_receipts
         ):
             raise ValueError("backfilled artifact readbacks must verify locally")
@@ -303,9 +296,7 @@ class RecordedSmokeBackfillService:
             raise ValueError("backfill and artifact-store profile IDs must match")
         if not allowed_source_roots:
             raise ValueError("recorded smoke backfill requires source roots")
-        resolved_roots = tuple(
-            root.resolve(strict=True) for root in allowed_source_roots
-        )
+        resolved_roots = tuple(root.resolve(strict=True) for root in allowed_source_roots)
         if any(not root.is_dir() for root in resolved_roots):
             raise ValueError("recorded smoke source roots must be directories")
         self.artifact_store = artifact_store
@@ -314,22 +305,14 @@ class RecordedSmokeBackfillService:
         self.namespace_policy = namespace_policy
         self.allowed_source_roots = resolved_roots
         self.source_registry_path = self._authorized_file(source_registry_path)
-        self.source_registry_sha256 = _validated_sha256(
-            expected_source_registry_sha256
-        )
+        self.source_registry_sha256 = _validated_sha256(expected_source_registry_sha256)
         source_registry_bytes = self.source_registry_path.read_bytes()
         if sha256(source_registry_bytes).hexdigest() != self.source_registry_sha256:
-            raise RecordedSmokeBackfillIntegrityError(
-                "trusted source registry hash mismatch"
-            )
+            raise RecordedSmokeBackfillIntegrityError("trusted source registry hash mismatch")
         try:
-            source_registry = RecordedSmokeSourceRegistry.model_validate_json(
-                source_registry_bytes
-            )
+            source_registry = RecordedSmokeSourceRegistry.model_validate_json(source_registry_bytes)
         except ValueError as exc:
-            raise RecordedSmokeBackfillIntegrityError(
-                "trusted source registry is invalid"
-            ) from exc
+            raise RecordedSmokeBackfillIntegrityError("trusted source registry is invalid") from exc
         self.source_registry = source_registry
         resolved_bindings: dict[Path, _ResolvedSourceBinding] = {}
         for binding in source_registry.bindings:
@@ -421,9 +404,7 @@ class RecordedSmokeBackfillService:
             runner_profile_ref=self.profile_id,
         )
         if preliminary_authorization.gate.status != GateStatus.PASS:
-            raise RecordedSmokeBackfillDeniedError(
-                tuple(preliminary_authorization.gate.blockers)
-            )
+            raise RecordedSmokeBackfillDeniedError(tuple(preliminary_authorization.gate.blockers))
 
         try:
             source_read_plan = self._known_source_read_plan(requests)
@@ -441,9 +422,7 @@ class RecordedSmokeBackfillService:
             requested_resources={"source_read_bytes": known_source_read_bytes},
         )
         if known_source_authorization.gate.status != GateStatus.PASS:
-            raise RecordedSmokeBackfillDeniedError(
-                tuple(known_source_authorization.gate.blockers)
-            )
+            raise RecordedSmokeBackfillDeniedError(tuple(known_source_authorization.gate.blockers))
         ticket = baseline.authorization_ticket
         if ticket is None:
             raise RecordedSmokeBackfillDeniedError(("missing_authorization_ticket",))
@@ -473,9 +452,7 @@ class RecordedSmokeBackfillService:
             requested_resources={"source_read_bytes": planned_source_read_bytes},
         )
         if source_authorization.gate.status != GateStatus.PASS:
-            raise RecordedSmokeBackfillDeniedError(
-                tuple(source_authorization.gate.blockers)
-            )
+            raise RecordedSmokeBackfillDeniedError(tuple(source_authorization.gate.blockers))
 
         try:
             prepared_items = tuple(
@@ -493,16 +470,11 @@ class RecordedSmokeBackfillService:
                 "actual source reads do not match the authorized plan"
             )
         object_request_groups = tuple(
-            tuple(
-                self._object_store_request(request, artifact)
-                for artifact in prepared.artifacts
-            )
+            tuple(self._object_store_request(request, artifact) for artifact in prepared.artifacts)
             for request, prepared in zip(requests, prepared_items, strict=True)
         )
         unique_object_requests: dict[str, ObjectStoreWriteRequest] = {}
-        for object_request in (
-            item for group in object_request_groups for item in group
-        ):
+        for object_request in (item for group in object_request_groups for item in group):
             existing = unique_object_requests.get(object_request.object_key)
             if existing is not None and existing != object_request:
                 raise RecordedSmokeBackfillIntegrityError(
@@ -511,8 +483,7 @@ class RecordedSmokeBackfillService:
             unique_object_requests[object_request.object_key] = object_request
         planned_object_count = len(unique_object_requests) + (2 * len(requests))
         planned_storage_bytes = sum(
-            len(object_request.content)
-            for object_request in unique_object_requests.values()
+            len(object_request.content) for object_request in unique_object_requests.values()
         ) + (2 * len(requests) * _DERIVED_OBJECT_BUDGET_BYTES)
         authorization = evaluate_authorization_ticket_for_side_effect(
             baseline.authorization_ticket,
@@ -544,9 +515,7 @@ class RecordedSmokeBackfillService:
                 raise RecordedSmokeBackfillDeniedError(denied.blockers)
 
         authorization_ref = authorization.receipt.ref()
-        artifact_pair_cache: dict[
-            str, tuple[ObjectStoreWriteReceipt, ObjectStoreReadReceipt]
-        ] = {}
+        artifact_pair_cache: dict[str, tuple[ObjectStoreWriteReceipt, ObjectStoreReadReceipt]] = {}
         return tuple(
             self._persist_prepared(
                 request=request,
@@ -570,10 +539,8 @@ class RecordedSmokeBackfillService:
         prepared: _PreparedBackfill,
         authorization_ref: DomainRef,
         object_requests: tuple[ObjectStoreWriteRequest, ...],
-        artifact_pair_cache: dict[
-            str, tuple[ObjectStoreWriteReceipt, ObjectStoreReadReceipt]
-        ],
-        ) -> RecordedSmokeBackfillReceipt:
+        artifact_pair_cache: dict[str, tuple[ObjectStoreWriteReceipt, ObjectStoreReadReceipt]],
+    ) -> RecordedSmokeBackfillReceipt:
         artifact_write_read_pairs_list: list[
             tuple[ObjectStoreWriteReceipt, ObjectStoreReadReceipt]
         ] = []
@@ -690,6 +657,8 @@ class RecordedSmokeBackfillService:
                 producer_ref=_PRODUCER_REF,
                 producing_run_id=request.backfill_run_id,
             )
+            if provenance_write.storage_ref is None:
+                raise RecordedSmokeBackfillIntegrityError("provenance storage_ref missing")
             provenance_read = self.provenance_store.read(
                 ProvenanceGraphReadRequest(storage_ref=provenance_write.storage_ref)
             )
@@ -717,24 +686,17 @@ class RecordedSmokeBackfillService:
                         ref_type="source_quality",
                     ),
                     DomainRef(
-                        ref_id=(
-                            "source.registry.sha256."
-                            f"{prepared.source_registry_sha256}"
-                        ),
+                        ref_id=(f"source.registry.sha256.{prepared.source_registry_sha256}"),
                         ref_type="source_quality",
                     ),
                     DomainRef(
                         ref_id=(
-                            "source.authorization.sha256."
-                            f"{prepared.source_authorization_sha256}"
+                            f"source.authorization.sha256.{prepared.source_authorization_sha256}"
                         ),
                         ref_type="source_quality",
                     ),
                     DomainRef(
-                        ref_id=(
-                            "source.execution.sha256."
-                            f"{prepared.source_execution_sha256}"
-                        ),
+                        ref_id=(f"source.execution.sha256.{prepared.source_execution_sha256}"),
                         ref_type="source_quality",
                     ),
                 ],
@@ -793,6 +755,8 @@ class RecordedSmokeBackfillService:
                 producer_ref=_PRODUCER_REF,
                 producing_run_id=request.backfill_run_id,
             )
+            if evidence_write.storage_ref is None:
+                raise RecordedSmokeBackfillIntegrityError("evidence storage_ref missing")
             evidence_read = self.evidence_store.read(
                 EvidencePackageReadRequest(storage_ref=evidence_write.storage_ref)
             )
@@ -813,9 +777,7 @@ class RecordedSmokeBackfillService:
             source_authorization_id=request.source_authorization_id,
             source_manifest_ref=_artifact_ref(request.expected_manifest_sha256),
             source_registry_ref=_artifact_ref(prepared.source_registry_sha256),
-            source_authorization_ref=_artifact_ref(
-                prepared.source_authorization_sha256
-            ),
+            source_authorization_ref=_artifact_ref(prepared.source_authorization_sha256),
             source_execution_ref=_artifact_ref(prepared.source_execution_sha256),
             input_refs=input_refs,
             output_refs=output_refs,
@@ -835,9 +797,7 @@ class RecordedSmokeBackfillService:
     ) -> RecordedSmokeSourceReadPlan:
         plan = RecordedSmokeSourceReadPlan()
         for request in requests:
-            manifest_path, resolved_binding, _ = self._resolved_binding_for_request(
-                request
-            )
+            manifest_path, resolved_binding, _ = self._resolved_binding_for_request(request)
             plan.add(self.source_registry_path)
             plan.add(resolved_binding.authorization_record_path)
             plan.add(resolved_binding.execution_record_path)
@@ -859,13 +819,9 @@ class RecordedSmokeBackfillService:
             )
             manifest_sha256 = sha256(manifest_bytes).hexdigest()
             if manifest_sha256 != request.expected_manifest_sha256:
-                raise RecordedSmokeBackfillIntegrityError(
-                    "source manifest hash mismatch"
-                )
+                raise RecordedSmokeBackfillIntegrityError("source manifest hash mismatch")
             if manifest_sha256 != binding.manifest_sha256:
-                raise RecordedSmokeBackfillIntegrityError(
-                    "trusted source manifest hash mismatch"
-                )
+                raise RecordedSmokeBackfillIntegrityError("trusted source manifest hash mismatch")
             try:
                 manifest = json.loads(manifest_bytes)
             except (UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -873,14 +829,10 @@ class RecordedSmokeBackfillService:
                     "source manifest is not valid JSON"
                 ) from exc
             if not isinstance(manifest, dict):
-                raise RecordedSmokeBackfillIntegrityError(
-                    "source manifest must be a JSON object"
-                )
+                raise RecordedSmokeBackfillIntegrityError("source manifest must be a JSON object")
             rows = manifest.get("artifacts")
             if not isinstance(rows, list) or not rows:
-                raise RecordedSmokeBackfillIntegrityError(
-                    "source manifest requires artifact rows"
-                )
+                raise RecordedSmokeBackfillIntegrityError("source manifest requires artifact rows")
             for row in rows:
                 if not isinstance(row, dict):
                     raise RecordedSmokeBackfillIntegrityError(
@@ -916,17 +868,11 @@ class RecordedSmokeBackfillService:
             )
         binding = resolved_binding.binding
         if request.engine_family != binding.engine_family:
-            raise RecordedSmokeBackfillIntegrityError(
-                "trusted source engine binding mismatch"
-            )
+            raise RecordedSmokeBackfillIntegrityError("trusted source engine binding mismatch")
         if request.source_task_id != binding.source_task_id:
-            raise RecordedSmokeBackfillIntegrityError(
-                "trusted source task binding mismatch"
-            )
+            raise RecordedSmokeBackfillIntegrityError("trusted source task binding mismatch")
         if request.source_run_id != binding.source_run_id:
-            raise RecordedSmokeBackfillIntegrityError(
-                "trusted source run binding mismatch"
-            )
+            raise RecordedSmokeBackfillIntegrityError("trusted source run binding mismatch")
         if request.source_authorization_id != binding.source_authorization_id:
             raise RecordedSmokeBackfillIntegrityError(
                 "trusted source authorization binding mismatch"
@@ -940,22 +886,16 @@ class RecordedSmokeBackfillService:
         source_read_plan: RecordedSmokeSourceReadPlan,
         source_reader: BoundedRecordedSmokeSourceReader,
     ) -> _PreparedBackfill:
-        manifest_path, resolved_binding, binding = (
-            self._resolved_binding_for_request(request)
-        )
+        manifest_path, resolved_binding, binding = self._resolved_binding_for_request(request)
         manifest_bytes = source_reader.read_exact(
             manifest_path,
             expected_size=source_read_plan.expected_size(manifest_path),
         )
         actual_manifest_sha256 = sha256(manifest_bytes).hexdigest()
         if actual_manifest_sha256 != request.expected_manifest_sha256:
-            raise RecordedSmokeBackfillIntegrityError(
-                "source manifest hash mismatch"
-            )
+            raise RecordedSmokeBackfillIntegrityError("source manifest hash mismatch")
         if actual_manifest_sha256 != binding.manifest_sha256:
-            raise RecordedSmokeBackfillIntegrityError(
-                "trusted source manifest hash mismatch"
-            )
+            raise RecordedSmokeBackfillIntegrityError("trusted source manifest hash mismatch")
         source_registry_bytes = self._read_trusted_record(
             self.source_registry_path,
             self.source_registry_sha256,
@@ -986,20 +926,14 @@ class RecordedSmokeBackfillService:
         try:
             manifest = json.loads(manifest_bytes)
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise RecordedSmokeBackfillIntegrityError(
-                "source manifest is not valid JSON"
-            ) from exc
+            raise RecordedSmokeBackfillIntegrityError("source manifest is not valid JSON") from exc
         if not isinstance(manifest, dict):
-            raise RecordedSmokeBackfillIntegrityError(
-                "source manifest must be a JSON object"
-            )
+            raise RecordedSmokeBackfillIntegrityError("source manifest must be a JSON object")
         self._verify_manifest_identity(request, manifest)
 
         rows = manifest.get("artifacts")
         if not isinstance(rows, list) or not rows:
-            raise RecordedSmokeBackfillIntegrityError(
-                "source manifest requires artifact rows"
-            )
+            raise RecordedSmokeBackfillIntegrityError("source manifest requires artifact rows")
         input_names = set(request.input_artifact_names)
         log_names = set(request.log_artifact_names)
         seen_names: set[str] = set()
@@ -1035,7 +969,7 @@ class RecordedSmokeBackfillService:
                 media_type="application/json",
                 role="source_artifact_manifest",
                 lineage_role="input",
-            )
+            ),
         ]
         prepared_hashes = [artifact.sha256 for artifact in prepared]
         if len(prepared_hashes) != len(set(prepared_hashes)):
@@ -1088,8 +1022,7 @@ class RecordedSmokeBackfillService:
         missing_logs = sorted(log_names - seen_names)
         if missing_inputs:
             raise RecordedSmokeBackfillIntegrityError(
-                "source manifest is missing input artifacts: "
-                + ", ".join(missing_inputs)
+                "source manifest is missing input artifacts: " + ", ".join(missing_inputs)
             )
         if missing_logs:
             raise RecordedSmokeBackfillIntegrityError(
@@ -1130,15 +1063,11 @@ class RecordedSmokeBackfillService:
             )
         path_value = row.get("path")
         if not isinstance(path_value, str) or not path_value:
-            raise RecordedSmokeBackfillIntegrityError(
-                "source manifest artifact path is required"
-            )
+            raise RecordedSmokeBackfillIntegrityError("source manifest artifact path is required")
         path = self._authorized_file(Path(path_value))
         name_value = row.get("name", row.get("relative_path", path.name))
         if not isinstance(name_value, str) or not name_value:
-            raise RecordedSmokeBackfillIntegrityError(
-                "source manifest artifact name is required"
-            )
+            raise RecordedSmokeBackfillIntegrityError("source manifest artifact name is required")
         expected_sha256 = row.get("sha256")
         if not isinstance(expected_sha256, str):
             raise RecordedSmokeBackfillIntegrityError(
@@ -1160,14 +1089,10 @@ class RecordedSmokeBackfillService:
             expected_size=source_read_plan.expected_size(path),
         )
         if len(content) != size_value:
-            raise RecordedSmokeBackfillIntegrityError(
-                f"artifact size mismatch: {name_value}"
-            )
+            raise RecordedSmokeBackfillIntegrityError(f"artifact size mismatch: {name_value}")
         actual_sha256 = sha256(content).hexdigest()
         if actual_sha256 != expected_sha256:
-            raise RecordedSmokeBackfillIntegrityError(
-                f"artifact hash mismatch: {name_value}"
-            )
+            raise RecordedSmokeBackfillIntegrityError(f"artifact hash mismatch: {name_value}")
         role_value = row.get("role", "recorded_smoke_artifact")
         if not isinstance(role_value, str) or not role_value:
             raise RecordedSmokeBackfillIntegrityError(
@@ -1202,9 +1127,7 @@ class RecordedSmokeBackfillService:
             manifest_authorization_id is not None
             and manifest_authorization_id != request.source_authorization_id
         ):
-            raise RecordedSmokeBackfillIntegrityError(
-                "source authorization ID mismatch"
-            )
+            raise RecordedSmokeBackfillIntegrityError("source authorization ID mismatch")
 
     def _read_trusted_record(
         self,
@@ -1221,9 +1144,7 @@ class RecordedSmokeBackfillService:
             expected_size=source_read_plan.expected_size(trusted_path),
         )
         if sha256(content).hexdigest() != expected_sha256:
-            raise RecordedSmokeBackfillIntegrityError(
-                f"trusted {label} hash mismatch"
-            )
+            raise RecordedSmokeBackfillIntegrityError(f"trusted {label} hash mismatch")
         return content
 
     def _verify_execution_record(
@@ -1274,9 +1195,7 @@ class RecordedSmokeBackfillService:
                 f"recorded source file is missing: {path}"
             ) from exc
         if not resolved.is_file():
-            raise RecordedSmokeBackfillIntegrityError(
-                f"recorded source path is not a file: {path}"
-            )
+            raise RecordedSmokeBackfillIntegrityError(f"recorded source path is not a file: {path}")
         if not any(_is_relative_to(resolved, root) for root in self.allowed_source_roots):
             raise RecordedSmokeBackfillIntegrityError(
                 f"recorded source file is outside authorized source roots: {path}"
@@ -1404,8 +1323,7 @@ class RecordedSmokeBackfillService:
                 "artifact readback run integrity check failed",
             ),
             (
-                readback.authorization_receipt_ref
-                == receipt.authorization_receipt_ref,
+                readback.authorization_receipt_ref == receipt.authorization_receipt_ref,
                 "artifact readback authorization integrity check failed",
             ),
             (

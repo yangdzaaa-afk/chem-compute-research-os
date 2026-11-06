@@ -354,7 +354,7 @@ class MetricsCollector:
         self,
         *,
         schedule: CampaignDagSchedule,
-    ) -> tuple[PerformanceBottleneck, ...]:
+    ) -> tuple[dict[str, Any], ...]:
         """Detect performance bottlenecks in campaign execution.
 
         Args:

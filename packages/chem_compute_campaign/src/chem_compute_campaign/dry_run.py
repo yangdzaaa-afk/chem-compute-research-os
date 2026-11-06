@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from chem_compute_core.artifact_provenance import (
     DryRunEvidencePacket,
@@ -38,7 +38,7 @@ from chem_compute_core.noop_runner import (
     execute_authorized_no_op_run_from_ticket,
 )
 from chem_compute_core.plugin import PluginRegistry
-from chem_compute_vasp.fixture_replay import replay_oszicar_fixture
+from chem_compute_vasp.fixture_replay import ParserFixtureReplay, replay_oszicar_fixture
 from chem_compute_vasp.input_compile import (
     build_vasp_final_input_materialization_preflight,
     build_vasp_preview_materialized_input_bundle,
@@ -237,7 +237,7 @@ def _build_local_evidence_package(
     spec: CampaignDryRunSpec,
     run_receipt: NoOpRunReceipt,
     *,
-    parser_replay=None,
+    parser_replay: ParserFixtureReplay | None = None,
     task_center_readiness: Any | None = None,
     vasp_input_preview: Any | None = None,
     vasp_input_bundle_preview: MaterializedInputBundle | None = None,
@@ -435,7 +435,7 @@ def _build_evidence_record(
     run_receipt: NoOpRunReceipt,
     validation_gate: GateResult,
     *,
-    parser_replay=None,
+    parser_replay: ParserFixtureReplay | None = None,
     task_center_readiness: Any | None = None,
     vasp_input_preview: Any | None = None,
     vasp_input_bundle_preview: MaterializedInputBundle | None = None,
@@ -460,7 +460,7 @@ def _build_evidence_record(
         DomainRef(ref_id=event.event_id, ref_type="provenance_event")
         for event in run_receipt.provenance_events
     ]
-    metadata = {
+    metadata: dict[str, object] = {
         "campaign_id": spec.campaign_id,
         "hypothesis_id": spec.hypothesis_id,
         "hypothesis_text": spec.hypothesis_text,
@@ -836,7 +836,7 @@ def _vasp_input_role_metadata(input_role: Any) -> dict[str, object]:
 
 def _gate_metadata(gate: Any) -> dict[str, object]:
     if hasattr(gate, "model_dump"):
-        return gate.model_dump(mode="json")
+        return cast(dict[str, object], gate.model_dump(mode="json"))
     if isinstance(gate, dict):
         return dict(gate)
     status = gate.status
@@ -1006,7 +1006,9 @@ def _slug(value: str) -> str:
     return slug or "unknown"
 
 
-def _build_parser_replay(spec: CampaignDryRunSpec, engine_id: str):
+def _build_parser_replay(
+    spec: CampaignDryRunSpec, engine_id: str
+) -> ParserFixtureReplay | None:
     if engine_id != "vasp.default":
         return None
     fixture_path = (

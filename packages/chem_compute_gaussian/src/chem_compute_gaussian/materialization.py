@@ -186,6 +186,8 @@ def materialize_gaussian_final_input(
             f"Gaussian materialization filesystem failure: {exc}"
         ) from exc
 
+    if checked.final_input_approval is None:
+        raise GaussianQualificationBoundaryError("final_input_approval_missing")
     path = target / _INPUT_NAME
     data = path.read_bytes()
     expected = rendered.gjf_text.encode("utf-8")
@@ -233,7 +235,12 @@ def _authorization_gate(
     if not authorization.stop_conditions:
         blockers.append("missing_stop_conditions")
     ticket = None
-    if not blockers:
+    if (
+        not blockers
+        and authorization.authorization_ticket_ref is not None
+        and authorization.approval_decision_ref is not None
+        and authorization.side_effect_level is not None
+    ):
         try:
             ticket = AuthorizationTicketModel(
                 authorization_ticket_id=authorization.authorization_ticket_ref,

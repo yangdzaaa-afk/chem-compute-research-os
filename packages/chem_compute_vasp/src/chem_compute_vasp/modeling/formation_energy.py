@@ -66,6 +66,8 @@ def calculate_defect_formation_energy(
     )
     charge_term = 0.0
     if request.charge_state:
+        if request.fermi_level_ev is None or request.valence_band_max_ev is None:
+            raise ValueError("charged defect formation energy requires Fermi/VBM values")
         charge_term = request.charge_state * (request.fermi_level_ev + request.valence_band_max_ev)
     correction_term = sum(request.correction_terms_ev)
     formation_energy = (

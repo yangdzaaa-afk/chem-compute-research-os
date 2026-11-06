@@ -136,9 +136,7 @@ def test_development_nats_profile_is_versioned_bounded_and_loopback_only() -> No
     root = Path(__file__).resolve().parents[3]
     compose = yaml.safe_load((root / "docker-compose.yml").read_text(encoding="utf-8"))
     service = compose["services"]["nats"]
-    config = (root / "deploy" / "nats" / "nats.conf").read_text(
-        encoding="utf-8"
-    )
+    config = (root / "deploy" / "nats" / "nats.conf").read_text(encoding="utf-8")
 
     assert service["image"] == "${NATS_IMAGE:-nats:2.14.3-alpine}"
     assert service["ports"] == [
@@ -202,12 +200,8 @@ def test_adapter_registers_and_publishes_through_authenticated_connection(
     assert publication.status == LifecycleEventBusWriteStatus.STORED
     assert publication.readback_verified is True
     assert publication.broker_sequence == 1
-    assert jetstream.connect_options_by_role["provisioner"]["user"] == (
-        "prom-t0009-provisioner"
-    )
-    assert jetstream.connect_options_by_role["publisher"]["user"] == (
-        "prom-t0009-publisher"
-    )
+    assert jetstream.connect_options_by_role["provisioner"]["user"] == ("prom-t0009-provisioner")
+    assert jetstream.connect_options_by_role["publisher"]["user"] == ("prom-t0009-publisher")
 
 
 def test_registration_rejects_unchecked_security_sensitive_stream_config(
@@ -283,8 +277,7 @@ def test_registration_timeout_and_failed_reconciliation_reports_unknown_outcome(
     assert receipt.streams == ()
     assert "stream_creation_outcome_unknown" in receipt.blockers
     assert any(
-        blocker.startswith("attempted_stream_config_sha256:")
-        for blocker in receipt.blockers
+        blocker.startswith("attempted_stream_config_sha256:") for blocker in receipt.blockers
     )
     assert len(jetstream.configs) == 1
 
@@ -345,9 +338,7 @@ def test_duplicate_ack_reads_original_and_rejects_payload_misbinding(
         == LifecycleEventBusWriteStatus.STORED
     )
 
-    receipt = asyncio.run(
-        adapter.publish(_publish_request(profile, conflicting))
-    )
+    receipt = asyncio.run(adapter.publish(_publish_request(profile, conflicting)))
 
     assert receipt.status == LifecycleEventBusWriteStatus.CONFLICT
     assert receipt.broker_sequence == 1
@@ -371,9 +362,7 @@ def test_last_message_duplicate_is_read_back_and_conflicting_payload_is_rejected
         asyncio.run(adapter.publish(_publish_request(profile, first))).status
         == LifecycleEventBusWriteStatus.STORED
     )
-    conflicting = first.model_copy(
-        update={"payload_summary": {"mode": "different"}}
-    )
+    conflicting = first.model_copy(update={"payload_summary": {"mode": "different"}})
 
     receipt = asyncio.run(adapter.publish(_publish_request(profile, conflicting)))
 
@@ -425,9 +414,7 @@ def test_last_message_duplicate_rejects_format_valid_forged_authorization(
     )
     stored = next(messages[0] for messages in jetstream.messages.values() if messages)
     assert stored.headers is not None
-    stored.headers["Chem-Compute-Authorization-Receipt"] = (
-        "authorization.receipt.v1." + "f" * 64
-    )
+    stored.headers["Chem-Compute-Authorization-Receipt"] = "authorization.receipt.v1." + "f" * 64
 
     receipt = asyncio.run(adapter.publish(_publish_request(profile, event)))
 
@@ -603,11 +590,7 @@ def test_retention_gap_requires_authoritative_anchor_before_sequence_rebase(
     assert stored.sequence_history_rebased is True
     assert stored.authoritative_sequence_ref == anchor.ref()
     assert stored.sequence_anchor_sha256 == anchor.content_sha256()
-    stored_message = next(
-        messages[0]
-        for messages in jetstream.messages.values()
-        if messages
-    )
+    stored_message = next(messages[0] for messages in jetstream.messages.values() if messages)
     assert stored_message.headers is not None
     assert stored_message.headers["Chem-Compute-Sequence-Anchor-Ref"] == (
         f"{anchor.ref().ref_type}:{anchor.ref().ref_id}"
@@ -749,9 +732,7 @@ def test_async_mutation_cannot_diverge_authorized_hash_from_stored_payload(
 ) -> None:
     profile = _profile()
     registry = build_lifecycle_event_topic_registry()
-    event = _envelope().model_copy(
-        update={"payload_summary": {"mode": "original"}}
-    )
+    event = _envelope().model_copy(update={"payload_summary": {"mode": "original"}})
 
     def mutate_original() -> None:
         event.payload_summary["mode"] = "mutated"
@@ -767,9 +748,7 @@ def test_async_mutation_cannot_diverge_authorized_hash_from_stored_payload(
 
     assert receipt.status == LifecycleEventBusWriteStatus.STORED
     assert hashlib.sha256(stored.data or b"").hexdigest() == receipt.content_sha256
-    assert json.loads((stored.data or b"{}").decode())["payload_summary"] == {
-        "mode": "original"
-    }
+    assert json.loads((stored.data or b"{}").decode())["payload_summary"] == {"mode": "original"}
 
 
 def test_publish_timeout_after_store_is_reconciled_by_idempotent_readback(
@@ -1007,9 +986,7 @@ def test_durable_replay_reads_events_rebuilds_projection_and_records_broker_gaps
             publication = await adapter.publish(_publish_request(profile, event))
             assert publication.status == LifecycleEventBusWriteStatus.STORED
 
-        execution_stream = (
-            f"{profile.stream_name_prefix}_{LifecycleEventStream.EXECUTION.value}"
-        )
+        execution_stream = f"{profile.stream_name_prefix}_{LifecycleEventStream.EXECUTION.value}"
         removed = [
             message
             for message in jetstream.messages[execution_stream]
@@ -1017,9 +994,7 @@ def test_durable_replay_reads_events_rebuilds_projection_and_records_broker_gaps
         ]
         assert len(removed) == 1
         jetstream.messages[execution_stream] = [
-            message
-            for message in jetstream.messages[execution_stream]
-            if message is not removed[0]
+            message for message in jetstream.messages[execution_stream] if message is not removed[0]
         ]
 
         return await replay(
@@ -1040,49 +1015,20 @@ def test_durable_replay_reads_events_rebuilds_projection_and_records_broker_gaps
     assert len(receipt.event_set_sha256) == 64
     assert receipt.invalid_messages == ()
     execution_audit = next(
-        audit
-        for audit in receipt.streams
-        if audit.stream == LifecycleEventStream.EXECUTION
+        audit for audit in receipt.streams if audit.stream == LifecycleEventStream.EXECUTION
     )
     assert execution_audit.missing_broker_sequences == (2,)
     assert receipt.reduction is not None
     assert receipt.reduction.object_states["mission.alpha"] == LifecycleEventState.CREATED
-    assert (
-        receipt.reduction.object_states["task_graph.alpha"]
-        == LifecycleEventState.PREPARED
-    )
-    assert (
-        receipt.reduction.object_states["attempt.success"]
-        == LifecycleEventState.COMPLETED
-    )
-    assert (
-        receipt.reduction.object_states["attempt.failure"]
-        == LifecycleEventState.FAILED
-    )
-    assert (
-        receipt.reduction.object_states["attempt.retry"]
-        == LifecycleEventState.COMPLETED
-    )
-    assert (
-        receipt.reduction.object_states["attempt.cancel"]
-        == LifecycleEventState.CANCELLED
-    )
-    assert (
-        receipt.reduction.object_states["attempt.timeout"]
-        == LifecycleEventState.FAILED
-    )
-    assert (
-        receipt.reduction.object_states["attempt.reentry"]
-        == LifecycleEventState.RUNNING
-    )
-    assert (
-        receipt.reduction.object_states["artifact.alpha"]
-        == LifecycleEventState.RECORDED
-    )
-    assert (
-        receipt.reduction.object_states["evidence.alpha"]
-        == LifecycleEventState.RECORDED
-    )
+    assert receipt.reduction.object_states["task_graph.alpha"] == LifecycleEventState.PREPARED
+    assert receipt.reduction.object_states["attempt.success"] == LifecycleEventState.COMPLETED
+    assert receipt.reduction.object_states["attempt.failure"] == LifecycleEventState.FAILED
+    assert receipt.reduction.object_states["attempt.retry"] == LifecycleEventState.COMPLETED
+    assert receipt.reduction.object_states["attempt.cancel"] == LifecycleEventState.CANCELLED
+    assert receipt.reduction.object_states["attempt.timeout"] == LifecycleEventState.FAILED
+    assert receipt.reduction.object_states["attempt.reentry"] == LifecycleEventState.RUNNING
+    assert receipt.reduction.object_states["artifact.alpha"] == LifecycleEventState.RECORDED
+    assert receipt.reduction.object_states["evidence.alpha"] == LifecycleEventState.RECORDED
     assert receipt.reduction.object_markers["attempt.success"] == ["successful"]
     assert receipt.reduction.object_markers["attempt.failure"] == ["failed"]
     assert receipt.reduction.object_markers["attempt.retry"] == [
@@ -1097,19 +1043,13 @@ def test_durable_replay_reads_events_rebuilds_projection_and_records_broker_gaps
         "reentered",
     ]
     assert receipt.reduction.divergence_warnings == [
-        "caller-supplied state comparison for attempt.failure: "
-        "expected completed, got failed",
+        "caller-supplied state comparison for attempt.failure: expected completed, got failed",
         "lifecycle history incomplete for attempt.gap: first retained sequence is 2",
     ]
-    assert (
-        receipt.reduction.state_comparison_basis
-        == "caller_supplied_non_authoritative"
-    )
+    assert receipt.reduction.state_comparison_basis == "caller_supplied_non_authoritative"
     assert receipt.reduction.authoritative_divergence_checked is False
     assert receipt.recovery_reconstruction is not None
-    assert receipt.recovery_reconstruction.source_event_set_sha256 == (
-        receipt.event_set_sha256
-    )
+    assert receipt.recovery_reconstruction.source_event_set_sha256 == (receipt.event_set_sha256)
     assert receipt.recovery_reconstruction.replay_reduction == receipt.reduction
     assert set(receipt.recovery_reconstruction.branches) == {
         "attempt.failure",
@@ -1150,9 +1090,7 @@ def test_durable_replay_rejects_noncanonical_payload_and_header_misbinding(
             publication = await adapter.publish(_publish_request(profile, event))
             assert publication.status == LifecycleEventBusWriteStatus.STORED
 
-        execution_stream = (
-            f"{profile.stream_name_prefix}_{LifecycleEventStream.EXECUTION.value}"
-        )
+        execution_stream = f"{profile.stream_name_prefix}_{LifecycleEventStream.EXECUTION.value}"
         payload_message, header_message = jetstream.messages[execution_stream]
         assert payload_message.data is not None
         payload_message.data = json.dumps(
@@ -1160,9 +1098,7 @@ def test_durable_replay_rejects_noncanonical_payload_and_header_misbinding(
             indent=2,
         ).encode("utf-8")
         assert header_message.headers is not None
-        header_message.headers["Chem-Compute-Topic"] = (
-            LifecycleEventTopic.NODE_COLLECTED.value
-        )
+        header_message.headers["Chem-Compute-Topic"] = LifecycleEventTopic.NODE_COLLECTED.value
 
         return await replay(
             _replay_request(
@@ -1177,11 +1113,7 @@ def test_durable_replay_rejects_noncanonical_payload_and_header_misbinding(
     assert receipt.status == "invalid"
     assert receipt.reduction is None
     assert len(receipt.invalid_messages) == 2
-    invalid_reasons = {
-        reason
-        for invalid in receipt.invalid_messages
-        for reason in invalid.reasons
-    }
+    invalid_reasons = {reason for invalid in receipt.invalid_messages for reason in invalid.reasons}
     assert "canonical_payload_mismatch" in invalid_reasons
     assert "header_mismatch:Chem-Compute-Topic" in invalid_reasons
     assert receipt.consumer_started is False
@@ -1218,9 +1150,7 @@ def test_durable_replay_rejects_wrong_prior_subject_sequence_header(
             publication = await adapter.publish(_publish_request(profile, event))
             assert publication.status == LifecycleEventBusWriteStatus.STORED
 
-        execution_stream = (
-            f"{profile.stream_name_prefix}_{LifecycleEventStream.EXECUTION.value}"
-        )
+        execution_stream = f"{profile.stream_name_prefix}_{LifecycleEventStream.EXECUTION.value}"
         assert jetstream.messages[execution_stream][1].headers is not None
         jetstream.messages[execution_stream][1].headers[
             Header.EXPECTED_LAST_SUBJECT_SEQUENCE.value
@@ -1267,13 +1197,11 @@ def test_durable_replay_rejects_malformed_authorization_receipt_header(
             )
         )
         assert publication.status == LifecycleEventBusWriteStatus.STORED
-        execution_stream = (
-            f"{profile.stream_name_prefix}_{LifecycleEventStream.EXECUTION.value}"
-        )
+        execution_stream = f"{profile.stream_name_prefix}_{LifecycleEventStream.EXECUTION.value}"
         assert jetstream.messages[execution_stream][0].headers is not None
-        jetstream.messages[execution_stream][0].headers[
-            "Chem-Compute-Authorization-Receipt"
-        ] = "authorization.receipt.v1.not-a-digest"
+        jetstream.messages[execution_stream][0].headers["Chem-Compute-Authorization-Receipt"] = (
+            "authorization.receipt.v1.not-a-digest"
+        )
         return await replay(
             _replay_request(
                 profile,
@@ -1349,9 +1277,7 @@ def test_durable_replay_rejects_unresolved_authorization_receipt(
             )
         )
         assert publication.status == LifecycleEventBusWriteStatus.STORED
-        execution_stream = (
-            f"{profile.stream_name_prefix}_{LifecycleEventStream.EXECUTION.value}"
-        )
+        execution_stream = f"{profile.stream_name_prefix}_{LifecycleEventStream.EXECUTION.value}"
         message = jetstream.messages[execution_stream][0]
         assert message.headers is not None
         message.headers["Chem-Compute-Authorization-Receipt"] = (
@@ -1394,11 +1320,7 @@ def test_durable_replay_accepts_receipts_from_injected_resolver_after_restart(
         assert publication.status == LifecycleEventBusWriteStatus.STORED
         assert publication.authorization_receipt_ref is not None
         resolver = AuthorizationReceiptJournal()
-        resolver.record(
-            publisher.get_authorization_receipt(
-                publication.authorization_receipt_ref
-            )
-        )
+        resolver.record(publisher.get_authorization_receipt(publication.authorization_receipt_ref))
         await publisher.close()
         replay_adapter = _adapter(
             profile,
@@ -1438,14 +1360,10 @@ def test_durable_replay_rejects_authorization_receipt_content_misbinding(
         )
         publication = await adapter.publish(_publish_request(profile, event))
         assert publication.status == LifecycleEventBusWriteStatus.STORED
-        execution_stream = (
-            f"{profile.stream_name_prefix}_{LifecycleEventStream.EXECUTION.value}"
-        )
+        execution_stream = f"{profile.stream_name_prefix}_{LifecycleEventStream.EXECUTION.value}"
         message = jetstream.messages[execution_stream][0]
         message.data = canonical_lifecycle_event_bytes(
-            event.model_copy(
-                update={"payload_summary": {"tampered_after_approval": True}}
-            )
+            event.model_copy(update={"payload_summary": {"tampered_after_approval": True}})
         )
         return await adapter.replay(
             _replay_request(
@@ -1458,9 +1376,7 @@ def test_durable_replay_rejects_authorization_receipt_content_misbinding(
     receipt = asyncio.run(exercise())
 
     assert receipt.status == "invalid"
-    assert "authorization_receipt_binding_mismatch" in (
-        receipt.invalid_messages[0].reasons
-    )
+    assert "authorization_receipt_binding_mismatch" in (receipt.invalid_messages[0].reasons)
 
 
 def test_durable_replay_revalidates_event_publication_semantics(
@@ -1496,9 +1412,7 @@ def test_durable_replay_revalidates_event_publication_semantics(
             publication = await adapter.publish(_publish_request(profile, event))
             assert publication.status == LifecycleEventBusWriteStatus.STORED
 
-        execution_stream = (
-            f"{profile.stream_name_prefix}_{LifecycleEventStream.EXECUTION.value}"
-        )
+        execution_stream = f"{profile.stream_name_prefix}_{LifecycleEventStream.EXECUTION.value}"
         tampered_events = (
             events[0].model_copy(update={"object_kind": LifecycleObjectKind.MISSION}),
             events[1].model_copy(update={"lifecycle_state": LifecycleEventState.COMPLETED}),
@@ -1514,9 +1428,7 @@ def test_durable_replay_revalidates_event_publication_semantics(
             message.subject = lifecycle_event_wire_subject(profile, tampered)
             assert message.headers is not None
             message.headers[Header.MSG_ID.value] = tampered.idempotency_key
-            message.headers["Chem-Compute-Ordering-Key-SHA256"] = (
-                message.subject.rsplit(".", 1)[-1]
-            )
+            message.headers["Chem-Compute-Ordering-Key-SHA256"] = message.subject.rsplit(".", 1)[-1]
 
         return await adapter.replay(
             _replay_request(
@@ -1530,9 +1442,7 @@ def test_durable_replay_revalidates_event_publication_semantics(
 
     assert receipt.status == "invalid"
     reasons = {
-        reason
-        for invalid_message in receipt.invalid_messages
-        for reason in invalid_message.reasons
+        reason for invalid_message in receipt.invalid_messages for reason in invalid_message.reasons
     }
     assert {
         "topic_object_kind_mismatch",
@@ -1601,9 +1511,7 @@ def test_durable_replay_refuses_payload_budget_before_message_read(
             )
         )
         assert publication.status == LifecycleEventBusWriteStatus.STORED
-        execution_stream = (
-            f"{profile.stream_name_prefix}_{LifecycleEventStream.EXECUTION.value}"
-        )
+        execution_stream = f"{profile.stream_name_prefix}_{LifecycleEventStream.EXECUTION.value}"
         payload = jetstream.messages[execution_stream][0].data
         assert payload is not None
         jetstream.get_msg_direct_flags.clear()
@@ -1874,9 +1782,7 @@ class _FakeJetStream:
         self.fail_stream_info_after_add = fail_stream_info_after_add
         self.fail_readback = fail_readback
         self.concurrent_duplicate = concurrent_duplicate
-        self.tamper_duplicate_authorization_header = (
-            tamper_duplicate_authorization_header
-        )
+        self.tamper_duplicate_authorization_header = tamper_duplicate_authorization_header
         self.raise_after_publish = raise_after_publish
         self.fail_reconciliation_readback = fail_reconciliation_readback
         self.publish_api_error = publish_api_error
@@ -1931,9 +1837,7 @@ class _FakeJetStream:
         if self.fail_reconciliation_readback and self.messages.get(stream_name):
             raise TimeoutError("injected reconciliation readback timeout")
         matches = [
-            message
-            for message in self.messages.get(stream_name, [])
-            if message.subject == subject
+            message for message in self.messages.get(stream_name, []) if message.subject == subject
         ]
         if not matches:
             raise NotFoundError()
@@ -1959,9 +1863,7 @@ class _FakeJetStream:
             raise self.publish_api_error
         expected = int(headers[Header.EXPECTED_LAST_SUBJECT_SEQUENCE.value])
         matches = [
-            message
-            for message in self.messages.get(stream, [])
-            if message.subject == subject
+            message for message in self.messages.get(stream, []) if message.subject == subject
         ]
         actual = int(matches[-1].seq or 0) if matches else 0
         if actual != expected:
@@ -1975,9 +1877,7 @@ class _FakeJetStream:
         sequence = len(self.messages[stream]) + 1
         stored_headers = dict(headers)
         if self.tamper_duplicate_authorization_header:
-            stored_headers["Chem-Compute-Authorization-Receipt"] = (
-                "authorization.receipt.v1.stale"
-            )
+            stored_headers["Chem-Compute-Authorization-Receipt"] = "authorization.receipt.v1.stale"
         message = RawStreamMsg(
             subject=subject,
             seq=sequence,
@@ -2013,10 +1913,7 @@ class _FakeJetStream:
 
 class _FakeSequenceAnchorResolver:
     def __init__(self, anchors: tuple[LifecycleEventSequenceAnchor, ...]) -> None:
-        self._anchors = {
-            (anchor.ref().ref_type, anchor.ref().ref_id): anchor
-            for anchor in anchors
-        }
+        self._anchors = {(anchor.ref().ref_type, anchor.ref().ref_id): anchor for anchor in anchors}
 
     def resolve(
         self,

@@ -6,7 +6,7 @@ from chem_compute_knowledge import ClaimEvidenceBindingCreate, build_claim_evide
 
 
 def build_claim_review_cli_payload(payload: Mapping[str, object]) -> dict[str, object]:
-    request = ClaimEvidenceBindingCreate(**dict(payload))
+    request = ClaimEvidenceBindingCreate.model_validate(dict(payload))
     reviewed = build_claim_evidence_binding(request)
     return {
         "schema_version": "chem_compute.cli.claim_review.v1",

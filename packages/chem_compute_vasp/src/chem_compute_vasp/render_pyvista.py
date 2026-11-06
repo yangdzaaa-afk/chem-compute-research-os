@@ -6,10 +6,11 @@ import json
 import os
 import subprocess
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, datetime
 from importlib.metadata import version
 from pathlib import Path
+from typing import Any, SupportsFloat, SupportsIndex, cast
 
 if __package__:
     from .structure_review_profiles import (
@@ -80,7 +81,7 @@ def render_pyvista_raw_vasp(
     main_python_executable: Path,
     render_python_executable: Path,
     timeout_seconds: int = 180,
-):
+) -> Any:
     _require_pyvista_profile(request)
     request_file = _prepare_request(request)
     command = (
@@ -326,9 +327,9 @@ def _pyvista_worker(
         runtime_manifest,
     )
     for view in _camera_views(camera_manifest):
-        plotter = pv.Plotter(
+        plotter: Any = pv.Plotter(
             off_screen=True,
-            window_size=(request.profile.image_width, request.profile.image_height),
+            window_size=[request.profile.image_width, request.profile.image_height],
         )
         try:
             plotter.ren_win.SetMultiSamples(0)
@@ -336,8 +337,8 @@ def _pyvista_worker(
             for atom in _mapping_sequence(scene.get("atoms"), "scene_atoms"):
                 color = _rgba_to_hex(atom.get("color_rgba"))
                 sphere = pv.Sphere(
-                    radius=float(atom["radius_angstrom"]),
-                    center=tuple(float(value) for value in atom["position_angstrom"]),
+                    radius=_as_float(atom["radius_angstrom"]),
+                    center=_float_tuple(atom["position_angstrom"]),
                     theta_resolution=32,
                     phi_resolution=32,
                 )
@@ -361,17 +362,17 @@ def _pyvista_worker(
 
 
 def _apply_pyvista_camera(
-    plotter,
+    plotter: Any,
     view: Mapping[str, object],
     *,
     target: object,
 ) -> None:
     plotter.enable_parallel_projection()
-    plotter.camera.position = tuple(float(value) for value in view["camera_position"])
-    plotter.camera.focal_point = tuple(float(value) for value in target)
-    plotter.camera.up = tuple(float(value) for value in view["up"])
-    plotter.camera.parallel_scale = float(view["parallel_scale"])
-    plotter.camera.clipping_range = tuple(float(value) for value in view["clipping_range"])
+    plotter.camera.position = _float_tuple(view["camera_position"])
+    plotter.camera.focal_point = _float_tuple(target)
+    plotter.camera.up = _float_tuple(view["up"])
+    plotter.camera.parallel_scale = _as_float(view["parallel_scale"])
+    plotter.camera.clipping_range = _float_tuple(view["clipping_range"])
 
 
 def _build_b_scene_dto(
@@ -380,7 +381,7 @@ def _build_b_scene_dto(
 ) -> dict[str, object]:
     lattice = semantic.lattice_angstrom
     positions = _cartesian_positions(semantic)
-    corners = {
+    corners: dict[tuple[int, int, int], tuple[float, ...]] = {
         (i, j, k): tuple(
             i * lattice[0][axis] + j * lattice[1][axis] + k * lattice[2][axis] for axis in range(3)
         )
@@ -398,7 +399,10 @@ def _build_b_scene_dto(
             edges.append(
                 {
                     "start": [_clean_float(value) for value in start],
-                    "end": [_clean_float(value) for value in corners[tuple(endpoint)]],
+                    "end": [
+                        _clean_float(value)
+                        for value in corners[(endpoint[0], endpoint[1], endpoint[2])]
+                    ],
                 }
             )
     return {
@@ -423,9 +427,9 @@ def _build_b_scene_dto(
     }
 
 
-def _add_cell_lines(plotter, scene: Mapping[str, object], np, pv) -> None:
-    points = []
-    connectivity = []
+def _add_cell_lines(plotter: Any, scene: Mapping[str, object], np: Any, pv: Any) -> None:
+    points: list[object] = []
+    connectivity: list[int] = []
     for edge in _mapping_sequence(scene.get("cell_edges"), "scene_cell_edges"):
         offset = len(points)
         points.extend((edge["start"], edge["end"]))
@@ -435,7 +439,7 @@ def _add_cell_lines(plotter, scene: Mapping[str, object], np, pv) -> None:
     plotter.add_mesh(
         mesh,
         color=_rgba_to_hex(scene.get("cell_color_rgba")),
-        line_width=float(scene["cell_line_width"]),
+        line_width=_as_float(scene["cell_line_width"]),
         lighting=False,
     )
 
@@ -445,7 +449,11 @@ def _cartesian_positions(
 ) -> tuple[tuple[float, float, float], ...]:
     lattice = semantic.lattice_angstrom
     return tuple(
-        tuple(sum(fractional[row] * lattice[row][axis] for row in range(3)) for axis in range(3))
+        (
+            sum(fractional[row] * lattice[row][0] for row in range(3)),
+            sum(fractional[row] * lattice[row][1] for row in range(3)),
+            sum(fractional[row] * lattice[row][2] for row in range(3)),
+        )
         for fractional in semantic.wrapped_fractional_coordinates
     )
 
@@ -503,6 +511,15 @@ def _rgba_to_hex(value: object) -> str:
     if any(channel < 0 or channel > 255 for channel in channels):
         raise RenderIntegrityError("rgba_color_invalid")
     return "#" + "".join(f"{channel:02x}" for channel in channels[:3])
+
+
+def _as_float(value: object) -> float:
+    # Scene/camera manifests are JSON; malformed values still raise TypeError/ValueError.
+    return float(cast("str | SupportsFloat | SupportsIndex", value))
+
+
+def _float_tuple(value: object) -> tuple[float, ...]:
+    return tuple(_as_float(item) for item in cast("Iterable[object]", value))
 
 
 def _clean_float(value: float) -> float:

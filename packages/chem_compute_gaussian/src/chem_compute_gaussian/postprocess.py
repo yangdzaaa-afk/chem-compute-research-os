@@ -164,7 +164,13 @@ class GaussianPostprocessCommandManifest(BaseModel):
         return cls(
             manifest_id=f"gaussian-postprocess-command.{digest}",
             content_sha256=digest,
-            **payload,
+            operation=operation,
+            module=module,
+            utility=utility,
+            argv=argv,
+            stdout_relative_path=stdout_relative_path,
+            input_relative_path=input_relative_path,
+            output_relative_path=output_relative_path,
         )
 
     @model_validator(mode="after")
@@ -214,7 +220,9 @@ class GaussianPostprocessCheckpointBinding(BaseModel):
                 "allowed_operations": [item.value for item in allowed_operations],
             }
         )
-        return cls(binding_id=f"gaussian-checkpoint-binding.{digest}", **payload)
+        return cls.model_validate(
+            {"binding_id": f"gaussian-checkpoint-binding.{digest}", **payload}
+        )
 
     @model_validator(mode="after")
     def validate_binding(self) -> GaussianPostprocessCheckpointBinding:
@@ -264,7 +272,7 @@ class GaussianPostprocessResourceBinding(BaseModel):
                 "max_output_storage_gb": max_output_storage_gb,
             }
         )
-        return cls(binding_id=f"gaussian-resource-binding.{digest}", **payload)
+        return cls.model_validate({"binding_id": f"gaussian-resource-binding.{digest}", **payload})
 
     @model_validator(mode="after")
     def validate_binding(self) -> GaussianPostprocessResourceBinding:
@@ -995,6 +1003,7 @@ def _build_command_manifest(
     source = request.input_artifact.relative_path
     output = request.output_relative_path
     stdout_relative_path = None
+    argv: tuple[str, ...]
     if request.operation == GaussianPostprocessOperation.CHECKPOINT_VALIDATE:
         argv = (spec.utility, source)
         stdout_relative_path = output
@@ -1004,6 +1013,8 @@ def _build_command_manifest(
         argv = (spec.utility, "-ichk", source, "-oxyz", "-")
         stdout_relative_path = output
     else:
+        if request.cube_property is None:
+            raise ValueError("cube_property is required for cube generation")
         cube_argument = {
             GaussianCubeProperty.DENSITY: "density=scf",
             GaussianCubeProperty.SPIN_DENSITY: "spin=scf",

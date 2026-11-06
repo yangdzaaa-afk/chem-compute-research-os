@@ -4,6 +4,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from chem_compute_core.contracts import DomainRef
 from chem_compute_core.evidence_resolution import ResolvedEvidenceEnvelope
 from chem_compute_core.structure_review import (
     AgentReviewReceipt,
@@ -200,7 +201,9 @@ class StructureReviewReplayDocument(_ReplayModel):
             raise ValueError("replay expected blockers mismatch")
 
         class ReplayResolver:
-            def resolve(self, ref, expected_type, expected_version):
+            def resolve(
+                self, ref: DomainRef, expected_type: str, expected_version: str
+            ) -> ResolvedEvidenceEnvelope[StructureReviewCurrentEvidence]:
                 if ref != current.object_ref:
                     raise ValueError("replay resolver reference mismatch")
                 if expected_type != "structure_review_current_evidence":

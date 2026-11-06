@@ -3,11 +3,12 @@ from __future__ import annotations
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from chem_compute_core.authorization import (
     AuthorizationTicketIssueRequest,
     AuthorizationTicketModel,
+    SideEffectLevel,
     build_compute_authorization_from_ticket,
     issue_authorization_ticket_from_decision,
 )
@@ -338,7 +339,7 @@ def _dry_run_authorization(*, campaign_id: str, engine_id: str) -> ComputeAuthor
         AuthorizationTicketIssueRequest(
             authorization_ticket_id=f"auth.ticket.cli.{_slug(campaign_id)}.dry_run",
             approval_decision_ref=f"approval.decision.cli.{_slug(campaign_id)}.dry_run",
-            side_effect_level="P4",
+            side_effect_level=SideEffectLevel.P4,
             allowed_actions=["noop_runner_admission"],
             runner_profile_refs=["local.noop"],
             allowed_commands=_vasp_dry_run_command_preview(),
@@ -566,7 +567,7 @@ def _runner_admission_preview_payload(preview: Any) -> dict[str, object]:
 
 def _task_center_readiness_payload(readiness: Any) -> dict[str, object]:
     if hasattr(readiness, "model_dump"):
-        return readiness.model_dump(mode="json")
+        return cast(dict[str, object], readiness.model_dump(mode="json"))
     if isinstance(readiness, Mapping):
         return dict(readiness)
     return dict(getattr(readiness, "__dict__", {}))
@@ -574,7 +575,7 @@ def _task_center_readiness_payload(readiness: Any) -> dict[str, object]:
 
 def _vasp_input_preview_payload(preview: Any) -> dict[str, object]:
     if hasattr(preview, "model_dump"):
-        return preview.model_dump(mode="json")
+        return cast(dict[str, object], preview.model_dump(mode="json"))
     if isinstance(preview, Mapping):
         return dict(preview)
     return dict(getattr(preview, "__dict__", {}))

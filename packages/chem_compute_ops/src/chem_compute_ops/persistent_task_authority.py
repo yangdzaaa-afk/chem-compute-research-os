@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, TypeVar
+from typing import Any, Literal, TypeVar, cast
 
 from chem_compute_core.contracts import ScientificDecisionBinding, ScientificDecisionConsumption
 from chem_compute_core.durable_state import (
@@ -169,9 +170,9 @@ class PersistentTaskAuthority:
         snapshot_receipt = self._chain_write(
             "authority snapshot",
             lambda: self.write_authority_snapshot(
-                research_decision_package=request.research_decision_package,
-                campaign_spec=request.campaign_spec,
-                task_graph=request.task_graph,
+                research_decision_package=cast(BaseModel, request.research_decision_package),
+                campaign_spec=cast(BaseModel, request.campaign_spec),
+                task_graph=cast(BaseModel, request.task_graph),
                 admission=admission,
                 transition=transition,
                 explanation=explanation,
@@ -192,7 +193,7 @@ class PersistentTaskAuthority:
     @staticmethod
     def _chain_write(
         component: str,
-        writer: Any,
+        writer: Callable[[], DurableStateWriteReceipt],
     ) -> DurableStateWriteReceipt:
         try:
             receipt = writer()
@@ -1306,7 +1307,15 @@ class PersistentExecutionAuthorityResolver:
 def _decision_consumption_from_resolution(
     decisions: dict[str, object],
 ) -> ScientificDecisionConsumption:
-    def binding(kind: str, item: object) -> ScientificDecisionBinding:
+    def binding(
+        kind: Literal[
+            "research_decision_package",
+            "method_decision",
+            "modeling_decision",
+            "parameter_decision_set",
+        ],
+        item: object,
+    ) -> ScientificDecisionBinding:
         if not isinstance(item, dict):
             raise TypeError(f"missing {kind} decision binding")
         record = item["record"]
@@ -1450,7 +1459,7 @@ def _revalidate_snapshot_chain(
     explanation: StateExplanationModel,
 ) -> None:
     try:
-        task_graph.validate_source_binding(research_decision_package, campaign_spec)
+        cast(Any, task_graph).validate_source_binding(research_decision_package, campaign_spec)
         request = TaskCenterAdmissionRequest(
             admission_id=admission.admission_id,
             research_decision_package=research_decision_package,
@@ -1460,7 +1469,7 @@ def _revalidate_snapshot_chain(
             campaign_ref=admission.campaign_ref,
             task_graph_ref=admission.task_graph_ref,
             task_node_refs=admission.task_node_refs,
-            node_payloads=list(campaign_spec.domain_nodes),
+            node_payloads=list(cast(Any, campaign_spec).domain_nodes),
             authorization_ticket_refs=admission.authorization_ticket_refs,
             artifact_expectation_refs=admission.artifact_expectation_refs,
             provenance_expectation_refs=admission.provenance_expectation_refs,
@@ -1499,11 +1508,11 @@ def _required_string(payload: dict[str, Any], field_name: str) -> str:
 
 
 def _revalidate_model(model: object, expected_module: str, expected_name: str) -> BaseModel:
-    model_type = type(model)
+    model_type = cast(type[BaseModel], type(model))
     if model_type.__module__ != expected_module or model_type.__name__ != expected_name:
         raise PersistentTaskAuthorityIntegrityError("unexpected authority model type")
     try:
-        return model_type.model_validate(model.model_dump(mode="python"))
+        return model_type.model_validate(cast(BaseModel, model).model_dump(mode="python"))
     except (AttributeError, ValidationError, TypeError, ValueError) as exc:
         raise PersistentTaskAuthorityIntegrityError(
             "authority model failed canonical revalidation"

@@ -9,9 +9,10 @@ from collections.abc import Callable
 from datetime import datetime
 from hashlib import sha256
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal, Self
 
 from chem_compute_core.authorization import (
+    AuthorizationDecisionEvaluationModel,
     AuthorizationEvidenceReceiptModel,
     AuthorizationTicketModel,
     evaluate_authorization_ticket_for_side_effect,
@@ -20,7 +21,7 @@ from chem_compute_core.contracts import GateStatus, RunnerArtifactCollectionRequ
 from chem_compute_core.durable_state import durable_state_payload_sha256
 from chem_compute_core.file_output import PinnedAliasRemovalError, PinnedOutputDirectory
 from chem_compute_core.object_store import ArtifactStore
-from pydantic import Field, model_validator
+from pydantic import BaseModel, Field, model_validator
 
 from chem_compute_ops.artifact_local_materialization import (
     ArtifactMaterializationPreparation,
@@ -51,7 +52,7 @@ class ArtifactMaterializationStagingCleanupPlan(_Model):
     max_bytes: int = Field(strict=True, ge=0)
 
     @model_validator(mode="after")
-    def validate_identity(self):
+    def validate_identity(self) -> Self:
         if (
             self.plan_id
             != "artifact.materialization.staging-cleanup.plan." + _unsigned(self, "plan_id")
@@ -82,7 +83,7 @@ class ArtifactMaterializationStagingCleanupReceipt(_Model):
     reconciliation: ArtifactMaterializationReconciliation
 
     @model_validator(mode="after")
-    def validate_identity(self):
+    def validate_identity(self) -> Self:
         if (
             self.receipt_id
             != "artifact.materialization.staging-cleanup." + _unsigned(self, "receipt_id")
@@ -96,14 +97,14 @@ class ArtifactMaterializationStagingCleanupReceipt(_Model):
 class ArtifactMaterializationStagingCleanupError(RuntimeError):
     def __init__(
         self,
-        stage,
+        stage: str,
         *,
-        admission,
-        attempted=False,
-        returned=False,
-        retained_identity=None,
-        reconciliation=None,
-    ):
+        admission: AuthorizationEvidenceReceiptModel,
+        attempted: bool = False,
+        returned: bool = False,
+        retained_identity: tuple[int, ...] | None = None,
+        reconciliation: ArtifactMaterializationReconciliation | None = None,
+    ) -> None:
         super().__init__(f"staging cleanup stopped at {stage}; inspect without blind retries")
         self.stage = stage
         self.authorization_receipt = _snapshot(admission)
@@ -114,7 +115,7 @@ class ArtifactMaterializationStagingCleanupError(RuntimeError):
         self.reconciliation = _snapshot(reconciliation) if reconciliation is not None else None
 
 
-def _unsigned(model, name):
+def _unsigned(model: BaseModel, name: str) -> str:
     return durable_state_payload_sha256(model.model_dump(mode="json", exclude={name}))
 
 
@@ -143,7 +144,11 @@ def materialization_staging_cleanup_command(plan: ArtifactMaterializationStaging
     )
 
 
-def _pair(directory, preparation, max_bytes):
+def _pair(
+    directory: PinnedOutputDirectory,
+    preparation: ArtifactMaterializationPreparation,
+    max_bytes: int,
+) -> tuple[int, ...]:
     if directory.identity != preparation.directory_identity:
         raise ValueError("staging cleanup original directory identity changed")
     content, identity = directory.read_linked_pair(
@@ -181,7 +186,9 @@ def plan_materialization_staging_cleanup(
     _prepared_archive(preparation, runner, artifact_store, collection_request)
     with PinnedOutputDirectory(Path(preparation.request.destination_directory)) as directory:
         identity = _pair(directory, preparation, max_bytes)
-    payload = dict(preparation=preparation, file_identity=identity, max_bytes=max_bytes)
+    payload: dict[str, Any] = dict(
+        preparation=preparation, file_identity=identity, max_bytes=max_bytes
+    )
     version = "chem_compute_ops.materialization_staging_cleanup_plan.v1"
     normalized = {
         "contract_version": version,
@@ -194,9 +201,11 @@ def plan_materialization_staging_cleanup(
     )
 
 
-def _admission(request, *, now: datetime | None = None):
+def _admission(
+    request: ArtifactMaterializationStagingCleanupRequest, *, now: datetime | None = None
+) -> AuthorizationDecisionEvaluationModel:
     ticket = request.authorization_ticket
-    budget = ticket.resource_limits.get("storage_bytes") if ticket is not None else None
+    budget: Any = ticket.resource_limits.get("storage_bytes") if ticket is not None else None
     try:
         valid_budget = type(budget) in (int, float) and math.isfinite(budget) and budget >= 0
     except OverflowError:
@@ -244,7 +253,7 @@ def cleanup_materialization_staging_alias(
     plan = request.plan
     preparation = plan.preparation
 
-    def guard():
+    def guard() -> None:
         if revalidate is not None and revalidate() is not None:
             raise ValueError("staging cleanup revalidation must return None")
         if _admission(request).gate.status != GateStatus.PASS:
@@ -294,7 +303,7 @@ def cleanup_materialization_staging_alias(
             retained_identity=None,
             reconciliation=observed,
         ) from error
-    payload = dict(
+    payload: dict[str, Any] = dict(
         request=request, authorization_receipt=admission.receipt, reconciliation=observed
     )
     normalized = {

@@ -7,9 +7,9 @@ reconciliation, never a blind retry. The worker's read-only port is unchanged.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from hashlib import sha256
-from typing import Literal
+from typing import Literal, cast
 
 from chem_compute_core.contracts import GateStatus
 from chem_compute_core.local_engine_files import local_reference_path
@@ -64,7 +64,7 @@ class MlRandomForestPublicationRequest(_PublicationModel):
     max_total_payload_bytes: int = Field(strict=True, gt=0, le=192_000_000)
 
     @model_validator(mode="after")
-    def check_reference(self):
+    def check_reference(self) -> MlRandomForestPublicationRequest:
         if self.request_id != self.request_id.strip():
             raise ValueError("publication reference must be trimmed")
         return self
@@ -88,7 +88,13 @@ class MlRandomForestPublicationError(RuntimeError):
     when ``last_write_receipt`` exists, a failed readback is not a checkpoint.
     """
 
-    def __init__(self, stage, completed_writes, attempted_write, last_write_receipt):
+    def __init__(
+        self,
+        stage: str,
+        completed_writes: Iterable[ObjectStoreWriteReceipt],
+        attempted_write: ObjectStoreWriteRequest | None,
+        last_write_receipt: ObjectStoreWriteReceipt | None,
+    ) -> None:
         super().__init__(f"random forest publication stopped at {stage}; reconcile before retry")
         self.stage = stage
         self.completed_writes = tuple(completed_writes)
@@ -96,7 +102,16 @@ class MlRandomForestPublicationError(RuntimeError):
         self.last_write_receipt = last_write_receipt
 
 
-def _derived(template, *, content, prefix, suffix, role, media_type, run_id):
+def _derived(
+    template: ObjectStoreWriteRequest,
+    *,
+    content: bytes,
+    prefix: str,
+    suffix: str,
+    role: str,
+    media_type: str,
+    run_id: str | None,
+) -> ObjectStoreWriteRequest:
     digest = sha256(content).hexdigest()
     return ObjectStoreWriteRequest.model_validate(
         {
@@ -112,7 +127,11 @@ def _derived(template, *, content, prefix, suffix, role, media_type, run_id):
     )
 
 
-def _verified_read(write, receipt, artifact_store):
+def _verified_read(
+    write: ObjectStoreWriteRequest,
+    receipt: ObjectStoreWriteReceipt,
+    artifact_store: ArtifactStore,
+) -> ObjectStoreReadRequest:
     receipt = ObjectStoreWriteReceipt.model_validate(receipt.model_dump())
     if (
         receipt.status != ObjectStoreWriteStatus.STORED
@@ -183,7 +202,14 @@ def publish_ml_random_forest_validation(
     )
 
 
-def _publish(request, artifact_store, completed_writes, *, read_only, on_checkpoint=None):
+def _publish(
+    request: MlRandomForestPublicationRequest,
+    artifact_store: ArtifactStore,
+    completed_writes: Iterable[ObjectStoreWriteReceipt],
+    *,
+    read_only: bool,
+    on_checkpoint: Callable[[tuple[ObjectStoreWriteReceipt, ...]], None] | None = None,
+) -> MlRandomForestPublicationReceipt:
     request = MlRandomForestPublicationRequest.model_validate(request.model_dump())
     completed_writes = tuple(
         ObjectStoreWriteReceipt.model_validate(item.model_dump()) for item in completed_writes
@@ -241,11 +267,12 @@ def _publish(request, artifact_store, completed_writes, *, read_only, on_checkpo
         admission = evaluate_object_store_write_admission(write, adapter_profile=template.profile)
         if not admission.allowed:
             raise ValueError(f"publication write admission denied: {admission.blockers}")
-    confirmed = []
-    attempted = last_receipt = None
+    confirmed: list[ObjectStoreWriteReceipt] = []
+    attempted: ObjectStoreWriteRequest | None = None
+    last_receipt: ObjectStoreWriteReceipt | None = None
     stage = "archive"
 
-    def store_or_replay(write):
+    def store_or_replay(write: ObjectStoreWriteRequest) -> ObjectStoreReadRequest:
         nonlocal attempted, last_receipt
         index = len(confirmed)
         if index < len(completed_writes):
@@ -301,8 +328,10 @@ def _publish(request, artifact_store, completed_writes, *, read_only, on_checkpo
                 archive_request=archive_read,
                 model_request=model_read,
                 prediction_request=prediction_read,
-                metric_names=tuple(
-                    spec.training_request.manifest.request.training_preparation.metrics
+                # Checked above: metrics are a unique subset of {"mae", "rmse"}.
+                metric_names=cast(
+                    tuple[Literal["mae", "rmse"], ...],
+                    tuple(spec.training_request.manifest.request.training_preparation.metrics),
                 ),
                 max_archive_bytes=request.max_archive_bytes,
                 max_model_bytes=request.max_model_bytes,

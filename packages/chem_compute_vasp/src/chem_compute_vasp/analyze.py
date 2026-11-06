@@ -124,9 +124,9 @@ def build_vasp_adsorption_energy_fixture_analysis(
     adsorption_energy = None
     if not any(energy is None for energy in energies.values()):
         adsorption_energy = (
-            energies["adsorbed_system"]
-            - energies["slab"]
-            - energies["adsorbate_reference"]
+            _require_energy(energies["adsorbed_system"])
+            - _require_energy(energies["slab"])
+            - _require_energy(energies["adsorbate_reference"])
         )
     evidence_refs = list(
         dict.fromkeys(
@@ -196,9 +196,7 @@ def analyze_vasp_real_adsorption_outputs(
         parser_gate_refs.append(package.parser_quality_gate.gate_id)
         artifact_refs.extend(item.artifact_id for item in package.artifact_receipts)
         if package.parser_quality_gate.status != GateStatus.PASS:
-            blockers.extend(
-                f"{name}:{blocker}" for blocker in package.parser_quality_gate.blockers
-            )
+            blockers.extend(f"{name}:{blocker}" for blocker in package.parser_quality_gate.blockers)
         if package.run_label != expected_labels[name]:
             blockers.append(f"{name}:run_label_mismatch")
         if package.parser_receipt is None:
@@ -219,11 +217,12 @@ def analyze_vasp_real_adsorption_outputs(
         convergence = data.get("convergence_summary", {})
         if convergence.get("ionic_converged") is not True:
             blockers.append(f"{name}:ionic_convergence_not_proven")
-        if force_values[name] is None:
+        force_value = force_values[name]
+        if force_value is None:
             blockers.append(f"{name}:max_force_missing")
-        elif not math.isfinite(force_values[name]):
+        elif not math.isfinite(force_value):
             blockers.append(f"{name}:max_force_non_finite")
-        elif force_values[name] > request.force_threshold_ev_per_ang:
+        elif force_value > request.force_threshold_ev_per_ang:
             blockers.append(f"{name}:max_force_above_threshold")
 
         hashes = data.get("structure_hashes", {})
@@ -255,9 +254,9 @@ def analyze_vasp_real_adsorption_outputs(
     adsorption_energy = None
     if not any(energy is None for energy in energies.values()):
         adsorption_energy = (
-            float(energies["slab_adsorbate"])
-            - float(energies["clean_slab"])
-            - float(energies["isolated_adsorbate"])
+            _require_energy(energies["slab_adsorbate"])
+            - _require_energy(energies["clean_slab"])
+            - _require_energy(energies["isolated_adsorbate"])
         )
 
     blockers = list(dict.fromkeys(blockers))
@@ -286,7 +285,7 @@ def analyze_vasp_real_adsorption_outputs(
     # validation until a product evidence package and independent review exist.
     claim_ceiling = ClaimEligibility.ENGINEERING_VALIDATION
     analysis_id = f"analysis.vasp.adsorption.real.{request.task_id}"
-    report = {
+    report: dict[str, object] = {
         "schema_version": "vasp.adsorption.report.real.v1",
         "analysis_id": analysis_id,
         "task_id": request.task_id,
@@ -340,7 +339,9 @@ def analyze_vasp_real_adsorption_outputs(
             artifact_roles=[ArtifactRole.RAW_OUTPUT] * len(artifact_refs),
             gate_refs=[DomainRef(ref_id=gate.gate_id, ref_type="gate_result")],
             gate_statuses=[gate.status],
-            provenance_event_refs=[DomainRef(ref_id=provenance.event_id, ref_type="provenance_event")],
+            provenance_event_refs=[
+                DomainRef(ref_id=provenance.event_id, ref_type="provenance_event")
+            ],
             extraction_method="vasp.adsorption_energy.real_directory.v1",
             confidence="three_run_energy_and_structure_gate",
             summary="Three collected VASP output directories were combined into a bounded adsorption-energy report.",
@@ -372,3 +373,10 @@ def _selected_total_energy(parsed_result: ParsedResult) -> float | None:
         return float(selected_energy)
     energy_without_entropy = parsed_result.data.get("latest_energy_without_entropy_ev")
     return float(energy_without_entropy) if energy_without_entropy is not None else None
+
+
+def _require_energy(value: float | None) -> float:
+    # Callers only reach this after checking that every energy is present.
+    if value is None:
+        raise ValueError("adsorption_energy_input_missing")
+    return float(value)

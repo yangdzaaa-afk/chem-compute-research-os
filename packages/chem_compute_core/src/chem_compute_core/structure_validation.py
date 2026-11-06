@@ -304,9 +304,7 @@ def validate_reference_state_completeness(
     blocked: list[str] = []
     evidence_refs = [checked_structure.canonical_object_id]
     try:
-        checked_reference = ReferenceState.model_validate(
-            reference_state.model_dump(mode="python")
-        )
+        checked_reference = ReferenceState.model_validate(reference_state.model_dump(mode="python"))
     except ValidationError:
         return _gate_result(
             gate_id="core.structure.reference_state.v1",
@@ -395,9 +393,7 @@ def validate_method_profile_integrity(
         )
 
     evidence_refs.append(_method_profile_evidence_ref(checked_profile))
-    evidence_refs.append(
-        f"method_profile_engine_family:{checked_profile.engine_family.value}"
-    )
+    evidence_refs.append(f"method_profile_engine_family:{checked_profile.engine_family.value}")
     evidence_refs.append(_method_profile_digest_ref(checked_profile))
     if not checked_profile.profile_id.strip():
         failures.append("missing_method_profile_id")
@@ -415,9 +411,7 @@ def validate_method_profile_integrity(
     implicit_paths.extend(
         _implicit_default_paths(checked_profile.validator_gate_ids, "validator_gate_ids")
     )
-    failures.extend(
-        f"method_profile_contains_implicit_default:{path}" for path in implicit_paths
-    )
+    failures.extend(f"method_profile_contains_implicit_default:{path}" for path in implicit_paths)
 
     if previous_method_profile is not None:
         try:
@@ -483,7 +477,9 @@ def validate_structure_scientific_inputs(
 
 
 def _revalidate_structure(structure: CanonicalStructure) -> CanonicalStructure:
-    model_type = CanonicalMolecule if isinstance(structure, CanonicalMolecule) else CanonicalStructure
+    model_type = (
+        CanonicalMolecule if isinstance(structure, CanonicalMolecule) else CanonicalStructure
+    )
     return model_type.model_validate(structure.model_dump(mode="python"))
 
 
@@ -664,9 +660,9 @@ def _gate_result(
         status = GateStatus.PASS
         severity = Severity.INFO
         message = f"{label} validation passed."
-    recommendations = [
-        f"Resolve blocker: {blocker}" for blocker in blockers
-    ] + [f"Review warning: {warning}" for warning in unique_warnings]
+    recommendations = [f"Resolve blocker: {blocker}" for blocker in blockers] + [
+        f"Review warning: {warning}" for warning in unique_warnings
+    ]
     return GateResult(
         gate_id=gate_id,
         status=status,

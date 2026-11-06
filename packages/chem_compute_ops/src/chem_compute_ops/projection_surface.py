@@ -243,7 +243,9 @@ def build_negative_result_surface_from_dry_run_payload(
         if classification["negative_result_class"] == "failed"
         else _string_field(claim, "claim_id")
     )
-    trigger_type = "calculation_task" if classification["negative_result_class"] == "failed" else "claim"
+    trigger_type = (
+        "calculation_task" if classification["negative_result_class"] == "failed" else "claim"
+    )
     evidence_refs = [{"id": _string_field(evidence, "evidence_id"), "type": "evidence_record"}]
     artifact_refs = _ref_sequence(evidence.get("artifact_refs"))
     failure_refs = _ref_sequence(receipt_payload.get("failure_refs"))
@@ -375,15 +377,9 @@ def _source_citations(evidence: Mapping[str, object]) -> list[dict[str, str]]:
             "usage": "primary_evidence",
         }
     ]
-    citations.extend(
-        _refs_with_usage(evidence.get("gate_refs"), usage="validation_gate")
-    )
-    citations.extend(
-        _refs_with_usage(evidence.get("artifact_refs"), usage="supporting_artifact")
-    )
-    citations.extend(
-        _refs_with_usage(evidence.get("provenance_event_refs"), usage="provenance")
-    )
+    citations.extend(_refs_with_usage(evidence.get("gate_refs"), usage="validation_gate"))
+    citations.extend(_refs_with_usage(evidence.get("artifact_refs"), usage="supporting_artifact"))
+    citations.extend(_refs_with_usage(evidence.get("provenance_event_refs"), usage="provenance"))
     return citations
 
 
@@ -707,14 +703,10 @@ def _negative_result_structure(
     negative_result_template: Mapping[str, object],
 ) -> dict[str, list[str]]:
     present = [
-        field
-        for field in _NEGATIVE_RESULT_PACKAGE_FIELDS
-        if field in negative_result_template
+        field for field in _NEGATIVE_RESULT_PACKAGE_FIELDS if field in negative_result_template
     ]
     missing = [
-        field
-        for field in _NEGATIVE_RESULT_PACKAGE_FIELDS
-        if field not in negative_result_template
+        field for field in _NEGATIVE_RESULT_PACKAGE_FIELDS if field not in negative_result_template
     ]
     return {
         "present_fields": present,

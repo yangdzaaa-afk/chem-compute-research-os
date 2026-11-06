@@ -15,6 +15,7 @@ from chem_compute_core.linear_uncertainty import (
     LinearUncertaintyInput,
     LinearUncertaintyResult,
     LinearUncertaintySpec,
+    UncertaintyQuantityKey,
     evaluate_linear_uncertainty,
 )
 
@@ -56,12 +57,21 @@ def electrochemical_uncertainty_inputs(
             )
         },
     )
-    quantities = []
+    quantities: list[LinearUncertaintyInput] = []
 
-    def add(kind, subject, evidence, sensitivity, unit="eV", index=None):
+    def add(
+        kind: str,
+        subject: str,
+        evidence: str,
+        sensitivity: float,
+        unit: str = "eV",
+        index: int | None = None,
+    ) -> None:
         quantities.append(
             LinearUncertaintyInput(
-                key=dict(quantity_kind=kind, subject_ref=subject, term_index=index),
+                key=UncertaintyQuantityKey(
+                    quantity_kind=kind, subject_ref=subject, term_index=index
+                ),
                 unit=unit,
                 evidence_ref=evidence,
                 sensitivity=sensitivity,

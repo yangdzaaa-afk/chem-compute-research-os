@@ -261,7 +261,7 @@ class InMemoryQueueConsumer(QueueConsumerPort):
             # Map runner state to task state
             if runner_state == RunnerQueueState.RUNNING:
                 new_state = QueueTaskState.RUNNING
-                started_at = task.started_at or datetime.now(UTC)
+                started_at: datetime | None = task.started_at or datetime.now(UTC)
             elif runner_state == RunnerQueueState.COMPLETED:
                 new_state = QueueTaskState.COMPLETED
                 started_at = task.started_at

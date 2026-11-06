@@ -224,7 +224,9 @@ def _side_effect_entrypoint_inventory() -> tuple[SideEffectEntryPoint, ...]:
             entrypoint_id="vasp.execution_preview.submit_block",
             surface="compute",
             owner="chem_compute_vasp",
-            source_refs=("packages/chem_compute_vasp/src/chem_compute_vasp/execution_preview.py:17",),
+            source_refs=(
+                "packages/chem_compute_vasp/src/chem_compute_vasp/execution_preview.py:17",
+            ),
             trigger="VASP execution preview",
             side_effect_level="P0",
             mutates_state=False,
@@ -238,7 +240,9 @@ def _side_effect_entrypoint_inventory() -> tuple[SideEffectEntryPoint, ...]:
             entrypoint_id="gaussian.execution_preview.submit_block",
             surface="compute",
             owner="chem_compute_gaussian",
-            source_refs=("packages/chem_compute_gaussian/src/chem_compute_gaussian/execution_preview.py:17",),
+            source_refs=(
+                "packages/chem_compute_gaussian/src/chem_compute_gaussian/execution_preview.py:17",
+            ),
             trigger="Gaussian execution preview",
             side_effect_level="P0",
             mutates_state=False,
@@ -280,7 +284,9 @@ def _side_effect_entrypoint_inventory() -> tuple[SideEffectEntryPoint, ...]:
             entrypoint_id="gaussian.toolkit.write_input",
             surface="storage",
             owner="chem_compute_gaussian",
-            source_refs=("packages/chem_compute_gaussian/src/chem_compute_gaussian/toolkit.py:171",),
+            source_refs=(
+                "packages/chem_compute_gaussian/src/chem_compute_gaussian/toolkit.py:171",
+            ),
             trigger="write_gaussian_input and render_recovery_input",
             side_effect_level="P1",
             mutates_state=True,
@@ -707,7 +713,9 @@ SIDE_EFFECT_PRODUCTION_GAPS: dict[str, SideEffectProductionGap] = {
         current_gate_strength="blocked_no_submit_preview",
         missing_production_blocker="PROM-T0035 must submit only through promoted runner transport and compute authorization.",
         followup_task="PROM-T0035",
-        next_code_files=("packages/chem_compute_gaussian/src/chem_compute_gaussian/execution_preview.py",),
+        next_code_files=(
+            "packages/chem_compute_gaussian/src/chem_compute_gaussian/execution_preview.py",
+        ),
         next_test_files=("packages/chem_compute_gaussian/tests/test_production_audit.py",),
     ),
     "md.execution_preview.submit_block": _gap(
@@ -743,9 +751,7 @@ SIDE_EFFECT_PRODUCTION_GAPS: dict[str, SideEffectProductionGap] = {
         missing_production_blocker="No production blocker is missing for fixture preview; live provider calls require source and secret governance.",
         followup_task="none",
         next_code_files=("packages/chem_compute_lit/src/chem_compute_lit/crossref.py",),
-        next_test_files=(
-            "packages/chem_compute_lit/tests/test_crossref_dry_run_adapter.py",
-        ),
+        next_test_files=("packages/chem_compute_lit/tests/test_crossref_dry_run_adapter.py",),
     ),
     "tools.execution_queue_writers": _gap(
         current_gate_strength="operator_explicit_repo_write",
@@ -812,7 +818,10 @@ SIDE_EFFECT_PRODUCTION_GAPS: dict[str, SideEffectProductionGap] = {
         current_gate_strength="gaussian_remote_submit_ticket_required",
         missing_production_blocker="PROM-T0035 must prove Gaussian qualification through promoted runner transport and durable evidence refs.",
         followup_task="PROM-T0035",
-        next_code_files=("tools/mcp/chem_mcp_server.py", "packages/chem_compute_ops/src/chem_compute_ops/ssh_slurm_runner.py"),
+        next_code_files=(
+            "tools/mcp/chem_mcp_server.py",
+            "packages/chem_compute_ops/src/chem_compute_ops/ssh_slurm_runner.py",
+        ),
         next_test_files=(
             "packages/chem_compute_core/tests/test_project_mcp_gaussian.py",
             "packages/chem_compute_ops/tests/test_ssh_slurm_runner.py",
@@ -857,9 +866,7 @@ SIDE_EFFECT_PRODUCTION_GAPS: dict[str, SideEffectProductionGap] = {
 
 
 def side_effect_entrypoint_audit() -> tuple[SideEffectEntryPoint, ...]:
-    return tuple(
-        _attach_production_gap(entry) for entry in _side_effect_entrypoint_inventory()
-    )
+    return tuple(_attach_production_gap(entry) for entry in _side_effect_entrypoint_inventory())
 
 
 def _attach_production_gap(entry: SideEffectEntryPoint) -> SideEffectEntryPoint:
@@ -880,9 +887,7 @@ def audit_side_effect_entrypoint_coverage(
     audited_entries = tuple(entries or side_effect_entrypoint_audit())
     covered_surfaces = {entry.surface for entry in audited_entries}
     missing_required_surfaces = [
-        surface
-        for surface in REQUIRED_SIDE_EFFECT_SURFACES
-        if surface not in covered_surfaces
+        surface for surface in REQUIRED_SIDE_EFFECT_SURFACES if surface not in covered_surfaces
     ]
     ungated_high_risk = [
         entry.entrypoint_id
@@ -904,12 +909,8 @@ def audit_side_effect_entrypoint_coverage(
         "covered_surfaces": sorted(covered_surfaces),
         "missing_required_surfaces": missing_required_surfaces,
         "ungated_high_risk_entrypoints": ungated_high_risk,
-        "missing_production_gap_classification": (
-            missing_production_gap_classification
-        ),
-        "mutating_entrypoint_count": sum(
-            1 for entry in audited_entries if entry.mutates_state
-        ),
+        "missing_production_gap_classification": (missing_production_gap_classification),
+        "mutating_entrypoint_count": sum(1 for entry in audited_entries if entry.mutates_state),
         "real_resource_entrypoint_count": sum(
             1 for entry in audited_entries if entry.consumes_real_resources
         ),

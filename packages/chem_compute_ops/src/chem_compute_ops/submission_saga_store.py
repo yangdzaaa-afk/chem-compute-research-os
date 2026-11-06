@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from hashlib import sha256
+from typing import Any
 
 from chem_compute_core.submission_gate import SubmissionGateDecision
 from chem_compute_core.submission_saga import (
@@ -54,7 +55,7 @@ class InMemorySubmissionSagaStore:
         runner_profile_ref: str,
         occurred_at: datetime,
     ) -> SubmissionSagaAdvanceResult:
-        steps = (
+        steps: tuple[tuple[SubmissionSagaStep, str, dict[str, Any]], ...] = (
             (
                 SubmissionSagaStep.ADMIT,
                 "admit",

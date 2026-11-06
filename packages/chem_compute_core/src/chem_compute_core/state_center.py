@@ -72,7 +72,7 @@ class StateExplanationModel(BaseModel):
     forbidden_outputs: list[str] = Field(default_factory=lambda: sorted(_FORBIDDEN_OUTPUT_FIELDS))
 
 
-_FORBIDDEN_OUTPUT_FIELDS = {
+_FORBIDDEN_OUTPUT_FIELDS: set[str] = {
     "accepted_claim",
     "capability_promoted",
     "final_domain_input",

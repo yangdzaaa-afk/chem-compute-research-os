@@ -78,9 +78,7 @@ class ArtifactBackedEvidenceStore:
             operator=request.operator,
             purpose=request.purpose,
             idempotency_key=request.idempotency_key,
-            expected_existing_manifest_sha256=(
-                request.expected_existing_manifest_sha256
-            ),
+            expected_existing_manifest_sha256=(request.expected_existing_manifest_sha256),
         )
         admission = evaluate_object_store_write_admission(
             object_store_request,
@@ -95,13 +93,9 @@ class ArtifactBackedEvidenceStore:
             self._verify_provenance_binding(request.document)
             artifact_receipt = self.artifact_store.write(object_store_request)
         if artifact_receipt.profile_id != self.profile_id:
-            raise EvidenceStoreIntegrityError(
-                "evidence artifact write profile integrity failure"
-            )
+            raise EvidenceStoreIntegrityError("evidence artifact write profile integrity failure")
         if artifact_receipt.namespace_id != self.namespace_policy.namespace_id:
-            raise EvidenceStoreIntegrityError(
-                "evidence artifact write namespace integrity failure"
-            )
+            raise EvidenceStoreIntegrityError("evidence artifact write namespace integrity failure")
         if artifact_receipt.object_key != object_key:
             raise EvidenceStoreIntegrityError(
                 "evidence artifact write object key integrity failure"
@@ -111,9 +105,7 @@ class ArtifactBackedEvidenceStore:
                 "evidence artifact write content hash integrity failure"
             )
         if artifact_receipt.byte_size != len(content):
-            raise EvidenceStoreIntegrityError(
-                "evidence artifact write byte-size integrity failure"
-            )
+            raise EvidenceStoreIntegrityError("evidence artifact write byte-size integrity failure")
 
         storage_ref = None
         package_id = request.document.assembly.evidence_package.evidence_package_id
@@ -145,19 +137,11 @@ class ArtifactBackedEvidenceStore:
     ) -> EvidencePackageReadReceipt:
         storage_ref = request.storage_ref
         if storage_ref.profile_id != self.profile_id:
-            raise EvidenceStoreIntegrityError(
-                "evidence storage ref profile integrity failure"
-            )
+            raise EvidenceStoreIntegrityError("evidence storage ref profile integrity failure")
         if storage_ref.namespace_id != self.namespace_policy.namespace_id:
-            raise EvidenceStoreIntegrityError(
-                "evidence storage ref namespace integrity failure"
-            )
-        if storage_ref.object_key != evidence_package_object_key(
-            storage_ref.content_sha256
-        ):
-            raise EvidenceStoreIntegrityError(
-                "evidence storage ref object key integrity failure"
-            )
+            raise EvidenceStoreIntegrityError("evidence storage ref namespace integrity failure")
+        if storage_ref.object_key != evidence_package_object_key(storage_ref.content_sha256):
+            raise EvidenceStoreIntegrityError("evidence storage ref object key integrity failure")
         try:
             artifact_receipt = self.artifact_store.read(
                 ObjectStoreReadRequest(
@@ -169,26 +153,18 @@ class ArtifactBackedEvidenceStore:
                 )
             )
         except ArtifactStoreNotFoundError as exc:
-            raise EvidenceStoreNotFoundError(
-                "persisted evidence package was not found"
-            ) from exc
+            raise EvidenceStoreNotFoundError("persisted evidence package was not found") from exc
         except ArtifactStoreIntegrityError as exc:
             raise EvidenceStoreIntegrityError(
                 "persisted evidence storage integrity failure"
             ) from exc
 
         if artifact_receipt.profile_id != storage_ref.profile_id:
-            raise EvidenceStoreIntegrityError(
-                "evidence artifact read profile integrity failure"
-            )
+            raise EvidenceStoreIntegrityError("evidence artifact read profile integrity failure")
         if artifact_receipt.namespace_id != storage_ref.namespace_id:
-            raise EvidenceStoreIntegrityError(
-                "evidence artifact read namespace integrity failure"
-            )
+            raise EvidenceStoreIntegrityError("evidence artifact read namespace integrity failure")
         if artifact_receipt.object_key != storage_ref.object_key:
-            raise EvidenceStoreIntegrityError(
-                "evidence artifact read object key integrity failure"
-            )
+            raise EvidenceStoreIntegrityError("evidence artifact read object key integrity failure")
         if artifact_receipt.content_sha256 != storage_ref.content_sha256:
             raise EvidenceStoreIntegrityError(
                 "evidence artifact read content hash integrity failure"
@@ -198,26 +174,18 @@ class ArtifactBackedEvidenceStore:
                 "evidence artifact read manifest hash integrity failure"
             )
         if not artifact_receipt.integrity_verified:
-            raise EvidenceStoreIntegrityError(
-                "evidence artifact read integrity was not verified"
-            )
+            raise EvidenceStoreIntegrityError("evidence artifact read integrity was not verified")
         if sha256(artifact_receipt.content).hexdigest() != storage_ref.content_sha256:
             raise EvidenceStoreIntegrityError(
                 "evidence artifact read content hash integrity failure"
             )
         if artifact_receipt.media_type != _EVIDENCE_MEDIA_TYPE:
-            raise EvidenceStoreIntegrityError(
-                "persisted evidence media type integrity failure"
-            )
+            raise EvidenceStoreIntegrityError("persisted evidence media type integrity failure")
         if str(artifact_receipt.role) != _EVIDENCE_ROLE:
-            raise EvidenceStoreIntegrityError(
-                "persisted evidence role integrity failure"
-            )
+            raise EvidenceStoreIntegrityError("persisted evidence role integrity failure")
 
         try:
-            document = EvidencePackageDocument.model_validate_json(
-                artifact_receipt.content
-            )
+            document = EvidencePackageDocument.model_validate_json(artifact_receipt.content)
         except (ValidationError, ValueError) as exc:
             raise EvidenceStoreIntegrityError(
                 "persisted evidence package integrity failure"
@@ -243,18 +211,12 @@ class ArtifactBackedEvidenceStore:
     def _verify_provenance_binding(self, document: EvidencePackageDocument) -> None:
         try:
             provenance_receipt = self.provenance_store.read(
-                ProvenanceGraphReadRequest(
-                    storage_ref=document.provenance_graph_ref
-                )
+                ProvenanceGraphReadRequest(storage_ref=document.provenance_graph_ref)
             )
         except ProvenanceStoreError as exc:
-            raise EvidenceStoreIntegrityError(
-                "linked provenance graph integrity failure"
-            ) from exc
+            raise EvidenceStoreIntegrityError("linked provenance graph integrity failure") from exc
         if not provenance_receipt.integrity_verified:
-            raise EvidenceStoreIntegrityError(
-                "linked provenance graph integrity was not verified"
-            )
+            raise EvidenceStoreIntegrityError("linked provenance graph integrity was not verified")
         if not provenance_receipt.artifact_store_receipt.integrity_verified:
             raise EvidenceStoreIntegrityError(
                 "linked provenance artifact integrity was not verified"

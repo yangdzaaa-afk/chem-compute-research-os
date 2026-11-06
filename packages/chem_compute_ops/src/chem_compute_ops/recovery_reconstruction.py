@@ -70,9 +70,9 @@ class DurableRecoveryReconstructionRequest(BaseModel):
 class DurableRecoveryReconstructionModel(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    contract_version: Literal[
-        "chem_compute_core.durable_recovery_reconstruction.v1"
-    ] = RECOVERY_RECONSTRUCTION_CONTRACT_VERSION
+    contract_version: Literal["chem_compute_core.durable_recovery_reconstruction.v1"] = (
+        RECOVERY_RECONSTRUCTION_CONTRACT_VERSION
+    )
     reconstruction_id: str = Field(min_length=1)
     replay_id: str = Field(min_length=1)
     source_replay_receipt_ref: str = Field(min_length=1)
@@ -100,16 +100,14 @@ class DurableRecoveryReconstructionModel(BaseModel):
         if any(object_ref != branch.object_ref for object_ref, branch in self.branches.items()):
             raise ValueError("recovery branch keys must match branch object refs")
         if any(
-            branch.timeline_event_refs
-            != tuple(self.replay_reduction.object_timelines[object_ref])
+            branch.timeline_event_refs != tuple(self.replay_reduction.object_timelines[object_ref])
             for object_ref, branch in self.branches.items()
         ):
             raise ValueError("recovery branches must preserve replay timelines")
         if any(
             branch.source_replay_receipt_ref != self.source_replay_receipt_ref
             or branch.source_event_set_sha256 != self.source_event_set_sha256
-            or branch.reconstruction_event_sha256
-            != self.reconstruction_event_sha256
+            or branch.reconstruction_event_sha256 != self.reconstruction_event_sha256
             for branch in self.branches.values()
         ):
             raise ValueError("recovery branches must preserve replay hash bindings")
@@ -119,9 +117,7 @@ class DurableRecoveryReconstructionModel(BaseModel):
 def reconstruct_durable_recovery_state(
     request: DurableRecoveryReconstructionRequest,
 ) -> DurableRecoveryReconstructionModel:
-    request = DurableRecoveryReconstructionRequest.model_validate_json(
-        request.model_dump_json()
-    )
+    request = DurableRecoveryReconstructionRequest.model_validate_json(request.model_dump_json())
     if request.requested_side_effect_level != SideEffectLevel.P0:
         raise ValueError("durable recovery reconstruction is read-only P0 work")
 
@@ -163,8 +159,7 @@ def reconstruct_durable_recovery_state(
         )
         for object_ref, path in node_paths.items()
         if any(
-            event.lifecycle_state
-            in {LifecycleEventState.FAILED, LifecycleEventState.CANCELLED}
+            event.lifecycle_state in {LifecycleEventState.FAILED, LifecycleEventState.CANCELLED}
             for event in path
         )
     }
@@ -198,9 +193,7 @@ def _reconstruct_branch(
         event for event in events if event.lifecycle_state == LifecycleEventState.FAILED
     ]
     cancellation_events = [
-        event
-        for event in events
-        if event.lifecycle_state == LifecycleEventState.CANCELLED
+        event for event in events if event.lifecycle_state == LifecycleEventState.CANCELLED
     ]
     failure_classifications: list[RecoveryFailureClassification] = []
     failure_evidence_refs: list[str] = []
@@ -210,9 +203,7 @@ def _reconstruct_branch(
             blockers.append(f"missing_failure_classification:{event.event_id}")
         else:
             try:
-                failure_classifications.append(
-                    RecoveryFailureClassification(raw_classification)
-                )
+                failure_classifications.append(RecoveryFailureClassification(raw_classification))
             except ValueError:
                 blockers.append(f"invalid_failure_classification:{event.event_id}")
         event_evidence_refs = _refs(event.payload_summary, "failure_evidence_refs")
@@ -254,9 +245,7 @@ def _reconstruct_branch(
         if reentry_decision_ref is not None:
             reentry_decision_refs.append(reentry_decision_ref)
     blockers.extend(_duplicate_ref_blockers("retry_attempt_ref", retry_attempt_refs))
-    blockers.extend(
-        _duplicate_ref_blockers("recovery_proposal_ref", recovery_proposal_refs)
-    )
+    blockers.extend(_duplicate_ref_blockers("recovery_proposal_ref", recovery_proposal_refs))
     blockers.extend(
         _duplicate_ref_blockers(
             "retry_authorization_ref",
@@ -301,8 +290,7 @@ def _reconstruct_branch(
         reentry_decision_refs.append(verification.reentry_decision_ref)
 
     program_defect = (
-        RecoveryFailureClassification.PROGRAM_DEFECT_SUSPECTED
-        in failure_classifications
+        RecoveryFailureClassification.PROGRAM_DEFECT_SUSPECTED in failure_classifications
     )
     if program_defect:
         if not repair_admission_refs:
@@ -344,29 +332,18 @@ def _reconstruct_branch(
                 blockers.append(f"retry_reentry_decision_mismatch:{event.event_id}")
         if completion_event is not None:
             if completion_reentry_decision_ref is None:
-                blockers.append(
-                    f"missing_reentry_decision_ref:{completion_event.event_id}"
-                )
+                blockers.append(f"missing_reentry_decision_ref:{completion_event.event_id}")
             elif completion_reentry_decision_ref != verification.reentry_decision_ref:
-                blockers.append(
-                    "completion_reentry_decision_mismatch:"
-                    f"{completion_event.event_id}"
-                )
+                blockers.append(f"completion_reentry_decision_mismatch:{completion_event.event_id}")
 
     blockers = _unique(blockers)
     allowed_to_resume = (
         not blockers
         and not retry_limit_exceeded
-        and (
-            verification is not None
-            if program_defect
-            else retry_count > 0
-        )
+        and (verification is not None if program_defect else retry_count > 0)
     )
     completion_admissible = bool(
-        completion_observed
-        and completion_evidence_refs
-        and allowed_to_resume
+        completion_observed and completion_evidence_refs and allowed_to_resume
     )
     if completion_observed and not completion_admissible:
         blockers = _unique([*blockers, "completion_not_admissible"])
@@ -382,9 +359,7 @@ def _reconstruct_branch(
         failure_event_refs=tuple(event.event_id for event in failure_events),
         failure_classifications=tuple(_unique(failure_classifications)),
         failure_evidence_refs=tuple(_unique(failure_evidence_refs)),
-        cancellation_event_refs=tuple(
-            event.event_id for event in cancellation_events
-        ),
+        cancellation_event_refs=tuple(event.event_id for event in cancellation_events),
         retry_attempt_refs=tuple(_unique(retry_attempt_refs)),
         recovery_proposal_refs=tuple(_unique(recovery_proposal_refs)),
         retry_authorization_refs=tuple(_unique(retry_authorization_refs)),
@@ -468,9 +443,7 @@ def _repair_verification_evidence(
         patch_artifact_receipt_ref = scalar_fields["patch_artifact_receipt_ref"]
         rollback_plan_ref = scalar_fields["rollback_plan_ref"]
         validation_result_ref = scalar_fields["validation_result_ref"]
-        capability_restore_decision_ref = scalar_fields[
-            "capability_restore_decision_ref"
-        ]
+        capability_restore_decision_ref = scalar_fields["capability_restore_decision_ref"]
         reentry_decision_ref = scalar_fields["reentry_decision_ref"]
         if (
             trigger_failure_ref is not None
@@ -495,12 +468,8 @@ def _repair_verification_evidence(
                 patch_artifact_receipt_ref=patch_artifact_receipt_ref,
                 rollback_plan_ref=rollback_plan_ref,
                 reproduce_evidence_refs=tuple_fields["reproduce_evidence_refs"],
-                focused_validation_evidence_refs=tuple_fields[
-                    "focused_validation_evidence_refs"
-                ],
-                contract_validation_evidence_refs=tuple_fields[
-                    "contract_validation_evidence_refs"
-                ],
+                focused_validation_evidence_refs=tuple_fields["focused_validation_evidence_refs"],
+                contract_validation_evidence_refs=tuple_fields["contract_validation_evidence_refs"],
                 validation_commands=tuple_fields["validation_commands"],
                 validation_result_ref=validation_result_ref,
                 capability_restore_decision_ref=capability_restore_decision_ref,

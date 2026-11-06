@@ -70,16 +70,10 @@ def test_artifact_backed_evidence_store_round_trip_projects_read_only_package(
 
     secure_retry = context.store.write(
         context.write_request.model_copy(
-            update={
-                "expected_existing_manifest_sha256": (
-                    stored.storage_ref.manifest_sha256
-                )
-            }
+            update={"expected_existing_manifest_sha256": (stored.storage_ref.manifest_sha256)}
         )
     )
-    loaded = context.store.read(
-        EvidencePackageReadRequest(storage_ref=stored.storage_ref)
-    )
+    loaded = context.store.read(EvidencePackageReadRequest(storage_ref=stored.storage_ref))
 
     assert secure_retry.storage_ref == stored.storage_ref
     assert canonical_evidence_package_bytes(loaded.document) == (
@@ -106,8 +100,7 @@ def test_artifact_backed_evidence_store_denies_unauthorized_write(
     assert "missing_authorization_ticket" in denied.blockers
     evidence_root = tmp_path / "evidence-artifacts"
     assert not any(
-        "evidence" in path.relative_to(evidence_root).parts
-        for path in evidence_root.rglob("*")
+        "evidence" in path.relative_to(evidence_root).parts for path in evidence_root.rglob("*")
     )
 
 
@@ -123,9 +116,7 @@ def test_artifact_backed_evidence_store_denies_before_provenance_read(
         namespace_policy=context.policy,
     )
 
-    denied = store.write(
-        context.write_request.model_copy(update={"authorization_ticket": None})
-    )
+    denied = store.write(context.write_request.model_copy(update={"authorization_ticket": None}))
 
     assert denied.status == ObjectStoreWriteStatus.DENIED
     assert provenance_store.read_calls == 0
@@ -280,9 +271,7 @@ def test_artifact_backed_evidence_store_rejects_tampered_storage(
     _path_from_uri(uri).write_bytes(b"tampered\n")
 
     with pytest.raises(EvidenceStoreIntegrityError, match="integrity"):
-        context.store.read(
-            EvidencePackageReadRequest(storage_ref=stored.storage_ref)
-        )
+        context.store.read(EvidencePackageReadRequest(storage_ref=stored.storage_ref))
 
 
 def test_artifact_backed_evidence_store_rejects_forged_storage_ref(
@@ -291,12 +280,10 @@ def test_artifact_backed_evidence_store_rejects_forged_storage_ref(
     context = _context(tmp_path)
     stored = context.store.write(context.write_request)
     assert stored.storage_ref is not None
-    forged_ref = stored.storage_ref.model_copy(
-        update={"object_key": "evidence/forged.json"}
+    forged_ref = stored.storage_ref.model_copy(update={"object_key": "evidence/forged.json"})
+    forged_request = EvidencePackageReadRequest(storage_ref=stored.storage_ref).model_copy(
+        update={"storage_ref": forged_ref}
     )
-    forged_request = EvidencePackageReadRequest(
-        storage_ref=stored.storage_ref
-    ).model_copy(update={"storage_ref": forged_ref})
 
     with pytest.raises(EvidenceStoreIntegrityError, match="object key integrity"):
         context.store.read(forged_request)
@@ -363,9 +350,7 @@ def test_evidence_read_receipt_rejects_forged_projection_or_integrity(
     context = _context(tmp_path)
     stored = context.store.write(context.write_request)
     assert stored.storage_ref is not None
-    loaded = context.store.read(
-        EvidencePackageReadRequest(storage_ref=stored.storage_ref)
-    )
+    loaded = context.store.read(EvidencePackageReadRequest(storage_ref=stored.storage_ref))
     projection = loaded.projection
     artifact_receipt = loaded.artifact_store_receipt
 
@@ -380,9 +365,7 @@ def test_evidence_read_receipt_rejects_forged_projection_or_integrity(
             update={"claim_eligibility_ceiling": ClaimEligibility.EXTERNAL_RELEASE}
         )
     else:
-        artifact_receipt = artifact_receipt.model_copy(
-            update={"integrity_verified": False}
-        )
+        artifact_receipt = artifact_receipt.model_copy(update={"integrity_verified": False})
 
     with pytest.raises(ValidationError, match=message):
         EvidencePackageReadReceipt(
@@ -563,15 +546,9 @@ def _document(provenance_graph_ref) -> EvidencePackageDocument:
         EvidencePackageAssemblyRequest(
             evidence_package_id="evidence.package.ops.001",
             input_refs=[_ref("artifact.input.prom-t0007", "artifact")],
-            output_artifact_refs=[
-                _ref("artifact.output.prom-t0007", "artifact")
-            ],
-            parsed_result_refs=[
-                _ref("parsed.result.prom-t0007", "parsed_result")
-            ],
-            analysis_result_refs=[
-                _ref("analysis.result.prom-t0007", "analysis_result")
-            ],
+            output_artifact_refs=[_ref("artifact.output.prom-t0007", "artifact")],
+            parsed_result_refs=[_ref("parsed.result.prom-t0007", "parsed_result")],
+            analysis_result_refs=[_ref("analysis.result.prom-t0007", "analysis_result")],
             gate_refs=[_ref("gate.output.prom-t0007", "gate_result")],
             gate_statuses=[GateStatus.PASS],
             authorization_receipt_refs=[
@@ -584,9 +561,7 @@ def _document(provenance_graph_ref) -> EvidencePackageDocument:
                 "reference.state.prom-t0007",
                 "reference_state",
             ),
-            source_quality_refs=[
-                _ref("source.quality.prom-t0007", "source_quality")
-            ],
+            source_quality_refs=[_ref("source.quality.prom-t0007", "source_quality")],
             evidence_level=EvidenceLevel.FIXTURE,
             claim_eligibility_ceiling=ClaimEligibility.ENGINEERING_VALIDATION,
             limitations=["local storage validation only"],
@@ -629,9 +604,7 @@ class _EvidenceReadReceiptMutatingArtifactStore:
     def read(self, request: ObjectStoreReadRequest) -> ObjectStoreReadReceipt:
         receipt = self._delegate.read(request)
         if request.object_key.startswith("evidence/"):
-            return receipt.model_copy(
-                update={self._field_name: self._forged_value}
-            )
+            return receipt.model_copy(update={self._field_name: self._forged_value})
         return receipt
 
 
@@ -667,6 +640,4 @@ class _ProvenanceReadReceiptMutatingStore:
 
     def read(self, request: ProvenanceGraphReadRequest) -> ProvenanceGraphReadReceipt:
         receipt = self._delegate.read(request)
-        return receipt.model_copy(
-            update={self._field_name: self._forged_value}
-        )
+        return receipt.model_copy(update={self._field_name: self._forged_value})

@@ -73,4 +73,5 @@ def call_project_action(
     )
     if result.returncode:
         raise RuntimeError("project_runtime_failed:" + result.stderr[-4000:])
-    return json.loads(result.stdout)
+    payload: dict[str, Any] = json.loads(result.stdout)
+    return payload

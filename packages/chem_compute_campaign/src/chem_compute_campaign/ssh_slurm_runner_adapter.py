@@ -61,6 +61,14 @@ from chem_compute_campaign._runner_adapter_state import (
 LifecycleAuthorizationResolver = Callable[[RunHandle, str], ComputeAuthorization]
 
 
+def _submitted_handle(result: RunnerSubmitResult) -> RunHandle:
+    """Return the handle of a submit result already checked by validate_runner_submit_result."""
+    handle = result.run_handle
+    if handle is None:
+        raise RunnerResponseBindingError("runner_submit_missing_handle")
+    return handle
+
+
 @dataclass
 class _ActiveRun:
     """State required to delegate later lifecycle calls to the real runner."""
@@ -142,7 +150,7 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
                 supported_profiles=supported_profiles,
                 max_concurrent=max_concurrent,
             )
-            if state_store is not None
+            if state_store is not None and state_namespace is not None
             else None
         )
         self._lifecycle_authorization_resolver = lifecycle_authorization_resolver
@@ -241,7 +249,7 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
         result = validate_runner_submit_result(
             self._runner.submit(submit_request), request=expected_request
         )
-        run_id = result.run_handle.run_id
+        run_id = _submitted_handle(result).run_id
         if self._journal is not None:
             self._persist_submission(
                 expected_request,
@@ -273,7 +281,7 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
         self._active_runs[run_id] = _ActiveRun(
             task_id=task_id,
             authorization=expected_request.authorization,
-            run_handle=result.run_handle,
+            run_handle=_submitted_handle(result),
             collection_package=collection_package,
             last_status=result.queue_status,
             submit_request=expected_request,
@@ -296,7 +304,7 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
             _, snapshot = self._refresh_runs()
             existing = snapshot.entries.get(checked.task_id)
             if existing is not None and existing.materialized_dispatch_sha256 is not None:
-                if runner_dispatch_request_sha256(
+                if existing.dispatch_request is None or runner_dispatch_request_sha256(
                     existing.dispatch_request
                 ) != runner_dispatch_request_sha256(checked):
                     raise ValueError("runner adapter original dispatch conflict")
@@ -309,7 +317,7 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
                     raise RuntimeError(
                         "runner adapter submission pending; do not rematerialize or resubmit"
                     )
-                return existing.result.run_handle.run_id
+                return _submitted_handle(existing.result).run_id
             if existing is not None and self._dispatch_materializer is not None:
                 raise ValueError("existing submission does not belong to materialization path")
         if self._dispatch_materializer is not None:
@@ -379,7 +387,7 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
         result = validate_runner_submit_result(entry.result, request=entry.request)
         return RunnerDispatchReceipt(
             task_id=checked.task_id,
-            run_id=result.run_handle.run_id,
+            run_id=_submitted_handle(result).run_id,
             engine_family=checked.engine_family,
             runner_profile_ref=checked.runner_profile_ref,
             initial_state=result.queue_status.state,
@@ -662,7 +670,7 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
         for entry in snapshot.entries.values():
             if entry.result is None:
                 continue
-            handle = entry.result.run_handle
+            handle = _submitted_handle(entry.result)
             existing = self._active_runs.get(handle.run_id)
             if existing is not None:
                 if (
@@ -733,7 +741,7 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
                     raise ValueError("runner adapter submission context conflict")
                 if existing.result is None:
                     raise RuntimeError("runner adapter submission unresolved; do not resubmit")
-                return existing.result.run_handle.run_id
+                return _submitted_handle(existing.result).run_id
             pending = sum(entry.result is None for entry in snapshot.entries.values())
             active = self._active_count()
             if pending + active >= self._max_concurrent:

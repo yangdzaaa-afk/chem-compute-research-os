@@ -13,6 +13,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any, Self
 from uuid import uuid4
 
 from chem_compute_core.durable_state import (
@@ -26,7 +27,13 @@ from chem_compute_core.durable_state import (
 from chem_compute_core.durable_state import (
     durable_state_payload_sha256 as digest,
 )
-from chem_compute_core.object_store import ArtifactStore
+from chem_compute_core.object_store import (
+    ArtifactStore,
+    ObjectStoreReadReceipt,
+    ObjectStoreReadRequest,
+    ObjectStoreWriteReceipt,
+    ObjectStoreWriteRequest,
+)
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from chem_compute_ops.ssh_slurm_artifact_archive import (
@@ -54,7 +61,7 @@ class _ArchiveState(BaseModel):
     checkpoint: SshSlurmArtifactArchiveCheckpoint | None = None
 
     @model_validator(mode="after")
-    def validate_binding(self):
+    def validate_binding(self) -> Self:
         checkpoint = self.checkpoint
         if checkpoint is not None and (
             _request_binding(checkpoint.request) != _request_binding(self.request)
@@ -85,7 +92,9 @@ class DurableArtifactArchiveOutcome:
 class DurableArtifactArchiveError(RuntimeError):
     """Expose trusted latest progress separately from an unverified exception."""
 
-    def __init__(self, *, latest_record, original_error):
+    def __init__(
+        self, *, latest_record: DurableStateRecord | None, original_error: Exception
+    ) -> None:
         super().__init__("durable artifact archive refused or stopped; inspect latest state")
         self.latest_record: DurableStateRecord | None = latest_record
         self.original_error: Exception = original_error
@@ -158,7 +167,9 @@ class DurableArtifactArchiver:
             raise ValueError("durable archive destination identity mismatch")
         return record
 
-    def _commit(self, archive_id, state, previous):
+    def _commit(
+        self, archive_id: str, state: _ArchiveState, previous: DurableStateRecord | None
+    ) -> DurableStateRecord:
         revision = previous.revision if previous is not None else 0
         payload = state.model_dump(mode="json")
         receipt = self.store.compare_and_set(
@@ -188,7 +199,7 @@ class DurableArtifactArchiver:
         ):
             raise ValueError("durable archive ownership or revision was not acquired")
         latest = self.read(archive_id)
-        if latest != receipt.record:
+        if latest is None or latest != receipt.record:
             raise ValueError("durable archive checkpoint readback mismatch")
         return latest
 
@@ -202,13 +213,13 @@ class DurableArtifactArchiver:
         expected_collection_sha256: str,
         guard: Callable[[], None],
     ) -> DurableArtifactArchiveOutcome:
-        archive_id = None
-        owner_id = None
+        archive_id: str | None = None
+        owner_id: str | None = None
         commit_uncertain = False
-        latest = None
+        latest: DurableStateRecord | None = None
         try:
             request = _request(request)
-            archive_id = archive_id_for(request)
+            archive_id = owned_id = archive_id_for(request)
             latest = self.read(archive_id)
             state = _ArchiveState(
                 request=request,
@@ -252,24 +263,25 @@ class DurableArtifactArchiver:
             guard()
             state = state.model_copy(update={"checkpoint": checkpoint})
             try:
-                latest = self._commit(archive_id, state, latest)
+                latest = self._commit(owned_id, state, latest)
             except Exception:
                 commit_uncertain = True
                 raise
             owner_id = state.owner_id
 
-            def assert_owned_latest():
+            def assert_owned_latest() -> None:
                 nonlocal commit_uncertain
-                current = self.read(archive_id)
+                current = self.read(owned_id)
                 if (
-                    current != latest
+                    current is None
+                    or current != latest
                     or current.payload["owner_id"] != owner_id
                     or not current.payload["active"]
                 ):
                     commit_uncertain = True
                     raise ValueError("durable archive progress lost its owner")
 
-            def save(value):
+            def save(value: SshSlurmArtifactArchiveCheckpoint) -> None:
                 nonlocal latest, state, commit_uncertain
                 assert_owned_latest()
                 guard()
@@ -278,19 +290,19 @@ class DurableArtifactArchiver:
                 # Validate the detached checkpoint and all its pinned source facts.
                 state = _ArchiveState.model_validate_json(state.model_dump_json(), strict=True)
                 try:
-                    latest = self._commit(archive_id, state, latest)
+                    latest = self._commit(owned_id, state, latest)
                 except Exception:
                     commit_uncertain = True
                     raise
 
             class OwnedStore:
-                def __getattr__(self, name):
+                def __getattr__(self, name: str) -> Any:
                     return getattr(artifact_store, name)
 
-                def read(self, request):
+                def read(self, request: ObjectStoreReadRequest) -> ObjectStoreReadReceipt:
                     return artifact_store.read(request)
 
-                def write(self, request):
+                def write(self, request: ObjectStoreWriteRequest) -> ObjectStoreWriteReceipt:
                     assert_owned_latest()
                     guard()
                     assert_owned_latest()
@@ -320,9 +332,7 @@ class DurableArtifactArchiver:
             guard()
             assert_owned_latest()
             try:
-                latest = self._commit(
-                    archive_id, state.model_copy(update={"active": False}), latest
-                )
+                latest = self._commit(owned_id, state.model_copy(update={"active": False}), latest)
             except Exception:
                 commit_uncertain = True
                 raise
@@ -330,7 +340,12 @@ class DurableArtifactArchiver:
         except Exception as error:
             try:
                 latest = self.read(archive_id) if archive_id is not None else None
-                if owner_id is not None and not commit_uncertain and latest is not None:
+                if (
+                    owner_id is not None
+                    and archive_id is not None
+                    and not commit_uncertain
+                    and latest is not None
+                ):
                     current = _ArchiveState.model_validate(latest.payload)
                     if (
                         current.active

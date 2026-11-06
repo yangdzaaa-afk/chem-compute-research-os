@@ -26,7 +26,7 @@ from chem_compute_ml.final_input_approval import validate_ml_final_input_approva
 from chem_compute_ml.input_objects import MlInputObjectPreview, compiled_ml_input_bytes
 from chem_compute_ml.task_families import MlQualificationBoundaryError
 
-_FILENAME = "ml-input-preview.json"
+_FILENAME: Literal["ml-input-preview.json"] = "ml-input-preview.json"
 _ACTION = "ml.input.materialize"
 _GATE_PREFIX = "ml.input_materialization."
 
@@ -191,6 +191,10 @@ def materialize_ml_input_bytes(
         )
     content = compiled_ml_input_bytes(checked.input_preview)
     manifest = checked.input_preview.decision_bound_input_manifest
+    approval = checked.final_input_approval_decision
+    # Admission already requires both; keep the narrowing explicit.
+    if manifest is None or approval is None:
+        raise MlQualificationBoundaryError("ml_input_materialization_binding_required")
     binding = manifest.files[0]
     digest = sha256(content).hexdigest()
     if (
@@ -256,7 +260,7 @@ def materialize_ml_input_bytes(
         content_sha256=digest,
         byte_size=len(readback),
         manifest_sha256=manifest.manifest_sha256,
-        final_input_approval_ref=checked.final_input_approval_decision.ref(),
+        final_input_approval_ref=approval.ref(),
         authorization_receipt=publication_authorization.receipt,
         authorized_at=publication_authorization.receipt.created_at,
         gates=(

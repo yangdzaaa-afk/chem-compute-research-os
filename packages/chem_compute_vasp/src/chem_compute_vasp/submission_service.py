@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from hashlib import sha256
 from pathlib import Path, PurePosixPath
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 
 from chem_compute_core.contracts import (
     ComputeAuthorization,
@@ -24,6 +24,7 @@ from chem_compute_core.durable_state import (
     DurableStateKey,
     DurableStateRecord,
     DurableStateStorePort,
+    DurableStateWriteReceipt,
     DurableStateWriteRequest,
     DurableStateWriteStatus,
 )
@@ -1157,7 +1158,7 @@ class VaspSubmissionService:
         *,
         checkpoint: VaspSubmissionCheckpoint,
         expected_revision: int,
-    ):
+    ) -> DurableStateWriteReceipt:
         if self._state_store is None:
             raise QualificationBoundaryError("VASP durable state store is unavailable")
         try:
@@ -1392,7 +1393,7 @@ def _manifest_file_hashes(manifest: SubmissionInputManifest) -> dict[str, str]:
     return {binding.label: binding.sha256 for binding in manifest.files}
 
 
-def _coerce_staging_result(value: object) -> VaspStagingResult:
+def _coerce_staging_result(value: Any) -> VaspStagingResult:
     try:
         return VaspStagingResult(
             staged_locator=value.staged_locator,
@@ -1409,7 +1410,7 @@ def _coerce_staging_result(value: object) -> VaspStagingResult:
         raise QualificationBoundaryError("invalid VASP staging result") from exc
 
 
-def _unvalidated_runner_job_id(value: object) -> str | None:
+def _unvalidated_runner_job_id(value: Any) -> str | None:
     handle = getattr(value, "run_handle", None)
     if handle is not None:
         for field_name in ("external_id", "run_id"):
@@ -1430,7 +1431,7 @@ def _unvalidated_runner_job_id(value: object) -> str | None:
     return None
 
 
-def _unvalidated_runner_payload(value: object) -> object:
+def _unvalidated_runner_payload(value: Any) -> object:
     try:
         return value.model_dump(mode="json")
     except (AttributeError, TypeError, ValueError):

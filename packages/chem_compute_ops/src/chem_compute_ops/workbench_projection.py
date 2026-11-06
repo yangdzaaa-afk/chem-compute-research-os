@@ -19,7 +19,7 @@ from collections.abc import Mapping, Sequence
 from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -36,6 +36,19 @@ from chem_compute_ops.workbench_result_notes import (
     build_status_note,
     diagnostic_needs_attention,
 )
+
+ResultState = Literal[
+    "unavailable",
+    "running_observation",
+    "observed",
+    "needs_review",
+    "not_converged",
+    "failed",
+    "cancelled",
+    "engineering_only",
+    "internal_review",
+    "publication_ready",
+]
 
 WORKBENCH_PROJECTION_RELATIVE_PATH = Path(".chem-compute") / "workbench" / "projection.json"
 _MAX_TEXT_LENGTH = 160
@@ -270,18 +283,7 @@ class ResearchWorkbenchProjection(BaseModel):
     stale: bool = False
     stale_reason: str | None = None
     qualification_ceiling: str = "not_qualified"
-    result_state: Literal[
-        "unavailable",
-        "running_observation",
-        "observed",
-        "needs_review",
-        "not_converged",
-        "failed",
-        "cancelled",
-        "engineering_only",
-        "internal_review",
-        "publication_ready",
-    ] = "unavailable"
+    result_state: ResultState = "unavailable"
     result_explanation: WorkbenchResultExplanation | None = None
     blockers: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
@@ -383,7 +385,8 @@ def rebuild_project_projection_from_authority(
             engine = payload.get("engine") or "unknown"
             if not isinstance(task_id, str) or not task_id.strip():
                 continue
-            action = payload.get("action") if isinstance(payload.get("action"), str) else "status"
+            raw_action = payload.get("action")
+            action: str = raw_action if isinstance(raw_action, str) else "status"
             job_ids = list(payload.get("job_ids") or [])[:32]
             result: dict[str, Any] = {
                 "status": payload.get("status") or "unknown",
@@ -480,7 +483,8 @@ def rebuild_project_projection_from_authority(
                 }
             ]
             if persisted_ceilings:
-                rebuilt.qualification_ceiling = persisted_ceilings[-1]
+                # Every retained value is one of the string literals filtered above.
+                rebuilt.qualification_ceiling = str(persisted_ceilings[-1])
         # A queue snapshot may contain several task authority records. Keep the
         # project-level notices as an aggregate instead of exposing only the
         # last task processed by the rebuild loop.
@@ -850,7 +854,7 @@ def _operation_projection_update(
         result_history=history[-32:],
         stages=stages,
     )
-    raw_results = [
+    raw_results: list[dict[str, Any]] = [
         {
             "result_id": _stable_id(f"operation:{safe_engine}:{safe_task}:{safe_action}"),
             "label": f"{safe_engine.upper()} {_action_label(safe_action)}",
@@ -923,17 +927,17 @@ def _operation_projection_update(
             series.calculation_id = calculation_id
             for point in series.points:
                 point.calculation_id = calculation_id
-    for point in energy_path:
-        point.calculation_id = calculation_id
+    for energy_point in energy_path:
+        energy_point.calculation_id = calculation_id
         for key, value in _output_binding(result).items():
-            setattr(point, key, value)
+            setattr(energy_point, key, value)
     if structures:
         reference = WorkbenchReference(ref_id=structures[-1].structure_id, ref_type="structure")
         for row in raw_results:
             if row["type"] not in {"warning", "blocker"}:
                 row["structure_ref"] = reference.model_dump()
-        for point in energy_path:
-            point.structure_ref = reference
+        for energy_point in energy_path:
+            energy_point.structure_ref = reference
     refs: list[WorkbenchReference] = []
     if source_id:
         refs.append(WorkbenchReference(ref_id=source_id, ref_type="run"))
@@ -993,7 +997,13 @@ def _operation_projection_update(
     return update
 
 
-def _operation_structures(*, result, action, task_key, calculation_id):
+def _operation_structures(
+    *,
+    result: Mapping[str, Any],
+    action: str,
+    task_key: str,
+    calculation_id: str | None,
+) -> list[WorkbenchStructure]:
     """Accept bounded inline geometry only when its original file is identified."""
     if action not in {"prepare", "analyze"} and not (
         action == "status" and result.get("intermediate_observation") is True
@@ -1001,11 +1011,11 @@ def _operation_structures(*, result, action, task_key, calculation_id):
         return []
     binding = _output_binding(result)
     sources = binding["input_identity"] if action == "prepare" else binding["output_identity"]
-    structures = []
+    structures: list[WorkbenchStructure] = []
     for item in _as_list(result.get("visualization_structures"))[:8]:
         if not isinstance(item, Mapping):
             continue
-        role = "initial" if action == "prepare" else "observed"
+        role: Literal["initial", "observed"] = "initial" if action == "prepare" else "observed"
         name, data, fmt = item.get("source_name"), item.get("data"), item.get("format")
         if (
             item.get("role") != role
@@ -1229,7 +1239,12 @@ def _numeric_figures(
     return figures
 
 
-def _vasp_force_figures(result, *, task_id, previous_figures=()):
+def _vasp_force_figures(
+    result: Mapping[str, Any],
+    *,
+    task_id: str,
+    previous_figures: Sequence[WorkbenchFigure] = (),
+) -> list[WorkbenchFigure]:
     """Plot complete OUTCAR force-block maxima as source-bound observations."""
     analysis = result.get("analysis_result")
     summary = analysis.get("outcar_summary") if isinstance(analysis, Mapping) else None
@@ -1256,8 +1271,8 @@ def _vasp_force_figures(result, *, task_id, previous_figures=()):
         if identity
         else None
     )
-    segments = []
-    current = []
+    segments: list[list[tuple[int, int, Any]]] = []
+    current: list[tuple[int, int, Any]] = []
     previous = None
     for index, row in enumerate(history):
         step = row.get("step") if isinstance(row, Mapping) else None
@@ -1275,7 +1290,7 @@ def _vasp_force_figures(result, *, task_id, previous_figures=()):
     if current:
         segments.append(current)
 
-    def finite(value):
+    def finite(value: Any) -> float | None:
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             return None
         try:
@@ -1334,7 +1349,12 @@ def _vasp_force_figures(result, *, task_id, previous_figures=()):
     return figures
 
 
-def _vasp_temperature_figures(result, *, task_id, previous_figures=()):
+def _vasp_temperature_figures(
+    result: Mapping[str, Any],
+    *,
+    task_id: str,
+    previous_figures: Sequence[WorkbenchFigure] = (),
+) -> list[WorkbenchFigure]:
     """Plot explicit OUTCAR AIMD temperature observations bound to OUTCAR."""
     analysis = result.get("analysis_result")
     summary = analysis.get("outcar_summary") if isinstance(analysis, Mapping) else None
@@ -1352,7 +1372,7 @@ def _vasp_temperature_figures(result, *, task_id, previous_figures=()):
         == "chem.compute.vasp.outcar-aimd-temperature.v1"
         and isinstance(history, list)
     )
-    history = history if bound else []
+    history = history if bound and isinstance(history, list) else []
     task_key = f"vasp:{_identifier(task_id)}"
     source = (
         WorkbenchReference(ref_id="sha256:" + identity["sha256"], ref_type="artifact")
@@ -1360,7 +1380,7 @@ def _vasp_temperature_figures(result, *, task_id, previous_figures=()):
         else None
     )
 
-    def finite_kelvin(value):
+    def finite_kelvin(value: Any) -> float | None:
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             return None
         try:
@@ -1424,7 +1444,7 @@ def _vasp_temperature_figures(result, *, task_id, previous_figures=()):
     ]
 
 
-def _vasp_ionic_figures(result, *, task_id):
+def _vasp_ionic_figures(result: Mapping[str, Any], *, task_id: str) -> list[WorkbenchFigure]:
     """Plot observed OSZICAR ionic values, without inferring convergence."""
     analysis = result.get("analysis_result")
     summary = analysis.get("oszicar_summary") if isinstance(analysis, Mapping) else None
@@ -1441,8 +1461,8 @@ def _vasp_ionic_figures(result, *, task_id):
         else None
     )
     task_key = f"vasp:{_identifier(task_id)}"
-    segments = []
-    current = []
+    segments: list[list[tuple[int, int, Any]]] = []
+    current: list[tuple[int, int, Any]] = []
     previous = None
     for index, row in enumerate(rows[-128:], start=max(0, len(rows) - 128)):
         step = row.get("step") if isinstance(row, Mapping) else None
@@ -1460,7 +1480,7 @@ def _vasp_ionic_figures(result, *, task_id):
     if current:
         segments.append(current)
 
-    def finite(value):
+    def finite(value: Any) -> float | None:
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             return None
         try:
@@ -1521,7 +1541,12 @@ def _vasp_ionic_figures(result, *, task_id):
     return figures
 
 
-def _vasp_electronic_figures(result, *, task_id, previous_figures=()):
+def _vasp_electronic_figures(
+    result: Mapping[str, Any],
+    *,
+    task_id: str,
+    previous_figures: Sequence[WorkbenchFigure] = (),
+) -> list[WorkbenchFigure]:
     analysis = result.get("analysis_result")
     summary = analysis.get("oszicar_summary") if isinstance(analysis, Mapping) else None
     history = summary.get("electronic_history") if isinstance(summary, Mapping) else None
@@ -1541,7 +1566,7 @@ def _vasp_electronic_figures(result, *, task_id, previous_figures=()):
     )
     cycles = history.get("cycles")
     cycles = cycles if bound and isinstance(cycles, list) else []
-    segments = []
+    segments: list[tuple[Any, list[tuple[int, int, Any]]]] = []
     truncated = len(cycles) > 8
     for cycle in cycles[-8:]:
         if not isinstance(cycle, Mapping) or type(cycle.get("record_index")) is not int:
@@ -1550,7 +1575,7 @@ def _vasp_electronic_figures(result, *, task_id, previous_figures=()):
         if not isinstance(rows, list):
             continue
         truncated |= len(rows) > 128
-        current = []
+        current: list[tuple[int, int, Any]] = []
         previous = None
         for index, row in enumerate(rows[-128:], start=max(0, len(rows) - 128)):
             step = row.get("N") if isinstance(row, Mapping) else None
@@ -1568,7 +1593,7 @@ def _vasp_electronic_figures(result, *, task_id, previous_figures=()):
     truncated |= len(segments) > 8
     segments = segments[-8:]
 
-    def finite(value):
+    def finite(value: Any) -> float | None:
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             return None
         try:
@@ -1599,7 +1624,7 @@ def _vasp_electronic_figures(result, *, task_id, previous_figures=()):
     )
     task_key = f"vasp:{_identifier(task_id)}"
 
-    def figure(key, title, label, fields):
+    def figure(key: str, title: str, label: str, fields: tuple[str, ...]) -> WorkbenchFigure:
         field_valid = any(
             finite(row.get(field)) is not None
             for _, segment in segments
@@ -1650,7 +1675,9 @@ def _vasp_electronic_figures(result, *, task_id, previous_figures=()):
     ]
 
 
-def _gaussian_geometry_figures(analysis, *, task_id, source_id):
+def _gaussian_geometry_figures(
+    analysis: Any, *, task_id: str, source_id: str
+) -> list[WorkbenchFigure]:
     tables = geometry_tables(analysis)
     if tables is None:
         return []
@@ -2086,7 +2113,7 @@ def _derive_result_state(
     intermediate: bool = False,
     stale: bool = False,
     has_result: bool = True,
-) -> str:
+) -> ResultState:
     """Map operation facts to the shared, non-claim result-state vocabulary."""
 
     if status == "failed":
@@ -2440,7 +2467,7 @@ def _derive_result_explanation(
     )
 
 
-def _projection_result_state(projection: ResearchWorkbenchProjection) -> str:
+def _projection_result_state(projection: ResearchWorkbenchProjection) -> ResultState:
     """Derive one aggregate state from task evidence without upgrading claims."""
 
     has_result = bool(
@@ -2660,7 +2687,7 @@ def _action_label(action: str) -> str:
 def _source_id(result: Mapping[str, Any], engine: str, task_id: str, action: str) -> str:
     binding = _output_binding(result)
     if action == "analyze" and binding["analysis_id"]:
-        return binding["analysis_id"]
+        return str(binding["analysis_id"])
     for key in ("run_id", "job_id"):
         value = result.get(key)
         if isinstance(value, str) and value.strip():
@@ -2731,8 +2758,10 @@ def _identity_binding_drift(
         if row.get("type") in {"operation_status", "scheduler_job_status", "warning", "blocker"}:
             continue
         for field in ("input_identity", "analysis_input_identity"):
-            previous = row.get(field) if isinstance(row.get(field), Mapping) else {}
-            current = binding.get(field) if isinstance(binding.get(field), Mapping) else {}
+            previous_raw = row.get(field)
+            current_raw = binding.get(field)
+            previous: Mapping[str, Any] = previous_raw if isinstance(previous_raw, Mapping) else {}
+            current: Mapping[str, Any] = current_raw if isinstance(current_raw, Mapping) else {}
             if (previous or current) and dict(previous) != dict(current):
                 return True
     return False
@@ -2985,7 +3014,7 @@ def _merge_figures(
     for figure in update:
         prior = by_id.get(figure.figure_id)
         changed = prior is not None and prior.calculation_id != figure.calculation_id
-        if changed:
+        if changed and prior is not None:
             archive_id = _versioned_id(figure.figure_id, prior.calculation_id)
             by_id[archive_id] = prior.model_copy(update={"figure_id": archive_id})
             if archive_id not in order:
@@ -3006,7 +3035,10 @@ def _versioned_id(item_id: str, calculation_id: str | None) -> str:
     return item_id + ".history." + hashlib.sha256(str(calculation_id).encode()).hexdigest()[:16]
 
 
-def _merge_versioned(current, update, field_name):
+_V = TypeVar("_V", WorkbenchStructure, WorkbenchEnergyPoint, WorkbenchFigurePoint)
+
+
+def _merge_versioned(current: Sequence[_V], update: Sequence[_V], field_name: str) -> list[_V]:
     """Retain a displaced data version without assigning it the new identity."""
     by_id = {getattr(item, field_name): item for item in current}
     for item in update:
@@ -3054,7 +3086,7 @@ __all__ = [
 ]
 
 
-def _md_sampling_figures(analysis, *, engine, task_id):
+def _md_sampling_figures(analysis: Any, *, engine: str, task_id: str) -> list[WorkbenchFigure]:
     if not isinstance(analysis, Mapping) or analysis.get("analysis_kind") != "energy":
         return []
     diagnostic = analysis.get("sampling_diagnostics")
@@ -3070,11 +3102,11 @@ def _md_sampling_figures(analysis, *, engine, task_id):
     ):
         return []
     # Share the curve's version slot, source and input-file explanation.
-    original = _xvg_plot_figures(analysis, engine=engine, task_id=task_id)
-    if not original:
+    originals = _xvg_plot_figures(analysis, engine=engine, task_id=task_id)
+    if not originals:
         return []
-    original = original[0]
-    figures = []
+    original = originals[0]
+    figures: list[WorkbenchFigure] = []
     for index, item in enumerate(diagnostic.get("series", [])[:32]):
         if not isinstance(item, Mapping) or item.get("status") != "estimated":
             continue
@@ -3086,7 +3118,8 @@ def _md_sampling_figures(analysis, *, engine, task_id):
         for block in blocks:
             if not isinstance(block, Mapping):
                 break
-            size, mean, sem = [block.get(k) for k in ("block_size", "mean", "sem")]
+            block_values: list[Any] = [block.get(k) for k in ("block_size", "mean", "sem")]
+            size, mean, sem = block_values
             ci = block.get("conditional_ci95")
             if (
                 any(
@@ -3104,7 +3137,7 @@ def _md_sampling_figures(analysis, *, engine, task_id):
                 or not ci[0] <= mean <= ci[1]
             ):
                 break
-            common = {
+            common: dict[str, Any] = {
                 "task_ids": original.task_ids,
                 "x": math.log2(size),
                 "source_ref": original.source_ref,
@@ -3142,7 +3175,7 @@ def _md_sampling_figures(analysis, *, engine, task_id):
                         source_ref=original.source_ref,
                         point_update="replace",
                         data_note=f"全部原始 {diagnostic.get('sample_count')} 点; 未删除平衡段; 各分块不足整块的尾点不参与该级分块, 数量见各点提示。区间以平稳且块近似独立为条件, 未自动选择平台, 不证明收敛。方法 {diagnostic.get('profile_id')}; "
-                        + original.data_note,
+                        + (original.data_note or ""),
                         series=[
                             WorkbenchFigureSeries(
                                 task_ids=original.task_ids,

@@ -327,7 +327,9 @@ class GaussianThermochemistryEvidencePackage(BaseModel):
 
     @model_validator(mode="after")
     def validate_qualification_ceiling(self) -> GaussianThermochemistryEvidencePackage:
-        if self.assembly is not None and self.assembly.claim_eligibility_ceiling not in {
+        if self.assembly is not None and (
+            self.assembly.evidence_package.claim_eligibility_ceiling
+        ) not in {
             ClaimEligibility.INTERNAL_REVIEW,
             ClaimEligibility.ENGINEERING_VALIDATION,
         }:
@@ -380,7 +382,8 @@ def _validate_runner_chain(
     blockers: list[str],
 ) -> None:
     """Validate runner submission and terminal status chain."""
-    if request.submit_result.run_handle.run_id != request.run_handle.run_id:
+    submit_run_handle = request.submit_result.run_handle
+    if submit_run_handle is None or submit_run_handle.run_id != request.run_handle.run_id:
         _add_blocker(blockers, "submit_run_id_mismatch")
     if request.terminal_status.run_id != request.run_handle.run_id:
         _add_blocker(blockers, "terminal_status_run_id_mismatch")
@@ -750,7 +753,6 @@ def assemble_gaussian_thermochemistry_evidence(
     result_package = ResultPackage(
         result_package_id=f"result.package.{checked.evidence_package_id}",
         result_state="qualified" if not blockers else "evidence_incomplete",
-        task_id=checked.task_id,
         evidence_refs=list(citation_refs),
         limitations=list(limitations),
     )
@@ -782,23 +784,31 @@ def finalize_gaussian_thermochemistry_evidence_document(
             "Cannot finalize Gaussian thermochemistry evidence document without assembly"
         )
 
-    return EvidencePackageDocument(
-        evidence_package_id=package.evidence_package_id,
-        contract_version=package.contract_version,
-        task_id=package.task_id,
-        result_package_id=package.result_package.result_package_id,
-        result_state=package.result_package.result_state,
-        evidence_level=package.assembly.evidence_level,
-        claim_eligibility_ceiling=package.assembly.claim_eligibility_ceiling,
-        input_artifact_refs=list(package.assembly.input_refs),
-        output_artifact_refs=list(package.assembly.output_artifact_refs),
-        parsed_result_refs=list(package.assembly.parsed_result_refs),
-        analysis_result_refs=list(package.assembly.analysis_result_refs),
-        gate_refs=list(package.assembly.gate_refs),
-        gate_statuses=[status.value for status in package.assembly.gate_statuses],
-        authorization_receipt_refs=list(package.assembly.authorization_receipt_refs),
-        reference_state_ref=package.assembly.reference_state_ref,
-        source_quality_refs=list(package.assembly.source_quality_refs),
-        limitations=list(package.limitations),
-        evidence_citation_refs=list(package.result_package.evidence_refs),
+    assembly = package.assembly
+    evidence_package = assembly.evidence_package
+    # NOTE: this flat payload does not match the current EvidencePackageDocument
+    # contract (assembly/log_refs/citation_refs/provenance_graph_ref, extra="forbid"),
+    # so validation rejects it exactly as the previous keyword construction did.
+    # Repairing the document shape is tracked separately from the typing cleanup.
+    return EvidencePackageDocument.model_validate(
+        {
+            "evidence_package_id": package.evidence_package_id,
+            "contract_version": package.contract_version,
+            "task_id": package.task_id,
+            "result_package_id": package.result_package.result_package_id,
+            "result_state": package.result_package.result_state,
+            "evidence_level": evidence_package.evidence_level,
+            "claim_eligibility_ceiling": evidence_package.claim_eligibility_ceiling,
+            "input_artifact_refs": list(assembly.input_refs),
+            "output_artifact_refs": list(assembly.output_artifact_refs),
+            "parsed_result_refs": list(evidence_package.parsed_result_refs),
+            "analysis_result_refs": list(evidence_package.analysis_result_refs),
+            "gate_refs": list(evidence_package.gate_refs),
+            "gate_statuses": [status.value for status in assembly.gate_statuses],
+            "authorization_receipt_refs": list(assembly.authorization_receipt_refs),
+            "reference_state_ref": evidence_package.reference_state_ref,
+            "source_quality_refs": list(evidence_package.source_quality_refs),
+            "limitations": list(package.limitations),
+            "evidence_citation_refs": list(package.result_package.evidence_refs),
+        }
     )

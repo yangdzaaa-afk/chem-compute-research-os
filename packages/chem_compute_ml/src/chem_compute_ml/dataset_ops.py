@@ -249,7 +249,7 @@ def _freeze_dataset_content(request: DatasetFreezeRequest, content: bytes) -> Da
     rows, fieldnames = _read_csv_rows(content)
     _validate_supported_split_strategy(request.split_strategy)
     _validate_dataset_columns(request, fieldnames)
-    label_provenance = ()
+    label_provenance: tuple[DatasetLabelProvenance, ...] = ()
     if request.feature_recipe.target_column == TARGET_COLUMN or request.electrochemical_policy:
         if request.electrochemical_policy is None:
             raise ValueError("electrochemical target requires an explicit electrochemical_policy")

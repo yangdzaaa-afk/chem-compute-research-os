@@ -6,6 +6,7 @@ import xml.etree.ElementTree as ElementTree
 from collections.abc import Mapping
 from hashlib import sha256
 from pathlib import Path
+from typing import Any
 from urllib.parse import unquote, urlsplit
 
 from chem_compute_core.contracts import (
@@ -553,7 +554,7 @@ def parse_vasp_real_output_directory(
             level=evidence_level,
             claim_eligibility=claim_ceiling,
             artifact_refs=[DomainRef(ref_id=item, ref_type="artifact") for item in artifact_refs],
-            artifact_roles=[artifact.role for artifact in artifacts],
+            artifact_roles=[ArtifactRole(artifact.role) for artifact in artifacts],
             gate_refs=[DomainRef(ref_id=gate.gate_id, ref_type="gate_result")],
             gate_statuses=[gate.status],
             provenance_event_refs=[
@@ -675,7 +676,7 @@ def _artifact_sha256(artifacts: Mapping[str, ArtifactReceipt], filename: str) ->
     return artifact.sha256.lower() if artifact is not None else None
 
 
-def _parse_outcar_text(text: str) -> dict[str, object]:
+def _parse_outcar_text(text: str) -> dict[str, Any]:
     lower = text.lower()
     run_header_count = len(re.findall(r"^\s*vasp\.\d", text, re.M))
     forces = parse_force_metrics(text)
@@ -704,13 +705,13 @@ def _parse_outcar_text(text: str) -> dict[str, object]:
 
 def _parse_vasprun_text(
     text: str, *, mode_parameters: dict[str, list[str]] | None = None
-) -> dict[str, object]:
+) -> dict[str, Any]:
     energy_fields = {
         "e_fr_energy": "free_energy_ev",
         "e_0_energy": "energy_sigma0_ev",
         "e_wo_entrp": "energy_without_entropy_ev",
     }
-    empty_energy = {field: None for field in energy_fields.values()}
+    empty_energy: dict[str, float | None] = {field: None for field in energy_fields.values()}
     try:
         root = ElementTree.fromstring(text)
     except ElementTree.ParseError as error:
@@ -752,10 +753,10 @@ def _parse_vasprun_text(
                 energy_values[energy_fields[name]] = None
                 continue
             seen.add(name)
-            value, error = _finite_energy((node.text or "").strip())
+            value, energy_error = _finite_energy((node.text or "").strip())
             energy_values[energy_fields[name]] = value
-            if error is not None:
-                energy_errors.append(f"{error}_{name}")
+            if energy_error is not None:
+                energy_errors.append(f"{energy_error}_{name}")
     forces: list[float] = []
     force_arrays = [] if calculation is None else calculation.findall(".//varray[@name='forces']")
     for force_array in force_arrays:
@@ -842,7 +843,7 @@ def _energy_summary(outcar: dict[str, object], vasprun: dict[str, object]) -> di
     }
 
 
-def _parse_contcar_text(text: str) -> dict[str, object]:
+def _parse_contcar_text(text: str) -> dict[str, Any]:
     raw_lines = text.splitlines()
     # The comment is positional and may be empty. Do not shift the header.
     lines = [raw_lines[0].strip()] if raw_lines else []
@@ -895,7 +896,7 @@ def _parse_contcar_text(text: str) -> dict[str, object]:
     }
 
 
-def _structure_identity_blockers(poscar_text: str, contcar: dict[str, object]) -> list[str]:
+def _structure_identity_blockers(poscar_text: str, contcar: dict[str, Any]) -> list[str]:
     """Compare declared ordered groups from the same buffers as file hashes.
 
     POSCAR/CONTCAR labels are comments, not POTCAR identity evidence. VASP
@@ -919,9 +920,9 @@ def _structure_identity_blockers(poscar_text: str, contcar: dict[str, object]) -
 
 def _parser_blockers(
     *,
-    outcar: dict[str, object],
-    vasprun: dict[str, object],
-    contcar: dict[str, object],
+    outcar: dict[str, Any],
+    vasprun: dict[str, Any],
+    contcar: dict[str, Any],
 ) -> list[str]:
     blockers: list[str] = []
     if not outcar["completed"]:

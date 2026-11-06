@@ -147,6 +147,8 @@ def validate_vasp_submission_approval_v2(
         manifest = SubmissionInputManifest.model_validate(
             expected_manifest.model_dump(mode="python")
         )
+        if decision is None:
+            raise AttributeError("final input approval decision missing")
         checked_decision = FinalInputApprovalV2.model_validate(decision.model_dump(mode="python"))
     except (AttributeError, TypeError, ValidationError, ValueError):
         return _binding_gate(

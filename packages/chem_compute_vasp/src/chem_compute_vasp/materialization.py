@@ -671,6 +671,9 @@ def materialize_vasp_final_inputs(
     filesystem_gate = next(
         gate for gate in admission.gates if gate.gate_id == "vasp.input_materialization.filesystem"
     )
+    final_input_approval = checked_request.final_input_approval
+    if final_input_approval is None:
+        raise QualificationBoundaryError("final_input_approval_missing")
     authorized_at = _utc_timestamp(now)
     authorization_receipt = build_compute_authorization_evidence_receipt(
         checked_request.authorization,
@@ -680,7 +683,7 @@ def materialize_vasp_final_inputs(
         authoritative_refs=[
             checked_request.materialization_id,
             rendered.render_id,
-            checked_request.final_input_approval.approval_id,
+            final_input_approval.approval_id,
             checked_request.potcar_policy_gate.gate_id,
         ],
         command=_MATERIALIZATION_ACTION,
@@ -693,7 +696,7 @@ def materialize_vasp_final_inputs(
         task_id=rendered.render_id,
         workdir=target,
         rendered_input_ref=rendered.render_id,
-        final_input_approval_ref=checked_request.final_input_approval.ref(),
+        final_input_approval_ref=final_input_approval.ref(),
         potcar_policy_ref=rendered.potcar_policy_ref,
         potcar_content_sha256=rendered.potcar_content_sha256,
         potcar_byte_length=rendered.potcar_byte_length,
@@ -877,11 +880,16 @@ def _authorization_gate(
         blockers.append("missing_stop_conditions")
 
     if not blockers:
+        ticket_ref = authorization.authorization_ticket_ref
+        approval_ref = authorization.approval_decision_ref
+        side_effect_level = authorization.side_effect_level
         try:
+            if ticket_ref is None or approval_ref is None or side_effect_level is None:
+                raise ValueError("authorization_ticket_projection_incomplete")
             ticket = AuthorizationTicketModel(
-                authorization_ticket_id=authorization.authorization_ticket_ref,
-                approval_decision_ref=authorization.approval_decision_ref,
-                side_effect_level=SideEffectLevel(authorization.side_effect_level),
+                authorization_ticket_id=ticket_ref,
+                approval_decision_ref=approval_ref,
+                side_effect_level=SideEffectLevel(side_effect_level),
                 allowed_actions=list(authorization.allowed_actions),
                 runner_profile_refs=list(authorization.allowed_runner_profiles),
                 allowed_commands=list(authorization.allowed_commands),

@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import re
 from hashlib import sha256
-from typing import ClassVar, Protocol
+from typing import Any, ClassVar, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
@@ -307,7 +307,7 @@ def _final_input_approval_v2_result(
     request: FinalInputApprovalV2Request,
     consumption_result: StructureReviewConsumptionResult,
     candidate_bindings: tuple[ArtifactDigestBinding, ...],
-) -> tuple[tuple[str, ...], dict[str, object]]:
+) -> tuple[tuple[str, ...], dict[str, Any]]:
     base = FinalInputApprovalDecision.model_validate(
         request.base_approval.model_dump(mode="python")
     )
@@ -549,7 +549,10 @@ def _approval_blockers(request: FinalInputApprovalRequest) -> list[str]:
         manifest = request.compiled_input_manifest
         if manifest.engine_family != request.engine_family:
             blockers.append("compiled_input_manifest_engine_family_mismatch")
-        if request.input_candidate_ref is None or manifest.candidate_ref != request.input_candidate_ref.ref_id:
+        if (
+            request.input_candidate_ref is None
+            or manifest.candidate_ref != request.input_candidate_ref.ref_id
+        ):
             blockers.append("compiled_input_manifest_candidate_ref_mismatch")
         if request.input_candidate_sha256 is not None:
             manifest_candidate_sha256 = _manifest_candidate_sha256(manifest)
@@ -857,7 +860,9 @@ def _approval_evidence_refs(request: FinalInputApprovalRequest) -> list[str]:
     if request.method_profile_sha256:
         refs.append(f"method_profile_sha256:{request.method_profile_sha256}")
     if request.compiled_input_manifest is not None:
-        refs.append(f"compiled_input_manifest_sha256:{request.compiled_input_manifest.manifest_sha256}")
+        refs.append(
+            f"compiled_input_manifest_sha256:{request.compiled_input_manifest.manifest_sha256}"
+        )
     return _unique(refs)
 
 

@@ -5,6 +5,8 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
 
 
 class ForceMetrics:
@@ -89,7 +91,7 @@ class ForceMetrics:
                 if math.isfinite(value):
                     self.summary_force = value
 
-    def result(self) -> dict:
+    def result(self) -> dict[str, Any]:
         # Never accept an unterminated table at EOF as a complete ionic step.
         values = [math.hypot(*row) for row in self.last or []]
         active = (
@@ -116,13 +118,13 @@ class ForceMetrics:
         }
 
 
-def parse_force_metrics(text: str, mask: Sequence[Sequence[bool]] | None = None) -> dict:
+def parse_force_metrics(text: str, mask: Sequence[Sequence[bool]] | None = None) -> dict[str, Any]:
     parser = ForceMetrics(mask)
     parser.consume(text)
     return parser.result()
 
 
-def poscar_free_mask(path) -> tuple[tuple[bool, bool, bool], ...]:
+def poscar_free_mask(path: Path) -> tuple[tuple[bool, bool, bool], ...]:
     # Read only the existing VASP mask contract; geometry remains owned by ASE.
     return poscar_mask_text(path.read_text(encoding="utf-8"))
 
@@ -154,4 +156,4 @@ def poscar_mask_text(text: str) -> tuple[tuple[bool, bool, bool], ...]:
             abs(cell[i][j]) > 1e-12 for i in range(3) for j in range(3) if i != j
         ):
             raise ValueError("mixed_direct_constraints_require_axis_aligned_cell")
-    return tuple(tuple(row) for row in flags)
+    return tuple((row[0], row[1], row[2]) for row in flags)

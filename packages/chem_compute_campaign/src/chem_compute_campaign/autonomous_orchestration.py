@@ -273,14 +273,16 @@ def build_autonomous_research_plan(
         str(question.target_system.get("research_task_kind") or "ambiguous")
     )
     research_task_kind = str(question.target_system.get("research_task_kind") or "ambiguous")
-    task_kinds = list(question.target_system.get("requested_task_kinds") or [research_task_kind])
+    # target_system is untrusted JSON-shaped data; keep the original duck-typed access.
+    requested_task_kinds: Any = question.target_system.get("requested_task_kinds")
+    task_kinds = list(requested_task_kinds or [research_task_kind])
     quantum_output_analysis = research_task_kind == "quantum_output_analysis"
     output_scope, output_missing = (
         _quantum_existing_analysis_scope(request, question)
         if quantum_output_analysis and not request.steps
         else ({}, [])
     )
-    requested_md_observables = question.target_system.get("requested_md_analysis_kinds") or []
+    requested_md_observables: Any = question.target_system.get("requested_md_analysis_kinds") or []
     multiple_md_observables = len(requested_md_observables) > 1
     md_observable_mismatch = bool(
         requested_md_observables
@@ -316,10 +318,10 @@ def build_autonomous_research_plan(
         ]
     needs_information = list(question.ambiguity_flags)
     trajectory_analysis = research_task_kind == "md_trajectory_analysis"
-    resolved_materials = (
-        [_scope_string(request.available_resources, "analysis_source_path")]
-        if trajectory_analysis
-        and _scope_string(request.available_resources, "analysis_source_path")
+    analysis_source_path = _scope_string(request.available_resources, "analysis_source_path")
+    resolved_materials: list[str] = (
+        [analysis_source_path]
+        if trajectory_analysis and analysis_source_path
         else []
         if trajectory_analysis
         else []
@@ -509,7 +511,7 @@ def replan_autonomous_research(
         research_question += (
             "\n用户澄清信息 (仅作为重新规划输入, 仍需独立科学决策): " + clarification_text
         )
-    request = AutonomousResearchRequest(
+    child_request = AutonomousResearchRequest(
         research_question=research_question,
         materials=materials,
         available_resources=deepcopy(parent.resource_scope),
@@ -519,7 +521,7 @@ def replan_autonomous_research(
         },
         execute_requested=False,
     )
-    child = build_autonomous_research_plan(request)
+    child = build_autonomous_research_plan(child_request)
     return child.model_copy(
         update={
             "parent_plan_id": parent.plan_id,
@@ -618,16 +620,18 @@ def _route_candidates_for_question(
         workflow_type = str(spec["workflow_type"])
         connected = not composite and connected_routes.get(research_task_kind) == workflow_type
         candidates.append(
-            RouteCandidate(
-                **spec,
-                task_family=research_task_kind,
-                engine=_route_engine(spec),
-                rationale=(
-                    "现有项目工具可编排此任务族;执行前仍须核验输入、方法、软件和资源。"
-                    if connected
-                    else "候选方法与产物用于路线预览;该路线尚未接通自动执行链。"
-                ),
-                execution_available=connected,
+            RouteCandidate.model_validate(
+                {
+                    **spec,
+                    "task_family": research_task_kind,
+                    "engine": _route_engine(spec),
+                    "rationale": (
+                        "现有项目工具可编排此任务族;执行前仍须核验输入、方法、软件和资源。"
+                        if connected
+                        else "候选方法与产物用于路线预览;该路线尚未接通自动执行链。"
+                    ),
+                    "execution_available": connected,
+                }
             )
         )
     return candidates
@@ -734,6 +738,7 @@ def _clarification_requests_for_information(
     ]
     requests: list[ResearchClarificationRequest] = []
     for reason_code in _unique_strings(needs_information):
+        answer_type: Literal["text", "path", "selection", "mapping", "boolean"]
         if reason_code == "materials_or_structure_source":
             question = "请提供要研究的材料或结构文件路径\uff0c并说明每个路径对应的材料。"
             answer_type = "path"
@@ -821,7 +826,7 @@ def _quantum_existing_analysis_scope(
             missing.append(f"quantum_analysis_argument_conflict:{key}")
         elif key in _QUANTUM_OUTPUT_FIELDS:
             scope[key] = deepcopy(value)
-    goal_engines = question.target_system.get("requested_quantum_output_engines") or []
+    goal_engines: Any = question.target_system.get("requested_quantum_output_engines") or []
     if len(goal_engines) > 1:
         missing.append("multiple_quantum_output_engines_required")
     engine = _scope_string(scope, "engine")
@@ -832,7 +837,7 @@ def _quantum_existing_analysis_scope(
         missing.append("quantum_output_engine_required")
         return scope, missing
     scope["engine"] = engine
-    requested = question.target_system.get("requested_quantum_output_analyses") or []
+    requested: Any = question.target_system.get("requested_quantum_output_analyses") or []
     # The existing VASP DOS facade retains the general output/convergence
     # observations and adds DOS from the same verified source snapshot.
     joint_dos = engine == "vasp" and set(requested) == {"dos", "convergence"}
@@ -921,7 +926,7 @@ def _md_existing_analysis_needs_information(request: AutonomousResearchRequest) 
     scope = request.available_resources
     if scope.get("analysis_kind") not in {"rdf", "energy", "msd"}:
         return ["gromacs_existing_output_analysis_route_required"]
-    fields = (*_MD_ANALYSIS_FIELDS, "remote_workdir")
+    fields: tuple[str, ...] = (*_MD_ANALYSIS_FIELDS, "remote_workdir")
     if scope["analysis_kind"] in {"rdf", "msd"}:
         fields += (
             *(_MD_RDF_FIELDS if scope["analysis_kind"] == "rdf" else _MD_MSD_FIELDS),
@@ -1328,6 +1333,7 @@ def _default_tool_steps(
         "research-" + plan_id.rsplit(".", 1)[-1][:12]
     )
     project_root = _scope_string(scope, "project_root", "workspace_root")
+    arguments: dict[str, Any]
     if research_task_kind == "quantum_output_analysis":
         arguments = {
             key: deepcopy(scope[key])
@@ -1428,7 +1434,7 @@ def _default_tool_steps(
         monitor_id = f"monitor{suffix}"
         collect_id = f"collect{suffix}"
         analyze_id = f"analyze{suffix}"
-        arguments: dict[str, Any] = {
+        arguments = {
             "task_id": task_id,
             "engine": engine,
             "task_family": research_task_kind,
@@ -1684,8 +1690,8 @@ def _extract_characterization_observations(
             )
             if match:
                 number = float(match.group(2))
-                value: int | float = int(number) if number.is_integer() else number
-                rows.append((match.group(1).strip(), value, match.group(3), text))
+                parsed_value: int | float = int(number) if number.is_integer() else number
+                rows.append((match.group(1).strip(), parsed_value, match.group(3), text))
             else:
                 rows.append(("observation", text, None, text))
     observations: list[ScientificObservation] = []
@@ -2038,7 +2044,7 @@ def orchestrate_autonomous_research(
         completed[step_id].result.get("reason") == "terminal_not_confirmed" for step_id in skipped
     ):
         blockers.append("resource_terminal_not_confirmed")
-    common = {
+    common: dict[str, Any] = {
         "plan_id": plan_id,
         "completed_steps": list(completed.values()),
         "failed_steps": failed,

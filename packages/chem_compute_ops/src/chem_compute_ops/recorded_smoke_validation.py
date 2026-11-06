@@ -80,17 +80,11 @@ def validate_source_authorization_record(
     try:
         payload = yaml.safe_load(authorization_record_bytes.decode("utf-8"))
     except (UnicodeDecodeError, yaml.YAMLError) as exc:
-        raise RecordedSmokeValidationError(
-            "trusted authorization record is invalid"
-        ) from exc
+        raise RecordedSmokeValidationError("trusted authorization record is invalid") from exc
     if not isinstance(payload, dict):
-        raise RecordedSmokeValidationError(
-            "trusted authorization record must be an object"
-        )
+        raise RecordedSmokeValidationError("trusted authorization record must be an object")
     if payload.get("authorization_id") != binding.source_authorization_id:
-        raise RecordedSmokeValidationError(
-            "trusted authorization record identity mismatch"
-        )
+        raise RecordedSmokeValidationError("trusted authorization record identity mismatch")
 
 
 def validate_source_execution_record(
@@ -110,15 +104,12 @@ def validate_source_execution_record(
                 raise ValueError("execution row must be an object")
             rows.append(row)
     except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
-        raise RecordedSmokeValidationError(
-            "trusted execution record is invalid"
-        ) from exc
+        raise RecordedSmokeValidationError("trusted execution record is invalid") from exc
     run_rows = [row for row in rows if row.get("run_id") == binding.source_run_id]
     matches = [
         row
         for row in run_rows
-        if row.get("status")
-        == _SUCCESSFUL_EXECUTION_STATUSES[binding.engine_family.value]
+        if row.get("status") == _SUCCESSFUL_EXECUTION_STATUSES[binding.engine_family.value]
         and (
             row.get("return_code") == 0
             or (
@@ -135,15 +126,11 @@ def validate_source_execution_record(
     row = matches[0]
     task_id = row.get("task_id")
     if task_id is not None and task_id != binding.source_task_id:
-        raise RecordedSmokeValidationError(
-            "trusted execution task identity mismatch"
-        )
+        raise RecordedSmokeValidationError("trusted execution task identity mismatch")
     authorization_id = row.get("authorization_id")
     if authorization_id is not None:
         if authorization_id != binding.source_authorization_id:
-            raise RecordedSmokeValidationError(
-                "trusted execution authorization identity mismatch"
-            )
+            raise RecordedSmokeValidationError("trusted execution authorization identity mismatch")
     else:
         ticket_path = row.get("ticket_path")
         if not isinstance(ticket_path, str) or not ticket_path:
@@ -151,18 +138,13 @@ def validate_source_execution_record(
                 "trusted execution authorization identity is missing"
             )
         try:
-            ticket_matches = (
-                Path(ticket_path).resolve(strict=True) == authorization_record_path
-            )
+            ticket_matches = Path(ticket_path).resolve(strict=True) == authorization_record_path
         except OSError:
             ticket_matches = False
         if not ticket_matches:
-            raise RecordedSmokeValidationError(
-                "trusted execution authorization identity mismatch"
-            )
+            raise RecordedSmokeValidationError("trusted execution authorization identity mismatch")
     if not (
-        _contains_text(row, str(manifest_path))
-        or _contains_text(row, binding.manifest_sha256)
+        _contains_text(row, str(manifest_path)) or _contains_text(row, binding.manifest_sha256)
     ):
         raise RecordedSmokeValidationError(
             "trusted execution record does not bind the source manifest"
@@ -177,9 +159,7 @@ def validate_engine_boundary(
     artifact_roles_and_content: Sequence[tuple[str, bytes]],
 ) -> None:
     if _contains_forbidden_true(manifest):
-        raise RecordedSmokeValidationError(
-            "source manifest reports forbidden promotion state"
-        )
+        raise RecordedSmokeValidationError("source manifest reports forbidden promotion state")
     if engine_family == RecordedSmokeEngine.VASP:
         _validate_vasp(manifest)
         return
@@ -200,10 +180,7 @@ def _validate_vasp(manifest: dict[str, object]) -> None:
     scheduler = _required_mapping(manifest, "scheduler")
     parser = _required_mapping(manifest, "parser")
     qualification = _required_mapping(manifest, "qualification")
-    if (
-        scheduler.get("state") != "COMPLETED"
-        or scheduler.get("exit_code") != "0:0"
-    ):
+    if scheduler.get("state") != "COMPLETED" or scheduler.get("exit_code") != "0:0":
         raise RecordedSmokeValidationError("recorded VASP smoke is not completed")
     calculation_count = parser.get("vasprun_calculation_count")
     if (
@@ -214,9 +191,7 @@ def _validate_vasp(manifest: dict[str, object]) -> None:
         or type(calculation_count) is not int
         or calculation_count < 1
     ):
-        raise RecordedSmokeValidationError(
-            "recorded VASP parser evidence is incomplete"
-        )
+        raise RecordedSmokeValidationError("recorded VASP parser evidence is incomplete")
     if (
         qualification.get("acceptance_check") != "accepted"
         or qualification.get("acceptance_by_family") != "rejected"
@@ -225,9 +200,7 @@ def _validate_vasp(manifest: dict[str, object]) -> None:
             "recorded VASP production qualification must remain rejected"
         )
     if manifest.get("potcar_content_reported") is not False:
-        raise RecordedSmokeValidationError(
-            "recorded VASP POTCAR content boundary is missing"
-        )
+        raise RecordedSmokeValidationError("recorded VASP POTCAR content boundary is missing")
 
 
 def _validate_gaussian(manifest: dict[str, object]) -> None:
@@ -235,13 +208,8 @@ def _validate_gaussian(manifest: dict[str, object]) -> None:
     parser = _required_mapping(manifest, "parse")
     gate = _required_mapping(manifest, "gate")
     checkpoint = _required_mapping(manifest, "checkpoint")
-    if (
-        scheduler.get("JobState") != "COMPLETED"
-        or scheduler.get("ExitCode") != "0:0"
-    ):
-        raise RecordedSmokeValidationError(
-            "recorded Gaussian smoke is not completed"
-        )
+    if scheduler.get("JobState") != "COMPLETED" or scheduler.get("ExitCode") != "0:0":
+        raise RecordedSmokeValidationError("recorded Gaussian smoke is not completed")
     energy_count = parser.get("scf_energy_count")
     if (
         parser.get("normal_termination") is not True
@@ -250,17 +218,13 @@ def _validate_gaussian(manifest: dict[str, object]) -> None:
         or type(energy_count) is not int
         or energy_count < 1
     ):
-        raise RecordedSmokeValidationError(
-            "recorded Gaussian parser evidence is incomplete"
-        )
+        raise RecordedSmokeValidationError("recorded Gaussian parser evidence is incomplete")
     if (
         gate.get("status") != "PASS"
         or gate.get("gaussian_normal_termination") is not True
         or gate.get("scientific_gate_status") != "PASS"
     ):
-        raise RecordedSmokeValidationError(
-            "recorded Gaussian gate evidence is incomplete"
-        )
+        raise RecordedSmokeValidationError("recorded Gaussian gate evidence is incomplete")
     checkpoint_chk = _required_mapping(checkpoint, "chk")
     checkpoint_log = _required_mapping(checkpoint, "log")
     if (
@@ -269,9 +233,7 @@ def _validate_gaussian(manifest: dict[str, object]) -> None:
         or checkpoint_log.get("exists") is not True
         or checkpoint_log.get("normal_termination") is not True
     ):
-        raise RecordedSmokeValidationError(
-            "recorded Gaussian checkpoint evidence is incomplete"
-        )
+        raise RecordedSmokeValidationError("recorded Gaussian checkpoint evidence is incomplete")
 
 
 def _validate_md(manifest: dict[str, object]) -> None:
@@ -286,14 +248,10 @@ def _validate_md(manifest: dict[str, object]) -> None:
         or not isinstance(gromacs_log_tail, str)
         or "Finished mdrun" not in gromacs_log_tail
     ):
-        raise RecordedSmokeValidationError(
-            "recorded MD scheduler evidence is incomplete"
-        )
+        raise RecordedSmokeValidationError("recorded MD scheduler evidence is incomplete")
     boundary = manifest.get("qualification_boundary")
     if not isinstance(boundary, str) or not boundary:
-        raise RecordedSmokeValidationError(
-            "recorded MD qualification boundary is missing"
-        )
+        raise RecordedSmokeValidationError("recorded MD qualification boundary is missing")
 
 
 def _validate_ml(
@@ -306,9 +264,7 @@ def _validate_ml(
         raise RecordedSmokeValidationError("recorded ML smoke is not completed")
     stop_condition = manifest.get("stop_condition_observed")
     if not isinstance(stop_condition, str) or not stop_condition:
-        raise RecordedSmokeValidationError(
-            "recorded ML stop-condition evidence is missing"
-        )
+        raise RecordedSmokeValidationError("recorded ML stop-condition evidence is missing")
     metrics = _json_artifact_by_role(
         artifact_roles_and_content,
         "metric_evidence",
@@ -318,9 +274,7 @@ def _validate_ml(
         "claim_boundary_gate",
     )
     if _contains_forbidden_true(metrics) or _contains_forbidden_true(analysis_gate):
-        raise RecordedSmokeValidationError(
-            "recorded ML evidence reports forbidden promotion state"
-        )
+        raise RecordedSmokeValidationError("recorded ML evidence reports forbidden promotion state")
     metric_targets = metrics.get("metric_targets_met")
     summary = _required_mapping(analysis_gate, "summary")
     metric_evidence = summary.get("metric_evidence")
@@ -356,9 +310,7 @@ def _validate_ml(
         or not metric_rows_valid
         or not gate_rows_valid
     ):
-        raise RecordedSmokeValidationError(
-            "recorded ML metric evidence is incomplete"
-        )
+        raise RecordedSmokeValidationError("recorded ML metric evidence is incomplete")
 
 
 def _json_artifact_by_role(
@@ -367,9 +319,7 @@ def _json_artifact_by_role(
 ) -> dict[str, object]:
     matches = [content for item_role, content in artifact_roles_and_content if item_role == role]
     if len(matches) != 1:
-        raise RecordedSmokeValidationError(
-            f"recorded smoke requires one {role} artifact"
-        )
+        raise RecordedSmokeValidationError(f"recorded smoke requires one {role} artifact")
     try:
         payload = json.loads(matches[0])
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -377,9 +327,7 @@ def _json_artifact_by_role(
             f"recorded smoke {role} artifact is invalid JSON"
         ) from exc
     if not isinstance(payload, dict):
-        raise RecordedSmokeValidationError(
-            f"recorded smoke {role} artifact must be an object"
-        )
+        raise RecordedSmokeValidationError(f"recorded smoke {role} artifact must be an object")
     return payload
 
 
@@ -389,9 +337,7 @@ def _required_mapping(
 ) -> dict[str, object]:
     value = manifest.get(field_name)
     if not isinstance(value, dict):
-        raise RecordedSmokeValidationError(
-            f"source manifest {field_name} object is required"
-        )
+        raise RecordedSmokeValidationError(f"source manifest {field_name} object is required")
     return value
 
 
@@ -416,8 +362,7 @@ def _contains_forbidden_true(value: object) -> bool:
     }
     if isinstance(value, dict):
         return any(
-            (key in forbidden_fields and child is True)
-            or _contains_forbidden_true(child)
+            (key in forbidden_fields and child is True) or _contains_forbidden_true(child)
             for key, child in value.items()
         )
     if isinstance(value, list):

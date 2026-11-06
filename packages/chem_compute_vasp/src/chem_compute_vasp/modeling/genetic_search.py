@@ -5,7 +5,11 @@ import json
 from collections.abc import Callable
 from typing import Any
 
-from chem_compute_core.object_store import ArtifactStore, ObjectStoreWriteRequest
+from chem_compute_core.object_store import (
+    ArtifactStore,
+    ObjectStoreWriteReceipt,
+    ObjectStoreWriteRequest,
+)
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from chem_compute_vasp.modeling.adapters import (
@@ -103,7 +107,7 @@ def persist_genetic_search_session(
     store: ArtifactStore,
     request: ObjectStoreWriteRequest,
     session: GeneticSearchSession,
-):
+) -> ObjectStoreWriteReceipt:
     """Persist through the injected Core store; authority remains caller-owned."""
     payload = serialize_genetic_search_session(session)
     write_request = request.model_copy(
@@ -207,7 +211,7 @@ def run_genetic_search(
             operator = selector.get_operator()
             if operator.get_min_inputs() == 2:
                 parents = [scored[0][0].copy(), scored[1][0].copy()]
-                parent_ids = (scored[0][1], scored[1][1])
+                parent_ids: tuple[str, ...] = (scored[0][1], scored[1][1])
             else:
                 parent_index = int(rng.randint(len(scored)))
                 parents = [scored[parent_index][0].copy()]
@@ -249,7 +253,7 @@ def run_genetic_search(
             [item[1] for item in combined[: request.population_size]],
         )
 
-    state = rng.get_state()
+    state: Any = rng.get_state()
     provisional = GeneticSearchSession(
         session_id=f"{request.request_id}.session",
         request_id=request.request_id,

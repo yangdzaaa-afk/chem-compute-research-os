@@ -10,7 +10,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
-from typing import Literal, Protocol, Self
+from typing import Any, Literal, Protocol, Self
 
 from chem_compute_core.contracts import DomainRef
 from cryptography.exceptions import InvalidSignature
@@ -110,7 +110,7 @@ class Ed25519ProductionIsolationSigningIdentity:
             serialization.PublicFormat.Raw,
         )
         public_digest = sha256(public_bytes).hexdigest()
-        values = {
+        values: dict[str, Any] = {
             "key_id": f"ed25519.{public_digest}",
             "authority_ref": authority_ref,
             "public_key_b64": base64.b64encode(public_bytes).decode("ascii"),

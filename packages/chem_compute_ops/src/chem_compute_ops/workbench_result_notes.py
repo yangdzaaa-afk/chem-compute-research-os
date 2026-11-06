@@ -3,7 +3,7 @@
 import re
 from collections.abc import Mapping, Sequence
 from math import isfinite
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -30,7 +30,7 @@ class WorkbenchResultNote(BaseModel):
     use_limit: str = "可查看输出和阶段趋势; 正式科学结论仍需按计算目的核查方法、参考态与证据。"
 
 
-_MESSAGES = {
+_MESSAGES: dict[str, tuple[Literal["info", "review"], str]] = {
     "workbench_result_identity_changed": (
         "review",
         "同一计算身份绑定的输入或分析来源发生变化, 现有图形已标为过期, 需重新核对来源和版本。",
@@ -474,7 +474,7 @@ def build_result_note(
                         "numerical_fit_failed": "数值拟合不能得到有限结果",
                         "time_not_strictly_increasing": "时间间隔不严格递增",
                         "invalid_msd_values": "时间或均方位移存在无效数值",
-                    }.get(diagnostic.get("reason"), "数据或方法条件不足")
+                    }.get(cast(str, diagnostic.get("reason")), "数据或方法条件不足")
                     findings.append(f"独立拟合诊断暂不可用: {reason}, 原始MSD曲线保留。")
         actions.append("检查分析区间、选择组、单位和周期边界, 再评估有效采样量、自相关与重复轨迹。")
     else:
@@ -492,7 +492,9 @@ def build_result_note(
         or operation_status in {"blocked", "failed", "review"}
         or any(item.level == "review" for item in diagnostics)
     )
-    state = "review" if review else "observed" if data else "missing"
+    state: Literal["observed", "review", "missing"] = (
+        "review" if review else "observed" if data else "missing"
+    )
     return WorkbenchResultNote(
         state=state,
         summary={
@@ -600,7 +602,7 @@ def _finite_observation(value: Any) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and isfinite(value)
 
 
-def _md_sampling_findings(data: Mapping) -> list[str]:
+def _md_sampling_findings(data: Mapping[str, Any]) -> list[str]:
     diagnostic = data.get("sampling_diagnostics")
     if data.get("analysis_kind") != "energy" or not isinstance(diagnostic, Mapping):
         return []
@@ -638,6 +640,6 @@ def _md_sampling_findings(data: Mapping) -> list[str]:
             )
         else:
             findings.append(
-                f"{label}: {reasons.get(series.get('reason'), '暂无法可靠估计采样误差')}。"
+                f"{label}: {reasons.get(cast(str, series.get('reason')), '暂无法可靠估计采样误差')}。"
             )
     return findings

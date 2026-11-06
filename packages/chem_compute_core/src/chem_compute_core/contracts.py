@@ -353,7 +353,7 @@ class ScientificDecisionConsumption(BaseModel):
         parameter_decision_sets: list[ScientificDecisionBinding]
         | tuple[ScientificDecisionBinding, ...],
     ) -> ScientificDecisionConsumption:
-        payload = {
+        payload: dict[str, Any] = {
             "contract_version": "chem_compute_core.scientific_decision_consumption.v1",
             "research_decision_package": research_decision_package.model_dump(mode="json"),
             "method_decision": method_decision.model_dump(mode="json"),
@@ -584,7 +584,7 @@ class DecisionBoundInputManifest(BaseModel):
             "potcar_content_sha256": potcar_content_sha256,
         }
         candidate_sha256 = _canonical_payload_sha256(candidate_payload)
-        payload = {
+        payload: dict[str, Any] = {
             "contract_version": "chem_compute_core.decision_bound_input_manifest.v2",
             "engine_family": engine_family.value,
             "candidate_ref": candidate_ref,
@@ -1430,7 +1430,7 @@ class RemoteExecutionBindingV1(BaseModel):
         scheduler_identity: str,
         job_start_verifier_ref: DomainRef,
     ) -> RemoteExecutionBindingV1:
-        payload = {
+        payload: dict[str, Any] = {
             "authorization_ref": authorization_ref,
             "contract_version": REMOTE_EXECUTION_BINDING_CONTRACT_VERSION,
             "job_start_verifier_ref": job_start_verifier_ref.model_dump(mode="json"),
@@ -1591,7 +1591,7 @@ class CanonicalExecutionChain(BaseModel):
         parser_receipt_ref: DomainRef | None = None,
         qualification_result_ref: DomainRef | None = None,
     ) -> CanonicalExecutionChain:
-        payload = {
+        payload: dict[str, Any] = {
             "research_decision_package_ref": research_decision_package_ref.model_dump(mode="json"),
             "task_graph_ref": task_graph_ref.model_dump(mode="json"),
             "task_ref": task_ref.model_dump(mode="json"),
@@ -2395,7 +2395,7 @@ class ParserReceipt(BaseModel):
         status: GateStatus,
         limitations: list[str] | tuple[str, ...],
     ) -> ParserReceipt:
-        payload = {
+        payload: dict[str, Any] = {
             "engine": engine,
             "task_ref": task_ref.model_dump(mode="json"),
             "canonical_execution_context": (
@@ -2467,7 +2467,7 @@ class ParserReceipt(BaseModel):
         if source_artifacts is not None:
             if not isinstance(source_artifacts, (list, tuple)):
                 raise ValueError("parser source artifacts must be receipt sequences")
-            source_facts = []
+            source_facts: list[dict[str, Any]] = []
             for artifact in source_artifacts:
                 if (
                     not isinstance(artifact, ArtifactReceipt)
@@ -2574,7 +2574,7 @@ class QualificationResult(BaseModel):
             > ELIGIBILITY_RANK[parser_receipt.claim_eligibility_ceiling]
         ):
             raise ValueError("qualification claim ceiling exceeds parser receipt ceiling")
-        payload = {
+        payload: dict[str, Any] = {
             "engine": parser_receipt.engine,
             "task_ref": parser_receipt.task_ref.model_dump(mode="json"),
             "canonical_execution_context": (

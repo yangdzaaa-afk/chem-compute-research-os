@@ -8,7 +8,7 @@ import tempfile
 from collections.abc import Callable
 from hashlib import sha256
 from pathlib import Path
-from typing import Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 from chem_compute_core.contracts import EngineFamily
 from PIL import Image, ImageDraw
@@ -893,9 +893,12 @@ def _core_semantic(record: StructureSemanticRecord) -> StructureSemantic:
     )
 
 
-def _checked_render_receipt(value: object):
+def _checked_render_receipt(value: Any) -> RenderBackendReceipt:
     try:
-        return value.__class__.model_validate(value.model_dump(mode="python"))
+        checked: RenderBackendReceipt = value.__class__.model_validate(
+            value.model_dump(mode="python")
+        )
+        return checked
     except (AttributeError, TypeError, ValueError) as exc:
         raise VaspDualRenderBackendError("renderer returned an invalid typed receipt") from exc
 

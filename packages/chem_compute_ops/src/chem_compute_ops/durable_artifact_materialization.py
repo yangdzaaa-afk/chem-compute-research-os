@@ -13,8 +13,10 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any, Self
 from uuid import uuid4
 
+from chem_compute_core.contracts import ArtifactReceipt
 from chem_compute_core.durable_state import (
     DurableStateKey,
     DurableStateRecord,
@@ -53,7 +55,7 @@ def _request(value: ArtifactMaterializationRequest) -> ArtifactMaterializationRe
     )
 
 
-def _binding(request):
+def _binding(request: ArtifactMaterializationRequest) -> dict[str, Any]:
     return {
         "checkpoint": request.checkpoint.model_dump(mode="json"),
         "collection_request": request.collection_request.model_dump(
@@ -63,10 +65,15 @@ def _binding(request):
     }
 
 
-def _original(request):
+def _original(request: ArtifactMaterializationRequest) -> ArtifactReceipt:
     source = request.checkpoint.source
     names = source.collection_request.collection_package.expected_required_files
     return source.collection_result.artifact_bundle.artifacts[names.index(source.filename)]
+
+
+def _returns_value(callback: Callable[[], object]) -> object:
+    """Call a None-declared guard while still checking its actual return value."""
+    return callback()
 
 
 class _MaterializationState(BaseModel):
@@ -82,7 +89,7 @@ class _MaterializationState(BaseModel):
     receipt: ArtifactMaterializationReceipt | None = None
 
     @model_validator(mode="after")
-    def validate_binding(self):
+    def validate_binding(self) -> Self:
         request, preparation, receipt = self.request, self.preparation, self.receipt
         source = request.checkpoint.source
         if (
@@ -99,6 +106,7 @@ class _MaterializationState(BaseModel):
             != digest(request.checkpoint.model_dump(mode="json"))
             or preparation.collection_result_sha256 != self.collection_sha256
             or preparation.original_artifact != _original(request)
+            or request.checkpoint.raw_write_receipt is None
             or preparation.archived_artifact
             != request.checkpoint.raw_write_receipt.artifact_receipt
         ):
@@ -140,7 +148,9 @@ class DurableArtifactMaterializationOutcome:
 class DurableArtifactMaterializationError(RuntimeError):
     """Trusted latest state is separate from any unverified exception text."""
 
-    def __init__(self, *, latest_record, original_error):
+    def __init__(
+        self, *, latest_record: DurableStateRecord | None, original_error: Exception
+    ) -> None:
         super().__init__(
             "durable artifact materialization refused or stopped; inspect latest state"
         )
@@ -197,7 +207,12 @@ class DurableArtifactMaterializer:
             raise ValueError("durable materialization destination identity mismatch")
         return record
 
-    def _commit(self, materialization_id, state, previous):
+    def _commit(
+        self,
+        materialization_id: str,
+        state: _MaterializationState,
+        previous: DurableStateRecord | None,
+    ) -> DurableStateRecord:
         revision = previous.revision if previous is not None else 0
         state = _MaterializationState.model_validate_json(state.model_dump_json(), strict=True)
         payload = state.model_dump(mode="json")
@@ -226,7 +241,7 @@ class DurableArtifactMaterializer:
         ):
             raise ValueError("durable materialization ownership or revision was not acquired")
         latest = self.read(materialization_id)
-        if latest != receipt.record:
+        if latest is None or latest != receipt.record:
             raise ValueError("durable materialization checkpoint readback mismatch")
         return latest
 
@@ -315,10 +330,10 @@ class DurableArtifactMaterializer:
             if record_bytes > max_record_bytes:
                 raise ValueError("publication confirmation exceeds caller record budget")
 
-            def verify(expected, *, current_authority):
+            def verify(expected: DurableStateRecord, *, current_authority: bool) -> None:
                 if self.read(materialization_id) != expected:
                     raise ValueError("publication confirmation latest record changed")
-                if current_authority and guard() is not None:
+                if current_authority and _returns_value(guard) is not None:
                     raise ValueError("publication confirmation guard must return None")
                 read_materialization_reconciliation(
                     observed,
@@ -357,8 +372,9 @@ class DurableArtifactMaterializer:
         expected_collection_sha256: str,
         guard: Callable[[], None],
     ) -> DurableArtifactMaterializationOutcome:
-        materialization_id = owner_id = None
-        latest = None
+        materialization_id: str | None = None
+        owner_id: str | None = None
+        latest: DurableStateRecord | None = None
         commit_uncertain = False
         try:
             request = _request(request)
@@ -406,7 +422,7 @@ class DurableArtifactMaterializer:
                 or digest(collection.model_dump(mode="json")) != expected_collection_sha256
             ):
                 raise ValueError("durable materialization original collection pin mismatch")
-            if guard() is not None:
+            if _returns_value(guard) is not None:
                 raise ValueError("durable materialization guard must return None")
             try:
                 latest = self._commit(materialization_id, state, latest)
@@ -414,32 +430,34 @@ class DurableArtifactMaterializer:
                 commit_uncertain = True
                 raise
             owner_id = state.owner_id
+            owned_id = materialization_id
 
-            def assert_owned_latest():
+            def assert_owned_latest() -> None:
                 nonlocal commit_uncertain
-                current = self.read(materialization_id)
+                current = self.read(owned_id)
                 if (
-                    current != latest
+                    current is None
+                    or current != latest
                     or current.payload["owner_id"] != owner_id
                     or not current.payload["active"]
                 ):
                     commit_uncertain = True
                     raise ValueError("durable materialization progress lost its owner")
 
-            def revalidate():
+            def revalidate() -> None:
                 assert_owned_latest()
-                if guard() is not None:
+                if _returns_value(guard) is not None:
                     raise ValueError("durable materialization guard must return None")
                 assert_owned_latest()
 
-            def prepared(value):
+            def prepared(value: ArtifactMaterializationPreparation) -> None:
                 nonlocal latest, state, commit_uncertain
                 revalidate()
                 candidate = state.model_copy(
                     update={"preparation": value, "publication_pending": True}
                 )
                 try:
-                    latest = self._commit(materialization_id, candidate, latest)
+                    latest = self._commit(owned_id, candidate, latest)
                 except Exception:
                     commit_uncertain = True
                     raise
@@ -479,6 +497,7 @@ class DurableArtifactMaterializer:
                 latest = self.read(materialization_id) if materialization_id is not None else None
                 if (
                     owner_id is not None
+                    and materialization_id is not None
                     and not commit_uncertain
                     and latest is not None
                     and latest == owned_latest

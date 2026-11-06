@@ -73,7 +73,7 @@ def normalize_ml_task_family(value: str) -> MlTaskFamily:
         return MlTaskFamily.REVIEW_REQUIRED
 
 
-def require_non_empty(value: str, field_name: str) -> None:
+def require_non_empty(value: str | None, field_name: str) -> None:
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"{field_name} must be a non-empty string")
 

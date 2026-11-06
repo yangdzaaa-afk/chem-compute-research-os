@@ -9,6 +9,7 @@ from __future__ import annotations
 import threading
 import uuid
 from datetime import UTC, datetime
+from typing import Any
 
 from chem_compute_core._queue_authorization import (
     AuthorizationTicketResolver,
@@ -84,7 +85,7 @@ class InMemoryRunnerDispatcher(RunnerDispatcherPort):
                 namespace=state_namespace,
                 target_environment=target_environment,
             )
-            if state_store is not None
+            if state_store is not None and state_namespace is not None
             else None
         )
 
@@ -338,11 +339,11 @@ class InMemoryRunnerDispatcher(RunnerDispatcherPort):
                 raise ValueError(f"Run {run_id} not found")
 
             _task_id, engine_family = dispatch_info
-            runner = self._runners.get(engine_family)
-            if runner is None:
+            registered = self._runners.get(engine_family)
+            if registered is None:
                 raise ValueError(f"Runner for engine '{engine_family}' no longer available")
 
-            return validate_runner_queue_status(runner.get_status(run_id), run_id=run_id)
+            return validate_runner_queue_status(registered.get_status(run_id), run_id=run_id)
 
     def cancel_run(
         self,
@@ -359,11 +360,11 @@ class InMemoryRunnerDispatcher(RunnerDispatcherPort):
                 raise ValueError(f"Run {run_id} not found")
 
             _task_id, engine_family = dispatch_info
-            runner = self._runners.get(engine_family)
-            if runner is None:
+            registered = self._runners.get(engine_family)
+            if registered is None:
                 raise ValueError(f"Runner for engine '{engine_family}' no longer available")
 
-            return validate_runner_queue_status(runner.cancel(run_id), run_id=run_id)
+            return validate_runner_queue_status(registered.cancel(run_id), run_id=run_id)
 
     def get_capabilities(
         self,
@@ -546,9 +547,9 @@ class MockEngineRunner(EngineRunnerPort):
         *,
         task_id: str,
         runner_profile_ref: str,
-        task_payload: dict[str, any],
-        authorization_ref: any,
-        resource_hints: dict[str, any],
+        task_payload: dict[str, Any],
+        authorization_ref: Any,
+        resource_hints: dict[str, Any],
     ) -> str:
         """Submit a task for mock execution."""
         with self._lock:

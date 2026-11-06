@@ -18,12 +18,15 @@ from chem_compute_vasp.input_compile import (
     VaspPotcarPolicyManifest,
 )
 from chem_compute_vasp.modeling.adapters import (
-    require_dependency,
     snapshot_from_ase,
     snapshot_to_ase,
     snapshot_to_vasp_structure_inputs,
 )
-from chem_compute_vasp.modeling.common import LocalModelCandidate, ModelingRequestBase
+from chem_compute_vasp.modeling.common import (
+    LocalModelCandidate,
+    ModelingRequestBase,
+    require_dependency,
+)
 from chem_compute_vasp.modeling.optimization import (
     CalculatorSpec,
     GeometryOptimizationRequest,
@@ -398,7 +401,7 @@ def build_vasp_reevaluation_rendering_request(
         parameter_decision_set_refs=list(context.parameter_decision_set_refs),
         canonical_structure=structure.canonical_structure,
         coordinate_set=structure.coordinate_set,
-        lattice_vectors_angstrom=[tuple(row) for row in structure.lattice_vectors_angstrom],
+        lattice_vectors_angstrom=list(structure.lattice_vectors_angstrom),
         coordinate_mode=structure.coordinate_mode,
         selective_dynamics_flags=list(structure.selective_dynamics_flags),
         method_profile=method_profile,
@@ -433,7 +436,7 @@ def build_vasp_reevaluation_handoff(
         research_decision_package_ref=research_decision_package_ref,
         method_decision_ref=method_decision_ref,
         modeling_decision_ref=modeling_decision_ref,
-        parameter_decision_set_refs=parameter_decision_set_refs,
+        parameter_decision_set_refs=tuple(parameter_decision_set_refs),
         task_graph_ref=task_graph_ref,
     )
     blockers: list[str] = []

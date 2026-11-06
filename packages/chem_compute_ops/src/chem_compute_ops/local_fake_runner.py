@@ -409,9 +409,7 @@ def _authorization_gate_result(
             if not blockers
             else "Local fake runner authorization failed."
         ),
-        evidence_refs=[
-            authorization.authorization_ticket_ref or authorization.authorization_id
-        ],
+        evidence_refs=[authorization.authorization_ticket_ref or authorization.authorization_id],
         blockers=blockers,
     )
 

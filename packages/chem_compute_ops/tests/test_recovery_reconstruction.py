@@ -21,9 +21,7 @@ from chem_compute_ops import (
 )
 
 
-def test_reconstruction_blocks_silent_completion_without_classification_or_evidence() -> (
-    None
-):
+def test_reconstruction_blocks_silent_completion_without_classification_or_evidence() -> None:
     prior: list[LifecycleEventEnvelopeModel] = []
     events = [
         _event(
@@ -237,10 +235,7 @@ def test_reconstruction_blocks_reused_retry_and_authorization_refs() -> None:
     assert set(branch.blockers) >= {
         "duplicate_retry_attempt_ref:retry.node.reused.same",
         "duplicate_recovery_proposal_ref:recovery.proposal.retry.node.reused.same",
-        (
-            "duplicate_retry_authorization_ref:"
-            "authorization.receipt.retry.node.reused.same"
-        ),
+        ("duplicate_retry_authorization_ref:authorization.receipt.retry.node.reused.same"),
     }
 
 
@@ -263,12 +258,8 @@ def test_reconstruction_rejects_incomplete_program_repair_evidence() -> None:
     }
 
 
-def test_reconstruction_admits_verified_repair_without_replacing_failure_history() -> (
-    None
-):
-    events = _program_repair_events(
-        contract_evidence_refs=["evidence.repair.contract-regression"]
-    )
+def test_reconstruction_admits_verified_repair_without_replacing_failure_history() -> None:
+    events = _program_repair_events(contract_evidence_refs=["evidence.repair.contract-regression"])
 
     reconstruction = reconstruct_durable_recovery_state(
         _request(events, retry_limits={"node.repair": 1})
@@ -300,12 +291,8 @@ def test_reconstruction_admits_verified_repair_without_replacing_failure_history
     assert evidence.repair_attempt_ref == "repair.attempt.node.repair.001"
     assert evidence.patch_artifact_receipt_ref == "artifact.repair.patch.001"
     assert evidence.reproduce_evidence_refs == ("evidence.repair.reproduce",)
-    assert evidence.focused_validation_evidence_refs == (
-        "evidence.repair.focused-fix",
-    )
-    assert evidence.contract_validation_evidence_refs == (
-        "evidence.repair.contract-regression",
-    )
+    assert evidence.focused_validation_evidence_refs == ("evidence.repair.focused-fix",)
+    assert evidence.contract_validation_evidence_refs == ("evidence.repair.contract-regression",)
     assert evidence.capability_restore_decision_ref == "restore.decision.node.repair.001"
     assert evidence.reentry_decision_ref == "reentry.decision.node.repair.001"
     assert branch.completion_evidence_refs == ("evidence.node.repair.completed",)
@@ -316,9 +303,7 @@ def test_reconstruction_admits_verified_repair_without_replacing_failure_history
     ]
 
 
-def test_reconstruction_binds_reentry_decision_to_resume_and_completion_events() -> (
-    None
-):
+def test_reconstruction_binds_reentry_decision_to_resume_and_completion_events() -> None:
     events = _program_repair_events(
         contract_evidence_refs=["evidence.repair.contract-regression"],
         retry_reentry_decision_ref=None,
@@ -413,9 +398,7 @@ def _program_repair_events(
     *,
     contract_evidence_refs: list[str],
     retry_reentry_decision_ref: str | None = "reentry.decision.node.repair.001",
-    completion_reentry_decision_ref: str | None = (
-        "reentry.decision.node.repair.001"
-    ),
+    completion_reentry_decision_ref: str | None = ("reentry.decision.node.repair.001"),
 ) -> list[LifecycleEventEnvelopeModel]:
     prior: list[LifecycleEventEnvelopeModel] = []
     return [
@@ -458,9 +441,7 @@ def _program_repair_events(
                 "patch_artifact_receipt_ref": "artifact.repair.patch.001",
                 "rollback_plan_ref": "rollback.repair.node.001",
                 "reproduce_evidence_refs": ["evidence.repair.reproduce"],
-                "focused_validation_evidence_refs": [
-                    "evidence.repair.focused-fix"
-                ],
+                "focused_validation_evidence_refs": ["evidence.repair.focused-fix"],
                 "contract_validation_evidence_refs": contract_evidence_refs,
                 "validation_commands": [
                     "python",
@@ -469,9 +450,7 @@ def _program_repair_events(
                     "-q",
                 ],
                 "validation_result_ref": "validation.result.repair.001",
-                "capability_restore_decision_ref": (
-                    "restore.decision.node.repair.001"
-                ),
+                "capability_restore_decision_ref": ("restore.decision.node.repair.001"),
                 "reentry_decision_ref": "reentry.decision.node.repair.001",
                 "validation_passed": True,
                 "allowed_to_resume": True,

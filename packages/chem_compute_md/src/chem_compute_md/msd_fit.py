@@ -6,7 +6,7 @@ import importlib.metadata
 import math
 import re
 from itertools import pairwise
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -27,13 +27,13 @@ class MsdFitParameters(BaseModel):
     fit_end: float = Field(gt=0, allow_inf_nan=False)
 
     @model_validator(mode="after")
-    def increasing_window(self):
+    def increasing_window(self) -> MsdFitParameters:
         if self.fit_end <= self.fit_start:
             raise ValueError("msd_fit_window_must_increase")
         return self
 
 
-def _base(parameters: MsdFitParameters) -> dict:
+def _base(parameters: MsdFitParameters) -> dict[str, Any]:
     return {
         "profile_id": PROFILE_ID,
         "parameters": {
@@ -56,7 +56,7 @@ def _base(parameters: MsdFitParameters) -> dict:
     }
 
 
-def fit_msd(time: list, msd: list, parameters: MsdFitParameters) -> dict:
+def fit_msd(time: list[Any], msd: list[Any], parameters: MsdFitParameters) -> dict[str, Any]:
     """Fit all selected raw points; downsample only diagnostic display arrays."""
     parameters = MsdFitParameters.model_validate(parameters.model_dump())
     result = _base(parameters)
@@ -155,7 +155,7 @@ def xvg_msd_fit(
     sample_count: int,
     legends: dict[int, str],
     limit_exceeded: bool = False,
-) -> dict:
+) -> dict[str, Any]:
     """One static atom group only; preserve invalid native D as a diagnostic."""
     native = {"status": "not_used", "reason": "independent_explicit_fit"}
     label = legends.get(0, "")

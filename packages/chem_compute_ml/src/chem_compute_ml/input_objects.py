@@ -82,6 +82,11 @@ class MlInputObjectPreviewRequest(BaseModel):
         _validate_frozen_input_specs(self)
         if self.decision_context is None:
             return self
+        # _validate_mode_bindings already required these refs in controlled mode.
+        if self.research_decision_package_ref is None or self.method_decision_ref is None:
+            raise MlQualificationBoundaryError(
+                "controlled ML preparation requires decision package and method refs"
+            )
         self.decision_context.validate_engine_bindings(
             research_decision_package_ref=self.research_decision_package_ref,
             task_graph_ref=self.task_graph_ref,
@@ -197,6 +202,10 @@ def prepare_ml_input_object_preview(
     preview_id = f"{request.request_id}.preview"
     decision_bound_input_manifest = None
     if request.execution_mode is ExecutionMode.CONTROLLED:
+        if request.decision_context is None:
+            raise MlQualificationBoundaryError(
+                "controlled ML preparation requires decision_context"
+            )
         compiled_payload = _compiled_input_bytes(request)
         decision_bound_input_manifest = issue_decision_bound_input_manifest(
             engine_family=EngineFamily.ML,
@@ -248,6 +257,10 @@ def prepare_ml_input_object_preview(
 def _compiled_input_bytes(request: MlInputObjectPreviewRequest) -> bytes:
     if request.execution_mode is not ExecutionMode.CONTROLLED or request.decision_context is None:
         raise MlQualificationBoundaryError("compiled decision-bound inputs require controlled mode")
+    if request.canonical_object_ref is None or request.coordinate_set_ref is None:
+        raise MlQualificationBoundaryError(
+            "controlled ML preparation requires canonical and coordinate refs"
+        )
     return json.dumps(
         {
             "research_question_ref": request.research_question_ref,
@@ -274,6 +287,8 @@ def decision_bound_manifest_for_preview(
 ) -> DecisionBoundInputManifest:
     preview = MlInputObjectPreview.model_validate(preview.model_dump(mode="python"))
     content = compiled_ml_input_bytes(preview)
+    if preview.decision_bound_input_manifest is None:
+        raise MlQualificationBoundaryError("ML preview has no decision-bound input manifest")
     return issue_decision_bound_input_manifest(
         engine_family=EngineFamily.ML,
         candidate_ref=preview.preview_id,

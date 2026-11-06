@@ -7,7 +7,7 @@ from decimal import ROUND_HALF_EVEN, Decimal
 from enum import StrEnum
 from hashlib import sha256
 from math import isfinite
-from typing import Literal
+from typing import Any, Literal, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -27,6 +27,7 @@ from chem_compute_core.evidence_resolution import (
 STRUCTURE_REVIEW_CONTRACT_VERSION = "chem_compute_core.structure_review.v1"
 _SHA256_PATTERN = re.compile(r"[0-9a-f]{64}")
 _QUANTIZATION = Decimal("10000000000")
+_ModelT = TypeVar("_ModelT", bound=BaseModel)
 
 
 class _StrictModel(BaseModel):
@@ -69,7 +70,7 @@ def _validate_digest(value: str, label: str) -> str:
 def _validate_vector(vector: tuple[float, ...], label: str) -> tuple[float, float, float]:
     if len(vector) != 3 or not all(isfinite(value) for value in vector):
         raise ValueError(f"{label} must contain three finite values")
-    return vector  # type: ignore[return-value]
+    return (vector[0], vector[1], vector[2])
 
 
 def _quantized(value: float, *, wrap: bool) -> int:
@@ -366,7 +367,7 @@ class ResolvedStructureReviewRequirements(_StrictModel):
             StructureReviewAuthoritySnapshot,
         )
         snapshot = checked.content
-        values = {
+        values: dict[str, Any] = {
             "task_family": snapshot.task_family,
             "task_intent": snapshot.task_intent,
             "parent_structure_ref": snapshot.parent_structure_ref,
@@ -445,7 +446,7 @@ class StructureReviewAuthorityResolutionReceipt(_StrictModel):
             StructureReviewAuthoritySnapshot,
         )
         requirements = ResolvedStructureReviewRequirements.from_snapshot_evidence(evidence)
-        values = {
+        values: dict[str, Any] = {
             "request": checked_request,
             "request_sha256": canonical_model_sha256(checked_request),
             "authority_snapshot_evidence": evidence,
@@ -816,7 +817,7 @@ class RenderBackendReceipt(_StrictModel):
     )
 
     @classmethod
-    def issue(cls, **values: object) -> RenderBackendReceipt:
+    def issue(cls, **values: Any) -> RenderBackendReceipt:
         values.setdefault("warnings", ())
         values.setdefault("limitations", ())
         package_hash = _sha256_json(_normalized_payload(values))
@@ -888,7 +889,7 @@ class StructureReviewFinding(_StrictModel):
     reviewer_role: str | None = None
 
     @classmethod
-    def issue(cls, **values: object) -> StructureReviewFinding:
+    def issue(cls, **values: Any) -> StructureReviewFinding:
         # The finding ID is derived; serialized caller input cannot choose it.
         values.pop("finding_id", None)
         values.setdefault("status_at_issue", "open")
@@ -929,7 +930,7 @@ class ReviewerAttestation(_StrictModel):
     limitations: tuple[str, ...] = ()
 
     @classmethod
-    def issue(cls, **values: object) -> ReviewerAttestation:
+    def issue(cls, **values: Any) -> ReviewerAttestation:
         values.setdefault("valid_until", None)
         values.setdefault("limitations", ())
         digest = _sha256_json(_normalized_payload(values))
@@ -1225,7 +1226,7 @@ def reduce_structure_review(request: StructureReviewReductionRequest) -> Structu
     )
     if valid_until < _utc(checked.issued_at):
         raise ValueError("structure review validity window is invalid")
-    values = {
+    values: dict[str, Any] = {
         "resolved_request": checked.resolved_request,
         "render_backend_evidence": backends,
         "findings": findings,
@@ -1500,7 +1501,7 @@ def _reviewer_authority_values(
     attestation_evidence: ResolvedEvidenceEnvelope[ReviewerAttestation],
     authority_snapshot_evidence: ResolvedEvidenceEnvelope[ReviewerAuthoritySnapshot],
     issued_at: datetime,
-) -> dict[str, object]:
+) -> dict[str, Any]:
     attestation_env = _checked_envelope(
         attestation_evidence, "reviewer_attestation", ReviewerAttestation
     )
@@ -1533,7 +1534,7 @@ def _reviewer_authority_values(
     )
     if snapshot.revoked:
         decision = "revoked"
-        blockers = ("reviewer_authority_revoked",)
+        blockers: tuple[str, ...] = ("reviewer_authority_revoked",)
     elif not snapshot.trusted or not matches:
         decision = "untrusted"
         blockers = ("reviewer_authority_untrusted",)
@@ -1567,7 +1568,7 @@ def _reviewer_authority_values(
     }
 
 
-def _envelope_expiry(envelope: ResolvedEvidenceEnvelope) -> datetime:
+def _envelope_expiry(envelope: ResolvedEvidenceEnvelope[Any]) -> datetime:
     return min(_utc(envelope.fresh_until), _utc(envelope.storage_read_receipt.fresh_until))
 
 
@@ -1591,13 +1592,13 @@ def _earliest_evidence_expiry(
         expiries.append(_envelope_expiry(envelope))
     for binding in path_evidence_bindings:
         expiries.append(_utc(binding.fresh_until))
-    for envelope in review_evidence:
-        expiries.append(_envelope_expiry(envelope))
-        if envelope.content.attestation.valid_until is not None:
-            expiries.append(_utc(envelope.content.attestation.valid_until))
-    for envelope in authority_evidence:
-        expiries.append(_envelope_expiry(envelope))
-        resolution = envelope.content
+    for review_envelope in review_evidence:
+        expiries.append(_envelope_expiry(review_envelope))
+        if review_envelope.content.attestation.valid_until is not None:
+            expiries.append(_utc(review_envelope.content.attestation.valid_until))
+    for authority_envelope in authority_evidence:
+        expiries.append(_envelope_expiry(authority_envelope))
+        resolution = authority_envelope.content
         expiries.extend(
             [
                 _envelope_expiry(resolution.attestation_evidence),
@@ -1652,10 +1653,10 @@ def _exact_set_blockers(
 
 
 def _checked_envelope(
-    envelope: ResolvedEvidenceEnvelope,
+    envelope: ResolvedEvidenceEnvelope[Any],
     object_type: str,
-    content_type: type[BaseModel],
-) -> ResolvedEvidenceEnvelope:
+    content_type: type[_ModelT],
+) -> ResolvedEvidenceEnvelope[_ModelT]:
     checked = ResolvedEvidenceEnvelope[content_type].model_validate(  # type: ignore[valid-type]
         envelope.model_dump(mode="python")
     )
@@ -1696,7 +1697,7 @@ def _receipt_sha256(receipt: StructureReviewReceipt) -> str:
     return _sha256_json(receipt.model_dump(mode="python", exclude={"receipt_id", "content_sha256"}))
 
 
-def _receipt_payload(values: dict[str, object]) -> dict[str, object]:
+def _receipt_payload(values: dict[str, object]) -> object:
     return _normalized_payload(
         {
             "contract_version": STRUCTURE_REVIEW_CONTRACT_VERSION,

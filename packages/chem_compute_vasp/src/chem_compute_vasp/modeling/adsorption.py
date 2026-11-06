@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from itertools import combinations, islice
+from typing import Any
 
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -65,7 +66,7 @@ def enumerate_adsorption_sites(request: AdsorbateModelingRequest) -> AdsorptionE
     request.validate_decisions()
     from pymatgen.analysis.adsorption import AdsorbateSiteFinder
 
-    finder = AdsorbateSiteFinder(snapshot_to_pymatgen(request.slab))
+    finder: Any = AdsorbateSiteFinder(snapshot_to_pymatgen(request.slab))
     raw = finder.find_adsorption_sites(
         distance=request.distance_angstrom,
         symm_reduce=request.symm_reduce,
@@ -75,9 +76,11 @@ def enumerate_adsorption_sites(request: AdsorbateModelingRequest) -> AdsorptionE
     seen: set[tuple[str, tuple[float, float, float]]] = set()
     for kind in kinds:
         for index, coordinate in enumerate(raw.get(kind, [])):
-            fractional = tuple(
-                round(float(value), 8)
-                for value in finder.slab.lattice.get_fractional_coords(coordinate)
+            coords = finder.slab.lattice.get_fractional_coords(coordinate)
+            fractional = (
+                round(float(coords[0]), 8),
+                round(float(coords[1]), 8),
+                round(float(coords[2]), 8),
             )
             key = (kind, fractional)
             if key in seen:
@@ -105,7 +108,7 @@ def place_adsorbate_candidate(
     from pymatgen.analysis.adsorption import AdsorbateSiteFinder
 
     slab = snapshot_to_pymatgen(request.slab)
-    from pymatgen.core import Molecule
+    from pymatgen.core.structure import Molecule
 
     adsorbate_structure = snapshot_to_pymatgen(request.adsorbate)
     adsorbate = Molecule(
@@ -151,7 +154,7 @@ def enumerate_adsorbate_candidates(
     """Enumerate bounded site combinations after applying a surface supercell."""
     request.validate_decisions()
     from pymatgen.analysis.adsorption import AdsorbateSiteFinder
-    from pymatgen.core import Molecule
+    from pymatgen.core.structure import Molecule
 
     slab = snapshot_to_pymatgen(request.slab)
     slab.make_supercell(list(request.surface_supercell))
@@ -233,7 +236,7 @@ def enumerate_adsorbate_candidates(
 
 
 def _validate_adsorbate_collisions(
-    placed: object,
+    placed: Any,
     *,
     base_atom_count: int,
     minimum_distance: float,
@@ -246,7 +249,7 @@ def _validate_adsorbate_collisions(
         )
 
 
-def _surface_area_angstrom2(structure: object) -> float:
+def _surface_area_angstrom2(structure: Any) -> float:
     lattice = structure.lattice.matrix
     area = float(np.linalg.norm(np.cross(lattice[0], lattice[1])))
     if area <= 0:

@@ -61,17 +61,12 @@ class EvidencePackageDocument(BaseModel):
         cls,
         value: EvidencePackageAssemblyModel,
     ) -> EvidencePackageAssemblyModel:
-        return EvidencePackageAssemblyModel.model_validate(
-            value.model_dump(mode="python")
-        )
+        return EvidencePackageAssemblyModel.model_validate(value.model_dump(mode="python"))
 
     @field_validator("log_refs", "citation_refs")
     @classmethod
     def detach_refs(cls, values: tuple[DomainRef, ...]) -> tuple[DomainRef, ...]:
-        return tuple(
-            DomainRef.model_validate(value.model_dump(mode="python"))
-            for value in values
-        )
+        return tuple(DomainRef.model_validate(value.model_dump(mode="python")) for value in values)
 
     @field_validator("provenance_graph_ref")
     @classmethod
@@ -79,9 +74,7 @@ class EvidencePackageDocument(BaseModel):
         cls,
         value: ProvenanceGraphStorageRef,
     ) -> ProvenanceGraphStorageRef:
-        return ProvenanceGraphStorageRef.model_validate(
-            value.model_dump(mode="python")
-        )
+        return ProvenanceGraphStorageRef.model_validate(value.model_dump(mode="python"))
 
     @model_validator(mode="after")
     def validate_bindings(self) -> EvidencePackageDocument:
@@ -97,17 +90,12 @@ class EvidencePackageDocument(BaseModel):
         package_artifacts = {_ref_key(ref) for ref in package.artifact_refs}
         output_artifacts = {_ref_key(ref) for ref in assembly.output_artifact_refs}
         if package_artifacts != output_artifacts:
-            raise ValueError(
-                "evidence package artifact refs and output artifact refs must match"
-            )
+            raise ValueError("evidence package artifact refs and output artifact refs must match")
         if any(ref.ref_type != "artifact" for ref in package.artifact_refs):
             raise ValueError("evidence package output artifact refs must reference artifacts")
         if any(ref.ref_type != "artifact" for ref in self.log_refs):
             raise ValueError("evidence package log refs must reference artifacts")
-        if any(
-            ref.ref_type not in {"gate_result", "validation_gate"}
-            for ref in package.gate_refs
-        ):
+        if any(ref.ref_type not in {"gate_result", "validation_gate"} for ref in package.gate_refs):
             raise ValueError("evidence package gate refs must reference validation gates")
         for ref in assembly.authorization_receipt_refs:
             _validate_authorization_receipt_ref(ref)
@@ -161,10 +149,7 @@ class EvidencePackageProjection(BaseModel):
     @model_validator(mode="after")
     def validate_read_only_projection(self) -> EvidencePackageProjection:
         ceiling = EVIDENCE_LEVEL_CEILING[self.evidence_level]
-        if (
-            ELIGIBILITY_RANK[self.claim_eligibility_ceiling]
-            > ELIGIBILITY_RANK[ceiling]
-        ):
+        if ELIGIBILITY_RANK[self.claim_eligibility_ceiling] > ELIGIBILITY_RANK[ceiling]:
             raise ValueError(
                 f"{self.evidence_level} evidence cannot support "
                 f"{self.claim_eligibility_ceiling} claims"
@@ -255,15 +240,9 @@ class EvidencePackageWriteReceipt(BaseModel):
         if self.blockers != artifact_receipt.blockers:
             raise ValueError("evidence and artifact-store blockers must match")
         if artifact_receipt.content_sha256 != self.evidence_package_sha256:
-            raise ValueError(
-                "artifact-store content hash must match evidence package hash"
-            )
-        if artifact_receipt.object_key != evidence_package_object_key(
-            self.evidence_package_sha256
-        ):
-            raise ValueError(
-                "artifact-store object key must match evidence package hash"
-            )
+            raise ValueError("artifact-store content hash must match evidence package hash")
+        if artifact_receipt.object_key != evidence_package_object_key(self.evidence_package_sha256):
+            raise ValueError("artifact-store object key must match evidence package hash")
         if self.status == ObjectStoreWriteStatus.STORED:
             if self.storage_ref is None:
                 raise ValueError("stored evidence requires a storage ref")
@@ -277,21 +256,13 @@ class EvidencePackageWriteReceipt(BaseModel):
             if artifact_receipt.profile_id != storage_ref.profile_id:
                 raise ValueError("artifact-store profile must match evidence storage ref")
             if artifact_receipt.namespace_id != storage_ref.namespace_id:
-                raise ValueError(
-                    "artifact-store namespace must match evidence storage ref"
-                )
+                raise ValueError("artifact-store namespace must match evidence storage ref")
             if artifact_receipt.object_key != storage_ref.object_key:
-                raise ValueError(
-                    "artifact-store object key must match evidence storage ref"
-                )
+                raise ValueError("artifact-store object key must match evidence storage ref")
             if artifact_receipt.content_sha256 != storage_ref.content_sha256:
-                raise ValueError(
-                    "artifact-store content hash must match evidence storage ref"
-                )
+                raise ValueError("artifact-store content hash must match evidence storage ref")
             if artifact_receipt.manifest_sha256 != storage_ref.manifest_sha256:
-                raise ValueError(
-                    "artifact-store manifest hash must match evidence storage ref"
-                )
+                raise ValueError("artifact-store manifest hash must match evidence storage ref")
         elif self.storage_ref is not None:
             raise ValueError("denied evidence writes cannot expose a storage ref")
         return self
@@ -428,9 +399,7 @@ def project_evidence_package(
         log_refs=_sorted_refs(document.log_refs),
         validation_refs=tuple(ref.model_copy(deep=True) for ref, _ in gate_pairs),
         validation_statuses=tuple(status for _, status in gate_pairs),
-        authorization_receipt_refs=_sorted_refs(
-            assembly.authorization_receipt_refs
-        ),
+        authorization_receipt_refs=_sorted_refs(assembly.authorization_receipt_refs),
         citation_refs=_sorted_refs(document.citation_refs),
         provenance_graph_id=document.provenance_graph_ref.graph_id,
         provenance_graph_sha256=document.provenance_graph_ref.content_sha256,

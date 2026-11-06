@@ -21,10 +21,11 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from typing import Any, Literal
+from typing import Any, Literal, TypeGuard, cast
 
 from chem_compute_core.contracts import (
     ArtifactReceipt,
+    ArtifactRole,
     CanonicalExecutionChain,
     CanonicalExecutionContext,
     ClaimEligibility,
@@ -401,7 +402,7 @@ class ExternalEvaluationPackage(BaseModel):
                 "rebuild legacy generalization evidence with explicit direction and v2 profile"
             )
         current = build_generalization_gate(
-            list(self.evaluation_metrics), max_performance_drop=threshold.value
+            list(self.evaluation_metrics), max_performance_drop=cast(float, threshold.value)
         )
         if gate != current:
             raise ValueError("external generalization gate derived content drift")
@@ -417,7 +418,8 @@ class ExternalEvaluationPackage(BaseModel):
                 "rebuild legacy calibration evidence with explicit applicability and v2 profile"
             )
         expected_calibration = build_calibration_gate(
-            list(self.evaluation_metrics), max_calibration_error=calibration_limit.value
+            list(self.evaluation_metrics),
+            max_calibration_error=cast(float, calibration_limit.value),
         )
         if calibration != expected_calibration:
             raise ValueError("external calibration gate derived content drift")
@@ -429,12 +431,12 @@ class ExternalEvaluationPackage(BaseModel):
             if supplied is None:
                 continue
             evidence = ExternalCalibrationEvidence.model_validate(supplied)
-            dataset = datasets.get(evidence.dataset_id)
+            matched = datasets.get(evidence.dataset_id)
             if (
-                dataset is None
+                matched is None
                 or evidence.split_name != metric.split_name
-                or evidence.split_name != dataset.split_name
-                or evidence.sample_count != dataset.row_count
+                or evidence.split_name != matched.split_name
+                or evidence.sample_count != matched.row_count
             ):
                 raise ValueError(
                     "external calibration dataset, split or full sample count mismatch"
@@ -566,7 +568,8 @@ def parse_external_evaluation_package(
         level=evaluation.evidence_level,
         claim_eligibility=evaluation.claim_eligibility_ceiling,
         artifact_refs=artifact_refs,
-        artifact_roles=[item.role for item in source_artifacts],
+        # Pydantic coerces declared role strings to ArtifactRole on validation.
+        artifact_roles=cast(list[ArtifactRole], [item.role for item in source_artifacts]),
         gate_refs=[DomainRef(ref_id=gate.gate_id, ref_type="gate_result")],
         gate_statuses=[gate.status],
         provenance_event_refs=[DomainRef(ref_id=provenance.event_id, ref_type="provenance_event")],
@@ -755,7 +758,7 @@ def build_contamination_check_gate(
     )
 
 
-def _finite_scalar(value: object) -> bool:
+def _finite_scalar(value: object) -> TypeGuard[int | float]:
     if isinstance(value, bool) or not isinstance(value, int | float):
         return False
     try:
@@ -920,18 +923,28 @@ def build_calibration_gate(
         ):
             blockers.append(f"{prefix}_conflicting_legacy_calibration_summary")
             continue
+        error: float
+        limit: float
         if evidence.kind == "classification_ece":
+            # The evidence validator requires these fields for each kind.
+            if evidence.expected_calibration_error is None:
+                raise ValueError("classification calibration requires expected_calibration_error")
             error = evidence.expected_calibration_error
             limit = max_calibration_error
         else:
-            coverage = evidence.covered_count / evidence.sample_count
-            error = abs(coverage - evidence.nominal_coverage)
-            limit = evidence.max_absolute_coverage_error
+            nominal = evidence.nominal_coverage
+            covered_count = evidence.covered_count
+            max_coverage_error = evidence.max_absolute_coverage_error
+            if nominal is None or covered_count is None or max_coverage_error is None:
+                raise ValueError("regression calibration requires complete coverage evidence")
+            coverage = covered_count / evidence.sample_count
+            error = abs(coverage - nominal)
+            limit = max_coverage_error
             observations[f"empirical_coverage.{metric.metric_id}"] = Quantity(
                 kind=QuantityKind.DIMENSIONLESS, value=coverage, unit="1"
             )
             observations[f"nominal_coverage.{metric.metric_id}"] = Quantity(
-                kind=QuantityKind.DIMENSIONLESS, value=evidence.nominal_coverage, unit="1"
+                kind=QuantityKind.DIMENSIONLESS, value=nominal, unit="1"
             )
         for name, value in (
             ("calibration_error", error),

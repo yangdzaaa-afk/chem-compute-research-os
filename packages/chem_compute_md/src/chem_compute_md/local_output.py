@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import math
 import re
+from pathlib import Path
+from typing import Any
 
 from chem_compute_core.contracts import ArtifactBundle, ParsedResult
 from chem_compute_core.local_engine_files import verify_artifact_file
@@ -43,7 +45,7 @@ def parse_md_artifacts(
         path = verify_artifact_file(artifact)
         if path.suffix.lower() not in {".xvg", ".log"}:
             continue
-        summary = {
+        summary: dict[str, Any] = {
             "name": path.name,
             "row_count": 0,
             "column_count": None,
@@ -52,22 +54,22 @@ def parse_md_artifacts(
             "axis_labels": [],
             "mdrun_finished": False,
         }
-        metadata = {}
-        legends = {}
-        plot_series = []
-        raw_rows = []
-        sampling_state = {"exceeded": False, "scalars": 0}
+        metadata: dict[str, str] = {}
+        legends: dict[int, str] = {}
+        plot_series: list[list[list[float]]] = []
+        raw_rows: list[list[float]] = []
+        sampling_state: dict[str, Any] = {"exceeded": False, "scalars": 0}
 
         def consume(
-            text,
-            summary=summary,
-            path=path,
-            metadata=metadata,
-            legends=legends,
-            plot_series=plot_series,
-            raw_rows=raw_rows,
-            sampling_state=sampling_state,
-        ):
+            text: str,
+            summary: dict[str, Any] = summary,
+            path: Path = path,
+            metadata: dict[str, str] = metadata,
+            legends: dict[int, str] = legends,
+            plot_series: list[list[list[float]]] = plot_series,
+            raw_rows: list[list[float]] = raw_rows,
+            sampling_state: dict[str, Any] = sampling_state,
+        ) -> None:
             for line in text.splitlines():
                 line = line.strip()
                 if line.startswith("@"):

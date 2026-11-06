@@ -25,9 +25,7 @@ class StructureFlowAuditFinding:
 
 STRUCTURE_PREP_ANCHOR = "04_共性子程序/02_结构准备与结构转换子程序.md:14"
 REFERENCE_STATE_ANCHOR = "04_共性子程序/03_跨程序组合与参考态校准.md:13"
-REFERENCE_STATE_FIELDS_ANCHOR = (
-    "04_共性子程序/07_ReferenceState_单位_条件_一致性字段规范.md:3"
-)
+REFERENCE_STATE_FIELDS_ANCHOR = "04_共性子程序/07_ReferenceState_单位_条件_一致性字段规范.md:3"
 
 
 STRUCTURE_DATA_FLOW_AUDIT: tuple[StructureFlowAuditFinding, ...] = (

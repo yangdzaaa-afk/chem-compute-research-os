@@ -674,7 +674,12 @@ def _authorization_gate(
         blockers.append("missing_stop_conditions")
 
     ticket: AuthorizationTicketModel | None = None
-    if not blockers:
+    if (
+        not blockers
+        and authorization.authorization_ticket_ref is not None
+        and authorization.approval_decision_ref is not None
+        and authorization.side_effect_level is not None
+    ):
         try:
             ticket = AuthorizationTicketModel(
                 authorization_ticket_id=authorization.authorization_ticket_ref,

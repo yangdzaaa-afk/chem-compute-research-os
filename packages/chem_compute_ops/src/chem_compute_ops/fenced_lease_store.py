@@ -5,6 +5,8 @@ Real Redis transport and authorized acceptance remain TASK-0175.
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from chem_compute_core.fenced_lease import (
     FencedLeaseAcquireRequest,
     FencedLeaseDecision,
@@ -34,7 +36,7 @@ class InMemoryFencedLeaseStore:
         self._grants: dict[tuple[str, str], FencedLeaseGrant] = {}
         self._highest: dict[tuple[str, str], int] = {}
         self._history: dict[tuple[str, str], SnapshotHistoryWindow] = {}
-        self._warning_emits: dict[tuple[str, str, str], list] = {}
+        self._warning_emits: dict[tuple[str, str, str], list[datetime]] = {}
 
     def _scope(self, key: FencedLeaseKey) -> tuple[str, str]:
         return key.campaign_id, key.task_key
@@ -117,7 +119,7 @@ class InMemoryFencedLeaseStore:
         campaign_id: str,
         task_key: str,
         warning_code: str,
-        observed_at,
+        observed_at: datetime,
         source_observation_sha256: str,
         window_seconds: int = 300,
         max_emits_in_window: int = 1,

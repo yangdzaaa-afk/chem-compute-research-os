@@ -51,9 +51,7 @@ def validate_ml_final_input_approval(
     if gate.status != GateStatus.PASS or decision is None:
         return gate
 
-    checked_decision = FinalInputApprovalDecision.model_validate(
-        decision.model_dump(mode="python")
-    )
+    checked_decision = FinalInputApprovalDecision.model_validate(decision.model_dump(mode="python"))
     request = checked_decision.request
     blockers: list[str] = []
     if request.compiled_input_manifest is None:
@@ -104,9 +102,7 @@ def _binding_gate(
         ),
         evidence_refs=list(base_gate.evidence_refs) if base_gate else [],
         blockers=unique_blockers,
-        recommendations=[
-            f"Resolve blocker: {blocker}" for blocker in unique_blockers
-        ],
+        recommendations=[f"Resolve blocker: {blocker}" for blocker in unique_blockers],
     )
 
 

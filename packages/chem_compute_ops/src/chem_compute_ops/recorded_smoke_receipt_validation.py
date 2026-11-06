@@ -33,9 +33,7 @@ def validate_provenance_write_receipt(
 ) -> ProvenanceGraphWriteReceipt:
     receipt = _revalidate_provenance_write(receipt)
     if receipt.status != ObjectStoreWriteStatus.STORED or receipt.storage_ref is None:
-        raise RecordedSmokeReceiptValidationError(
-            "provenance write did not return a stored object"
-        )
+        raise RecordedSmokeReceiptValidationError("provenance write did not return a stored object")
     content = canonical_provenance_graph_bytes(graph)
     content_sha256 = sha256(content).hexdigest()
     storage_ref = receipt.storage_ref
@@ -44,8 +42,7 @@ def validate_provenance_write_receipt(
         "provenance write graph identity check failed",
     )
     _require(
-        receipt.graph_sha256 == content_sha256
-        and storage_ref.content_sha256 == content_sha256,
+        receipt.graph_sha256 == content_sha256 and storage_ref.content_sha256 == content_sha256,
         "provenance write content hash check failed",
     )
     _validate_write_artifact_receipt(
@@ -94,9 +91,7 @@ def validate_provenance_read_receipt(
         content=content,
         producer_ref=producer_ref,
         producing_run_id=producing_run_id,
-        authorization_receipt_ref=(
-            write_receipt.artifact_store_receipt.authorization_receipt_ref
-        ),
+        authorization_receipt_ref=(write_receipt.artifact_store_receipt.authorization_receipt_ref),
         label="provenance readback",
     )
     return receipt
@@ -114,9 +109,7 @@ def validate_evidence_write_receipt(
 ) -> EvidencePackageWriteReceipt:
     receipt = _revalidate_evidence_write(receipt)
     if receipt.status != ObjectStoreWriteStatus.STORED or receipt.storage_ref is None:
-        raise RecordedSmokeReceiptValidationError(
-            "evidence write did not return a stored object"
-        )
+        raise RecordedSmokeReceiptValidationError("evidence write did not return a stored object")
     content = canonical_evidence_package_bytes(document)
     content_sha256 = sha256(content).hexdigest()
     storage_ref = receipt.storage_ref
@@ -176,9 +169,7 @@ def validate_evidence_read_receipt(
         content=content,
         producer_ref=producer_ref,
         producing_run_id=producing_run_id,
-        authorization_receipt_ref=(
-            write_receipt.artifact_store_receipt.authorization_receipt_ref
-        ),
+        authorization_receipt_ref=(write_receipt.artifact_store_receipt.authorization_receipt_ref),
         label="evidence readback",
     )
     return receipt
@@ -257,8 +248,7 @@ def _validate_read_artifact_receipt(
         f"{label} artifact digest check failed",
     )
     _require(
-        receipt.producer_ref == producer_ref
-        and receipt.producing_run_id == producing_run_id,
+        receipt.producer_ref == producer_ref and receipt.producing_run_id == producing_run_id,
         f"{label} producer identity check failed",
     )
     _require(
@@ -284,9 +274,7 @@ def _revalidate_provenance_write(
     receipt: ProvenanceGraphWriteReceipt,
 ) -> ProvenanceGraphWriteReceipt:
     try:
-        return ProvenanceGraphWriteReceipt.model_validate(
-            receipt.model_dump(mode="python")
-        )
+        return ProvenanceGraphWriteReceipt.model_validate(receipt.model_dump(mode="python"))
     except ValueError as exc:
         raise RecordedSmokeReceiptValidationError(
             "provenance write receipt integrity check failed"
@@ -297,9 +285,7 @@ def _revalidate_provenance_read(
     receipt: ProvenanceGraphReadReceipt,
 ) -> ProvenanceGraphReadReceipt:
     try:
-        return ProvenanceGraphReadReceipt.model_validate(
-            receipt.model_dump(mode="python")
-        )
+        return ProvenanceGraphReadReceipt.model_validate(receipt.model_dump(mode="python"))
     except ValueError as exc:
         raise RecordedSmokeReceiptValidationError(
             "provenance readback receipt integrity check failed"
@@ -310,9 +296,7 @@ def _revalidate_evidence_write(
     receipt: EvidencePackageWriteReceipt,
 ) -> EvidencePackageWriteReceipt:
     try:
-        return EvidencePackageWriteReceipt.model_validate(
-            receipt.model_dump(mode="python")
-        )
+        return EvidencePackageWriteReceipt.model_validate(receipt.model_dump(mode="python"))
     except ValueError as exc:
         raise RecordedSmokeReceiptValidationError(
             "evidence write receipt integrity check failed"
@@ -323,9 +307,7 @@ def _revalidate_evidence_read(
     receipt: EvidencePackageReadReceipt,
 ) -> EvidencePackageReadReceipt:
     try:
-        return EvidencePackageReadReceipt.model_validate(
-            receipt.model_dump(mode="python")
-        )
+        return EvidencePackageReadReceipt.model_validate(receipt.model_dump(mode="python"))
     except ValueError as exc:
         raise RecordedSmokeReceiptValidationError(
             "evidence readback receipt integrity check failed"
@@ -339,7 +321,6 @@ def _require(condition: bool, message: str) -> None:
 
 def _validate_authorization_ref(ref: DomainRef, *, label: str) -> None:
     _require(
-        ref.ref_type == "authorization_receipt"
-        and ref.ref_id.startswith("authorization.receipt."),
+        ref.ref_type == "authorization_receipt" and ref.ref_id.startswith("authorization.receipt."),
         f"{label} authorization identity check failed",
     )

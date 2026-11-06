@@ -12,7 +12,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from chem_compute_core.contracts import GateResult
+from chem_compute_core.contracts import GateResult, GateStatus
 
 
 class _UncertaintyModel(BaseModel):
@@ -20,7 +20,7 @@ class _UncertaintyModel(BaseModel):
 
     @field_validator("*")
     @classmethod
-    def require_nonblank_refs(cls, value):
+    def require_nonblank_refs(cls, value: object) -> object:
         if isinstance(value, str) and not value.strip():
             raise ValueError("uncertainty references and units cannot be blank")
         return value
@@ -61,7 +61,7 @@ class LinearUncertaintyBinding(_UncertaintyModel):
     source_loadings: dict[str, float] = Field(default_factory=dict, max_length=512)
 
     @model_validator(mode="after")
-    def require_explicit_estimates(self):
+    def require_explicit_estimates(self) -> LinearUncertaintyBinding:
         if self.status == "estimated":
             if not self.source_loadings or not any(self.source_loadings.values()):
                 raise ValueError("estimated uncertainty requires a nonzero source loading")
@@ -76,7 +76,7 @@ class LinearUncertaintyBinding(_UncertaintyModel):
 
     @field_validator("source_loadings", mode="before")
     @classmethod
-    def require_numeric_loadings(cls, value):
+    def require_numeric_loadings(cls, value: object) -> object:
         if isinstance(value, dict) and any(
             isinstance(item, bool) or not isinstance(item, (int, float)) for item in value.values()
         ):
@@ -164,7 +164,7 @@ def evaluate_linear_uncertainty(
         variance=None if unknown else variance,
         gate=GateResult(
             gate_id="gate.linear_uncertainty.v1",
-            status="blocked" if unknown else "pass",
+            status=GateStatus.BLOCKED if unknown else GateStatus.PASS,
             message="First-order declared-source propagation; no calibrated interval or source authentication.",
             evidence_refs=sorted(evidence),
             blockers=["uncertainty_input_unknown"] if unknown else [],

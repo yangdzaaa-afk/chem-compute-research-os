@@ -66,9 +66,7 @@ class ArtifactBackedProvenanceStore:
                 operator=request.operator,
                 purpose=request.purpose,
                 idempotency_key=request.idempotency_key,
-                expected_existing_manifest_sha256=(
-                    request.expected_existing_manifest_sha256
-                ),
+                expected_existing_manifest_sha256=(request.expected_existing_manifest_sha256),
             )
         )
         if artifact_receipt.profile_id != self.profile_id:
@@ -117,16 +115,12 @@ class ArtifactBackedProvenanceStore:
     def read(self, request: ProvenanceGraphReadRequest) -> ProvenanceGraphReadReceipt:
         storage_ref = request.storage_ref
         if storage_ref.profile_id != self.profile_id:
-            raise ProvenanceStoreIntegrityError(
-                "provenance storage ref profile integrity failure"
-            )
+            raise ProvenanceStoreIntegrityError("provenance storage ref profile integrity failure")
         if storage_ref.namespace_id != self.namespace_policy.namespace_id:
             raise ProvenanceStoreIntegrityError(
                 "provenance storage ref namespace integrity failure"
             )
-        if storage_ref.object_key != provenance_graph_object_key(
-            storage_ref.content_sha256
-        ):
+        if storage_ref.object_key != provenance_graph_object_key(storage_ref.content_sha256):
             raise ProvenanceStoreIntegrityError(
                 "provenance storage ref object key integrity failure"
             )
@@ -141,9 +135,7 @@ class ArtifactBackedProvenanceStore:
                 )
             )
         except ArtifactStoreNotFoundError as exc:
-            raise ProvenanceStoreNotFoundError(
-                "persisted provenance graph was not found"
-            ) from exc
+            raise ProvenanceStoreNotFoundError("persisted provenance graph was not found") from exc
         except ArtifactStoreIntegrityError as exc:
             raise ProvenanceStoreIntegrityError(
                 "persisted provenance storage integrity failure"
@@ -169,13 +161,9 @@ class ArtifactBackedProvenanceStore:
                 "provenance artifact read content hash integrity failure"
             )
         if artifact_receipt.media_type != _PROVENANCE_MEDIA_TYPE:
-            raise ProvenanceStoreIntegrityError(
-                "persisted provenance media type integrity failure"
-            )
+            raise ProvenanceStoreIntegrityError("persisted provenance media type integrity failure")
         if str(artifact_receipt.role) != _PROVENANCE_ROLE:
-            raise ProvenanceStoreIntegrityError(
-                "persisted provenance role integrity failure"
-            )
+            raise ProvenanceStoreIntegrityError("persisted provenance role integrity failure")
 
         try:
             graph = ProvenanceGraph.model_validate_json(artifact_receipt.content)

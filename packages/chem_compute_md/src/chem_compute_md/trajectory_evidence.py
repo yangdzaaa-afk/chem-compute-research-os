@@ -16,15 +16,17 @@ compute boundaries.
 from __future__ import annotations
 
 import math
-from typing import Any
+from typing import Any, cast
 
 from chem_compute_core.contracts import (
     AnalysisResult,
     ArtifactReceipt,
+    ArtifactRole,
     ClaimEligibility,
     DomainRef,
     EvidenceLevel,
     EvidenceRecord,
+    GateResult,
     GateStatus,
     ParsedResult,
     Severity,
@@ -44,7 +46,7 @@ _SCIENTIFIC_CLAIM_CEILINGS = frozenset(
 
 
 def _finite_sampling_time(value: object) -> bool:
-    if type(value) not in {int, float}:
+    if type(value) not in {int, float} or not isinstance(value, (int, float)):
         return False
     try:
         return math.isfinite(value)
@@ -281,13 +283,14 @@ def build_trajectory_evidence_package(
         trajectory_id=trajectory_id,
         frame_count=frame_count,
         replicate_count=replicate_count,
-        time_window_ps=time_window_ps,
+        # Malformed parser windows are validated, not coerced, by the gate builder.
+        time_window_ps=cast("list[float]", time_window_ps),
         evidence_level=evidence_level,
         artifact_refs=artifact_refs,
     )
 
     # Collect all gate results
-    gate_results = [sampling_gate]
+    gate_results: list[SamplingQualificationGate | GateResult] = [sampling_gate]
     gate_refs = [DomainRef(ref_id=sampling_gate.gate_id, ref_type="gate_result")]
     gate_statuses = [sampling_gate.status]
     sampling_limitations = list(dict.fromkeys([*(limitations or []), _SAMPLING_NOT_EVALUATED]))
@@ -310,7 +313,7 @@ def build_trajectory_evidence_package(
         artifact_refs=[
             DomainRef(ref_id=a.artifact_id, ref_type="artifact") for a in trajectory_artifacts
         ],
-        artifact_roles=[a.role for a in trajectory_artifacts],
+        artifact_roles=cast("list[ArtifactRole]", [a.role for a in trajectory_artifacts]),
         gate_refs=gate_refs,
         gate_statuses=gate_statuses,
         provenance_event_refs=[],  # Will be populated by orchestrator

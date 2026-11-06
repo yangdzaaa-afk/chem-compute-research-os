@@ -6,10 +6,11 @@ import math
 import os
 import subprocess
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, datetime
 from importlib.metadata import version
 from pathlib import Path
+from typing import Any, SupportsFloat, SupportsIndex, SupportsInt, cast
 
 from PIL import Image
 
@@ -101,7 +102,7 @@ def render_ovito_raw_vasp(
     *,
     python_executable: Path,
     timeout_seconds: int = 180,
-):
+) -> Any:
     _require_ovito_profile(request)
     request_file = _prepare_request(request)
     command = (
@@ -193,11 +194,11 @@ def _worker(request_file: Path) -> None:
     from ovito.vis import TachyonRenderer, Viewport
 
     pipeline = import_file(str(raw_path), input_format="vasp")
-    data = pipeline.compute()
-    matrix = np.asarray(data.cell.matrix, dtype=float)
+    data: Any = pipeline.compute()
+    matrix = np.asarray(data.cell.matrix, dtype=np.float64)
     lattice = matrix[:, :3].T
     origin = matrix[:, 3]
-    positions = np.asarray(data.particles["Position"], dtype=float)
+    positions = np.asarray(data.particles["Position"], dtype=np.float64)
     fractional = np.linalg.solve(matrix[:, :3], (positions - origin).T).T
     particle_types = data.particles["Particle Type"]
     type_name_by_id = {int(item.id): str(item.name) for item in particle_types.types}
@@ -207,8 +208,8 @@ def _worker(request_file: Path) -> None:
         parser_version=version("ovito"),
         species=species,
         pbc=tuple(bool(value) for value in data.cell.pbc),
-        lattice=lattice,
-        fractional_coordinates=fractional,
+        lattice=lattice.tolist(),
+        fractional_coordinates=fractional.tolist(),
         selective_dynamics_fixed=None,
         raw_input_sha256=request.raw_input_sha256,
     )
@@ -235,12 +236,12 @@ def _worker(request_file: Path) -> None:
         runtime_manifest,
     )
 
-    def apply_fixed_style(_frame, mutable_data) -> None:
+    def apply_fixed_style(_frame: int, mutable_data: Any) -> None:
         for particle_type in mutable_data.particles_.particle_types_.types_:
             style = species_style(str(particle_type.name), request.profile)
-            color = style["color_rgba"]
-            particle_type.color = tuple(float(value) / 255.0 for value in color[:3])
-            particle_type.radius = float(style["radius_angstrom"])
+            color = _float_tuple(style["color_rgba"])
+            particle_type.color = tuple(value / 255.0 for value in color[:3])
+            particle_type.radius = _as_float(style["radius_angstrom"])
         mutable_data.cell_.vis.enabled = True
         mutable_data.cell_.vis.render_cell = True
         mutable_data.cell_.vis.rendering_color = tuple(
@@ -263,15 +264,15 @@ def _worker(request_file: Path) -> None:
             view_id = str(view["view_id"])
             _validate_ovito_depth_policy(view)
             fov, cell_line_width_world = _ovito_orthographic_metrics(
-                parallel_scale=float(view["parallel_scale"]),
+                parallel_scale=_as_float(view["parallel_scale"]),
                 line_width_pixels=request.profile.cell_line_width,
                 image_height_pixels=request.profile.image_height,
             )
             cell_visual.line_width = cell_line_width_world
             viewport = Viewport(type=Viewport.Type.Ortho)
-            viewport.camera_dir = tuple(float(value) for value in view["look_direction"])
-            viewport.camera_up = tuple(float(value) for value in view["up"])
-            viewport.camera_pos = tuple(float(value) for value in view["camera_position"])
+            viewport.camera_dir = _float_triple(view["look_direction"])
+            viewport.camera_up = _float_triple(view["up"])
+            viewport.camera_pos = _float_triple(view["camera_position"])
             viewport.fov = fov
             raw_panel = output / f".renderer-{view_id}.png"
             viewport.render_image(
@@ -286,7 +287,7 @@ def _worker(request_file: Path) -> None:
             _validate_ovito_output_coverage(
                 raw_panel,
                 view=view,
-                target=camera_manifest["target"],
+                target=cast("Sequence[object]", camera_manifest["target"]),
                 semantic=semantic,
                 profile=request.profile,
             )
@@ -358,7 +359,7 @@ def _validate_ovito_output_coverage(
     view: Mapping[str, object],
     target: Sequence[object],
     semantic: StructureSemanticRecord,
-    profile,
+    profile: RenderBackendProfile,
 ) -> None:
     if not panel_path.is_file():
         raise RenderIntegrityError("ovito_output_panel_missing")
@@ -367,10 +368,10 @@ def _validate_ovito_output_coverage(
     try:
         width = int(profile.image_width)
         height = int(profile.image_height)
-        target_vector = tuple(float(value) for value in target)
-        look = tuple(float(value) for value in view["look_direction"])
-        up = tuple(float(value) for value in view["up"])
-        parallel_scale = float(view["parallel_scale"])
+        target_vector = _float_tuple(target)
+        look = _float_tuple(view["look_direction"])
+        up = _float_tuple(view["up"])
+        parallel_scale = _as_float(view["parallel_scale"])
     except (KeyError, TypeError, ValueError) as exc:
         raise RenderIntegrityError("ovito_output_projection_invalid") from exc
     if (
@@ -389,14 +390,15 @@ def _validate_ovito_output_coverage(
     right_norm = math.sqrt(sum(value * value for value in right))
     if right_norm <= 1e-12:
         raise RenderIntegrityError("ovito_output_projection_basis_invalid")
-    right = tuple(value / right_norm for value in right)
+    right = (right[0] / right_norm, right[1] / right_norm, right[2] / right_norm)
 
     def cartesian(fractional: Sequence[float]) -> tuple[float, float, float]:
         lattice = semantic.lattice_angstrom
-        return tuple(
+        values = [
             sum(float(fractional[row]) * float(lattice[row][axis]) for row in range(3))
             for axis in range(3)
-        )
+        ]
+        return (values[0], values[1], values[2])
 
     def pixel(point: Sequence[float]) -> tuple[float, float]:
         offset = tuple(float(point[index]) - target_vector[index] for index in range(3))
@@ -410,11 +412,14 @@ def _validate_ovito_output_coverage(
     with Image.open(panel_path) as source:
         if source.size != (width, height) or source.mode != profile.color_mode:
             raise RenderIntegrityError("ovito_output_panel_shape_invalid")
-        pixels = list(source.convert("RGBA").get_flattened_data())
+        pixels = cast(
+            "list[tuple[int, int, int, int]]",
+            list(source.convert("RGBA").get_flattened_data()),
+        )
 
     background = tuple(int(value) for value in profile.background_rgba)
     frame_margin = max(2, math.ceil(float(profile.cell_line_width)))
-    edge_pixels = []
+    edge_pixels: list[tuple[int, int]] = []
     for index, observed in enumerate(pixels):
         if observed == background:
             continue
@@ -446,7 +451,7 @@ def _validate_ovito_output_coverage(
             or center_y + search_radius >= height - frame_margin
         ):
             raise RenderIntegrityError(f"ovito_safe_frame_violated:atom_{atom_index}")
-        expected_color = tuple(int(value) for value in species_style(symbol, profile)["color_rgba"])
+        expected_color = _rgba_tuple(species_style(symbol, profile)["color_rgba"])
         matches = 0
         left = max(0, math.floor(center_x - search_radius))
         right_edge = min(width, math.ceil(center_x + search_radius + 1))
@@ -510,6 +515,27 @@ def _camera_views(manifest: Mapping[str, object]) -> tuple[Mapping[str, object],
             raise RenderIntegrityError("camera_view_invalid")
         result.append(view)
     return tuple(result)
+
+
+def _as_float(value: object) -> float:
+    # Manifests are JSON; malformed values still raise TypeError/ValueError at runtime.
+    return float(cast("str | SupportsFloat | SupportsIndex", value))
+
+
+def _float_tuple(value: object) -> tuple[float, ...]:
+    return tuple(_as_float(item) for item in cast("Iterable[object]", value))
+
+
+def _float_triple(value: object) -> tuple[float, float, float]:
+    # Length is checked by the camera manifest validator before rendering.
+    return cast("tuple[float, float, float]", _float_tuple(value))
+
+
+def _rgba_tuple(value: object) -> tuple[int, int, int, int]:
+    return cast(
+        "tuple[int, int, int, int]",
+        tuple(int(cast("str | SupportsInt", item)) for item in cast("Iterable[object]", value)),
+    )
 
 
 def _utc_now() -> str:

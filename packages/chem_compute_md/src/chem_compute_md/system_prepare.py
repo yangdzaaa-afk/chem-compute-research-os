@@ -98,6 +98,8 @@ class MdSystemPreparationRequest(BaseModel):
             coordinate_asset_refs=self.coordinate_asset_refs,
         )
         if self.decision_context is not None:
+            if self.method_decision_ref is None:
+                raise ValueError("decision_context method decision does not match request")
             self.decision_context.validate_engine_bindings(
                 research_decision_package_ref=self.research_decision_package_ref,
                 task_graph_ref=self.task_graph_ref,

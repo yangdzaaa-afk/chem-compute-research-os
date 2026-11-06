@@ -1530,8 +1530,8 @@ def _validate_incar_tags(tags: Mapping[str, str | int | float | bool]) -> None:
 
 def _authoritative_vasp_input_values(
     values: Mapping[str, object],
-) -> tuple[dict[str, object], VaspKpointsSpec | None, float | None]:
-    incar: dict[str, object] = {}
+) -> tuple[dict[str, str | int | float | bool], VaspKpointsSpec | None, float | None]:
+    incar: dict[str, str | int | float | bool] = {}
     kpoints: VaspKpointsSpec | None = None
     slab_vacuum: float | None = None
     unsupported: list[str] = []
@@ -1732,9 +1732,12 @@ def _render_incar(tags: Mapping[str, str | int | float | bool]) -> str:
 def _render_kpoints(
     request: VaspInputRenderingRequest | VaspDailyInputRenderingRequest,
 ) -> str:
-    mode = "Gamma" if request.kpoints.mode == "gamma" else "Monkhorst-Pack"
-    mesh = " ".join(str(value) for value in request.kpoints.mesh)
-    shift = " ".join(_format_number(value) for value in request.kpoints.shift)
+    kpoints = request.kpoints
+    if kpoints is None:
+        raise ValueError("VASP KPOINTS are required for rendering")
+    mode = "Gamma" if kpoints.mode == "gamma" else "Monkhorst-Pack"
+    mesh = " ".join(str(value) for value in kpoints.mesh)
+    shift = " ".join(_format_number(value) for value in kpoints.shift)
     return "\n".join(
         [
             f"Chem Compute VASP KPOINTS: {request.render_id}",

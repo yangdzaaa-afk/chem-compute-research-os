@@ -57,25 +57,17 @@ def test_artifact_backed_provenance_store_round_trip_reconstructs_result_package
 
     secure_retry = adapter.write(
         request.model_copy(
-            update={
-                "expected_existing_manifest_sha256": (
-                    stored.storage_ref.manifest_sha256
-                )
-            }
+            update={"expected_existing_manifest_sha256": (stored.storage_ref.manifest_sha256)}
         )
     )
-    loaded = adapter.read(
-        ProvenanceGraphReadRequest(storage_ref=stored.storage_ref)
-    )
+    loaded = adapter.read(ProvenanceGraphReadRequest(storage_ref=stored.storage_ref))
 
     assert secure_retry.storage_ref == stored.storage_ref
     assert canonical_provenance_graph_bytes(loaded.graph) == (
         canonical_provenance_graph_bytes(request.graph)
     )
     assert loaded.result_lineage.result_package.result_package_id == "result.pkg.ops.001"
-    assert loaded.result_lineage.output_refs == (
-        _ref("artifact.output.ops.001", "artifact"),
-    )
+    assert loaded.result_lineage.output_refs == (_ref("artifact.output.ops.001", "artifact"),)
     assert loaded.integrity_verified is True
     assert loaded.artifact_store_receipt.integrity_verified is True
     assert loaded.artifact_store_receipt.shared_infrastructure_touched is False
@@ -90,9 +82,7 @@ def test_artifact_backed_provenance_store_denies_unauthorized_write(
         profile=profile,
         namespace_policy=_policy(),
     )
-    request = _write_request(profile.profile_id).model_copy(
-        update={"authorization_ticket": None}
-    )
+    request = _write_request(profile.profile_id).model_copy(update={"authorization_ticket": None})
 
     denied = adapter.write(request)
 
@@ -113,12 +103,10 @@ def test_artifact_backed_provenance_store_rejects_forged_object_key(
     )
     stored = adapter.write(_write_request(profile.profile_id))
     assert stored.storage_ref is not None
-    forged_ref = stored.storage_ref.model_copy(
-        update={"object_key": "provenance/forged.json"}
+    forged_ref = stored.storage_ref.model_copy(update={"object_key": "provenance/forged.json"})
+    forged_request = ProvenanceGraphReadRequest(storage_ref=stored.storage_ref).model_copy(
+        update={"storage_ref": forged_ref}
     )
-    forged_request = ProvenanceGraphReadRequest(
-        storage_ref=stored.storage_ref
-    ).model_copy(update={"storage_ref": forged_ref})
 
     with pytest.raises(ProvenanceStoreIntegrityError, match="object key integrity"):
         adapter.read(forged_request)

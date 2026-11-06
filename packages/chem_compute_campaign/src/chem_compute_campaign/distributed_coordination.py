@@ -203,7 +203,7 @@ class DistributedLock:
             lock_key = self._lock_key(resource_name)
             with self._connection.cursor() as cur:
                 cur.execute("SELECT pg_advisory_unlock(%s)", (lock_key,))
-                return cur.fetchone()[0]
+                return bool(cur.fetchone()[0])
 
     def close(self) -> None:
         """Close connection and release all locks."""
@@ -296,10 +296,16 @@ class LeaderElection:
             )
             self._connection.autocommit = False
 
-    def _table(self):
+    def _table(self) -> sql.Identifier:
         return sql.Identifier(self._profile.schema_name, self._election_table)
 
-    def _query(self, statement, parameters=(), *, fetch=True):
+    def _query(
+        self,
+        statement: sql.Composable,
+        parameters: tuple[object, ...] = (),
+        *,
+        fetch: bool = True,
+    ) -> Any:
         """Finish each short transaction and drop cached authority on failure."""
         try:
             self._connect()

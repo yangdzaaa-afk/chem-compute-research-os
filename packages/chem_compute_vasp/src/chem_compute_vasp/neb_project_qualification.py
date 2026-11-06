@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -13,10 +14,10 @@ from statistics import pstdev
 from typing import Literal, Protocol, Self, runtime_checkable
 
 from chem_compute_core.contracts import DomainRef, GateResult
+from chem_compute_core.evidence_resolution import canonical_model_sha256
 from chem_compute_core.structure_review import (
     StructureReviewOutcome,
     StructureReviewReceipt,
-    canonical_model_sha256,
 )
 from chem_compute_core.transport_observation import (
     TransportExecutionLocation,
@@ -40,6 +41,7 @@ from chem_compute_vasp.neb_barrier_qualification import (
 )
 from chem_compute_vasp.neb_observation import (
     VaspNebImageInput,
+    VaspNebObservation,
     VaspNebObservationOperation,
     VaspNebObservationRequest,
     VaspNebParserFile,
@@ -49,6 +51,7 @@ from chem_compute_vasp.neb_structure_review import VaspNebPathEvidence
 from chem_compute_vasp.scientific_gates import (
     VaspMethodProfileBinding,
     VaspPathQualityGateInput,
+    VaspScientificGateAssessment,
     evaluate_path_quality_gate,
 )
 from chem_compute_vasp.structure_review_lifecycle import VaspStructureReviewLifecycleState
@@ -59,7 +62,8 @@ VASP_NEB_PROJECT_QUALIFICATION_CONTEXT_VERSION = (
 VASP_NEB_PROJECT_QUALIFICATION_RESULT_VERSION = (
     "chem_compute_vasp.neb_project_qualification_result.v1"
 )
-VASP_NEB_PARSER_FILE_LIMITS = {
+_NebParserLogicalName = Literal["POSCAR", "CONTCAR", "OSZICAR", "OUTCAR"]
+VASP_NEB_PARSER_FILE_LIMITS: dict[_NebParserLogicalName, int] = {
     "POSCAR": 64 * 1024,
     "CONTCAR": 64 * 1024,
     "OSZICAR": 64 * 1024,
@@ -182,7 +186,7 @@ class VaspNebQualificationTaskContext(_VaspNebQualificationTaskContextPayload):
 
     @classmethod
     def issue(cls, **values: object) -> VaspNebQualificationTaskContext:
-        payload = _VaspNebQualificationTaskContextPayload(**values)
+        payload = _VaspNebQualificationTaskContextPayload.model_validate(values)
         digest = canonical_model_sha256(payload)
         return cls(
             **payload.model_dump(mode="python"),
@@ -283,7 +287,7 @@ class VaspNebProjectQualificationResult(_VaspNebProjectQualificationResultPayloa
 
     @classmethod
     def issue(cls, **values: object) -> VaspNebProjectQualificationResult:
-        payload = _VaspNebProjectQualificationResultPayload(**values)
+        payload = _VaspNebProjectQualificationResultPayload.model_validate(values)
         digest = canonical_model_sha256(payload)
         return cls(
             **payload.model_dump(mode="python"),
@@ -398,8 +402,83 @@ class PymatgenNebAnalysisAdapter:
         )
 
 
+class _ResolvedEvidence(Protocol):
+    @property
+    def content(self) -> BaseModel: ...
+
+    @property
+    def content_sha256(self) -> str: ...
+
+
+class _SignedNebQualificationStore(Protocol):
+    """Structural view of the signed structure-review store used by this authority."""
+
+    def write(
+        self,
+        *,
+        content: BaseModel,
+        object_type: str,
+        schema_id: str,
+        schema_version: str,
+        revision: str,
+    ) -> DomainRef: ...
+
+    def write_artifact(
+        self,
+        *,
+        content: bytes,
+        object_type: str,
+        media_type: str,
+        retention_class: str,
+        producer_ref: str,
+    ) -> DomainRef: ...
+
+    def read_artifact_bytes(self, artifact_ref: DomainRef) -> bytes: ...
+
+    def resolve(
+        self,
+        ref: DomainRef,
+        expected_type: str,
+        expected_version: str,
+    ) -> _ResolvedEvidence: ...
+
+    def bind_neb_qualification_context(
+        self,
+        *,
+        task_ref: DomainRef,
+        qualification_context_ref: DomainRef,
+    ) -> None: ...
+
+    def resolve_neb_qualification_context_ref(self, task_ref: DomainRef) -> DomainRef: ...
+
+    def resolve_task_context_ref(self, task_ref: DomainRef) -> DomainRef: ...
+
+    def read_lifecycle_state_ref(
+        self,
+        *,
+        task_ref: DomainRef,
+        task_context_ref: DomainRef,
+    ) -> DomainRef | None: ...
+
+    def read_neb_qualification_result_ref(
+        self,
+        *,
+        task_ref: DomainRef,
+        qualification_context_ref: DomainRef,
+    ) -> DomainRef | None: ...
+
+    def compare_and_set_neb_qualification_result_ref(
+        self,
+        *,
+        task_ref: DomainRef,
+        qualification_context_ref: DomainRef,
+        expected_result_ref: DomainRef | None,
+        new_result_ref: DomainRef,
+    ) -> None: ...
+
+
 class SignedStoreVaspNebQualificationAuthority:
-    def __init__(self, store: object) -> None:
+    def __init__(self, store: _SignedNebQualificationStore) -> None:
         self._store = store
 
     def register_neb_qualification_context(
@@ -884,7 +963,7 @@ class VaspNebProjectQualificationService:
         captured: tuple[_CapturedFile, ...],
         *,
         source_snapshot_id: str,
-    ):
+    ) -> VaspNebObservation:
         by_path = {item.binding.relative_path: item for item in captured}
         images: list[VaspNebImageInput] = []
         for index, image_id in enumerate(context.image_ids):
@@ -1026,7 +1105,7 @@ class VaspNebProjectQualificationService:
         backend: VaspNebFullArtifactAnalysis,
         path_evidence: VaspNebPathEvidence,
         analysis_evidence: VaspNebBackendAnalysisEvidence,
-    ):
+    ) -> VaspScientificGateAssessment:
         steps = tuple(
             current - previous
             for previous, current in pairwise(backend.reaction_coordinates_angstrom)
@@ -1055,7 +1134,7 @@ def path_evidence_ref(evidence: VaspNebPathEvidence) -> DomainRef:
     )
 
 
-def _stat_signature(stat_result) -> tuple[int, int, int, int]:
+def _stat_signature(stat_result: os.stat_result) -> tuple[int, int, int, int]:
     return (
         int(stat_result.st_dev),
         int(stat_result.st_ino),

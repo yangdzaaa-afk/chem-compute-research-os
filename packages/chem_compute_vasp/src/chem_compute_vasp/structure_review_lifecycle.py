@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from enum import StrEnum
 from hashlib import sha256
 from pathlib import Path
-from typing import Any, Literal, Protocol, runtime_checkable
+from typing import Any, Literal, Protocol, cast, runtime_checkable
 
 from chem_compute_core.contracts import EngineFamily
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -260,10 +260,9 @@ class VaspStructureReviewLifecycleService:
             if previous_state is not None
             else None
         )
-        is_image_sequence = not isinstance(candidate_locator, (str, Path))
         image_sources: tuple[StructureReviewImageSource, ...] = ()
         path: Path | None = None
-        if is_image_sequence:
+        if not isinstance(candidate_locator, (str, Path)):
             image_sources = _resolved_image_sources(candidate_locator)
             candidate_sha256 = canonical_structure_image_source_manifest_sha256(image_sources)
         else:
@@ -338,7 +337,7 @@ class VaspStructureReviewLifecycleService:
             raw_source_locators=(
                 (str(path),)
                 if path is not None
-                else tuple(item.raw_source_locator for item in image_sources)
+                else tuple(cast("str", item.raw_source_locator) for item in image_sources)
             ),
             image_sources=image_sources,
             caller_claims=(
@@ -375,7 +374,7 @@ class VaspStructureReviewLifecycleService:
             authority_context_ref=authority_context_ref,
             preparation_ref=preparation_ref,
         )
-        superseded = ()
+        superseded: tuple[DomainRef, ...] = ()
         if checked_previous_state is not None:
             superseded = checked_previous_state.review_receipt_refs
         return VaspStructureReviewLifecyclePreparation(
@@ -526,7 +525,7 @@ def _resolved_image_sources(
         request_id="vasp-neb-candidate-sequence-validation",
         engine_family=EngineFamily.VASP,
         invocation_kind=StructureReviewInvocationKind.MANUAL,
-        raw_source_locators=tuple(source.raw_source_locator for source in resolved),
+        raw_source_locators=tuple(cast("str", source.raw_source_locator) for source in resolved),
         image_sources=tuple(resolved),
     )
     return validated.image_sources

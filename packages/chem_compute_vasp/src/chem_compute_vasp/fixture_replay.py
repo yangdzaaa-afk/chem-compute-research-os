@@ -16,6 +16,8 @@ from chem_compute_core.contracts import (
     ParsedResult,
     ProvenanceEvent,
     ProvenanceEventKind,
+    Quantity,
+    QuantityKind,
     Severity,
 )
 
@@ -63,16 +65,16 @@ def replay_oszicar_fixture(
         ),
         evidence_refs=[f"evidence.parser_replay.{artifact.artifact_id}"],
         metrics={
-            "ionic_steps_completed": {
-                "kind": "dimensionless",
-                "value": parsed_data["convergence_summary"]["ionic_steps_completed"],
-                "unit": "count",
-            },
-            "latest_electronic_iterations": {
-                "kind": "dimensionless",
-                "value": parsed_data["convergence_summary"]["latest_electronic_iterations"] or 0,
-                "unit": "count",
-            },
+            "ionic_steps_completed": Quantity(
+                kind=QuantityKind.DIMENSIONLESS,
+                value=parsed_data["convergence_summary"]["ionic_steps_completed"],
+                unit="count",
+            ),
+            "latest_electronic_iterations": Quantity(
+                kind=QuantityKind.DIMENSIONLESS,
+                value=parsed_data["convergence_summary"]["latest_electronic_iterations"] or 0,
+                unit="count",
+            ),
         },
     )
     provenance = ProvenanceEvent(

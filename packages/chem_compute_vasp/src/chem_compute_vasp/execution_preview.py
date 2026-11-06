@@ -29,17 +29,11 @@ class VaspExecutionPreview(BaseModel):
                 "VASP execution preview cannot permit scheduler submission"
             )
         if self.remote_mutation_permitted:
-            raise ForbiddenSideEffectError(
-                "VASP execution preview cannot permit remote mutation"
-            )
+            raise ForbiddenSideEffectError("VASP execution preview cannot permit remote mutation")
         if self.runner_dispatch_permitted:
-            raise ForbiddenSideEffectError(
-                "VASP execution preview cannot permit runner dispatch"
-            )
+            raise ForbiddenSideEffectError("VASP execution preview cannot permit runner dispatch")
         if self.rejected_remote_execution is not True:
-            raise ForbiddenSideEffectError(
-                "VASP execution preview must reject remote execution"
-            )
+            raise ForbiddenSideEffectError("VASP execution preview must reject remote execution")
         if self.qualification_ceiling != "fixture_validated_only":
             raise ForbiddenSideEffectError(
                 "VASP execution preview cannot exceed fixture_validated_only"

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
 
 from chem_compute_core.contracts import (
     AnalysisResult,
@@ -202,7 +202,7 @@ class VaspEngine:
             elif path.name == "OSZICAR":
                 value = {"ionic_step_count": 0, "last_energy_ev": None}
 
-                def consume(text, value=value):
+                def consume(text: str, value: Any = value) -> None:
                     matches = list(IONIC_SUMMARY_PATTERN.finditer(text))
                     value["ionic_step_count"] += len(matches)
                     if matches:

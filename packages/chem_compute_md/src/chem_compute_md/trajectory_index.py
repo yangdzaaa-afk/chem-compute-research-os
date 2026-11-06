@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 from chem_compute_core.contracts import (
     ArtifactReceipt,
+    ArtifactRole,
     CanonicalExecutionChain,
     CanonicalExecutionContext,
     ClaimEligibility,
@@ -102,7 +103,7 @@ def index_md_trajectory_fixture(
         level=EvidenceLevel.PARSER_REPLAY,
         claim_eligibility=ClaimEligibility.ENGINEERING_VALIDATION,
         artifact_refs=[DomainRef(ref_id=artifact.artifact_id, ref_type="artifact")],
-        artifact_roles=[artifact.role],
+        artifact_roles=cast("list[ArtifactRole]", [artifact.role]),
         gate_refs=[DomainRef(ref_id=gate.gate_id, ref_type="gate_result")],
         gate_statuses=[gate.status],
         provenance_event_refs=[DomainRef(ref_id=provenance.event_id, ref_type="provenance_event")],

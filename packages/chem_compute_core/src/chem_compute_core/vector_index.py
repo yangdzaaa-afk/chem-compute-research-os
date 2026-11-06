@@ -115,9 +115,7 @@ class VectorIndexProfile(BaseModel):
         if self.local_only:
             raise ValueError("Qdrant profiles cannot be local_only")
         if self.persistent_write_scope != "qdrant_collection_alias_only":
-            raise ValueError(
-                "Qdrant profiles must use qdrant_collection_alias_only write scope"
-            )
+            raise ValueError("Qdrant profiles must use qdrant_collection_alias_only write scope")
         if self.requested_side_effect_level not in {
             SideEffectLevel.P4,
             SideEffectLevel.P5,

@@ -406,8 +406,7 @@ class QdrantVectorIndexAdapter:
                     failure_class="qdrant_active_alias_drift",
                 )
             if previous_collection is not None and not _collection_exists(
-                client,
-                previous_collection
+                client, previous_collection
             ):
                 return self._rollback_receipt(
                     request=request,
@@ -452,9 +451,7 @@ class QdrantVectorIndexAdapter:
                 collection_name=replacement_collection,
                 timeout=self.profile.timeout_seconds,
             )
-            replacement_deleted = deleted and not _collection_exists(
-                client, replacement_collection
-            )
+            replacement_deleted = deleted and not _collection_exists(client, replacement_collection)
             if not replacement_deleted:
                 return self._rollback_receipt(
                     request=request,
@@ -728,9 +725,7 @@ def _collection_blockers(
                 record.embedding,
             )
             if any(
-                not math.isclose(
-                    float(actual), expected_value, rel_tol=1e-6, abs_tol=1e-7
-                )
+                not math.isclose(float(actual), expected_value, rel_tol=1e-6, abs_tol=1e-7)
                 for actual, expected_value in zip(vector, expected_vector, strict=True)
             ):
                 blockers.append(f"qdrant_vector_value_mismatch:{record.vector_id}")
@@ -777,9 +772,7 @@ def _switch_alias(
     operations: list[Any] = []
     if active_collection_name is not None:
         operations.append(
-            models.DeleteAliasOperation(
-                delete_alias=models.DeleteAlias(alias_name=alias_name)
-            )
+            models.DeleteAliasOperation(delete_alias=models.DeleteAlias(alias_name=alias_name))
         )
     if target_collection_name is not None:
         operations.append(

@@ -8,6 +8,7 @@ authorized.
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from datetime import datetime
 from enum import StrEnum
 from hashlib import sha256
@@ -156,7 +157,7 @@ class SubmissionSagaAdvanceResult(_FrozenModel):
     failure_class: str | None = None
 
 
-def _event_sha256(payload: dict[str, object]) -> str:
+def _event_sha256(payload: Mapping[str, object]) -> str:
     return sha256(
         json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode(
             "utf-8"
@@ -603,17 +604,18 @@ def advance_submission_saga_v3(
             return SubmissionSagaV3AdvanceResult(
                 status="failed", failure_class="failure_reason_required"
             )
-        next_state = (
+        next_state: SubmissionSagaV3State = (
             SubmissionSagaV3State.FAILED_AFTER_SUBMIT
             if projection.submission_performed
             else SubmissionSagaV3State.COMPENSATED
         )
     else:
-        next_state = _TRANSITIONS_V3.get(projection.state, {}).get(request.step)
-        if next_state is None:
+        transition = _TRANSITIONS_V3.get(projection.state, {}).get(request.step)
+        if transition is None:
             return SubmissionSagaV3AdvanceResult(
                 status="failed", failure_class="illegal_transition"
             )
+        next_state = transition
 
     if request.step is SubmissionSagaV3Step.SUBMIT_RESULT_UNKNOWN and not (request.failure_reason):
         return SubmissionSagaV3AdvanceResult(

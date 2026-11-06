@@ -102,9 +102,7 @@ def analyze_ml_benchmark_preview(
         summary={
             "benchmark_id": bridge.benchmark_id,
             "best_candidate_ref": (
-                bridge.ranked_candidate_refs[0]
-                if bridge.ranked_candidate_refs
-                else None
+                bridge.ranked_candidate_refs[0] if bridge.ranked_candidate_refs else None
             ),
             "ranked_candidate_count": len(bridge.ranked_candidate_refs),
             "benchmark_metrics": dict(bridge.benchmark_metrics),

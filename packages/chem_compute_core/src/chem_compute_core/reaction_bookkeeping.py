@@ -13,7 +13,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from chem_compute_core.contracts import GateResult
+from chem_compute_core.contracts import GateResult, GateStatus
 
 
 class _AccountingModel(BaseModel):
@@ -23,7 +23,7 @@ class _AccountingModel(BaseModel):
 
     @field_validator("*", mode="before")
     @classmethod
-    def reject_boolean_numbers(cls, value):
+    def reject_boolean_numbers(cls, value: object) -> object:
         if isinstance(value, bool):
             raise ValueError("reaction accounting does not accept boolean values")
         return value
@@ -42,7 +42,8 @@ class ReactionSpecies(_AccountingModel):
         # Use the existing optional structure dependency, not a second periodic
         # table or formula parser. Empty composition is reserved for electrons.
         try:
-            from pymatgen.core import Composition, Element
+            # Import name is a test seam for the missing-extra path; keep it.
+            from pymatgen.core import Composition, Element  # type: ignore[attr-defined]
         except ImportError as exc:
             raise ValueError(
                 "reaction bookkeeping requires the existing pymatgen structure extra"
@@ -178,7 +179,7 @@ def evaluate_reaction_bookkeeping(
         baseline_reservoir_energy_ev=energy,
         gate=GateResult(
             gate_id="gate.reaction_bookkeeping.v1",
-            status="fail" if blockers else "pass",
+            status=GateStatus.FAIL if blockers else GateStatus.PASS,
             message="Explicit element and charge balance checked; sources remain declarations.",
             evidence_refs=sorted(evidence),
             blockers=blockers,

@@ -8,6 +8,7 @@ from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Any, Self
 
 from chem_compute_core.contracts import GateStatus
 from chem_compute_core.durable_state import (
@@ -22,6 +23,7 @@ from chem_compute_core.durable_state import durable_state_payload_sha256 as dige
 from chem_compute_core.object_store import ArtifactStore
 from pydantic import BaseModel, ConfigDict, model_validator
 
+from chem_compute_ops.artifact_local_materialization import ArtifactMaterializationReconciliation
 from chem_compute_ops.durable_artifact_materialization import (
     DURABLE_ARTIFACT_MATERIALIZATION_VERSION,
     DurableArtifactMaterializer,
@@ -43,17 +45,17 @@ DURABLE_MATERIALIZATION_STAGING_CLEANUP_VERSION = (
 )
 
 
-def _pin(value):
+def _pin(value: object) -> None:
     if type(value) is not str or re.fullmatch(r"[0-9a-f]{64}", value) is None:
         raise ValueError("durable staging cleanup requires exact SHA-256 pins")
 
 
-def _budget(value):
+def _budget(value: object) -> None:
     if type(value) is not int or value < 0:
         raise ValueError("durable staging cleanup requires nonnegative integer budgets")
 
 
-def _size(payload):
+def _size(payload: Any) -> int:
     return len(
         json.dumps(
             payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False
@@ -61,7 +63,7 @@ def _size(payload):
     )
 
 
-def _baseline(record):
+def _baseline(record: DurableStateRecord) -> dict[str, Any]:
     return {
         key: value
         for key, value in record.payload.items()
@@ -77,7 +79,7 @@ class _CleanupState(BaseModel):
     receipt: ArtifactMaterializationStagingCleanupReceipt | None = None
 
     @model_validator(mode="after")
-    def validate_binding(self):
+    def validate_binding(self) -> Self:
         original = self.materialization_record
         if original.schema_ref != DURABLE_ARTIFACT_MATERIALIZATION_VERSION:
             raise ValueError("durable staging cleanup original record schema mismatch")
@@ -108,15 +110,15 @@ class DurableMaterializationStagingCleanupError(RuntimeError):
     def __init__(
         self,
         *,
-        latest_record,
-        materialization_record,
-        original_error,
-        unlink_attempted=False,
-        unlink_returned=False,
-        unlink_may_have_occurred=False,
-        observed_receipt=None,
-        observed_reconciliation=None,
-    ):
+        latest_record: DurableStateRecord | None,
+        materialization_record: DurableStateRecord | None,
+        original_error: BaseException,
+        unlink_attempted: bool | None = False,
+        unlink_returned: bool | None = False,
+        unlink_may_have_occurred: bool | None = False,
+        observed_receipt: ArtifactMaterializationStagingCleanupReceipt | None = None,
+        observed_reconciliation: ArtifactMaterializationReconciliation | None = None,
+    ) -> None:
         super().__init__("durable staging cleanup stopped; inspect without retrying unlink")
         self.latest_record = self.record = latest_record
         self.materialization_record = materialization_record
@@ -136,7 +138,7 @@ class DurableMaterializationStagingCleaner:
         self.store = store
         self.scope = "ops.materialization_staging_cleanups." + state_namespace
 
-    def _key(self, materialization_id):
+    def _key(self, materialization_id: str) -> DurableStateKey:
         if (
             type(materialization_id) is not str
             or re.fullmatch(r"artifact-materialization\.[0-9a-f]{64}", materialization_id) is None
@@ -148,7 +150,7 @@ class DurableMaterializationStagingCleaner:
             + digest({"materialization_id": materialization_id}),
         )
 
-    def _read_record(self, materialization_id):
+    def _read_record(self, materialization_id: str) -> DurableStateRecord | None:
         key = self._key(materialization_id)
         record = self.store.read(key)
         if record is None:
@@ -167,7 +169,7 @@ class DurableMaterializationStagingCleaner:
             raise ValueError("durable staging cleanup record or original binding mismatch")
         return record
 
-    def _main(self, materialization_id, original):
+    def _main(self, materialization_id: str, original: DurableStateRecord) -> DurableStateRecord:
         current = self.materializer.read(materialization_id)
         if (
             current is None
@@ -179,8 +181,11 @@ class DurableMaterializationStagingCleaner:
             raise ValueError("durable staging cleanup original immutable binding changed")
         return current
 
-    def _failure(self, materialization_id, error, **facts):
-        latest = main = None
+    def _failure(
+        self, materialization_id: str, error: BaseException, **facts: Any
+    ) -> DurableMaterializationStagingCleanupError:
+        latest: DurableStateRecord | None = None
+        main: DurableStateRecord | None = None
         with suppress(Exception):
             latest = self._read_record(materialization_id)
         with suppress(Exception):
@@ -207,7 +212,12 @@ class DurableMaterializationStagingCleaner:
         """
         return self._read_record(materialization_id)
 
-    def _commit(self, materialization_id, state, previous):
+    def _commit(
+        self,
+        materialization_id: str,
+        state: _CleanupState,
+        previous: DurableStateRecord | None,
+    ) -> DurableStateRecord:
         state = _CleanupState.model_validate_json(state.model_dump_json(), strict=True)
         revision = previous.revision if previous is not None else 0
         payload = state.model_dump(mode="json")
@@ -253,8 +263,11 @@ class DurableMaterializationStagingCleaner:
         Budgets apply to each full canonical payload, not database overhead.
         The original materialization record is never written by this operation.
         """
-        attempted = returned = may_have_occurred = False
-        observed = reconciliation = None
+        attempted: bool | None = False
+        returned: bool | None = False
+        may_have_occurred: bool | None = False
+        observed: ArtifactMaterializationStagingCleanupReceipt | None = None
+        reconciliation: ArtifactMaterializationReconciliation | None = None
         try:
             _pin(expected_record_sha256)
             _budget(max_record_bytes)
@@ -281,10 +294,10 @@ class DurableMaterializationStagingCleaner:
             if _size(state.model_dump(mode="json")) > max_record_bytes:
                 raise ValueError("durable staging cleanup intent exceeds record budget")
 
-            def source_guard():
+            def source_guard() -> None:
                 if self.materializer.read(materialization_id) != original:
                     raise ValueError("durable staging cleanup original latest state changed")
-                if guard() is not None:
+                if guard() is not None:  # type: ignore[func-returns-value]
                     raise ValueError("durable staging cleanup guard must return None")
                 if self.materializer.read(materialization_id) != original:
                     raise ValueError("durable staging cleanup original history changed")
@@ -304,7 +317,7 @@ class DurableMaterializationStagingCleaner:
             source_guard()
             latest = self._commit(materialization_id, state, None)
 
-            def owned_guard():
+            def owned_guard() -> None:
                 if self._read_record(materialization_id) != latest:
                     raise ValueError("durable staging cleanup intent changed")
                 source_guard()

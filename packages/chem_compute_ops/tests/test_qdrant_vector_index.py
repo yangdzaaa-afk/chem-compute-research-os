@@ -133,9 +133,7 @@ def test_qdrant_rebuild_is_idempotent_snapshots_and_rolls_back_alias() -> None:
     assert len(points) == 2
     payloads = {point.payload["vector_id"]: point.payload for point in points}
     assert payloads["chunk.alpha"]["source_ref"] == "metadata.knowledge.chunk.alpha.v2"
-    assert payloads["chunk.gamma"]["artifact_receipt_refs"] == [
-        "artifact.sha256.gamma.v2"
-    ]
+    assert payloads["chunk.gamma"]["artifact_receipt_refs"] == ["artifact.sha256.gamma.v2"]
     assert all(
         payload["authoritative_source_ref"] == "metadata-snapshot.prom-t0027.v2"
         for payload in payloads.values()
@@ -180,9 +178,7 @@ def test_qdrant_vector_index_real_rebuild_snapshot_and_rollback() -> None:
     if not endpoint or not collection_alias:
         pytest.skip("isolated Qdrant acceptance profile is not configured")
 
-    authorization_id = os.getenv(
-        "CHEM_COMPUTE_TEST_QDRANT_AUTHORIZATION_ID", AUTHORIZATION_ID
-    )
+    authorization_id = os.getenv("CHEM_COMPUTE_TEST_QDRANT_AUTHORIZATION_ID", AUTHORIZATION_ID)
     target_environment = os.getenv(
         "CHEM_COMPUTE_TEST_QDRANT_TARGET_ENVIRONMENT", TARGET_ENVIRONMENT
     )
@@ -251,8 +247,7 @@ def test_qdrant_vector_index_real_rebuild_snapshot_and_rollback() -> None:
     result_path = os.getenv("CHEM_COMPUTE_PROM_T0027_RESULT_PATH")
     if result_path:
         receipts = [
-            adapter.get_authorization_receipt(ref)
-            for ref in adapter.authorization_receipt_refs()
+            adapter.get_authorization_receipt(ref) for ref in adapter.authorization_receipt_refs()
         ] + [
             rollback_adapter.get_authorization_receipt(ref)
             for ref in rollback_adapter.authorization_receipt_refs()
@@ -342,8 +337,7 @@ def _ticket(
             authorization_ticket_id=authorization_id,
             approval_decision_ref="operator.yangz.production-first-validation.20260718",
             side_effect_level=SideEffectLevel.P4,
-            allowed_actions=allowed_actions
-            or ["vector_index.rebuild", "vector_index.rollback"],
+            allowed_actions=allowed_actions or ["vector_index.rebuild", "vector_index.rollback"],
             runner_profile_refs=[PROFILE_ID],
             allowed_commands=allowed_commands
             or [

@@ -6,9 +6,13 @@ import hashlib
 import json
 import math
 from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from chem_compute_ops.workbench_projection import WorkbenchFigure, WorkbenchFigureSeries
 
 
-def verified_msd_fit(analysis):
+def verified_msd_fit(analysis: Any) -> Mapping[str, Any] | None:
     if not isinstance(analysis, Mapping) or analysis.get("analysis_kind") != "msd":
         return None
     d, plot, method, parser = [
@@ -16,6 +20,13 @@ def verified_msd_fit(analysis):
         for k in ("msd_fit_diagnostics", "plot_data", "msd_parameters", "parser_parameters")
     ]
     if not all(isinstance(v, Mapping) for v in (d, plot, method, parser)):
+        return None
+    if not (
+        isinstance(d, Mapping)
+        and isinstance(plot, Mapping)
+        and isinstance(method, Mapping)
+        and isinstance(parser, Mapping)
+    ):
         return None
     if d.get("profile_id") != "md.msd.linear-fit-diagnostics.v1" or d.get(
         "source_sha256"
@@ -45,7 +56,7 @@ def verified_msd_fit(analysis):
         return None
     if d.get("status") == "estimated":
 
-        def finite(value):
+        def finite(value: Any) -> bool:
             return (
                 not isinstance(value, bool)
                 and isinstance(value, (int, float))
@@ -78,7 +89,7 @@ def verified_msd_fit(analysis):
     return d
 
 
-def msd_fit_figures(analysis, original):
+def msd_fit_figures(analysis: Any, original: WorkbenchFigure) -> list[WorkbenchFigure]:
     from chem_compute_ops.workbench_projection import (
         WorkbenchFigure,
         WorkbenchFigurePoint,
@@ -89,7 +100,7 @@ def msd_fit_figures(analysis, original):
     if d is None or d.get("status") != "estimated":
         return [original]
 
-    def series(key, label, values):
+    def series(key: str, label: str, values: Any) -> WorkbenchFigureSeries:
         if not isinstance(values, list) or not 1 <= len(values) <= 512:
             raise ValueError("invalid_msd_diagnostic_points")
         points = []
@@ -138,7 +149,7 @@ def msd_fit_figures(analysis, original):
         )
         residuals = series("residual", "原始值 - 区间线性拟合", d["residual_points"])
         zero = series("zero", "零残差参考", [[v[0], 0] for v in d["fit_line"]])
-        common = {
+        common: dict[str, Any] = {
             "task_ids": original.task_ids,
             "figure_type": "md_timeseries",
             "chart_type": "line",

@@ -3,10 +3,10 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 REQUIRED_VIEW_IDS = ("TOP", "SIDE-U", "SIDE-V", "OBLIQUE")
 DEPTH_CLIPPING_MARGIN_FRACTION = 0.08
@@ -203,7 +203,7 @@ class RenderBackendProfile:
         *,
         surface_normal: Sequence[float] | None = None,
     ) -> RenderBackendProfile:
-        normal = None if surface_normal is None else tuple(float(value) for value in surface_normal)
+        normal = None if surface_normal is None else _vec3(float(value) for value in surface_normal)
         return replace(self, system_kind=system_kind, surface_normal=normal)
 
     def to_dict(self) -> dict[str, object]:
@@ -409,7 +409,7 @@ def species_style(symbol: str, profile: RenderBackendProfile) -> dict[str, objec
 
 def build_camera_manifest(semantic: Any, profile: RenderBackendProfile) -> dict[str, object]:
     lattice = tuple(
-        tuple(float(value) / 10**10 for value in vector) for vector in semantic.lattice_q1e10
+        _vec3(float(value) / 10**10 for value in vector) for vector in semantic.lattice_q1e10
     )
     fractional = tuple(
         tuple(float(value) / 10**10 for value in vector)
@@ -531,13 +531,13 @@ def _slab_view_vectors(
         n = _scale(n, -1.0)
     v = _normalize(_cross(n, u))
     oblique = _normalize(_scale(_add(_add(u, v), n), -1.0))
-    basis = {
+    basis: dict[str, object] = {
         "mode": "slab",
         "u": _clean_vector(u),
         "v": _clean_vector(v),
         "n": _clean_vector(n),
     }
-    directions = {
+    directions: dict[str, tuple[tuple[float, ...], tuple[float, ...]]] = {
         "TOP": (_scale(n, -1.0), v),
         "SIDE-U": (_scale(v, -1.0), n),
         "SIDE-V": (_scale(u, -1.0), n),
@@ -554,13 +554,13 @@ def _generic_view_vectors(
     bc = _oriented_normal(b, c, a)
     ca = _oriented_normal(c, a, b)
     oblique = _normalize(_scale(_add(_add(ab, bc), ca), -1.0))
-    basis = {
+    basis: dict[str, object] = {
         "mode": "generic_cell_planes",
         "ab_normal": _clean_vector(ab),
         "bc_normal": _clean_vector(bc),
         "ca_normal": _clean_vector(ca),
     }
-    directions = {
+    directions: dict[str, tuple[tuple[float, ...], tuple[float, ...]]] = {
         "TOP": (_scale(ab, -1.0), b),
         "SIDE-U": (_scale(bc, -1.0), ab),
         "SIDE-V": (_scale(ca, -1.0), ab),
@@ -619,7 +619,7 @@ def _fractional_to_cartesian(
     fractional: Sequence[float],
     lattice: tuple[tuple[float, float, float], ...],
 ) -> tuple[float, float, float]:
-    return tuple(
+    return _vec3(
         sum(fractional[row] * lattice[row][column] for row in range(3)) for column in range(3)
     )
 
@@ -646,7 +646,12 @@ def _ndc_bounds(
     maximum_x = max(point[0] + radius for point in points) / parallel_scale
     minimum_y = min(point[1] - radius for point in points) / parallel_scale
     maximum_y = max(point[1] + radius for point in points) / parallel_scale
-    return tuple(_clean_float(value) for value in (minimum_x, maximum_x, minimum_y, maximum_y))
+    return (
+        _clean_float(minimum_x),
+        _clean_float(maximum_x),
+        _clean_float(minimum_y),
+        _clean_float(maximum_y),
+    )
 
 
 def _view_depth_bounds(
@@ -707,7 +712,7 @@ def _depth_pair(view: Mapping[str, object], field: str) -> tuple[float, float]:
     value = view.get(field)
     if isinstance(value, (str, bytes)) or not isinstance(value, Sequence) or len(value) != 2:
         raise RenderIntegrityError(f"depth_bounds_invalid:{field}")
-    pair = tuple(float(item) for item in value)
+    pair = (float(value[0]), float(value[1]))
     if not all(math.isfinite(item) for item in pair) or pair[0] > pair[1]:
         raise RenderIntegrityError(f"depth_bounds_invalid:{field}")
     return pair
@@ -782,6 +787,11 @@ def _cross(
     )
 
 
+def _vec3(values: Iterable[float]) -> tuple[float, float, float]:
+    # Callers validate (or zip(strict=True) enforces) the three-component shape.
+    return cast("tuple[float, float, float]", tuple(values))
+
+
 def _norm(vector: Sequence[float]) -> float:
     return math.sqrt(_dot(vector, vector))
 
@@ -792,19 +802,19 @@ def _normalize(vector: Sequence[float]) -> tuple[float, float, float]:
     magnitude = _norm(vector)
     if not math.isfinite(magnitude) or magnitude <= 1e-12:
         raise RenderIntegrityError("camera_vector_is_degenerate")
-    return tuple(float(value) / magnitude for value in vector)
+    return _vec3(float(value) / magnitude for value in vector)
 
 
 def _add(first: Sequence[float], second: Sequence[float]) -> tuple[float, float, float]:
-    return tuple(a + b for a, b in zip(first, second, strict=True))
+    return _vec3(a + b for a, b in zip(first, second, strict=True))
 
 
 def _subtract(first: Sequence[float], second: Sequence[float]) -> tuple[float, float, float]:
-    return tuple(a - b for a, b in zip(first, second, strict=True))
+    return _vec3(a - b for a, b in zip(first, second, strict=True))
 
 
 def _scale(vector: Sequence[float], factor: float) -> tuple[float, float, float]:
-    return tuple(value * factor for value in vector)
+    return _vec3(value * factor for value in vector)
 
 
 def _clean_float(value: float) -> float:

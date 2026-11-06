@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 import re
-from typing import ClassVar
+from typing import Any, ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -43,7 +43,7 @@ class GromacsRdfParameters(BaseModel):
     def group_expression(value: str) -> str:
         return f"group {value}" if value.isdecimal() else f'group "{value}"'
 
-    def observation(self) -> dict:
+    def observation(self) -> dict[str, Any]:
         return {
             **self.model_dump(),
             "profile_id": self.profile_id,

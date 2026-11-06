@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from hashlib import sha256
 from importlib.metadata import version
 from numbers import Integral
-from typing import Literal
+from typing import Any, Literal
 
 from chem_compute_core.contracts import GateStatus
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -59,7 +59,7 @@ class MlRandomForestArchiveSpec(_ArchiveModel):
     max_archive_bytes: int = Field(strict=True, gt=0, le=64_000_000)
 
     @model_validator(mode="after")
-    def check_references(self):
+    def check_references(self) -> MlRandomForestArchiveSpec:
         for ref in (
             self.producer_ref,
             self.training_run_id,
@@ -85,7 +85,7 @@ class MlRandomForestArchiveDocument(_ArchiveModel):
 
     @model_validator(mode="before")
     @classmethod
-    def check_execution_flag(cls, value):
+    def check_execution_flag(cls, value: Any) -> Any:
         if isinstance(value, dict) and value.get("model_execution_verified", False) is not False:
             raise ValueError("archive cannot attest model execution")
         return value
@@ -98,7 +98,7 @@ class MlRecoveredRandomForestArchive:
     data: MlPreparedTrainingData
 
 
-def _serialize_model(estimator, spec: MlRandomForestArchiveSpec) -> bytes:
+def _serialize_model(estimator: Any, spec: MlRandomForestArchiveSpec) -> bytes:
     if version("skops") != spec.expected_skops_version:
         raise ValueError("archive skops version mismatch")
     estimator_type = _load_random_forest(spec.training_request.expected_sklearn_version)
@@ -107,7 +107,8 @@ def _serialize_model(estimator, spec: MlRandomForestArchiveSpec) -> bytes:
     from skops.io import dumps
 
     # No pickle, model card, file I/O, load or trust-list discovery is invoked.
-    return dumps(estimator, compression=0, compresslevel=None)
+    model_bytes: bytes = dumps(estimator, compression=0, compresslevel=None)
+    return model_bytes
 
 
 def _validated_document(document: MlRandomForestArchiveDocument) -> MlRecoveredRandomForestArchive:
@@ -215,7 +216,15 @@ def _key(digest: str) -> str:
     return f"ml/training-archives/{digest}.json"
 
 
-def _artifact_binding(receipt, *, digest, content, role, producer, run_id):
+def _artifact_binding(
+    receipt: ObjectStoreWriteReceipt | ObjectStoreReadReceipt,
+    *,
+    digest: str,
+    content: bytes,
+    role: str,
+    producer: str,
+    run_id: str,
+) -> None:
     artifact = receipt.artifact_receipt
     if (
         artifact is None

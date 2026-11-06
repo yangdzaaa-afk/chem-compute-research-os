@@ -776,7 +776,7 @@ class PostgresqlRunnerRegistry(RunnerDispatcherPort):
                     (now, now, stale_threshold_seconds),
                 )
 
-                count = cur.rowcount
+                count: int = cur.rowcount
                 conn.commit()
                 return count
 

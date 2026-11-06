@@ -5,11 +5,12 @@ import ctypes
 import json
 import os
 import sqlite3
+import sys
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
-from typing import Literal, Protocol, runtime_checkable
+from typing import Any, Final, Literal, Protocol, cast, runtime_checkable
 
 from chem_compute_core.contracts import ArtifactRole
 from chem_compute_core.evidence_resolution import canonical_model_bytes
@@ -35,7 +36,9 @@ from chem_compute_core import (
     MetadataStoreTransactionRequest,
     ObjectStoreNamespacePolicy,
     ObjectStoreProfile,
+    ObjectStoreReadReceipt,
     ObjectStoreReadRequest,
+    ObjectStoreWriteReceipt,
     ObjectStoreWriteRequest,
     ObjectStoreWriteStatus,
     ResolvedEvidenceEnvelope,
@@ -57,9 +60,9 @@ from chem_compute_ops.local_metadata_store import (
 )
 from chem_compute_ops.openai_structure_reviewer import ResolvedReviewImage
 
-_IDENTITY_SCHEMA_VERSION = "chem_compute_ops.ed25519_identity.v1"
-_SIGNATURE_SCHEMA_VERSION = "chem_compute_ops.structure_review_signature.v1"
-_INDEX_SCHEMA_VERSION = "chem_compute_ops.structure_review_object_index.v1"
+_IDENTITY_SCHEMA_VERSION: Final = "chem_compute_ops.ed25519_identity.v1"
+_SIGNATURE_SCHEMA_VERSION: Final = "chem_compute_ops.structure_review_signature.v1"
+_INDEX_SCHEMA_VERSION: Final = "chem_compute_ops.structure_review_object_index.v1"
 _EVIDENCE_SCHEMA_VERSION = "1.0.0"
 _RECORD_TYPE = "structure_review_object_index"
 _PERMANENT = "permanent"
@@ -88,7 +91,7 @@ class WindowsDpapiProtector:
     _CRYPTPROTECT_UI_FORBIDDEN = 0x1
 
     def __init__(self, *, description: str = "Chem Compute structure review identity") -> None:
-        if os.name != "nt":
+        if sys.platform != "win32":
             raise OSError("Windows DPAPI is available only on Windows")
         self._description = description
         self._crypt32 = ctypes.WinDLL("Crypt32.dll", use_last_error=True)
@@ -101,6 +104,8 @@ class WindowsDpapiProtector:
         return self._transform(protected, protect=False)
 
     def _transform(self, content: bytes, *, protect: bool) -> bytes:
+        if sys.platform != "win32":
+            raise OSError("Windows DPAPI is available only on Windows")
         if not content:
             raise ValueError("DPAPI content must not be empty")
         source_buffer = ctypes.create_string_buffer(content, len(content))
@@ -140,7 +145,7 @@ class WindowsDpapiProtector:
 class _IdentityRecord(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    schema_version: Literal[_IDENTITY_SCHEMA_VERSION] = _IDENTITY_SCHEMA_VERSION
+    schema_version: Literal["chem_compute_ops.ed25519_identity.v1"] = _IDENTITY_SCHEMA_VERSION
     key_id: str = Field(min_length=1)
     authority_ref: DomainRef
     public_key_b64: str = Field(min_length=1)
@@ -210,7 +215,7 @@ class Ed25519SigningIdentity:
         )
         public_digest = sha256(public_bytes).hexdigest()
         key_id = f"ed25519.{public_digest}"
-        values = {
+        values: dict[str, Any] = {
             "key_id": key_id,
             "authority_ref": DomainRef(
                 ref_id=f"structure-review-signing.{key_id}",
@@ -377,7 +382,9 @@ class ReviewerAuthorityPolicy(BaseModel):
 class SignedStructureReviewObject(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    signature_schema_version: Literal[_SIGNATURE_SCHEMA_VERSION] = _SIGNATURE_SCHEMA_VERSION
+    signature_schema_version: Literal["chem_compute_ops.structure_review_signature.v1"] = (
+        _SIGNATURE_SCHEMA_VERSION
+    )
     signature_id: str = Field(min_length=1)
     key_id: str = Field(min_length=1)
     issuer_authority_ref: DomainRef
@@ -403,7 +410,7 @@ class SignedStructureReviewObject(BaseModel):
         identity: Ed25519SigningIdentity,
         **values: object,
     ) -> SignedStructureReviewObject:
-        unsigned = {
+        unsigned: dict[str, Any] = {
             "signature_schema_version": _SIGNATURE_SCHEMA_VERSION,
             "key_id": identity.key_id,
             "issuer_authority_ref": identity.authority_ref,
@@ -451,7 +458,9 @@ class SignedStructureReviewObject(BaseModel):
 class _StoredObjectIndex(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    index_schema_version: Literal[_INDEX_SCHEMA_VERSION] = _INDEX_SCHEMA_VERSION
+    index_schema_version: Literal["chem_compute_ops.structure_review_object_index.v1"] = (
+        _INDEX_SCHEMA_VERSION
+    )
     object_ref: DomainRef
     object_type: str
     content_sha256: str
@@ -889,7 +898,7 @@ class SignedStructureReviewStore:
         self.inspect(current_resolved_ref)
         if row[2] is None:
             return None
-        evidence_ref = DomainRef(ref_id=row[2], ref_type=row[3])
+        evidence_ref = DomainRef(ref_id=row[2], ref_type=cast(str, row[3]))
         self.inspect(evidence_ref)
         return evidence_ref
 
@@ -979,7 +988,7 @@ class SignedStructureReviewStore:
             ).fetchone()
         if row is None:
             raise EvidenceNotFoundError("VASP resolved submission was not found")
-        return row
+        return cast(tuple[str, str, str | None, str | None], row)
 
     def read_lifecycle_state_ref(
         self,
@@ -1207,7 +1216,9 @@ class SignedStructureReviewStore:
             read_at=now,
             fresh_until=fresh_until,
         )
-        return ResolvedEvidenceEnvelope[type(model)].issue(
+        # The envelope is parameterized at runtime by the registered model type.
+        envelope_type: Any = ResolvedEvidenceEnvelope
+        envelope: ResolvedEvidenceEnvelope[BaseModel] = envelope_type[type(model)].issue(
             object_ref=ref,
             object_type=expected_type,
             schema_id=signed.schema_id,
@@ -1223,6 +1234,7 @@ class SignedStructureReviewStore:
             resolved_at=now,
             fresh_until=fresh_until,
         )
+        return envelope
 
     def resolve_image(self, artifact_ref: DomainRef) -> ResolvedReviewImage:
         signed, content, _ = self._load_and_verify(artifact_ref)
@@ -1390,7 +1402,7 @@ class SignedStructureReviewStore:
         role: ArtifactRole,
         producer_ref: str,
         retain_until: datetime | None,
-    ):
+    ) -> ObjectStoreWriteReceipt:
         receipt = self.artifact_store.write(
             ObjectStoreWriteRequest(
                 profile=self.object_store_profile,
@@ -1475,7 +1487,7 @@ class SignedStructureReviewStore:
         object_key: str,
         content_sha256: str,
         manifest_sha256: str,
-    ):
+    ) -> ObjectStoreReadReceipt:
         try:
             return self.artifact_store.read(
                 ObjectStoreReadRequest(
@@ -1542,8 +1554,8 @@ class PersistentStructureReviewRequirementResolver:
             expected_hashes.update(
                 {
                     "authority_context": context_evidence.content_sha256,
-                    "input_candidate": context.input_candidate_sha256,
-                    "review_subject": context.review_subject_sha256,
+                    "input_candidate": context_evidence.content.input_candidate_sha256,
+                    "review_subject": context_evidence.content.review_subject_sha256,
                 }
             )
         task_graph_ref = context.task_graph_ref if context is not None else policy.task_graph_ref
@@ -1554,13 +1566,14 @@ class PersistentStructureReviewRequirementResolver:
         review_profile = context.review_profile if context is not None else policy.task_family
         engine_rule_profile_ref = policy.engine_rule_profile_ref
         if context is not None:
-            engine_rule_profile_ref = dict(policy.engine_rule_profile_by_review_profile).get(
+            registered_profile_ref = dict(policy.engine_rule_profile_by_review_profile).get(
                 review_profile
             )
-            if engine_rule_profile_ref is None:
+            if registered_profile_ref is None:
                 raise EvidenceUntrustedError(
                     "structure-review authority context profile is not registered"
                 )
+            engine_rule_profile_ref = registered_profile_ref
         snapshot = StructureReviewAuthoritySnapshot(
             task_graph_ref=task_graph_ref,
             modeling_decision_ref=modeling_decision_ref,
@@ -1593,10 +1606,13 @@ class PersistentStructureReviewRequirementResolver:
             schema_version=_EVIDENCE_SCHEMA_VERSION,
             revision="1",
         )
-        snapshot_evidence = self.store.resolve(
-            snapshot_ref,
-            "structure_review_authority_snapshot",
-            _EVIDENCE_SCHEMA_VERSION,
+        snapshot_evidence = cast(
+            ResolvedEvidenceEnvelope[StructureReviewAuthoritySnapshot],
+            self.store.resolve(
+                snapshot_ref,
+                "structure_review_authority_snapshot",
+                _EVIDENCE_SCHEMA_VERSION,
+            ),
         )
         receipt = StructureReviewAuthorityResolutionReceipt.resolve(
             request=checked_request,
@@ -1610,10 +1626,13 @@ class PersistentStructureReviewRequirementResolver:
             schema_version=_EVIDENCE_SCHEMA_VERSION,
             revision="1",
         )
-        return self.store.resolve(
-            receipt_ref,
-            "structure_review_authority_resolution_receipt",
-            _EVIDENCE_SCHEMA_VERSION,
+        return cast(
+            ResolvedEvidenceEnvelope[StructureReviewAuthorityResolutionReceipt],
+            self.store.resolve(
+                receipt_ref,
+                "structure_review_authority_resolution_receipt",
+                _EVIDENCE_SCHEMA_VERSION,
+            ),
         )
 
     def _resolve_authority_context(
@@ -1716,10 +1735,13 @@ class PersistentReviewerAuthorityResolver:
             schema_version=_EVIDENCE_SCHEMA_VERSION,
             revision="1",
         )
-        snapshot_evidence = self.store.resolve(
-            snapshot_ref,
-            "reviewer_authority_snapshot",
-            _EVIDENCE_SCHEMA_VERSION,
+        snapshot_evidence = cast(
+            ResolvedEvidenceEnvelope[ReviewerAuthoritySnapshot],
+            self.store.resolve(
+                snapshot_ref,
+                "reviewer_authority_snapshot",
+                _EVIDENCE_SCHEMA_VERSION,
+            ),
         )
         receipt = ReviewerAuthorityResolutionReceipt.resolve(
             attestation_evidence=checked,
@@ -1733,10 +1755,13 @@ class PersistentReviewerAuthorityResolver:
             schema_version=_EVIDENCE_SCHEMA_VERSION,
             revision="1",
         )
-        return self.store.resolve(
-            receipt_ref,
-            "reviewer_authority_resolution_receipt",
-            _EVIDENCE_SCHEMA_VERSION,
+        return cast(
+            ResolvedEvidenceEnvelope[ReviewerAuthorityResolutionReceipt],
+            self.store.resolve(
+                receipt_ref,
+                "reviewer_authority_resolution_receipt",
+                _EVIDENCE_SCHEMA_VERSION,
+            ),
         )
 
 

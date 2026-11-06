@@ -381,7 +381,6 @@ def assemble_gaussian_product_evidence(
     # Collect artifact refs for assembly
     input_artifact_refs = [
         DomainRef(
-            domain="artifact",
             ref_type="stored",
             ref_id=art.read_receipt.artifact_receipt.artifact_id,
         )
@@ -390,7 +389,6 @@ def assemble_gaussian_product_evidence(
     ]
     output_artifact_refs = [
         DomainRef(
-            domain="artifact",
             ref_type="stored",
             ref_id=art.read_receipt.artifact_receipt.artifact_id,
         )
@@ -417,6 +415,7 @@ def assemble_gaussian_product_evidence(
 
     # Build evidence assembly
     assembly: EvidencePackageAssemblyModel | None = None
+    assembly_authorization_refs: tuple[DomainRef, ...] = ()
     if input_artifact_refs and output_artifact_refs and gate_refs:
         parsed_result_refs = []
         if request.parsed_result:
@@ -434,6 +433,11 @@ def assemble_gaussian_product_evidence(
                 ref_type="reference_state",
             )
 
+        submit_authorization_ref = request.submit_result.authorization_receipt_ref
+        if submit_authorization_ref is None:
+            # Same failure class as the previous pydantic rejection of a None list item.
+            raise ValueError("submit_result.authorization_receipt_ref is required")
+        assembly_authorization_refs = (submit_authorization_ref,)
         assembly = assemble_evidence_package(
             EvidencePackageAssemblyRequest(
                 evidence_package_id=request.evidence_package_id,
@@ -443,7 +447,7 @@ def assemble_gaussian_product_evidence(
                 analysis_result_refs=[],
                 gate_refs=gate_refs,
                 gate_statuses=gate_statuses,
-                authorization_receipt_refs=[request.submit_result.authorization_receipt_ref],
+                authorization_receipt_refs=[submit_authorization_ref],
                 reference_state_ref=reference_state_ref,
             )
         )
@@ -481,7 +485,7 @@ def assemble_gaussian_product_evidence(
             output_refs=output_refs,
             log_refs=log_refs,
             gate_refs=gate_refs,
-            authorization_refs=(request.submit_result.authorization_receipt_ref,),
+            authorization_refs=assembly_authorization_refs,
         )
 
     return GaussianProductEvidencePackage(

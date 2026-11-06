@@ -241,23 +241,15 @@ def test_recovery_admission_events_require_validation_before_mainline_reentry() 
     assert approved.mainline_reentry_allowed is True
     assert approved.blocked_reentry_reason is None
     assert approved.repair_verification_evidence == verification
-    assert approved.repair_admission.repair_admission_id == (
-        verification.repair_admission_ref
-    )
-    assert approved.reentry_decision.reentry_decision_id == (
-        verification.reentry_decision_ref
-    )
+    assert approved.repair_admission.repair_admission_id == (verification.repair_admission_ref)
+    assert approved.reentry_decision.reentry_decision_id == (verification.reentry_decision_ref)
 
-    forged = approved_request.model_copy(
-        update={"source_failure_ref": "failure.event.other"}
-    )
+    forged = approved_request.model_copy(update={"source_failure_ref": "failure.event.other"})
     with pytest.raises(ValidationError, match="source failure"):
         plan_recovery_admission_events(forged)
 
 
-def test_recovery_admission_rejects_passed_validation_without_complete_evidence() -> (
-    None
-):
+def test_recovery_admission_rejects_passed_validation_without_complete_evidence() -> None:
     with pytest.raises(ValidationError, match="complete repair verification evidence"):
         RecoveryAdmissionEventRequest(
             recovery_event_id="recovery.event.parser-failure.incomplete",
@@ -314,9 +306,7 @@ def _durable_recovery_branch(
         timeline_event_refs=("failure.event.vasp-parser.001",),
         observed_state=LifecycleEventState.FAILED,
         failure_event_refs=("failure.event.vasp-parser.001",),
-        failure_classifications=(
-            RecoveryFailureClassification.PROGRAM_DEFECT_SUSPECTED,
-        ),
+        failure_classifications=(RecoveryFailureClassification.PROGRAM_DEFECT_SUSPECTED,),
         failure_evidence_refs=("evidence.failure.vasp-parser.001",),
         retry_count=0,
         retry_limit=1,
@@ -329,16 +319,12 @@ def _durable_recovery_branch(
         ),
         repair_attempt_refs=("repair.attempt.parser-failure.001",),
         reentry_decision_refs=(
-            (verification.reentry_decision_ref,)
-            if verification is not None
-            else ()
+            (verification.reentry_decision_ref,) if verification is not None else ()
         ),
         repair_verification_evidence=verification,
         allowed_to_resume=verified,
         disposition=(
-            RecoveryDisposition.READY_TO_RESUME
-            if verified
-            else RecoveryDisposition.REPAIR_REQUIRED
+            RecoveryDisposition.READY_TO_RESUME if verified else RecoveryDisposition.REPAIR_REQUIRED
         ),
         blockers=() if verified else ("repair_verification_incomplete",),
     )

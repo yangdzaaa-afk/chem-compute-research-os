@@ -9,9 +9,10 @@ prediction format; the original planned model reference remains in the archive.
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass
 from hashlib import sha256
-from typing import Literal
+from typing import Any, Literal, overload
 
 from chem_compute_core.contracts import ArtifactReceipt
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -29,7 +30,10 @@ from chem_compute_ml.prediction_evaluation import (
     MlPredictionEvaluationRequest,
     evaluate_ml_prediction_artifact,
 )
-from chem_compute_ml.random_forest_archive import read_ml_random_forest_archive
+from chem_compute_ml.random_forest_archive import (
+    MlRecoveredRandomForestArchive,
+    read_ml_random_forest_archive,
+)
 
 
 class _ValidationModel(BaseModel):
@@ -50,7 +54,7 @@ class MlRandomForestValidationRequest(_ValidationModel):
     max_rows: int = Field(strict=True, gt=0, le=1_000_000)
 
     @model_validator(mode="after")
-    def check_request(self):
+    def check_request(self) -> MlRandomForestValidationRequest:
         if self.request_id != self.request_id.strip():
             raise ValueError("validation request reference must be trimmed")
         if len(set(self.metric_names)) != len(self.metric_names):
@@ -73,13 +77,13 @@ class MlRandomForestValidationOutput:
     model_artifact: ArtifactReceipt
 
 
-def _canonical(payload) -> bytes:
+def _canonical(payload: Any) -> bytes:
     return json.dumps(
         payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False
     ).encode("ascii")
 
 
-def _same_store(requests, artifact_store):
+def _same_store(requests: Sequence[ObjectStoreReadRequest], artifact_store: ArtifactStore) -> None:
     first = requests[0].profile
     if artifact_store.profile_id != first.profile_id or any(
         request.profile != first for request in requests
@@ -87,17 +91,45 @@ def _same_store(requests, artifact_store):
         raise ArtifactStoreIntegrityError("validation read profile binding mismatch")
 
 
+@overload
 def _read_output(
-    request,
+    request: ObjectStoreReadRequest,
     *,
-    artifact_store,
-    expected_content,
-    media_type,
-    role,
-    producer,
-    run_id,
-    return_receipt=False,
-):
+    artifact_store: ArtifactStore,
+    expected_content: bytes,
+    media_type: str,
+    role: str,
+    producer: str,
+    run_id: str | None,
+    return_receipt: Literal[False] = ...,
+) -> ArtifactReceipt: ...
+
+
+@overload
+def _read_output(
+    request: ObjectStoreReadRequest,
+    *,
+    artifact_store: ArtifactStore,
+    expected_content: bytes,
+    media_type: str,
+    role: str,
+    producer: str,
+    run_id: str | None,
+    return_receipt: Literal[True],
+) -> ObjectStoreReadReceipt: ...
+
+
+def _read_output(
+    request: ObjectStoreReadRequest,
+    *,
+    artifact_store: ArtifactStore,
+    expected_content: bytes,
+    media_type: str,
+    role: str,
+    producer: str,
+    run_id: str | None,
+    return_receipt: bool = False,
+) -> ArtifactReceipt | ObjectStoreReadReceipt:
     """Validate a model/validation output at the domain's port-return boundary."""
     if request.expected_sha256 != sha256(expected_content).hexdigest():
         raise ArtifactStoreIntegrityError("validation expected output digest mismatch")
@@ -131,14 +163,14 @@ def _read_output(
 
 
 def _prepare(
-    archive_request,
-    model_request,
+    archive_request: ObjectStoreReadRequest,
+    model_request: ObjectStoreReadRequest,
     *,
-    artifact_store,
-    max_archive_bytes,
-    max_model_bytes,
-    max_prediction_bytes,
-):
+    artifact_store: ArtifactStore,
+    max_archive_bytes: int,
+    max_model_bytes: int,
+    max_prediction_bytes: int,
+) -> tuple[MlRecoveredRandomForestArchive, MlRandomForestValidationOutput]:
     for value, maximum in ((max_model_bytes, 2_000_000_000), (max_prediction_bytes, 64_000_000)):
         if type(value) is not int or not 0 < value <= maximum:
             raise ValueError("validation output byte budget invalid")
@@ -223,7 +255,9 @@ def evaluate_ml_random_forest_validation(
     return _evaluate_with_archive(request, artifact_store=artifact_store)[0]
 
 
-def _evaluate_with_archive(request, *, artifact_store):
+def _evaluate_with_archive(
+    request: MlRandomForestValidationRequest, *, artifact_store: ArtifactStore
+) -> tuple[MlRandomForestValidationReceipt, MlRecoveredRandomForestArchive]:
     """Retain the verified archive context for downstream read-only consumers."""
     request = MlRandomForestValidationRequest.model_validate(request.model_dump())
     reads = (request.archive_request, request.model_request, request.prediction_request)
@@ -301,7 +335,9 @@ def validate_ml_random_forest_validation_receipt(
     return _validated_validation_context(receipt, artifact_store=artifact_store)[0]
 
 
-def _validated_validation_context(receipt, *, artifact_store):
+def _validated_validation_context(
+    receipt: MlRandomForestValidationReceipt, *, artifact_store: ArtifactStore
+) -> tuple[MlRandomForestValidationReceipt, MlRecoveredRandomForestArchive]:
     # Compare native JSON values, preserving NaN/bool and copied-model drift
     # before typed reconstruction could normalize them into accepted numbers.
     original = _canonical(receipt.model_dump(mode="json"))

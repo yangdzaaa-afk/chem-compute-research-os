@@ -979,6 +979,8 @@ class SshSlurmRunner(RunnerPort):
         existing = self._read_artifact_collection(request)
         if existing is not None:
             return self._same_collection_manifest(existing, result)
+        if result.authorization_receipt_ref is None:
+            raise KeyError("unknown authorization receipt: None")
         stored = _StoredCollection(
             submission_payload_sha256=self._observed_submissions[
                 request.run_handle.run_id

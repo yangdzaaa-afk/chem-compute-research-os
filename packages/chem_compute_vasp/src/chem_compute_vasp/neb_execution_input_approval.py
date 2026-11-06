@@ -4,7 +4,8 @@ from datetime import UTC, datetime
 from typing import Literal, Self
 
 from chem_compute_core.contracts import DomainRef, GateResult, GateStatus, Severity
-from chem_compute_core.structure_review import StructureReviewOutcome, canonical_model_sha256
+from chem_compute_core.evidence_resolution import canonical_model_sha256
+from chem_compute_core.structure_review import StructureReviewOutcome
 from chem_compute_core.submission_gate import SubmissionInputManifest
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -178,6 +179,8 @@ def evaluate_vasp_neb_execution_input_approval(
         manifest = SubmissionInputManifest.model_validate(
             expected_manifest.model_dump(mode="python")
         )
+        if approval is None:
+            raise AttributeError("NEB execution input approval missing")
         checked = VaspNebExecutionInputApprovalV1.model_validate(approval.model_dump(mode="python"))
     except (AttributeError, TypeError, ValueError):
         blockers.append("invalid_neb_execution_input_approval")

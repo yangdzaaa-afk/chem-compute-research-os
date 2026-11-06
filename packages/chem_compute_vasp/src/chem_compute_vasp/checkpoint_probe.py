@@ -6,13 +6,14 @@ import math
 import os
 import struct
 import sys
+from typing import Any
 
 
-def inspect_file(path, name):
+def inspect_file(path: str, name: str) -> "dict[str, Any]":
     if os.path.islink(path) or not os.path.isfile(path):
         raise ValueError("checkpoint_missing_or_symlink:" + name)
     before = os.stat(path)
-    result = {"bytes": before.st_size}
+    result: dict[str, Any] = {"bytes": before.st_size}
     with open(path, "rb") as stream:
         if name == "WAVECAR":
             record, spin, tag = struct.unpack("<3d", stream.read(24))
@@ -48,12 +49,12 @@ def inspect_file(path, name):
             next(text)
             scale = float(next(text).split()[0])
             cell = [[float(v) for v in next(text).split()[:3]] for _ in range(3)]
-            counts = next(text).split()
-            symbols = []
-            if not all(v.isdigit() for v in counts):
-                symbols = counts
-                counts = next(text).split()
-            counts = [int(v) for v in counts]
+            count_tokens = next(text).split()
+            symbols: list[str] = []
+            if not all(v.isdigit() for v in count_tokens):
+                symbols = count_tokens
+                count_tokens = next(text).split()
+            counts = [int(v) for v in count_tokens]
             if not counts or min(counts) < 1 or scale <= 0:
                 raise ValueError("chgcar_header_invalid")
             mode = next(text).strip().lower()
@@ -69,7 +70,7 @@ def inspect_file(path, name):
                 raise ValueError("chgcar_grid_invalid")
             expected = int(grid[0]) * int(grid[1]) * int(grid[2])
 
-            def consume_numbers(number):
+            def consume_numbers(number: int) -> None:
                 consumed = 0
                 while consumed < number:
                     tokens = next(text).split()
@@ -122,12 +123,12 @@ def inspect_file(path, name):
     return result
 
 
-def inspect_directory(directory, names):
+def inspect_directory(directory: str, names: "list[str]") -> "dict[str, dict[str, Any]]":
     result = {name: inspect_file(os.path.join(directory, name), name) for name in names}
     # Effective dimensions are authoritative, including automatic NBANDS padding.
     import re
 
-    dimensions = {}
+    dimensions: dict[str, int] = {}
     with open(os.path.join(directory, "OUTCAR"), errors="replace") as stream:
         for line in stream:
             for key in ("NKPTS", "NBANDS"):

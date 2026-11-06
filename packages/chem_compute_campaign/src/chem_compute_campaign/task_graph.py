@@ -881,7 +881,7 @@ def _decision_refs_from_package(package: object) -> list[str]:
 def _decision_authority_bindings(
     package: object,
     provided: Mapping[str, object] | None,
-) -> dict[str, object]:
+) -> dict[str, Any]:
     package_ref = _required_field_str(package, "research_decision_package_id")
     method_ref = _required_field_str(package, "method_decision_ref")
     modeling_ref = _required_field_str(package, "modeling_decision_ref")
@@ -933,7 +933,7 @@ def _decision_authority_bindings(
             "source": "fixture_projection",
         }
 
-    bindings: dict[str, object] = {}
+    bindings: dict[str, Any] = {}
     for key in ("research_decision_package", "method_decision", "modeling_decision"):
         value = provided.get(key)
         if isinstance(value, DecisionAuthorityBindingModel):

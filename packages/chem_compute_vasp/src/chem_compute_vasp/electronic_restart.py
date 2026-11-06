@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import io
 import math
+from collections.abc import Mapping
+from typing import Any
 
 from chem_compute_vasp.daily_science import incar_values
 
 
-def validate_restart(incar_text, geometry_text, metadata, mode):
+def validate_restart(
+    incar_text: str, geometry_text: str, metadata: Mapping[str, Any], mode: str
+) -> dict[str, int]:
     from ase.io import read
 
     modes = {
@@ -29,7 +33,11 @@ def validate_restart(incar_text, geometry_text, metadata, mode):
         for key in ("LSORBIT", "LNONCOLLINEAR", "LDAU")
     ) or incar.get("METAGGA", "NONE").upper() not in {"NONE", "--"}:
         raise ValueError("checkpoint_method_requires_specialized_restart")
-    atoms = read(io.StringIO(geometry_text), format="vasp")
+    parsed = read(io.StringIO(geometry_text), format="vasp")
+    if isinstance(parsed, list):
+        raise ValueError("checkpoint_geometry_multiple_images")
+    # ASE Atoms methods are untyped; keep the narrowed object dynamic.
+    atoms: Any = parsed
     cell = list(atoms.cell.array.flat)
     for name, details in metadata.items():
         if len(details.get("cell", [])) != 9 or not all(

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
@@ -121,7 +122,12 @@ class _SignedContinuationStore(Protocol):
 class VaspNebContinuationSubmissionPreparer:
     """Persist a verified continuation preparation in the signed project store."""
 
-    def __init__(self, *, store: _SignedContinuationStore, clock=None) -> None:
+    def __init__(
+        self,
+        *,
+        store: _SignedContinuationStore,
+        clock: Callable[[], datetime] | None = None,
+    ) -> None:
         self._store = store
         self._clock = clock or (lambda: datetime.now(UTC))
 
@@ -208,7 +214,12 @@ class VaspNebContinuationSubmissionPreparer:
 class VaspNebContinuationSubmissionIssuer:
     """Convert one signed NEB preparation into an immutable submit reference."""
 
-    def __init__(self, *, store: _SignedContinuationStore, clock=None) -> None:
+    def __init__(
+        self,
+        *,
+        store: _SignedContinuationStore,
+        clock: Callable[[], datetime] | None = None,
+    ) -> None:
         self._store = store
         self._clock = clock or (lambda: datetime.now(UTC))
 

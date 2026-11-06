@@ -9,7 +9,7 @@ or proof of training, inference, calibrated uncertainty or scientific fitness.
 from __future__ import annotations
 
 from hashlib import sha256
-from typing import Literal
+from typing import Any, Literal
 
 from chem_compute_core.contracts import ClaimEligibility, EvidenceLevel
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -25,6 +25,7 @@ from chem_compute_ml.model_registry import (
     TrainingConfigRecord,
     create_model_registry_package,
 )
+from chem_compute_ml.random_forest_archive import MlRecoveredRandomForestArchive
 from chem_compute_ml.random_forest_validation import (
     MlRandomForestValidationReceipt,
     _canonical,
@@ -47,7 +48,7 @@ class MlRandomForestHandoffRequest(_HandoffModel):
     validation_receipt: MlRandomForestValidationReceipt
 
     @model_validator(mode="after")
-    def check_reference(self):
+    def check_reference(self) -> MlRandomForestHandoffRequest:
         if self.request_id != self.request_id.strip():
             raise ValueError("handoff request reference must be trimmed")
         return self
@@ -77,7 +78,7 @@ class MlRandomForestHandoffReceipt(_HandoffModel):
 
     @field_validator("model_execution_verified", "registry_write_performed", mode="before")
     @classmethod
-    def check_unperformed(cls, value):
+    def check_unperformed(cls, value: Any) -> Any:
         if value is not False:
             raise ValueError("handoff cannot verify execution or perform registry writes")
         return value
@@ -97,7 +98,9 @@ def compile_ml_random_forest_handoff(
     return _compile_handoff_context(request, artifact_store=artifact_store)[0]
 
 
-def _compile_handoff_context(request, *, artifact_store):
+def _compile_handoff_context(
+    request: MlRandomForestHandoffRequest, *, artifact_store: ArtifactStore
+) -> tuple[MlRandomForestHandoffReceipt, MlRecoveredRandomForestArchive]:
     """Keep the already verified model bytes for an explicit restoration caller."""
     # Revalidate native copied values before JSON normalization can hide drift.
     original_request = _canonical(request.model_dump(mode="json"))
@@ -257,7 +260,9 @@ def validate_ml_random_forest_handoff_receipt(
     return _validated_handoff_context(receipt, artifact_store=artifact_store)[0]
 
 
-def _validated_handoff_context(receipt, *, artifact_store):
+def _validated_handoff_context(
+    receipt: MlRandomForestHandoffReceipt, *, artifact_store: ArtifactStore
+) -> tuple[MlRandomForestHandoffReceipt, MlRecoveredRandomForestArchive]:
     original = _canonical(receipt.model_dump(mode="json"))
     receipt = MlRandomForestHandoffReceipt.model_validate(receipt.model_dump())
     replayed, recovered = _compile_handoff_context(receipt.request, artifact_store=artifact_store)

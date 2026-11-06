@@ -437,9 +437,12 @@ def _probe_package_versions(interpreter: Path, package_names: Sequence[str]) -> 
 def _mapping_sequence(value: object, field: str) -> tuple[Mapping[str, object], ...]:
     if isinstance(value, (str, bytes)) or not isinstance(value, Sequence):
         raise RenderIntegrityError(f"{field}_must_be_sequence")
-    if not all(isinstance(item, Mapping) for item in value):
-        raise RenderIntegrityError(f"{field}_item_must_be_mapping")
-    return tuple(value)  # type: ignore[arg-type]
+    result: list[Mapping[str, object]] = []
+    for item in value:
+        if not isinstance(item, Mapping):
+            raise RenderIntegrityError(f"{field}_item_must_be_mapping")
+        result.append(item)
+    return tuple(result)
 
 
 def _nonempty_string(value: object, field: str) -> str:

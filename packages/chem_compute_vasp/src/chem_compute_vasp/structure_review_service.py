@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from datetime import datetime
-from typing import Protocol, runtime_checkable
+from typing import Protocol, TypeVar, runtime_checkable
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
@@ -40,6 +40,7 @@ _REVIEWER_ROLES = frozenset(
     }
 )
 _SCHEMA_VERSION = "1.0.0"
+_ModelT = TypeVar("_ModelT", bound=BaseModel)
 
 
 class StructureReviewServiceError(RuntimeError):
@@ -201,7 +202,7 @@ class StructureReviewService:
             )
         path_evidence_bindings: tuple[StructureReviewPathEvidenceBinding, ...] = ()
         if backend_result.neb_path_evidence is not None:
-            path_evidence = self._write_and_resolve(
+            path_evidence_envelope = self._write_and_resolve(
                 backend_result.neb_path_evidence,
                 object_type="vasp_neb_path_evidence",
                 schema_id="schema.vasp_neb_path_evidence",
@@ -209,7 +210,8 @@ class StructureReviewService:
             )
             path_evidence_bindings = (
                 StructureReviewPathEvidenceBinding.from_resolved_evidence(
-                    path_evidence,
+                    # Core declares an invariant ResolvedEvidenceEnvelope[BaseModel] parameter.
+                    path_evidence_envelope,  # type: ignore[arg-type]
                     image_ids=tuple(image.image_id for image in resolved_request.image_sequence),
                     sequence_semantic_sha256=resolved_request.canonical_semantic_sha256,
                 ),
@@ -450,8 +452,8 @@ class StructureReviewService:
         *,
         object_type: str,
         schema_id: str,
-        content_type: type[BaseModel],
-    ) -> ResolvedEvidenceEnvelope:
+        content_type: type[_ModelT],
+    ) -> ResolvedEvidenceEnvelope[_ModelT]:
         try:
             checked_content = _validate_model(content, content_type, object_type)
             object_ref = DomainRef.model_validate(
@@ -484,7 +486,7 @@ class StructureReviewService:
         return evidence
 
 
-def _validate_model(value: object, model_type: type[BaseModel], label: str) -> BaseModel:
+def _validate_model(value: object, model_type: type[_ModelT], label: str) -> _ModelT:
     try:
         if not isinstance(value, BaseModel):
             raise TypeError(f"{label} must be a typed model")
@@ -498,10 +500,10 @@ def _checked_evidence(
     *,
     object_type: str,
     schema_id: str,
-    content_type: type[BaseModel],
+    content_type: type[_ModelT],
     expected_ref: DomainRef | None = None,
     expected_content: BaseModel | None = None,
-) -> ResolvedEvidenceEnvelope:
+) -> ResolvedEvidenceEnvelope[_ModelT]:
     if not isinstance(value, BaseModel):
         raise TypeError("resolved evidence must be a typed model")
     checked = ResolvedEvidenceEnvelope[content_type].model_validate(  # type: ignore[valid-type]

@@ -78,9 +78,7 @@ def test_unauthorized_consumer_run_is_denied_before_broker_connection(
 def test_existing_consumer_configuration_drift_is_rejected(
     monkeypatch,
 ) -> None:
-    profile, consumer_profile, adapter, jetstream, _handler, _store = _adapter(
-        monkeypatch
-    )
+    profile, consumer_profile, adapter, jetstream, _handler, _store = _adapter(monkeypatch)
     request = _run_request(profile, consumer_profile, _start_ticket(consumer_profile))
 
     first = asyncio.run(adapter.run(request))
@@ -388,20 +386,14 @@ def test_shutdown_stops_before_next_fetch_and_closes_connection(
 def test_rollback_deletes_only_consumer_created_by_current_adapter_with_authorization(
     monkeypatch,
 ) -> None:
-    profile, consumer_profile, adapter, jetstream, _handler, _store = _adapter(
-        monkeypatch
-    )
+    profile, consumer_profile, adapter, jetstream, _handler, _store = _adapter(monkeypatch)
     run_receipt = asyncio.run(
-        adapter.run(
-            _run_request(profile, consumer_profile, _start_ticket(consumer_profile))
-        )
+        adapter.run(_run_request(profile, consumer_profile, _start_ticket(consumer_profile)))
     )
     assert run_receipt.consumer_created is True
 
     denied = asyncio.run(
-        adapter.rollback(
-            _rollback_request(profile, consumer_profile, authorization_ticket=None)
-        )
+        adapter.rollback(_rollback_request(profile, consumer_profile, authorization_ticket=None))
     )
     assert denied.status == "denied"
     assert denied.consumer_deleted is False
@@ -426,9 +418,7 @@ def test_rollback_deletes_only_consumer_created_by_current_adapter_with_authoriz
 def test_rollback_refuses_consumer_created_by_another_adapter(
     monkeypatch,
 ) -> None:
-    profile, consumer_profile, creator, jetstream, _handler, _store = _adapter(
-        monkeypatch
-    )
+    profile, consumer_profile, creator, jetstream, _handler, _store = _adapter(monkeypatch)
     request = _run_request(profile, consumer_profile, _start_ticket(consumer_profile))
     created = asyncio.run(creator.run(request))
     assert created.consumer_created is True

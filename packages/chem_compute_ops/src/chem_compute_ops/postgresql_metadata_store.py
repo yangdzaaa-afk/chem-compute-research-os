@@ -93,10 +93,13 @@ class PostgresqlMetadataStoreAdapter:
         try:
             connection_kwargs = self._connection_kwargs()
             connection_attempted = True
-            with self._connect_factory(
-                self.profile.database_uri,
-                **connection_kwargs,
-            ) as connection, connection.cursor() as cursor:
+            with (
+                self._connect_factory(
+                    self.profile.database_uri,
+                    **connection_kwargs,
+                ) as connection,
+                connection.cursor() as cursor,
+            ):
                 self._ensure_migration_storage(cursor)
                 existing = self._migration_history(cursor)
                 for migration in migrations:
@@ -199,10 +202,13 @@ class PostgresqlMetadataStoreAdapter:
         try:
             connection_kwargs = self._connection_kwargs()
             connection_attempted = True
-            with self._connect_factory(
-                self.profile.database_uri,
-                **connection_kwargs,
-            ) as connection, connection.cursor() as cursor:
+            with (
+                self._connect_factory(
+                    self.profile.database_uri,
+                    **connection_kwargs,
+                ) as connection,
+                connection.cursor() as cursor,
+            ):
                 if not self._migration_storage_exists(cursor):
                     return self._rollback_receipt(
                         status="rolled_back",
@@ -305,10 +311,13 @@ class PostgresqlMetadataStoreAdapter:
         try:
             connection_kwargs = self._connection_kwargs()
             connection_attempted = True
-            with self._connect_factory(
-                self.profile.database_uri,
-                **connection_kwargs,
-            ) as connection, connection.cursor() as cursor:
+            with (
+                self._connect_factory(
+                    self.profile.database_uri,
+                    **connection_kwargs,
+                ) as connection,
+                connection.cursor() as cursor,
+            ):
                 query = sql.SQL(
                     """
                         insert into {}.metadata_records
@@ -384,10 +393,13 @@ class PostgresqlMetadataStoreAdapter:
             return None
         try:
             connection_kwargs = self._connection_kwargs()
-            with self._connect_factory(
-                self.profile.database_uri,
-                **connection_kwargs,
-            ) as connection, connection.cursor() as cursor:
+            with (
+                self._connect_factory(
+                    self.profile.database_uri,
+                    **connection_kwargs,
+                ) as connection,
+                connection.cursor() as cursor,
+            ):
                 cursor.execute(
                     sql.SQL(
                         """

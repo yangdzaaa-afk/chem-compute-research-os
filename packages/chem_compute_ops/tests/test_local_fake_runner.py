@@ -122,7 +122,9 @@ def _request(
     )
 
 
-def _collection_request(run_handle, authorization: ComputeAuthorization) -> RunnerArtifactCollectionRequest:
+def _collection_request(
+    run_handle, authorization: ComputeAuthorization
+) -> RunnerArtifactCollectionRequest:
     return RunnerArtifactCollectionRequest(
         request_id="fake-runner-collect-001",
         run_handle=run_handle,
@@ -150,9 +152,7 @@ def test_local_fake_runner_replays_queue_logs_and_artifacts_without_writes(tmp_p
     assert submitted.run_handle is not None
     assert submitted.queue_status.state == RunnerQueueState.SUBMITTED
     assert submitted.authorization_receipt_ref is not None
-    approved_receipt = runner.get_authorization_receipt(
-        submitted.authorization_receipt_ref
-    )
+    approved_receipt = runner.get_authorization_receipt(submitted.authorization_receipt_ref)
     assert approved_receipt.authorization_status == "approved"
     assert approved_receipt.receipt_kind.value == "approval"
     assert approved_receipt.authorization_ticket_ref == "ticket.local-fake-001"
@@ -233,12 +233,15 @@ def test_local_fake_runner_cancellation_is_terminal_and_memory_only(tmp_path) ->
     assert cancelled.cancellation_accepted is True
     assert cancelled.queue_status.state == RunnerQueueState.CANCELLED
     assert cancelled.authorization_receipt_ref is not None
-    assert runner.poll(
-        RunnerPollRequest(
-            run_handle=submitted.run_handle,
-            authorization=request.authorization,
-        )
-    ).state == RunnerQueueState.CANCELLED
+    assert (
+        runner.poll(
+            RunnerPollRequest(
+                run_handle=submitted.run_handle,
+                authorization=request.authorization,
+            )
+        ).state
+        == RunnerQueueState.CANCELLED
+    )
     assert list(tmp_path.iterdir()) == []
 
 
@@ -252,9 +255,7 @@ def test_local_fake_runner_blocks_non_ticketed_authorization_before_handle(tmp_p
     assert submitted.failure.kind == RunnerFailureKind.AUTHORIZATION_DENIED
     assert "ticket-backed" in submitted.failure.message
     assert submitted.authorization_receipt_ref is not None
-    refused_receipt = runner.get_authorization_receipt(
-        submitted.authorization_receipt_ref
-    )
+    refused_receipt = runner.get_authorization_receipt(submitted.authorization_receipt_ref)
     assert refused_receipt.authorization_status == "refused"
     assert refused_receipt.receipt_kind.value == "refusal"
     assert refused_receipt.denied_reason == "missing_authorization_ticket"
@@ -263,9 +264,7 @@ def test_local_fake_runner_blocks_non_ticketed_authorization_before_handle(tmp_p
 
 def test_local_fake_runner_classifies_naive_expiration_as_refusal(tmp_path) -> None:
     runner = LocalFakeRunner()
-    authorization = _authorization().model_copy(
-        update={"expires_at": datetime(2020, 1, 1)}
-    )
+    authorization = _authorization().model_copy(update={"expires_at": datetime(2020, 1, 1)})
 
     submitted = runner.submit(_request(tmp_path, authorization=authorization))
 
@@ -281,16 +280,16 @@ def test_local_fake_runner_classifies_naive_expiration_as_refusal(tmp_path) -> N
 
 def test_local_fake_runner_blocks_an_unauthorized_profile_without_a_handle(tmp_path) -> None:
     runner = LocalFakeRunner()
-    submitted = runner.submit(_request(tmp_path, authorization=_authorization(runner_profile="other")))
+    submitted = runner.submit(
+        _request(tmp_path, authorization=_authorization(runner_profile="other"))
+    )
 
     assert submitted.run_handle is None
     assert submitted.queue_status.state == RunnerQueueState.BLOCKED
     assert submitted.failure is not None
     assert submitted.failure.kind == RunnerFailureKind.AUTHORIZATION_DENIED
     assert submitted.authorization_receipt_ref is not None
-    refused_receipt = runner.get_authorization_receipt(
-        submitted.authorization_receipt_ref
-    )
+    refused_receipt = runner.get_authorization_receipt(submitted.authorization_receipt_ref)
     assert refused_receipt.receipt_kind.value == "wrong_scope"
     assert refused_receipt.denied_reason == "runner_profile_not_authorized"
     assert list(tmp_path.iterdir()) == []

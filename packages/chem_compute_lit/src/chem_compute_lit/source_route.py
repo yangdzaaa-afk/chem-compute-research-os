@@ -133,17 +133,19 @@ def build_source_route_package(
         if isinstance(request, SourceRouteRequest)
         else SourceRouteRequest.model_validate(request)
     )
-    return SourceRoutePackage(
-        route_id=route_request.route_id,
-        research_question_ref=route_request.research_question_ref,
-        query_intent=route_request.query_intent,
-        provider_candidates=route_request.provider_candidates,
-        source_candidates=[
-            _with_source_policy_fields(candidate)
-            for candidate in route_request.source_candidates
-        ],
-        tool_capability_refs=route_request.tool_capability_refs,
-        old_project_refs=route_request.old_project_refs,
+    return SourceRoutePackage.model_validate(
+        dict(
+            route_id=route_request.route_id,
+            research_question_ref=route_request.research_question_ref,
+            query_intent=route_request.query_intent,
+            provider_candidates=route_request.provider_candidates,
+            source_candidates=[
+                _with_source_policy_fields(candidate)
+                for candidate in route_request.source_candidates
+            ],
+            tool_capability_refs=route_request.tool_capability_refs,
+            old_project_refs=route_request.old_project_refs,
+        )
     )
 
 
