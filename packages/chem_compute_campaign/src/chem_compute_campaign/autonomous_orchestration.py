@@ -352,10 +352,18 @@ def build_autonomous_research_plan(
         _quantum_scope_needs_information(
             request,
             resolved_materials,
-            engine="gaussian" if research_task_kind == "thermochemistry" else "vasp",
+            engine="gaussian"
+            if research_task_kind in {"thermochemistry", "single_point_energy"}
+            else "vasp",
         )
         if research_task_kind
-        in {"surface_adsorption", "diffusion", "defect_stability", "thermochemistry"}
+        in {
+            "surface_adsorption",
+            "diffusion",
+            "defect_stability",
+            "thermochemistry",
+            "single_point_energy",
+        }
         and not request.steps
         else []
     )
@@ -502,6 +510,7 @@ def replan_autonomous_research(
         "diffusion": "Calculate a diffusion barrier on a surface.",
         "defect_stability": "Calculate defect formation energy.",
         "thermochemistry": "Calculate thermochemistry.",
+        "single_point_energy": "Calculate a single-point energy.",
         "molecular_dynamics": "Run a molecular dynamics simulation.",
         "md_trajectory_analysis": "Analyze a molecular dynamics trajectory for energy.",
         "quantum_output_analysis": "Analyze existing quantum chemistry output.",
@@ -556,6 +565,7 @@ _EXECUTABLE_TASK_FAMILIES = frozenset(
         "surface_adsorption",
         "diffusion",
         "thermochemistry",
+        "single_point_energy",
         "defect_stability",
         "ml_screening",
         "molecular_dynamics",
@@ -605,6 +615,7 @@ def _route_candidates_for_question(
         "surface_adsorption": "vasp_surface_adsorption",
         "diffusion": "vasp_neb",
         "thermochemistry": "gaussian_sp_opt_freq",
+        "single_point_energy": "gaussian_single_point",
         "defect_stability": "vasp_defect_formation_energy",
         "ml_screening": "ml_screening",
         "molecular_dynamics": "md_molecular_dynamics",
@@ -1407,6 +1418,7 @@ def _default_tool_steps(
         "surface_adsorption": "vasp",
         "diffusion": "vasp",
         "thermochemistry": "gaussian",
+        "single_point_energy": "gaussian",
         "defect_stability": "vasp",
         "ml_screening": "ml",
         "molecular_dynamics": "md",
@@ -1731,6 +1743,13 @@ def _candidate_methods_for_question(research_task_kind: str) -> list[CandidateMe
                 "vasp",
                 "method.vasp.neb_diffusion.v1",
                 "迁移势垒通常需要端点审查和 NEB,不能仅凭两个静态能量得出能垒。",
+            )
+        ],
+        "single_point_energy": [
+            (
+                "gaussian",
+                "method.gaussian.single_point.v1",
+                "固定几何的单点能;方法、基组、电荷和自旋需要显式给出。",
             )
         ],
         "thermochemistry": [

@@ -47,6 +47,7 @@ class ResearchDecisionTaskEdgeModel(BaseModel):
             raise ValueError("ResearchDecision TaskGraph edges cannot be self-referential")
         return self
 
+
 class ResearchDecisionTaskNodeModel(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -209,12 +210,8 @@ class ResearchDecisionTaskGraphModel(BaseModel):
         )
         _require_sha256(self.method_decision_sha256, "method_decision_sha256")
         _require_sha256(self.modeling_decision_sha256, "modeling_decision_sha256")
-        if len(self.parameter_decision_set_versions) != len(
-            self.parameter_decision_set_sha256
-        ):
-            raise ValueError(
-                "parameter decision authority version/hash counts must match"
-            )
+        if len(self.parameter_decision_set_versions) != len(self.parameter_decision_set_sha256):
+            raise ValueError("parameter decision authority version/hash counts must match")
         if any(version < 1 for version in self.parameter_decision_set_versions):
             raise ValueError("parameter decision authority versions must be positive")
         for digest in self.parameter_decision_set_sha256:
@@ -254,9 +251,7 @@ class ResearchDecisionTaskGraphModel(BaseModel):
                 raise ValueError("ResearchDecision TaskGraph edges must be unique")
             edge_pairs.add(pair)
         dependency_pairs = {
-            (dependency, node.node_id)
-            for node in self.nodes
-            for dependency in node.depends_on
+            (dependency, node.node_id) for node in self.nodes for dependency in node.depends_on
         }
         if edge_pairs != dependency_pairs:
             raise ValueError("ResearchDecision TaskGraph edges must match node dependencies")
@@ -310,9 +305,7 @@ class ResearchDecisionTaskGraphModel(BaseModel):
             raise ValueError("TaskGraph decision_refs do not match package")
         if self.method_decision_ref != _required_field_str(package, "method_decision_ref"):
             raise ValueError("TaskGraph method_decision_ref does not match package")
-        if self.modeling_decision_ref != _required_field_str(
-            package, "modeling_decision_ref"
-        ):
+        if self.modeling_decision_ref != _required_field_str(package, "modeling_decision_ref"):
             raise ValueError("TaskGraph modeling_decision_ref does not match package")
         if self.parameter_decision_set_refs != _required_field_str_list(
             package, "parameter_decision_set_refs"
@@ -412,9 +405,7 @@ class CampaignDagNodeResult(BaseModel):
             CampaignDagNodeState.FAILED,
             CampaignDagNodeState.RUNNING,
         }:
-            raise ValueError(
-                "campaign DAG node results must be completed, failed, or running"
-            )
+            raise ValueError("campaign DAG node results must be completed, failed, or running")
         if self.state == CampaignDagNodeState.COMPLETED and not self.evidence_refs:
             raise ValueError("completed campaign DAG nodes require evidence_refs")
         if self.state == CampaignDagNodeState.FAILED:
@@ -527,16 +518,15 @@ def schedule_multi_engine_campaign_dag(
 
     scheduled_nodes = tuple(scheduled_by_id[node_id] for node_id in execution_order)
     runnable_node_ids = tuple(
-        node.node_id
-        for node in scheduled_nodes
-        if node.state == CampaignDagNodeState.RUNNABLE
+        node.node_id for node in scheduled_nodes if node.state == CampaignDagNodeState.RUNNABLE
     )
     blockers = tuple(
-        blocker for node in scheduled_nodes for blocker in (*node.blocked_by, *(
-            (_failure_blocker(node),)
-            if node.state == CampaignDagNodeState.FAILED
-            else ()
-        ))
+        blocker
+        for node in scheduled_nodes
+        for blocker in (
+            *node.blocked_by,
+            *((_failure_blocker(node),) if node.state == CampaignDagNodeState.FAILED else ()),
+        )
     )
     return CampaignDagSchedule(
         schedule_id=schedule_id or f"schedule.{graph_id}",
@@ -647,9 +637,7 @@ def compile_research_decision_task_graph(
         approval_refs=approval_refs,
         qualification_ceiling=qualification_ceiling,
     )
-    engine_family, owner_package = _engine_binding_for_workflow_type(
-        selected_workflow_type
-    )
+    engine_family, owner_package = _engine_binding_for_workflow_type(selected_workflow_type)
     graph_id = _required_field_str(campaign_spec, "task_graph_ref")
     campaign_id = _required_field_str(campaign_spec, "campaign_id")
     nodes = [
@@ -828,15 +816,12 @@ def compile_research_decision_task_graph(
         "method_decision_version": authority_bindings["method_decision"].version,
         "method_decision_sha256": authority_bindings["method_decision"].content_sha256,
         "modeling_decision_version": authority_bindings["modeling_decision"].version,
-        "modeling_decision_sha256": authority_bindings[
-            "modeling_decision"
-        ].content_sha256,
+        "modeling_decision_sha256": authority_bindings["modeling_decision"].content_sha256,
         "parameter_decision_set_versions": [
             binding.version for binding in authority_bindings["parameter_decision_sets"]
         ],
         "parameter_decision_set_sha256": [
-            binding.content_sha256
-            for binding in authority_bindings["parameter_decision_sets"]
+            binding.content_sha256 for binding in authority_bindings["parameter_decision_sets"]
         ],
         "decision_authority_source": authority_bindings["source"],
         "decision_refs": decision_refs,
@@ -1075,8 +1060,7 @@ def _node_specs_by_id(
         for dependency in node.depends_on:
             if dependency not in node_by_id:
                 raise ValueError(
-                    f"campaign DAG node {node.node_id!r} has unknown dependency "
-                    f"{dependency!r}"
+                    f"campaign DAG node {node.node_id!r} has unknown dependency {dependency!r}"
                 )
     return node_by_id
 
@@ -1096,9 +1080,7 @@ def _node_results_by_id(
 
 
 def _topological_node_order(node_by_id: Mapping[str, CampaignDagNodeSpec]) -> list[str]:
-    pending_dependencies = {
-        node_id: set(spec.depends_on) for node_id, spec in node_by_id.items()
-    }
+    pending_dependencies = {node_id: set(spec.depends_on) for node_id, spec in node_by_id.items()}
     ready = sorted(
         node_id for node_id, dependencies in pending_dependencies.items() if not dependencies
     )
@@ -1363,9 +1345,7 @@ def _source_model_sha256(source: object) -> str:
 
 
 def _research_decision_graph_sha256(graph: ResearchDecisionTaskGraphModel) -> str:
-    return _canonical_sha256(
-        graph.model_dump(mode="json", exclude={"graph_sha256"})
-    )
+    return _canonical_sha256(graph.model_dump(mode="json", exclude={"graph_sha256"}))
 
 
 def _canonical_sha256(payload: Mapping[str, object]) -> str:

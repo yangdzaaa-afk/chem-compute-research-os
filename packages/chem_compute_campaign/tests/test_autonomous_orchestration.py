@@ -920,3 +920,44 @@ def test_gaussian_molecule_source_enters_automatic_project_chain(material, tmp_p
     # Submit restores the exact input name from the durable prepare record.
     assert "input_file" not in plan.steps[1].arguments
     assert "input_bundle_arguments" not in plan.steps[1].arguments
+
+
+@pytest.mark.parametrize(
+    "question",
+    ["Single-point energy of water with Gaussian", "用 Gaussian 算水分子的单点能"],
+)
+def test_single_point_energy_question_enters_gaussian_sp_chain(question, tmp_path):
+    request = AutonomousResearchRequest(
+        research_question=question,
+        materials=["smiles:O"],
+        available_resources={
+            "project_root": str(tmp_path),
+            "task_id": "molecule",
+            "backend": "remote",
+            "target": "test-cluster",
+            "remote_root": "/remote/project",
+            "material_settings": {
+                "smiles:O": {
+                    "remote_workdir": "/remote/project/molecule",
+                    "scientific_spec": {
+                        "method": "HF",
+                        "basis": "STO-3G",
+                        "charge": 0,
+                        "multiplicity": 1,
+                    },
+                }
+            },
+        },
+        execute_requested=True,
+    )
+    plan = build_autonomous_research_plan(request)
+    assert not plan.needs_information
+    assert plan.steps[0].arguments["engine"] == "gaussian"
+    assert plan.steps[0].arguments["task_family"] == "single_point_energy"
+    assert [step.stage_kind for step in plan.steps] == [
+        "prepare",
+        "submit",
+        "monitor",
+        "collect",
+        "analyze",
+    ]

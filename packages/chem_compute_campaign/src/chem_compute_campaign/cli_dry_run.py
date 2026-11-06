@@ -87,9 +87,7 @@ def build_campaign_dry_run_cli_payload(
             claim_text=claim_text,
             task_center_readiness=task_center_readiness,
             vasp_input_preview=vasp_input_preview,
-            vasp_materialization_authorization_preview=(
-                vasp_materialization_authorization_preview
-            ),
+            vasp_materialization_authorization_preview=(vasp_materialization_authorization_preview),
             vasp_materialization_authorization=vasp_materialization_authorization,
             vasp_preview_readiness_gate=vasp_preview_readiness_gate,
             runner_authorization_ticket=runner_authorization_ticket,
@@ -255,9 +253,7 @@ def build_campaign_dry_run_cli_payload(
             "claim_support_gate": _gate_result_payload(projection.claim_support_gate),
             "limitations": list(projection.limitations),
         },
-        "local_evidence_package": _local_evidence_package_payload(
-            receipt.local_evidence_package
-        ),
+        "local_evidence_package": _local_evidence_package_payload(receipt.local_evidence_package),
         "safety": {
             "external_compute": False,
             "network_provider_call": False,
@@ -270,24 +266,18 @@ def build_campaign_dry_run_cli_payload(
             receipt.task_center_readiness
         )
     if receipt.vasp_input_preview is not None:
-        payload["vasp_input_preview"] = _vasp_input_preview_payload(
-            receipt.vasp_input_preview
-        )
+        payload["vasp_input_preview"] = _vasp_input_preview_payload(receipt.vasp_input_preview)
     if receipt.vasp_input_bundle_preview is not None:
         payload["vasp_input_bundle_preview"] = dict(
             receipt.evidence_record.metadata["vasp_input_bundle_preview"]
         )
     if receipt.vasp_materialization_authorization_preview is not None:
         payload["vasp_materialization_authorization_preview"] = dict(
-            receipt.evidence_record.metadata[
-                "vasp_materialization_authorization_preview"
-            ]
+            receipt.evidence_record.metadata["vasp_materialization_authorization_preview"]
         )
     if receipt.vasp_final_input_materialization_preflight is not None:
         payload["vasp_final_input_materialization_preflight"] = dict(
-            receipt.evidence_record.metadata[
-                "vasp_final_input_materialization_preflight"
-            ]
+            receipt.evidence_record.metadata["vasp_final_input_materialization_preflight"]
         )
     if "vasp_preflight_runner_admission_gate" in receipt.evidence_record.metadata:
         payload["vasp_preflight_runner_admission_gate"] = dict(
@@ -516,12 +506,9 @@ def _local_evidence_package_payload(packet: Any) -> dict[str, object]:
     payload = {
         "packet_id": packet.packet_id,
         "evidence_ref": _domain_ref_payload(packet.evidence_record.ref()),
-        "artifact_refs": [
-            _domain_ref_payload(ref) for ref in packet.evidence_record.artifact_refs
-        ],
+        "artifact_refs": [_domain_ref_payload(ref) for ref in packet.evidence_record.artifact_refs],
         "provenance_event_refs": [
-            _domain_ref_payload(ref)
-            for ref in packet.evidence_record.provenance_event_refs
+            _domain_ref_payload(ref) for ref in packet.evidence_record.provenance_event_refs
         ],
         "context_refs": [_domain_ref_payload(ref) for ref in packet.context_refs],
         "boundary_flags": dict(packet.context_metadata.get("boundary_flags", {})),
@@ -550,9 +537,7 @@ def _runner_admission_preview_payload(preview: Any) -> dict[str, object]:
         "plugin_id": preview.plugin_id,
         "command_preview": list(preview.command_preview),
         "authorization_gate": _gate_result_payload(preview.authorization_gate),
-        "authorization_receipt_ref": _domain_ref_payload(
-            preview.authorization_receipt_ref
-        ),
+        "authorization_receipt_ref": _domain_ref_payload(preview.authorization_receipt_ref),
         "resource_budget_gate": _gate_result_payload(preview.resource_budget_gate),
         "admission_state": preview.admission_state,
         "dispatch_permitted": preview.dispatch_permitted,

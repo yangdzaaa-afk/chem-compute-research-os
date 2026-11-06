@@ -51,9 +51,7 @@ class CampaignOrchestrationGap(BaseModel):
         _require_non_empty(self.boundary, "boundary")
         expected_title = _FOLLOWING_TASKS.get(self.following_task_id)
         if expected_title is None:
-            raise ValueError(
-                "following_task_id must point to a following SYS-P014 task"
-            )
+            raise ValueError("following_task_id must point to a following SYS-P014 task")
         if self.following_task_title != expected_title:
             raise ValueError("following_task_title must match the queue task title")
         if self.status != "open":
@@ -123,8 +121,7 @@ def audit_campaign_orchestration_gaps() -> CampaignOrchestrationGapAudit:
                     "research_decision.py builds ResearchDecisionPackage and "
                     "compile_task_graph_from_research_decision delegates to a "
                     "decision-bound graph preview",
-                    "task_graph.py:130-132 still validates exactly one "
-                    "engine_task_plan node",
+                    "task_graph.py:130-132 still validates exactly one engine_task_plan node",
                 ),
                 required_capability=(
                     "route selected hypotheses into executable DAG nodes without "
@@ -180,8 +177,7 @@ def audit_campaign_orchestration_gaps() -> CampaignOrchestrationGapAudit:
                 missing_edges=(
                     "no scheduler state model for pending/runnable/running/"
                     "failed/blocked/completed nodes",
-                    "no dependency-aware execution order across multiple "
-                    "engine families",
+                    "no dependency-aware execution order across multiple engine families",
                     "no failure propagation from domain-chain preview or "
                     "runner status into campaign node state",
                 ),

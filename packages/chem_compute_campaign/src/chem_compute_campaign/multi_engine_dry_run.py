@@ -125,9 +125,7 @@ def orchestrate_multi_engine_campaign_dry_run(
         workflow_graph=schedule.to_workflow_graph(),
         node_evidence=node_evidence,
         engine_family_order=tuple(node.engine_family for node in schedule.nodes),
-        engine_package_refs=tuple(
-            dict.fromkeys(node.owner_package for node in schedule.nodes)
-        ),
+        engine_package_refs=tuple(dict.fromkeys(node.owner_package for node in schedule.nodes)),
         reportable_evidence_refs=(
             *(evidence.emitted_evidence_ref for evidence in node_evidence),
             f"evidence.{request.campaign_id}.report",

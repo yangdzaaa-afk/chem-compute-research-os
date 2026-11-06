@@ -80,6 +80,7 @@ def prepare_molecular_input(arguments, executor):
     kind = {
         "static": "sp",
         "single_point": "sp",
+        "single_point_energy": "sp",
         "geometry_optimization": "opt",
         "optimization": "opt",
         "thermochemistry": "opt_freq",

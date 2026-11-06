@@ -1647,6 +1647,21 @@ def _classify_goal(user_goal_text: str) -> _GoalClassification:
             ("defect_formation_energy",),
         ),
         (
+            "single_point_energy",
+            "molecular_system",
+            (
+                "single-point energy",
+                "single point energy",
+                "single-point",
+                "single point",
+                "sp energy",
+                "单点能",
+                "单点计算",
+                "单点能量",
+            ),
+            ("electronic_energy",),
+        ),
+        (
             "thermochemistry",
             "molecular_or_reaction",
             (
@@ -1753,6 +1768,8 @@ def _classify_goal(user_goal_text: str) -> _GoalClassification:
         suppressed.update({"defect_stability", "thermochemistry"})
     if "defect_stability" in kinds:
         suppressed.add("thermochemistry")
+    if "thermochemistry" in kinds or "quantum_output_analysis" in kinds:
+        suppressed.add("single_point_energy")
     if "surface_coverage" in kinds:
         suppressed.add("surface_adsorption")
     if "aimd" in kinds:
@@ -2106,6 +2123,31 @@ def _route_specs_for_question(question: ResearchQuestionModel) -> list[dict[str,
                 required_authorizations=["authorization.md_compute"],
                 expected_artifacts=["md_protocol_manifest", "diffusion_analysis_report"],
                 expected_evidence_level="sampling_candidate",
+            ),
+        ]
+    if research_task_kind == "single_point_energy":
+        return [
+            _route_spec(
+                workflow_type="gaussian_single_point",
+                modeling_assumptions=[
+                    "a fixed molecular geometry is evaluated without optimization",
+                    "functional, basis set, charge and spin need explicit decisions",
+                ],
+                method_profile_candidates=["method.gaussian.single_point.v1"],
+                parameter_decision_candidates=[
+                    "parameter.gaussian.functional",
+                    "parameter.gaussian.basis_set",
+                    "parameter.gaussian.charge_spin",
+                ],
+                required_capabilities=[
+                    "capability.gaussian.input_rendering",
+                    "capability.gaussian.output_parsing",
+                    "capability.authorization.compute_gate",
+                ],
+                required_tools=["tool-audit:gaussian", "tool-audit:cclib"],
+                required_authorizations=["authorization.gaussian_compute"],
+                expected_artifacts=["gaussian_input_deck", "scf_energy"],
+                expected_evidence_level="calculation_candidate",
             ),
         ]
     if research_task_kind == "thermochemistry":
@@ -2972,6 +3014,7 @@ def _scientific_fit_score(workflow_type: str) -> int:
         "vasp_surface_adsorption",
         "vasp_neb",
         "gaussian_sp_opt_freq",
+        "gaussian_single_point",
     }:
         return 5
     if workflow_type in {"cross_domain_validation", "md_diffusion_or_stability"}:

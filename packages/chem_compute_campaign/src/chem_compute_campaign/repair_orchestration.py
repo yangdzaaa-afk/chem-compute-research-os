@@ -51,31 +51,21 @@ class CampaignRepairBranchRequest(BaseModel):
         if self.source_failure_ref not in branch.failure_event_refs:
             raise ValueError("source failure is absent from durable recovery branch")
         if self.failure_classification not in branch.failure_classifications:
-            raise ValueError(
-                "failure classification is absent from durable recovery branch"
-            )
+            raise ValueError("failure classification is absent from durable recovery branch")
         if self.validation_passed != branch.allowed_to_resume:
-            raise ValueError(
-                "validation result does not match durable recovery branch reentry"
-            )
+            raise ValueError("validation result does not match durable recovery branch reentry")
         evidence = branch.repair_verification_evidence
         if self.validation_passed:
             if evidence is None or branch.blockers:
-                raise ValueError(
-                    "durable recovery branch lacks complete repair verification"
-                )
+                raise ValueError("durable recovery branch lacks complete repair verification")
             if evidence.repair_attempt_ref != self.repair_attempt_id:
                 raise ValueError("repair attempt does not match durable recovery branch")
             if evidence.patch_artifact_receipt_ref != self.patch_artifact_receipt_ref:
                 raise ValueError("repair patch does not match durable recovery branch")
             if evidence.validation_commands != self.validation_command:
-                raise ValueError(
-                    "validation commands do not match durable recovery branch"
-                )
+                raise ValueError("validation commands do not match durable recovery branch")
             if evidence.validation_result_ref != self.validation_result_ref:
-                raise ValueError(
-                    "validation result does not match durable recovery branch"
-                )
+                raise ValueError("validation result does not match durable recovery branch")
         return self
 
 
@@ -109,13 +99,9 @@ class CampaignRepairBranchOrchestration(BaseModel):
                 "repair reentry cannot replace history"
             )
 
-        expected_reentry = (
-            plan_allows_reentry and self.durable_recovery_branch.allowed_to_resume
-        )
+        expected_reentry = plan_allows_reentry and self.durable_recovery_branch.allowed_to_resume
         if self.mainline_reentry_allowed != expected_reentry:
-            raise ValueError(
-                "mainline_reentry_allowed must match durable recovery and repair plan"
-            )
+            raise ValueError("mainline_reentry_allowed must match durable recovery and repair plan")
         if self.durable_recovery_branch.object_ref != self.failed_node_id:
             raise ValueError("durable recovery branch does not match failed node")
         if (
@@ -129,9 +115,7 @@ class CampaignRepairBranchOrchestration(BaseModel):
 def orchestrate_campaign_repair_branch(
     request: CampaignRepairBranchRequest,
 ) -> CampaignRepairBranchOrchestration:
-    request = CampaignRepairBranchRequest.model_validate_json(
-        request.model_dump_json()
-    )
+    request = CampaignRepairBranchRequest.model_validate_json(request.model_dump_json())
     recovery_event_plan = build_recovery_admission_event_plan(
         RecoveryAdmissionEventRequest(
             recovery_event_id=request.recovery_event_id,
