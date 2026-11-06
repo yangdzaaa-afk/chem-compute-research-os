@@ -120,12 +120,12 @@ def test_remote_stage_uses_outer_wildcard_ticket_without_low_level_put_authoriza
     monkeypatch.setattr(
         server,
         "resolve_remote_shell_path",
-        lambda _target, path, *, timeout_seconds: {"status": "completed", "path": path},
+        lambda _target, path, *, timeout_seconds, **_kwargs: {"status": "completed", "path": path},
     )
     monkeypatch.setattr(
         server,
         "resolve_remote_transfer_destination",
-        lambda _target, path, *, timeout_seconds: {"status": "completed", "path": path},
+        lambda _target, path, *, timeout_seconds, **_kwargs: {"status": "completed", "path": path},
     )
 
     def fake_remote_process(**kwargs: Any) -> dict[str, Any]:
@@ -210,12 +210,12 @@ def test_remote_stage_transfer_preflight_failure_has_zero_remote_mutation(
     monkeypatch.setattr(
         server,
         "resolve_remote_shell_path",
-        lambda _target, path, *, timeout_seconds: {"status": "completed", "path": path},
+        lambda _target, path, *, timeout_seconds, **_kwargs: {"status": "completed", "path": path},
     )
     monkeypatch.setattr(
         server,
         "resolve_remote_transfer_destination",
-        lambda _target, _path, *, timeout_seconds: {
+        lambda _target, _path, *, timeout_seconds, **_kwargs: {
             "status": "failed",
             "stderr": "remote_transfer_write_block|destination_unresolved\n",
         },
@@ -601,7 +601,7 @@ def test_transfer_put_requires_exact_file_ticket_before_transport(
     resolved_destination = {"value": remote_path}
 
     def fake_resolve_destination(
-        _target: str | None, _path: str, *, timeout_seconds: int
+        _target: str | None, _path: str, *, timeout_seconds: int, **_kwargs: Any
     ) -> dict[str, Any]:
         return {"status": "completed", "path": resolved_destination["value"]}
 
@@ -681,7 +681,9 @@ def test_transfer_get_confines_remote_content_and_local_destination(
     transport_calls: list[dict[str, Any]] = []
     resolved_path = {"value": safe_remote_path}
 
-    def fake_resolve(_target: str | None, _path: str, *, timeout_seconds: int) -> dict[str, Any]:
+    def fake_resolve(
+        _target: str | None, _path: str, *, timeout_seconds: int, **_kwargs: Any
+    ) -> dict[str, Any]:
         return {"status": "completed", "path": resolved_path["value"]}
 
     guard_command = server.build_guarded_remote_transfer_source_command(safe_remote_path)
@@ -1208,7 +1210,7 @@ def test_remote_pack_requires_exact_ticket_and_canonical_remote_destination(
     resolved_archive = {"value": archive_path}
 
     def fake_resolve_destination(
-        _target: str | None, _path: str, *, timeout_seconds: int
+        _target: str | None, _path: str, *, timeout_seconds: int, **_kwargs: Any
     ) -> dict[str, Any]:
         return {"status": "completed", "path": resolved_archive["value"]}
 
@@ -1218,6 +1220,7 @@ def test_remote_pack_requires_exact_ticket_and_canonical_remote_destination(
         *,
         timeout_seconds: int,
         scan_descendants: bool = True,
+        **_kwargs: Any,
     ) -> dict[str, Any]:
         source_resolutions.append((path, scan_descendants))
         return {"status": "completed", "path": path}
@@ -1353,6 +1356,7 @@ def test_remote_collect_gaussian_outputs_gates_and_forwards_file_ticket(
         *,
         timeout_seconds: int,
         scan_descendants: bool = True,
+        **_kwargs: Any,
     ) -> dict[str, Any]:
         return {"status": "completed", "path": path}
 
@@ -1503,7 +1507,9 @@ def test_remote_checksum_confines_remote_hashes_to_safe_configured_paths(
     guard_calls: list[str] = []
     checksum_calls: list[dict[str, Any]] = []
 
-    def fake_resolve(_target: str | None, path: str, *, timeout_seconds: int) -> dict[str, Any]:
+    def fake_resolve(
+        _target: str | None, path: str, *, timeout_seconds: int, **_kwargs: Any
+    ) -> dict[str, Any]:
         guard_calls.append(path)
         return {"status": "completed", "path": resolved["value"]}
 
@@ -1570,7 +1576,7 @@ def test_remote_gaussian_hash_check_reuses_safe_remote_checksum_policy(
     monkeypatch.setattr(
         server,
         "resolve_remote_shell_path",
-        lambda _target, path, *, timeout_seconds: {"status": "completed", "path": path},
+        lambda _target, path, *, timeout_seconds, **_kwargs: {"status": "completed", "path": path},
     )
     monkeypatch.setattr(server, "remote_checksum", fake_checksum)
 
@@ -1747,7 +1753,7 @@ def test_hash_collection_wrapper_uses_one_ticket_through_real_collector(
     monkeypatch.setattr(
         server,
         "resolve_remote_transfer_source",
-        lambda _target, path, *, timeout_seconds, scan_descendants=True: {
+        lambda _target, path, *, timeout_seconds, scan_descendants=True, **_kwargs: {
             "status": "completed",
             "path": path,
         },
@@ -1879,7 +1885,7 @@ def test_vasp_collection_keeps_remote_archive_inside_authorized_workdir(
     monkeypatch.setattr(
         server,
         "resolve_remote_transfer_source",
-        lambda _target, path, *, timeout_seconds, scan_descendants=True: {
+        lambda _target, path, *, timeout_seconds, scan_descendants=True, **_kwargs: {
             "status": "completed",
             "path": path,
         },
@@ -2006,7 +2012,7 @@ def test_vasp_collection_rejects_archive_path_escape_before_transfer_or_cleanup(
     monkeypatch.setattr(
         server,
         "resolve_remote_transfer_source",
-        lambda _target, path, *, timeout_seconds, scan_descendants=True: {
+        lambda _target, path, *, timeout_seconds, scan_descendants=True, **_kwargs: {
             "status": "completed",
             "path": path,
         },

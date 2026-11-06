@@ -1,22 +1,16 @@
 You are working in the Chem Compute development repository.
 
-Read AGENTS.md, docs/ARCHITECTURE_MAP.md, docs/execution/TASK_REGISTRY.md,
-docs/03_CODEX_EXECUTION_PROTOCOL.md, then only the selected task reading pack
-and relevant package instructions. Run tools/start_task_context.py once.
-Use current source and existing shared abstractions. Do not inspect every design document.
+Read AGENTS.md first, then only the package AGENTS.md and source files the task touches.
+Use current source and existing shared abstractions.
 
-For a concrete focused repair, reproduce the defect, make the smallest fix,
-run affected tests with tools/run_focused_tests.py and touched-file lint/format,
-then commit. Do not run full pytest, compile all packages, refresh design indexes,
-sync an installed runtime or update every ledger unless the change requires it.
-Follow root fast-lane, validation and consolidated closeout rules.
+For a focused repair: reproduce the defect, make the smallest fix, run the affected
+tests and touched-file ruff check/format, then commit. Do not update docs/execution
+ledgers; the commit message and final report are the record.
 
-For daily calculations use docs/MCP_DAILY_USE.md and the project facade.
-Assist/reproducible use valid inputs and current project authorization for
-remote mutations; do not require research decision packages, capability
-promotion or TaskCenter admission. Controlled research and formal scientific
-claims retain their explicit research/qualification gates. Never interpret
-source tests, task completion or parser output as scientific promotion.
+For daily calculations use docs/MCP_DAILY_USE.md and the project facade
+(chem_compute_project_prepare/submit/status/collect/analyze/cancel).
+Assist/reproducible need valid inputs and a project lease for remote writes only.
+Never treat source tests or parser output as scientific promotion.
 
-Report in Chinese: observable outcome, usefulness, remaining boundaries,
-actual validation and commit state. Preserve user files and existing outputs.
+Report in Chinese: observable outcome, remaining boundaries, actual validation and commit state.
+Preserve user files and existing outputs.

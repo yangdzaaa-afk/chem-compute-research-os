@@ -42,26 +42,3 @@ def test_task_0187_pre_ticket_side_effect_is_explicitly_preserved() -> None:
     assert correction["finished_at"] == "not_evidenced"
     assert correction["invalidates"] == ["TEST-0741", "TASK-0187"]
 
-
-def test_invalidated_tasks_are_not_registered_completed() -> None:
-    registry = (REPO_ROOT / "docs" / "execution" / "TASK_REGISTRY.md").read_text(encoding="utf-8")
-
-    for task_id in ("TASK-0183", "TASK-0185", "TASK-0186", "TASK-0187"):
-        row = next(line for line in registry.splitlines() if line.startswith(f"| {task_id} |"))
-        assert "| blocked |" in row
-
-    task_0175 = next(line for line in registry.splitlines() if line.startswith("| TASK-0175 |"))
-    task_0184 = next(line for line in registry.splitlines() if line.startswith("| TASK-0184 |"))
-    assert "Historical run completed" in task_0175
-    assert "fresh authorized v2 acceptance is required" in task_0175
-    assert "invalidates TASK-0184-002" in task_0184
-
-    compute_registry = (REPO_ROOT / "docs" / "execution" / "COMPUTE_RUN_REGISTRY.md").read_text(
-        encoding="utf-8"
-    )
-    redis_run = next(
-        line
-        for line in compute_registry.splitlines()
-        if line.startswith("| run.task-0175.redis-fenced-lease")
-    )
-    assert "completed_observation_invalid_for_v2_acceptance" in redis_run

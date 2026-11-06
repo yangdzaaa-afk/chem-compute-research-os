@@ -26,6 +26,8 @@ def test_vasp_runner_submission_is_owned_only_by_submission_service() -> None:
     runner_submit_calls: list[tuple[str, str]] = []
 
     for path in sorted(VASP_PACKAGE_ROOT.glob("*.py")):
+        if path.name.startswith("._"):  # macOS AppleDouble sidecar on exFAT
+            continue
         for node in ast.walk(_parse(path)):
             if not isinstance(node, ast.Call):
                 continue
