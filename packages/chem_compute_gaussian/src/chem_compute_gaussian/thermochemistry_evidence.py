@@ -39,6 +39,7 @@ from chem_compute_core.object_store import (
     ObjectStoreWriteReceipt,
     ObjectStoreWriteStatus,
 )
+from chem_compute_core.provenance_store import ProvenanceGraphStorageRef
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 GAUSSIAN_THERMOCHEMISTRY_EVIDENCE_CONTRACT_VERSION = (
@@ -324,6 +325,8 @@ class GaussianThermochemistryEvidencePackage(BaseModel):
     assembly: EvidencePackageAssemblyModel | None
     qualification_gate: GateResult
     limitations: tuple[str, ...]
+    log_refs: tuple[DomainRef, ...] = ()
+    citation_refs: tuple[DomainRef, ...] = ()
 
     @model_validator(mode="after")
     def validate_qualification_ceiling(self) -> GaussianThermochemistryEvidencePackage:
@@ -753,7 +756,9 @@ def assemble_gaussian_thermochemistry_evidence(
     result_package = ResultPackage(
         result_package_id=f"result.package.{checked.evidence_package_id}",
         result_state="qualified" if not blockers else "evidence_incomplete",
-        evidence_refs=list(citation_refs),
+        # Result packages cite the evidence package itself; run/job/method refs
+        # stay in the document citation refs.
+        evidence_refs=[DomainRef(ref_id=checked.evidence_package_id, ref_type="evidence_package")],
         limitations=list(limitations),
     )
 
@@ -765,50 +770,40 @@ def assemble_gaussian_thermochemistry_evidence(
         assembly=assembly,
         qualification_gate=qualification_gate,
         limitations=limitations,
+        log_refs=_artifact_refs(artifact_by_kind, _LOG_KINDS),
+        citation_refs=citation_refs,
     )
 
 
 def finalize_gaussian_thermochemistry_evidence_document(
     package: GaussianThermochemistryEvidencePackage,
+    *,
+    provenance_graph_ref: ProvenanceGraphStorageRef,
 ) -> EvidencePackageDocument:
-    """Convert evidence package to storable document format.
+    """Convert a qualified evidence package to the persisted document contract.
 
-    Args:
-        package: Validated evidence package
-
-    Returns:
-        Evidence package document ready for persistence
+    The provenance graph is stored separately; its storage ref is supplied by the
+    caller, mirroring the VASP product evidence finalizer.
     """
-    if package.assembly is None:
+    checked = GaussianThermochemistryEvidencePackage.model_validate(
+        package.model_dump(mode="python")
+    )
+    storage_ref = ProvenanceGraphStorageRef.model_validate(
+        provenance_graph_ref.model_dump(mode="python")
+    )
+    if checked.assembly is None:
         raise ValueError(
             "Cannot finalize Gaussian thermochemistry evidence document without assembly"
         )
-
-    assembly = package.assembly
-    evidence_package = assembly.evidence_package
-    # NOTE: this flat payload does not match the current EvidencePackageDocument
-    # contract (assembly/log_refs/citation_refs/provenance_graph_ref, extra="forbid"),
-    # so validation rejects it exactly as the previous keyword construction did.
-    # Repairing the document shape is tracked separately from the typing cleanup.
-    return EvidencePackageDocument.model_validate(
-        {
-            "evidence_package_id": package.evidence_package_id,
-            "contract_version": package.contract_version,
-            "task_id": package.task_id,
-            "result_package_id": package.result_package.result_package_id,
-            "result_state": package.result_package.result_state,
-            "evidence_level": evidence_package.evidence_level,
-            "claim_eligibility_ceiling": evidence_package.claim_eligibility_ceiling,
-            "input_artifact_refs": list(assembly.input_refs),
-            "output_artifact_refs": list(assembly.output_artifact_refs),
-            "parsed_result_refs": list(evidence_package.parsed_result_refs),
-            "analysis_result_refs": list(evidence_package.analysis_result_refs),
-            "gate_refs": list(evidence_package.gate_refs),
-            "gate_statuses": [status.value for status in assembly.gate_statuses],
-            "authorization_receipt_refs": list(assembly.authorization_receipt_refs),
-            "reference_state_ref": evidence_package.reference_state_ref,
-            "source_quality_refs": list(evidence_package.source_quality_refs),
-            "limitations": list(package.limitations),
-            "evidence_citation_refs": list(package.result_package.evidence_refs),
-        }
+    if checked.qualification_gate.status != GateStatus.PASS:
+        raise ValueError("Gaussian thermochemistry evidence is not qualified for durable storage")
+    if not checked.log_refs:
+        raise ValueError("Gaussian thermochemistry evidence document requires log refs")
+    if not checked.citation_refs:
+        raise ValueError("Gaussian thermochemistry evidence document requires citation refs")
+    return EvidencePackageDocument(
+        assembly=checked.assembly,
+        log_refs=checked.log_refs,
+        citation_refs=checked.citation_refs,
+        provenance_graph_ref=storage_ref,
     )

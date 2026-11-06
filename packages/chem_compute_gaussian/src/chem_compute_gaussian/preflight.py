@@ -120,7 +120,9 @@ class GaussianRunnerSubmitPackage(BaseModel):
                     "runner_submit_request execution_package must match the Gaussian package"
                 )
         elif self.execution_package is not None or self.runner_submit_request is not None:
-            raise GaussianForbiddenSideEffectError("blocked Gaussian preflight cannot create submit data")
+            raise GaussianForbiddenSideEffectError(
+                "blocked Gaussian preflight cannot create submit data"
+            )
         return self
 
 
@@ -204,9 +206,7 @@ def _materialized_input_gate(bundle: MaterializedInputBundle) -> GateResult:
 
 
 def _expected_artifacts_gate(expected_artifact_roles: list[str]) -> GateResult:
-    missing_roles = sorted(
-        _REQUIRED_GAUSSIAN_ARTIFACT_ROLES.difference(expected_artifact_roles)
-    )
+    missing_roles = sorted(_REQUIRED_GAUSSIAN_ARTIFACT_ROLES.difference(expected_artifact_roles))
     blockers = []
     if missing_roles:
         blockers.append("gaussian_expected_artifact_roles_incomplete")
@@ -354,9 +354,7 @@ class GaussianLocalPreflightPackage(BaseModel):
                 "Gaussian local preflight cannot exceed fixture_validated_only"
             )
         if self.side_effect_level != "P0":
-            raise GaussianForbiddenSideEffectError(
-                "Gaussian local preflight must stay at P0"
-            )
+            raise GaussianForbiddenSideEffectError("Gaussian local preflight must stay at P0")
         if self.evidence_level != "dry_run":
             raise GaussianForbiddenSideEffectError(
                 "Gaussian local preflight evidence must be dry_run"
@@ -398,8 +396,7 @@ def evaluate_gaussian_local_preflight(
         gates=gates,
         blockers=blockers,
         next_actions=next_actions,
-        preflight_passed=all(gate.status == GateStatus.PASS for gate in gates)
-        and not blockers,
+        preflight_passed=all(gate.status == GateStatus.PASS for gate in gates) and not blockers,
     )
 
 

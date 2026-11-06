@@ -45,9 +45,7 @@ class GaussianRoutePreviewRequest(BaseModel):
     @model_validator(mode="after")
     def validate_request(self) -> GaussianRoutePreviewRequest:
         _require_non_empty(self.request_id, "request_id")
-        _require_non_empty(
-            self.research_decision_package_ref, "research_decision_package_ref"
-        )
+        _require_non_empty(self.research_decision_package_ref, "research_decision_package_ref")
         _require_non_empty(self.task_graph_ref, "task_graph_ref")
         _require_non_empty(self.method_decision_ref, "method_decision_ref")
         _require_non_empty(self.method_profile_ref, "method_profile_ref")

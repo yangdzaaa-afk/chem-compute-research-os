@@ -45,9 +45,7 @@ class GaussianExecutionPreview(BaseModel):
                 "Gaussian execution preview cannot exceed fixture_validated_only"
             )
         if self.side_effect_level != "P0":
-            raise GaussianForbiddenSideEffectError(
-                "Gaussian execution preview must stay at P0"
-            )
+            raise GaussianForbiddenSideEffectError("Gaussian execution preview must stay at P0")
         if self.evidence_level != "dry_run":
             raise GaussianForbiddenSideEffectError(
                 "Gaussian execution preview evidence must be dry_run"

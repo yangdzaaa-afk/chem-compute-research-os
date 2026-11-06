@@ -64,10 +64,7 @@ class GaussianMoleculePreviewRequest(BaseModel):
             self.parameter_decision_set_refs,
             "parameter_decision_set_refs",
         )
-        if (
-            self.route_preview.research_decision_package_ref
-            != self.research_decision_package_ref
-        ):
+        if self.route_preview.research_decision_package_ref != self.research_decision_package_ref:
             raise GaussianQualificationBoundaryError(
                 "Gaussian molecule preview requires the route preview to consume the "
                 "same research decision package"
@@ -77,9 +74,7 @@ class GaussianMoleculePreviewRequest(BaseModel):
                 "Gaussian molecule preview requires a non-submittable route preview"
             )
         if self.route_preview.side_effect_level != "P0":
-            raise GaussianForbiddenSideEffectError(
-                "Gaussian molecule preview must stay at P0"
-            )
+            raise GaussianForbiddenSideEffectError("Gaussian molecule preview must stay at P0")
         if self.route_preview.qualification_ceiling != "fixture_validated_only":
             raise GaussianQualificationBoundaryError(
                 "Gaussian molecule preview cannot exceed fixture_validated_only"
@@ -147,9 +142,7 @@ class GaussianMoleculePreview(BaseModel):
                 "Gaussian molecule preview must not materialize geometry"
             )
         if self.writes_files:
-            raise GaussianForbiddenSideEffectError(
-                "Gaussian molecule preview must not write files"
-            )
+            raise GaussianForbiddenSideEffectError("Gaussian molecule preview must not write files")
         if self.creates_run_directory:
             raise GaussianForbiddenSideEffectError(
                 "Gaussian molecule preview must not create a run directory"
@@ -167,9 +160,7 @@ class GaussianMoleculePreview(BaseModel):
                 "Gaussian molecule preview cannot exceed fixture_validated_only"
             )
         if self.side_effect_level != "P0":
-            raise GaussianForbiddenSideEffectError(
-                "Gaussian molecule preview must stay at P0"
-            )
+            raise GaussianForbiddenSideEffectError("Gaussian molecule preview must stay at P0")
         if self.evidence_level != EvidenceLevel.DRY_RUN:
             raise GaussianQualificationBoundaryError(
                 "Gaussian molecule preview evidence must remain dry_run"
@@ -177,9 +168,7 @@ class GaussianMoleculePreview(BaseModel):
         if set(self.forbidden_outputs) != _FORBIDDEN_OUTPUTS:
             raise GaussianForbiddenSideEffectError("forbidden_outputs boundary changed")
         if set(self.forbidden_side_effects) != _FORBIDDEN_SIDE_EFFECTS:
-            raise GaussianForbiddenSideEffectError(
-                "forbidden_side_effects boundary changed"
-            )
+            raise GaussianForbiddenSideEffectError("forbidden_side_effects boundary changed")
         if self.blockers and self.molecule_preview_ready:
             raise GaussianQualificationBoundaryError(
                 "blocked Gaussian molecule previews cannot be marked ready"

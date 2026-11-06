@@ -13,10 +13,7 @@ from chem_compute_gaussian import (
 )
 
 FIXTURE_PATH = (
-    Path(__file__).resolve().parents[3]
-    / "fixtures"
-    / "gaussian"
-    / "opt_freq_minimal_request.json"
+    Path(__file__).resolve().parents[3] / "fixtures" / "gaussian" / "opt_freq_minimal_request.json"
 )
 
 FORBIDDEN_OUTPUT_FIELDS = {
@@ -41,7 +38,9 @@ def test_compile_gaussian_route_preview_returns_local_preview_without_forbidden_
     assert preview.method_ref == "method.gaussian.b3lyp.fixture"
     assert preview.basis_ref == "basis.6-31g-star.fixture"
     assert preview.job_type == "opt_freq"
-    assert preview.route_lines == ["# method.gaussian.b3lyp.fixture/basis.6-31g-star.fixture opt freq"]
+    assert preview.route_lines == [
+        "# method.gaussian.b3lyp.fixture/basis.6-31g-star.fixture opt freq"
+    ]
     assert preview.qualification_ceiling == "fixture_validated_only"
     assert preview.side_effect_level == "P0"
     assert preview.remote_submit_permitted is False

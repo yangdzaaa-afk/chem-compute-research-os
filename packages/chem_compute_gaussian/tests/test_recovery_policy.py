@@ -33,9 +33,7 @@ def test_gaussian_recovery_policy_keeps_scf_and_optimization_reruns_authorized()
 
     assert opt_plan.recoverable is True
     assert "continue_opt_from_checkpoint" in opt_plan.actions
-    assert "checkpoint_integrity_required_before_restart" in _blockers(
-        "optimization_nonconverged"
-    )
+    assert "checkpoint_integrity_required_before_restart" in _blockers("optimization_nonconverged")
 
 
 def test_gaussian_recovery_policy_separates_frequency_rerun_from_mode_rejection() -> None:
