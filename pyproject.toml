@@ -106,3 +106,10 @@ module = [
   "structure_review_rules", "structure_review_runtime",
 ]
 ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# Third-party scientific libraries without type information.
+module = ["ase_ga.*","plotly.*","psycopg2.*","pymatgen.*","pymbar.*","pyxtal.*","scipy.*",
+  "sklearn.*","skops.*","statsmodels.*","ovito.*","pyvista.*","vtk.*","phonopy.*","rdkit.*",
+  "cclib.*","packmol.*","mp_api.*","pubchempy.*","ase.*","spglib.*","matplotlib.*"]
+ignore_missing_imports = true
