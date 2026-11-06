@@ -203,7 +203,7 @@ class InMemoryRunnerDispatcher:
         if capabilities.available_capacity <= 0:
             return RunnerDispatchFailure(task_id=request.task_id, engine_family=request.engine_family,
                                         runner_profile_ref=request.runner_profile_ref, failure_kind="runner_unavailable",
-                                        failure_message=f"Runner at capacity", retryable=True)
+                                        failure_message="Runner at capacity", retryable=True)
         try:
             run_id = runner.submit_task(task_id=request.task_id, runner_profile_ref=request.runner_profile_ref,
                                        task_payload=request.task_payload, authorization_ref=request.authorization_ref,
@@ -282,8 +282,8 @@ def main() -> None:
     dispatcher.register_runner("vasp", vasp_runner)
     dispatcher.register_runner("gaussian", gaussian_runner)
     
-    print(f"  ✓ Queue consumer ready")
-    print(f"  ✓ Dispatcher ready with 2 engine runners (vasp, gaussian)")
+    print("  ✓ Queue consumer ready")
+    print("  ✓ Dispatcher ready with 2 engine runners (vasp, gaussian)")
     print()
     
     # Step 2: Create orchestrator
@@ -292,7 +292,7 @@ def main() -> None:
         queue_consumer=queue,
         runner_dispatcher=dispatcher,
     )
-    print(f"  ✓ Orchestrator ready")
+    print("  ✓ Orchestrator ready")
     print()
     
     # Step 3: Create campaign DAG
@@ -390,13 +390,13 @@ def main() -> None:
         # Check if all tasks are complete
         metrics = queue.get_metrics()
         if metrics.completed_count == len(nodes):
-            print(f"  ✓ All tasks completed!")
+            print("  ✓ All tasks completed!")
             break
         
         # Check if no progress is being made
         if iteration > 1 and metrics.ready_count == 0 and metrics.dispatched_count == 0 and metrics.running_count == 0:
             if metrics.pending_count > 0:
-                print(f"  ⚠ Tasks stuck in PENDING state (dependency issue)")
+                print("  ⚠ Tasks stuck in PENDING state (dependency issue)")
             break
     
     print()
@@ -428,9 +428,9 @@ def main() -> None:
             print(f"  Dependencies: {task.spec.depends_on_task_ids or 'None'}")
             
             if task.state == QueueTaskState.COMPLETED:
-                print(f"  ✓ Path verified: Campaign → Queue → Dispatcher → Engine → Evidence")
+                print("  ✓ Path verified: Campaign → Queue → Dispatcher → Engine → Evidence")
             else:
-                print(f"  ✗ Path incomplete")
+                print("  ✗ Path incomplete")
     
     print()
     print("=" * 70)

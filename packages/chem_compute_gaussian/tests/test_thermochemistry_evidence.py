@@ -13,7 +13,6 @@ has several bugs that need fixing before full end-to-end tests can pass:
 
 from __future__ import annotations
 
-import pytest
 from chem_compute_gaussian.thermochemistry_evidence import (
     GAUSSIAN_THERMOCHEMISTRY_EVIDENCE_CONTRACT_VERSION,
     GaussianDurableArtifactEvidence,

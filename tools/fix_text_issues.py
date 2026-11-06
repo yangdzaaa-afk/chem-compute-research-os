@@ -3,9 +3,10 @@
 import sys
 from pathlib import Path
 
+
 def fix_file(file_path: Path) -> bool:
     """Fix text issues in a single file. Returns True if changes were made."""
-    with open(file_path, 'r', encoding='utf-8', newline='') as f:
+    with open(file_path, encoding='utf-8', newline='') as f:
         content = f.read()
     
     # Split into lines preserving empty lines

@@ -297,7 +297,7 @@ def main() -> int:
                 print(f"  ✓ All tasks completed after {iteration} iterations")
                 break
             elif metrics.running_count == 0 and metrics.dispatched_count == 0:
-                print(f"  ⚠ No progress (stuck)")
+                print("  ⚠ No progress (stuck)")
                 break
             continue
         

@@ -9,6 +9,7 @@ from chem_compute_campaign.research_decision import (
     ParameterDecisionSetModel,
     ResearchDecisionPackageModel,
 )
+from chem_compute_core.durable_state import durable_state_payload_sha256
 
 from chem_compute_ops import (
     DecisionAuthorityError,
@@ -16,7 +17,6 @@ from chem_compute_ops import (
     SqliteDurableStateStore,
     decision_content_sha256,
 )
-from chem_compute_core.durable_state import durable_state_payload_sha256
 
 
 def _payloads() -> dict[str, object]:

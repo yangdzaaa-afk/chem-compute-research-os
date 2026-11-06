@@ -5,6 +5,7 @@ from chem_compute_core.contracts import (
     ArtifactBundle,
     ArtifactReceipt,
     ArtifactRole,
+    CanonicalExecutionContext,
     CollectionPackage,
     ComputeAuthorization,
     DomainRef,
@@ -26,7 +27,6 @@ from chem_compute_core.contracts import (
     RunnerQueueStatus,
     RunnerSubmitRequest,
     RunnerSubmitResult,
-    CanonicalExecutionContext,
 )
 from pydantic import ValidationError
 

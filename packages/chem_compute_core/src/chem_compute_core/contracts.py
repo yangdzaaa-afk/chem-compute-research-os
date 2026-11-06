@@ -352,7 +352,7 @@ class ScientificDecisionConsumption(BaseModel):
         modeling_decision: ScientificDecisionBinding,
         parameter_decision_sets: list[ScientificDecisionBinding]
         | tuple[ScientificDecisionBinding, ...],
-    ) -> "ScientificDecisionConsumption":
+    ) -> ScientificDecisionConsumption:
         payload = {
             "contract_version": "chem_compute_core.scientific_decision_consumption.v1",
             "research_decision_package": research_decision_package.model_dump(mode="json"),
@@ -405,7 +405,7 @@ class ScientificDecisionConsumption(BaseModel):
     def _revalidate_integrity(self) -> None:
         type(self).model_validate(self.model_dump(mode="python"))
 
-    def validate_context(self, context: "ScientificDecisionContext") -> None:
+    def validate_context(self, context: ScientificDecisionContext) -> None:
         self._revalidate_integrity()
         expected = {
             "research_decision_package": context.research_decision_package_ref,
@@ -574,7 +574,7 @@ class DecisionBoundInputManifest(BaseModel):
         decision_context: ScientificDecisionContext,
         files: list[CompiledInputFileBinding] | tuple[CompiledInputFileBinding, ...],
         potcar_content_sha256: str | None = None,
-    ) -> "DecisionBoundInputManifest":
+    ) -> DecisionBoundInputManifest:
         file_payload = [item.model_dump(mode="json") for item in files]
         candidate_payload = {
             "engine_family": engine_family.value,
@@ -599,7 +599,7 @@ class DecisionBoundInputManifest(BaseModel):
         )
 
     @model_validator(mode="after")
-    def validate_manifest(self) -> "DecisionBoundInputManifest":
+    def validate_manifest(self) -> DecisionBoundInputManifest:
         paths = [item.relative_path for item in self.files]
         if len(paths) != len(set(paths)):
             raise ValueError("compiled input manifest paths must be unique")
@@ -1518,7 +1518,7 @@ class CanonicalExecutionContext(BaseModel):
         task_ref: DomainRef,
         submission_request_ref: DomainRef,
         run_ref: DomainRef | None = None,
-    ) -> "CanonicalExecutionContext":
+    ) -> CanonicalExecutionContext:
         return cls(
             research_decision_package_ref=research_decision_package_ref,
             task_graph_ref=task_graph_ref,
@@ -1528,7 +1528,7 @@ class CanonicalExecutionContext(BaseModel):
         )
 
     @model_validator(mode="after")
-    def validate_context(self) -> "CanonicalExecutionContext":
+    def validate_context(self) -> CanonicalExecutionContext:
         expected_types = {
             "research_decision_package_ref": {"research_decision_package", "rdp"},
             "task_graph_ref": {"task_graph"},
@@ -1545,10 +1545,10 @@ class CanonicalExecutionContext(BaseModel):
             raise ValueError("run_ref must refer to a run handle")
         return self
 
-    def with_run(self, run_ref: DomainRef) -> "CanonicalExecutionContext":
+    def with_run(self, run_ref: DomainRef) -> CanonicalExecutionContext:
         return self.model_copy(update={"run_ref": run_ref})
 
-    def bind_run(self, run_ref: DomainRef) -> "CanonicalExecutionChain":
+    def bind_run(self, run_ref: DomainRef) -> CanonicalExecutionChain:
         if run_ref.ref_type not in {"run", "run_handle"}:
             raise ValueError("run_ref must refer to a run handle")
         return CanonicalExecutionChain.issue(
@@ -1714,7 +1714,7 @@ class RunHandle(BaseModel):
     canonical_execution_chain: CanonicalExecutionChain | None = None
 
     @model_validator(mode="after")
-    def validate_canonical_chain(self) -> "RunHandle":
+    def validate_canonical_chain(self) -> RunHandle:
         chain = self.canonical_execution_chain
         context = self.canonical_execution_context
         if context is not None:

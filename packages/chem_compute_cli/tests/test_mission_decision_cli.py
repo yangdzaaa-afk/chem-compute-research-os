@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 
+import pytest
 from chem_compute_cli.main import app
 from typer.testing import CliRunner
 
@@ -47,9 +48,6 @@ def test_mission_create_cli_emits_local_seed_without_execution() -> None:
         "claim_release",
         "scientific_success",
     ]
-
-
-import pytest
 
 
 @pytest.mark.skip(reason="Requires evidence-bound ResearchDecisionPackage with all binding fields")
@@ -111,9 +109,7 @@ def test_decision_review_cli_emits_task_graph_preview_without_execution() -> Non
     assert task_graph["campaign_ref"] == "campaign.cli.decision.alpha"
     assert task_graph["execution_approved"] is False
     assert task_graph["final_input_compilation_approved"] is False
-    engine_nodes = [
-        node for node in task_graph["nodes"] if node["node_type"] == "engine_task_plan"
-    ]
+    engine_nodes = [node for node in task_graph["nodes"] if node["node_type"] == "engine_task_plan"]
     assert engine_nodes[0]["engine_family"] == "vasp"
     assert engine_nodes[0]["owner_package"] == "chem_compute_vasp"
     assert "run_handle" not in payload

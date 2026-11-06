@@ -6,8 +6,6 @@ using simple in-memory mock implementations.
 
 from __future__ import annotations
 
-import pytest
-
 from chem_compute_core.contracts import DomainRef, RunnerQueueState
 from chem_compute_core.queue_consumer import (
     QueueTaskPriority,
@@ -125,7 +123,7 @@ def test_queue_consumer_retry_on_failure() -> None:
     auth_ref = DomainRef(ref_type="authorization", ref_id="auth.test.003")
     decision_ref = DomainRef(ref_type="research_decision", ref_id="decision.test.003")
     
-    task = queue.enqueue_task(
+    queue.enqueue_task(
         QueueTaskSpec(
             task_id="task-retry",
             campaign_id="campaign-retry",

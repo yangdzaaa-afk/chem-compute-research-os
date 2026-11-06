@@ -7,19 +7,16 @@ queue enqueue and runner dispatch boundaries.
 from __future__ import annotations
 
 import pytest
-from datetime import UTC, datetime
-
 from chem_compute_core.contracts import DomainRef
-from chem_compute_core.queue_consumer import (
-    QueueTaskPriority,
-    QueueTaskSpec,
-)
-from chem_compute_core.runner_dispatcher import RunnerDispatchRequest
 from chem_compute_core.in_memory_queue_consumer import InMemoryQueueConsumer
 from chem_compute_core.in_memory_runner_dispatcher import (
     InMemoryRunnerDispatcher,
     MockEngineRunner,
 )
+from chem_compute_core.queue_consumer import (
+    QueueTaskSpec,
+)
+from chem_compute_core.runner_dispatcher import RunnerDispatchRequest
 
 
 def test_queue_enqueue_requires_valid_authorization() -> None:

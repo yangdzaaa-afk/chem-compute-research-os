@@ -16,7 +16,7 @@ import threading
 import time
 from contextlib import suppress
 from datetime import UTC, datetime
-from enum import Enum
+from enum import StrEnum
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -33,7 +33,7 @@ except ImportError:
 from chem_compute_core.metadata_store import MetadataStoreProfile
 
 
-class CoordinatorRole(str, Enum):
+class CoordinatorRole(StrEnum):
     """Role of a coordinator instance in the cluster."""
 
     LEADER = "leader"
@@ -41,7 +41,7 @@ class CoordinatorRole(str, Enum):
     CANDIDATE = "candidate"
 
 
-class CoordinatorHealth(str, Enum):
+class CoordinatorHealth(StrEnum):
     """Health status of a coordinator instance."""
 
     HEALTHY = "healthy"

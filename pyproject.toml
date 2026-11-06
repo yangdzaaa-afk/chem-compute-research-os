@@ -47,6 +47,7 @@ dev = [
 [tool.pytest.ini_options]
 addopts = "-ra --strict-markers --strict-config --import-mode=importlib"
 testpaths = ["packages"]
+pythonpath = ["."]
 markers = [
   "real_compute: tests that may contact real compute infrastructure",
   "integration: integration tests requiring services",
@@ -61,8 +62,13 @@ src = ["packages", "tools"]
 select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
 ignore = ["E501"]
 
+[tool.ruff.lint.per-file-ignores]
+# These set sys.path or skip on a missing driver before importing.
+"examples/campaign_queue_replay_demo*.py" = ["E402"]
+"packages/chem_compute_core/tests/test_real_postgresql_integration.py" = ["E402"]
+
 [tool.mypy]
-python_version = "3.11"
+python_version = "3.12"
 strict = true
 warn_unused_ignores = true
 warn_redundant_casts = true
@@ -82,3 +88,21 @@ packages = [
 [[tool.mypy.overrides]]
 module = ["qdrant_client", "qdrant_client.*"]
 follow_imports = "skip"
+
+[[tool.mypy.overrides]]
+# Optional scientific libraries without type information.
+module = [
+  "ase_ga", "ase_ga.*", "plotly", "plotly.*", "psycopg2", "psycopg2.*",
+  "pymatgen", "pymatgen.*", "pymbar", "pymbar.*", "pyxtal", "pyxtal.*",
+  "scipy", "scipy.*", "sklearn", "sklearn.*", "skops", "skops.*",
+  "statsmodels", "statsmodels.*",
+]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# Renderer workers import sibling modules by bare name when run as subprocesses.
+module = [
+  "structure_review_coverage", "structure_review_profiles",
+  "structure_review_rules", "structure_review_runtime",
+]
+ignore_missing_imports = true

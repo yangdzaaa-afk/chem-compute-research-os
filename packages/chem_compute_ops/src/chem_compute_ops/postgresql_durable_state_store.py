@@ -117,83 +117,84 @@ class PostgresqlDurableStateStore:
         checked = DurableStateWriteRequest.model_validate(request.model_dump(mode="python"))
         psycopg = _psycopg()
         try:
-            with self._connect() as connection, connection.transaction():
-                with connection.cursor() as cursor:
+            with (
+                self._connect() as connection,
+                connection.transaction(),
+                connection.cursor() as cursor,
+            ):
+                cursor.execute(
+                    f"select scope, entity_id, schema_ref, revision, payload_json, "
+                    f"payload_sha256, recorded_at from {self.schema}.durable_state_records "
+                    "where scope = %s and entity_id = %s for update",
+                    (checked.key.scope, checked.key.entity_id),
+                )
+                row = cursor.fetchone()
+                current = None if row is None else _record_from_row(row, expected_key=checked.key)
+                requested_sha256 = _payload_json_and_sha256(checked.payload)[1]
+                if (
+                    current is not None
+                    and current.schema_ref == checked.schema_ref
+                    and current.payload_sha256 == requested_sha256
+                ):
+                    return DurableStateWriteReceipt(
+                        status=DurableStateWriteStatus.IDEMPOTENT_REPLAY,
+                        current_revision=current.revision,
+                        record=current,
+                    )
+                current_revision = 0 if current is None else current.revision
+                if current_revision != checked.expected_revision:
+                    return _conflict(current_revision, current)
+                record = DurableStateRecord.issue(
+                    key=checked.key,
+                    schema_ref=checked.schema_ref,
+                    revision=current_revision + 1,
+                    payload=checked.payload,
+                    recorded_at=checked.recorded_at,
+                )
+                payload_json, _ = _payload_json_and_sha256(record.payload)
+                values = (
+                    record.key.scope,
+                    record.key.entity_id,
+                    record.schema_ref,
+                    record.revision,
+                    payload_json,
+                    record.payload_sha256,
+                    record.recorded_at.isoformat(),
+                )
+                if current is None:
+                    # A concurrent first writer wins; the loser reports a conflict.
                     cursor.execute(
-                        f"select scope, entity_id, schema_ref, revision, payload_json, "
-                        f"payload_sha256, recorded_at from {self.schema}.durable_state_records "
-                        "where scope = %s and entity_id = %s for update",
-                        (checked.key.scope, checked.key.entity_id),
-                    )
-                    row = cursor.fetchone()
-                    current = (
-                        None if row is None else _record_from_row(row, expected_key=checked.key)
-                    )
-                    requested_sha256 = _payload_json_and_sha256(checked.payload)[1]
-                    if (
-                        current is not None
-                        and current.schema_ref == checked.schema_ref
-                        and current.payload_sha256 == requested_sha256
-                    ):
-                        return DurableStateWriteReceipt(
-                            status=DurableStateWriteStatus.IDEMPOTENT_REPLAY,
-                            current_revision=current.revision,
-                            record=current,
-                        )
-                    current_revision = 0 if current is None else current.revision
-                    if current_revision != checked.expected_revision:
-                        return _conflict(current_revision, current)
-                    record = DurableStateRecord.issue(
-                        key=checked.key,
-                        schema_ref=checked.schema_ref,
-                        revision=current_revision + 1,
-                        payload=checked.payload,
-                        recorded_at=checked.recorded_at,
-                    )
-                    payload_json, _ = _payload_json_and_sha256(record.payload)
-                    values = (
-                        record.key.scope,
-                        record.key.entity_id,
-                        record.schema_ref,
-                        record.revision,
-                        payload_json,
-                        record.payload_sha256,
-                        record.recorded_at.isoformat(),
-                    )
-                    if current is None:
-                        # A concurrent first writer wins; the loser reports a conflict.
-                        cursor.execute(
-                            f"insert into {self.schema}.durable_state_records "
-                            "(scope, entity_id, schema_ref, revision, payload_json, "
-                            "payload_sha256, recorded_at) values (%s,%s,%s,%s,%s,%s,%s) "
-                            "on conflict (scope, entity_id) do nothing",
-                            values,
-                        )
-                        if cursor.rowcount != 1:
-                            return _conflict(0, None)
-                        status = DurableStateWriteStatus.CREATED
-                    else:
-                        cursor.execute(
-                            f"update {self.schema}.durable_state_records set schema_ref = %s, "
-                            "revision = %s, payload_json = %s, payload_sha256 = %s, "
-                            "recorded_at = %s where scope = %s and entity_id = %s "
-                            "and revision = %s",
-                            (*values[2:], record.key.scope, record.key.entity_id, current_revision),
-                        )
-                        if cursor.rowcount != 1:
-                            raise DurableStateIntegrityError(
-                                "durable state compare-and-set lost its row lock"
-                            )
-                        status = DurableStateWriteStatus.UPDATED
-                    cursor.execute(
-                        f"insert into {self.schema}.durable_state_record_history "
+                        f"insert into {self.schema}.durable_state_records "
                         "(scope, entity_id, schema_ref, revision, payload_json, "
-                        "payload_sha256, recorded_at) values (%s,%s,%s,%s,%s,%s,%s)",
+                        "payload_sha256, recorded_at) values (%s,%s,%s,%s,%s,%s,%s) "
+                        "on conflict (scope, entity_id) do nothing",
                         values,
                     )
-                    return DurableStateWriteReceipt(
-                        status=status, current_revision=record.revision, record=record
+                    if cursor.rowcount != 1:
+                        return _conflict(0, None)
+                    status = DurableStateWriteStatus.CREATED
+                else:
+                    cursor.execute(
+                        f"update {self.schema}.durable_state_records set schema_ref = %s, "
+                        "revision = %s, payload_json = %s, payload_sha256 = %s, "
+                        "recorded_at = %s where scope = %s and entity_id = %s "
+                        "and revision = %s",
+                        (*values[2:], record.key.scope, record.key.entity_id, current_revision),
                     )
+                    if cursor.rowcount != 1:
+                        raise DurableStateIntegrityError(
+                            "durable state compare-and-set lost its row lock"
+                        )
+                    status = DurableStateWriteStatus.UPDATED
+                cursor.execute(
+                    f"insert into {self.schema}.durable_state_record_history "
+                    "(scope, entity_id, schema_ref, revision, payload_json, "
+                    "payload_sha256, recorded_at) values (%s,%s,%s,%s,%s,%s,%s)",
+                    values,
+                )
+                return DurableStateWriteReceipt(
+                    status=status, current_revision=record.revision, record=record
+                )
         except DurableStateIntegrityError:
             raise
         except (psycopg.Error, ValidationError, TypeError, ValueError) as exc:
@@ -264,7 +265,9 @@ def _psycopg() -> Any:
     return psycopg
 
 
-def _conflict(current_revision: int, current: DurableStateRecord | None) -> DurableStateWriteReceipt:
+def _conflict(
+    current_revision: int, current: DurableStateRecord | None
+) -> DurableStateWriteReceipt:
     return DurableStateWriteReceipt(
         status=DurableStateWriteStatus.CONFLICT,
         current_revision=current_revision,
@@ -273,9 +276,7 @@ def _conflict(current_revision: int, current: DurableStateRecord | None) -> Dura
     )
 
 
-def _record_from_row(
-    row: tuple[Any, ...], *, expected_key: DurableStateKey
-) -> DurableStateRecord:
+def _record_from_row(row: tuple[Any, ...], *, expected_key: DurableStateKey) -> DurableStateRecord:
     try:
         key = DurableStateKey(scope=str(row[0]), entity_id=str(row[1]))
         if key != expected_key:

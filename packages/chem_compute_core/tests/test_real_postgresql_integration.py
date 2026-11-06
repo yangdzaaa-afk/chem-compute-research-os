@@ -15,31 +15,34 @@ import os
 from datetime import UTC, datetime
 from typing import Any
 
-import psycopg2
 import pytest
+
+# Skip the module (instead of failing collection) when psycopg2 is not installed.
+psycopg2 = pytest.importorskip("psycopg2")
 
 from chem_compute_core.authorization import (
     AuthorizationDecisionEvaluationModel,
     SideEffectLevel,
     _build_authorization_evidence_receipt_from_gate,
 )
-from chem_compute_core.contracts import DomainRef, GateResult, GateStatus, RunnerQueueState, SecretRef, SecretScope
+from chem_compute_core.contracts import (
+    DomainRef,
+    GateResult,
+    GateStatus,
+    RunnerQueueState,
+    SecretRef,
+    SecretScope,
+)
 from chem_compute_core.metadata_store import (
     MetadataStoreBackend,
     MetadataStoreProfile,
     StoragePlane,
 )
 from chem_compute_core.postgresql_queue_consumer import PostgresqlQueueConsumer
-from chem_compute_core.postgresql_runner_registry import PostgresqlRunnerRegistry
 from chem_compute_core.queue_consumer import (
     QueueTaskPriority,
     QueueTaskSpec,
     QueueTaskState,
-)
-from chem_compute_core.runner_dispatcher import RunnerDispatchRequest
-from chem_compute_core.test_authorization_helpers import (
-    create_test_authorization_ticket,
-    setup_test_authorization,
 )
 
 # Check PostgreSQL availability

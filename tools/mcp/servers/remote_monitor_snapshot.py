@@ -7,17 +7,6 @@ import re
 from datetime import UTC, datetime
 from typing import Any
 
-from chem_mcp_shared import (
-    PROJECT_ROOT,
-    REMOTE_PROJECT_ROOT,
-    JsonDict,
-    normalize_remote_target,
-    optional_string,
-    project_transport_receipt,
-    quote_linux,
-    remote_read_path_blocker,
-)
-
 from chem_compute_core.monitor_snapshot import (
     MONITOR_PROGRESS_MAX_ITEM_BYTES,
     MonitorClockDomain,
@@ -45,6 +34,16 @@ from chem_compute_core.transport_observation import (
     TransportReceiptStatus,
 )
 from chem_compute_vasp.text_output import OUTCAR_ERROR_PATTERNS, STDERR_ERROR_PATTERNS
+from chem_mcp_shared import (
+    PROJECT_ROOT,
+    REMOTE_PROJECT_ROOT,
+    JsonDict,
+    normalize_remote_target,
+    optional_string,
+    project_transport_receipt,
+    quote_linux,
+    remote_read_path_blocker,
+)
 
 MONITOR_FRAME_PREFIX = "__CHEM_MONITOR_FRAME__"
 MONITOR_FRAME_VERSION = "v1"

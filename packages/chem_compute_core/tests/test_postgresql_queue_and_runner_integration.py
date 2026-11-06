@@ -10,10 +10,8 @@ is not installed or if the test database is not configured.
 from __future__ import annotations
 
 import pytest
-
 from chem_compute_core.contracts import DomainRef, RunnerQueueState
 from chem_compute_core.queue_consumer import (
-    QueueTaskPriority,
     QueueTaskSpec,
     QueueTaskState,
 )
@@ -22,16 +20,16 @@ from chem_compute_core.test_authorization_helpers import setup_test_authorizatio
 
 # Try to import PostgreSQL implementations
 try:
+    from chem_compute_core.contracts import SecretRef
+    from chem_compute_core.metadata_store import (
+        MetadataStoreBackend,
+        MetadataStoreProfile,
+    )
     from chem_compute_core.postgresql_queue_consumer import (
-        PostgresqlQueueConsumer,
         PSYCOPG2_AVAILABLE,
+        PostgresqlQueueConsumer,
     )
     from chem_compute_core.postgresql_runner_registry import PostgresqlRunnerRegistry
-    from chem_compute_core.metadata_store import (
-        MetadataStoreProfile,
-        MetadataStoreBackend,
-    )
-    from chem_compute_core.contracts import SecretRef
     POSTGRESQL_AVAILABLE = PSYCOPG2_AVAILABLE
 except ImportError:
     POSTGRESQL_AVAILABLE = False

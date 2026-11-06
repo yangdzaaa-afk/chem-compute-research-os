@@ -17,7 +17,7 @@ jobs:
       - name: Check lockfile
         run: uv lock --check
       - name: Sync
-        run: uv sync --locked --all-packages --dev
+        run: uv sync --locked --all-packages --dev --extra structure --extra structure-review --extra sampling --extra random-forest-archive
       - name: Verify repository contracts
         run: uv run python tools/verify_repo_contracts.py
       - name: Test

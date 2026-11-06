@@ -6,7 +6,6 @@ precheck hashes, and artifacts must go to an external evidence root (CHEM_COMPUT
 never to the source repository.
 """
 
-import os
 import tempfile
 from pathlib import Path
 
