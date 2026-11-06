@@ -19,6 +19,14 @@ from _mcp_test_helpers import (
 )
 
 
+def _packmol_available() -> bool:
+    import importlib.util
+    import shutil
+
+    return importlib.util.find_spec("packmol") is not None or shutil.which("packmol") is not None
+
+
+@pytest.mark.skipif(not _packmol_available(), reason="packmol binary not installed")
 def test_structure_mcp_runs_packmol_with_real_input_file(tmp_path: Path) -> None:
     water = tmp_path / "water.xyz"
     water.write_text(

@@ -17,24 +17,6 @@ from pathlib import Path, PurePosixPath
 from types import ModuleType
 from typing import Literal, Protocol
 
-from chem_mcp_shared import (
-    DEFAULT_AUDIT_ROOT,
-    PROJECT_ROOT,
-    REMOTE_PROJECT_ROOT,
-    JsonDict,
-    ToolSpec,
-    normalize_remote_target,
-    object_schema,
-    optional_string,
-    project_transport_receipt,
-    quote_linux,
-    quote_linux_args,
-    read_audit_text,
-    run_remote_process,
-)
-from pydantic import ValidationError
-
-from chem_compute_core import DomainRef
 from chem_compute_core.contracts import ArtifactReceipt
 from chem_compute_core.file_output import publish_new_bytes
 from chem_compute_core.monitor_snapshot import MonitorLogObservation, MonitorSnapshotReceipt
@@ -92,6 +74,24 @@ from chem_compute_vasp.text_output import (
     stream_outcar_summary,
     stream_vasprun_summary,
 )
+from chem_mcp_shared import (
+    DEFAULT_AUDIT_ROOT,
+    PROJECT_ROOT,
+    REMOTE_PROJECT_ROOT,
+    JsonDict,
+    ToolSpec,
+    normalize_remote_target,
+    object_schema,
+    optional_string,
+    project_transport_receipt,
+    quote_linux,
+    quote_linux_args,
+    read_audit_text,
+    run_remote_process,
+)
+from pydantic import ValidationError
+
+from chem_compute_core import DomainRef
 from servers import vasp_remote_audit
 from servers.authorization import (
     AuthorizationTicketRootPolicyError,
@@ -4071,7 +4071,7 @@ def classify_vasp_campaign_remote(arguments: JsonDict) -> JsonDict:
     import tempfile
 
     target = normalize_remote_target(optional_string(arguments.get("target")))
-    snapshot_parent = Path(tempfile.mkdtemp(prefix="chem_compute_vasp_campaign_"))
+    snapshot_parent = Path(tempfile.mkdtemp(prefix="chem_compute_vasp_campaign_")).resolve()
     remote_task_dirs = resolve_remote_campaign_task_dirs(arguments, snapshot_parent, target)
     if optional_string(arguments.get("remote_fixture_mode")) != "local_snapshot" and all(
         not Path(str(remote_workdir)).exists() for remote_workdir in remote_task_dirs
@@ -5119,7 +5119,8 @@ def snapshot_remote_single_vasp_workdir(
 ) -> JsonDict:
     import tempfile
 
-    snapshot_parent = Path(tempfile.mkdtemp(prefix=prefix))
+    # Resolve so macOS /var -> /private/var matches paths resolved elsewhere.
+    snapshot_parent = Path(tempfile.mkdtemp(prefix=prefix)).resolve()
     return vasp_remote_audit.snapshot_remote_vasp_workdir(
         source_workdir=source_workdir,
         snapshot_root=snapshot_parent / safe_snapshot_dir_name(remote_path_name(source_workdir)),

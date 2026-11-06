@@ -277,11 +277,12 @@ def test_materialized_builder_reads_original_state_without_transport(
         issued_at=recorded_at - timedelta(minutes=1),
         valid_until=recorded_at + timedelta(minutes=1),
     )
-    factory.write_signed_runtime_profile_index(
-        project / factory.RUNTIME_PROFILE_INDEX_FILENAME,
-        factory.issue_signed_runtime_profile_index(
-            project_root=project, profiles=(profile,), identity=identity
-        ),
+    # The append-only catalog is the only active profile source; the legacy
+    # index is intentionally no longer read.
+    factory.append_signed_runtime_profile(
+        factory._runtime_profile_catalog_path(project),
+        profile=profile,
+        identity=identity,
     )
 
     # Reading historical results must outlive all original execution windows.

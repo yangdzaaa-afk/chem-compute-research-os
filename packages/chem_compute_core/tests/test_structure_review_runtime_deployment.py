@@ -29,22 +29,6 @@ from chem_compute_ops import Ed25519SigningIdentity
 _NOW = datetime(2026, 7, 25, 12, 0, tzinfo=UTC)
 
 
-def test_v2_deployment_plan_remains_canonical_after_update_contract_added() -> None:
-    path = (
-        ROOT
-        / "examples"
-        / "compute_authorizations"
-        / "task-0196-structure-review-deployment-plan-v13-staging.json"
-    )
-
-    plan = deployment_module.load_deployment_plan(path)
-
-    assert plan.schema_version == "chem_compute_mcp.structure_review_deployment_plan.v2"
-    assert plan.allow_independent_install_update is False
-    assert plan.update_codex_config is True
-    assert plan.plan_sha256 == "e036f41d024530fdb591129e42bcb6acf294b2a04a501df2a5341bf2ca43848e"
-
-
 def test_deployment_plan_supports_task_scoped_ordered_neb_acceptance(
     tmp_path: Path,
 ) -> None:

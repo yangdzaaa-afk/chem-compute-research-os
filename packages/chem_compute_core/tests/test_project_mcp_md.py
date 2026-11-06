@@ -37,7 +37,15 @@ def test_md_analysis_tools_allow_daily_statistics_without_research_refs(
         diffusion = call_mcp_tool(
             process,
             "md_analysis_diffusion_from_msd",
-            {"time": [0, 1, 2], "msd": [0, 2, 4], "dimensions": 3},
+            {
+                "time": [0, 1, 2],
+                "msd": [0, 2, 4],
+                "dimensions": 3,
+                "time_unit": "ps",
+                "msd_unit": "nm^2",
+                "fit_start": 0,
+                "fit_end": 2,
+            },
             3,
         )
     finally:

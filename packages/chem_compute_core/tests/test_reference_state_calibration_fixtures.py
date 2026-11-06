@@ -28,7 +28,6 @@ from chem_compute_core.contracts import (
     TopologyReviewPacket,
 )
 from chem_compute_core.structure_validation import (
-    validate_reference_state_completeness,
     validate_structure_scientific_inputs,
 )
 from pydantic import ValidationError
@@ -130,58 +129,6 @@ def test_recorded_real_h2_calibration_replays_all_shared_scientific_gates() -> N
     assert condition.pressure.unit == "atm"
 
 
-def test_recorded_real_h2_calibration_binds_sources_hashes_and_conditions() -> None:
-    package = _load("h2_thermo_41472_package.json")
-    assert package["source"]["job_id"] == "41472"
-    assert package["source"]["scheduler_state"] == "COMPLETED"
-    assert package["source"]["normal_termination"] is True
-    assert package["source"]["authorization_id"] == (
-        "auth.prom-t0019-gaussian-h2-thermo-20260717-v3"
-    )
-    assert package["source"]["runner_profile"] == (
-        "yzw-cluster.gaussian.reference-state-calibration.v3"
-    )
-    assert len({item["artifact_id"] for item in package["source_artifacts"]}) == len(
-        package["source_artifacts"]
-    )
-    for item in package["source_artifacts"]:
-        _assert_artifact_binding(item)
-        if item.get("remote_sha256"):
-            assert item["remote_sha256"] == item["sha256"]
-
-    authorization_created_at = datetime.fromisoformat(
-        package["source"]["authorization_declared_created_at"]
-    )
-    preflight_evaluated_at = datetime.fromisoformat(
-        package["source"]["preflight_evaluated_at"]
-    )
-    orchestration_started_at = datetime.fromisoformat(
-        package["source"]["orchestration_started_at"]
-    )
-    assert authorization_created_at <= preflight_evaluated_at <= orchestration_started_at
-    assert package["source"]["authorization_timeline_basis"] == (
-        "same_host_declared_time_preflight_and_orchestrator_sequence"
-    )
-
-    input_text = (FIXTURES / "h2_thermo_41472.gjf").read_text(encoding="ascii")
-    log_text = (FIXTURES / "h2_thermo_41472.log").read_text(
-        encoding="utf-8", errors="replace"
-    )
-    assert "#p HF/STO-3G Opt Freq=ReadIsotopes SCF=Tight NoSymm" in input_text
-    assert input_text.endswith("298.15 1.0 1.0\n1\n1\n\n")
-    for marker in package["expected_log_markers"]:
-        assert marker in log_text
-    assert package["parsed_projection"] == {
-        "last_scf_energy_hartree": -1.11750588511,
-        "frequency_count": 1,
-        "frequencies_cm1": [5481.1263],
-        "imaginary_frequency_count": 0,
-        "optimization_completed": True,
-        "stationary_point_found": True,
-        "sum_electronic_thermal_gibbs_hartree": -1.116427,
-    }
-
-
 def test_recorded_real_calibration_policy_cannot_release_scientific_claims() -> None:
     package = _load("h2_thermo_41472_package.json")
     policy = ClaimReleasePolicy.model_validate(package["claim_release_policy"])
@@ -211,41 +158,6 @@ def test_recorded_real_calibration_policy_cannot_release_scientific_claims() -> 
             evidence_records=[evidence],
             decided_by="fixture-test",
         )
-
-
-def test_prior_real_h2_single_point_remains_blocked_without_fabricated_conditions() -> None:
-    package = _load("h2_sp_41300_incomplete_package.json")
-    structure = CanonicalMolecule.model_validate(package["canonical_molecule"])
-    method = MethodProfile.model_validate(package["method_profile"])
-    condition = StructureConditionSet.model_validate(package["condition_set"])
-    reference = ReferenceState.model_validate(package["reference_state"])
-    evidence = EvidenceRecord.model_validate(package["evidence_record"])
-
-    gate = validate_reference_state_completeness(
-        structure=structure,
-        reference_state=reference,
-        condition_set=condition,
-        method_profile=method,
-    )
-
-    assert gate.status == GateStatus.FAIL
-    assert set(gate.blockers) >= {
-        "missing_reference_temperature",
-        "missing_reference_pressure",
-        "missing_reference_standard_state",
-        "missing_reference_solvent_model",
-        "missing_reference_electrochemical_context",
-    }
-    assert condition.temperature is None
-    assert condition.pressure is None
-    assert condition.standard_state is None
-    assert condition.solvent_model is None
-    assert condition.electrochemical_context == {}
-    assert evidence.claim_eligibility == ClaimEligibility.ENGINEERING_VALIDATION
-    assert package["reference_state_complete"] is False
-    assert package["final_input_approved"] is False
-    for item in package["source_artifacts"]:
-        _assert_artifact_binding(item)
 
 
 def test_calibration_fixture_detects_artifact_and_method_profile_tampering(

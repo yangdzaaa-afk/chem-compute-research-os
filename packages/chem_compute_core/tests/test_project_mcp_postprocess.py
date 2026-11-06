@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any
 
+import pytest
 from _mcp_test_helpers import (
     ROOT,
     call_mcp_tool,
@@ -15,6 +17,7 @@ from _mcp_test_helpers import (
 )
 
 
+@pytest.mark.skipif(os.name != "nt", reason="WSL runtime is Windows-only")
 def test_wsl_runtime_mcp_lists_audited_commands_without_running_them() -> None:
     process = start_mcp_server("wsl-runtime")
     try:
@@ -37,6 +40,10 @@ def test_wsl_runtime_mcp_lists_audited_commands_without_running_them() -> None:
         process.kill()
 
 
+@pytest.mark.skipif(
+    not os.environ.get("CHEM_COMPUTE_PYPROCAR_PYTHON") and os.name != "nt",
+    reason="dedicated pyprocar environment not configured",
+)
 def test_electronic_post_mcp_imports_pyprocar_from_dedicated_env() -> None:
     process = start_mcp_server("electronic-post")
     try:

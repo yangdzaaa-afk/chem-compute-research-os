@@ -177,11 +177,11 @@ def outputs_case(raw_outputs_case, monkeypatch):
         issued_at=case.evidence.recorded_at - timedelta(minutes=1),
         valid_until=resolved.authorization.expires_at - timedelta(seconds=1),
     )
-    factory.write_signed_runtime_profile_index(
-        case.project / factory.RUNTIME_PROFILE_INDEX_FILENAME,
-        factory.issue_signed_runtime_profile_index(
-            project_root=case.project, profiles=(profile,), identity=history.identity
-        ),
+    # The append-only catalog is the only active profile source.
+    factory.append_signed_runtime_profile(
+        factory._runtime_profile_catalog_path(case.project),
+        profile=profile,
+        identity=history.identity,
     )
     assert case.original.evidence_ref.startswith(
         "structure-review-evidence.vasp_submission_evidence."

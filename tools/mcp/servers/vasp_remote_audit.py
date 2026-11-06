@@ -8,6 +8,15 @@ import tempfile
 from collections.abc import Callable
 from pathlib import Path
 
+from chem_compute_core.transport_observation import (
+    TransportExecutionLocation,
+    TransportKind,
+    TransportMissingPolicy,
+    TransportOperation,
+    TransportPathDomain,
+    TransportPathObservation,
+    TransportPathStatus,
+)
 from chem_mcp_shared import (
     MAX_REMOTE_SNAPSHOT_DECODE_BYTES,
     MAX_REMOTE_SNAPSHOT_FILE_BYTES,
@@ -28,16 +37,6 @@ from chem_mcp_shared import (
     remote_read_path_blocker,
 )
 from chem_mcp_shared import run_remote_snapshot_process as shared_run_remote_snapshot_process
-
-from chem_compute_core.transport_observation import (
-    TransportExecutionLocation,
-    TransportKind,
-    TransportMissingPolicy,
-    TransportOperation,
-    TransportPathDomain,
-    TransportPathObservation,
-    TransportPathStatus,
-)
 
 REMOTE_VASP_AUDIT_FILES = [
     "INCAR",
@@ -79,7 +78,9 @@ def run_remote_compute_task_audit(
     source_workdir = str(arguments["workdir"])
     target = normalize_remote_target(optional_string(arguments.get("target")))
     with tempfile.TemporaryDirectory(prefix="chem_compute_vasp_remote_audit_") as temp_dir:
-        snapshot_root = Path(temp_dir) / safe_snapshot_dir_name(remote_path_name(source_workdir))
+        snapshot_root = Path(temp_dir).resolve() / safe_snapshot_dir_name(
+            remote_path_name(source_workdir)
+        )
         snapshot = snapshot_remote_vasp_workdir(
             source_workdir=source_workdir,
             snapshot_root=snapshot_root,

@@ -2,11 +2,19 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 from hashlib import sha256
 from pathlib import Path
 
+import pytest
 from _mcp_test_helpers import ROOT
+
+# These cover the Windows-only PowerShell installer; macOS/Linux use tools/codex_install.py.
+pytestmark = pytest.mark.skipif(
+    shutil.which("powershell.exe") is None,
+    reason="Windows PowerShell installer requires powershell.exe",
+)
 
 
 def test_local_codex_mcp_installer_router_profile_preserves_all_wrappers(
