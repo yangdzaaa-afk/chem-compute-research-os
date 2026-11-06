@@ -47,8 +47,8 @@ try:
     conn = psycopg2.connect(
         host="localhost",
         port=5432,
-        user="postgres",
-        password="",
+        user=os.environ.get("CHEM_COMPUTE_TEST_DB_USER", "postgres"),
+        password=os.environ.get("CHEM_COMPUTE_TEST_DB_PASSWORD", ""),
         database="chem_compute",
         connect_timeout=3,
     )
@@ -112,8 +112,8 @@ class TestRealPostgresqlIntegration:
     def test_profile(self, test_schema: str) -> MetadataStoreProfile:
         """Create test metadata store profile for PostgreSQL."""
         # Set environment variables for SecretRef
-        os.environ["CHEM_COMPUTE_TEST_DB_USER"] = "postgres"
-        os.environ["CHEM_COMPUTE_TEST_DB_PASSWORD"] = ""
+        os.environ.setdefault("CHEM_COMPUTE_TEST_DB_USER", "postgres")
+        os.environ.setdefault("CHEM_COMPUTE_TEST_DB_PASSWORD", "")
 
         return MetadataStoreProfile(
             profile_id="test.postgresql.queue.real",

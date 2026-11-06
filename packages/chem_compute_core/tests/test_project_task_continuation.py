@@ -222,7 +222,9 @@ def test_daily_task_authority_round_trip_redacts_context_and_survives_new_store(
     assert "remote_workdir" not in payload
     assert "text" not in payload["input_identity"]["INCAR"]
     task_path, _ = task_directory(args)
-    assert (task_path.parent / "authority.sqlite3").is_file()
+    if not os.environ.get("CHEM_COMPUTE_TASK_AUTHORITY_DSN"):
+        # SQLite is the default backend; PostgreSQL keeps no local database file.
+        assert (task_path.parent / "authority.sqlite3").is_file()
 
     restored = read_task_authority({**args})
     assert restored == authority
@@ -430,8 +432,14 @@ def test_concurrent_writes_and_fresh_process_readback(project, tmp_path):
         "import json,sys\nfrom project_tasks import latest_task\nprint(json.dumps(latest_task({'project_root':sys.argv[1], 'task_id':sys.argv[2]})['job_ids']))\n"
     )
     env = dict(os.environ)
-    env["PYTHONPATH"] = (
-        str(Path(project_tasks.__file__).parent) + os.pathsep + env.get("PYTHONPATH", "")
+    # The child process needs the MCP tools and every workspace package source.
+    repo = Path(project_tasks.__file__).resolve().parents[2]
+    env["PYTHONPATH"] = os.pathsep.join(
+        [
+            str(Path(project_tasks.__file__).parent),
+            *(str(src) for src in sorted((repo / "packages").glob("*/src"))),
+            env.get("PYTHONPATH", ""),
+        ]
     )
     result = subprocess.run(
         [sys.executable, str(probe), args["project_root"], args["task_id"]],

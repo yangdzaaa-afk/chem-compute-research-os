@@ -156,6 +156,33 @@ def _task_authority_database(arguments: JsonDict) -> Path:
     return path
 
 
+def _task_authority_dsn() -> str | None:
+    """PostgreSQL DSN for task authority; unset keeps the local SQLite store."""
+    value = (os.environ.get("CHEM_COMPUTE_TASK_AUTHORITY_DSN") or "").strip()
+    return value or None
+
+
+def _task_authority_store(arguments: JsonDict, *, read_only: bool = False):
+    dsn = _task_authority_dsn()
+    if dsn:
+        from chem_compute_ops.postgresql_durable_state_store import PostgresqlDurableStateStore
+
+        return PostgresqlDurableStateStore(
+            dsn=dsn,
+            schema=(os.environ.get("CHEM_COMPUTE_TASK_AUTHORITY_SCHEMA") or "chem_compute_daily"),
+            read_only=read_only,
+        )
+    from chem_compute_ops.sqlite_durable_state_store import SqliteDurableStateStore
+
+    return SqliteDurableStateStore(
+        database_path=_task_authority_database(arguments), read_only=read_only
+    )
+
+
+def _task_authority_available(arguments: JsonDict) -> bool:
+    return bool(_task_authority_dsn()) or _task_authority_database(arguments).is_file()
+
+
 def _task_authority_key(arguments: JsonDict):
     from chem_compute_core.durable_state import DurableStateKey
 
@@ -247,11 +274,9 @@ def _authority_recorded_at(record: JsonDict) -> datetime:
 def _persist_task_authority(arguments: JsonDict, record: JsonDict) -> dict[str, object]:
     """Persist the latest safe task state with stale-event protection."""
     from chem_compute_core.durable_state import DurableStateWriteRequest
-    from chem_compute_ops.sqlite_durable_state_store import SqliteDurableStateStore
 
     key = _task_authority_key(arguments)
-    database = _task_authority_database(arguments)
-    store = SqliteDurableStateStore(database_path=database)
+    store = _task_authority_store(arguments)
     payload = _authority_payload(record)
     current = store.read(key)
     current_event_ns = int((current.payload if current else {}).get("event_recorded_at_ns") or 0)
@@ -288,14 +313,9 @@ def _persist_task_authority(arguments: JsonDict, record: JsonDict) -> dict[str, 
 
 def read_task_authority(arguments: JsonDict) -> JsonDict | None:
     """Read the compact latest task state for restart-safe consumers."""
-    from chem_compute_ops.sqlite_durable_state_store import SqliteDurableStateStore
-
-    database = _task_authority_database(arguments)
-    if not database.is_file():
+    if not _task_authority_available(arguments):
         return None
-    record = SqliteDurableStateStore(database_path=database, read_only=True).read(
-        _task_authority_key(arguments)
-    )
+    record = _task_authority_store(arguments, read_only=True).read(_task_authority_key(arguments))
     if record is None:
         return None
     return {
@@ -309,13 +329,11 @@ def read_task_authority(arguments: JsonDict) -> JsonDict | None:
 def read_task_authority_scope(arguments: JsonDict, *, limit: int = 1000) -> list[JsonDict]:
     """Read all current task authority records for one project identity."""
 
-    from chem_compute_ops.sqlite_durable_state_store import SqliteDurableStateStore
-
     context = configured_authorization_context(arguments)
     project_digest = hashlib.sha256(
         str(Path(context["project_root"]).resolve()).encode("utf-8")
     ).hexdigest()
-    records = SqliteDurableStateStore(database_path=_task_authority_database(arguments)).read_scope(
+    records = _task_authority_store(arguments).read_scope(
         TASK_AUTHORITY_SCOPE,
         entity_prefix=project_digest + ":",
         limit=limit,
@@ -345,7 +363,7 @@ def task_directory(arguments: JsonDict, *, task_id: str | None = None) -> tuple[
 def latest_task(arguments: JsonDict) -> JsonDict | None:
     directory, project = task_directory(arguments)
     authority = (
-        read_task_authority(arguments) if _task_authority_database(arguments).is_file() else None
+        read_task_authority(arguments) if _task_authority_available(arguments) else None
     )
     if authority:
         payload = authority["payload"]
