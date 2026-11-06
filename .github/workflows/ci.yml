@@ -8,6 +8,9 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    env:
+      # The portable installer refuses interpreters inside the source tree.
+      UV_PROJECT_ENVIRONMENT: ${{ github.workspace }}/../ci-venv
     steps:
       - uses: actions/checkout@v4
       - name: Install uv

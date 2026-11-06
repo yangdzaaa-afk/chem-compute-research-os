@@ -13361,12 +13361,12 @@ def load_server_module(server: str) -> Any:
 
 
 def invalidate_domain_module_cache(server: str) -> None:
+    # Only drop the MCP server wrapper modules. Evicting the domain packages
+    # (chem_compute_vasp / chem_compute_gaussian) would create a second copy of
+    # every class, so objects built before the reload fail identity/isinstance
+    # checks against the new classes.
     prefixes = ["chem_compute_mcp_"]
-    if server == "gaussian":
-        prefixes.append("chem_compute_gaussian")
-    elif server == "vasp":
-        prefixes.append("chem_compute_vasp")
-    elif server == "remote-cluster":
+    if server == "remote-cluster":
         prefixes.extend(["servers.remote_cluster", "chem_compute_mcp_remote_cluster"])
     for name in list(sys.modules):
         if any(name == prefix or name.startswith(prefix + ".") for prefix in prefixes):
